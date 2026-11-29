@@ -35,6 +35,10 @@
  */
 
 import type { JarvisActionContext } from './jarvis-voice-agent';
+
+import { getWeather, formatWeather } from './kevo-weather';
+import { setAlarm, listAlarms, cancelAlarm, formatAlarms } from './kevo-alarm';
+import { addHabit, checkHabit, listHabits, formatHabits } from './kevo-habits';
 import { searchAudiusTracks, formatAudiusResults } from './audius-search';
 import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber } from './kevo-randomizer';
@@ -1853,6 +1857,138 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: missing ? 'failure' : 'success',
         verified: !missing,
         ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+
+  {
+    name: 'get_weather',
+    description: 'Gets the current weather for a location using free Open-Meteo (no key).',
+    parameters: {
+      type: 'object',
+      properties: {
+        location: { type: 'string', description: 'City or place name, or "current"' },
+      },
+    },
+    execute: async (args: { location?: string }, _ctx: JarvisActionContext) => {
+      try {
+        const loc = args?.location || 'current';
+        const w = await getWeather(loc);
+        return {
+          handled: true,
+          actionName: 'get_weather',
+          speechReply: formatWeather(w, loc),
+          status: 'success',
+          verified: true,
+          data: w,
+        };
+      } catch (e) {
+        return {
+          handled: false,
+          actionName: 'get_weather',
+          speechReply: 'Sorry, I could not get the weather right now.',
+          status: 'failure',
+          verified: false,
+          error: String(e),
+        };
+      }
+    },
+  },
+  {
+    name: 'set_alarm',
+    description: 'Sets a local alarm for a time.',
+    parameters: {
+      type: 'object',
+      properties: {
+        time: { type: 'string', description: 'Time in HH:MM' },
+        label: { type: 'string', description: 'Optional label' },
+      },
+      required: ['time'],
+    },
+    execute: async (args: { time: string; label?: string }, _ctx: JarvisActionContext) => {
+      const alarm = setAlarm(args.time, args.label || 'Alarm');
+      return {
+        handled: true,
+        actionName: 'set_alarm',
+        speechReply: `Alarm set for ${alarm.time} ${alarm.label}.`,
+        status: 'success',
+        verified: true,
+        data: alarm,
+      };
+    },
+  },
+  {
+    name: 'list_alarms',
+    description: 'Lists all set alarms.',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: Record<string, never>, _ctx: JarvisActionContext) => {
+      const list = listAlarms();
+      return {
+        handled: true,
+        actionName: 'list_alarms',
+        speechReply: formatAlarms(list),
+        status: 'success',
+        verified: true,
+        data: list,
+      };
+    },
+  },
+  {
+    name: 'add_habit',
+    description: 'Adds a new daily habit.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Habit name' },
+      },
+      required: ['name'],
+    },
+    execute: async (args: { name: string }, _ctx: JarvisActionContext) => {
+      const habit = addHabit(args.name);
+      return {
+        handled: true,
+        actionName: 'add_habit',
+        speechReply: `Added habit ${habit.name}.`,
+        status: 'success',
+        verified: true,
+        data: habit,
+      };
+    },
+  },
+  {
+    name: 'check_habit',
+    description: 'Checks off a habit for today.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Habit name' },
+      },
+      required: ['name'],
+    },
+    execute: async (args: { name: string }, _ctx: JarvisActionContext) => {
+      const reply = checkHabit(args.name);
+      return {
+        handled: true,
+        actionName: 'check_habit',
+        speechReply: reply,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'list_habits',
+    description: 'Lists all habits and streaks.',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: Record<string, never>, _ctx: JarvisActionContext) => {
+      const list = listHabits();
+      return {
+        handled: true,
+        actionName: 'list_habits',
+        speechReply: formatHabits(list),
+        status: 'success',
+        verified: true,
+        data: list,
       };
     },
   },
