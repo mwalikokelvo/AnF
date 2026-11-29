@@ -926,6 +926,27 @@ export class JarvisVoiceAgent {
         const summary = await this.context.getWeather(place, /\btomorrow\b/.test(lower) ? 1 : 0);
         if (!summary) return { handled: true, actionName: 'weather_needs_place', speechReply: 'Which city? Say, for example, weather in Nairobi.' };
         return { handled: true, actionName: 'weather', speechReply: summary };
+
+    // News headlines
+    if (/\b(news|headlines|what'?s in the news|top stories)\b/i.test(text)) {
+      const items = await fetchTopHeadlines(3);
+      return { handled: true, actionName: 'news', speechReply: formatHeadlines(items) };
+    }
+    // Battery / system
+    if (/\b(battery|how much battery|battery status)\b/i.test(text)) {
+      const status = await getBatteryStatus();
+      return { handled: true, actionName: 'battery', speechReply: status };
+    }
+    if (/\b(memory|heap|system status|how is the system)\b/i.test(text)) {
+      return { handled: true, actionName: 'system', speechReply: getMemoryInfo() };
+    }
+    // Music recommend
+    const simMatch = text.match(/\b(?:something )?similar to (.+)|recommend (?:me )?(?:something )?like (.+)/i);
+    if (simMatch) {
+      const seed = (simMatch[1] || simMatch[2] || '').trim();
+      const rec = await recommendSimilar(seed);
+      return { handled: true, actionName: 'recommend', speechReply: rec };
+    }
       } catch (err) {
         return { handled: true, actionName: 'weather_failed', speechReply: `I could not get the weather: ${String(err).replace(/^Error:\s*/, '')}` };
       }

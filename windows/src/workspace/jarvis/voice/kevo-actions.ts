@@ -46,6 +46,9 @@ import { lookupWord, formatDefinition } from './kevo-dictionary';
 import { currencyCode, convertCurrency, formatConversion } from './kevo-currency';
 import { formatWhatsPlaying } from './kevo-whats-playing';
 import { todayInHistory } from './kevo-history';
+import { fetchTopHeadlines, formatHeadlines } from './kevo-news';
+import { getBatteryStatus, getMemoryInfo } from './kevo-system';
+import { recommendSimilar } from './kevo-recommend';
 import { randomAdvice } from './kevo-advice';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
@@ -2069,7 +2072,58 @@ export async function executeKevoToolCalls(
 
 /** Parses raw OpenAI-compatible response into KevoAskReply, handling standard tool_calls and inline <tool_call> tags. */
 export function parseKevoAskResponse(response: any): KevoAskReply {
-  const toolCalls: KevoToolCall[] = [];
+  const toolCalls: KevoToolCall[] = [
+  {
+    name: 'news_headlines',
+    description: 'Fetches the top world news headlines from BBC RSS.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      const items = await fetchTopHeadlines(3);
+      return {
+        handled: true,
+        actionName: 'news_headlines',
+        speechReply: formatHeadlines(items),
+        status: 'success',
+        verified: true,
+        data: items,
+      };
+    },
+  },
+  {
+    name: 'battery_status',
+    description: 'Reports the current battery level and charging state if available.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      const status = await getBatteryStatus();
+      return {
+        handled: true,
+        actionName: 'battery_status',
+        speechReply: status,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'music_recommend',
+    description: 'Recommends tracks similar to a seed title or artist using Audius.',
+    parameters: {
+      type: 'object',
+      properties: { seed: { type: 'string', description: 'Title or artist to base recommendations on' } },
+      required: ['seed'],
+    },
+    execute: async (args: { seed?: string }) => {
+      const rec = await recommendSimilar(args?.seed || '');
+      return {
+        handled: true,
+        actionName: 'music_recommend',
+        speechReply: rec,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+];
   const choice = response?.choices?.[0]?.message;
   if (!choice) return { text: undefined, tool_calls: [] };
 
