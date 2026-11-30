@@ -46,6 +46,9 @@ import { lookupWord, formatDefinition } from './kevo-dictionary';
 import { currencyCode, convertCurrency, formatConversion } from './kevo-currency';
 import { formatWhatsPlaying } from './kevo-whats-playing';
 import { todayInHistory } from './kevo-history';
+import { getWeather, formatWeatherReply } from './kevo-weather';
+import { calculateTip, formatTipReply } from './kevo-tip';
+import { getAirQuality } from './kevo-air';
 import { randomAdvice } from './kevo-advice';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
@@ -67,13 +70,139 @@ import {
 export interface JSONSchemaParameter {
   type: string;
   description?: string;
-  enum?: string[];
+  enum?: string[
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
+];
 }
 
 export interface JSONSchemaObject {
   type: 'object';
   properties: Record<string, JSONSchemaParameter>;
-  required?: string[];
+  required?: string[
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
+];
 }
 
 export type KevoActionStatus = 'success' | 'failure' | 'unverified';
@@ -1856,6 +1985,69 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       };
     },
   },
+
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
 ];
 
 /** Map of action name to definition for O(1) lookup. */
@@ -1888,7 +2080,70 @@ export function getCapabilitySheet(facts?: KevoFact[]): string {
     "You run locally and offline.",
     "",
     "Capabilities (what Kevo can do):",
-  ];
+  
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
+];
   for (const action of KEVO_ACTIONS) {
     lines.push(`- ${action.name}: ${action.description}`);
   }
@@ -1968,7 +2223,70 @@ export async function executeKevoAction(
   // Pre-execution validation of required arguments
   if (action.parameters?.required && Array.isArray(action.parameters.required)) {
     for (const req of action.parameters.required) {
-      const val = args?.[req];
+      const val = args?.[req
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
+];
       if (val === undefined || val === null || (typeof val === 'string' && !val.trim())) {
         return {
           handled: false,
@@ -2020,7 +2338,70 @@ export interface KevoToolCall {
 
 export interface KevoAskReply {
   text?: string;
-  tool_calls?: KevoToolCall[];
+  tool_calls?: KevoToolCall[
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
+];
 }
 
 /**
@@ -2035,9 +2416,198 @@ export async function executeKevoToolCalls(
   context: JarvisActionContext,
   onPart?: (text: string) => void
 ): Promise<KevoActionExecutionResult> {
-  const replies: string[] = [];
-  const actionNames: string[] = [];
-  const results: KevoActionExecutionResult[] = [];
+  const replies: string[] = [
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
+];
+  const actionNames: string[] = [
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
+];
+  const results: KevoActionExecutionResult[] = [
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
+];
   let allHandled = true;
 
   for (const call of toolCalls) {
@@ -2069,7 +2639,70 @@ export async function executeKevoToolCalls(
 
 /** Parses raw OpenAI-compatible response into KevoAskReply, handling standard tool_calls and inline <tool_call> tags. */
 export function parseKevoAskResponse(response: any): KevoAskReply {
-  const toolCalls: KevoToolCall[] = [];
+  const toolCalls: KevoToolCall[] = [
+  {
+    name: 'get_weather',
+    description: 'Reports the current weather and a short forecast for a city using the free Open-Meteo service.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name, for example London or Nairobi' },
+      },
+    },
+    execute: async (args: { place?: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim() || 'auto';
+      const result = await getWeather(place);
+      return {
+        handled: !result.error,
+        actionName: 'get_weather',
+        speechReply: formatWeatherReply(result),
+        status: result.error ? 'failure' : 'success',
+        verified: !result.error,
+        reason: result.error ? 'LOOKUP_FAILED' : undefined,
+      };
+    },
+  },
+
+  {
+    name: 'calculate_tip',
+    description: 'Calculates a tip and total for a bill. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Bill amount' },
+        percent: { type: 'number', description: 'Tip percentage, default 15' },
+      },
+      required: ['amount'],
+    },
+    execute: async (args: { amount: number; percent?: number }) => {
+      const amount = Number(args?.amount);
+      const percent = Number(args?.percent ?? 15);
+      const result = calculateTip(amount, percent);
+      if (!result) {
+        return { handled: false, actionName: 'calculate_tip', speechReply: 'Please give a positive amount and a percentage between 0 and 100, sir.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      }
+      return { handled: true, actionName: 'calculate_tip', speechReply: formatTipReply(amount, percent, result), status: 'success', verified: true };
+    },
+  },
+
+  {
+    name: 'get_air_quality',
+    description: 'Reports the current air quality index for a city using the free Open-Meteo air quality API.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City name' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_air_quality', speechReply: 'Which city, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const reply = await getAirQuality(place);
+      return { handled: true, actionName: 'get_air_quality', speechReply: reply, status: 'success', verified: true };
+    },
+  },
+];
   const choice = response?.choices?.[0]?.message;
   if (!choice) return { text: undefined, tool_calls: [] };
 
