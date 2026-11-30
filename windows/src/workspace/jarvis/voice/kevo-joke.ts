@@ -1,29 +1,39 @@
 /**
- * A short joke from icanhazdadjoke.com (free, no key), for "tell me a joke". Always on, apart from the online lookups
- * switch: the owner turned it on for good on 22 Nov 2026. Only the request itself is sent, nothing the owner said.
+ * Kevo Joke (icanhazdadjoke.com, free, no key).
+ * Requires a descriptive User-Agent.
  */
+const JOKE_URL = 'https://icanhazdadjoke.com/';
+const USER_AGENT = 'AnF-Kevo/1.0 (https://github.com/mwalikokelvo/AnF)';
 
-import { onlineGet, type LookupFetch } from './kevo-online';
-
-/** "Tell me a joke", "joke", "make me laugh", "say something funny", with or without "please" or "kevo". */
-export function isJokeRequest(lower: string): boolean {
-  const said = lower
-    .replace(/[.!?]+$/, '')
-    .trim()
-    .replace(/^kevo[\s,]+/, '')
-    .replace(/^(?:(?:can|could|would|will) you(?: please)?|please)[\s,]+/, '')
-    .replace(/[\s,]+(?:please|kevo)$/, '');
-  return /^(?:tell me (?:a|another) joke|(?:a |another )?joke|make me laugh|say something funny)$/.test(said);
+export async function getRandomJoke(): Promise<string | null> {
+  try {
+    const res = await fetch(JOKE_URL, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': USER_AGENT,
+      },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.joke || null;
+  } catch {
+    return null;
+  }
 }
 
-/**
- * One joke as plain text. Throws when the service does not answer within 2 seconds or sends no joke, so the local AI
- * can still start one inside Kevo's 5-second answer budget.
- */
-export async function fetchJoke(fetchFn?: LookupFetch, timeoutMs = 2000): Promise<string> {
-  const res = await onlineGet('https://icanhazdadjoke.com/', 'the joke service', fetchFn, { Accept: 'application/json' }, timeoutMs);
-  if (!res.ok) throw new Error(`the joke service answered ${res.status}.`);
-  const joke = String(((await res.json()) as { joke?: unknown }).joke ?? '').trim();
-  if (!joke) throw new Error('the joke service sent no joke.');
-  return joke;
+export async function searchJokes(term: string): Promise<string[]> {
+  try {
+    const url = `${JOKE_URL}search?term=${encodeURIComponent(term)}&limit=3`;
+    const res = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': USER_AGENT,
+      },
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.results || []).map((r: any) => r.joke).filter(Boolean);
+  } catch {
+    return [];
+  }
 }
