@@ -63,6 +63,9 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
+import { getWeather } from './kevo-weather';
+import { getTopNews } from './kevo-news';
+import { findSimilarTracks, formatSimilarSpeech, type TrackMeta } from './kevo-similar-tracks';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -1854,6 +1857,67 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         verified: !missing,
         ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
       };
+    },
+  },
+
+  {
+    name: 'get_weather',
+    description: 'Get current weather for a location using Open-Meteo (free, no key).',
+    parameters: {
+      type: 'object',
+      properties: {
+        location: { type: 'string', description: 'City or place name' },
+        unit: { type: 'string', description: 'C or F', enum: ['C', 'F'] },
+      },
+      required: ['location'],
+    },
+    execute: async (args: { location: string; unit?: 'C' | 'F' }) => {
+      try {
+        const w = await getWeather(args.location, args.unit || 'C');
+        return { handled: true, actionName: 'get_weather', speechReply: w.speech, data: w, status: 'success', verified: true };
+      } catch (e: any) {
+        return { handled: false, actionName: 'get_weather', speechReply: `Could not get weather: ${e.message}`, status: 'failure', verified: false, reason: 'LOOKUP_FAILED' };
+      }
+    },
+  },
+  {
+    name: 'get_news',
+    description: 'Get top Hacker News headlines (free, no key).',
+    parameters: {
+      type: 'object',
+      properties: {
+        limit: { type: 'number', description: 'How many stories (default 5)' },
+      },
+    },
+    execute: async (args: { limit?: number }) => {
+      try {
+        const n = await getTopNews(args.limit || 5);
+        return { handled: true, actionName: 'get_news', speechReply: n.speech, data: n.items, status: 'success', verified: true };
+      } catch (e: any) {
+        return { handled: false, actionName: 'get_news', speechReply: `Could not get news: ${e.message}`, status: 'failure', verified: false, reason: 'LOOKUP_FAILED' };
+      }
+    },
+  },
+  {
+    name: 'find_similar_tracks',
+    description: 'Find local tracks similar to a seed track by genre, artist, BPM and year (Spotify-inspired, pure local).',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Seed track title' },
+        artist: { type: 'string' },
+        genre: { type: 'string' },
+        bpm: { type: 'number' },
+      },
+      required: ['title'],
+    },
+    execute: async (args: { title: string; artist?: string; genre?: string; bpm?: number }, ctx: JarvisActionContext) => {
+      const seed: TrackMeta = { id: 'seed', title: args.title, artist: args.artist, genre: args.genre, bpm: args.bpm };
+      // Library comes from context or a stub; real wiring uses music hub state
+      const library: TrackMeta[] = (ctx as any)?.musicLibrary || [];
+      const similar = findSimilarTracks(seed, library, 5);
+      const speech = formatSimilarSpeech(seed, similar);
+      return { handled: true, actionName: 'find_similar_tracks', speechReply: speech, data: similar, status: 'success', verified: true };
     },
   },
 ];
