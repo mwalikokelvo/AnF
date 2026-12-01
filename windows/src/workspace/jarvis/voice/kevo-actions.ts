@@ -48,6 +48,10 @@ import { formatWhatsPlaying } from './kevo-whats-playing';
 import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
+import { readClipboard, writeClipboard, formatClipboardReply } from './kevo-clipboard';
+import { addTracksToPlaylist, formatPlaylistCreated, searchOpenTracks } from './kevo-playlist';
+import { getSystemStatus, formatSystemStatus } from './kevo-system-status';
+
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
 import {
   createReminder,
@@ -890,6 +894,64 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     },
   },
   {
+
+  {
+    name: 'clipboard_read',
+    description: 'Read what is currently on the system clipboard and speak it.',
+    parameters: { type: 'object', properties: {}, required: [] },
+    async execute() {
+      const text = await readClipboard();
+      return { actionName: 'clipboard_read', speechReply: formatClipboardReply(text), status: 'success' as const };
+    },
+  },
+  {
+    name: 'clipboard_write',
+    description: 'Copy the given text onto the system clipboard.',
+    parameters: {
+      type: 'object',
+      properties: { text: { type: 'string', description: 'Text to copy' } },
+      required: ['text'],
+    },
+    async execute(args) {
+      const ok = await writeClipboard(String(args.text || ''));
+      return {
+        actionName: 'clipboard_write',
+        speechReply: ok ? 'Copied to your clipboard.' : 'I could not copy that.',
+        status: ok ? 'success' as const : 'failure' as const,
+      };
+    },
+  },
+  {
+    name: 'playlist_create_from_query',
+    description: 'Create or update a local playlist with tracks matching a search query from open sources (Audius/Archive style).',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Playlist name' },
+        query: { type: 'string', description: 'What kind of music to add' },
+      },
+      required: ['name', 'query'],
+    },
+    async execute(args) {
+      const tracks = await searchOpenTracks(String(args.query || ''));
+      const added = addTracksToPlaylist(String(args.name || 'Untitled'), tracks);
+      return {
+        actionName: 'playlist_create_from_query',
+        speechReply: formatPlaylistCreated(String(args.name || 'Untitled'), added),
+        status: 'success' as const,
+      };
+    },
+  },
+  {
+    name: 'system_status',
+    description: 'Report battery level, free disk space and uptime.',
+    parameters: { type: 'object', properties: {}, required: [] },
+    async execute() {
+      const status = await getSystemStatus();
+      return { actionName: 'system_status', speechReply: formatSystemStatus(status), status: 'success' as const };
+    },
+  },
+
     name: 'help',
     description: 'Explains what Kevo can do and summarizes capabilities.',
     parameters: {
