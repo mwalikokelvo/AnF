@@ -35,6 +35,10 @@
  */
 
 import type { JarvisActionContext } from './jarvis-voice-agent';
+
+import { getWeather, formatWeather, parseWeatherRequest } from './kevo-weather';
+import { getHeadlines, formatHeadlines, parseNewsRequest } from './kevo-news';
+import { calculate, parseCalcRequest } from './kevo-calc';
 import { searchAudiusTracks, formatAudiusResults } from './audius-search';
 import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber } from './kevo-randomizer';
@@ -67,7 +71,115 @@ import {
 export interface JSONSchemaParameter {
   type: string;
   description?: string;
-  enum?: string[];
+  enum?: string[
+  {
+    name: 'get_weather',
+    description: 'Gets the current weather and short forecast for a city using Open-Meteo (no key).',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City or place name, e.g. London or Nairobi' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_weather', speechReply: 'Which place, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      try {
+        const w = await getWeather(place);
+        if (!w) return { handled: false, actionName: 'get_weather', speechReply: `I could not find weather for ${place}.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
+        return { handled: true, actionName: 'get_weather', speechReply: formatWeather(w), status: 'success', verified: true, data: w };
+      } catch (err: any) {
+        return { handled: false, actionName: 'get_weather', speechReply: `Weather lookup failed: ${err.message || err}`, status: 'failure', verified: false, error: String(err), reason: 'EXECUTION_FAILED' };
+      }
+    },
+  },
+  {
+    name: 'get_news',
+    description: 'Reads the latest world news headlines from BBC RSS.',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: unknown, _ctx: JarvisActionContext) => {
+      try {
+        const items = await getHeadlines();
+        return { handled: true, actionName: 'get_news', speechReply: formatHeadlines(items), status: 'success', verified: true, data: items };
+      } catch (err: any) {
+        return { handled: false, actionName: 'get_news', speechReply: 'I could not fetch the news right now.', status: 'failure', verified: false, error: String(err), reason: 'EXECUTION_FAILED' };
+      }
+    },
+  },
+  {
+    name: 'calculate',
+    description: 'Performs basic arithmetic: sums, percentages, etc. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        expression: { type: 'string', description: 'Math expression like "15 percent of 200" or "2 plus 2"' },
+      },
+      required: ['expression'],
+    },
+    execute: async (args: { expression: string }, _ctx: JarvisActionContext) => {
+      const expr = (args?.expression || '').trim();
+      if (!expr) return { handled: false, actionName: 'calculate', speechReply: 'What would you like me to calculate?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const result = calculate(expr);
+      if (!result) return { handled: false, actionName: 'calculate', speechReply: 'I could not calculate that expression.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      return { handled: true, actionName: 'calculate', speechReply: result, status: 'success', verified: true };
+    },
+  },
+  {
+    name: 'get_weather',
+    description: 'Gets the current weather and short forecast for a city using Open-Meteo (no key).',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City or place name, e.g. London or Nairobi' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_weather', speechReply: 'Which place, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      try {
+        const w = await getWeather(place);
+        if (!w) return { handled: false, actionName: 'get_weather', speechReply: `I could not find weather for ${place}.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
+        return { handled: true, actionName: 'get_weather', speechReply: formatWeather(w), status: 'success', verified: true, data: w };
+      } catch (err: any) {
+        return { handled: false, actionName: 'get_weather', speechReply: `Weather lookup failed: ${err.message || err}`, status: 'failure', verified: false, error: String(err), reason: 'EXECUTION_FAILED' };
+      }
+    },
+  },
+  {
+    name: 'get_news',
+    description: 'Reads the latest world news headlines from BBC RSS.',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: unknown, _ctx: JarvisActionContext) => {
+      try {
+        const items = await getHeadlines();
+        return { handled: true, actionName: 'get_news', speechReply: formatHeadlines(items), status: 'success', verified: true, data: items };
+      } catch (err: any) {
+        return { handled: false, actionName: 'get_news', speechReply: 'I could not fetch the news right now.', status: 'failure', verified: false, error: String(err), reason: 'EXECUTION_FAILED' };
+      }
+    },
+  },
+  {
+    name: 'calculate',
+    description: 'Performs basic arithmetic: sums, percentages, etc. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        expression: { type: 'string', description: 'Math expression like "15 percent of 200" or "2 plus 2"' },
+      },
+      required: ['expression'],
+    },
+    execute: async (args: { expression: string }, _ctx: JarvisActionContext) => {
+      const expr = (args?.expression || '').trim();
+      if (!expr) return { handled: false, actionName: 'calculate', speechReply: 'What would you like me to calculate?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const result = calculate(expr);
+      if (!result) return { handled: false, actionName: 'calculate', speechReply: 'I could not calculate that expression.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      return { handled: true, actionName: 'calculate', speechReply: result, status: 'success', verified: true };
+    },
+  },
+
+];
 }
 
 export interface JSONSchemaObject {
@@ -1856,6 +1968,60 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       };
     },
   },
+  {
+    name: 'get_weather',
+    description: 'Gets the current weather and short forecast for a city using Open-Meteo (no key).',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City or place name, e.g. London or Nairobi' },
+      },
+      required: ['place'],
+    },
+    execute: async (args: { place: string }, _ctx: JarvisActionContext) => {
+      const place = (args?.place || '').trim();
+      if (!place) return { handled: false, actionName: 'get_weather', speechReply: 'Which place, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      try {
+        const w = await getWeather(place);
+        if (!w) return { handled: false, actionName: 'get_weather', speechReply: `I could not find weather for ${place}.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
+        return { handled: true, actionName: 'get_weather', speechReply: formatWeather(w), status: 'success', verified: true, data: w };
+      } catch (err: any) {
+        return { handled: false, actionName: 'get_weather', speechReply: `Weather lookup failed: ${err.message || err}`, status: 'failure', verified: false, error: String(err), reason: 'EXECUTION_FAILED' };
+      }
+    },
+  },
+  {
+    name: 'get_news',
+    description: 'Reads the latest world news headlines from BBC RSS.',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: unknown, _ctx: JarvisActionContext) => {
+      try {
+        const items = await getHeadlines();
+        return { handled: true, actionName: 'get_news', speechReply: formatHeadlines(items), status: 'success', verified: true, data: items };
+      } catch (err: any) {
+        return { handled: false, actionName: 'get_news', speechReply: 'I could not fetch the news right now.', status: 'failure', verified: false, error: String(err), reason: 'EXECUTION_FAILED' };
+      }
+    },
+  },
+  {
+    name: 'calculate',
+    description: 'Performs basic arithmetic: sums, percentages, etc. Offline.',
+    parameters: {
+      type: 'object',
+      properties: {
+        expression: { type: 'string', description: 'Math expression like "15 percent of 200" or "2 plus 2"' },
+      },
+      required: ['expression'],
+    },
+    execute: async (args: { expression: string }, _ctx: JarvisActionContext) => {
+      const expr = (args?.expression || '').trim();
+      if (!expr) return { handled: false, actionName: 'calculate', speechReply: 'What would you like me to calculate?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      const result = calculate(expr);
+      if (!result) return { handled: false, actionName: 'calculate', speechReply: 'I could not calculate that expression.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+      return { handled: true, actionName: 'calculate', speechReply: result, status: 'success', verified: true };
+    },
+  },
+
 ];
 
 /** Map of action name to definition for O(1) lookup. */
