@@ -2355,3 +2355,7 @@ Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.
 - Checks: local `cargo audit --file windows/Cargo.lock` exit 0 (0 vulnerabilities, 10 allowed warnings); `cargo metadata --locked` OK; `npm audit --prefix windows` 0 vulnerabilities; `node scripts/check-release.mjs` 12/12. No Rust source or manifest change.
 - PR #293 open against `main` from `fix/dependency-audit`; owner to review/merge.
 
+
+### Grok branch grok/kevo-weather-music-recs-style
+Added three positive Kevo capabilities (weather via Open-Meteo, mood music recs via Audius, enhanced briefing). Tests in voice/__tests__. Never pushed to main.
+

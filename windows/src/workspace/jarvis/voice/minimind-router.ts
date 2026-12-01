@@ -22,6 +22,8 @@ export type KevoIntentType =
   | 'RANDOM_ADVICE'
   | 'TODAY_IN_HISTORY'
   | 'TRANSCRIBE_VIDEO'
+  | 'GET_WEATHER'
+  | 'RECOMMEND_MUSIC'
   | 'DEEP_CHAT';
 
 export interface IntentResult {
@@ -131,6 +133,19 @@ export function classifyKevoIntent(utterance: string): IntentResult {
       slots: { url: transMatch[1] },
       isInstantCommand: true,
     };
+  }
+
+  // Weather
+  const weatherMatch = text.match(/^(?:what(?:'s| is) the weather(?: in (.+))?|weather(?: in (.+))?)$/);
+  if (weatherMatch) {
+    const loc = (weatherMatch[1] || weatherMatch[2] || '').trim();
+    return { intent: 'GET_WEATHER', confidence: 0.95, slots: loc ? { location: loc } : {}, isInstantCommand: true };
+  }
+
+  // Music recommendations
+  const moodMatch = text.match(/(?:recommend|suggest|play something|music for) (?:some )?(.+)/);
+  if (moodMatch) {
+    return { intent: 'RECOMMEND_MUSIC', confidence: 0.9, slots: { mood: moodMatch[1].trim() }, isInstantCommand: true };
   }
 
   // 8. Otherwise route to full AI chat

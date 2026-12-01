@@ -36,6 +36,9 @@
 
 import type { JarvisActionContext } from './jarvis-voice-agent';
 import { searchAudiusTracks, formatAudiusResults } from './audius-search';
+import { getWeather, formatWeather } from './kevo-weather';
+import { recommendForMood, formatRecommendations } from './kevo-music-recs';
+import { buildDailyBriefing } from './kevo-daily-brief';
 import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber } from './kevo-randomizer';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
@@ -1321,6 +1324,92 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           reason: 'EXECUTION_FAILED',
         };
       }
+    },
+  },
+  {
+    name: 'get_weather',
+    description: 'Gets the current weather and today high/low for a location using free Open-Meteo.',
+    parameters: {
+      type: 'object',
+      properties: {
+        location: { type: 'string', description: 'City or place name' },
+      },
+      required: ['location'],
+    },
+    execute: async (args: { location: string }, _ctx: JarvisActionContext) => {
+      const loc = (args?.location || '').trim();
+      if (!loc) {
+        return {
+          handled: false,
+          actionName: 'get_weather',
+          speechReply: 'Which place should I check the weather for, sir?',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      const w = await getWeather(loc);
+      if (!w) {
+        return {
+          handled: false,
+          actionName: 'get_weather',
+          speechReply: `I could not get the weather for ${loc} right now.`,
+          status: 'failure',
+          verified: false,
+          reason: 'LOOKUP_FAILED',
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'get_weather',
+        speechReply: formatWeather(w),
+        data: w,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'recommend_music',
+    description: 'Recommends tracks for a mood using free Audius search.',
+    parameters: {
+      type: 'object',
+      properties: {
+        mood: { type: 'string', description: 'Mood such as happy, focus, chill, energetic' },
+      },
+      required: ['mood'],
+    },
+    execute: async (args: { mood: string }, _ctx: JarvisActionContext) => {
+      const mood = (args?.mood || 'default').trim();
+      const recs = await recommendForMood(mood, 3);
+      return {
+        handled: true,
+        actionName: 'recommend_music',
+        speechReply: formatRecommendations(recs),
+        data: recs,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'enhanced_briefing',
+    description: 'Gives an enhanced daily briefing that can include weather.',
+    parameters: {
+      type: 'object',
+      properties: {
+        location: { type: 'string', description: 'Optional location for weather in the briefing' },
+      },
+    },
+    execute: async (args: { location?: string }, _ctx: JarvisActionContext) => {
+      const speech = await buildDailyBriefing({ location: args?.location, includeWeather: true });
+      return {
+        handled: true,
+        actionName: 'enhanced_briefing',
+        speechReply: speech,
+        status: 'success',
+        verified: true,
+      };
     },
   },
   {

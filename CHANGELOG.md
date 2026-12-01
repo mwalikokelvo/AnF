@@ -64,3 +64,10 @@
 - Windows build artifacts are now downloadable from a manual CI run — thanks @MysJofR
 - Any agent can talk to Mochi: tag a hook payload with `coucou_agent` (e.g. `nb-hook --agent my-agent`) and it gets its own pill in the island (#7, #9) — thanks @lacatu5
 - Gemini CLI and Antigravity (agy) hook support on macOS: install from Settings and their sessions show up in the island — thanks @corefusiion
+
+## Unreleased — Kevo weather, music recommendations and enhanced briefing
+- Add get_weather action using free Open-Meteo (no key).
+- Add recommend_music action for mood-based Audius suggestions.
+- Add enhanced_briefing that can include weather.
+- Instant intent routing for weather and music recommendations.
+
