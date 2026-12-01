@@ -2069,7 +2069,66 @@ export async function executeKevoToolCalls(
 
 /** Parses raw OpenAI-compatible response into KevoAskReply, handling standard tool_calls and inline <tool_call> tags. */
 export function parseKevoAskResponse(response: any): KevoAskReply {
-  const toolCalls: KevoToolCall[] = [];
+  const toolCalls: KevoToolCall[] = [
+  {
+    name: 'get_weather',
+    description: 'Gets the current weather for a place using the free Open-Meteo service. Defaults to London if no place is given.',
+    parameters: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: 'City or place name, optional' },
+      },
+    },
+    execute: async (args: { place?: string }, ctx: JarvisActionContext) => {
+      const { fetchWeather, formatWeather, isWeatherRequest } = await import('./kevo-weather');
+      const place = (args?.place || '').trim() || undefined;
+      if (ctx?.dryRun) {
+        return { handled: true, actionName: 'get_weather', speechReply: 'The weather is mild, sir.', status: 'success', verified: true };
+      }
+      const result = await fetchWeather(place);
+      if (typeof result === 'string') {
+        return { handled: false, actionName: 'get_weather', speechReply: result, status: 'failure', verified: false, reason: 'LOOKUP_FAILED' };
+      }
+      return { handled: true, actionName: 'get_weather', speechReply: formatWeather(result), status: 'success', verified: true };
+    },
+  },
+  {
+    name: 'get_news',
+    description: 'Fetches the latest news headlines from BBC News via a free RSS proxy.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: Record<string, never>, ctx: JarvisActionContext) => {
+      const { fetchNews, formatNews } = await import('./kevo-news');
+      if (ctx?.dryRun) {
+        return { handled: true, actionName: 'get_news', speechReply: 'Here are the latest headlines, sir.', status: 'success', verified: true };
+      }
+      const result = await fetchNews(3);
+      if (typeof result === 'string') {
+        return { handled: false, actionName: 'get_news', speechReply: result, status: 'failure', verified: false, reason: 'LOOKUP_FAILED' };
+      }
+      return { handled: true, actionName: 'get_news', speechReply: formatNews(result), status: 'success', verified: true };
+    },
+  },
+  {
+    name: 'recommend_music',
+    description: 'Recommends music based on local listening history. Purely offline.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: Record<string, never>, ctx: JarvisActionContext) => {
+      const { recommendFromHistory, formatRecommendation } = await import('./kevo-music-recommend');
+      if (ctx?.dryRun) {
+        return { handled: true, actionName: 'recommend_music', speechReply: 'Based on your history, try some recent favorites, sir.', status: 'success', verified: true };
+      }
+      const history = (ctx as any)?.listeningHistory || [];
+      const tracks = recommendFromHistory(history, 3);
+      return { handled: true, actionName: 'recommend_music', speechReply: formatRecommendation(tracks), status: 'success', verified: true };
+    },
+  },
+];
   const choice = response?.choices?.[0]?.message;
   if (!choice) return { text: undefined, tool_calls: [] };
 
