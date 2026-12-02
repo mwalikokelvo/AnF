@@ -4,6 +4,8 @@
  * Ideas from Spotify radio/recommendations but implemented against local + open sources only.
  */
 
+import { bareRequest } from './kevo-fun';
+
 export interface TrackMeta {
   title: string;
   artist?: string;
@@ -23,13 +25,15 @@ export function recommendSimilar(current: TrackMeta | null, library: TrackMeta[]
   }
   const genre = (current.genre || '').toLowerCase();
   const artist = (current.artist || '').toLowerCase();
+  const album = (current.album || '').toLowerCase();
   const scored = library
     .filter(t => t.title !== current.title)
     .map(t => {
       let score = 0;
       if (genre && (t.genre || '').toLowerCase().includes(genre)) score += 2;
       if (artist && (t.artist || '').toLowerCase().includes(artist)) score += 3;
-      if ((t.album || '').toLowerCase() === (current.album || '').toLowerCase()) score += 1;
+      // An absent album is not a match: two tracks with no album metadata must not score here.
+      if (album && (t.album || '').toLowerCase() === album) score += 1;
       return { t, score };
     })
     .filter(x => x.score > 0)
@@ -44,6 +48,11 @@ export function recommendSimilar(current: TrackMeta | null, library: TrackMeta[]
   return { ok: true, speech: `Based on ${current.title}, you might like: ${list}, sir.`, suggestions: scored };
 }
 
+/**
+ * Music recommendations only, so "recommend a restaurant" or "can you recommend a book" reach the
+ * general assistant instead of getting a current-track answer.
+ */
 export function isRecommendRequest(lower: string): boolean {
-  return /\b(recommend|something like|similar to|play more like|music like)\b/.test(lower);
+  const said = bareRequest(lower);
+  return /^(?:(?:recommend|give me|find|show me)(?: me)? (?:some )?(?:music|a song|songs?|some songs|tracks?|something|more)(?: (?:like|similar to) (?:this|that)(?: (?:song|track))?)?|play (?:something|more) (?:like|similar to) (?:this|that)|play (?:some )?(?:music|a song|songs?|tracks?) (?:like|similar to) (?:this|that)|something (?:like|similar to) (?:this|that)|similar to (?:this|that)(?: (?:song|track))?|music (?:like|similar to) (?:this|that))$/.test(said);
 }
