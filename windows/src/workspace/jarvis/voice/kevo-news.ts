@@ -3,6 +3,9 @@
  * Parses simple XML without external deps. Inspired by Alexa/Siri news skills.
  */
 
+import { bareRequest } from './kevo-fun';
+import { onlineGet, type LookupFetch } from './kevo-online';
+
 export interface NewsItem {
   title: string;
   link: string;
@@ -25,15 +28,35 @@ function extractTag(xml: string, tag: string): string[] {
   return out;
 }
 
-export async function fetchHeadlines(limit = 3, fetchFn: typeof fetch = fetch): Promise<NewsResult> {
+/** Named and numeric XML entities, so Kevo speaks "Health & Science" and not "Health &amp; Science". */
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+export async function fetchHeadlines(limit = 3, fetchFn?: LookupFetch, timeoutMs = 8000): Promise<NewsResult> {
   try {
     const url = 'https://feeds.bbci.co.uk/news/rss.xml';
-    const res = await fetchFn(url);
+    // onlineGet bounds the request at 8 seconds, like every other Kevo lookup.
+    const res = await onlineGet(url, 'the news feed', fetchFn, undefined, timeoutMs);
     if (!res.ok) return { ok: false, speech: `The news feed answered ${res.status}, sir.` };
-    const xml = await res.text();
-    const titles = extractTag(xml, 'title').slice(1, limit + 1); // skip channel title
-    const links = extractTag(xml, 'link').slice(1, limit + 1);
-    const items: NewsItem[] = titles.map((title, i) => ({ title, link: links[i] || '' }));
+    const xml = (await res.text?.()) ?? '';
+    if (!xml) return { ok: false, speech: 'No headlines found, sir.' };
+    // Read the title and link inside each <item>, so the channel title and the
+    // image title never become "headlines".
+    const items: NewsItem[] = [];
+    for (const m of xml.matchAll(/<item[\s>][\s\S]*?<\/item>/gi)) {
+      const title = decodeXmlEntities(extractTag(m[0], 'title')[0] ?? '').trim();
+      const link = extractTag(m[0], 'link')[0] ?? '';
+      if (title) items.push({ title, link });
+      if (items.length >= limit) break;
+    }
     if (!items.length) return { ok: false, speech: 'No headlines found, sir.' };
     const speech = `Here are the top headlines, sir. ${items.map((it, i) => `${i + 1}. ${it.title}`).join('. ')}.`;
     return { ok: true, speech, items };
@@ -42,6 +65,8 @@ export async function fetchHeadlines(limit = 3, fetchFn: typeof fetch = fetch): 
   }
 }
 
+/** "latest headlines", "tell me the news", "what's happening", "today's news". A bare "news" inside another question goes to the AI. */
 export function isNewsRequest(lower: string): boolean {
-  return /\b(news|headlines|what(?:'s| is) happening|latest news|today(?:'s| s) news)\b/.test(lower);
+  const said = bareRequest(lower);
+  return /^(?:(?:tell|give) me (?:the )?(?:latest |today(?:'s)? )?(?:news|headlines)|(?:the )?(?:latest |today(?:'s)? )?(?:news|headlines)|what(?:'s| is) (?:happening|the (?:latest )?news|in the news)(?: today)?|today(?:'s)? news)$/.test(said);
 }
