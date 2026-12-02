@@ -69,3 +69,9 @@
 - Weather reuses the existing Open-Meteo implementation (place names, tomorrow, on/off switch); no duplicate weather module.
 - BBC RSS headlines, wired into the voice dispatcher and the action list behind the online lookups switch; the BBC feed host is in the Tauri CSP.
 - Local library similar-track recommendations ("play something like this"), from the Music Hub library by artist, genre and album.
+
+## Unreleased — Kevo chain, playlists and digest
+- Multi-action chaining: parse "and"/"then" into sequential safe commands.
+- Local playlist creation from Music Hub library by genre/artist/title via voice.
+- Morning digest combining time, weather, news, shopping list and advice.
+
