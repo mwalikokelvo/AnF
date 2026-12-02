@@ -39,3 +39,17 @@ test('CSP keeps the main-branch baseline and enumerates network hosts', () => {
   }
   assert.ok(connect.has('https://lrclib.net'));
 });
+
+test('CSP allows the BBC news feed Kevo reads headlines from', () => {
+  for (const key of ['csp', 'devCsp']) {
+    const text: string = conf.app.security[key];
+    const connect = new Set(
+      (text
+        .split(';')
+        .map((d) => d.trim().split(/\s+/))
+        .find((d) => d[0] === 'connect-src') ?? []
+      ).slice(1)
+    );
+    assert.ok(connect.has('https://feeds.bbci.co.uk'), `${key} connect-src must allow the BBC news feed`);
+  }
+});
