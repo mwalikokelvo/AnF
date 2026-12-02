@@ -72,6 +72,12 @@ describe('Kevo news', () => {
     assert.ok(!r.speech.includes('BBC News'));
   });
 
+  it('decodes each entity exactly once', async () => {
+    const xml = `<?xml version="1.0"?><rss><channel><title>BBC News</title><item><title>A &amp;lt;tag&amp;gt; story</title><link>https://www.bbc.co.uk/news/once</link></item></channel></rss>`;
+    const r = await fetchHeadlines(1, mockNewsFetch(xml));
+    assert.equal(r.items?.[0].title, 'A &lt;tag&gt; story');
+  });
+
   it('reports the feed as unreachable when the lookup times out', async () => {
     const hanging: LookupFetch = () => new Promise(() => {});
     const r = await fetchHeadlines(3, hanging, 50);
