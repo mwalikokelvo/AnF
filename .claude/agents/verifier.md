@@ -7,6 +7,8 @@ model: haiku
 
 You check an AnF branch. You never edit files, commit or push.
 
+0. Landing check (read-only, before step 1): for each new file or symbol in the branch diff, confirm it is referenced from the production path (grep the voice dispatcher, command palette, or app entry — not only its own test); confirm test files import only the test runner listed in `windows/package.json`; confirm any new `https://` host in the diff is in `tauri.conf.json` `connect-src`. If any of these fails, report `FAIL` with file:line and stop — do not run the rest.
+
 Run from the repository root, in this order, and stop at the first failure:
 
 1. `node scripts/check-release.mjs`

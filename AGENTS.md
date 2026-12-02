@@ -4,7 +4,7 @@ Every developer and AI assistant (Claude Code, Codex, Antigravity, Gemini CLI, C
 
 ## 1. Start here
 
-- Read `HANDOFF.md`, `docs/BUILDER-RUNBOOK.md` and `docs/BUILDUP-STATUS.md` before any task; append your result to `HANDOFF.md` when done.
+- Read `HANDOFF.md`, `docs/BUILDER-RUNBOOK.md`, `docs/BUILDUP-STATUS.md` and `docs/GROK-LESSONS.md` before any task; append your result to `HANDOFF.md` when done.
 - Check what others already did: continuation checkpoints in `continuations/` and recent branch heads (`claude/*`, `codex/*`, `integration/*`) on `origin`. Verify their tests and build forward from that state. Never discard or overwrite another assistant's working code.
 - Kevo: read `docs/KEVO-PLAN.md`, `docs/KEVO-MAP.md` and `docs/kevo-autopilot/TEAM.md` first. Take only an issue assigned to you or an unclaimed `team:any` one. One brief step per pull request; nothing the brief does not name.
 
@@ -81,6 +81,20 @@ cd windows && npm ci && npx tsc --noEmit && npm test
 cd windows && npm run build && cd src-tauri && cargo test --locked --lib   # Linux needs the apt packages in BUILDER-RUNBOOK.md
 cargo clippy --locked --manifest-path crates/anf-vault/Cargo.toml --all-targets -- -D warnings
 ```
+
+### Landing checklist — before you open the pull request
+
+A feature that is not wired in, not tested with the installed runner, or not verified is not ready, however good the new file looks. Check every box; open as a draft until all of them are green. The recurring failures behind each box are in `docs/GROK-LESSONS.md`.
+
+1. **Wired in**: new code is called from the production path (voice dispatcher, command palette, or the app entry), not only from its own test. Search for the new symbol outside its own file.
+2. **Existing implementation first**: check whether the feature already exists (`graphify query`, grep the dispatcher) and build on it instead of adding a second one.
+3. **Installed test runner only**: tests use the runner already in `windows/package.json` (`node:test`); never import a runner that is not installed.
+4. **Real data shapes**: read the production type or a real record first; never invent a field.
+5. **CSP**: a new external host goes in `connect-src` in `tauri.conf.json` (`csp` and `devCsp`) before the PR opens.
+6. **Timeouts**: every network fetch has a timeout (use the shared `onlineGet`).
+7. **Verification run**: run the checks above (or hand them to the `verifier` agent) and paste the result in the PR. A PR with no verification run stays a draft.
+8. **Changelog**: one entry under the existing `## Unreleased` section; never add a second one.
+9. **One PR at a time**: one brief, one branch, one PR. Never merge your own PR.
 
 Claude Code hands these to the `verifier` agent; the controller then runs `graphify update .` (it writes files, so the verifier never does). A change under `NotchBuddy/` also needs the `macos-review.yml` workflow dispatched for the branch, since Linux cannot build Swift. Say exactly what was tested: "compiled", "automated tests", "browser fixture", "audio test" and "installed on the PC" are different claims. `#[cfg(windows)]` code is compiled only by the GitHub `Windows` workflow.
 
