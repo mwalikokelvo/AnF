@@ -29,15 +29,15 @@ function extractTag(xml: string, tag: string): string[] {
 }
 
 /** Named and numeric XML entities, so Kevo speaks "Health & Science" and not "Health &amp; Science". */
+const NAMED_XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
 function decodeXmlEntities(text: string): string {
-  return text
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_m, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+  // One pass: each entity is decoded exactly once, so `&amp;lt;` stays `&lt;` and never becomes `<`.
+  return text.replace(/&(?:#x([0-9a-fA-F]+);|#(\d+);|(amp|lt|gt|quot|apos);)/g, (_m, hex: string, dec: string, named: string) => {
+    if (hex) return String.fromCodePoint(Number.parseInt(hex, 16));
+    if (dec) return String.fromCodePoint(Number.parseInt(dec, 10));
+    return NAMED_XML_ENTITIES[named] ?? _m;
+  });
 }
 
 export async function fetchHeadlines(limit = 3, fetchFn?: LookupFetch, timeoutMs = 8000): Promise<NewsResult> {
