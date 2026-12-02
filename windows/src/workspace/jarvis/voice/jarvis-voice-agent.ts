@@ -19,6 +19,8 @@ import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
 import { isWhatsPlayingRequest, formatWhatsPlaying } from './kevo-whats-playing';
 import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
+import { fetchHeadlines, isNewsRequest } from './kevo-news';
+import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import {
   createReminder,
   listReminders,
@@ -55,7 +57,9 @@ export interface JarvisActionContext {
   /** Skips to the previous music track. */
   previousTrack?: () => void;
   /** Returns the currently playing or loaded music track from Music Hub, or null if nothing is playing. */
-  getCurrentTrack?: () => { title: string; artist?: string; album?: string } | null;
+  getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string } | null;
+  /** The Music Hub library as plain track metadata, for "play something like this". Empty when the hub has no tracks. */
+  getMusicLibrary?: () => TrackMeta[];
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
   setMusicVolume?: (change: VolumeRequest) => number;
   searchMusic?: (query: string) => Promise<boolean>;
@@ -349,7 +353,7 @@ export class JarvisVoiceAgent {
     if (/^(help|(\S+ ){0,2}what (else )?can (you|i) (do|say|ask)|what do you do)$/.test(lower)
       // "Which task can you do?", "what kind of things can you help me with", "what are you able to do"
       || /^(\S+ ){0,2}(what|which)( \S+){0,3} (can|could) you (do|handle|help( me)?( with)?)( for me)?$|^what are you (able to do|capable of|good at)$/.test(lower)) {
-      return done('help', 'I can open apps and places in AnF, play or pause music, change the volume, search your notes or the web, take a note, set a timer, do sums, tell the time and date, check the weather, tell a joke or a fact, roll dice, and answer questions.');
+      return done('help', 'I can open apps and places in AnF, play or pause music, change the volume, search your notes or the web, take a note, set a timer, do sums, tell the time and date, check the weather, read the news headlines, suggest music like the track playing, tell a joke or a fact, roll dice, and answer questions.');
     }
 
     // Questions about hearing it: the answer is how the microphone works, which the AI does not know.
@@ -887,6 +891,15 @@ export class JarvisVoiceAgent {
       );
     }
 
+    // Online, behind the online lookups switch: BBC headlines.
+    if (isNewsRequest(lower)) {
+      if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: 'news_headlines', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      const asked = this.generation;
+      const news = await fetchHeadlines();
+      if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+      return { handled: true, actionName: 'news_headlines', speechReply: news.speech, status: news.ok ? 'success' : 'failure', verified: news.ok, data: news.items ? { items: news.items } : undefined };
+    }
+
     if (isCoinFlipRequest(lower)) {
       const coin = flipCoin();
       return { handled: true, actionName: 'flip_coin', speechReply: coin.speech, status: 'success', verified: true, data: { outcome: coin.outcome } };
@@ -1004,6 +1017,15 @@ export class JarvisVoiceAgent {
         actionName: 'briefing',
         speechReply: 'Good morning, sir. All systems nominal. Ready for your command.',
       };
+    }
+
+    // "Play something like this", "recommend some music like this": similar tracks from the Music Hub library.
+    // Before the music commands below, or "play something like this" would be heard as a search for that phrase.
+    if (isRecommendRequest(lower)) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+      const library = this.context.getMusicLibrary ? this.context.getMusicLibrary() : [];
+      const res = recommendSimilar(track, library);
+      return { handled: true, actionName: 'recommend_similar', speechReply: res.speech, status: 'success', verified: true, data: res.suggestions ? { suggestions: res.suggestions } : undefined };
     }
 
     // 2. Music & Media Commands
