@@ -1,6 +1,6 @@
 name: Release Drafter
 
-tagPattern: '^v?(\d+)\.(\d+)\.(\d+)(-[a-z]+)?$'
+tag-template: 'v$RESOLVED_VERSION'
 
 categories:
   - title: "🚀 Features & Capabilities"
@@ -23,4 +23,4 @@ template: |
 
   $CHANGES
 
-  **Full Changelog**: https://github.com/$OWNER/$REPOSITORY/compare/$PREV_TAG...v$NEXT_VERSION
+  **Full Changelog**: https://github.com/$OWNER/$REPOSITORY/compare/$PREVIOUS_TAG...v$RESOLVED_VERSION
