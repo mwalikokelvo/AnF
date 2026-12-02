@@ -31,6 +31,8 @@
  * - whats_playing: report currently playing track
  * - convert_units: length, mass and temperature, offline
  * - random_advice: life advice and tips (online/offline)
+ * - news_headlines: BBC top headlines (online, when online lookups are on)
+ * - recommend_similar: similar tracks from the Music Hub library
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -47,6 +49,8 @@ import { currencyCode, convertCurrency, formatConversion } from './kevo-currency
 import { formatWhatsPlaying } from './kevo-whats-playing';
 import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
+import { fetchHeadlines } from './kevo-news';
+import { recommendSimilar } from './kevo-recommend';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
 import {
@@ -1222,6 +1226,55 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: 'success',
         verified: true,
         data: { advice },
+      };
+    },
+  },
+  {
+    name: 'news_headlines',
+    description: 'Reads the top BBC news headlines (online, when online lookups are on).',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('news_headlines');
+      const result = await fetchHeadlines();
+      return {
+        handled: true,
+        actionName: 'news_headlines',
+        speechReply: result.speech,
+        status: result.ok ? 'success' : 'failure',
+        verified: result.ok,
+        data: result.items ? { items: result.items } : undefined,
+      };
+    },
+  },
+  {
+    name: 'recommend_similar',
+    description: 'Suggests tracks from the local Music Hub library similar to the currently playing track, by artist, genre and album.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      const track = ctx.getCurrentTrack ? ctx.getCurrentTrack() : null;
+      if (!ctx.getMusicLibrary) {
+        return {
+          handled: true,
+          actionName: 'recommend_similar',
+          speechReply: 'Recommendations need the Music Hub library, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const res = recommendSimilar(track, ctx.getMusicLibrary());
+      return {
+        handled: true,
+        actionName: 'recommend_similar',
+        speechReply: res.speech,
+        status: 'success',
+        verified: true,
+        data: res.suggestions ? { suggestions: res.suggestions } : undefined,
       };
     },
   },
