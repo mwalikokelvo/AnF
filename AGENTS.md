@@ -5,7 +5,7 @@ Every developer and AI assistant (Claude Code, Codex, Antigravity, Gemini CLI, C
 ## 1. Start here
 
 - Read `HANDOFF.md`, `docs/BUILDER-RUNBOOK.md`, `docs/BUILDUP-STATUS.md` and `docs/GROK-LESSONS.md` before any task; append your result to `HANDOFF.md` when done.
-- Check what others already did: continuation checkpoints in `continuations/` and recent branch heads (`claude/*`, `codex/*`, `integration/*`) on `origin`. Verify their tests and build forward from that state. Never discard or overwrite another assistant's working code.
+- Check what others already did: continuation checkpoints in `continuations/` and recent branch heads (`claude/*`, `codex/*`, `integration/*`) on `origin`. Verify their tests and build forward from that state. Never discard or overwrite another assistant's working code. For Grok/Kevo work, check `integration/grok-kevo` first — see §10.
 - Kevo: read `docs/KEVO-PLAN.md`, `docs/KEVO-MAP.md` and `docs/kevo-autopilot/TEAM.md` first. Take only an issue assigned to you or an unclaimed `team:any` one. One brief step per pull request; nothing the brief does not name.
 
 ## 2. Where things are
@@ -21,6 +21,7 @@ Every developer and AI assistant (Claude Code, Codex, Antigravity, Gemini CLI, C
 
 - **`main` is locked** (owner, 16 Nov 2026): never push to it, never force-push. Branch, open a pull request, merge only with green checks and a review by an assistant that did not write it. Never merge your own pull request, except the Kevo autopilot under `docs/kevo-autopilot/AUTOPILOT.md`.
 - Branch prefixes: `claude/`, `codex/`, `hermes/`, `agy/` (Antigravity/Gemini), `cursor/` or `grok/`, `copilot/`, `jules/`, `integration/`.
+- Grok/Kevo additions land on `integration/grok-kevo` (see §10), never as a pull request from a `grok/` feature branch.
 - Commit working increments with passing tests and push before you run out of quota; write what is left in `HANDOFF.md`.
 - Do not run `cargo build` or `npm run pack` while another assistant's build runs on the same machine: target folders lock.
 
@@ -94,7 +95,7 @@ A feature that is not wired in, not tested with the installed runner, or not ver
 6. **Timeouts**: every network fetch has a timeout (use the shared `onlineGet`).
 7. **Verification run**: run the checks above (or hand them to the `verifier` agent) and paste the result in the PR. A PR with no verification run stays a draft.
 8. **Changelog**: one entry under the existing `## Unreleased` section; never add a second one.
-9. **One PR at a time**: one brief, one branch, one PR. Never merge your own PR.
+9. **One PR at a time**: one brief, one branch, one PR. Never merge your own PR. Grok/Kevo additions are the exception: they accumulate on `integration/grok-kevo` (see §10) and the staging pull request is opened automatically when it is big enough.
 
 Claude Code hands these to the `verifier` agent; the controller then runs `graphify update .` (it writes files, so the verifier never does). A change under `NotchBuddy/` also needs the `macos-review.yml` workflow dispatched for the branch, since Linux cannot build Swift. Say exactly what was tested: "compiled", "automated tests", "browser fixture", "audio test" and "installed on the PC" are different claims. `#[cfg(windows)]` code is compiled only by the GitHub `Windows` workflow.
 
@@ -104,3 +105,14 @@ Claude Code hands these to the `verifier` agent; the controller then runs `graph
 - Release reports lead with working download links and correct platform/version labels. A review build is not a verified release.
 - Once a newer build is installed and runs, clear the older build's files from the owner's devices (`docs/BUILDER-RUNBOOK.md`, "Clearing superseded builds"). Keep the newest build, the source checkout, user data backups and signing keys.
 - After a release, report it back to the primary AnF conversation.
+
+## 10. Grok/Kevo staging branch
+
+Grok and Kevo additions arrive as small drips (one voice helper, one weather module, one news feed). Each drip used to open its own pull request, and most of them landed unwired, untested with the installed runner, or with the wrong data shape. Instead, they now collect in one place and become one pull request when they are big enough.
+
+- **The one place is `integration/grok-kevo`**, a long-lived branch off `main`. It is the only place Grok/Kevo additions go.
+- **Check staging first.** Before starting Grok/Kevo work, read what is already on `integration/grok-kevo` (and `docs/GROK-LESSONS.md`). If the feature, or a version of it, is already there, build on it — never add a second copy.
+- **One Ponytail commit per addition**, wired into the production path (voice dispatcher, command palette, or the app entry — `jarvis-voice-agent.ts` / `kevo-actions.ts` for Kevo work) and passing the §8 landing checklist, including the installed test runner (`node:test`) and real data shapes. A commit that is not wired in does not go on staging. Grok's standing instruction to add at least three features per run still applies — as three separate Ponytail commits on staging, each wired in and passing §8, not as one unwired bundle.
+- **Never open a pull request from a `grok/` feature branch**, and never push to `main`. Small `grok/` branches are for working out an idea only; the finished commit is cherry-picked or rebased onto `integration/grok-kevo`.
+- **The pull request opens automatically.** `.github/workflows/staging-auto-pr.yml` runs daily and on every push to `integration/grok-kevo`. When staging is big enough — 5 or more commits ahead of `main`, or 400 or more added lines, or the oldest unmerged commit is 7 or more days old, whichever comes first — it opens a **draft** pull request from staging to `main`. If a staging pull request is already open, it does nothing. It never merges anything: the draft stays a draft until the checks are green and an assistant that did not write it reviews it (§3).
+- **After the staging pull request merges, staging starts again.** The merged staging branch is deleted and recreated from the new `main` (same name, `integration/grok-kevo`), so the next cycle collects from a clean base. If staging conflicts with `main`, rebase staging onto `main`; never force-push `main`, and never merge `main` into staging just to quiet a conflict without checking the result still passes §8.
