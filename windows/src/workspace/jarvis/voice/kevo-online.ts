@@ -4,7 +4,8 @@
  * public service. Weather has its own switch.
  */
 
-export type LookupFetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+/** `text` is optional: only feeds that read raw text (BBC RSS) need it; the JSON lookups never do. */
+export type LookupFetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text?: () => Promise<string> }>;
 
 export const ONLINE_LOOKUPS_OFF =
   'Online lookups are off. They send what you ask about to free public services: Wikipedia, a dictionary, a currency rate service, a translation service and a trivia quiz. Say turn on online lookups to allow them.';

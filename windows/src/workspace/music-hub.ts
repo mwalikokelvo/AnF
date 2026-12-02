@@ -3274,8 +3274,10 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   step,
   getCurrentTrack: () =>
     current && playbackState !== 'idle' && playbackState !== 'ended' && playbackState !== 'error'
-      ? { title: current.title, artist: current.artist, album: current.album }
+      ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre }
       : null,
+  /** Kevo's "play something like this": the library as plain track metadata for similar-track recommendations. */
+  getLibraryTracks: () => tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album, genre: t.genre })),
   searchAndPlay: async (query: string): Promise<boolean> => {
    const q = query.trim();
    if (!q) return false;
