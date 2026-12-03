@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: never
 
@@ -23,9 +26,10 @@ jobs:
           fetch-depth: 0
 
       - name: Install Rust stable
-        uses: dtolnay/rust-action@stable
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          cache: false
+          toolchain: 1.99.0
+          components: clippy
 
       - name: Install Linux GUI dev packages (Ubuntu)
         if: runner.os == 'Linux'
@@ -34,6 +38,11 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
             libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            libgtk-layer-shell-dev \
+            librsvg2-dev \
+            libdbus-1-dev \
+            libasound2-dev \
             libglib2.0-dev \
             libpulse-dev \
             libssl-dev
@@ -51,12 +60,39 @@ jobs:
           npm run build
         working-directory: windows
 
+      - name: Prepare native bundle resources (placeholders for CI)
+        # tauri.conf.json bundles git-ignored files from windows/local-ai/ and
+        # windows/media/; a clean checkout lacks them and the native build
+        # fails while generating the Tauri context. docs/BUILDER-RUNBOOK.md:
+        # placeholder files are enough for `cargo test`.
+        # chat-template.jinja is tracked; the hook is built for real below.
+        shell: bash
+        working-directory: windows
+        run: |
+          mkdir -p local-ai media
+          : > local-ai/llama-server.exe
+          : > local-ai/placeholder.dll
+          : > local-ai/placeholder.rten
+          : > local-ai/NOTICE.txt
+          : > local-ai/LICENSE-placeholder.txt
+          : > media/ffmpeg.exe
+          : > media/SOURCES.txt
+          : > media/LICENSE-placeholder.txt
+
+      - name: Build coucou-hook (bundled resource)
+        # The app bundles target/release/coucou-hook(.exe) as a resource, and
+        # the native build refuses to run until that file exists (as in the
+        # Linux and Windows workflows).
+        run: cargo build --release --locked -p coucou-hook
+        working-directory: windows
+
       - name: Cargo check
         run: cargo check --all-targets --locked
         working-directory: windows/src-tauri
 
       - name: Cargo clippy (warnings as errors)
         run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: windows/src-tauri
 
       - name: Cargo test
         run: cargo test --locked
