@@ -1,0 +1,124 @@
+# Staging auto-PR — AnF
+#
+# Opens a DRAFT pull request from integration/grok-kevo to main when the
+# staging branch is big enough. It never merges anything.
+#
+# Triggers: daily at 08:00 UTC, on every push to integration/grok-kevo,
+# and manually (workflow_dispatch).
+#
+# Threshold (whichever comes first):
+#   - 5 or more commits ahead of main, OR
+#   - 400 or more added lines vs main, OR
+#   - oldest unmerged commit is 7 or more days old.
+# If a staging PR is already open, it does nothing.
+#
+# IMPORTANT: scheduled workflows only run from the DEFAULT branch. This file
+# must be on main before the daily schedule will fire. See README.md.
+
+name: Staging auto-PR
+
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  push:
+    branches:
+      - integration/grok-kevo
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: staging-auto-pr
+  cancel-in-progress: false
+
+jobs:
+  auto-pr:
+    runs-on: ubuntu-latest
+    env:
+      # Use a PAT (secret STAGING_PR_TOKEN, classic token with `repo` scope)
+      # if Kelvin has added one, so CI triggers on the opened PR.
+      # Otherwise fall back to the default token. PRs opened with the
+      # default GITHUB_TOKEN do NOT trigger other workflows, so CI on the
+      # draft PR may need a nudge (an empty commit, or close/reopen).
+      GH_TOKEN: ${{ secrets.STAGING_PR_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out staging with full history
+        uses: actions/checkout@v4
+        with:
+          ref: integration/grok-kevo
+          fetch-depth: 0
+
+      - name: Fetch main
+        run: git fetch --no-tags origin main integration/grok-kevo
+
+      - name: Measure staging vs main
+        id: measure
+        run: |
+          set -euo pipefail
+          COMMITS=$(git rev-list --count main..integration/grok-kevo)
+          ADDED=$(git diff --numstat main...integration/grok-kevo | awk '{s+=$1} END {print s+0}')
+          OLDEST=$(git log main..integration/grok-kevo --reverse --format=%ct | head -n 1 || true)
+          NOW=$(date +%s)
+          if [ -z "$OLDEST" ]; then
+            AGE_DAYS=0
+          else
+            AGE_DAYS=$(( (NOW - OLDEST) / 86400 ))
+          fi
+          echo "commits=$COMMITS" >> "$GITHUB_OUTPUT"
+          echo "added=$ADDED" >> "$GITHUB_OUTPUT"
+          echo "age_days=$AGE_DAYS" >> "$GITHUB_OUTPUT"
+          echo "staging is $COMMITS commits, $ADDED added lines, oldest $AGE_DAYS days old"
+          if [ "$COMMITS" -ge 5 ] || [ "$ADDED" -ge 400 ] || [ "$AGE_DAYS" -ge 7 ]; then
+            echo "big_enough=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "big_enough=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip unless big enough
+        if: steps.measure.outputs.big_enough != 'true'
+        run: |
+          echo "Not big enough yet: ${{ steps.measure.outputs.commits }} commits, ${{ steps.measure.outputs.added }} added lines, oldest ${{ steps.measure.outputs.age_days }} days old. Threshold is 5 commits, 400 added lines, or 7 days. Doing nothing."
+
+      - name: Skip if a staging PR is already open
+        if: steps.measure.outputs.big_enough == 'true'
+        id: existing
+        run: |
+          set -euo pipefail
+          OPEN=$(gh pr list --head integration/grok-kevo --base main --state open --json number --jq 'length')
+          echo "open=$OPEN" >> "$GITHUB_OUTPUT"
+          echo "Open staging PRs: $OPEN"
+
+      - name: Open the draft staging PR
+        if: steps.measure.outputs.big_enough == 'true' && steps.existing.outputs.open == '0'
+        run: |
+          set -euo pipefail
+          COMMITS="${{ steps.measure.outputs.commits }}"
+          ADDED="${{ steps.measure.outputs.added }}"
+          AGE="${{ steps.measure.outputs.age_days }}"
+          TODAY=$(date +%Y-%m-%d)
+          git log main..integration/grok-kevo --format='- %h %s' > /tmp/staging-commits.txt
+          {
+            echo "## Staging batch — Grok/Kevo additions"
+            echo
+            echo "Opened automatically: staging is $COMMITS commits ahead of main, $ADDED added lines, oldest commit $AGE days old."
+            echo "Threshold: 5 commits, or 400 added lines, or 7 days — whichever comes first."
+            echo
+            echo "### Commits in this batch"
+            echo
+            cat /tmp/staging-commits.txt
+            echo
+            echo "### Before this merges"
+            echo
+            echo "- This is a DRAFT. Do not merge it until the checks are green and an assistant that did not write it has reviewed it (AGENTS.md §3)."
+            echo "- Each commit should already pass the §8 landing checklist (wired into the production path, installed test runner only, real data shapes, CSP, timeouts, verification run, one Unreleased changelog entry)."
+            echo "- CI may need a nudge: PRs opened with the default token do not trigger workflows. If the checks do not start, push an empty commit or close and reopen the PR (or set the STAGING_PR_TOKEN secret, see the workflow file)."
+            echo
+            echo "### After this merges"
+            echo
+            echo "Delete \`integration/grok-kevo\` and recreate it from the new \`main\` (same name), so the next cycle collects from a clean base. If staging conflicts with \`main\`, rebase staging onto \`main\`; never force-push \`main\`."
+          } > /tmp/staging-pr-body.txt
+          gh pr create --base main --head integration/grok-kevo --draft \
+            --title "chore(staging): Grok/Kevo batch $TODAY ($COMMITS commits)" \
+            --body-file /tmp/staging-pr-body.txt
