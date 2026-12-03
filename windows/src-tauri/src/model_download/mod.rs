@@ -196,7 +196,7 @@ async fn verify(dir: &Path, spec: &'static ModelSpec, source: store::Source, can
     }
     let freed_bytes = store::cleanup_old_models(&cleanup_dirs);
     let freed_mb = freed_bytes as f64 / (1024.0 * 1024.0);
-    crate::log::line(&format!(
+    crate::log::line(format!(
         "Verified {}: cleaned up old models, freed {} bytes ({:.2} MB).",
         spec.file, freed_bytes, freed_mb
     ));

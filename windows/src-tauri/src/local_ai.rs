@@ -39,7 +39,7 @@ pub fn has_vulkan_device() -> bool {
         }
 
         unsafe {
-            let lib = LoadLibraryA(b"vulkan-1.dll\0".as_ptr());
+            let lib = LoadLibraryA(c"vulkan-1.dll".as_ptr() as *const u8);
             if lib.is_null() {
                 return false;
             }
@@ -79,9 +79,9 @@ pub fn has_vulkan_device() -> bool {
                 pp_enabled_extension_names: *const *const std::ffi::c_char,
             }
 
-            let p_create = GetProcAddress(lib, b"vkCreateInstance\0".as_ptr());
-            let p_destroy = GetProcAddress(lib, b"vkDestroyInstance\0".as_ptr());
-            let p_enum = GetProcAddress(lib, b"vkEnumeratePhysicalDevices\0".as_ptr());
+            let p_create = GetProcAddress(lib, c"vkCreateInstance".as_ptr() as *const u8);
+            let p_destroy = GetProcAddress(lib, c"vkDestroyInstance".as_ptr() as *const u8);
+            let p_enum = GetProcAddress(lib, c"vkEnumeratePhysicalDevices".as_ptr() as *const u8);
 
             if p_create.is_null() || p_destroy.is_null() || p_enum.is_null() {
                 FreeLibrary(lib);
@@ -95,9 +95,9 @@ pub fn has_vulkan_device() -> bool {
             let app_info = VkApplicationInfo {
                 s_type: 0,
                 p_next: std::ptr::null(),
-                p_application_name: b"AnF\0".as_ptr() as *const std::ffi::c_char,
+                p_application_name: c"AnF".as_ptr(),
                 application_version: 1,
-                p_engine_name: b"AnF\0".as_ptr() as *const std::ffi::c_char,
+                p_engine_name: c"AnF".as_ptr(),
                 engine_version: 1,
                 api_version: 1 << 22,
             };
@@ -137,7 +137,7 @@ pub fn has_vulkan_device() -> bool {
         }
 
         unsafe {
-            let lib = dlopen(b"libvulkan.so.1\0".as_ptr() as *const std::ffi::c_char, 1);
+            let lib = dlopen(c"libvulkan.so.1".as_ptr(), 1);
             if lib.is_null() {
                 return false;
             }
@@ -177,9 +177,9 @@ pub fn has_vulkan_device() -> bool {
                 pp_enabled_extension_names: *const *const std::ffi::c_char,
             }
 
-            let p_create = dlsym(lib, b"vkCreateInstance\0".as_ptr() as *const std::ffi::c_char);
-            let p_destroy = dlsym(lib, b"vkDestroyInstance\0".as_ptr() as *const std::ffi::c_char);
-            let p_enum = dlsym(lib, b"vkEnumeratePhysicalDevices\0".as_ptr() as *const std::ffi::c_char);
+            let p_create = dlsym(lib, c"vkCreateInstance".as_ptr());
+            let p_destroy = dlsym(lib, c"vkDestroyInstance".as_ptr());
+            let p_enum = dlsym(lib, c"vkEnumeratePhysicalDevices".as_ptr());
 
             if p_create.is_null() || p_destroy.is_null() || p_enum.is_null() {
                 dlclose(lib);
@@ -193,9 +193,9 @@ pub fn has_vulkan_device() -> bool {
             let app_info = VkApplicationInfo {
                 s_type: 0,
                 p_next: std::ptr::null(),
-                p_application_name: b"AnF\0".as_ptr() as *const std::ffi::c_char,
+                p_application_name: c"AnF".as_ptr(),
                 application_version: 1,
-                p_engine_name: b"AnF\0".as_ptr() as *const std::ffi::c_char,
+                p_engine_name: c"AnF".as_ptr(),
                 engine_version: 1,
                 api_version: 1 << 22,
             };

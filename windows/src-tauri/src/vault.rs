@@ -411,7 +411,7 @@ mod tests {
             std::env::temp_dir().join(format!("coucou-vault-test-{}.db", random_key().unwrap()));
         let secret = random_key().unwrap();
         let p = project();
-        build_migration(&file, &secret, &[p.clone()]).unwrap();
+        build_migration(&file, &secret, std::slice::from_ref(&p)).unwrap();
         let mut db = connect(&file, &secret, false).unwrap();
         assert_eq!(
             db.query_row(

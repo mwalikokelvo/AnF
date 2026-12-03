@@ -10,7 +10,7 @@
 //! 7. The helper runs the test build with `--kevo-selftest`, then restarts the installed AnF.
 //! 8. If the test build cannot start (e.g. Defender quarantined it), writes `selftest-<version>.json`
 //!    with `{"result": "could_not_start", "reason": "..."}`.
-//! Under `--kevo-selftest`, AnF never polls for test builds, whatever the setting says.
+//!    Under `--kevo-selftest`, AnF never polls for test builds, whatever the setting says.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -313,7 +313,7 @@ pub async fn check_and_run_test_build(app: &AppHandle) -> Result<Option<String>,
         }
         if candidate
             .as_ref()
-            .map_or(true, |(best_v, _, _)| ver_tuple > *best_v)
+            .is_none_or(|(best_v, _, _)| ver_tuple > *best_v)
         {
             candidate = Some((ver_tuple, tag.to_string(), r.clone()));
         }
@@ -513,7 +513,7 @@ fn prune_old_builds(builds_dir: &Path, current_version: &str) -> Result<(), Stri
         }
     }
 
-    versions.sort_by(|a, b| b.0.cmp(&a.0)); // newest first
+    versions.sort_by_key(|a| std::cmp::Reverse(a.0)); // newest first
 
     // Keep top 2, delete rest
     if versions.len() > 2 {

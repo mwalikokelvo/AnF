@@ -40,7 +40,7 @@ pub fn read(path:&Path, cancel:Option<&crate::reader::Cancellation>)->Result<Str
             Event::Start(e) if e.local_name().as_ref()=="t"=>in_text=true,
             Event::Text(e) if in_text=>out.push_str(&e),
             Event::GeneralRef(e) if in_text=>{let name=&*e;let encoded=format!("&{name};");out.push_str(&quick_xml::escape::unescape(&encoded).map_err(|e|e.to_string())?);},
-            Event::End(e)=>{if e.local_name().as_ref()=="t" {in_text=false;}if e.local_name().as_ref()=="p" {out.push('\n');}},
+            Event::End(e)=>{if e.local_name().as_ref()=="t" {in_text=false;} else if e.local_name().as_ref()=="p" {out.push('\n');}},
             Event::Empty(e)=>match e.local_name().as_ref(){"tab"=>out.push('\t'),"br"=>out.push('\n'),_=>{}},
             Event::DocType(_)=>return Err("Unsupported document XML declaration.".into()),Event::Eof=>break,_=>{}
         }}return Ok(out);
