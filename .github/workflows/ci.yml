@@ -66,11 +66,17 @@ jobs:
         # fails while generating the Tauri context. docs/BUILDER-RUNBOOK.md:
         # placeholder files are enough for `cargo test`.
         # chat-template.jinja is tracked; the hook is built for real below.
+        # The Linux leg also needs the two Linux-only bundle resources from
+        # tauri.linux.conf.json: ../local-ai/llama-server and
+        # ../local-ai/lib*.so* — without them cargo check fails at the
+        # Tauri build script. The Windows leg ignores these two files.
         shell: bash
         working-directory: windows
         run: |
           mkdir -p local-ai media
           : > local-ai/llama-server.exe
+          : > local-ai/llama-server
+          : > local-ai/libplaceholder.so
           : > local-ai/placeholder.dll
           : > local-ai/placeholder.rten
           : > local-ai/NOTICE.txt
