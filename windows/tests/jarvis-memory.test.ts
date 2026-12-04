@@ -11,9 +11,14 @@ import {
   deleteFact,
   clearFacts,
   formatRememberedFactsForPrompt,
+  rememberExperience,
+  listExperiences,
+  hasValidExperience,
+  formatExperiencesForPrompt,
   syncJarvisHistoryFromNative,
   type JarvisTurn,
   type KevoFact,
+  type KevoExperience,
 } from '../src/workspace/jarvis/voice/jarvis-memory.js';
 import { Bridge } from '../src/core/bridge.js';
 
@@ -164,5 +169,36 @@ describe('Kevo conversational memory', () => {
       Bridge.kevoMemoryListFacts = origList;
       (globalThis as any).window = origWindow;
     }
+  });
+
+  it('rejects experience lessons missing cue, lesson, or evidence and stores valid ones', async () => {
+    await clearFacts();
+
+    assert.equal(hasValidExperience({ cue: 'on error', lesson: 'retry', evidence: '' }), false);
+    assert.equal(hasValidExperience({ cue: '', lesson: 'retry', evidence: 'test passed' }), false);
+    assert.equal(hasValidExperience({ cue: 'on error', lesson: '   ', evidence: 'test passed' }), false);
+
+    await assert.rejects(
+      () => rememberExperience({ cue: 'audio clip skips', lesson: 'normalize sample rate', evidence: '' }),
+      /cue, lesson, and evidence/i
+    );
+
+    const saved = await rememberExperience({
+      cue: 'user asks to play youtube link with tracking params',
+      lesson: 'strip ?si= and utm_* params before resolving stream',
+      evidence: 'stripTrackingParams test passes cleanly',
+      domain: 'music',
+    });
+
+    assert.equal(saved.domain, 'music');
+    const listed = await listExperiences('music');
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].cue, 'user asks to play youtube link with tracking params');
+    assert.equal(listed[0].evidence, 'stripTrackingParams test passes cleanly');
+
+    const prompt = formatExperiencesForPrompt(listed);
+    assert.match(prompt, /# Verified Lessons/);
+    assert.match(prompt, /\[music\] Cue: user asks to play youtube link/);
+    assert.match(prompt, /Evidence: stripTrackingParams test passes cleanly/);
   });
 });

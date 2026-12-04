@@ -190,6 +190,8 @@ After the last slice, review the full diff against the base branch as if someone
 
 **Test the tests once:** invert one condition the change added, run the suite, restore the file. If everything stays green, a test is missing — add it.
 
+**Contrastive `kept_base` gate:** compare `base` vs. the candidate diff on observed behavior and diff footprint (see `.agents/skills/harness2-reflect/SKILL.md`). If the candidate does not measurably beat `base` without relaxing invariants, take `kept_base` and drop it.
+
 Fix what you find (each fix its own small commit), then remove dead code *your* change created. Record anything deliberately left under `## Known limitations` in the plan.
 
 ## 7. Ship-ready, with honest labels
@@ -244,7 +246,7 @@ If a hook or safety gate blocks an action and asks for facts or confirmation, st
 
 ## 10. Handoff and final report
 
-**Update the shared handoff before stopping.** Append a short, dated entry to the project's handoff file: what was built, branch and commits, verification with labels, links (PR, CI run, downloads), and open items. If the project has no handoff file and more than one agent works on it, create `HANDOFF.md` with a status table and that first entry, and point to it from the rules file if one exists. If you have a way to post the result where the project says results go (e.g. a primary conversation), use it; otherwise the handoff entry plus your report is the record — say so.
+**Update the shared handoff before stopping.** Append a short, dated entry to the project's handoff file: what was built, branch and commits, verification with labels, links (PR, CI run, downloads), and open items. For any reusable lesson or workaround recorded, include `cue` (when it triggers), `lesson` (what to do), and `evidence` (the observed check or contrast) — omit unverified rules. If the project has no handoff file and more than one agent works on it, create `HANDOFF.md` with a status table and that first entry, and point to it from the rules file if one exists. If you have a way to post the result where the project says results go (e.g. a primary conversation), use it; otherwise the handoff entry plus your report is the record — say so.
 
 Then end with a short report the user can read cold:
 

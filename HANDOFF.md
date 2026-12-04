@@ -4,7 +4,19 @@
 
 Every assistant (Claude, Gemini/Antigravity, Codex, others) MUST read this file before starting work and update it before stopping. Keep entries short and dated. Workers report the final release (download links, platforms, exact version) back to the primary AnF conversation; a worker's own chat is not enough.
 
-Last updated: 2026-11-25 by OpenCode (0.1.67: Kevo voice suite + command palette released).
+Last updated: 2026-12-03 by Antigravity (Harness² pattern extraction on `agy/harness2-patterns`).
+
+## 2026-12-03 - Harness² patterns: `harness2-reflect` skill, `cue/lesson/evidence` memory, and channel validation (Antigravity, `agy/harness2-patterns`)
+
+- Extracted the high-leverage patterns from [google-research/harness2](https://github.com/google-research/harness2) (arXiv:2610.14224) into AnF's agent workflow and Kevo runtime without altering model weights or adding runtime dependencies:
+  - **`.agents/skills/harness2-reflect/SKILL.md`** (mirrored to `.cursor/skills/harness2-reflect/` and `.claude/skills/harness2-reflect/` + referenced in `.agents/rules/anf-autonomous.md`): enforces `c1..c8` invariant-vs-domain separation (`omitted-is-inherited`), contrastive Propose–Probe–Compose with explicit **`kept_base`** fallback, and strict `cue / lesson / evidence` gating.
+  - **`build-loop/SKILL.md`**: added the contrastive `kept_base` gate to §6 ("Review the whole change") and the `cue / lesson / evidence` requirement for durable lessons in §10 ("Handoff and final report").
+  - **Evidence-gated Kevo experience memory (`windows/src/workspace/jarvis/voice/jarvis-memory.ts`)**: added `KevoExperience`, `hasValidExperience`, `rememberExperience`, `listExperiences`, and `formatExperiencesForPrompt` backed by existing `rememberFact`/`listFacts` (`experience:<domain>` category) with zero Rust IPC breaking changes.
+  - **Channel/model pairing guard (`windows/src/workspace/ai/openclaude-router.ts`)**: added `resolveChannelModel` (wired into `callOllama` and `callOpenAiCompatible`) to fail fast on empty overrides, `.gguf` paths on remote servers, slash-prefixed remote IDs on `local`, or mismatched provider prefixes.
+- **Reusable lesson**:
+  - `cue`: When creating or testing a clean branch in `AnF-work/*` while another assistant holds uncommitted work in `AnF/`, run `scripts/check-styles.mjs` from the worktree root after `npx vite build`.
+  - `lesson`: Isolate PR work into a dedicated `AnF-work/<branch>` worktree off `origin/main` and link `windows/node_modules` with a directory junction (`mklink /J`) to leave sibling worktrees untouched.
+  - `evidence`: `npm run typecheck` clean; `npm test` **1,116 passed, 0 failed across 181 suites** (including new tests in `windows/tests/jarvis-memory.test.ts` and `windows/tests/openclaude-router.test.ts`); `npx vite build` ok; `node scripts/check-release.mjs` (12/12) and `node scripts/verify-contracts.mjs` ok (tested on Windows). Not verified: Android build, `cargo build` / Tauri native packaging.
 
 ## 2026-11-25 - 0.1.67 release: both Kevo branches landed (OpenCode)
 

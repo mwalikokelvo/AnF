@@ -11,6 +11,43 @@
 
 export type AiProvider = 'local' | 'ollama' | 'openai' | 'claude' | 'gemini';
 
+const DEFAULT_MODEL_BY_PROVIDER: Record<AiProvider, string> = {
+  local: 'deepseek-v4-pro-qwen3.5-9b',
+  ollama: 'qwen2.5:7b',
+  openai: 'gpt-4o-mini',
+  claude: 'claude-3-5-sonnet-20241022',
+  gemini: 'gemini-2.5-flash',
+};
+
+const PROVIDER_PREFIX_DENYLIST: Partial<Record<AiProvider, RegExp>> = {
+  openai: /^(anthropic|google|ollama)\//i,
+  claude: /^(openai|google|ollama)\//i,
+  gemini: /^(openai|anthropic|ollama)\//i,
+};
+
+/**
+ * Validates provider/model pairing (fail-fast channel contract inspired by Harness2).
+ * Uses the provider's default when `model` is omitted; rejects empty or mismatched overrides.
+ */
+export function resolveChannelModel(provider: AiProvider, model?: string): string {
+  if (model === undefined) return DEFAULT_MODEL_BY_PROVIDER[provider];
+  const clean = model.trim();
+  if (!clean) {
+    throw new Error(`Model override for provider "${provider}" must not be empty.`);
+  }
+  if (provider === 'local' && clean.includes('/')) {
+    throw new Error(`Local offline provider cannot use provider-prefixed model "${clean}".`);
+  }
+  if (provider !== 'local' && /\.gguf$/i.test(clean)) {
+    throw new Error(`Remote/server provider "${provider}" cannot load local GGUF file "${clean}".`);
+  }
+  const mismatch = PROVIDER_PREFIX_DENYLIST[provider];
+  if (mismatch && mismatch.test(clean)) {
+    throw new Error(`Channel/model mismatch: "${clean}" does not belong to provider "${provider}".`);
+  }
+  return clean;
+}
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -124,7 +161,7 @@ export async function callOllama(
   fetchImpl: typeof fetch = fetch
 ): Promise<string> {
   const endpoint = config.baseUrl || 'http://127.0.0.1:11434';
-  const model = config.model || 'qwen2.5:7b';
+  const model = resolveChannelModel('ollama', config.model);
   const messages = [...request.messages];
   if (request.system && !messages.some(m => m.role === 'system')) {
     messages.unshift({ role: 'system', content: request.system });
@@ -158,7 +195,7 @@ export async function callOpenAiCompatible(
   fetchImpl: typeof fetch = fetch
 ): Promise<string> {
   const baseUrl = config.baseUrl || 'https://api.openai.com/v1';
-  const model = config.model || 'gpt-4o-mini';
+  const model = resolveChannelModel(config.provider, config.model);
   const messages = [...request.messages];
   if (request.system && !messages.some(m => m.role === 'system')) {
     messages.unshift({ role: 'system', content: request.system });

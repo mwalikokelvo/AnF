@@ -15,6 +15,19 @@ export type KevoFact = {
   updated_at: number;
 };
 
+/**
+ * Evidence-gated reusable lesson (Harness2 experience pattern):
+ * only accepted when cue, lesson, and evidence are all non-empty.
+ */
+export type KevoExperience = {
+  id?: string;
+  domain?: string;
+  cue: string;
+  lesson: string;
+  evidence: string;
+  updated_at?: number;
+};
+
 const STORAGE_KEY = 'jarvis-convo-history';
 const FACTS_STORAGE_KEY = 'jarvis-facts-history';
 const MAX_TURNS = 20;
@@ -250,4 +263,61 @@ export function formatJarvisHistoryForPrompt(limit = MAX_TURNS): string {
   return turns
     .map((t) => `${t.role === 'user' ? 'User' : 'Kevo'}: ${t.text}`)
     .join('\n');
+}
+
+const EXPERIENCE_PREFIX = 'experience:';
+
+export function hasValidExperience(exp: Partial<KevoExperience> | null | undefined): exp is KevoExperience {
+  return Boolean(
+    exp &&
+    typeof exp.cue === 'string' && exp.cue.trim() &&
+    typeof exp.lesson === 'string' && exp.lesson.trim() &&
+    typeof exp.evidence === 'string' && exp.evidence.trim()
+  );
+}
+
+/** Stores a verified experience lesson gated on non-empty cue, lesson, and evidence. */
+export async function rememberExperience(exp: KevoExperience): Promise<KevoExperience> {
+  if (!hasValidExperience(exp)) {
+    throw new Error('Experience entry requires non-empty cue, lesson, and evidence.');
+  }
+  const domain = exp.domain?.trim().toLowerCase() || 'general';
+  const payload = {
+    cue: exp.cue.trim(),
+    lesson: exp.lesson.trim(),
+    evidence: exp.evidence.trim(),
+  };
+  const saved = await rememberFact(JSON.stringify(payload), `${EXPERIENCE_PREFIX}${domain}`);
+  return { id: saved.id, domain, ...payload, updated_at: saved.updated_at };
+}
+
+/** Lists stored verified experiences, optionally filtered by domain. */
+export async function listExperiences(domain?: string): Promise<KevoExperience[]> {
+  const d = domain?.trim().toLowerCase();
+  const facts = await listFacts(d ? `${EXPERIENCE_PREFIX}${d}` : EXPERIENCE_PREFIX);
+  const out: KevoExperience[] = [];
+  for (const f of facts) {
+    if (!f.category.startsWith(EXPERIENCE_PREFIX)) continue;
+    const entryDomain = f.category.slice(EXPERIENCE_PREFIX.length) || 'general';
+    if (d && entryDomain !== d) continue;
+    try {
+      const parsed = JSON.parse(f.fact) as Partial<KevoExperience>;
+      if (hasValidExperience(parsed)) {
+        out.push({ id: f.id, domain: entryDomain, cue: parsed.cue, lesson: parsed.lesson, evidence: parsed.evidence, updated_at: f.updated_at });
+      }
+    } catch {
+      /* ignore malformed legacy entries */
+    }
+  }
+  return out;
+}
+
+/** Formats verified experience lessons into Markdown bullets for prompt injection. */
+export function formatExperiencesForPrompt(experiences: KevoExperience[], limit = 10): string {
+  const valid = (experiences || []).filter(hasValidExperience).slice(-limit);
+  if (valid.length === 0) return '';
+  const lines = valid
+    .map((e) => `- [${e.domain || 'general'}] Cue: ${e.cue} -> ${e.lesson} (Evidence: ${e.evidence})`)
+    .join('\n');
+  return `\n# Verified Lessons\n${lines}\n`;
 }
