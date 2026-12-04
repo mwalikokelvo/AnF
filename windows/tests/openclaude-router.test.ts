@@ -5,7 +5,8 @@ import {
   detectBackends,
   callOllama,
   callOpenAiCompatible,
-  routeChatCompletion
+  routeChatCompletion,
+  resolveChannelModel
 } from '../src/workspace/ai/openclaude-router';
 
 describe('OpenClaude Decoupled Provider Router', () => {
@@ -73,5 +74,17 @@ describe('OpenClaude Decoupled Provider Router', () => {
 
     assert.equal(res.content, 'Local offline answer');
     assert.equal(res.provider, 'local');
+  });
+
+  it('rejects mismatched provider and model IDs cleanly via resolveChannelModel', () => {
+    assert.equal(resolveChannelModel('local'), 'deepseek-v4-pro-qwen3.5-9b');
+    assert.equal(resolveChannelModel('openai', 'gpt-4o-mini'), 'gpt-4o-mini');
+    assert.equal(resolveChannelModel('ollama', 'qwen2.5:7b'), 'qwen2.5:7b');
+
+    assert.throws(() => resolveChannelModel('openai', '   '), /must not be empty/i);
+    assert.throws(() => resolveChannelModel('local', 'openai/gpt-4o'), /provider-prefixed/i);
+    assert.throws(() => resolveChannelModel('openai', 'model.gguf'), /GGUF/i);
+    assert.throws(() => resolveChannelModel('openai', 'anthropic/claude-3-5-sonnet'), /mismatch/i);
+    assert.throws(() => resolveChannelModel('claude', 'openai/gpt-4o'), /mismatch/i);
   });
 });
