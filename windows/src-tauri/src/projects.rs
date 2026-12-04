@@ -38,9 +38,11 @@ pub struct Store(std::sync::Arc<Mutex<SearchCache>>);
 #[derive(Default)]
 struct SearchCache {
     // Search keeps conversation text, never document sources. Bounded to 32 MB.
-    entries: std::collections::HashMap<String,(Vec<(PathBuf,u64,u128)>,Project)>,
+    entries: std::collections::HashMap<String, SearchHits>,
     bytes: usize,
 }
+
+type SearchHits = (Vec<(PathBuf, u64, u128)>, Project);
 
 fn matching_snippet(p: &Project, query: &str) -> Option<String> {
     let term = query.trim().to_lowercase();
@@ -213,7 +215,7 @@ impl Store {
                 });
             }
         }
-        entries.sort_by(|a, b| b.updated.cmp(&a.updated));
+        entries.sort_by_key(|a| std::cmp::Reverse(a.updated));
         Ok(entries)
     }
 }
@@ -255,13 +257,13 @@ fn load_latest(id: &str) -> Result<Project, String> {
 }
 fn load_paths(id:&str,paths:&[PathBuf])->Result<Project,String>{
     for file in paths.iter().rev() {
-        if std::fs::metadata(&file)
+        if std::fs::metadata(file)
             .map(|m| m.len() > 16_000_000)
             .unwrap_or(true)
         {
             continue;
         }
-        if let Ok(bytes) = std::fs::read(&file) {
+        if let Ok(bytes) = std::fs::read(file) {
             if let Ok(p) = serde_json::from_slice::<Project>(&bytes) {
                 if validate(&p).is_ok() && p.id == id {
                     return Ok(p);

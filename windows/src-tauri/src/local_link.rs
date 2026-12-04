@@ -7,6 +7,7 @@ use std::{collections::{HashSet,VecDeque},io::{Read,Write},net::{Ipv4Addr,TcpLis
 const LIMIT:usize=16_000_000;
 #[derive(Default)]
 pub struct Host(Mutex<Option<Arc<Session>>>);
+#[derive(Default)]
 struct Nonces {set:HashSet<[u8;12]>,order:VecDeque<[u8;12]>}
 impl Nonces {
     fn remember(&mut self, nonce:[u8;12]) -> bool {
@@ -18,7 +19,6 @@ impl Nonces {
         true
     }
 }
-impl Default for Nonces { fn default() -> Self { Self { set: HashSet::new(), order: VecDeque::new() } } }
 struct Session {key:[u8;32],stop:AtomicBool,active:AtomicUsize,seen:Mutex<Nonces>,gate:Mutex<()>,allow_ai:bool}
 impl Drop for Host {fn drop(&mut self){if let Some(s)=self.0.get_mut().unwrap().take(){s.stop.store(true,Ordering::SeqCst);}}}
 fn private(ip:Ipv4Addr)->bool{ip.is_private()||ip.is_loopback()}
@@ -72,7 +72,7 @@ fn request(stream:&mut TcpStream)->Result<(String,Vec<u8>),String>{
     let text=std::str::from_utf8(&header).map_err(|_|"Invalid header")?;let mut lines=text.split("\r\n");let first=lines.next().ok_or("Missing request")?.split(' ').collect::<Vec<_>>();
     if first.len()!=3||first[0]!="POST"||first[2]!="HTTP/1.1"||!matches!(first[1],"/v1/list"|"/v1/pull"|"/v1/sync"|"/v1/ask"|"/v1/kevo/state"|"/v1/kevo/command"|"/v1/kevo/approve"){return Err("Invalid request".into());}
     let mut size=None;
-    for line in lines.filter(|s|!s.is_empty()){let(k,v)=line.split_once(':').ok_or("Invalid header")?;if k.eq_ignore_ascii_case("transfer-encoding"){return Err("Unsupported encoding".into());}if k.eq_ignore_ascii_case("content-length"){if size.is_some(){return Err("Duplicate length".into());}size=Some(v.trim().parse::<usize>().map_err(|_|"Invalid length")?);}}
+    for line in lines.filter(|s|!s.is_empty()){let(k,v)=line.split_once(':').ok_or("Invalid header")?;if k.eq_ignore_ascii_case("transfer-encoding"){return Err("Unsupported encoding".into());} else if k.eq_ignore_ascii_case("content-length"){if size.is_some(){return Err("Duplicate length".into());}size=Some(v.trim().parse::<usize>().map_err(|_|"Invalid length")?);}}
     let size=size.ok_or("Missing length")?;if !(28..=LIMIT+28).contains(&size){return Err("Message too large".into());}let mut body=vec![0;size];read_until(stream,&mut body,deadline)?;Ok((first[1].into(),body))
 }
 fn read_until(stream:&mut TcpStream,mut bytes:&mut [u8],deadline:std::time::Instant)->Result<(),String>{while !bytes.is_empty(){let left=deadline.checked_duration_since(std::time::Instant::now()).ok_or("Transfer timed out")?;stream.set_read_timeout(Some(left)).map_err(|e|e.to_string())?;let n=stream.read(bytes).map_err(|e|e.to_string())?;if n==0{return Err("Incomplete request".into());}bytes=&mut bytes[n..];}Ok(())}

@@ -301,7 +301,7 @@ mod tests {
         fs::write(&old_bundle, b"bundle").unwrap();
         fs::write(&leftover_part, b"part").unwrap();
 
-        let freed = cleanup_old_models(&[d.clone()]);
+        let freed = cleanup_old_models(std::slice::from_ref(&d));
         assert_eq!(freed, 5 + 8 + 6 + 4);
         assert!(new_model.is_file(), "new model must never be deleted");
         assert!(new_sidecar.is_file(), "new sidecar must never be deleted");

@@ -24,7 +24,7 @@ fn fit(w: u32, h: u32) -> (u32, u32) {
 /// BGRA pixels from GDI -> downscaled JPEG bytes.
 fn encode_jpeg(w: u32, h: u32, bgra: &[u8]) -> Result<Vec<u8>, String> {
     if w == 0 || h == 0 || bgra.len() as u64 != u64::from(w) * u64::from(h) * 4 { return Err("The screen capture was empty.".into()); }
-    let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+    let rgb: Vec<u8> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
     let mut img = image::RgbImage::from_raw(w, h, rgb).ok_or("The screen capture was empty.")?;
     let (nw, nh) = fit(w, h);
     if (nw, nh) != (w, h) { img = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle); }

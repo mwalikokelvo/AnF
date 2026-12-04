@@ -308,6 +308,15 @@ fn apply_input_region(gw: &impl IsA<gtk::Widget>, rect: Region) {
     }
 }
 
+/// Layer-shell keeps the island above the other surfaces already.
+pub fn raise_topmost(_win: &WebviewWindow) {}
+
+pub fn keep_topmost(_app: &AppHandle) {}
+
+pub fn moving_window() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,13 +361,4 @@ mod tests {
         assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
         let _ = std::fs::remove_dir_all(&dir);
     }
-}
-
-/// Layer-shell keeps the island above the other surfaces already.
-pub fn raise_topmost(_win: &WebviewWindow) {}
-
-pub fn keep_topmost(_app: &AppHandle) {}
-
-pub fn moving_window() -> bool {
-    false
 }

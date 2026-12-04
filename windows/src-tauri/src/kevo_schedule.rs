@@ -73,11 +73,7 @@ fn generate_id(prefix: &str) -> String {
 
 fn prune_store(store: &mut KevoScheduleStore, now: u64) {
     store.reminders.retain(|r| {
-        if r.fired && now.saturating_sub(r.trigger_at) > PRUNE_FIRED_AFTER_MS {
-            false
-        } else {
-            true
-        }
+        !(r.fired && now.saturating_sub(r.trigger_at) > PRUNE_FIRED_AFTER_MS)
     });
     if store.reminders.len() > MAX_REMINDERS {
         let excess = store.reminders.len() - MAX_REMINDERS;

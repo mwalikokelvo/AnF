@@ -8,6 +8,7 @@ pub const LABEL: &str = "kevo-float";
 /// State 1 (micro-pill): 48 × 28 px.
 /// State 2 (telemetry pill): 420 × 110 px.
 pub const SIZES: [(f64, f64); 2] = [(48.0, 28.0), (420.0, 110.0)];
+#[cfg(test)]
 pub const SIZE: (f64, f64) = SIZES[0];
 
 #[tauri::command]

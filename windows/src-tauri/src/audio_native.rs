@@ -533,6 +533,7 @@ pub fn analyze_dc_offset(samples: &[f32], threshold: f32) -> Result<DcOffsetRepo
     })
 }
 
+#[cfg(test)]
 pub fn remove_dc_offset(samples: &mut [f32]) -> f32 {
     let mut sum = 0.0_f64;
     let mut count = 0usize;
@@ -791,7 +792,7 @@ fn executable(app:&tauri::AppHandle)->Result<PathBuf,String>{
  {
   let _=app;
   if Command::new("ffmpeg").arg("-version").output().map(|o|o.status.success()).unwrap_or(false){return Ok(PathBuf::from("ffmpeg"));}
-  return Err("Install the FFmpeg package to use audio conversion on Linux.".into());
+  Err("Install the FFmpeg package to use audio conversion on Linux.".into())
  }
  #[cfg(not(target_os="linux"))]
  {
@@ -915,7 +916,7 @@ pub fn compute_lufs_and_gain(samples: &[f32], target_lufs: f64) -> Result<Loudne
 
 /// Generate a normalized crossfade gain curve [(fade_out, fade_in), ...] across `steps` points.
 pub fn compute_crossfade_gains(curve: &str, steps: usize) -> Result<Vec<(f32, f32)>, String> {
-    if steps < 2 || steps > 1024 {
+    if !(2..=1024).contains(&steps) {
         return Err("Crossfade steps must be between 2 and 1024.".into());
     }
     if !matches!(curve, "equal-power" | "linear" | "s-curve") {
