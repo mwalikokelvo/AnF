@@ -58,10 +58,12 @@ fn grab() -> Result<(u32, u32, Vec<u8>), String> {
         let previous = SelectObject(dc, bitmap.into());
         let copied = BitBlt(dc, 0, 0, w, h, Some(screen), 0, 0, SRCCOPY);
         let mut pixels = vec![0u8; w as usize * h as usize * 4];
-        let mut info = BITMAPINFO::default();
-        info.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32,
-            biCompression: BI_RGB.0, ..Default::default()
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32,
+                biCompression: BI_RGB.0, ..Default::default()
+            },
+            ..Default::default()
         };
         // A bitmap must not be selected into a DC while GetDIBits reads it.
         SelectObject(dc, previous);
