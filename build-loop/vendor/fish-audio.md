@@ -1,6 +1,6 @@
 # fish-audio (bundled skills)
 
-Source: https://github.com/fishaudio/fish-audio-plugin at commit `6e18251`, path `plugins/fish-audio/`. Licence: MIT (see `vendor/LICENSES.md`).
+Source: https://github.com/fishaudio/fish-audio-plugin at commit `8fc75bd`, path `plugins/fish-audio/`. Licence: MIT (see `vendor/LICENSES.md`).
 14 files bundled unchanged. Read one with `python3 scripts/vendor.py fish-audio <path>`; restore them with `python3 scripts/vendor.py --export <dir> --source fish-audio`.
 
 Not bundled: `assets/icon.svg (excluded)`, `assets/logo.png (excluded)`
@@ -9,7 +9,7 @@ Not bundled: `assets/icon.svg (excluded)`, `assets/logo.png (excluded)`
 {
   "name": "fish-audio",
   "displayName": "Fish Audio",
-  "version": "0.1.7",
+  "version": "0.1.14",
   "description": "Generate lifelike speech, find and clone voices, transcribe audio, produce multi-speaker audiobooks and podcasts, generate images and video, and write code against the Fish Audio API.",
   "author": {
     "name": "Fish Audio",
@@ -34,7 +34,7 @@ Not bundled: `assets/icon.svg (excluded)`, `assets/logo.png (excluded)`
 <!-- vendor-file: .codex-plugin/plugin.json -->
 {
   "name": "fish-audio",
-  "version": "0.1.7",
+  "version": "0.1.14",
   "description": "Generate lifelike speech, find and clone voices, transcribe audio, produce multi-speaker audiobooks and podcasts, generate images and video, and write code against the Fish Audio API.",
   "author": {
     "name": "Fish Audio",
@@ -240,7 +240,7 @@ description: Write direct HTTP / WebSocket calls to the Fish Audio platform (TTS
 Use this skill to generate correct, runnable Fish Audio API calls without any SDK. The canonical machine-readable sources are:
 
 - REST: `https://docs.fish.audio/api-reference/openapi.json`
-- WebSocket: `https://docs.fish.audio/api-reference/asyncapi.yml`
+- WebSocket: `https://docs.fish.audio/api-reference/endpoint/websocket/tts-live.md` (the page ends with its AsyncAPI schema)
 
 This file condenses those into rules an agent can apply directly.
 
@@ -252,7 +252,7 @@ This file condenses those into rules an agent can apply directly.
 - Optional distributed tracing for inference APIs: see `https://docs.fish.audio/api-reference/observability`.
 - Get API keys: `https://fish.audio/app/api-keys`
 - Never hardcode keys. Read from an env var like `FISH_API_KEY`.
-- Errors are JSON with at least `{status, message}` (for example 401 / 402 / 404 / 429). Speech-to-text errors from `transcribe-1-pro` also carry `code` and `request_id`. Errors from the network edge in front of the API (some 413 and 5xx responses) may not be JSON. `422` validation errors, on the endpoints that return them, are an array of `{loc, type, msg, ctx, in}`.
+- Errors are JSON with at least `{status, message}` (for example 401 / 402 / 404 / 429). Speech-to-text errors from `transcribe-1-pro` and `transcribe-2-pro` also carry `code` and `request_id`. Errors from the network edge in front of the API (some 413 and 5xx responses) may not be JSON. `422` validation errors from the endpoints in this skill can add an `errors` array (up to 20 entries) of `{field, in, code, message}` to `status` and `message`; some `422`s have no `errors`, so check for it and fall back to `message`. The Voice Agents API (`/v1/agent/*`) is different: its `422` body is a top-level array of `{type, loc, msg}` entries; see `https://docs.fish.audio/api-reference/agent-errors`.
 
 ## Endpoint map
 
@@ -279,7 +279,7 @@ Required headers:
 
 Optional headers:
 
-- `model`: values `s1` (deprecated), `s2-pro`, `s2.1-pro`, `s2.1-pro-free`, `drama-3`. If omitted or unrecognized, the server falls back to `s2.1-pro` (paid). Default to `s2.1-pro` for production; use `s2.1-pro-free` for free-tier evaluation and prototyping (same model, no TTFA/DPA guarantees). Do not choose `s1` for new code: S1 is deprecated and will be retired on December 31, 2026. After that date, requests that specify `s1` are served by `s2.1-pro`. Migration: `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1`.
+- `model`: always send it, and use `s3-pro`, the recommended model. Other values: `s3-pro-free` (the same model at $0 under fair-use limits, for testing, prototyping, and development; `latency: "low"` is not available), `drama-3`, `s2.1-pro`, `s2-pro`, and `s1` (deprecated: S1 will be retired on December 31, 2026, and after that date requests that specify `s1` are served by `s3-pro`; migration: `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1`). The header is optional only for backward compatibility: a request without it, or with a value the API does not recognize, is not rejected but is served and billed as `s2.1-pro`, a legacy model. Do not rely on that.
 
 Response: streaming audio bytes (`Transfer-Encoding: chunked`) in the format set by `format`. Write to a file or pipe to a player. There is **no JSON wrapper** on success.
 
@@ -288,7 +288,7 @@ Response: streaming audio bytes (`Transfer-Encoding: chunked`) in the format set
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `text` | string | — (required) | The text to synthesize. Use speaker tags `<\|speaker:0\|>`, `<\|speaker:1\|>` for multi-speaker. |
-| `reference_id` | string \| string[] \| null | null | Voice model ID. Array = multi-speaker (`s2-pro`, the S2.1-Pro family, and `drama-3`). |
+| `reference_id` | string \| string[] \| null | null | Voice model ID. Array = multi-speaker (`s3-pro`, `s2-pro`, the S2.1-Pro family, and `drama-3`). |
 | `references` | ReferenceAudio[] \| ReferenceAudio[][] \| null | null | Inline zero-shot cloning samples. **Requires `application/msgpack`** because `audio` is raw bytes. 2D array for multi-speaker. |
 | `temperature` | number 0–1 | 0.7 | Expressiveness. |
 | `top_p` | number 0–1 | 0.7 | Nucleus sampling. |
@@ -298,12 +298,12 @@ Response: streaming audio bytes (`Transfer-Encoding: chunked`) in the format set
 | `chunk_length` | int 100–300 | 300 | Text segment size. |
 | `min_chunk_length` | int 0–100 | 50 | Min chars before a new chunk. |
 | `normalize` | bool | true | Spell out numbers, dates, units and symbols before synthesis. Uses `language` when set, otherwise detects the language per chunk. |
-| `language` | string \| null | null (auto) | BCP-47 tag of the text, e.g. `en`, `es-MX`, `zh-CN`, `zh-TW`. Case-insensitive; `_` = `-`. Only affects normalization and word timestamps; never the voice, accent or audio quality. Omit, `""` or `"auto"` = detect per chunk. Tags without normalization rules skip normalization (no error); tag list: `https://docs.fish.audio/features/text-to-speech#supported-normalization-languages`. Spanish without a region uses Spain conventions; `es-MX` for Mexican readings. Leave unset for mixed-language text. With `normalize: false`, only word timestamps use it. Over 35 chars or chars outside `[A-Za-z0-9_-]` → 400. Not in the official SDKs yet; send it in the raw body. |
+| `language` | string \| null | null (auto) | BCP-47 tag of the text, e.g. `en`, `es-MX`, `zh-CN`, `zh-TW`. Case-insensitive; `_` = `-`. Only affects normalization and word timestamps; never the voice, accent or audio quality. Omit, `""` or `"auto"` = detect per chunk. Tags without normalization rules skip normalization (no error); tag list: `https://docs.fish.audio/features/text-to-speech#supported-normalization-languages`. Spanish without a region uses Spain conventions; `es-MX` for Mexican readings. Leave unset for mixed-language text. With `normalize: false`, only word timestamps use it. Over 35 chars or chars outside `[A-Za-z0-9_-]` → 400. Which SDKs send it: `https://docs.fish.audio/features/text-to-speech#language`. |
 | `format` | `wav` \| `pcm` \| `mp3` \| `opus` | `mp3` | Output format. |
 | `sample_rate` | int \| null | null (44100, or 48000 for opus) | Output sample rate. |
 | `mp3_bitrate` | 64 \| 128 \| 192 | 128 | Only when `format=mp3`. |
 | `opus_bitrate` | -1000 \| 24000 \| 32000 \| 48000 \| 64000 | -1000 (auto) | Opus bitrate in **bps**. Only when `format=opus`. |
-| `latency` | `low` \| `normal` \| `balanced` | `normal` | Quality vs latency. |
+| `latency` | `low` \| `normal` \| `balanced` | `balanced` | Quality vs latency. |
 | `max_new_tokens` | int | 1024 | Per-chunk audio token cap. |
 | `repetition_penalty` | number | 1.2 | >1.0 reduces repeats. |
 | `condition_on_previous_chunks` | bool | true | Cross-chunk voice consistency. |
@@ -315,7 +315,7 @@ Response: streaming audio bytes (`Transfer-Encoding: chunked`) in the format set
 
 1. **Library / custom voice model** → set `reference_id` to the model `_id`. Simplest path.
 2. **Zero-shot from audio** → set `references` (array of `{audio, text}`) and use **MessagePack** body. JSON cannot carry raw audio bytes.
-3. **Multi-speaker dialogue (`s2-pro`, the S2.1-Pro family, and `drama-3`)** → `reference_id: [id0, id1, ...]` and embed `<|speaker:0|>` / `<|speaker:1|>` markers inside `text`. For zero-shot multi-speaker, `references` is an array-of-arrays, one inner array per speaker.
+3. **Multi-speaker dialogue (`s3-pro`, `s2-pro`, the S2.1-Pro family, and `drama-3`)** → `reference_id: [id0, id1, ...]` and embed `<|speaker:0|>` / `<|speaker:1|>` markers inside `text`. For zero-shot multi-speaker, `references` is an array-of-arrays, one inner array per speaker.
 
 ### Single-speaker curl
 
@@ -323,7 +323,7 @@ Response: streaming audio bytes (`Transfer-Encoding: chunked`) in the format set
 curl --request POST https://api.fish.audio/v1/tts \
   --header "Authorization: Bearer $FISH_API_KEY" \
   --header "Content-Type: application/json" \
-  --header "model: s2.1-pro" \
+  --header "model: s3-pro" \
   --data '{
     "text": "Hello! Welcome to Fish Audio.",
     "reference_id": "<voice-model-id>",
@@ -340,7 +340,7 @@ curl --request POST https://api.fish.audio/v1/tts \
 curl --request POST https://api.fish.audio/v1/tts \
   --header "Authorization: Bearer $FISH_API_KEY" \
   --header "Content-Type: application/json" \
-  --header "model: s2.1-pro" \
+  --header "model: s3-pro" \
   --data '{
     "text": "<|speaker:0|>Good morning!<|speaker:1|>Good morning! How are you?",
     "reference_id": ["<speaker-0-id>", "<speaker-1-id>"],
@@ -364,7 +364,7 @@ payload = {
 headers = {
     "Authorization": f"Bearer {os.environ['FISH_API_KEY']}",
     "Content-Type": "application/json",
-    "model": "s2.1-pro",
+    "model": "s3-pro",
 }
 
 with httpx.stream("POST", "https://api.fish.audio/v1/tts",
@@ -392,7 +392,7 @@ payload = {
 headers = {
     "Authorization": f"Bearer {os.environ['FISH_API_KEY']}",
     "Content-Type": "application/msgpack",
-    "model": "s2.1-pro",
+    "model": "s3-pro",
 }
 
 body = msgpack.packb(payload, use_bin_type=True)
@@ -416,7 +416,7 @@ const res = await fetch("https://api.fish.audio/v1/tts", {
   headers: {
     Authorization: `Bearer ${process.env.FISH_API_KEY}`,
     "Content-Type": "application/json",
-    model: "s2.1-pro",
+    model: "s3-pro",
   },
   body: JSON.stringify({
     text: "Hello from Fish Audio.",
@@ -434,29 +434,33 @@ await pipeline(Readable.fromWeb(res.body), createWriteStream("out.mp3"));
 
 Synchronous: one audio file per request, and the JSON response arrives when the whole file has been transcribed.
 
-Use `transcribe-1-pro`, the recommended model, and select it with the `model` header on every request. This section describes `transcribe-1-pro`; for the differences on `transcribe-1`, see "If you use `transcribe-1`" at the end of this section.
+Use `transcribe-2-pro`, the recommended model, and select it with the `model` header on every request. It takes the same fields and returns the same response format as `transcribe-1-pro`, which this section describes, and adds `text_format`, `verbatim`, and `keyterms`; see "If you use `transcribe-2-pro`". For the differences on `transcribe-1`, see "If you use `transcribe-1`" at the end of this section.
 
-Guide: `https://docs.fish.audio/features/speech-to-text`. The `/v1/asr` entry in `openapi.json` currently does not list the `transcribe-1-pro` fields, `request_id`, `speaker_turns`, or the error `code`; where it is less complete or disagrees, follow this section.
+Guide: `https://docs.fish.audio/features/speech-to-text`. The `/v1/asr` entry in `openapi.json` currently does not list the Pro model fields, `request_id`, `speaker_turns`, or the error `code`; where it is less complete or disagrees, follow this section.
 
 Headers:
 
 - `Authorization: Bearer <FISH_API_KEY>` (required).
-- `model: transcribe-1-pro` (recommended): recordings up to 60 minutes, including multi-speaker conversations, with speaker markers, `speaker_turns`, and emotion and vocal-event cues. Write the value exactly, in lowercase. The header is optional, but a missing or unrecognized value (for example `Transcribe-1-Pro` or `transcribe-1pro`) is served and billed as `transcribe-1`, and no error is returned; if you expected Pro but `text` has no speaker markers and you did not send `diarize=false`, check the header. `model` is a header only; a `model` form field is ignored.
+- `model: transcribe-1-pro`: the previous Pro model. Recordings up to 60 minutes, including multi-speaker conversations, with speaker markers, `speaker_turns`, and emotion and vocal-event cues. Write the value exactly, in lowercase. The header is optional, but a missing or unrecognized value (for example `Transcribe-1-Pro` or `transcribe-1pro`) is served and billed as `transcribe-1`, and no error is returned; if you expected Pro but `text` has no speaker markers and you did not send `diarize=false`, check the header. `model` is a header only; a `model` form field is ignored.
+- `model: transcribe-2-pro` (recommended): the same kinds of recordings and the same response format as `transcribe-1-pro`, plus `text_format`, `verbatim`, and `keyterms`, and the `language` hint is passed to the model. Write it exactly too: a misspelled value such as `transcribe-2` or `transcribe-2pro` is served and billed as `transcribe-1`, and `text_format`, `verbatim`, and `keyterms` are then ignored.
 - Body encoding: `multipart/form-data` (let the HTTP client set `Content-Type` and the boundary) or `Content-Type: application/msgpack`. Base64-encoded audio in a JSON body is not supported.
 
 Request fields (the same names in multipart and MessagePack):
 
-| Field                          | Default      | Notes                                                                                                                                                                                                                                           |
-| ------------------------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `audio`                        | — (required) | Exactly one audio file: a multipart file part, or MessagePack `bin`. The format is read from the bytes, not the file name.                                                                                                                      |
-| `language`                     | unset        | Optional hint, a lowercase ISO 639-1 code such as `en`, `zh`, or `ja`. Detection still runs, and the hint does not force the transcript language. Other forms, such as `en-US` or `English`, may be rejected with 400.                          |
-| `ignore_timestamps`            | `true`       | `false` returns word-level `segments` and, unless `diarize=false`, `speaker_turns`; it adds processing time. Multipart: any value other than `true` (case-insensitive), including `1` or an empty value, means `false`. MessagePack: a boolean. |
-| `tag_audio_events`             | `true`       | `false` removes bracketed cues such as `[laughter]` or `[高兴]` from `text` and `speaker_turns`. Timestamps, `duration`, and billing do not change.                                                                                             |
-| `diarize`                      | `auto`       | `auto` or `true`: return `speaker_turns` when timestamps are requested. `false`: omit `speaker_turns` and the speaker markers in `text`; the rest of the transcript does not change.                                                                                    |
-| `num_speakers`                 | unset        | Expected number of speakers, an integer ≥ 1. A best-effort hint that may have no effect on short recordings. Cannot be combined with `min_speakers` or `max_speakers`.                                                                          |
-| `min_speakers`, `max_speakers` | unset        | Bounds on the number of speakers, integers ≥ 1, with `min_speakers` ≤ `max_speakers`. Same best-effort rule.                                                                                                                                    |
+| Field                          | Default      | Notes                                                                                                                                                                                                                                                                                         |
+| ------------------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audio`                        | — (required) | Exactly one audio file: a multipart file part, or MessagePack `bin`. The format is read from the bytes, not the file name.                                                                                                                                                                    |
+| `language`                     | unset        | Optional hint, a lowercase ISO 639-1 code such as `en`, `zh`, or `ja`. Detection still runs, and the hint does not force the transcript language.                                                                                                                                             |
+| `ignore_timestamps`            | `true`       | `false` returns word-level `segments` and, unless `diarize=false`, `speaker_turns`; it adds processing time. Multipart: any value other than `true` (case-insensitive), including `1` or an empty value, means `false`. MessagePack: a boolean.                                               |
+| `tag_audio_events`             | `true`       | `false` removes bracketed cues such as `[laughter]` or `[高兴]` from `text` and `speaker_turns`. Timestamps, `duration`, and billing do not change.                                                                                                                                           |
+| `diarize`                      | `auto`       | `auto` or `true`: return `speaker_turns` when timestamps are requested. `false`: omit `speaker_turns` and the speaker markers in `text`; the rest of the transcript does not change.                                                                                                          |
+| `num_speakers`                 | unset        | Expected number of speakers, an integer ≥ 1. A best-effort hint that may have no effect on short recordings. Cannot be combined with `min_speakers` or `max_speakers`.                                                                                                                        |
+| `min_speakers`, `max_speakers` | unset        | Bounds on the number of speakers, integers ≥ 1, with `min_speakers` ≤ `max_speakers`. Same best-effort rule.                                                                                                                                                                                  |
+| `text_format`                  | `written`    | `transcribe-2-pro` only. `written`: numbers, dates, times, and amounts in digits and symbols (`3:30`, `20%`). `spoken`: in words, as said (`twenty-five dollars`).                                                                                                                            |
+| `verbatim`                     | `true`       | `transcribe-2-pro` only. `true` keeps filler words, stutters, repetitions, and false starts. `false` leaves out filler sounds, stutters, accidental repetitions, and short false starts; it only removes words, never rewords, and keeps meaningful words and short replies such as `Mm-hmm`. |
+| `keyterms`                     | unset        | `transcribe-2-pro` only. Up to 128 words or short phrases for the transcript to spell as listed. Multipart: repeat the field once per term. MessagePack: an array of strings. Rules under "If you use `transcribe-2-pro`".                                                                     |
 
-Multipart values: `tag_audio_events` is `true` or `false` and `diarize` is `auto`, `true`, or `false` (both case-insensitive); speaker counts are digits. MessagePack values: `tag_audio_events` is a boolean, `diarize` is a boolean or `"auto"`/`"true"`/`"false"`, and speaker counts are integers. An invalid value, `tag_audio_events`, `diarize`, or a speaker count sent twice in a multipart form, or a speaker count with `diarize=false` returns 400 `invalid_parameter`.
+Multipart values: `tag_audio_events` and `verbatim` are `true` or `false`, `diarize` is `auto`, `true`, or `false`, and `text_format` is `written` or `spoken` (all case-insensitive); speaker counts are digits. MessagePack values: `tag_audio_events` and `verbatim` are booleans, `diarize` is a boolean or `"auto"`/`"true"`/`"false"`, `text_format` is `"written"` or `"spoken"`, speaker counts are integers, and `keyterms` is an array of strings. An invalid value, any of these fields except `keyterms` sent twice in a multipart form, or a speaker count with `diarize=false` returns 400 `invalid_parameter`. `transcribe-1-pro` ignores `text_format`, `verbatim`, and `keyterms`.
 
 Limits and formats:
 
@@ -585,12 +589,23 @@ for (const turn of result.speaker_turns ?? []) {
 
 MessagePack instead of multipart: send `msgpack.packb({"audio": audio_bytes, "ignore_timestamps": False}, use_bin_type=True)` with `Content-Type: application/msgpack` and the same `model: transcribe-1-pro` header; values are typed (booleans, integers), and `audio` must be raw bytes (`bin`).
 
+### If you use `transcribe-2-pro`
+
+Send `model: transcribe-2-pro`. Everything above applies, including the response, limits, formats, and errors, with these additions:
+
+- `text_format`, `verbatim`, and `keyterms` (see the fields table) apply to the whole recording and do not change the price.
+- `verbatim=false`: the model decides what counts as a filler or a false start, so it can occasionally leave one in or remove a short word that was meant.
+- `text_format=spoken` is not always followed when `keyterms` is also sent: numbers can come back in digits. For spoken numbers, send no key terms.
+- `keyterms` rules, each a 400 `invalid_parameter` whose `message` names the rule and the term's index (`keyterms[3]`, from 0), never the term: at most 128 terms, repeats counted; each term at most 50 characters and 8 space-separated words after trimming and collapsing whitespace, and not empty; no ASCII comma, none of `\ < > [ ] { }`, no control or invisible formatting characters (tabs, line breaks; U+200C and U+200D are accepted); not starting with `style:`, `format:`, `verbatim:`, `tags:`, `language hint:`, or `glossary:` in any case; a repeated term is used once, but two that differ only in case or width are refused; all the terms together must fit in 1024 tokens: long Chinese or Japanese terms reach that well before 128 terms (at about 32 to 37 terms of 32 characters each), and the refusal then says the terms are too long in total for the 1024-token limit, with the token count; send fewer or shorter terms. List only terms likely to be spoken: an unsaid term can occasionally appear in the transcript. Key terms have been tested on short Chinese, Japanese, and English clips.
+- In curl, send each term with `--form-string "keyterms=..."` so a term starting with `@` is not read as a file.
+- `language`: the hint is passed to the model and guides the transcription; send it when you know the language. It can be an ISO 639-1 or 639-3 code, an English name, or a locale such as `pt-BR`, in any case. An unrecognized hint (for example `auto`) is ignored, never an error. A recognized hint is reported as the response's `language` and `language_code` (`pt` for `pt-BR`) when the transcript agrees with it (no language detected, the hint's language detected, or, for a language detection cannot identify, the transcript mostly in that language's script); otherwise the detected language is reported (Chinese speech sent `ja` returns `Chinese` / `zh`). A wrong hint can still change the transcript, and one in the same script as the speech is not always caught (English sent `az` can return `Azerbaijani`), so send the language actually spoken. For `bs`, `hr`, and `sr`, `language` is `Bosnian/Croatian/Serbian` and `language_code` is the code sent.
+
 ### If you use `transcribe-1`
 
 `transcribe-1` is for general transcription of short recordings, and it serves every request whose `model` header is missing or not an exact match. It differs from `transcribe-1-pro` as follows:
 
-- Fields: send only `audio`, `language`, and `ignore_timestamps`. The other fields apply to `transcribe-1-pro`; send them only with `model: transcribe-1-pro`.
-- Response: `text`, `duration`, `segments`, and, when the language is known, `language` and `language_code`. Speaker markers, `speaker_turns`, and `request_id` are `transcribe-1-pro` features.
+- Fields: send only `audio`, `language`, and `ignore_timestamps`. The other fields apply to the Pro models; send them only with `model: transcribe-1-pro` or `model: transcribe-2-pro`.
+- Response: `text`, `duration`, `segments`, and, when the language is known, `language` and `language_code`. Speaker markers, `speaker_turns`, and `request_id` are Pro model features.
 - Errors: rely only on `status` and `message`.
 - Limits: up to 50 MiB per request; keep MP3 and Opus files under 25 MiB. A request over the size limit returns 413 or 400. For recordings longer than a few minutes, use `transcribe-1-pro`. A long request can fail with 503 when it exceeds the processing-time limit; retry, and if it keeps failing, use `transcribe-1-pro` or split the audio.
 - Formats: WAV, MP3, AAC (including M4A/MP4), FLAC, and Ogg (Opus or Vorbis). Convert WebM recordings (for example, from a browser's MediaRecorder) to Ogg/Opus, MP3, or WAV first, or use `transcribe-1-pro`.
@@ -724,7 +739,7 @@ For low-latency / streaming TTS (e.g. LLM token stream → speech). All frames a
 ### Connection headers
 
 - `Authorization: Bearer <FISH_API_KEY>`
-- `model`: optional; values `s1` (deprecated, retires December 31, 2026, then served by `s2.1-pro`), `s2-pro`, `s2.1-pro`, `s2.1-pro-free`, `drama-3` (falls back to `s2.1-pro` when omitted or unrecognized)
+- `model`: send `s3-pro` (recommended). `s3-pro-free` is the free tier. Other values: `drama-3`, `s2.1-pro`, `s2-pro`, `s1` (deprecated, retires December 31, 2026, then served by `s3-pro`). A request without the header, or with an unrecognized value, is served as `s2.1-pro`.
 
 ### Event sequence
 
@@ -738,103 +753,101 @@ Client → server:
 Server → client:
 
 - `AudioEvent`: `{event: "audio", audio: <bytes>}`. Many of these; concatenate in order to reconstruct the audio stream in the format set by `request.format`.
-- `FinishEvent`: `{event: "finish", reason: "stop" | "error"}`. Exactly one, then the server closes the socket. Ignore unknown events for forward compatibility.
+- `FinishEvent`: `{event: "finish", reason: "stop" | "error"}`. A session ends with one of: `finish` with `reason: "stop"` (success), `finish` with `reason: "error"`, an `ErrorEvent`, or the server closing the socket; the last three are failures. After `reason: "stop"`, the socket stays open: send another `StartEvent` for a new session, or close it with code 1000 when you're done. An open socket between sessions does not count against your concurrency limit. Ignore unknown events for forward compatibility.
+- `ErrorEvent`: `{event: "error", error: "<message>"}`, plus `max_concurrency` when the account is over its concurrency limit. Sent instead of `FinishEvent` when the server cannot start or continue synthesis, for example `Reference not found` for an unknown `reference_id`, or the same out-of-range messages as the HTTP 400s (`Invalid chunk_length 50. chunk_length must be in [100, 300].`). No `FinishEvent` follows it, so a client that waits only for `finish` waits forever. After an error in what you sent (such as these two), the session ends and the socket stays open: send another `StartEvent` or close it. After a concurrency refusal the socket closes, and a server-side failure can close it too.
+- The server can also close the socket without any event, for example when `request.format` is unsupported. Treat a close before `finish` as a failed session.
+
+These events arrive only on an established connection. A connection the server refuses at the handshake, for example with an invalid API key (HTTP 401), gets an HTTP error response instead of a WebSocket, so no event arrives: `websockets` raises `InvalidStatus` from `connect()`, and `ws` emits `error` with `Unexpected server response: 401`.
 
 ### Python example (`websockets>=14` + `msgpack`)
 
 `additional_headers` is the parameter name in `websockets` v14+. On older
 releases use `extra_headers=` or import from `websockets.legacy.client`.
 
+This example sends all of its text before it reads. For text that arrives while
+audio is playing, such as an LLM stream, use the SDK:
+`https://docs.fish.audio/features/text-to-speech/realtime`. The released Python
+SDK (`fish-audio-sdk` 1.8.1) does not yet raise on a standalone `error` event: it
+keeps waiting. This is fixed in the SDK repository and ships with the next release.
+
 ```python
 import asyncio, os, msgpack, websockets
-from websockets.exceptions import ConnectionClosed
 
-API_KEY = os.environ["FISH_API_KEY"]
 URL = "wss://api.fish.audio/v1/tts/live"
+HEADERS = {"Authorization": f"Bearer {os.environ['FISH_API_KEY']}", "model": "s3-pro"}
 
-start = {
-    "event": "start",
-    "request": {
-        "text": "",
-        "reference_id": "<voice-model-id>",
-        "format": "mp3",
-        "latency": "normal",
-    },
-}
+async def main():
+    async with websockets.connect(URL, additional_headers=HEADERS, max_size=None) as ws:
+        # add "reference_id": "<voice id>" to request for a specific voice
+        await ws.send(msgpack.packb({"event": "start", "request": {"text": "", "format": "mp3"}}))
+        for chunk in ["Hello ", "from ", "Fish Audio."]:
+            await ws.send(msgpack.packb({"event": "text", "text": chunk}))
+        await ws.send(msgpack.packb({"event": "stop"}))
 
-async def run(text_stream):
-    headers = {"Authorization": f"Bearer {API_KEY}", "model": "s2.1-pro"}
-    async with websockets.connect(URL, additional_headers=headers,
-                                  max_size=None) as ws:
-        await ws.send(msgpack.packb(start, use_bin_type=True))
+        audio = []
+        async for raw in ws:  # unknown events are ignored
+            msg = msgpack.unpackb(raw)
+            if msg["event"] == "audio":
+                audio.append(msg["audio"])
+            elif msg["event"] == "finish" and msg["reason"] == "stop":
+                with open("out.mp3", "wb") as f:
+                    f.write(b"".join(audio))
+                return  # leaving the block closes the socket with code 1000
+            elif msg["event"] == "error":
+                raise RuntimeError(f"TTS failed: {msg.get('error') or 'error event'}")
+            elif msg["event"] == "finish":
+                raise RuntimeError(f"TTS failed: {msg.get('message') or 'finish with reason ' + str(msg.get('reason'))}")
+        raise RuntimeError(f"TTS failed: the connection closed before finish ({ws.close_code} {ws.close_reason})")
 
-        async def sender():
-            try:
-                async for chunk in text_stream:
-                    await ws.send(msgpack.packb(
-                        {"event": "text", "text": chunk}, use_bin_type=True))
-                await ws.send(msgpack.packb({"event": "stop"}, use_bin_type=True))
-            except ConnectionClosed:
-                pass  # server sent finish before the text stream drained
-
-        send_task = asyncio.create_task(sender())
-        try:
-            with open("out.mp3", "wb") as f:
-                async for raw in ws:
-                    msg = msgpack.unpackb(raw, raw=False)
-                    if msg["event"] == "audio":
-                        f.write(msg["audio"])
-                    elif msg["event"] == "finish":
-                        if msg["reason"] == "error":
-                            raise RuntimeError("TTS failed")
-                        break
-        finally:
-            send_task.cancel()
-            try:
-                await send_task
-            except (asyncio.CancelledError, ConnectionClosed):
-                pass
-
-async def words():
-    for w in ["Hello", " from", " Fish", " Audio."]:
-        yield w
-
-asyncio.run(run(words()))
+asyncio.run(main())
 ```
 
 ### Node.js example (`ws` + `@msgpack/msgpack`)
 
+Like the Python example, it sends all of its text before it reads; for an LLM
+stream, use the SDK: `https://docs.fish.audio/features/text-to-speech/realtime`.
+
 ```js
 import WebSocket from "ws";
 import { encode, decode } from "@msgpack/msgpack";
-import { createWriteStream } from "node:fs";
+import { writeFileSync } from "node:fs";
 
 const ws = new WebSocket("wss://api.fish.audio/v1/tts/live", {
-  headers: {
-    Authorization: `Bearer ${process.env.FISH_API_KEY}`,
-    model: "s2.1-pro",
-  },
+  headers: { Authorization: `Bearer ${process.env.FISH_API_KEY}`, model: "s3-pro" },
 });
+const audio = [];
+let finished = false;
 
-const out = createWriteStream("out.mp3");
+function fail(reason) {
+  ws.close(1000);
+  throw new Error(`TTS failed: ${reason}`);
+}
 
 ws.on("open", () => {
-  ws.send(encode({
-    event: "start",
-    request: { text: "", reference_id: "<voice-model-id>", format: "mp3" },
-  }));
-  ws.send(encode({ event: "text", text: "Hello from Fish Audio." }));
+  // add reference_id: "<voice id>" to request for a specific voice
+  ws.send(encode({ event: "start", request: { text: "", format: "mp3" } }));
+  for (const text of ["Hello ", "from ", "Fish Audio."]) ws.send(encode({ event: "text", text }));
   ws.send(encode({ event: "stop" }));
 });
 
 ws.on("message", (buf) => {
-  const msg = decode(buf);
-  if (msg.event === "audio") out.write(Buffer.from(msg.audio));
-  else if (msg.event === "finish") {
-    out.end();
-    ws.close();
-    if (msg.reason === "error") throw new Error("TTS failed");
+  const msg = decode(buf); // unknown events are ignored
+  if (msg.event === "audio") audio.push(msg.audio);
+  else if (msg.event === "finish" && msg.reason === "stop") {
+    finished = true;
+    writeFileSync("out.mp3", Buffer.concat(audio));
+    ws.close(1000);
+  } else if (msg.event === "error") {
+    fail(msg.error || "error event");
+  } else if (msg.event === "finish") {
+    fail(msg.message || `finish with reason ${msg.reason}`);
   }
+});
+
+// "error" also fires when the handshake is refused, for example "Unexpected server response: 401".
+ws.on("error", (err) => fail(err.message));
+ws.on("close", (code, reason) => {
+  if (!finished) fail(`the connection closed before finish (${code} ${reason})`);
 });
 ```
 
@@ -855,13 +868,10 @@ S2-Pro and the S2.1-Pro models use free-form `[bracket]` natural-language tags i
 - 401 → missing / bad `Authorization` header.
 - 402 → out of credit. Check `/wallet/self/api-credit`.
 - 404 → bad `model/{id}` (voice model doesn't exist or isn't visible to you).
-- 422 → validation. The response is an array; each item's `loc` points at the offending field. Most common causes:
-  - `reference_id` is an array but model is `s1` (multi-speaker requires `s2-pro`, an S2.1-Pro model, or `drama-3`).
-  - `references` sent with `Content-Type: application/json` (must be msgpack).
-  - Numeric param out of range (`temperature`, `top_p`, `chunk_length`, `min_chunk_length`, `prosody.speed`, `early_stop_threshold`).
-  - `mp3_bitrate` / `opus_bitrate` set without matching `format`.
-- WebSocket: a `finish` event with `reason: "error"` means the server failed mid-stream. Surface the message and reconnect rather than retrying on the same socket.
-- `POST /v1/asr` (`transcribe-1-pro`): branch on the HTTP status and on `code`, never on `message`. New `code` values may be added; handle unknown codes by HTTP status. With `transcribe-1`, rely only on `status` and `message`.
+- 400 on `POST /v1/tts` → also invalid parameters; `message` names the problem. Seen: an unknown `format` or `latency`, a value out of range (`top_p`, `chunk_length`, `prosody.speed`, `mp3_bitrate`), `references` that are not valid audio (send them as msgpack), a `reference_id` that doesn't exist (`Reference not found`).
+- 422 → field validation on other endpoints, for example `GET /model?page_size=0` or `POST /model` without `title`; the response's `errors` array, when present (some `422`s carry only `status` and `message`), lists up to 20 invalid fields, each with `field`, `in` (where it was sent, such as `query`, `body` or `header`), `code` and `message`; `message` summarizes the first one and counts the rest.
+- WebSocket `/v1/tts/live`, on an established connection: a failure arrives as an `error` event (`{event: "error", error: "<message>"}`), and no `finish` follows it. Surface `error` and stop sending; the socket may stay open for another `StartEvent`. Treat a `finish` with `reason: "error"`, or a close before `finish`, as a failure too. Before the connection opens, a refused handshake comes back as an HTTP status instead (for example 401 for an invalid key), with no WebSocket event.
+- `POST /v1/asr` (`transcribe-1-pro`, `transcribe-2-pro`): branch on the HTTP status and on `code`, never on `message`. New `code` values may be added; handle unknown codes by HTTP status. With `transcribe-1`, rely only on `status` and `message`.
   - 400 → fix the request; do not retry. Codes: `invalid_request` (unreadable body, missing or repeated `audio`), `invalid_parameter` (bad or conflicting field values), `invalid_audio` (undecodable or unsupported format), `audio_too_long` (over 60 minutes), `audio_too_short` (under about 0.08 s).
   - 413 → request too large (`request_too_large`). It may come from the network edge without a JSON body. Send compressed audio.
   - 415 → unsupported `Content-Type` (`unsupported_media_type`). Use `multipart/form-data` or `application/msgpack`.
@@ -873,7 +883,7 @@ S2-Pro and the S2.1-Pro models use free-form `[bracket]` natural-language tags i
 
 - User just wants audio from text → `POST /v1/tts` with JSON + `reference_id`.
 - User has a raw voice clip and wants instant cloning → `POST /v1/tts` with MessagePack + `references`.
-- User wants dialogue between multiple speakers → `POST /v1/tts` on `s2.1-pro` with `reference_id` array and `<|speaker:N|>` tags.
+- User wants dialogue between multiple speakers → `POST /v1/tts` on `s3-pro` with `reference_id` array and `<|speaker:N|>` tags.
 - User is streaming tokens from an LLM and wants speech to play as it arrives → WebSocket `/v1/tts/live`.
 - User wants a persistent custom voice they can reuse → `POST /model` first, then reuse the returned `_id` as `reference_id`.
 - User wants a transcript → `POST /v1/asr` with the `model: transcribe-1-pro` header (send it on every request; without it, the request runs on `transcribe-1`).
@@ -883,7 +893,7 @@ S2-Pro and the S2.1-Pro models use free-form `[bracket]` natural-language tags i
 <!-- vendor-file: skills/fish-audio-sdk/SKILL.md -->
 ---
 name: fish-audio-sdk
-description: Write code with the official Fish Audio SDKs, Python (`fishaudio`, PyPI `fish-audio-sdk`) and JavaScript/TypeScript (`fish-audio`). Use when the user wants text-to-speech, speech-to-text, voice cloning / voice-model management, or realtime WebSocket TTS through the installed SDK rather than raw HTTP. Covers install and auth, sync + async Python, the TypeScript client, exact method signatures and defaults, model selection (including the S2.1 typing caveat), the real exception types, and the Python↔JavaScript naming differences. For raw REST/WebSocket calls without an SDK (curl, unsupported languages, edge runtimes), use the `fish-audio-api` skill instead.
+description: Write code with the official Fish Audio SDKs, Python (`fishaudio`, PyPI `fish-audio-sdk`) and JavaScript/TypeScript (`fish-audio`). Use when the user wants text-to-speech, speech-to-text (including realtime transcription in JavaScript), voice cloning / voice-model management, or realtime WebSocket TTS through the installed SDK rather than raw HTTP. Covers install and auth, sync + async Python, the TypeScript client, exact method signatures and defaults, model selection (including the S2.1 typing caveat), the real exception types, and the Python↔JavaScript naming differences. For raw REST/WebSocket calls without an SDK (curl, unsupported languages, edge runtimes), use the `fish-audio-api` skill instead.
 ---
 
 # Fish Audio SDK Skill
@@ -891,7 +901,7 @@ description: Write code with the official Fish Audio SDKs, Python (`fishaudio`, 
 Use this skill to generate correct, runnable code with the **official Fish Audio SDKs**:
 
 - **Python**: package `fish-audio-sdk` on PyPI, imported as `fishaudio`. (The same wheel still ships a separate legacy `fish_audio_sdk` package. Do **not** mix them; everything here is the modern `fishaudio` package.)
-- **JavaScript / TypeScript**: package `fish-audio` on npm, imported as `FishAudioClient`.
+- **JavaScript / TypeScript**: package `fish-audio` on npm (0.5.0), imported as `FishAudioClient`. Node.js 20+; `import` and `require` both work.
 
 If the user wants raw `curl` / HTTP / WebSocket without installing an SDK, use the **`fish-audio-api`** skill instead.
 
@@ -901,8 +911,9 @@ If the user wants raw `curl` / HTTP / WebSocket without installing an SDK, use t
 
 - **Auth:** both SDKs read the API key from the `FISH_API_KEY` environment variable automatically. Get keys at `https://fish.audio/app/api-keys`. Never hardcode a key.
 - **Base URL:** `https://api.fish.audio` (override with `base_url=` in Python / `baseUrl:` in JS).
-- **TTS models:** the API supports `s1` (deprecated), `s2-pro`, `s2.1-pro` (recommended for production), and `s2.1-pro-free` (free tier). Do not choose `s1` for new code: S1 is deprecated and will be retired on December 31, 2026. After that date, requests that specify `s1` are served by `s2.1-pro` (migration: `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1`). However, the Python SDK types `model` as only `s1` and `s2-pro` (plus the deprecated `speech-1.x`), default `s2-pro`. The JS package on npm (`fish-audio` 0.1.0) types `backend` without `s2-pro` or `s2.1-pro` and defaults it to `"s1"` at runtime (its README says `"s2-pro"`), so in JS always pass `backend` explicitly. Both SDKs forward the model value without runtime validation, so `"s2.1-pro"` works over the wire. Static type checkers will flag it, so add `# type: ignore` (Python) / an `as` cast (TS), or use the `fish-audio-api` skill for raw calls. `speech-1.5` / `speech-1.6` are **deprecated**. In Python pass `model="s2-pro"` (keyword); in JS pass the **positional** `backend` argument.
-- **ASR models:** use `transcribe-1-pro` (recommended: speaker turns, long recordings, emotion cues). Neither SDK has an ASR `model` argument: send the `model: transcribe-1-pro` HTTP header on every request (Python `RequestOptions(additional_headers=...)`, JS `requestOptions.headers`). A request without it is served and billed as `transcribe-1`, the model for short recordings. See [references/speech-to-text.md](references/speech-to-text.md).
+- **TTS models:** the API supports `s1` (deprecated), `s2-pro`, `s2.1-pro`, `drama-3`, `s3-pro` (recommended), and `s3-pro-free` (the same model at $0 under fair-use limits, for testing and prototyping). Pass `s3-pro` explicitly: it is the default only in the current SDK releases (the `fishaudio` client in `fish-audio-sdk` 1.8.0+, `fish-audio` 0.4.0+; the legacy `fish_audio_sdk.Session` sends `speech-1.5`); older versions default to other models, some to `s1` (table: `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1#default-model-by-sdk-version`). Do not choose `s1` for new code: S1 is deprecated and will be retired on December 31, 2026. After that date, requests that specify `s1` are served by `s3-pro` (migration: `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1`). The Python SDK's `Model` type is the literals `s1`, `s2-pro`, `s2.1-pro`, `s2.1-pro-free`, `drama-3`, `s3-pro` and `s3-pro-free`; the TTS methods take `model: Model | str`, so passing any other string needs no `# type: ignore` (a variable annotated `Model` still only takes the listed literals). The JS SDK's `Backends` type names `s1`, `s2-pro`, `s2.1-pro`, `s2.1-pro-free`, `drama-3`, `s3-pro` and `s3-pro-free` and accepts any other string from `fish-audio` 0.4.0, so no cast is needed there; on 0.1.0 and earlier `"s3-pro"` needs `as Backends`. `speech-1.5` / `speech-1.6` are **deprecated**. In Python pass `model="s3-pro"` (keyword); in JS pass `"s3-pro"` as the **positional** `backend` argument.
+- **ASR models:** use `transcribe-2-pro` (recommended: speaker turns, long recordings, emotion cues, plus key terms and written or spoken numbers through the API); `transcribe-1-pro` is the previous Pro model. The model is selected by the `model` HTTP header: in JS pass `model: "transcribe-2-pro"` in the `convert()` request (`fish-audio` 0.2.0+), in Python send the header with `RequestOptions(additional_headers=...)`. A request without it is served and billed as `transcribe-1`, the model for short recordings. See [references/speech-to-text.md](references/speech-to-text.md).
+- **`transcribe-2-pro`:** another ASR model, selected the same way as `transcribe-1-pro` with the header value `transcribe-2-pro`. It returns the same response format; its `text_format`, `verbatim`, and `keyterms` fields need raw HTTP (see the `fish-audio-api` skill).
 - **Audio formats:** `mp3` (default), `wav`, `pcm`, `opus`.
 - **Playback in examples:** `play()` shells out to a system audio tool: Python uses **ffmpeg/ffplay** (or `mpv`), JS uses **ffplay**. It is for local/desktop use; in a server, `save()` to a file or stream the bytes instead. See [references/installation.md](references/installation.md).
 
@@ -915,7 +926,7 @@ from fishaudio.utils import play, save
 client = FishAudio()  # reads FISH_API_KEY
 
 # Generate speech (returns the full audio as bytes)
-audio = client.tts.convert(text="Hello from Fish Audio!")
+audio = client.tts.convert(text="Hello from Fish Audio!", model="s3-pro")
 
 save(audio, "output.mp3")   # write to a file
 # play(audio)               # or play locally (needs ffmpeg)
@@ -930,7 +941,7 @@ from fishaudio.utils import save
 
 async def main():
     async with AsyncFishAudio() as client:
-        audio = await client.tts.convert(text="Hello from Fish Audio!")
+        audio = await client.tts.convert(text="Hello from Fish Audio!", model="s3-pro")
         save(audio, "output.mp3")
 
 asyncio.run(main())
@@ -944,34 +955,32 @@ import { FishAudioClient, play } from "fish-audio";
 const client = new FishAudioClient({ apiKey: process.env.FISH_API_KEY });
 
 // convert() returns audio you can play or pipe to a file
-const audio = await client.textToSpeech.convert({
-  text: "Hello from Fish Audio!",
-}); // npm 0.1.0 defaults to the deprecated "s1"; pass a model as shown below
+const audio = await client.textToSpeech.convert(
+  { text: "Hello from Fish Audio!" },
+  "s3-pro", // the model is the positional backend argument
+);
 await play(audio); // local playback (needs ffplay)
 ```
 
 To pick a model in JS, pass `backend` as the **positional** argument (not a named option):
 
 ```ts
-import type { Backends } from "fish-audio";
-
-// The cast is needed because the npm 0.1.0 `Backends` type omits "s2.1-pro".
 const audio = await client.textToSpeech.convert(
   { text: "Hi" },
-  "s2.1-pro" as Backends
+  "s3-pro"
 );
 ```
 
 ## Capabilities → references
 
-| Task                                                             | Reference                                                    |
-| ---------------------------------------------------------------- | ------------------------------------------------------------ |
-| Install, auth, playback deps, verify a key                       | [references/installation.md](references/installation.md)     |
-| Text-to-Speech (convert, stream, formats, prosody, model select) | [references/text-to-speech.md](references/text-to-speech.md) |
-| Voice cloning (instant references + persistent voice models)     | [references/voice-cloning.md](references/voice-cloning.md)   |
-| Speech-to-Text (models, timestamps, fields the SDK drops)        | [references/speech-to-text.md](references/speech-to-text.md) |
-| Realtime WebSocket TTS (stream text → audio)                     | [references/websocket.md](references/websocket.md)           |
-| Errors, retries, and timeouts (the **real** exception types)     | [references/errors.md](references/errors.md)                 |
+| Task                                                                      | Reference                                                    |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Install, auth, playback deps, verify a key                                | [references/installation.md](references/installation.md)     |
+| Text-to-Speech (convert, stream, formats, prosody, model select)          | [references/text-to-speech.md](references/text-to-speech.md) |
+| Voice cloning (instant references + persistent voice models)              | [references/voice-cloning.md](references/voice-cloning.md)   |
+| Speech-to-Text (models, timestamps, response fields by SDK version, realtime in JS) | [references/speech-to-text.md](references/speech-to-text.md) |
+| Realtime WebSocket TTS (stream text → audio)                              | [references/websocket.md](references/websocket.md)           |
+| Errors, retries, and timeouts (the **real** exception types)              | [references/errors.md](references/errors.md)                 |
 
 ## Python ↔ JavaScript name map
 
@@ -983,31 +992,35 @@ The two SDKs do **not** use the same names. Use this map when porting code betwe
 | Text-to-Speech        | `client.tts.convert(text=...)` → `bytes`          | `client.textToSpeech.convert({ text })`                    |
 | TTS HTTP stream       | `client.tts.stream(...)` → `AudioStream`          | (use `convert`; realtime streaming is `convertRealtime`)   |
 | Realtime WebSocket    | `client.tts.stream_websocket(text_stream)`        | `client.textToSpeech.convertRealtime(request, textStream)` |
+| TTS + word timestamps | `client.tts.convert_with_timestamps(text=...)`    | not in the SDK; call the HTTP endpoint                     |
 | Speech-to-Text        | `client.asr.transcribe(audio=...)`                | `client.speechToText.convert({ audio })`                   |
+| Realtime STT          | see the Python SDK reference                      | `client.speechToText.convertRealtime(request, audio)`      |
 | List voice models     | `client.voices.list()`                            | `client.voices.search()`                                   |
 | Get voice model       | `client.voices.get(id)`                           | `client.voices.get(id)`                                    |
 | Create voice (clone)  | `client.voices.create(title=..., voices=[bytes])` | `client.voices.ivc.create({ title, voices: [File] })`      |
 | Update / delete voice | `client.voices.update(id, ...)` / `delete(id)`    | `client.voices.update(id, ...)` / `delete(id)`             |
 | Credit balance        | `client.account.get_credits()`                    | `client.user.get_api_credit()`                             |
 | Subscription package  | `client.account.get_package()`                    | `client.user.get_package()`                                |
-| Choose model          | `model="s2-pro"` keyword arg                      | positional `backend` arg, e.g. `convert(req, "s2-pro")`    |
-| ASR model (header)    | `RequestOptions(additional_headers=...)`          | `convert(req, { headers: { model: "transcribe-1-pro" } })` |
+| Choose model          | `model="s3-pro"` keyword arg                      | positional `backend` arg, e.g. `convert(req, "s3-pro")`    |
+| ASR model (header)    | `RequestOptions(additional_headers=...)`          | `convert({ audio, model: "transcribe-1-pro" })`            |
 
 ## Decision shortcuts
 
 - **Audio from text** → `tts.convert` (Python) / `textToSpeech.convert` (JS).
+- **Audio plus the time of each word (captions, highlighting)** → `tts.convert_with_timestamps` / `tts.stream_with_timestamps` (Python, `fish-audio-sdk` 1.6.0+). See "Word timestamps" in `references/text-to-speech.md`.
 - **Reuse a saved voice** → pass `reference_id` (the voice model `id`).
 - **Clone a voice instantly from a clip** → pass `references=[ReferenceAudio(audio=..., text=...)]` (Python) / `references: [{ audio, text }]` (JS). See [voice-cloning](references/voice-cloning.md).
 - **Persistent custom voice to reuse** → create a voice model, then use its `id` as `reference_id`.
 - **Stream tokens from an LLM and play speech as it arrives** → `tts.stream_websocket` (Python) / `textToSpeech.convertRealtime` (JS). See [websocket](references/websocket.md).
-- **Transcribe audio** → `asr.transcribe` (Python) / `speechToText.convert` (JS) with the `model: transcribe-1-pro` header (recommended; without it, the request runs on `transcribe-1`). Pro request fields, `speaker_turns`, `request_id`, and the language fields need raw HTTP in Python (`fish-audio-sdk` 1.3.0). See [speech-to-text](references/speech-to-text.md).
+- **Transcribe audio** → `asr.transcribe` (Python) / `speechToText.convert` (JS) with `transcribe-2-pro` selected (recommended; without it, the request runs on `transcribe-1`). Pro request fields, `speaker_turns`, `request_id`, and the language fields need raw HTTP in Python (`fish-audio-sdk` 1.3.0). See [speech-to-text](references/speech-to-text.md).
+- **Transcribe live audio turn by turn** → `speechToText.convertRealtime` (JS, Node.js only); see the realtime section of the speech-to-text reference.
 
 ## Gotchas (verified against the SDK source)
 
-- Python `latency` accepts only **`"normal"` or `"balanced"`** (default `"balanced"`); there is no `"low"`.
+- Python `latency` accepts `"normal"`, `"balanced"` (default) and, from `fish-audio-sdk` 1.8.1, `"low"`; 1.8.0's `TTSConfig` rejects `"low"`. `"low"` is not available on `s3-pro-free`.
 - The Python client has **no `max_retries`** and does **not** auto-retry; the JS client **does** auto-retry (configurable via per-call `requestOptions.maxRetries`). See [errors](references/errors.md).
-- Python defines a `ValidationError` class but **never raises it**, so don't catch it expecting validation failures; a 422 surfaces as `APIError`. The JS SDK throws `UnprocessableEntityError` on 422.
-- ASR segment `start` / `end` and `duration` are all in **seconds**. The Python SDK's `ASRResponse` docstring says milliseconds; that is wrong. See [speech-to-text](references/speech-to-text.md).
+- Python defines a `ValidationError` class but **never raises it**, so don't catch it expecting validation failures. Invalid `TTSConfig` values raise pydantic's `ValidationError` before any request (not a `FishAudioError`); values the API rejects surface as `APIError` (`400` from text to speech, also for an unknown `reference_id`; `BadRequestError` from 1.10.0). From `fish-audio-sdk` 1.10.0, `except FishAudioError` catches every API and connection failure, including timeouts (`APIConnectionError`); your own text or audio source's exception, `TypeError` for a wrong text source and WebSocket decoder errors are not wrapped, and every error has `.trace_id` and `.error_code` for support. The JS SDK throws `UnprocessableEntityError` on 422.
+- ASR segment `start` / `end` and `duration` are all in **seconds**. In `fish-audio-sdk` 1.3.0 and earlier, the `ASRResponse` docstring says milliseconds; that is wrong. See [speech-to-text](references/speech-to-text.md).
 
 <!-- /vendor-file -->
 
@@ -1018,27 +1031,36 @@ The two SDKs have **different** exception models. The tables below reflect what 
 
 ## Python exceptions
 
-Hierarchy (all subclasses of `FishAudioError`):
+From `fish-audio-sdk` 1.10.0, every API or connection failure raises a `FishAudioError`, including refused WebSocket handshakes, connection failures and timeouts. Not wrapped: your own text/audio source's exception, `TypeError` for a wrong text source, and WebSocket decoder errors (`httpx_ws.WebSocketInvalidTypeReceived` for a text frame on TTS); an unreadable `tts.stream_with_timestamps()` event raises `FishAudioError`. Every one has `.trace_id` and `.error_code` (either can be `None`): quote both to support.
 
-| Exception             | When                                           | Attributes                        |
-| --------------------- | ---------------------------------------------- | --------------------------------- |
-| `APIError`            | base for HTTP errors                           | `.status`, `.message`, `.body`    |
-| `AuthenticationError` | 401 (bad/missing key)                          | (APIError)                        |
-| `PermissionError`     | 403                                            | (APIError)                        |
-| `NotFoundError`       | 404 (voice id not found)                       | (APIError)                        |
-| `RateLimitError`      | 429                                            | (APIError)                        |
-| `ServerError`         | 5xx                                            | (APIError)                        |
-| `WebSocketError`      | realtime stream failed                         | —                                 |
-| `DependencyError`     | missing system tool (e.g. ffmpeg for `play()`) | `.dependency`, `.install_command` |
+| Exception                  | When                                                    | Attributes / notes                                     |
+| -------------------------- | ------------------------------------------------------- | ------------------------------------------------------ |
+| `APIError`                 | base for error responses and refused handshakes         | `.status`, `.message`, `.body`, `.headers`             |
+| `BadRequestError`          | 400 (bad parameter, unknown `reference_id`); 1.10.0+    | (APIError)                                             |
+| `AuthenticationError`      | 401 (bad/missing key)                                   | (APIError)                                             |
+| `PaymentRequiredError`     | 402 (no API credit); 1.10.0+                            | (APIError)                                             |
+| `PermissionError`          | 403                                                     | (APIError)                                             |
+| `NotFoundError`            | 404 (e.g. `voices.get()` with an unknown id)            | (APIError)                                             |
+| `UnprocessableEntityError` | 422 (e.g. `voices.list(page_size=0)`); 1.10.0+          | (APIError)                                             |
+| `RateLimitError`           | 429                                                     | (APIError)                                             |
+| `ServerError`              | 5xx                                                     | (APIError)                                             |
+| `APIConnectionError`       | no response: refused, DNS, broken; 1.10.0+              | also the httpx class raised before                     |
+| `APITimeoutError`          | HTTP request or handshake timed out; 1.10.0+            | subclass of `APIConnectionError`                       |
+| `WebSocketError`           | the server ended or closed a realtime TTS stream early  | —                                                      |
+| `WebSocketConnectionError` | a realtime stream lost its connection; 1.10.0+          | subclass of `WebSocketError` and `APIConnectionError`  |
+| `ASRRealtimeError`         | a realtime STT session ended with an error              | `.error_type`, `.code`, `.request_id`, `.close_code`   |
+| `DependencyError`          | missing system tool (e.g. ffmpeg for `play()`)          | `.dependency`, `.install_command`                      |
+
+Before 1.10.0: 400/402/422 were plain `APIError`; connection failures and timeouts raised httpx errors (`httpx.ConnectError`, `httpx.ReadTimeout`, ...); a refused `tts.stream_websocket` handshake raised `httpx_ws.WebSocketUpgradeError`. Those catches still work on 1.10.0 but are deprecated. A recoverable realtime STT error is not raised: it is an `error` event and the session continues.
 
 ```python
 from fishaudio import FishAudio
 from fishaudio.exceptions import (
-    AuthenticationError,
-    RateLimitError,
-    NotFoundError,
+    APIConnectionError,
     APIError,
+    AuthenticationError,
     FishAudioError,
+    RateLimitError,
 )
 
 client = FishAudio()
@@ -1048,19 +1070,19 @@ except AuthenticationError:
     ...  # bad API key
 except RateLimitError:
     ...  # slow down / out of quota
-except NotFoundError:
-    ...  # reference_id doesn't exist
 except APIError as e:
-    print(e.status, e.message)  # any other HTTP error
+    print(e.status, e.message)  # any other error response; 400 for an unknown reference_id
+except APIConnectionError as e:
+    print("no response:", e)    # connection failed, broke or timed out (1.10.0+)
 except FishAudioError as e:
-    print("SDK error:", e)      # non-HTTP (e.g. WebSocketError, DependencyError)
+    print("SDK error:", e, e.trace_id, e.error_code)  # e.g. WebSocketError, DependencyError
 ```
 
-> **Do not catch `ValidationError`.** The class exists and is exported, but the SDK **never raises it**. Invalid input comes back as an `APIError` (HTTP 422). Catch `APIError` (and read `.status == 422`) instead.
+> **Do not catch `fishaudio.exceptions.ValidationError`.** The class exists and is exported, but the SDK **never raises it**. Invalid `TTSConfig` values raise pydantic's `ValidationError` before any request is sent (not a `FishAudioError`). Values the API rejects come back as an `APIError`: `400` from text to speech (an unknown `format`, an out-of-range value, an unknown `reference_id`), `422` for an invalid query parameter such as `voices.list(page_size=0)`.
 
 ### Retries & timeouts (Python)
 
-- **No automatic retries.** The Python client makes a single request and raises on failure. Implement your own retry loop if you need one (e.g. back off on `RateLimitError`).
+- **No automatic retries.** The Python client makes a single request and raises on failure. Implement your own retry loop if you need one (e.g. back off on `RateLimitError`, `ServerError` and, from 1.10.0, `APIConnectionError`).
 - **Timeout** is set on the client: `FishAudio(timeout=240.0)` (seconds, default 240).
 - `RequestOptions(max_retries=...)` exists but is currently a **no-op**, so don't rely on it. `RequestOptions(timeout=..., additional_headers=...)` does work per request:
 
@@ -1079,7 +1101,6 @@ audio = client.tts.convert(
 import {
   FishAudioClient,
   FishAudioError,
-  FishAudioTimeoutError,
 } from "fish-audio";
 import { UnprocessableEntityError } from "fish-audio"; // re-exported from the package root
 
@@ -1091,34 +1112,49 @@ try {
   });
 } catch (err) {
   if (err instanceof UnprocessableEntityError) {
-    console.error("422 validation:", err.body?.detail); // [{ loc, msg, type }]
-  } else if (err instanceof FishAudioTimeoutError) {
-    console.error("request timed out");
+    type Body = { message?: string; errors?: { field: string; in: string; code: string; message: string }[] };
+    const body = typeof err.body === "object" && err.body !== null ? (err.body as Body) : undefined;
+    // errors, when present: e.g. [{ field: "page_size", in: "query", code: "out_of_range", ... }]
+    console.error("422 validation:", body?.errors || body?.message || err.body || err.message);
   } else if (err instanceof FishAudioError) {
-    console.error(err.statusCode, err.body); // branch on err.statusCode (401/403/404/...)
+    if (err.statusCode === undefined) {
+      console.error("no status:", err.message); // a timeout or a network error
+    } else {
+      console.error(err.statusCode, err.body); // branch on err.statusCode (401/403/404/...)
+    }
   } else {
     throw err;
   }
 }
 ```
 
-What the JS client actually throws:
+What the JS client actually throws for ordinary HTTP requests (`convert`, `voices.*`, `user.*`, ...):
 
-| Error                                                 | When                                                                                         |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `UnprocessableEntityError` (extends `FishAudioError`) | 422, the **only** typed HTTP subclass thrown; `.body` is `{ detail: [{ loc, msg, type }] }` |
-| `FishAudioError`                                      | every other non-2xx response; read `.statusCode`, `.body`, `.rawResponse`                    |
-| `FishAudioTimeoutError`                               | request exceeded the timeout                                                                 |
+| Error                                                 | When                                                                                        |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `UnprocessableEntityError` (extends `FishAudioError`) | 422, the **only** typed HTTP subclass thrown; for a JSON response `.body` is `{ status, message, errors?: [{ field, in, code, message }] }`, and `errors` is not always present; a response that is not JSON leaves `.body` a string. Read it with the guarded fallback in the example above |
+| `FishAudioError`                                      | every other non-2xx response; read `.statusCode`, `.body`, `.rawResponse`                   |
+| `FishAudioError` with no `statusCode`                 | no usable response: the request exceeded the timeout or the network failed. with Node.js's built-in `fetch`, 0.2.0 does not throw the exported `FishAudioTimeoutError`; a `fetch` that rejects with `AbortError` does |
 
-> The package also exports `BadRequestError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, and `TooEarlyError`, but the current client throws a generic `FishAudioError` for those statuses. **Branch on `err.statusCode`** rather than relying on `instanceof NotFoundError`.
+> For HTTP requests, the package also exports `BadRequestError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, and `TooEarlyError`, but the client throws a generic `FishAudioError` for those statuses. **Branch on `err.statusCode`** rather than relying on `instanceof NotFoundError`.
+
+Realtime speech-to-text (`speechToText.convertRealtime`) throws from the `for await` loop:
+
+| Error                                                                        | When                                                                                                                           |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `BadRequestError` / `UnauthorizedError` / `ForbiddenError` / `NotFoundError` | the WebSocket handshake was refused with 400 / 401 / 403 / 404 (an invalid API key gives `UnauthorizedError`)                  |
+| `FishAudioError`                                                             | the handshake was refused with any other status, such as 402 or 429; read `.statusCode` and `.body`                            |
+| `RealtimeSTTError` (extends `FishAudioError`)                                | the session failed or the connection was lost; read `.errorType`, `.closeCode`, `.requestId`, and `.statusCode` when it is set |
+
+All of these extend `FishAudioError`. `err.statusCode` is set when the handshake is refused. On a `RealtimeSTTError` it can be `undefined`: a lost connection has a `closeCode` but no HTTP status, so handle connection errors without relying on a status.
 
 ### Retries & timeouts (JavaScript)
 
 - **Automatic retries are built in.** The client retries `408`, `429`, and `>= 500` with exponential backoff (≈1 s base, 60 s cap) plus jitter, honoring `Retry-After`. You don't need to hand-roll a 429 loop.
-- Tune per call via `requestOptions` (the trailing argument on every method):
+- Tune per call via `requestOptions` (the trailing argument on every HTTP method; in 0.5.0, `speechToText.convertRealtime` takes `abortSignal`, `timeoutInSeconds` and `headers`, and `textToSpeech.convertRealtime` takes `headers`, sent on the WebSocket handshake; see `https://docs.fish.audio/api-reference/sdk/javascript/api-reference#request-options`):
 
 ```ts
-const audio = await client.textToSpeech.convert({ text: "Hello!" }, "s2-pro", {
+const audio = await client.textToSpeech.convert({ text: "Hello!" }, "s3-pro", {
   maxRetries: 5,
   timeoutInSeconds: 30,
   abortSignal: controller.signal,
@@ -1130,7 +1166,7 @@ const audio = await client.textToSpeech.convert({ text: "Hello!" }, "s2-pro", {
 
 ## Inspecting raw responses (JS)
 
-Every method returns an awaitable that also exposes the raw response:
+Every HTTP method returns an awaitable that also exposes the raw response (the realtime WebSocket methods do not):
 
 ```ts
 const { data, rawResponse } = await client.textToSpeech
@@ -1161,7 +1197,9 @@ npm install fish-audio
 # or: pnpm add fish-audio  / yarn add fish-audio
 ```
 
-- Requires Node.js 18+ (uses the global `fetch` / Web Streams).
+- Requires Node.js 20+ (uses the global `fetch`, `File` and Web Streams).
+- Ships ES module and CommonJS builds: `import { FishAudioClient } from "fish-audio"` and `const { FishAudioClient } = require("fish-audio")` both work (`require` needs `fish-audio` 0.2.0+).
+- The WebSocket methods (`textToSpeech.convertRealtime`, `speechToText.convertRealtime`) are Node.js only.
 
 ## Authentication
 
@@ -1196,7 +1234,7 @@ Never hardcode a key in source. If neither the argument nor `FISH_API_KEY` is se
 | Request timeout    | `timeout=240.0` (seconds)           | per-call `requestOptions.timeoutInSeconds` |
 | Custom HTTP client | `httpx_client=`                     | (not exposed)                              |
 
-> Python caveat: if you pass your own `httpx_client`, the SDK uses it **as-is**. Your `base_url`, `timeout`, and the `Authorization` header are **not** applied to it. Pre-configure those on the client you inject.
+> Python caveat: if you pass your own `httpx_client`, your `base_url` and `timeout` are **not** applied to it. Pre-configure those on the client you inject. The SDK still adds the `Authorization` header to every request.
 
 There is no client-level `max_retries` or `default_headers` option in Python. Per-request headers go through `request_options`. See [errors.md](errors.md) for retry/timeout behavior.
 
@@ -1239,18 +1277,19 @@ console.log(await client.user.get_api_credit());
 <!-- vendor-file: skills/fish-audio-sdk/references/speech-to-text.md -->
 # Speech-to-Text (ASR)
 
-Both SDKs wrap `POST /v1/asr`: one audio file per request, and the response arrives when the whole file has been transcribed. Use `transcribe-1-pro`, the recommended model. Neither SDK has a `model` argument for ASR, so select it with the `model` HTTP header on every request. Full guide: `https://docs.fish.audio/features/speech-to-text`.
+Both SDKs wrap `POST /v1/asr`: one audio file per request, and the response arrives when the whole file has been transcribed. Use `transcribe-2-pro`, the recommended model, selected by the `model` HTTP header on every request. The JS SDK (`fish-audio` 0.2.0+) also streams live audio to `transcribe-stream-1`; see [JavaScript realtime](#javascript-realtime-speechtotextconvertrealtime). Full guide: `https://docs.fish.audio/features/speech-to-text`.
 
 ## Choose a model
 
-- `transcribe-1-pro` (recommended): recordings up to 60 minutes, including multi-speaker conversations. `text` contains inline `<|speaker:N|>` markers and bracketed emotion or vocal-event cues such as `[laughter]` or `[高兴]`, and the API returns structured `speaker_turns` when you request timestamps.
+- `transcribe-1-pro`: the previous Pro model. Recordings up to 60 minutes, including multi-speaker conversations. `text` contains inline `<|speaker:N|>` markers and bracketed emotion or vocal-event cues such as `[laughter]` or `[高兴]`, and the API returns structured `speaker_turns` when you request timestamps.
+- `transcribe-2-pro` (recommended): the same kinds of recordings and the same response format as `transcribe-1-pro`, plus the request fields `text_format` (written or spoken numbers), `verbatim`, and `keyterms`, and the `language` hint is passed to the model. Neither SDK can send those three fields; call the API directly (see the `fish-audio-api` skill).
 - `transcribe-1`: general transcription of short recordings. It serves every request whose `model` header is missing or not an exact match.
 
-Select `transcribe-1-pro` with the `model` header:
+Select `transcribe-1-pro` with the `model` header (select `transcribe-2-pro` the same way):
 
 - Python: `request_options=RequestOptions(additional_headers={"model": "transcribe-1-pro"})`, with `from fishaudio.core import RequestOptions`.
-- JavaScript: pass `{ headers: { model: "transcribe-1-pro" } }` as the second argument of `convert`.
-- Write the value exactly, in lowercase. A missing or unrecognized value (for example `Transcribe-1-Pro` or `transcribe-1pro`) is served and billed as `transcribe-1`, and no error is returned. If you expected `transcribe-1-pro` but the transcript has no speaker markers and you did not send `diarize=false`, check the header.
+- JavaScript: pass `model: "transcribe-1-pro"` in the `convert` request (`fish-audio` 0.2.0+; on 0.1.0, pass `{ headers: { model: "transcribe-1-pro" } }` as the second argument).
+- Write the value exactly, in lowercase. A missing or unrecognized value (for example `Transcribe-1-Pro`, `transcribe-1pro`, or `transcribe-2`) is served and billed as `transcribe-1`, and no error is returned. If you expected a Pro model but the transcript has no speaker markers and you did not send `diarize=false`, check the header.
 
 ## Python: `client.asr.transcribe`
 
@@ -1278,12 +1317,12 @@ for seg in result.segments:
 
 Keyword params:
 
-| Param                | Type                     | Default      | Notes                                                                                                                                                                                             |
-| -------------------- | ------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `audio`              | `bytes`                  | — (required) | Raw file bytes; the format is detected from the content. The SDK sends them as MessagePack.                                                                                                       |
-| `language`           | `str`                    | auto-detect  | Optional hint, a lowercase ISO 639-1 code (`"en"`, `"zh"`, `"ja"`). Detection still runs, and the hint does not force the transcript language. `"en-US"` or `"English"` may be rejected with 400. |
-| `include_timestamps` | `bool`                   | `True`       | `True` (default) requests word-level timestamps, which adds processing time; pass `False` when you only need text (`segments` is then empty).                                                     |
-| `request_options`    | `RequestOptions \| None` | `None`       | Per-request `timeout` and headers. Select the model here: `RequestOptions(additional_headers={"model": "transcribe-1-pro"})`.                                                                     |
+| Param                | Type                     | Default      | Notes                                                                                                                                          |
+| -------------------- | ------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audio`              | `bytes`                  | — (required) | Raw file bytes; the format is detected from the content. The SDK sends them as MessagePack.                                                    |
+| `language`           | `str`                    | auto-detect  | Optional hint, a lowercase ISO 639-1 code (`"en"`, `"zh"`, `"ja"`). Detection still runs, and the hint does not force the transcript language. |
+| `include_timestamps` | `bool`                   | `True`       | `True` (default) requests word-level timestamps, which adds processing time; pass `False` when you only need text (`segments` is then empty).  |
+| `request_options`    | `RequestOptions \| None` | `None`       | Per-request `timeout` and headers. Select the model here: `RequestOptions(additional_headers={"model": "transcribe-1-pro"})`.                  |
 
 ### Response shape (`ASRResponse`)
 
@@ -1297,19 +1336,19 @@ seg.start              # float: seconds
 seg.end                # float: seconds (can equal start)
 ```
 
-`duration`, `start`, and `end` are all in **seconds**. The SDK's `ASRResponse` docstring says milliseconds; that is wrong, so do not divide by 1000.
+`duration`, `start`, and `end` are all in **seconds**. In `fish-audio-sdk` 1.3.0 and earlier, the `ASRResponse` docstring says milliseconds; that is wrong, so do not divide by 1000.
 
 Segment text has no punctuation, speaker markers, or cues, and can be normalized (for example `35` for `3.5`), so it does not always match `text` character for character. Segments are not speaker turns.
 
-### Fields the Python SDK does not expose
+### Fields the Python SDK exposes from 1.4.0
 
-In `fish-audio-sdk` 1.3.0, `ASRResponse` keeps only `text`, `duration`, and `segments`. It silently drops these response fields:
+`fish-audio-sdk` 1.4.0 and later return these response fields on `ASRResponse`, each `None` when the API does not send it. In 1.3.0 and earlier, `ASRResponse` keeps only `text`, `duration`, and `segments` and silently drops them:
 
 - `speaker_turns` (`transcribe-1-pro`, when timestamps are requested);
 - `request_id` (`transcribe-1-pro`), also sent as the `x-request-id` header;
 - `language` (English name, such as `English`) and `language_code` (ISO 639-1, such as `en`), returned when the language is known.
 
-`asr.transcribe()` also cannot send the `transcribe-1-pro` fields `tag_audio_events`, `diarize`, `num_speakers`, `min_speakers`, or `max_speakers`. For any of these, call the API directly. Field semantics are in the `fish-audio-api` skill (`POST /v1/asr`).
+`asr.transcribe()` cannot send the Pro model fields `tag_audio_events`, `diarize`, `num_speakers`, `min_speakers`, or `max_speakers`, or the `transcribe-2-pro` fields `text_format`, `verbatim`, or `keyterms`. For any of these, call the API directly. Field semantics are in the `fish-audio-api` skill (`POST /v1/asr`).
 
 ```python
 import os
@@ -1375,8 +1414,9 @@ const result = await client.speechToText.convert(
     audio: new File([buf], "audio.wav"),
     language: "en", // optional hint; omit to auto-detect
     ignore_timestamps: false, // false → word-level segments (and speaker_turns on Pro)
+    model: "transcribe-1-pro", // sent as the model header
   },
-  { headers: { model: "transcribe-1-pro" }, timeoutInSeconds: 900 }
+  { timeoutInSeconds: 900 }
 );
 
 console.log(result.text);
@@ -1385,7 +1425,7 @@ for (const seg of result.segments) {
 }
 ```
 
-`STTRequest` = `{ audio: File; language?: string; ignore_timestamps?: boolean }`, sent as multipart. JS uses `ignore_timestamps` (the inverse of Python's `include_timestamps`), and the server default is `true`, so you get no `segments` unless you pass `false`.
+`STTRequest` = `{ audio: File; model?: string; language?: string; ignore_timestamps?: boolean }`, sent as multipart (`model` goes in the header and wins over a `model` header in `requestOptions`). JS uses `ignore_timestamps` (the inverse of Python's `include_timestamps`), and the server default is `true`, so you get no `segments` unless you pass `false`.
 
 In Node.js, the built-in `fetch` that the SDK uses stops waiting for response headers after 300 s, whatever `timeoutInSeconds` says (the call fails with `fetch failed`). For long Pro recordings, raise that limit once at startup with the `undici` package (`undici@7` runs on Node.js 20.18.1+; `undici@8` needs Node.js 22.19+ and fails at import on older versions):
 
@@ -1397,7 +1437,7 @@ setGlobalDispatcher(
 );
 ```
 
-`STTResponse` types only `{ text, duration, segments }`; at runtime the body also has `language`, `language_code`, and on Pro `request_id` and `speaker_turns`. Widen the type to read them:
+`STTResponse` types `{ text, duration, segments }` and, from `fish-audio` 0.5.0, `request_id?` (on Pro). At runtime the body also has `language`, `language_code`, and on Pro `speaker_turns`. Widen the type to read those:
 
 ```ts
 type SpeakerTurn = {
@@ -1409,7 +1449,6 @@ type SpeakerTurn = {
 const body = result as typeof result & {
   language?: string;
   language_code?: string;
-  request_id?: string;
   speaker_turns?: SpeakerTurn[];
 };
 for (const turn of body.speaker_turns ?? []) {
@@ -1418,6 +1457,40 @@ for (const turn of body.speaker_turns ?? []) {
 ```
 
 The JS SDK cannot send `tag_audio_events`, `diarize`, or the speaker counts; use `fetch` with `FormData` for those (see the `fish-audio-api` skill).
+
+## JavaScript realtime: `speechToText.convertRealtime`
+
+`client.speechToText.convertRealtime(request, audioStream, requestOptions?)` (`fish-audio` 0.2.0+, **Node.js only**) streams live 16-bit little-endian mono PCM to `transcribe-stream-1` over a WebSocket and returns a `RealtimeSTTStream` **synchronously** (no `await`). Iterate it with `for await`; events are narrowed by `type`, and their fields are the protocol's snake_case names. Guide: `https://docs.fish.audio/features/speech-to-text/realtime`.
+
+```ts
+import { createReadStream } from "node:fs";
+import { FishAudioClient } from "fish-audio";
+
+const client = new FishAudioClient();
+
+// 16 kHz PCM, 40 ms (1280 bytes) per chunk. A microphone yields chunks as it captures them.
+async function* audioChunks() {
+  yield* createReadStream("speech.pcm", { highWaterMark: 1280 });
+}
+
+const stream = client.speechToText.convertRealtime(
+  { sample_rate: 16000, drafts: true, diarize: false },
+  audioChunks()
+);
+for await (const event of stream) {
+  if (event.type === "draft")
+    console.log("...", event.text); // not final
+  else if (event.type === "committed") console.log(event.text); // final text of the turn
+}
+```
+
+- `request` (`{}` is valid): `sample_rate` (8000, 12000, 16000 default, 22050, 24000, 32000, 44100, 48000), `turn_detection` (`"auto"` default, `"vad"`, `"manual"`, or `{ mode, eager, silence_timeout_ms }`), `eager`, `drafts`, `diarize` (server default `true`: text starts with `<|speaker:0|>`), `terms`, `results`, `context`, `client_reference_id`, `model` (`transcribe-stream-1`). Top-level `eager`/`drafts`/`diarize`/`terms` win over the nested objects.
+- `audioStream`: `Iterable` or `AsyncIterable` of `Buffer` / typed array / `ArrayBuffer` chunks (20–40 ms each). A control message object in it is sent at that position. The session ends with `session_done` once the source is exhausted.
+- `requestOptions`: `abortSignal` (ends the session; the loop throws the signal's reason), `timeoutInSeconds` (opening the connection, default 30), and from 0.5.0 `headers` (sent on the WebSocket handshake). See `https://docs.fish.audio/api-reference/sdk/javascript/api-reference#request-options`.
+- Events: `session_started`, `speech_start`, `user_turn_taken`, `draft`, `eager_end_of_turn`, `turn_resumed`, `user_backchannel`, `committed` (`text`, `user_turn`, `reason`, `audio_start_ms`, `audio_end_ms`; exactly one per turn), `vad`, `eot_prob`, `configured`, `progress`, `error` (recoverable only), `session_done`.
+- Control methods: `finalize()`, `agentSpeaking(boolean)`, `addContext(items, { resetHistory? })`, `configure(update)`, `keepalive()` (the SDK sends none; a session closes after 30 s without client messages), `send(message)`, `close()`.
+- Errors thrown from the loop: `RealtimeSTTError` (session failed or connection lost; `errorType`, `statusCode`, `requestId`, `closeCode`, `recoverable`), `UnauthorizedError` / `FishAudioError` with `statusCode` (402, 429) when the handshake is refused, or the audio source's own error.
+- Stopping: leaving the loop or `close()` closes the connection and calls `return()` on the source's iterator without awaiting it. An async generator blocked on a read is not interrupted by that, so race its read against an `AbortSignal`, release the device in its `finally`, and abort the signal in a `finally` around the loop. Full pattern: `https://docs.fish.audio/api-reference/sdk/javascript/api-reference#close-the-session-and-stop-the-audio-source`.
 
 ## Limits and formats (both SDKs)
 
@@ -1452,7 +1525,7 @@ audio = client.tts.convert(
 )
 
 # Pick a model and adjust speed
-audio = client.tts.convert(text="Speaking faster.", model="s2-pro", speed=1.5)
+audio = client.tts.convert(text="Speaking faster.", model="s3-pro", speed=1.5)
 ```
 
 ### `tts.convert` parameters
@@ -1465,10 +1538,10 @@ All keyword-only:
 | `reference_id`    | `str \| None`                       | `None`        | Voice model id to speak with.                                    |
 | `references`      | `list[ReferenceAudio] \| None`      | `None`        | Inline clone samples; see [voice-cloning.md](voice-cloning.md). |
 | `format`          | `"mp3" \| "wav" \| "pcm" \| "opus"` | `"mp3"`       | Output format.                                                   |
-| `latency`         | `"normal" \| "balanced"`            | `"balanced"`  | `normal` = higher quality, `balanced` = faster. (No `"low"`.)    |
+| `latency`         | `"normal" \| "balanced" \| "low"`  | `"balanced"`  | `normal` = higher quality, `balanced` = faster, `low` = earliest first audio on `s3-pro` (not on `s3-pro-free`). `TTSConfig` accepts `"low"` from 1.8.1. |
 | `speed`           | `float`                             | —             | Shortcut for prosody speed (0.5–2.0).                            |
 | `config`          | `TTSConfig`                         | `TTSConfig()` | Reusable bundle of the settings below.                           |
-| `model`           | `"s2-pro" \| "s1"`                  | `"s2-pro"`    | Synthesis model per current SDK typing. The API also accepts `"s2.1-pro"` / `"s2.1-pro-free"`, forwarded fine at runtime, but add `# type: ignore` for static checkers. `s1` is deprecated and will be retired on December 31, 2026; after that date, requests that specify `s1` are served by `s2.1-pro`. `speech-1.5` / `speech-1.6` are deprecated. |
+| `model`           | `"s3-pro" \| "s3-pro-free" \| "s2.1-pro" \| "s2.1-pro-free" \| "s2-pro" \| "drama-3" \| "s1"` or any `str` | `"s3-pro"`  | Synthesis model (default in `fish-audio-sdk` 1.8.0 and later; older versions: `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1#default-model-by-sdk-version`). `s1` is deprecated and will be retired on December 31, 2026; after that date, requests that specify `s1` are served by `s3-pro`. `speech-1.5` / `speech-1.6` are deprecated. |
 | `request_options` | `RequestOptions \| None`            | `None`        | Per-request timeout / headers; see [errors.md](errors.md).      |
 
 Direct params (`reference_id`, `format`, `latency`, `speed`) override the matching field on `config` when set.
@@ -1507,21 +1580,44 @@ audio = client.tts.stream(text="Hello!").collect()
 
 Async: every method mirrors onto `AsyncFishAudio`; `await client.tts.convert(...)`, and `client.tts.stream(...)` must be awaited before iterating with `async for`.
 
+### Word timestamps (`fish-audio-sdk` 1.6.0+)
+
+`convert_with_timestamps()` / `stream_with_timestamps()` take the same keyword arguments as `convert()` / `stream()` and call `POST /v1/tts/stream/with-timestamp`.
+
+```python
+result = client.tts.convert_with_timestamps(text="Hello! Welcome to Fish Audio.")
+result.audio      # bytes, complete audio
+result.segments   # list[TTSTimestampSegment(text, start, end)], seconds from the start of result.audio
+result.duration   # float | None, length reported by the API
+
+with client.tts.stream_with_timestamps(text="Long passage...", format="opus") as stream:
+    for event in stream:         # TTSTimestampEvent
+        sink.write(event.audio)  # may be b"" on a closing event that only corrects timings
+        show(stream.segments)    # timings so far on the full-audio timeline; re-read after every event
+```
+
+- Segments are words without punctuation; Chinese/Japanese come back one character per segment; numbers follow the spoken reading (`$42.50` → `42`, `50`). Never match segments against the input text.
+- Text the API can't time (only punctuation, or only a tag like `[sigh]`): audio is complete, `segments == []`, `duration is None`. Guard before formatting `duration`.
+- `stream.collect()` returns the same `TTSTimestampResult`; call it instead of iterating. After iteration has started it raises `RuntimeError`.
+- Leaving the `with` block (e.g. `break`) closes the connection; without `with`, call `stream.close()` (`await stream.aclose()` async).
+- Async: `await client.tts.convert_with_timestamps(...)`; `async with await client.tts.stream_with_timestamps(...) as stream: async for event in stream: ...`.
+- Do not add `event.chunk_audio_offset_sec` to `stream.segments` or `result.segments`: they are already global. (`event.alignment` is the raw per-chunk snapshot, chunk-local times, `None` when absent.)
+- No timestamps from `stream_websocket()`, and the JS SDK has no timestamp method; use the HTTP/WebSocket endpoints from the `fish-audio-api` skill.
+
 ## JavaScript: `client.textToSpeech`
 
-`convert(request, backend?, requestOptions?)` resolves to a `ReadableStream<Uint8Array>` you can `play()` or pipe to a file. `backend` is the **second positional** argument, **not** a named option. Always pass it: the npm release (`fish-audio` 0.1.0) defaults it to the deprecated `"s1"` at runtime, although its README says `"s2-pro"`.
+`convert(request, backend?, requestOptions?)` resolves to a `ReadableStream<Uint8Array>` you can `play()` or pipe to a file. `backend` is the **second positional** argument, **not** a named option. It defaults to `"s3-pro"` in `fish-audio` 0.4.0 and later; older versions default to other models, some to the deprecated `"s1"` (see the table linked under Model & expression notes), so pass it explicitly.
 
 ```ts
-import { FishAudioClient, play, type Backends } from "fish-audio";
-import { createWriteStream } from "node:fs";
-import { Readable } from "node:stream";
+import { FishAudioClient, play } from "fish-audio";
+import { writeFile } from "node:fs/promises";
 
 const client = new FishAudioClient();
 
-// model only (the cast is needed: the npm 0.1.0 `Backends` type omits "s2.1-pro")
+// model only
 const audio = await client.textToSpeech.convert(
   { text: "Hello, world!" },
-  "s2.1-pro" as Backends
+  "s3-pro"
 );
 await play(audio);
 
@@ -1531,25 +1627,20 @@ const audio2 = await client.textToSpeech.convert(
     text: "Using a saved voice.",
     reference_id: "9a9cf47702da476aa4629e2506d4a857",
   },
-  "s2.1-pro" as Backends // <-- positional backend, not { backend: "s2.1-pro" }
+  "s3-pro" // <-- positional backend, not { backend: "s3-pro" }
 );
 
-// pipe to a file instead of playing
-await new Promise((resolve, reject) =>
-  Readable.fromWeb(audio2)
-    .pipe(createWriteStream("out.mp3"))
-    .on("finish", resolve)
-    .on("error", reject)
-);
+// write to a file instead of playing (writeFile consumes the stream chunk by chunk)
+await writeFile("out.mp3", audio2);
 ```
 
-`TTSRequest` (the first argument) fields: `text` (required), `reference_id?`, `references?`, `format?`, `latency?`, `prosody?: { speed?; volume? }`, `temperature?`, `top_p?`, `chunk_length?`, `mp3_bitrate?`, `opus_bitrate?`, `sample_rate?`, `normalize?`, plus the advanced generation knobs (`max_new_tokens`, `repetition_penalty`, etc.). Field names are `snake_case`, matching the API.
+`TTSRequest` (the first argument) fields: `text` (required), `reference_id?` (a voice ID, or an array of IDs for multi-speaker text with `<|speaker:N|>` tags, on `s3-pro`, the S2 models, and `drama-3`), `references?`, `format?`, `latency?` (`"low" | "normal" | "balanced"`), `prosody?: { speed?; volume?; normalize_loudness? }`, `temperature?`, `top_p?`, `chunk_length?`, `mp3_bitrate?`, `opus_bitrate?` (bits per second: `-1000 | 24000 | 32000 | 48000 | 64000`), `sample_rate?`, `normalize?`, `language?` (a BCP-47 tag such as `en` or `zh-CN`), plus the advanced generation knobs (`max_new_tokens`, `repetition_penalty`, `min_chunk_length`, `condition_on_previous_chunks`, `early_stop_threshold`, `features`). Field names are `snake_case`, matching the API.
 
-> The npm 0.1.0 JS `Backends` type is `'speech-1.5' | 'speech-1.6' | 'agent-x0' | 's1' | 's1-mini'`; the API also accepts `s2-pro`, `s2.1-pro`, and `s2.1-pro-free`, so pass those with an `as Backends` cast. Prefer `s2.1-pro` for production. Do not choose `s1` or `s1-mini`.
+> The JS `Backends` type (`fish-audio` 0.5.0) is `'s1' | 's2-pro' | 's2.1-pro' | 's2.1-pro-free' | 'drama-3' | 's3-pro' | 's3-pro-free'` plus any other string, so do not cast. Prefer `s3-pro`, the recommended model. Do not choose `s1`. On 0.1.0 and earlier the type has no `s3-pro`, so `"s3-pro"` needs `as Backends` there; after upgrading to 0.4.0, such casts are harmless but unnecessary.
 
 ## Model & expression notes
 
-- `s2.1-pro` is recommended for production; `s2-pro` is the Python SDK default. `s1` is the previous generation: S1 is deprecated and will be retired on December 31, 2026. After that date, requests that specify `s1` are served by `s2.1-pro`. Migration: `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1`.
+- `s3-pro` is the recommended model; pass it explicitly. `s3-pro` is the default of the current SDKs; for older versions see `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1#default-model-by-sdk-version`. `s1` is the previous generation: S1 is deprecated and will be retired on December 31, 2026. After that date, requests that specify `s1` are served by `s3-pro`. Migration: `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1`.
 - Emotion/expression is controlled inline in `text` (S2-Pro uses free-form `[bracket]` tags; the deprecated S1 uses legacy `(parenthesis)` tags, and the API does not convert between them); there is no separate SDK parameter. Full tag list: `https://docs.fish.audio/api-reference/emotion-reference`.
 
 <!-- /vendor-file -->
@@ -1604,7 +1695,7 @@ const audio = await client.textToSpeech.convert({
 await play(audio);
 ```
 
-In JS, `ReferenceAudio.audio` is a `File`.
+In JS, `ReferenceAudio.audio` is typed as `File`. A `Blob` also works at runtime but does not compile in TypeScript, so wrap it: `new File([blob], "reference.wav")`. In `fish-audio` 0.2.0 a `Buffer` or `Uint8Array` fails with `ref.audio.arrayBuffer is not a function`; wrap it in a `File` as above.
 
 ## 2. Persistent voice models
 
@@ -1678,13 +1769,12 @@ Stream text in and get audio out as it's generated, ideal for piping an LLM's to
 
 ## Python: `client.tts.stream_websocket`
 
-The first argument is an **iterable of text chunks** (plain `str`, or `TextEvent` / `FlushEvent` for fine control). The sync method returns an `Iterator[bytes]`; the async method must be awaited and returns an `AsyncIterator[bytes]`.
+The first argument is an **iterable of text chunks** (plain `str`, or `TextEvent` / `FlushEvent` for fine control). The sync method returns an `Iterator[bytes]`; the async method is an async generator: iterate it with `async for`, without `await` on the call.
 
 ### Sync
 
 ```python
 from fishaudio import FishAudio
-from fishaudio.utils import play
 
 client = FishAudio()
 
@@ -1693,13 +1783,13 @@ def text_chunks():
     yield "this is "
     yield "streaming speech."
 
-# Consume audio chunks as they arrive...
-for chunk in client.tts.stream_websocket(text_chunks(), reference_id="<voice-id>", model="s2-pro"):
-    sink.write(chunk)
-
-# ...or just play the whole stream locally:
-play(client.tts.stream_websocket(text_chunks()))
+# Consume audio chunks as they arrive:
+with open("out.mp3", "wb") as sink:
+    for chunk in client.tts.stream_websocket(text_chunks(), model="s3-pro"):
+        sink.write(chunk)
 ```
+
+To play the stream instead of saving it, pass it to `fishaudio.utils.play()`, which starts playing after the last chunk arrives. Each `stream_websocket` call runs a new synthesis.
 
 ### Async
 
@@ -1713,7 +1803,7 @@ async def text_chunks():
 
 async def main():
     async with AsyncFishAudio() as client:
-        audio_stream = await client.tts.stream_websocket(text_chunks())
+        audio_stream = client.tts.stream_websocket(text_chunks())
         with open("out.mp3", "wb") as f:
             async for chunk in audio_stream:
                 f.write(chunk)
@@ -1721,7 +1811,9 @@ async def main():
 asyncio.run(main())
 ```
 
-`stream_websocket` keyword params mirror `convert`: `reference_id`, `references`, `format`, `latency`, `speed`, `config`, `model` (default `"s2-pro"`), plus `ws_options` (a `WebSocketOptions` for keepalive/message-size tuning). The sync version also accepts `max_workers` (default `10`) for its background sender thread; the async version does not.
+`stream_websocket` keyword params mirror `convert`: `reference_id`, `references`, `format`, `latency`, `speed`, `config`, `model` (default `"s3-pro"` from `fish-audio-sdk` 1.8.0; `"s2.1-pro"` in 1.7.x, see `https://docs.fish.audio/developer-guide/models-pricing/migrate-from-s1#default-model-by-sdk-version`), plus `ws_options` (a `WebSocketOptions` for keepalive/message-size tuning). The sync version also accepts `max_workers` (default `10`) for its background sender thread; the async version does not.
+
+When the call gives no voice (no `reference_id` or `references`, neither as an argument nor in `config`), the default voice speaks. An unknown `reference_id` makes the server send an `error` event (`Reference not found`) and no audio. Since `fish-audio-sdk` 1.9.0, `stream_websocket` raises `WebSocketError` on that event; 1.8.1 and earlier do not raise and the iterator waits for as long as the connection stays open (the server does not always close it). To catch a wrong id before streaming, check it with `client.voices.get(voice_id)`, or `await client.voices.get(voice_id)` on `AsyncFishAudio` (raises `NotFoundError`). The JS SDK emits `RealtimeEvents.ERROR` with that message, then `CLOSE`; from `fish-audio` 0.7.0 the error is a `RealtimeTTSError`.
 
 For manual control, yield events instead of strings:
 
@@ -1741,7 +1833,7 @@ The SDK sends the start/stop frames for you; you only supply text/flush.
 Returns a `RealtimeConnection`; subscribe to events with `RealtimeEvents`. Set `request.text` to `""` and stream the real text via the second argument.
 
 ```ts
-import { FishAudioClient, RealtimeEvents } from "fish-audio";
+import { FishAudioClient, FishAudioError, RealtimeEvents, RealtimeTTSError } from "fish-audio";
 import { writeFile } from "node:fs/promises";
 
 const client = new FishAudioClient();
@@ -1756,19 +1848,35 @@ async function* textStream() {
 }
 
 const connection = await client.textToSpeech.convertRealtime(
-  { text: "", reference_id: "<voice-id>" },
+  { text: "" },
   textStream()
-  // optional positional backend, e.g. "s2-pro"
+  // optional positional backend, e.g. "s3-pro"
 );
 
 const chunks: Buffer[] = [];
+let failed = false;
 connection.on(RealtimeEvents.OPEN, () => console.log("open"));
 connection.on(RealtimeEvents.AUDIO_CHUNK, audio => {
   if (audio instanceof Uint8Array || Buffer.isBuffer(audio))
     chunks.push(Buffer.from(audio));
 });
-connection.on(RealtimeEvents.ERROR, err => console.error(err));
+// Needs fish-audio 0.7.0 or later for RealtimeTTSError and status errors.
+connection.on(RealtimeEvents.ERROR, err => {
+  failed = true; // CLOSE follows
+  if (err instanceof RealtimeTTSError) {
+    // failed after connecting: server error ("Reference not found") or early close (closeCode)
+    console.error(err.message, err.closeCode, err.rawResponse?.headers.get("x-fish-trace-id"));
+  } else if (err instanceof FishAudioError) {
+    console.error("refused:", err.statusCode, err.message); // e.g. 401 invalid key
+  } else {
+    console.error(err); // network error, or your text source threw
+  }
+});
 connection.on(RealtimeEvents.CLOSE, async () => {
+  if (failed) {
+    process.exitCode = 1;
+    return; // write nothing for a failed stream
+  }
   await writeFile("out.mp3", Buffer.concat(chunks));
 });
 ```
@@ -1778,7 +1886,7 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 ## Protocol notes
 
 - The close frame's event literal is **`"stop"`**, not `"close"` (handled for you by both SDKs; relevant only if you drop to raw frames; use the `fish-audio-api` skill for that).
-- A realtime run that fails mid-stream surfaces as `WebSocketError` (Python) / an `ERROR` event (JS). Reconnect rather than retrying on the same socket.
+- Python (`fish-audio-sdk` 1.10.0): a refused handshake raises the status class (`AuthenticationError` for 401, ...); a stream the server ends with an error raises `WebSocketError`; a lost connection raises `WebSocketConnectionError` (subclass of `WebSocketError` and `APIConnectionError`). All are `FishAudioError` with `e.trace_id`. Older versions: see the cookbook tip at `https://docs.fish.audio/developer-guide/sdk-guide/cookbook/realtime-llm-to-speech`. JS (`fish-audio` 0.7.0): an `ERROR` event, then `CLOSE`, also when the text source throws; the error is the status class for a refused handshake, `RealtimeTTSError` for a failed stream. Retry with a new call.
 
 <!-- /vendor-file -->
 

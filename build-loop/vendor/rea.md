@@ -1,7 +1,7 @@
 # rea (bundled skills)
 
-Source: https://github.com/morluto/rea at commit `8250bf2`, path `.agents/skills/`. Licence: MIT (see `vendor/LICENSES.md`).
-16 files bundled unchanged. Read one with `python3 scripts/vendor.py rea <path>`; restore them with `python3 scripts/vendor.py --export <dir> --source rea`.
+Source: https://github.com/morluto/rea at commit `9c63eec`, path `.agents/skills/`. Licence: MIT (see `vendor/LICENSES.md`).
+21 files bundled unchanged. Read one with `python3 scripts/vendor.py rea <path>`; restore them with `python3 scripts/vendor.py --export <dir> --source rea`.
 
 <!-- vendor-file: rea-analysis-optimization/SKILL.md -->
 ---
@@ -16,8 +16,8 @@ equivalent completed investigations. A useful outcome can also be a measured
 decision to leave an implementation alone.
 
 Follow the checkout's [performance priorities](../../../AGENTS.md#performance),
-[tool design](../../../docs/tool-design.md), and
-[testing guide](../../../docs/testing.md). This skill supplies an optimization
+[tool design](../../../docs/development/tool-design.md), and
+[testing guide](../../../docs/development/testing.md). This skill supplies an optimization
 workflow, not additional permission to execute targets, publish, or merge.
 Use the current contracts, provider prerequisites, and user authorization.
 
@@ -54,13 +54,19 @@ Include catalog discovery and extra calls when they affect the completed task.
 
 Use the evidence to choose the smallest structural correction:
 
-| Observed cost                     | Candidate correction                                       | Condition to establish                                                               |
-| --------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Repeated scans of validated facts | Reuse existing order or lookup structure                   | The owner establishes ordering and identity; every matching alternative survives     |
-| Repeated equivalent engine work   | Share a validated result or in-flight producer             | Inputs, freshness, lifetime, and per-caller outcomes remain explicit                 |
-| Full reports for selected facts   | Push selection or projection to the earliest capable owner | Required facts and evidence remain reachable; examined coverage is reported          |
-| Large temporary transport buffers | Decode incrementally or use bounded source reads           | Validate the whole admitted document; retained facts and copies still consume memory |
-| Many repeated homogeneous reads   | Share admission, decoding, or batch work                   | Preserve item identity, order where required, and individual failures                |
+| Observed cost                     | Candidate correction                                                        | Condition to establish                                                                |
+| --------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Repeated scans of validated facts | Reuse existing order, `Map`/`Set` index, or single pass                     | The owner establishes ordering and identity; every matching alternative survives      |
+| Full-tree re-parse / deep-clone   | Validate once with `ownedJson*` or envelope-only parse                      | Payload is exclusively owned or already validated by the owning decoder boundary      |
+| Unnecessary secondary pass/spawn  | Derive a tiny pass-1 existence summary / pruning index                      | The summary is exact for the primary stream so skipping preserves identical answers   |
+| Repeated equivalent engine work   | Share a validated result or in-flight producer                              | Inputs, freshness, lifetime, and per-caller outcomes remain explicit                  |
+| Full reports for selected facts   | Push selection or projection to the earliest capable owner                  | Required facts and evidence remain reachable; examined coverage is reported           |
+| Large temporary transport buffers | Decode incrementally or use bounded source reads                            | Validate the whole admitted document; retained facts and copies still consume memory  |
+| Full-file archive buffering       | Stream SHA-256 + prefix and use random-access `FileHandle`                  | Single-descriptor TOCTOU stability re-verified before close; identity kept on failure |
+| Full-collection re-indexing       | Update secondary indexes incrementally on mutations                         | Incremental updates match full rebuilds; reset isolates snapshots                     |
+| Unbounded listings or traversals  | Optional `limit`/`offset` or `max_depth`/`max_nodes` + `O(limit)` fast path | Omitted bounds stay complete; truncated replies report `partial` and continuation     |
+| Unbounded IPC/pipe frame buffers  | High-water `pause()`/`resume()` backpressure in frame reader                | Bounded memory under slow consumers; cancellation and close remain clean              |
+| Many repeated homogeneous reads   | Share admission, decoding, or batch work                                    | Preserve item identity, order where required, and individual failures                 |
 
 Do not introduce an index, generic cache, batch endpoint, or orchestration layer
 without identifying the work it removes and its maintenance/resource cost.
@@ -249,6 +255,139 @@ including discovery, extra calls, native work, and serialization.
 
 <!-- /vendor-file -->
 
+<!-- vendor-file: rea-artifact-format/SKILL.md -->
+---
+name: rea-artifact-format
+description: Add or change a file format that inspect_artifact recognizes and extract_artifact extracts, such as a firmware image, ROM or compiled program container; not for provider-backed native analysis.
+---
+
+# REA artifact format
+
+Follow the [artifact format guide](../../../docs/development/artifact-formats.md)
+for the files to add, every registration point, the tests and the docs. Start
+from the nearest existing format of the same shape and read its parser, reader
+and tests before writing code.
+
+## Establish the layout before naming it
+
+Collect real samples with known inputs, such as files compiled from available
+sources or images with published specifications. Compare fields across
+samples and against those inputs. Name a field only when that comparison or a
+specification establishes it; report the rest raw with offsets. Say which
+facts are observed, which are inferred and which are unknown, in the code
+comments, the guide and the pull request.
+
+Check every claimed field boundary against all samples, not one: a slot that
+ends at its text's NUL in every example can still be shorter than assumed.
+
+## Decide what the reader exposes
+
+List stored byte ranges as entries when they are useful to hash, compare or
+extract. Mark an entry encrypted only when the format declares it. Bytes that
+only look opaque keep a limitation and a neutral name. Decrypting, unpacking
+protection or recovering protected content is outside contribution scope
+without a maintainer decision; report the limit instead.
+
+When two containers share a layout, prefer one format with a field that
+distinguishes them over parallel registrations.
+
+## Keep it bounded and simple
+
+Bound every count and size before allocation. Reuse an existing limit or
+control before adding a fixed ceiling, and register any fixed ceiling with its
+reason. Do not add settings or mechanisms for unobserved inputs.
+
+Report the sample set, versions and results, the checks you ran, and what the
+samples did not cover.
+
+<!-- /vendor-file -->
+
+<!-- vendor-file: rea-artifact-format/agents/openai.yaml -->
+interface:
+  display_name: "REA artifact format"
+  short_description: "Add a file format to artifact inspection and extraction"
+  default_prompt: "Use $rea-artifact-format to establish this format's layout from samples, add its parser and reader with every registration point, and document what is and is not read."
+
+<!-- /vendor-file -->
+
+<!-- vendor-file: rea-bug-fix/SKILL.md -->
+---
+name: rea-bug-fix
+description: Fix a reproduced REA defect at its owning boundary; use when a tool, contract, recovery, lifecycle, or result is wrong, not for new features or suite-wide CI audits.
+---
+
+# REA bug fix
+
+Fix the cause once, where the fact is produced, and remove what the fix makes
+redundant. Follow the checkout's `AGENTS.md`, the
+[tool design guide](../../../docs/development/tool-design.md) and the
+[testing guide](../../../docs/development/testing.md).
+
+## Trace the defect to its owner
+
+Start from what the agent or user actually sees, then follow the call inward
+until you reach the code that decides the wrong fact. Common boundaries, in
+the order a call crosses them:
+
+1. The advertised schema clients receive (the served `tools/list`, not the
+   canonical contract).
+2. Input validation and its error rewrite.
+3. Admission: whether the tool can run in the current session.
+4. Provider and session state: lifecycle stages the provider owns.
+5. Error projection: code, retry semantics, recovery and remediation.
+6. Result delivery: budgets, summaries and retained Evidence.
+
+Decide where the fix belongs. A shared boundary owns how facts are carried,
+formatted and enforced; the producer owns facts only it knows, such as a
+lifecycle outcome, a measured limit, a current revision or the next tool. A
+downstream repair cannot restore a fact the producer never recorded.
+
+## Check siblings before fixing
+
+Search for the same decision made elsewhere: duplicated factories, hand-built
+copies of shared text, per-client or per-tool name branches, and parallel
+checks that can disagree. Group confirmed instances under one root cause and
+fix them together. Similar wording alone does not establish another instance;
+reproduce it.
+
+## Prove it with an independent oracle
+
+Write the regression first and show it fails on the base revision for the
+reported reason. Take expected values from independent facts, such as a
+literal, a fake's observed calls, or the served schema, never from the
+production function under test. Assert the key fact the bug broke (identity,
+linkage, coverage, retry semantics, recovery, what was written or released),
+not only that an error occurred. Prefer a public CLI/MCP workflow, then a
+production-boundary test. When an existing test asserts the buggy value,
+update it with the fix instead of keeping both.
+
+## Remove what the fix supersedes
+
+Delete the copies, fallbacks, aliases, wrappers and tests the new owner
+replaces, after checking their consumers. Keep malformed-input, cancellation,
+cleanup, permission, capacity and target-identity coverage.
+
+## Keep it simple
+
+Make the smallest change that removes the observed problem. Do not add a new
+mechanism, setting or abstraction for a theoretical or client-dependent gain;
+if one seems needed, state the concrete failure mode, likelihood and cost and
+get agreement first. Mark output or input changes that break a previously
+valid call as breaking, with migration.
+
+Report the root cause, the structural fix, the sibling paths checked, the
+validation you ran, and anything left for later.
+
+<!-- /vendor-file -->
+
+<!-- vendor-file: rea-bug-fix/agents/openai.yaml -->
+interface:
+  display_name: "REA bug fix"
+  short_description: "Fix a defect at its owning boundary with an independent regression"
+  default_prompt: "Use $rea-bug-fix to trace this defect to the code that owns it, fix it there with a regression that fails on main, and remove what the fix supersedes."
+
+<!-- /vendor-file -->
+
 <!-- vendor-file: rea-changelog-update/SKILL.md -->
 ---
 name: rea-changelog-update
@@ -258,7 +397,7 @@ description: Prepare or rewrite REA release changelogs and GitHub release notes 
 # REA changelog update
 
 Use this for release-note preparation and contributor attribution. Read
-[docs/releasing.md](../../../docs/releasing.md) from the repository root for
+[docs/development/releasing.md](../../../docs/development/releasing.md) from the repository root for
 publication authority and the existing checkpoint checks. This skill prepares
 notes; it does not authorize merging, tagging, or publishing.
 
@@ -400,7 +539,7 @@ Establish which checks still catch real regressions and which costs can be
 removed without losing that protection. The outcome may be a verified fix,
 an evidence-backed recommendation, or an explicit decision to stop.
 
-Follow the checkout's `AGENTS.md`, [testing guide](../../../docs/testing.md),
+Follow the checkout's `AGENTS.md`, [testing guide](../../../docs/development/testing.md),
 and [contribution rules](../../../CONTRIBUTING.md). Use their current commands
 and pinned toolchain, rather than commands remembered from an earlier audit.
 Preserve the requested scope: investigation alone does not authorize edits;
@@ -445,6 +584,18 @@ the producer and affected consumers before deciding where to fix it.
   copy or inject a controlled failure. Verify that the existing assertion or
   gate detects it. A test may merely repeat its mock, import abandoned code,
   or hide a subprocess/checker failure. Restore mutations after the experiment.
+- Look for tests that pin a bug as the expected value, not only weak ones: a
+  generic schema remediation on a refusal whose arguments conform, `retryable:
+  true` where an identical replay cannot succeed, a collapsed lifecycle value
+  such as `"unknown"`, or the canonical schema treated as the advertised one.
+  Also check that setup calls are asserted (an unchecked failed setup can make
+  the later check pass vacuously), that matchers name the key fact rather than
+  `expect.any` or a bare error flag, and that expected values do not come from
+  the production function under test. Prefer shared setup, removal and liveness
+  helpers over local copies.
+- When a suite records known failures or gaps, keep them keyed by root cause:
+  a new failure must fail the suite, and an entry the code no longer produces
+  must fail as stale, so fixes shrink the list.
 - For shared setup or pruning, map distinct assertions to their retained
   scenarios. Preserve malformed inputs, cancellation, cleanup failure,
   permissions, capacity, identity, and meaningful concurrency interactions.
@@ -488,7 +639,10 @@ Run the repository's applicable checks and inspect complete current-head CI
 results before an authorized merge. Preserve required coverage and discovery
 gates. Do not suppress a failure, add blanket retries, raise timeouts, or delete
 distinct assertions solely to make CI green. Changes to these controls need
-their own demonstrated reason and retained failure detection.
+their own demonstrated reason and retained failure detection. A slow-host
+failure at a literal test, child, or wait deadline belongs to the
+[test deadline policy](../../../docs/development/testing.md#developer-commands):
+remove the literal rather than raise it, and keep promptness oracles explicit.
 
 Report each confirmed issue with exact revision, reproduction, consequence,
 proposed correction, and validation limits. Report performance with workload
@@ -589,7 +743,7 @@ description: Audit, investigate, design, or change REA investigation tools, CLI/
 
 # REA tool design
 
-Use the [tool-design guide](../../../docs/tool-design.md) for tool boundaries,
+Use the [tool-design guide](../../../docs/development/tool-design.md) for tool boundaries,
 contract semantics, provider ownership, and discoverability. Inspect the current
 contract and nearest existing tool relevant to the analyst question; source,
 documentation, and live catalogs may describe different versions.
@@ -598,21 +752,59 @@ For provider-backed work, exercise the analyst's task through REA and compare
 relevant native provider and independent artifact observations where available.
 Check applicable partial results, recovery and session boundaries; report what
 was not exercised. For failure guidance, follow [design recovery around the
-failure](../../../docs/tool-design.md#design-recovery-around-the-failure).
-Use [workflow verification](../../../docs/testing.md#provider-backed-workflow-verification)
+failure](../../../docs/development/tool-design.md#design-recovery-around-the-failure).
+Use [workflow verification](../../../docs/development/testing.md#provider-backed-workflow-verification)
 to select evidence for the proposed contract instead of seeking provider API
 parity.
 
-For an audit, follow [audit existing tools](../../../docs/tool-design.md#audit-existing-tools):
+For an audit, follow [audit existing tools](../../../docs/development/tool-design.md#audit-existing-tools):
 scope representative tasks, exercise the live workflow, and distinguish
 reproduced bugs, supported limitations, design opportunities and unverified
-claims. Report working alternatives and evidence limits as well as findings.
+claims. Check relevant rendered MCP prompts, guided workflows and packaged skill
+advice against the live contracts and exercise their suggested handoffs. Report
+working alternatives and evidence limits as well as findings.
+
+For wording audits and agent trials, use
+[focused tool-description trials](../../../docs/development/client-verification.md#focused-tool-description-trials).
+Start with representative workflow boundaries and repeat failures or ambiguous
+outcomes; keep actual arguments and supported final claims separate. Reuse the
+repository's evaluation tooling and report actual runtime/model versions and
+synthetic versus production coverage rather than copying a harness into a skill.
 
 For a design request, return the proposed boundary, input/result shape, Evidence
 semantics, nearest alternative, and verification approach. Implement when
 requested, preserving the user's scope and existing authorization.
 
-For implementation or verification, consult [testing](../../../docs/testing.md)
+When adding or revising contracts and services:
+
+- Judge a tool by what clients receive: the served `tools/list` after compact
+  presentation, not the canonical contract. A rule the served schema drops must
+  appear in the tool's advertised guidance, and parity tests run against the
+  served listing ([implement and evaluate](../../../docs/development/tool-design.md#implement-and-evaluate)).
+- Declare any prerequisite, such as an open target or session, in the
+  contract's availability so the listing, `binary_session` and the refusal
+  agree ([descriptions](../../../docs/development/tool-design.md#write-descriptions-for-selection-and-a-valid-first-call)).
+- Have the producer supply each refusal's remediation and retry semantics;
+  shared projection formats them and never fills them in
+  ([recovery](../../../docs/development/tool-design.md#design-recovery-around-the-failure)).
+
+- Check high-cardinality discovery and graph tools for optional per-call
+  pagination (`limit`/`offset`) or traversal bounds (`max_depth`/`max_nodes`)
+  that stop producer work early when supplied, preserve unpaged behavior
+  when omitted, and report `partial` coverage with explicit
+  continuation facts when truncated.
+- Keep input schemas flat (avoid redundant root unions whose branches share
+  identical fields) so compact advertised schemas stay `inline`; refresh
+  advertised schemas (`npm run verify:advertised-schemas -- --update-summary`)
+  and run `npm run docs:check` after contract changes.
+- Reuse shared application runners (`executeArtifactInspection`,
+  `executeProviderOperation`, `executeRetainedSummaryOperation`) instead of
+  adding pass-through wrapper services, and migrate callers directly with zero
+  re-export shims (grep `stryker*.config.mjs`, `scripts/ci/scopes.mjs`, and
+  `tests/boundary/cli/cliStartupImports.test.ts` whenever moving or deleting
+  files).
+
+For implementation or verification, consult [testing](../../../docs/development/testing.md)
 for the affected consumer and provider lanes, and
 [contributing](../../../CONTRIBUTING.md) for generated-file ownership. Read
 provider/workflow guides only as the task requires.
@@ -622,9 +814,9 @@ provider/workflow guides only as the task requires.
 <!-- vendor-file: reverse-engineer-anything/SKILL.md -->
 ---
 name: reverse-engineer-anything
-description: Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA, and build agent environments (AgentEnv bundles) of web applications from a live instance or a capture. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Skip REA for ordinary source-repository architecture analysis.
+description: Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA, and build agent environments (AgentEnv bundles) of web applications from a live instance or a capture, and of Linux desktop apps with a task from a request. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Skip REA for ordinary source-repository architecture analysis.
 metadata:
-  version: "59"
+  version: "63"
 ---
 
 # REA
@@ -639,9 +831,9 @@ readiness or provider commands.
 
 Installing this skill supplies instructions; it does not register the REA MCP
 server, install analysis engines, or add tools to an already-running agent.
-The exception is a Claude Code or Codex plugin install: the plugin bundles
-this skill and registers its own `rea` server, outside the state that
-`rea setup` and `rea doctor` manage.
+The exception is a Claude Code, Codex, or Cursor Marketplace plugin install:
+the plugin bundles this skill and registers its own `rea` server, outside the
+state that `rea setup` and `rea doctor` manage.
 
 If REA tools are available and their registration is not known to be stale,
 proceed directly to the target. Do not run diagnostics or setup before every
@@ -656,18 +848,12 @@ Diagnose the observed blocker, continue useful supported work, and resume the
 original task after repair. Client approval, shell PATH, registration and engine
 availability have different remedies; avoid repeating setup for all of them.
 If the host times out without a REA result, do not repeat the unchanged call or
-assume work stopped. Read the recovery guide's deadline distinction before retrying.
-If the MCP connection drops, retry that call once only when it is safe to
-repeat or known not to have started. If it may already have changed the
-target, or it fails again, tell the user and ask them to restart the MCP
-client. If REA could not start its connection, retry once, then tell the user
-and ask them to restart the MCP client. Do not retry a startup failure that
-returns the same unchanged result. For plugin installs, follow
-[plugin recovery](references/connection-and-recovery.md#rea-installed-as-a-client-plugin).
-For setup-owned registrations, run `rea doctor` when REA could not start
-or tools stay missing after that restart. For `cleanup_incomplete`, a retryable
-capacity limit, or `configuration_invalid`, follow the recovery guide's ladder
-before asking for a restart. Read that guide before a second repair attempt.
+assume work stopped; read the guide's
+[deadline distinction](references/connection-and-recovery.md#distinguish-client-and-server-deadlines).
+When the MCP connection drops, REA could not start, or a call returns
+`cleanup_incomplete`, a retryable capacity limit or `configuration_invalid`,
+follow its [recovery ladder](references/connection-and-recovery.md#recovery-ladder)
+before retrying, restarting or repairing.
 
 Choose the installation owner before repairing registration. Plugin installs use
 [plugin recovery](references/connection-and-recovery.md#rea-installed-as-a-client-plugin);
@@ -679,6 +865,12 @@ REA setup never installs or upgrades Node.js, npm, Homebrew, Java, Ghidra, IDA,
 JADX, Kuna, Binwalk, or Unblob. Use existing prerequisites; do not install unrelated
 software to repair MCP registration. For an unsupported client, use manual stdio
 registration with an existing installation’s absolute runtime and entry script, or continue through the CLI.
+
+When a person asks you to update REA, run `rea update` for a global npm or Bun
+installation. Otherwise, including a setup made with `npx rea-agents setup`, run
+`npx rea-agents@latest setup` from a trusted directory outside the target
+project. Show its setup plan, apply it only after their approval, then ask them
+to restart this agent so it loads the new version.
 
 A concrete CLI fallback for an operator-supplied JavaScript tree or ASAR is:
 
@@ -706,7 +898,13 @@ active-target native or archive workflows; target-free tools take their own
 explicit path or endpoint and do not need it.
 
 - ASAR or extracted JavaScript/Electron tree:
-  `analyze_javascript_application`.
+  `analyze_javascript_application`. To find a few files in a packaged
+  `app.asar`, open it with `open_binary`, start with `inspect_artifact`
+  using `detail: "summary"`, then analyze the selected files with
+  `source_paths`. When you intend to retain digest contradictions from
+  re-signed unpacked companions, pass `integrity_policy: "record-and-continue"`
+  starting with `inspect_artifact`. See the
+  [JavaScript applications reference](references/javascript-applications.md).
 - Archive/package member inventory (ZIP/APK/IPA/MSIX/AppX, DMG, or a PyInstaller
   executable): `open_binary` with the supplied local path; use `inspect_artifact`
   when its graph and findings help answer the question. A PyInstaller CArchive
@@ -719,6 +917,12 @@ explicit path or endpoint and do not need it.
 - Bun `--compile` executable: `open_binary`, then `inspect_artifact`; the Bun
   module graph is the application layer. Extract stored modules and analyze the
   JavaScript. See [Bun standalone executables](https://github.com/morluto/rea/blob/main/docs/bun-standalone.md).
+- Deno `deno compile` executable: `open_binary`, then `inspect_artifact`; the
+  embedded virtual filesystem is the application layer. Extract stored files and
+  analyze compatible JavaScript. Environment-file values and CA certificate bytes
+  are retained in local Evidence with their counts and byte lengths. The npm
+  snapshot length is reported and not decoded, and the executable is not run. See
+  [Deno compile executables](https://github.com/morluto/rea/blob/main/docs/deno-standalone.md).
 - Apple app plist, Interface Builder, asset catalog, or keyed archive resources:
   `open_bundle_resources`, then the selected resource tool. This does not
   require `CFBundleExecutable` or a deep provider. Resource sessions have no
@@ -726,13 +930,29 @@ explicit path or endpoint and do not need it.
 - Android APK code, classes, methods, or incoming references:
   `inspect_android_package`, then focused Android tools when advertised.
   Archive member inventory still uses the archive route above.
-- Managed PE/CLI assembly: `inspect_managed_artifact`.
-- Firmware image: `inspect_firmware_regions` when advertised. Use
-  `extract_firmware` when extraction is requested, with a caller-selected new
-  absolute output directory. These tools use caller-supplied Binwalk/Unblob on
-  Linux; see the [firmware guide](https://github.com/morluto/rea/blob/main/docs/firmware-analysis.md).
+- Managed PE/CLI assembly: `inspect_managed_artifact`. One that embeds
+  manifest resources also inventories them with `inspect_artifact` as
+  `dotnet-assembly`; extract a `.g.resources` member and inspect it as a
+  resource set; decode its `.baml` views with `inspect_baml`. An assembly
+  that references Google.Protobuf: `recover_protobuf_descriptors` returns its
+  `.proto` files and a FileDescriptorSet for capture decoding. To map an
+  application's features, `inventory_managed_features` lists its enums,
+  the enum constants its calls pass (such as localization keys) and its
+  GUID literals, with CIL sites.
+- .NET resource set (`.resources`, such as a WPF assembly's `.g.resources`
+  holding BAML): `inspect_artifact` without a provider, then
+  `extract_artifact` for selected members. Serialized objects are listed by
+  type and never deserialized. See
+  [.NET resource sets](https://github.com/morluto/rea/blob/main/docs/guides/managed/dotnet-resources.md).
+- UEFI firmware volumes and NVAR stores: use bundled `inspect_artifact`.
+  For external firmware scanning or extraction on Linux, use
+  `inspect_firmware_regions` or `extract_firmware` with caller-supplied
+  Binwalk or Unblob. Extraction needs a caller-selected new absolute output
+  directory. See the [firmware guide](https://github.com/morluto/rea/blob/main/docs/guides/firmware/firmware-analysis.md).
 - ESP32-family app or bootloader image (`0xE9` magic): `inspect_artifact`
-  without a provider; see the ESP section of `references/native-and-artifacts.md`.
+  without a provider. An ESP8266 image shares the magic: open it with
+  `format: "esp8266-image"`. See the ESP section of
+  `references/native-and-artifacts.md`.
 - .NET NativeAOT PE/ELF: native Ghidra analysis. Native code can yield pseudocode;
   consult the NativeAOT workflow in `references/native-and-artifacts.md` for
   optional metadata recovery and its supported host/layout boundary.
@@ -743,6 +963,15 @@ explicit path or endpoint and do not need it.
   cleanup effects, and do not require a preliminary static session unless their
   own contract says so.
 - User-owned browser page already open: `list_browser_targets`.
+- Passive traffic capture of a SPA: the default scope is the page's own origin,
+  and data APIs usually live on another origin. Discover API origins from
+  absolute URLs in loaded bundles or script text via JavaScript analysis tools
+  (another passive capture without those origins still scopes to the page
+  origin, and `completeness.excluded` counts lack URLs). Pass both the page
+  origin and those API origins in `allowed_origins` — the list replaces the
+  default scope — and read `completeness.excluded` before reporting that an
+  API is absent. For long captures with body shapes, use
+  `export_evidence_bundle` instead of expecting an inline result.
 - Browser action the agent must perform (click, type, navigate):
   `capture_browser_scenario` with declared actions. See
   [runtime observation](references/runtime-observation.md) for connect/launch
@@ -750,6 +979,13 @@ explicit path or endpoint and do not need it.
 - Agent environment (AgentEnv bundle) of a web application: read
   [environments](references/environments.md) before recording; it records with
   `capture_browser_scenario` and writes the bundle with `export_environment_bundle`.
+- Task for a desktop application's exported environment, from a
+  `capture-desktop-application` folder: read
+  [desktop application tasks](references/environments.md#tasks-for-a-desktop-application-environment).
+- Environment of a Linux desktop app with a task, from a request such as
+  "build me an Inkscape environment where the agent changes a poster's
+  headline": read [desktop builds](references/desktop-build.md). You drive the
+  app on a build computer from `start_build_computer`, then export and witness.
 - Fiddler Everywhere traffic or a native `.saz` capture: read the
   [Fiddler workflow](references/runtime-observation.md#fiddler-everywhere-traffic-debugging).
   Inspect saved SAZ with `inspect_web_network_capture` and `format: "saz"`;
@@ -760,7 +996,7 @@ explicit path or endpoint and do not need it.
   old-generation heap is `REA_CAPTURE_DECODER_OLD_GENERATION_MIB` (default 192 MiB,
   floor 8, maximum 16384), set where REA starts. Host memory and `NODE_OPTIONS` do not
   raise it. See
-  [historical captures](https://github.com/morluto/rea/blob/main/docs/web-network-captures.md) for the exact upstream
+  [historical captures](https://github.com/morluto/rea/blob/main/docs/guides/web/web-network-captures.md) for the exact upstream
   profile and credential exclusions. Qlog support starts with aioquic 1.5.0
   JSON 0.3; stream coverage and endpoint loss declarations do not recover bodies
   or establish network loss. Prefer detail summary, then kind qlog trace/stream
@@ -768,6 +1004,7 @@ explicit path or endpoint and do not need it.
   Facts retain all-recorded-events-before-selection scope. Other qlog layouts
   and PCAP correlation are unsupported.
 - User-owned Electron runtime already open: `list_electron_targets`. Before an electron-main Inspector attempt, check packaged fuses with `inspect_electron_fuses`; disabled `EnableNodeCliInspectArguments` means the app ignores `--inspect`.
+- Shipped application exposure for a local `.app`, install directory, ASAR, or executable: `audit_release_exposure` / `rea audit-release-exposure`. Each check has a stable id, a status, and fixed remediation. Unknown and unassessed checks stay in the report. This does not establish that an application is secure. Credential-marker hits report the rule id and location only. See [release exposure](https://github.com/morluto/rea/blob/main/docs/release-exposure.md).
 - Packet-field discovery: `inspect_packet_fields` searches installed protocols
   and field names/types before choosing fields for `inspect_packet_capture`.
   Query/page the relevant records; registrations do not establish observed traffic.
@@ -775,7 +1012,7 @@ explicit path or endpoint and do not need it.
   display filters and decode-as rules. Requires Linux, util-linux prlimit and
   TShark 4.x on an absolute `PATH` entry or via the optional absolute
   `REA_TSHARK_COMMAND` override; see
-  [capture guide](https://github.com/morluto/rea/blob/main/docs/packet-captures.md).
+  [capture guide](https://github.com/morluto/rea/blob/main/docs/guides/data/packet-captures.md).
   Packet limits count input packets before filtering. Output defaults to 50 matching
   frames; use `match_offset` / `match_limit` for later pages, or explicit null
   limit for complete matching output. Preserve the source digest across pages.
@@ -783,7 +1020,7 @@ explicit path or endpoint and do not need it.
   For address/DNS/SNI/protocol summaries use `inspect_pcap_capture` with MCP
   detail summary, then retained kind pcap pages. Requires Wireshark 4.x tshark
   and capinfos, with Linux prlimit or Windows Job Objects; see
-  [packet summaries](https://github.com/morluto/rea/blob/main/docs/pcap-analysis.md).
+  [packet summaries](https://github.com/morluto/rea/blob/main/docs/guides/data/pcap-analysis.md).
   Select an exact DNS question for address pages; page exhaustion does not prove
   network completeness. This reads recordings and does not acquire traffic.
 - Decoder discovery: `inspect_signal_decoders` searches installed decoder IDs
@@ -791,180 +1028,129 @@ explicit path or endpoint and do not need it.
   relevant details before choosing settings; this does not scan hardware.
 - Recorded logic/signal traces: `decode_signal_recording` with explicit decoder,
   channel and protocol settings. On Linux with util-linux prlimit, supply sigrok-cli 0.7.2 through
-  `REA_SIGROK_COMMAND`; see [recording guide](https://github.com/morluto/rea/blob/main/docs/signal-recordings.md).
+  `REA_SIGROK_COMMAND`; see [recording guide](https://github.com/morluto/rea/blob/main/docs/guides/signals/signal-recordings.md).
   Output defaults to 50 literal lines; select annotation classes and page with
   `line_offset` / `line_limit`, or explicit null for all remaining output.
   Window counts are display lines, not annotations or samples. Preserve source digests across pages.
   This reads existing files; it does not acquire hardware signals.
-- Explicit local WebAssembly artifact: `inspect_wasm_artifact`. Supply WABT 1.0.42
-  through `REA_WABT_BIN_DIRECTORY`; retain exact byte/tool identity and decoded WAT.
-  Select JavaScript glue and candidate paths explicitly and preserve URL/path
-  ambiguity. No implicit fetch or target execution; WAT is not original source.
-  See the [WASM guide](https://github.com/morluto/rea/blob/main/docs/wasm-artifacts.md).
-- Explicit local Android APK (or ZIP/AAB) signing: `inspect_apk_signature`.
-  Prefer its summary or selected signer/digest/lineage page; retain complete
-  Evidence and use `inspect_analysis_view` kind `apk-signature` for follow-ups.
-  Reports which schemes are present (v1 JAR, v2, v3, v3.1), each signer's
-  certificate SHA-256 fingerprint (v1 included, from its PKCS#7 block), v3 key-rotation lineage, source stamp, and
-  whether each signed digest still matches the bytes (self-consistency). This
-  is identity and integrity, not a trust or authenticity verdict.
-  See the [APK signature guide](https://github.com/morluto/rea/blob/main/docs/apk-signature.md).
-- Explicit local EVM bytecode carrier: `inspect_evm_interface` with caller-selected
-  `raw` or `hex` encoding. The owned worker deadline is `timeout_ms` (default
-  30000 ms, range 1..2147483647, next call). It does not raise the fixed byte,
-  address-space, or CPU allowances. Preserve carrier/decoded digests and treat selectors,
-  argument strings and mutability as inferred candidates; this performs no chain
-  lookup or target execution. For the complete inferred interface without hex or
-  duplicate stdout, discover support and select `detail: "summary"`; complete
-  Evidence stays retained under its original identity. Use the returned
-  `parent_evidence_id` for exact function or `bytecode_hex`/stdout/stderr pages.
-  Candidate coverage does not establish interface completeness. See the
-  [EVM bytecode guide](https://github.com/morluto/rea/blob/main/docs/evm-bytecode.md).
-- Embedded Go compiler, module or build-setting metadata: `inspect_go_binary`
-  with the explicit local file. This built-in target-free inspection requires no
-  Go installation or disassembler. Preserve raw module bytes and source ranges;
-  absent metadata does not prove a binary is not Go, and unparsed text records
-  remain explicit. See the
-  [Go binary guide](https://github.com/morluto/rea/blob/main/docs/go-binaries.md).
-- Embedded CUDA/HIP code objects: `inspect_gpu_code_objects`; inventory targets
-  first, then decode selected payloads and query retained GPU Evidence.
-- Bundled GGUF or safetensors model declarations: `inspect_model_artifact`
-  with the explicit local file. Default header hashing leaves full-file identity
-  unknown; `hash: "full"` additionally reads all weights for SHA-256. MCP returns
-  retained summaries; optional `view` selects one page in the initial call. Use
-  `inspect_analysis_view` kind `model-artifact` for
-  batched metadata keys, tensor names or type totals, selected fields and pages.
-  Preserve header-scoped indices and array preview omissions; do not infer model
-  behavior from declared architecture or tensor types. See the
-  [model file guide](https://github.com/morluto/rea/blob/main/docs/model-artifacts.md).
-- Unity IL2CPP names, member owners and string literals from `global-metadata.dat`:
-  `inspect_il2cpp_metadata` with the explicit local file; MCP defaults to compact
-  counts. Query sections, images, types, methods, fields, properties, events,
-  parameters or string_literals through `inspect_analysis_view`
-  with the returned `parent_evidence_id`, using exact filters, batch indices and
-  selected fields. Parameters accept `method_indices`, avoiding a scan of all
-  parameter pages. Missing collections in historical Evidence remain unknown.
-  Versions 24, 27, 29, 31 and 39; no Unity, IL2CPP
-  binary or disassembler is run. Unrecognized magic (possibly encrypted) and
-  other versions are unsupported. Optional matching `binary_path` enables static native addresses and type references; query `method_addresses` with indices or addresses/states, preserving every shared-body method and both artifact identities. Without a linked binary native counts remain unknown. Byte-pattern fallback is inferred; no runtime behavior or same-build pairing is proved. See the
-  [IL2CPP metadata guide](https://github.com/morluto/rea/blob/main/docs/il2cpp-metadata.md).
-- Embedded cargo-auditable Rust dependency metadata: `inspect_rust_binary`
-  with the explicit local ELF, PE, or thin Mach-O file. This built-in
-  target-free inspection requires no Rust installation or disassembler. Preserve
-  package order, dependency indices, and the section file range. A missing
-  `.dep-v0` section is null metadata, not proof the binary has no dependencies.
-  A rustc commit hash is an inference from a read-only `/rustc/<40-hex>/` path.
-  For selected crates, use `view: {collection: "packages", names: [...],
-  fields: ["name", "version", "source"]}` on the first call; explicitly include
-  `dependencies` for direct index references. Use `detail: "summary"` for counts
-  and ranges, or retained `inspect_analysis_view` Rust package/edge pages for
-  subsequent filters. Keep the complete parent Evidence accessible; CLI compact
-  delivery requires `--evidence_output`.
-  See the
-  [Rust binary guide](https://github.com/morluto/rea/blob/main/docs/rust-binaries.md).
-- PE Authenticode certificate table: `inspect_pe_certificates` with the explicit
-  local PE32/PE32+ file. This built-in target-free inspection requires no
-  Windows SDK. Preserve WIN_CERTIFICATE ranges, types, payload SHA-256, and
-  PKCS#7 signer/X.509 identity fields, including `subject_key_identifier_hex`
-  when the signer uses that form. A missing security directory is observed
-  absence of that table, not proof the image is unsigned in every catalog sense.
-  Signatures are not verified. See the
-  [PE certificate guide](https://github.com/morluto/rea/blob/main/docs/pe-certificates.md).
-- PE import and delay-load tables: `inspect_pe_imports` with the explicit
-  local PE32/PE32+ file. This built-in target-free inspection requires no
-  Windows SDK. Preserve DLL names, named and ordinal functions, ILT/IAT RVAs,
-  delay-load descriptors, and the pefile import hash of the standard import
-  table. A missing import directory is observed absence of that table, not
-  proof the image never imported APIs through another table. Bound snapshots
-  and loaded IAT contents remain unobserved. See the
-  [PE import guide](https://github.com/morluto/rea/blob/main/docs/pe-imports.md).
-- PE TLS callbacks and load configuration: `inspect_pe_load_config` with the
-  explicit local PE32/PE32+ file. This built-in target-free inspection requires
-  no Windows SDK. Preserve callback VAs as strings with their RVA, file offset
-  and section, and the size-covered security cookie, SafeSEH, CFG,
-  EH-continuation and XFG fields. Guard-flag mitigation claims are inferred
-  linker declarations, not proof of enforcement. A missing directory is observed
-  absence of that declaration. See the
-  [PE load configuration guide](https://github.com/morluto/rea/blob/main/docs/pe-load-config.md).
-- ELF note tables: `inspect_elf_notes` with the explicit local ELF32/ELF64
-  file. This built-in target-free inspection requires no disassembler. Preserve
-  PT_NOTE and SHT_NOTE ranges, owners, types, descriptor SHA-256, and GNU
-  build-id or ABI-tag fields. A missing table is observed absence of those
-  declarations, not proof the image never carried notes. See the
-  [ELF notes guide](https://github.com/morluto/rea/blob/main/docs/elf-notes.md).
-- Apple `.ips` crash reports: `inspect_apple_ips` with the explicit local
-  file. This built-in target-free inspection requires no Xcode, atos, or
-  pwntools. Preserve first-line metadata, `bug_type` as a string, process and
-  exception facts, lossless integer registers, usedImages UUIDs, and
-  documented classification matches. Only `bug_type` `"309"` yields a crash
-  body; other types, including `"288"` stackshots, return no crash result.
-  Opened Mach-O and dSYM UUID joins remain unobserved. See the
-  [Apple IPS guide](https://github.com/morluto/rea/blob/main/docs/apple-ips.md).
-- Linux kernel module metadata: `inspect_kernel_module` with the explicit local
-  ELF32/ELF64 relocatable file. This built-in target-free inspection requires
-  no Linux host or `modinfo`. Preserve `.modinfo` key order and duplicate keys,
-  `__versions` CRC hex, section file ranges, and the appended signature
-  trailer's PKCS#7 SHA-256. A missing section is observed absence when section
-  names are known, not proof the module never carried that metadata.
-  `struct module` is not decoded. The signature is not validated. gzip, xz, and
-  zstd containers are unsupported; decompress into a separate file with an
-  external codec utility, then inspect the decompressed `ET_REL` image. See the
-  [kernel module guide](https://github.com/morluto/rea/blob/main/docs/kernel-modules.md).
-- CPython 3.7–3.13 `.pyc` header, nested marshal code objects and bytecode
-  identity: `inspect_python_pyc` with the explicit local file. This built-in
-  target-free inspection requires no Python installation. Preserve magic,
-  PEP 552 hash or mtime/size, nested names, and bytecode SHA-256. Bytecode is
-  not decompiled, and a decoded header does not prove the matching `.py` is
-  present. See the
-  [CPython pyc guide](https://github.com/morluto/rea/blob/main/docs/python-pyc.md).
-- Erlang BEAM IFF container: `inspect_erlang_beam` with the explicit local
-  `.beam` file. This built-in target-free inspection requires no Erlang
-  installation. Preserve chunk names, atom order, export/import/lambda tables,
-  and the Code header. For selected facts, prefer `detail: "summary"` plus a
-  `beam` view (collection, names/indices, fields and paging), retaining the full
-  Evidence. CLI summary requires `--evidence_output`. Missing table counts stay
-  null; decoded empty tables count zero. Bytecode is not executed. See the
-  [Erlang BEAM guide](https://github.com/morluto/rea/blob/main/docs/erlang-beam.md).
-
-- Explicit local SQLite database snapshot: `inspect_sqlite_database`. Inspect
-  with Node.js 24.x >=24.15 or 26+ providing native SQLite limits. Read schema
-  first (compact inventory by default), or select an exact ordinary table
-  and `columns` when rows are needed. Defaults are selected-table schema and
-  20 rows; request `schema_scope: "database"` for the complete stored schema. Preserve both database and existing sibling WAL identity; row samples
-  report truncation and have unspecified order. Use a quiescent snapshot rather
-  than assuming a live database/WAL pair was copied atomically. See the
-  [SQLite guide](https://github.com/morluto/rea/blob/main/docs/sqlite-databases.md).
-- Explicit Linux ELF file for offline layout, symbols, relocations or static
-  mitigation evidence: `inspect_binary_layout`. This target-free operation uses
-  caller-supplied pwntools without opening a disassembler database. Preserve its
-  raw locations and inference/coverage limits; see the
-  [offline binary guide](https://github.com/morluto/rea/blob/main/docs/binary-diagnostics.md).
-- Supplied Linux x86-64 ELF core: `inspect_recorded_crash`. Read every recorded
-  thread, raw note and source-bound register without opening a live target.
-  Historical PIDs do not select live processes. Request `include_debugger_context`
-  only when core-only mapping candidates help; see the
-  [recorded crash guide](https://github.com/morluto/rea/blob/main/docs/recorded-crashes.md).
-- PE resource type/name/language trees and static icon group references:
-  `inspect_pe_resources` with an explicit path. This portable operation requires
-  no active target or engine; opaque payloads retain file ranges and SHA-256.
-- PE export directories and ELF dynamic-symbol exports: `inspect_native_exports`
-  with an explicit path; portable, no active target or engine.
+- Explicit local file in a format with a dedicated target-free tool: call that
+  tool with the file path. These tools need no active target or disassembler
+  unless their description names a caller-supplied host tool. Their descriptions
+  state supported layouts, defaults, paging and limits; the linked guides give
+  the workflow. Prefer `detail: "summary"` with retained `inspect_analysis_view`
+  pages when the tool offers them and the inventory is large. A missing table or
+  section is observed absence of that declaration in this file, not proof the
+  behavior or metadata never existed.
+  - WebAssembly: `inspect_wasm_artifact` with WABT through
+    `REA_WABT_BIN_DIRECTORY`; select JavaScript glue and candidate paths
+    explicitly ([WASM guide](https://github.com/morluto/rea/blob/main/docs/guides/wasm/wasm-artifacts.md)).
+  - APK, ZIP or AAB signing: `inspect_apk_signature`, identity and integrity
+    rather than a trust verdict ([APK signature guide](https://github.com/morluto/rea/blob/main/docs/apk-signature.md)).
+  - EVM bytecode: `inspect_evm_interface`; selectors, arguments and mutability
+    are inferred candidates ([EVM bytecode guide](https://github.com/morluto/rea/blob/main/docs/guides/evm/evm-bytecode.md)).
+  - Go build metadata or static `(ptr, len)` strings: `inspect_go_binary`
+    ([Go binary guide](https://github.com/morluto/rea/blob/main/docs/guides/native/go-binaries.md)).
+  - Rust cargo-auditable dependencies: `inspect_rust_binary`; for selected
+    crates, pass a `packages` `view` on the first call
+    ([Rust binary guide](https://github.com/morluto/rea/blob/main/docs/rust-binaries.md)).
+  - A Rust library with `uniffi_*` / `UNIFFI_META_*` exports:
+    `inspect_uniffi_library` recovers its objects, methods, functions and
+    checksums without loading it
+    ([UniFFI guide](https://github.com/morluto/rea/blob/main/docs/guides/native/uniffi-libraries.md)).
+  - Embedded CUDA/HIP code objects: `inspect_gpu_code_objects`; inventory
+    targets first, then decode selected payloads.
+  - GGUF or safetensors declarations: `inspect_model_artifact`; do not infer
+    model behavior from declared architecture or tensor types
+    ([model file guide](https://github.com/morluto/rea/blob/main/docs/model-artifacts.md)).
+  - Unity IL2CPP `global-metadata.dat`: `inspect_il2cpp_metadata`; pass the
+    matching native binary as `binary_path` to link method addresses
+    ([IL2CPP metadata guide](https://github.com/morluto/rea/blob/main/docs/il2cpp-metadata.md)).
+  - Maven `pom.xml` or Gradle `.module`: `inspect_maven_gradle_metadata`
+    ([Maven and Gradle guide](https://github.com/morluto/rea/blob/main/docs/maven-gradle-metadata.md)).
+  - PE tables: `inspect_pe_certificates`, `inspect_pe_imports`,
+    `inspect_pe_load_config` and `inspect_pe_resources`; PE or ELF exports:
+    `inspect_native_exports`. Signatures are not verified
+    ([certificates](https://github.com/morluto/rea/blob/main/docs/pe-certificates.md),
+    [imports](https://github.com/morluto/rea/blob/main/docs/pe-imports.md),
+    [load configuration](https://github.com/morluto/rea/blob/main/docs/pe-load-config.md)).
+  - Windows `.lnk` shortcut: `inspect_windows_shortcut`; the target is not
+    resolved ([shortcut guide](https://github.com/morluto/rea/blob/main/docs/guides/native/windows-shortcut.md)).
+  - ELF, PE and Mach-O hardening: `inspect_binary_hardening`; use
+    `inspect_signature` for Mach-O hardened runtime
+    ([hardening guide](https://github.com/morluto/rea/blob/main/docs/binary-hardening.md)).
+  - ELF declarations: `inspect_elf_notes`, `inspect_elf_debug_link` (pass
+    `candidate_path` only for a debug file you already selected),
+    `inspect_elf_dependencies` and `inspect_elf_unwind_ranges`. Relocatable
+    objects use `inspect_kernel_module`; core dumps use
+    `inspect_recorded_crash`
+    ([notes](https://github.com/morluto/rea/blob/main/docs/elf-notes.md),
+    [debug files](https://github.com/morluto/rea/blob/main/docs/guides/native/elf-debug-link.md),
+    [dependencies](https://github.com/morluto/rea/blob/main/docs/elf-dependencies.md),
+    [unwind ranges](https://github.com/morluto/rea/blob/main/docs/guides/native/elf-unwind-ranges.md)).
+  - DWARF compile units, including the DWARF file inside a `.dSYM`:
+    `inspect_dwarf_units` ([DWARF guide](https://github.com/morluto/rea/blob/main/docs/guides/native/dwarf-units.md)).
+  - Code that runs before `main` or at exit in ELF or Mach-O:
+    `inspect_native_initializers`
+    ([initializer guide](https://github.com/morluto/rea/blob/main/docs/guides/native/native-initializers.md)).
+  - Apple `.ips` crash report: `inspect_apple_ips`; `join_path` matches one
+    local Mach-O or dSYM ([Apple IPS guide](https://github.com/morluto/rea/blob/main/docs/apple-ips.md)).
+  - Linux kernel module: `inspect_kernel_module`; kernel version and
+    `CONFIG_*` options: `inspect_kernel_build_config`. Decompress unsupported
+    containers into a separate file with an external codec, then inspect the
+    result ([kernel modules](https://github.com/morluto/rea/blob/main/docs/kernel-modules.md),
+    [kernel build config](https://github.com/morluto/rea/blob/main/docs/guides/native/kernel-build-config.md)).
+  - Debian `.deb`: `inspect_deb_package` for control metadata and archive
+    inventory. See [Debian packages](references/native-and-artifacts.md#debian-packages).
+  - CPython `.pyc`: `inspect_python_pyc`; Erlang `.beam`:
+    `inspect_erlang_beam`; NuGet `.nupkg`: `inspect_nuget_nupkg`; VS Code
+    `.vsix`: `inspect_vsix_package`
+    ([pyc](https://github.com/morluto/rea/blob/main/docs/python-pyc.md),
+    [BEAM](https://github.com/morluto/rea/blob/main/docs/erlang-beam.md),
+    [NuGet](https://github.com/morluto/rea/blob/main/docs/guides/managed/nuget-nupkg.md),
+    [VSIX](https://github.com/morluto/rea/blob/main/docs/guides/managed/vsix-package.md)).
+  - YARA rules the caller supplies against one local file:
+    `inspect_yara_matches` with the file and `rule_paths`, run by the installed
+    `yara` command ([YARA guide](https://github.com/morluto/rea/blob/main/docs/guides/native/yara-matches.md)).
+  - SQLite snapshot: `inspect_sqlite_database`; read the schema first and
+    supply a quiescent snapshot rather than a live database/WAL pair
+    ([SQLite guide](https://github.com/morluto/rea/blob/main/docs/guides/data/sqlite-databases.md)).
+  - OCI image-layout directory (`oci-layout`, `index.json`, `blobs/`):
+    `inspect_oci_image_layout` with the directory path. It does not unpack a
+    tar, decompress layers, execute the image or contact a registry; missing
+    blobs and digest mismatches are findings. Env values are kept unless
+    `include_env_values` is false
+    ([OCI image layouts guide](https://github.com/morluto/rea/blob/main/docs/guides/artifacts/oci-image-layout.md)).
+  - Linux ELF layout, symbols, relocations or static mitigations:
+    `inspect_binary_layout` with caller-supplied pwntools
+    ([offline binary guide](https://github.com/morluto/rea/blob/main/docs/guides/native/binary-diagnostics.md)).
+  - Linux ELF core: `inspect_recorded_crash`; historical PIDs do not select
+    live processes. Request `include_debugger_context` only when core-only
+    mapping candidates help
+    ([recorded crash guide](https://github.com/morluto/rea/blob/main/docs/guides/native/recorded-crashes.md)).
 - Native executable, library, or analysis database: `open_binary`, then
   use focused analysis tools directly; call `binary_overview` when metadata or
-  inventory context is useful and available from the selected provider.
+  inventory context is useful and available from the selected provider. If
+  automatic selection returns `capability_unavailable` with
+  `selection_reason: "ambiguous"`, several providers are usable for the
+  selected target. Choose one of the reported candidates and retry with its
+  `provider_id`. Without an active target, `binary_session({})` shows host
+  availability and leaves target support unknown.
 
 For an existing IDA MCP configuration, use `open_binary` with the original
-input binary and `provider_id: "ida"`; do not pass an `.idb` or `.i64` database.
-The legacy attached profile binds the already-open GUI input by SHA-256 and
+input binary and `provider_id: "ida"`. Only the Hex-Rays (`hexrays`) profile
+also admits an existing `.idb` or `.i64`: pass the database path to start from
+its saved annotations instead of a fresh auto-analysis. REA analyzes a private
+copy and never writes the selected database.
+The native attached profile binds the already-open GUI input by SHA-256 and
 leaves its database open. The modern headless profile creates and closes an
-owned private database without saving. Installation and registration reuse
-[mrexodia/ida-pro-mcp](https://github.com/mrexodia/ida-pro-mcp); see the
-[IDA provider guide](https://github.com/morluto/rea/blob/main/docs/ida-provider.md).
-For migration to the separate native IDA MCP plugin, follow the guide's
-[legacy attached migration](https://github.com/morluto/rea/blob/main/docs/ida-provider.md#migrate-a-legacy-attached-registration).
-Replace the upstream registration explicitly; modern mrexodia tools are not the
-native profile. Native attachment preserves the database but does not provide
-direct callers; check session availability and the guide's verification limits.
+owned private database without saving; it reuses
+[mrexodia/ida-pro-mcp](https://github.com/mrexodia/ida-pro-mcp). See the
+[IDA provider guide](https://github.com/morluto/rea/blob/main/docs/providers/ida-provider.md).
+A registration naming the removed ida-pro-mcp 1.4 `"legacy"` protocol is
+refused; follow the guide's
+[legacy attached migration](https://github.com/morluto/rea/blob/main/docs/providers/ida-provider.md#migrate-a-legacy-attached-registration)
+instead of editing the protocol value. No IDA profile provides direct callers;
+check session availability and the guide's verification limits.
 Proceed directly to `analyze_function`, pseudocode, or function/string searches
 after opening; IDA does not supply `binary_overview`. Consult session availability
 when composing broader workflows. Modern direct callers and unsupported dossier
@@ -1007,12 +1193,37 @@ describe possible providers, while top-level session capabilities describe the
 current route and `analysis_provider_binding` names the selected provider. Do
 not treat those scopes as interchangeable.
 
+For editable Ghidra analysis that must survive a later agent process, select
+the [owned Program checkpoint workflow](references/native-and-artifacts.md#continue-editable-ghidra-analysis-across-processes)
+before making metadata edits. It is separate from Evidence/Unknown persistence.
+
 For a Ghidra startup timeout on a large native target, follow
 [deadline recovery](references/native-and-artifacts.md#ghidra-startup-deadline-recovery)
 before abandoning deep analysis or repeating the same cold import. The default
 330 seconds can be changed for new startup attempts through
 `update_analysis_settings` using `ghidra.startup_timeout_ms`. Changing the
 server's launch environment instead requires a new REA process.
+
+## Continue when no route recognizes the file
+
+A `file_format_rejected` refusal means no REA format route reads the file, not
+that it cannot be analyzed. Keep working and keep the facts attributable:
+
+1. Start from `details.file_bytes` and `details.leading_bytes`, and identify
+   the magic from published specifications where you can.
+2. Run `inspect_byte_entropy` for the SHA-256 and its high- and low-entropy
+   ranges, as places to inspect. Entropy measures byte distribution only: it
+   does not establish plaintext, compression or encryption.
+   Use `inspect_yara_matches` when rules apply. Open with `raw-binary` only for
+   headerless machine code with a known architecture and entry point.
+3. When REA has no tool for the next step, continue with read-only local
+   means, such as a hex dump, `strings` or a short script that reads the file.
+   Never run the target. Compare several samples and any known inputs, such as
+   sources or build settings, before naming a field.
+4. Cite offsets and the SHA-256, and label each fact observed, derived or
+   inferred. Do not present a guessed layout as parsed.
+5. Offer a format request with the leading bytes, the layout found and where
+   samples come from, without attaching private samples.
 
 ## Work summary-first
 
@@ -1085,38 +1296,23 @@ observed client-policy rejection.
 
 ## Plan broader investigations
 
-For requests that span multiple features or subsystems, use a staged workflow:
+For requests that span multiple features or subsystems, inspect the current REA
+session, artifact identity, saved analysis database, bookmarks, and prior
+Evidence. Reuse only state that matches the target artifact and the request's
+constraints; do not open duplicate sessions or repeat identical analysis. Inspect packaged resources and configuration alongside code
+when they affect the question, with format-aware inventory and parsers rather
+than inferences from filenames, strings, or layout alone. Corroborate each
+conclusion with the evidence type it requires: use runtime observation only
+when static evidence cannot answer the question and the required host runtime
+and OS access are available, and probe JavaScript behavior against the actual
+app through the browser, Electron, or process capture workflow.
 
-1. Turn the request into a checklist of questions and the evidence each answer
-   needs. Resolve target identity and constraints from the conversation and
-   workspace before asking for information again.
-2. Inspect the current REA session, artifact identity, saved analysis database,
-   bookmarks, and prior evidence. Reuse matching state; do not open duplicate
-   sessions or repeat identical analysis.
-3. Start with the smallest useful overview or inventory. Follow each question
-   from its entry point through relevant data and state changes to its result.
-   Batch related operations around a specific hypothesis, then expand only when
-   the returned evidence leaves a concrete gap.
-4. Inspect relevant packaged resources and configuration alongside code when
-   they affect the question. Use format-aware inventory and parsers; do not
-   infer behavior from filenames, strings, or layout alone.
-5. Corroborate a conclusion with the evidence type it requires. Use runtime
-   observation only when static evidence cannot answer the question and the
-   required host runtime and OS access are available. For JavaScript behavior,
-   run probes against the actual app through the available browser, Electron,
-   or process capture workflow.
-6. Decompose work into independent questions. When parallel workers are
-   available and the questions do not depend on one another, assign distinct
-   scopes, point workers to existing evidence, and ask them to return sources,
-   conclusions, and unresolved gaps. Otherwise, work sequentially.
-7. Keep a concise finding ledger linking each conclusion to Evidence IDs,
-   confidence/evidence type, search boundary, and remaining unknowns. Update
-   the shared index or investigation report so later passes can reuse results.
-
-Before finishing, revisit the original checklist. Mark each question as
-answered, partially answered, or unresolved based on its evidence; keep
-bounded negative searches bounded, and do not describe a broad investigation
-as complete while required questions remain open.
+Keep a concise finding ledger linking each conclusion to Evidence IDs, confidence,
+evidence type, search boundary, and remaining unknowns, so later passes and parallel
+workers can reuse it. Before finishing, mark each question of the request as
+answered, partially answered, or unresolved; keep bounded negative searches
+bounded, and do not describe a broad investigation as complete while required
+questions remain open.
 
 ## Read only the relevant guide
 
@@ -1134,6 +1330,10 @@ as complete while required questions remain open.
 - Agent environments (AgentEnv bundles) of a web application, recorded from
   a live instance or a HAR:
   [references/environments.md](references/environments.md)
+- Tasks for a desktop application's exported environment:
+  [references/environments.md](references/environments.md#tasks-for-a-desktop-application-environment)
+- A desktop app environment from a request, built and witnessed on build
+  computers: [references/desktop-build.md](references/desktop-build.md)
 
 ## Finish the task
 
@@ -1173,7 +1373,7 @@ Preserve slot/relocation provenance and source coverage: matched means observed
 candidate presence; partial scans do not establish uniqueness or absence.
 This reads DEX/ELF bytes without loading the APK into the decompiler or executing
 target code. Runtime registration and loading remain unknown. See the
-[JNI guide](https://github.com/morluto/rea/blob/main/docs/android-analysis.md#link-native-declarations-to-jni-candidates).
+[JNI guide](https://github.com/morluto/rea/blob/main/docs/guides/android/android-analysis.md#link-native-declarations-to-jni-candidates).
 
 For an R8/ProGuard release build with its `mapping.txt`, pass the absolute
 `mapping_path` to `inspect_android_class` or `inspect_android_method`. Prefer
@@ -1185,7 +1385,7 @@ selecting by observed names; the separate `mapping` block reports each symbol
 as `mapped`, `ambiguous` or `unmapped` after checking DEX types and prototypes.
 REA does not verify that the mapping belongs to the APK build.
 
-The provider requires a separately supplied headless JADX MCP JAR 0.7.1 and
+The provider requires a separately supplied headless JADX MCP JAR 0.8.0 and
 Java 17 or newer. `REA_JADX_MCP_JAR` selects the absolute JAR path; `JAVA_HOME`
 can select Java. Use `rea doctor --provider jadx --json` to check the JADX
 configuration and obtain remediation for missing prerequisites. Java and the
@@ -1229,19 +1429,19 @@ main and an older release expose the same arguments. Tool-name prefixes belong
 to the client: find the canonical REA operation in its actual tool listing and
 server association before concluding that it is absent. A shared prefix alone
 does not establish which server an approval wildcard covers. See
-[client tool names and discovery](https://github.com/morluto/rea/blob/main/docs/client-configuration.md#client-tool-names-and-discovery).
+[client tool names and discovery](https://github.com/morluto/rea/blob/main/docs/getting-started/client-configuration.md#client-tool-names-and-discovery).
 
 ## Choose the remedy from the observed failure
 
-| Observation                                                     | Meaning and next step                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No REA tools in the active session                              | If REA was installed as a client plugin, follow the plugin section below. Otherwise inspect registration with `rea doctor --client codex --json`. A skill installation alone does not register MCP.                                                                                                                                                                                                                                                                                                                                                                                     |
-| Missing, malformed or stale registration                        | Prepare a scoped setup plan; apply only authorized changes with backups.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Aligned registration, but no connected tools                    | Restart/reconnect the client. Doctor checks registration; it cannot establish the current agent's connection. Inspect the client's launch error if reconnection fails.                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| MCP connection dropped or REA could not start                   | If the connection drops, retry that call once only when it is safe to repeat or known not to have started. If it may already have changed the target, or the same failure returns, tell the user REA's connection failed and ask them to restart the MCP client. If REA could not start its connection, retry once, then tell the user and ask them to restart the MCP client. Do not retry a startup failure that returns the same unchanged result. Run `rea doctor` when REA could not start or tools stay missing after restart. Doctor cannot restore a live connection by itself. |
-| `MCP tool call requires approval, but approval policy is never` | Codex rejected the call before REA executed it. Do not install an engine or repeat setup to solve this client-policy decision. See the approval section below.                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| REA returns `provider_unavailable` or an unavailable tool entry | Read that operation's provider diagnostics or `binary_session.result.tool_availability`. Expand each group's tool names and inherit the shared client requirements unless overridden. Use the operation's availability, reason, and remediation; a complete tool catalog does not imply every operation is available. Request `{"detail": "complete"}` only for provider diagnostics.                                                                                                                                                                                                   |
-| `rea` is missing in a child shell, or Node is incompatible      | Inspect the actual shell PATH and launcher/runtime. A prefix installation may be absent from a login shell's PATH; this does not establish a broken MCP registration.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Observation                                                     | Meaning and next step                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No REA tools in the active session                              | If REA was installed as a client plugin, follow the plugin section below. Otherwise inspect registration with `rea doctor --client codex --json`. A skill installation alone does not register MCP.                                                                                                                                                                                   |
+| Missing, malformed or stale registration                        | Prepare a scoped setup plan; apply only authorized changes with backups.                                                                                                                                                                                                                                                                                                              |
+| Aligned registration, but no connected tools                    | Restart/reconnect the client. Doctor checks registration; it cannot establish the current agent's connection. Inspect the client's launch error if reconnection fails.                                                                                                                                                                                                                |
+| MCP connection dropped or REA could not start                   | Follow the [recovery ladder](#recovery-ladder). Doctor cannot restore a live connection by itself.                                                                                                                                                                                                                                                                                    |
+| `MCP tool call requires approval, but approval policy is never` | Codex rejected the call before REA executed it. Do not install an engine or repeat setup to solve this client-policy decision. See the approval section below.                                                                                                                                                                                                                        |
+| REA returns `provider_unavailable` or an unavailable tool entry | Read that operation's provider diagnostics or `binary_session.result.tool_availability`. Expand each group's tool names and inherit the shared client requirements unless overridden. Use the operation's availability, reason, and remediation; a complete tool catalog does not imply every operation is available. Request `{"detail": "complete"}` only for provider diagnostics. |
+| `rea` is missing in a child shell, or Node is incompatible      | Inspect the actual shell PATH and launcher/runtime. A prefix installation may be absent from a login shell's PATH; this does not establish a broken MCP registration.                                                                                                                                                                                                                 |
 
 If the client cannot launch its shell/sandbox helper or read the installed skill,
 inspect its launch diagnostic. For example, Codex can refuse helper aliases when
@@ -1278,14 +1478,10 @@ When configuration is not editable, report the setting needed or use an
 authorized CLI fallback. Do not silently broaden permissions or switch targets.
 
 A returned REA `provider_timeout` instead means the **server/provider** reached
-its deadline. Follow its `remediation.action`, reuse accessible partial Evidence,
-and resolve reported incomplete cleanup before retrying. Change a request
-field or a `REA_*` setting only when the returned remediation explicitly
-recommends that change. Restart REA when that text says the value is read at
-startup. A mention that a control does not raise the deadline is not a
-recommendation to change it. Do not invent a setting the remediation does not
-name. Raising only the client deadline does not change
-this server budget. For static JavaScript,
+its deadline. Follow its `remediation.action` under the
+[recovery ladder](#recovery-ladder) rules, reuse accessible partial Evidence,
+and resolve reported incomplete cleanup before retrying. Raising only the client
+deadline does not change this server budget. For static JavaScript,
 `analysis_timeout_ms` (CLI `rea analyze-javascript-application <path>
 --analysis-timeout-ms <milliseconds>`) controls each source's
 startup, analysis and transfer deadline in **milliseconds**. Increase that
@@ -1326,29 +1522,34 @@ is not a recommendation to change it. Do not invent a setting. Host memory and
 - Capacity, when the result is `resource_constraint` and `retryable` is true:
   wait for the active admission to finish, then retry within the reported
   limits. Do not restart REA to free the slot.
-- `configuration_invalid`: correct the named setting in the environment that
-  starts REA (the shell or the MCP registration), then restart REA. Run
-  `rea doctor` to see the `runtime-configuration:` check. Re-run `rea setup`
-  for that client when the registration must carry the new setting, then
-  reconnect.
+- `configuration_invalid`: when the error reports `update_mode: "runtime"`,
+  call `update_analysis_settings` for that setting. When it reports
+  `update_mode: "parameter"`, change that call's argument; the setter does not
+  accept it. Otherwise correct the named setting in the environment that starts
+  REA (the shell or the MCP registration) and start REA again. Run `rea doctor`
+  to see the `runtime-configuration:` check. Re-run `rea setup` for that client
+  when the registration must carry the new setting, then reconnect.
 - `invalid_request`: correct the reported fields from the current schema. Do
   not repeat the unchanged call.
 
 ## REA installed as a client plugin
 
-A Claude Code or Codex plugin owns its `rea` server and this skill. Doctor's
-`--client` and `--skill` checks and `rea setup` read and write only
-setup-owned state, so for a plugin-only install they report `missing`, and
-applying setup would add a second `rea` server. If this skill was loaded from
-a plugin, or the client lists a `rea` plugin, do not prepare a setup plan for
-missing tools. Instead:
+A Claude Code, Codex, or Cursor Marketplace plugin owns its `rea` server and
+this skill. Doctor's `--client` and `--skill` checks and `rea setup` read and
+write only setup-owned state, so for a plugin-only install they report
+`missing`, and applying setup would add a second `rea` server. If this skill
+was loaded from a plugin, or the client lists a `rea` plugin, do not prepare a
+setup plan for missing tools. Instead:
 
 - Check that the plugin is installed and enabled with the client's own
   listing: `claude plugin list` and `/mcp` in Claude Code, `codex plugin list`
-  in Codex.
+  in Codex, and Cursor's plugin settings for a Marketplace install.
 - Restart or reconnect the client, then read its launch error for the `rea`
-  server if tools are still absent. The plugin starts its bundled runtime; a missing build or version mismatch
-  requires a reinstall, or a fresh build when developing from source.
+  server if tools are still absent. Claude Code and Codex start the plugin's
+  bundled runtime; a missing build or version mismatch requires a reinstall,
+  or a fresh build when developing from source. A Cursor Marketplace install
+  starts `npx` at the version pinned in the plugin's `mcp.json`. A failed
+  download needs network access to that published version.
 - Check analysis engines through the connected server's
   `binary_session.result.tool_availability`. `rea doctor --provider <id> --json`
   from a shell reports that shell's environment, which can differ from the
@@ -1370,10 +1571,15 @@ rea setup --client codex --dry-run --json
 ```
 
 Use the current supported client's ID: `claude_code`, `claude_desktop`, `codex`,
-`cursor`, `gemini_cli`, `windsurf`, `devin`, `opencode`, `antigravity`,
-`copilot_cli`, `commandcode`, `qwen_code`, `vscode`, `trae`, `grok_build`, `omp`, `pi`,
-`hermes`, `qoder`, `droid`, `zcode`, `dsh`, `freebuff`, or `grok_bot`. If unknown, inspect `doctor --json` before choosing a
+`cursor`, `codebuddy`, `cline`, `gemini_cli`, `windsurf`, `devin`, `opencode`,
+`antigravity`, `copilot_cli`, `commandcode`, `qwen_code`, `kimi`, `vscode`, `trae`,
+`workbuddy`, `lm_studio`, `grok_build`, `omp`, `pi`, `hermes`, `qoder`, `droid`,
+`zcode`, `dsh`, `freebuff`, `cline_vscode`, `cline_vscode_insiders`, `cline_vscodium`,
+`cline_cursor`, `cline_windsurf`, `kiro`, `mastracode`, `zed`, `amp`, `mcporter`, `fx`, `junie`, `goose`,
+`kilo`, `vibe`, or `grok_bot`. If unknown, inspect `doctor --json` before choosing a
 scope. `grok_bot` uses a chat registration step rather than local `mcp.json`.
+For VS Code's current Copilot harness, select `copilot_cli` or `github-copilot`.
+The `vscode` and `vscode_local` spellings select the deprecated Local harness.
 For unsupported clients, use manual stdio registration with the selected
 installation’s absolute runtime and entry script, or continue through the CLI.
 Acquire packages from a trusted directory outside the target project. Keep a
@@ -1468,6 +1674,870 @@ selected engine, and all CLI operations retain the host's execution permissions.
 
 <!-- /vendor-file -->
 
+<!-- vendor-file: reverse-engineer-anything/references/desktop-build.md -->
+# Desktop app environments from a request
+
+Use this when someone asks for an environment of a Linux desktop app with a
+task, such as "Build me an Inkscape environment where the agent changes a
+poster's headline and saves it". You are the building agent: you drive the
+app on a build computer through REA's MCP tools, write the task, export the
+bundle and witness it in a fresh computer. REA runs no model. The tools are
+MCP-only and need a Linux host with Docker, agentenv and REA's packed
+runtime. When a start reports one missing, tell the person to run
+`rea doctor --provider desktop_build` and apply its fixes, or
+`rea setup --client <client> --desktop-build` and restart the client, and
+stop.
+
+For the whole build:
+
+- Drive the app only with `act_on_build_computer`. Never script it, run
+  commands in the computer or write its files another way. The one command
+  you write for the computer is a task's reader, which REA runs to check a
+  file; it never makes the seed or the edit.
+- Ask the upfront questions once, then work on your own. Pause only when
+  blocked.
+- The seed's content is synthetic. Never put real personal data in it.
+- Close every computer you start, on success and on failure.
+- Note the time you start; the report gives the build time.
+
+## Ask once, upfront
+
+In one message, ask only what the request leaves open, and keep the list for
+the report. Skip each question the request answers; when it answers them all,
+start without asking:
+
+1. The app and the task, if either is unclear: what changes, in which
+   document.
+2. Whether they have a starting file of their own; otherwise you make one.
+3. Whether they want the tasks measured after the witness: with which
+   model, within which budget, and whether to harden a task until it lands
+   in the band.
+4. If so, whether they want to review the tasks before those solves.
+
+When you cannot ask, as in a headless `claude -p` run, do not stop: take
+these defaults for whatever the request leaves open, say which you took in
+your first message and in the report, and go on. Install from the Ubuntu
+archive, make a synthetic seed, skip the review, and measure each task
+within $4 in all, with the model the request names, without hardening.
+
+## When you are blocked
+
+Stop, say what you need and wait only for:
+
+- a licence the app or its installer asks someone to accept: never accept it
+  on your own; name it and where to read it, and go on only once the person
+  says they accept it. Then record their words with `record_build_consent`,
+  kind `licence`, and accept it on their behalf;
+- credentials: ask the person to write each secret, and nothing else, in a
+  file named after a handle you choose, such as `keepassxc-master`, in
+  `~/.config/rea/build-secrets/` on this host (under `$XDG_CONFIG_HOME` when
+  it is set), readable only by them (`chmod 600`), and wait until they say it
+  is there; then type it with `type_secret` (see Drive the app). Never ask
+  for a password or key in chat, and never read, list or print that folder;
+- a signed-in state in the seed: by default the export withholds it (see
+  Sign-in and licence state). Seed it only when the person says the bundle
+  may hold it: record their words with `record_build_consent`, kind
+  `seed_sign_in`, and export with `seed_sign_in: true`;
+- an install this flow cannot do, below.
+
+Decide everything else yourself and note it in the report.
+
+## Sign-in and licence state
+
+What an app writes when someone signs in or activates a licence is withheld
+from the seed: the bundle's receiver supplies their own. Mark
+`pre-sign-in` with `mark_build_checkpoint` just before the sign-in or
+activation and `post-sign-in` just after, both before `seed`: every file
+under the owned paths that changed between them is withheld, and the draft
+leaves it out. A file the app writes at first launch, such as a trial's
+licence file, changes before you can mark anything: name it in
+`export_build_environment`'s `withhold`. The export lists each withheld file
+in `withheld_files` with the environment variable a deploy reads it from and
+the handle of the secret REA keeps its bytes in; a check may not name one.
+The export refuses a seed file holding a withheld file's exact bytes, such as
+a `.bak` copy, but a backup that differs from it is not caught: trash backups
+before `seed`.
+Explicitly withhold any other files the person identifies as sensitive;
+REA does not infer secrecy from a value's shape or a file name.
+
+## Choose the install
+
+The computer is Ubuntu 24.04 (noble) on this host's architecture only. Use
+the first source that has the app:
+
+| Source                       | `install`                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| Ubuntu archive               | `{"kind": "archive", "package": "inkscape"}`                                                |
+| PPA or vendor apt repository | `{"kind": "apt_repository", "package", "uri", "suite", "components", "key_file"}`           |
+| `.deb` by URL                | `{"kind": "package_file", "url", "sha256", "architecture", "dependencies"}`                 |
+| AppImage by URL              | `{"kind": "appimage", "url", "sha256", "architecture", "extra_packages"}`                   |
+| Tarball by URL               | `{"kind": "tarball", "url", "sha256", "architecture", "program", "name", "extra_packages"}` |
+
+- A PPA's `uri` is `https://ppa.launchpadcontent.net/OWNER/NAME/ubuntu`,
+  `suite` `noble`, `components` `["main"]`. `key_file` is the repository's
+  signing key saved on this host; for a PPA, fetch it from
+  keyserver.ubuntu.com by the fingerprint its Launchpad page shows.
+- When the app exits at launch for want of a runtime piece its package does
+  not install, start a new build computer with that package in
+  `extra_packages`, up to 16 archive names; the export installs them too.
+  MyPaint needs
+  `{"kind": "archive", "package": "mypaint", "extra_packages": ["librsvg2-common"]}`
+  for its SVG icons, and Freeplane `["openjdk-17-jre"]`, since its launcher
+  refuses noble's Java 21. Name one up front, too, when a package the app
+  only recommends holds its content, such as QElectroTech's element library
+  `qelectrotech-data`, without which no component can be placed.
+- Take the `.deb` path only when the app is not in the archive at all, not
+  to add a package. Ask the requester for its URL and SHA-256; do not fetch
+  a vendor's download page yourself. List its `Depends` as `dependencies`,
+  with any runtime piece it lacks: it installs with the network off.
+- Take an AppImage or a tarball only when no package has the app. Pin it by
+  the release file's URL for this host's architecture and the SHA-256 its
+  project publishes, such as a GitHub release asset's digest or the
+  release's `SHA256SUMS`; ask the requester when the project publishes none.
+  The computer downloads it when the bundle is put, refuses other bytes, and
+  unpacks it under `/opt/rea-apps/<desktop_entry>` with the network off; the
+  export downloads the same file.
+- An AppImage installs its own desktop entry, so `desktop_entry` is the
+  `.desktop` file at the top of the image, such as FreeCAD's
+  `org.freecad.FreeCAD`. A wrong name fails the start with the entries the
+  image has: start again with one of them. The image brings its libraries,
+  so `extra_packages` is rarely needed; FreeCAD 1.1.4's needs none.
+- A tarball has no entry of its own. `program` is the program's path inside
+  the archive, such as `firefox/firefox`; REA writes an entry named
+  `desktop_entry` that runs it with the files it opens, and `name` is what
+  the Applications menu shows. A tarball uses the computer's libraries: name
+  what its program lacks in `extra_packages`. gzip, bzip2 and xz archives
+  are read, zstd ones are not.
+- Flatpak and snaps are not supported: say so and stop. Flatpak's sandbox
+  needs user namespaces the computer's container does not grant, so a
+  Flathub app installs but never opens; ask for the project's AppImage,
+  tarball or `.deb` when it ships one. An archive package that only installs
+  a snap, such as noble's `firefox`, counts as a snap. A package with no
+  build for this host's architecture (some PPAs are amd64 only) cannot be
+  installed either.
+- `desktop_entry` is the package's `.desktop` file name under
+  `/usr/share/applications` without `.desktop`, such as
+  `org.inkscape.Inkscape`. Add `window_class` when you know it; Inkscape's
+  is `Inkscape`. AbiWord's entry is `abiword` and its class `Abiword`.
+- To find the entry, read the package's file list: its page on
+  packages.ubuntu.com, or `apt-get download PKG && dpkg -c PKG_*.deb` where
+  apt runs. The entry may ship in a companion `-data` or `-common` package,
+  as Planner's in `planner-data`: read that package's list too. The entry's `StartupWMClass` may not be the window's real
+  class, so do not take `window_class` from it: MuseScore 3's says
+  `mscore3`, its window's is `MuseScore3`. The export uses the class the
+  capture saw.
+
+## Drive the app
+
+- Pass `computer_id` and the action's fields at the top level: click
+  `{x, y, count}`, scroll `{x, y, direction, amount}`, a screenshot region
+  `[x0, y0, x1, y1]`. The rest are in
+  [the build-computer guide](https://github.com/morluto/rea/blob/main/docs/desktop-build-computer.md).
+- Take a `screenshot` before pointing: points are pixels of the latest
+  frame. If a response is too large, ask for a `region`, or `jpeg` with a
+  lower `quality`. A screenshot with `region` does not capture the screen
+  again; it crops the latest frame, so take a full screenshot, or a `wait`
+  with `screenshot: true`, first. The crop then becomes the latest frame:
+  take a full screenshot before pointing again.
+- A drawn caret does not prove keyboard focus. After using a toolbar
+  control, click into the document, then type a few characters and look
+  before a long text.
+- Confirm a dialog with `key` Return, not a trailing `\n` in `type`.
+- An action's own screenshot is taken at once. After opening a menu, a
+  dialog or a window, look with
+  `{"action": "wait", "ms": 500, "screenshot": true}`.
+- On a computer started from a request the app is not open at first, and
+  `start_build_capture` opens it: never open it yourself before that. Do not
+  close it while capturing; the capture ends when the app exits. When the
+  app is closed at any other time, open it from Applications → Other → the
+  environment's name.
+- Type a secret with `{"action": "type_secret", "secret": "<handle>"}`,
+  only into a field that masks what is typed: check in a screenshot that it
+  is a password field, which shows dots. A screenshot shows any field that
+  shows its text, such as many licence-key boxes, so never type a secret into
+  one: say the app needs a secret the build cannot type unseen, and stop.
+  `type_secret` takes no `screenshot`; look with a `wait` after it. A refusal
+  names the secret's file and what is wrong with it: tell the person, never
+  the value.
+- Prefer shortcuts and typing to long pointer paths: `key` takes `keys`, an
+  array holding one chord's keys, such as
+  `{"action": "key", "keys": ["Control", "s"]}`, and `type` turns `\n` into
+  Enter.
+- Before `type`, check in a screenshot that a text cursor or a focused
+  field is there. In apps with single-key shortcuts, such as Inkscape, text
+  typed without one runs as commands.
+- Save As differs by app. Check the dialog's current folder first: most
+  open in the home, so click Documents in the sidebar, but Scribus opens in
+  `~/Documents` and its sidebar has no Documents entry. Type only the file
+  name. A dialog taller than the 1280×800 screen hides its buttons:
+  maximize it from its title bar, or confirm it with `key` Return, as when
+  HomeBank's Save button is off-screen. When a GTK Save dialog ignores
+  clicks or runs off the screen, type `~/Documents/<name>` in its Name field
+  and press Return.
+- Answer the app's save questions, such as keeping the format, then check
+  the saved path in the title or status bar, or the dialog's folder when
+  the app shows only the name, and that it shows no unsaved mark, before
+  you mark a checkpoint or check. Where the title never shows one, as in
+  HomeBank, a greyed Save or Revert, or the file reopened from recent
+  files, confirms the save.
+- Qt spin boxes change their value on scroll: move the pointer off them
+  before you scroll.
+- gLabels edits an object's text in Object properties → Text, not on the
+  canvas.
+- In Grisbi's transaction form Return moves to the next field; only Return
+  in the last field, Notes, records the transaction.
+- ghostwriter autosaves a new document as `~/Documents/untitled-1.md`: name
+  it with File → Rename, not Save As; Ctrl+Shift+S does nothing, and Enter
+  after a checklist item starts another `- [ ]` item.
+- KMyMoney's first launch opens the New File Setup wizard; Finish asks for a
+  storage type (XML), then a Save As where typing `Documents/<name>.kmy`
+  works. Its date field is a sectioned Qt editor: double-click the month and
+  type each part, since Ctrl+A garbles it. A new transaction's payee comes
+  prefilled and selected. Amounts are saved as reduced fractions, such as
+  `-1749/20`, so compare them exactly. Untick Help → Tip of the Day → "Show
+  tips on startup" before `seed`, or the tip appears at every boot.
+- QElectroTech: an element dropped from Collections follows the pointer until
+  a click on the folio places it. Its title shows only the app, so it needs
+  `state_paths`; its settings are in `~/.qet`.
+- Rosegarden: after a dialog its Transport window can take keyboard focus,
+  so save with File → Save.
+- Pencil2D: the Tools dock is too narrow for its buttons, so use shortcuts
+  (B for the brush); double-click a layer's name to rename it.
+- Umbrello: the title shows no unsaved mark, so confirm a save with a probe
+  checkpoint. An Untitled document autosaves `~/autosave.xmi`: delete it
+  before `seed`. Add attributes from the tree: right-click the class → New →
+  Attribute.
+- Hydrogen: the computer has no audio device, so Hydrogen falls back to a
+  null driver and its BPM field snaps back to 120 within about 100 ms.
+  Before `seed`, set Preferences → Audio System → ALSA with device `null`
+  and click "Apply and restart output", which `~/.hydrogen/hydrogen.conf`
+  keeps for the seed; also set autosaves per hour to 0, and dismiss the
+  development-version dialog with "Don't show again". `pulseaudio` as an
+  extra package does not help.
+- Poedit cannot add entries by hand. Use File → New, pick the language and
+  save to `Documents` first (Sources Paths stays locked until then), then
+  Properties → Sources Paths → + → Add Files with a source such as
+  `/usr/lib/python3.12/argparse.py`. It writes `fr.mo` beside the `.po`, and
+  the language box's autocomplete popup takes the first OK click.
+- CherryTree: its first-run autosave "Choose Storage Type" dialog swallows
+  keys, so save once early as `.ctd` and untick autosave.
+- VSCodium (its tarball, with `extra_packages: ["libnss3",
+  "libasound2t64"]`) runs on outside REA's reach, so `stop_build_capture`
+  fails to clean it up: after `end`, quit it with Ctrl+Q, then stop. Enter
+  accepts its word suggestions, so press Escape after typing a line.
+- Glade: a new widget's id is empty until you set it, and a second save
+  writes a `.glade~` backup, which shows in the draft as an unrelated
+  change. A backup present at `seed` is seeded with the document, so trash
+  it before `seed`. The draft names a button's `<child>` by the id
+  its widget carries, `[name=child][>object@id=submit_button]`, which moving
+  the button keeps; give the widget an id before `seed` so it can.
+- VYM: the title never names the map, so pass `Documents/<map>.vym` in
+  `state_paths`. Its settings live in `.config/InSilmaril` and are written
+  only at a clean exit. It writes `<map>.vym.lock` while a map is open, so
+  close the map before `seed`. Press A only after clicking a branch on the
+  canvas: keys typed in the tree editor run other shortcuts.
+- KmPlot: Create → Cartesian Plot, then edit the formula in the Function
+  tab and press Return. It stores minus as U+2212 (`−`). Its file:// title
+  still names the file.
+- RedNotebook keeps each month in `~/.rednotebook/data/YYYY-MM.txt`, YAML
+  read as text, folded at about column 80: pick check phrases the fold keeps
+  on one line.
+- Qt5 apps saving with QDom, such as KmPlot, write attributes in a random
+  order in each process, so check their XML by element, never by whole line.
+- Gnumeric's desktop entry is `org.gnumeric.gnumeric`. Its Save As dialog
+  runs off the 1280×800 screen: type `~/Documents/<name>` in Name and press
+  Return. Rename a sheet with right-click on its tab, then Rename….
+- Parley's title shows the collection's title, so name the file in
+  `state_paths`. File → New opens the new collection's Properties dialog:
+  confirm it with OK, since Cancel keeps the old collection and its autosave
+  lock open. A new collection starts with 15 blank entries: delete them.
+  Pick languages from the dropdown; a typed name keeps the previous locale.
+  While a document is open KDE keeps an autosave and its `.lock` in
+  `~/.local/share/stalefiles/parley/`, and there is no File → Close: before
+  `seed`, use File → New, then reopen the collection from Open Recent.
+- Sigil: pass `extra_packages: ["libqt5svg5"]`, or its SVG toolbar icons are
+  blank. Its title names the book, so it needs no `state_paths`. It unpacks
+  the open book into `.local/share/sigil-ebook/sigil/workspace/Sigil-XXXXXX/`
+  and deletes it on exit, so never name the whole `sigil-ebook` folder: that
+  seeds the stale copy.
+- What the app saved under the home before `seed`, such as a document in
+  `~/Documents` or its settings, is part of the seed. A file you move to the
+  Trash is left out, and the export lists it in `limitations`. Trash a stray
+  file rather than starting over. JabRef 3.8 writes `<file>.bak` and
+  `<file>.sav` beside a `.bib` it saves; in the owned folder they are seeded
+  and show in the draft as noise, so trash them before `seed` if they should
+  not ship.
+- Dismiss first-run dialogs, such as a welcome screen, before `seed`. A
+  choice the app saves only later, such as Inkscape's "show this every
+  time", may not reach the seed, so expect the dialog in the witness too.
+- Some apps write their settings late: Freeplane writes
+  `~/.config/freeplane/1.7.x/auto.properties` only once Preferences is
+  confirmed, and a seed without it reopens its documentation map. Before
+  `seed`, open the app's preferences and confirm them, then read a probe
+  checkpoint's `changed_files` to see the settings file written.
+- Before `seed`, click into the document to clear any selection the app
+  would save: Gnote saves its cursor and selection with the note.
+- An app whose state folder is named after it, such as
+  `~/.local/share/gnote`, or after it and its version, such as TreeLine's
+  `~/.treeline-3.1`, is found without `state_paths`.
+- TreeLine: File → New opens a template window. Book List's CATEGORY makes
+  AUTHOR children by default; change it under Data → Configure Data Types →
+  Default Child Type. A new child opens an inline rename showing "", so
+  press Escape and fill its fields in the Data Edit tab. Ctrl+A adds a child
+  node even while a field has focus. Clicking a node already selected starts
+  an inline rename, so Ctrl+X then cuts its text: cut a node from its
+  context menu. It saves nodes sorted by their
+  generated uid1, so their order changes from run to run. The draft names a
+  new node by its format and a field of its `data`,
+  `/nodes/[format=BOOK][>data~1Title=The Silk Roads]`, and checks its other
+  fields through that, so give each new node a title no other node has.
+- After an app crashes, capture again on a fresh computer, so the seed
+  carries no crash-recovery state, such as MyPaint's "Recover interrupted
+  work?".
+- Give what the task changes a stable name where the app has one, such as an
+  id in Inkscape's Object Properties, so a check can select it.
+- Expect apps to split text into runs: Writer's revision ids split an
+  edited paragraph into spans and may give it an automatic style such as
+  `P1`, and AbiWord wraps each insertion in `<c>`. Check such text whole
+  with `text_equals` (see Write the task), and find the paragraph by
+  something the edit keeps, such as AbiWord's `xid`.
+- Freeplane's first launch opens a documentation map: close it with Ctrl+W.
+  Its Ctrl+N asks for a template.
+- MyPaint 2.0.1 crashes on brush strokes on the build computer: build its
+  seed with flood fill and layer operations.
+- GnuCash's Ctrl+S on a new book opens a Save dialog with no format choice:
+  use File > Save As to pick XML. Close the book (File > New File) before
+  `seed`, so its `.LCK` lock is not seeded.
+
+## Build the seed and the edit
+
+1. `start_build_computer` with
+   `{"source": {"kind": "request", "desktop_entry": ..., "install": ...}}`.
+   The first start of an app builds its image, and starts at the same time
+   on this host wait for each other; either can take minutes. A failed
+   start returns the build's error: fix the request, or stop when the
+   install cannot work, and close any `computer_id` the error names.
+2. `start_build_capture`. It returns once the app's window is open. A
+   `package_lists_error` may stop the capture finding the package's
+   sources; the export says when that matters. When the app exits before
+   its window opens, the error gives its exit code and the end of its
+   stderr, which may name what it lacks, such as an icon loader or a Java
+   runtime: close the computer and start a new one with that package in
+   `extra_packages` (see Choose the install), or stop as for an install
+   this flow cannot do.
+   - REA counts a file as the app's document only when the app's window
+     title shows its file name or `~/` path. When the title shows something
+     else, such as MuseScore's score title, pass the path you will save the
+     document at in `state_paths`, relative to the home:
+     `{"computer_id": ..., "state_paths": ["Documents/MuseScore3/Scores/Morning_Song.mscz"]}`.
+     It need not exist yet. Add the app's settings folder when its name
+     differs from the app's, such as `.config/MuseScore`, so the seed keeps
+     the dismissed first-run dialogs. Do not pass the document as a launch
+     argument to make REA see it: `state_paths` is the way. gLabels' title
+     leaves out the file's extension and Grisbi's shows the entity's name,
+     so both need it.
+   - An app whose document is a folder of pages, such as a Zim notebook
+     (`Notebooks/Notes`, a `.txt` file per page), never shows a file in its
+     title: pass the folder in `state_paths`. Every page in it is then a
+     document, so the bundle opens none at launch and the app starts where
+     it keeps its place; check the page the task changes.
+3. Make the seed through the app and save it from the app under
+   `~/Documents`: build the document in the app, or write its source where
+   the app edits its format as text, then save it again from the app. Make
+   it look real but synthetic: the thing the task changes, plus a few things
+   the change must leave alone. Keep it to one document: the bundle's app
+   opens the seed's document at launch only when there is exactly one, and
+   otherwise starts on its own screen. For a starting file of the requester's,
+   read it here and rebuild it in the app with synthetic data in place of
+   personal data; REA cannot copy a file into the computer.
+   - An app that keeps its own data and saves after every change, such as
+     Osmo's contacts in `~/.local/share/osmo/contacts_records.xml`, has no
+     document: that state is the seed. Build it in the app and mark `seed`
+     once the app has written. To see whether it has, mark a throwaway
+     checkpoint, such as `probe-1`, and read its `changed_files`: up to ten
+     files that changed since the checkpoint before, those a window title
+     named first, then those under `state_paths` and those the app held
+     open, caches last, with `more_changed_files` counting the rest.
+   - The app's own compressed format works when it is gzip, such as
+     Gnumeric's `.gnumeric`, Dia's `.dia` or Inkscape's `.svgz`: REA reads
+     the document inside, and checks point into it as into the same
+     document uncompressed. Compression may be off by default: Dia's
+     "Compress diagram files" is unticked, which REA reads as plain XML. A format REA reads as binary, such as one
+     compressed with xz, has no view: save in a format the app offers that
+     REA reads, then reopen the file once and check that a plain Ctrl+S
+     keeps that format. When the task is about the app's own binary
+     format, such as GIMP's `.xcf` or Blender's `.blend`, keep it and check
+     it through a reader (see Read a binary file with a reader).
+4. Only once the seed is saved, `mark_build_checkpoint` with name `seed`.
+5. Make the change the task asks for, as a user would, and save it.
+6. Only once the change is saved, `mark_build_checkpoint` with name `end`.
+   For more tasks in this environment, make each next task's change on top
+   of the last as a user would, save it, and mark `end-<task name>`, such as
+   `end-add-bread`. Each task is checked at its own end, so its checks must
+   not read what a later task changes, and a solving agent starts each from
+   the seed, so a task must not need an earlier one done first.
+   Then, for each task you can, make a near miss of its change on top, a
+   plausible wrong edit such as a typo or a wrong number, save it and mark
+   `near-<task name>`: the export refuses a task whose near miss passes every
+   check. Take the near misses after the last end, since each later draft
+   starts from the end before it.
+7. `stop_build_capture`. Read `draft.files` (each file that changed, with
+   its net change and its `values`), `draft.task.checks` (suggested
+   checks), `draft.guards`, `draft.notes` and `limitations`; each
+   `later_drafts` entry is the same for one later task, from the end
+   checkpoint before its own, so it shows only that task's change. When
+   `draft` is null, read `draft_refusal` first: a missing `seed` or `end`
+   checkpoint means capturing again on a new build computer, while a failed
+   draft command names its own cause to fix. If a declared secret was used,
+   automatic drafting is withheld: write the task manually and export it.
+   When `draft.files` is empty,
+   `draft.notes` says why:
+   - `no_change`: nothing was saved between `seed` and `end`. Capture again
+     on a new build computer, and save before marking `end`. When the app
+     keeps the task's state only on screen, such as a calculator's result,
+     judge the screen instead (see Judge the screen).
+   - `unowned_changes` with `no_document`: the app saved your document
+     where REA did not count it as the app's. Its `files` list what changed,
+     with their roles; the document is among them. Close the computer and
+     capture again on a new one with that path in `state_paths`; the export
+     refuses a check on a file outside the owned paths.
+   - `uncheckable_changes`: the app saved the change in dconf, as gedit does
+     its preferences, and no check reads dconf. Saving again does not help:
+     choose a change the app saves in a file, and capture again on a new
+     build computer, or judge the screen (see Judge the screen).
+   - `unreadable_changes`: a dconf database changed but REA could not read
+     it; `error` says why. This is not evidence the app saved there: report
+     the error rather than changing the task.
+
+   A note with a `file` says why that file's suggestions are thin:
+   - `by_position`: only position names what changed; its `elements` lack
+     a naming attribute. Name a record that keeps its fields as child
+     elements by one of them, as Osmo's contact by
+     `[name=contact][>first_name=Delphine]`, a JSON record by a field
+     inside it, `[>data/Title=…]` (`~1` for the `/` inside a pointer), or
+     an element by an id its child carries, `[>object@id=…]`; count records
+     with `member_count`, `matching` `[name=contact]`; otherwise check an
+     ancestor's text, or give the element an id in the app and capture again.
+   - `view_state_only`: every change is view state, a renumbered id or a
+     time the app stamps, and its `pointers` are the checks kept. The edit
+     was likely not saved: capture again and save it before `end`.
+   - `long_text`: the element's text is too long to check whole; check a
+     phrase in it with `text_contains`.
+   - `cut_view` or `unreadable_view`: REA's view holds only part of the
+     file, or none a check can read, such as a binary format (step 3). For
+     a binary file, read it with a reader (see Read a binary file with a
+     reader).
+
+## Write the task
+
+Write `{"name", "prompt", "checks"}` from the draft and what you did, one
+per task, each with its own name.
+
+- `name`: lowercase letters, digits and hyphens, not `smoke`.
+- `prompt`: what the requester wants, in their words and the app's terms,
+  starting with the app's name, naming the document as a user would and
+  ending with saving it: "In Inkscape, change the poster's headline in
+  Documents/poster.svg to Summer Bake Sale and save it." Name the app: the
+  solving agent's own shell cannot see the computer's files, and the app's
+  name sends it to the screen. Leave saving out for an app that saves on its own, after every change
+  or a few seconds after the last one, such as Osmo or Gnote: grading waits
+  until the app's files have held for 3 s, so the solving agent need not
+  wait for the save. A save more than 3 s after the agent stops is still
+  missed; name such an app in the report. Never say how the file stores it,
+  and never give the checks.
+- Checks are file-based: content checks that prove the edit, never only that
+  a file exists or changed. Start from the suggestions; keep those that say
+  what the user did and drop what follows from how the app saves.
+- Compare exact values, so a typo or a wrong number fails.
+- Read each file's `values` before writing checks: every value the change
+  added, changed and removed, with `before` and `after` (an uncut scalar, or
+  a preview cut at 600 characters) at the pointer a check names it by. Copy
+  the pointer. Copy `after` into `value` only when it is an uncut scalar: a
+  string without a trailing `…`, a number, or a boolean. Compact XML and a
+  JSON array or object are preview strings, so a `value_equals` check needs
+  the structured value from the file's view, and element text uses
+  `text_equals` or `text_contains`.
+  Only XML files, archives, JSON and key files have values: a text file's
+  or SQLite database's `change` already lists its lines and rows.
+  `refers_to` says what a number or id stands for, such as `category="44"`
+  naming `<cat key="44" name="Groceries"/>`, or a new KMyMoney
+  transaction's splits naming their account and payee; use it for the
+  prompt's words. `alternatives` gives a changed value's pointer by the
+  element's other names, such as a label beside an id, to pick another key
+  without another export.
+  Skip entries whose `note` is `by_position` (no check can use that
+  pointer) or noise (`view_state`, `renumbered`, `volatile`,
+  `timestamp`, `upkeep`, `layout`). `values_cut` means a limit left some out.
+- Select elements by what they hold, never by position: SVG text by id,
+  `/root/children/[name=g][@inkscape:label=Layer 1]/children/[name=text][@id=headline]/children/[name=tspan]/children/0`,
+  or an ODF paragraph by style,
+  `/entries/[name=content.xml]/view/root/children/[name=office:body]/children/[name=office:text]/children/[name=text:p][@text:style-name=Title]/children/0`.
+  A selector must match exactly one element, so give the target a unique id
+  or style in the seed. The draft's pointers already do this: a name-like
+  attribute such as Scribus's `ANNAME` before a coordinate, and two
+  attributes together where one is not enough, as a spreadsheet cell's
+  `[@Col=3][@Row=2]`. Only an element's text is read by position, as
+  `children/0`.
+- When an app may split an element's text into runs, check it whole:
+  `text_equals` (or `text_contains` for a value inside a sentence) on the
+  element compares all its text, however it is split. Add
+  `normalize_whitespace: true` when the app may reflow spaces. Example, an
+  AbiWord paragraph by its stable id:
+  `{"kind": "text_contains", "file": "Documents/memo.abw", "pointer": "/root/children/[name=section]/children/[name=p][@xid=6]", "value": "at 3:30 PM"}`.
+  Point a text check at the paragraph or another element the edit keeps,
+  never at a run such as AbiWord's `[name=c]`: a reopened document splits
+  the text into several runs. The draft lists only what changed; an
+  unchanged element is in `draft.guards` when it is a like sibling of a
+  changed one, and otherwise use the app's usual numbering, such as another
+  paragraph's `xid`, and let the export confirm it.
+- In an ODS spreadsheet no attribute names a row: the draft names it by its
+  label cell, `[name=table:table-row][>table:table-cell=February]`. Where no
+  cell names it alone, name the sheet in the seed, and check its whole
+  text: `text_equals` on
+  `/entries/[name=content.xml]/view/root/children/[name=office:body]/children/[name=office:spreadsheet]/children/[name=table:table][@table:name=Q1 Sales]`,
+  or a stretch of it with `text_contains`. Cell texts join with nothing
+  between, so a row reads `February23100`.
+- For a line added to free text, such as an item on a note's list, the
+  draft compares the whole text with `text_equals`. This rejects longer or
+  negated items, but can reject a correct edit with different ordering or
+  spacing. Report that limitation when the task permits such variations.
+- For a note placed by its own `x` and `y`, such as Xournal++'s `<text>`
+  on a layer, the draft checks its text on the layer with `text_contains`,
+  which passes wherever the user puts it, and guards each note it kept.
+- Some apps keep text in an attribute, one element per run, such as
+  Scribus's `<ITEXT CH=...>`: add `"text_attribute": "CH"` to `text_equals`
+  or `text_contains` on the frame,
+  `/root/children/[name=DOCUMENT]/children/[name=PAGEOBJECT][@ANNAME=Headline]`,
+  to read its runs' values joined.
+- When the draft shows no values or no checks, a scratch export can expose
+  `envs/<env>/seed/` only after the task has at least one valid check: it must
+  pass on the captured end state and fail on the seed. Before the first
+  successful export, use `act_on_build_computer` to open the saved file in an
+  available GUI text editor or viewer and inspect its actual representation
+  without changing it. Use the visible saved content and the task's edit to
+  write a check; an export refusal can also name the end state's value, such
+  as `is "44", not "1"`. If the file cannot be inspected or expressed by a
+  supported check, report the limitation instead of guessing a check.
+- Where easy, add one check that the rest is untouched, such as another
+  text's value the edit must leave alone. `draft.guards` offers them at
+  their seed values, which the end holds too: a field on the nearest like
+  siblings, one the user sets, such as Planner's `work`, before a default
+  they all share; the text an addition kept; a text file's lines beside its
+  new one. Copy one or two into `checks`; they pass on the seed, which is
+  fine, since the export needs only one check to fail there.
+- The draft suggests a decimal the app writes as text, such as `146.83`,
+  as a number with `tolerance: 0.001`; keep the tolerance for any number
+  you check that way.
+- When the draft shows an XML document's changes as `lines`, REA read it
+  as text, for example because its DOCTYPE declares entities. Selectors are
+  impossible there, and `line_count` with `contains` only approximates a
+  value: `3:30` also matches `13:30`. Bound it with neighbouring text and
+  name the check as approximate in the report's limitations.
+- Some apps save a document reloaded from disk differently from one typed
+  in the same session: AbiWord wraps each new insertion in its own markup.
+  Your build's end state hides this, which is why whole-text checks matter;
+  expect the witness to show the real format.
+
+The kinds and pointer rules are in
+[the desktop tasks section](environments.md#pick-the-checks).
+
+### Read a binary file with a reader
+
+When the draft notes `unreadable_view` on a binary document, add a reader to
+the task: the app's own headless command, which REA runs in the computer on a
+private copy of the file, and whose output a check reads instead of the file.
+Write it in the app's scripting mode, print each fact on a line starting
+with `REA ` (with the space), and name the copy `{file}`:
+
+- GIMP `.xcf`, layer names, as `lines`:
+
+  ```json
+  {
+    "id": "layers",
+    "file": "Documents/poster.xcf",
+    "argv": ["gimp-console-2.10", "-i", "-d", "-f", "-b", "-"],
+    "stdin": "(let ((image (car (gimp-file-load RUN-NONINTERACTIVE \"{file}\" \"{file}\")))) (for-each (lambda (layer) (display \"\\nREA layer \") (display (car (gimp-item-get-name layer)))) (vector->list (cadr (gimp-image-get-layers image)))) (newline))\n(gimp-quit 0)\n",
+    "output": "lines"
+  }
+  ```
+
+  checked with `{"kind": "lines_present", "file": "Documents/poster.xcf", "reader": "layers", "lines": ["layer Summer Sale"]}`.
+  Script-Fu's prompt `ts> ` starts a line, so print a newline before each
+  marked line, as `\nREA` does. A text layer's text is
+  `(car (gimp-text-layer-get-text layer))`.
+
+- Blender `.blend`, objects with their type and location, as `json`:
+
+  ```json
+  {
+    "id": "objects",
+    "file": "Documents/scene.blend",
+    "argv": [
+      "blender",
+      "-b",
+      "--factory-startup",
+      "{file}",
+      "--python-expr",
+      "import bpy, json; print('REA ' + json.dumps({o.name: {'type': o.type, 'location': [round(v, 4) for v in o.location]} for o in bpy.data.objects}, sort_keys=True))"
+    ],
+    "output": "json"
+  }
+  ```
+
+  checked with `{"kind": "value_equals", "file": "Documents/scene.blend", "reader": "objects", "pointer": "/Crate/location/0", "value": 2, "tolerance": 0.001}`.
+  Print every value a check compares as a number or string a check can
+  name, rounded where the app stores floats.
+  Blender 4 shows its Quick Setup splash at every launch until its
+  preferences are saved: with `.config/blender` in `state_paths`, confirm
+  Quick Setup with Continue, save the preferences (Edit → Preferences, then
+  Save Preferences in the menu at its bottom left), and read a probe
+  checkpoint's `changed_files` for `.config/blender/4.0/config/userpref.blend`
+  before `seed`, so solves start on the scene. Blender often takes the first click on a
+  menu or a dialog's button only to focus it: click again.
+
+- A format LibreOffice opens but REA cannot read, such as a legacy `.xls`,
+  converted with `--convert-to`:
+
+  ```json
+  {
+    "id": "cells",
+    "file": "Documents/budget.xls",
+    "argv": [
+      "sh",
+      "-c",
+      "soffice --headless --convert-to csv --outdir out \"$1\" >/dev/null && sed 's/^/REA /' out/*.csv",
+      "sh",
+      "{file}"
+    ],
+    "output": "lines",
+    "timeout_s": 120
+  }
+  ```
+
+  Pass `{file}` to `sh -c` as an argument, as here, rather than inside the
+  script.
+
+The reader runs without the display, in a fresh home with the app's default
+settings, so use the app's headless or batch mode; set `display: true` only
+for an app that has none. It must exit 0 within `timeout_s` (60 s by
+default, at most 300) and print at most 1 MiB. Pick facts the change sets and
+the near miss gets wrong, such as a name or a number, not the app's whole
+output.
+
+Give the task the reader in `readers`, and each check through it `reader`
+and the reader's `file`. `json` readers serve `value_equals`, `value_absent`
+and `member_count`; `lines` readers `lines_present`, `lines_absent` and
+`line_count`. The export runs the reader in the build computer on the seed
+and the end: when a check through it fails on the end, the refusal shows
+what the reader printed, and a reader that fails shows its error and the end
+of its stderr. Fix the reader or the check from that and export again.
+
+### Judge the screen
+
+Only when no file shows the change, as when the draft notes `no_change`
+because the app keeps its state on screen, write the task's checks as
+screen judges: `{"id": "shown", "kind": "screen_judge", "question": "Does the
+calculator's display show 8.568?"}`. A model, the judge, answers the question
+on a screenshot three times, and the check passes when most answers are yes.
+
+- REA keeps a screenshot at each checkpoint. Mark `seed` with the screen
+  showing the state before the task, where the answer is no, and `end` with
+  the change showing, where it is yes: the bundle ships both as the judge's
+  examples.
+- Ask about what the change makes visible, with exact values, so the near
+  miss is a no: a result, a label, a selected item. Avoid what a window
+  moved or a cursor blinking can change.
+- The prompt asks to leave the result showing, since the judge sees only
+  the screen when the agent stops.
+- A task with screen judges holds only screen judges and no readers. The
+  export refuses one when a file shows the change, and checks none of its
+  questions: the witness does, running the bundle's own judge with the
+  runner's model endpoint (`LITELLM_BASE_URL` and `LITELLM_API_KEY`, or
+  `[model]` in `.agentenv/config.toml`) on a fresh screenshot at each stage.
+  Without an endpoint the witness's check fails: say what to set and stop.
+- The judge's model is `[model.roles] judge`, else `[model] default`, else
+  `anthropic/claude-sonnet-5-5`. `agent-env run --judge-model` does not
+  reach it. Each grade costs about $0.02.
+
+## Export
+
+`export_build_environment` with `tasks` and `directory`, the absolute path of
+a new or empty folder here, such as `<home>/rea-builds/poster/bundle`. Each
+entry of `tasks` is `{"task": ..., "end_checkpoint": ...}`: leave
+`end_checkpoint` out for the task checked at `end`, and give
+`end-<task name>` for each later one. The
+export seeds what was saved at `seed`, replaces the computer's host name,
+`user@host` and home path (a bare user name, such as AbiWord's author
+`user`, stays), and checks each task against `seed`, its own end and its
+`near-<task name>` when you took one. It refuses a task
+unless at least one check fails on the seed, every check passes at its
+end and one fails at its near miss, and says which task and why, such as a
+pointer that names nothing at the end. A
+check that the rest is untouched passes on the seed too, which is fine. On
+a refusal, fix the task and export again, into another folder if that one
+is no longer empty. The bundle's eval lists every task, so a run of the
+bundle runs them all. A refusal naming a secret's handle means a file of the
+bundle holds that secret, most often an app's sign-in or licence state in
+the seed: do not work around it, but report it and stop. Keep
+`seed_files`, `scrubbed_files`, `unscrubbed_files` and `limitations` for the
+report.
+
+The limitations name the folders the app wrote that the bundle neither owns
+nor seeds, such as `~/.config/MuseScore`, so the app starts without them:
+expect its first-run wizard, a tour or a "restore session?" question at every
+boot. If the witness shows one, capture again on a new build computer with
+those folders in `state_paths`, and dismiss the dialogs before `seed`. Lock
+files the app holds while it runs, such as LibreOffice's `.lock` and
+`.~lock.<name>#`, GnuCash's `<book>.LCK` or Grisbi's `.<file>.lock`, are
+left out of the seed and listed after "Left out of the seed". An app can
+still start fine yet refuse every save when a lock was seeded, so close the
+document before `seed` where the app lets you (apps other than LibreOffice,
+such as Rosegarden, also write `.~lock.<name>#` and autosaves beside a
+document, and closing it covers them too), and treat "file is locked"
+on a save in the witness as a seeded lock: delete it from the bundle's seed
+and witness again in a new computer. In LibreOffice, own the profile
+(`state_paths: [".config/libreoffice"]`) for a clean boot, and close the
+document before `seed`, then reopen it from Recent Documents to make the
+change: the export also leaves out the recovery list LibreOffice writes while
+a document is open, which would start the bundle into document recovery. A
+limitation naming `~/.config/dconf/user` as unread means the app's dconf
+settings, such as a first-run tip you turned off, are not seeded: capture
+again on a new build computer. The limitations also name seeded WebKit,
+Chromium or QtWebEngine storage and caches; when the witness's boot is clean,
+list them in the report.
+
+Keep the build computer open until the witness holds: a task fix exports
+again from it.
+
+## Witness
+
+Witness each task in its own fresh computer of the bundle, from the prompt,
+as a solving agent would; a computer is witnessed once, so the steps below
+repeat for each task, each with its own record folder. Do not replay the build's actions or coordinates, and do not
+check between stages to steer the edit: a solving agent never sees the
+checks. Give every `check_build_task` the task exactly as exported.
+
+1. `start_build_computer` with
+   `{"source": {"kind": "bundle", "path": "<bundle>"}}`, adding
+   `"settings": {"<variable>": "<handle>"}` for each of the export's
+   `withheld_files`, or the deploy is refused for want of them, and agentenv
+   keeps that bundle's build failed, so start from a fresh copy of it. The app starts
+   with the seed's files in place and opens the seed's document when the
+   seed holds exactly one and the app takes a file. When the export's
+   `limitations` say it opens no document, open it from the prompt's path,
+   as a solving agent would. Take a `wait` screenshot first, since the
+   desktop may not have drawn yet. When the start fails because the
+   computer never got ready, and its error names lock files in the bundle's
+   seed, delete them from the bundle and start again.
+2. `check_build_task` with `stage: "seed"` and `directory`, the absolute
+   path of a new or empty folder for the record. A check must fail.
+   Recording starts. Later stages take no `directory`.
+3. Do the task from the prompt with `act_on_build_computer` and save.
+   `check_build_task` with `stage: "after_edit"`: every check must pass.
+   Each check waits until the app's files have held for 3 s, as the
+   bundle's verifier does, so an app that saves on its own needs no wait of
+   yours. A result with `settled: false` means the files were still
+   changing at the 15 s bound, and `read_cut: true` that a slow read was
+   still running there.
+4. Make a near miss on top of it: a plausible wrong edit, such as a typo or
+   a wrong number, and save. `check_build_task` with `stage: "near_miss"`:
+   a check must fail.
+5. `act_on_build_computer` with `action: "reset"`, then `check_build_task`
+   with `stage: "after_reset"`: a check must fail again.
+6. The last stage ends the witness: `witness.record` has the verdict, the
+   path of `witness.json` and the recording's segments in `directory`.
+   `close_build_computer` on the witness computer.
+
+A stage that does not hold ends the witness as `failed`. Read each check's
+result and decide:
+
+- `after_edit` failed though the saved file is right: the check is brittle.
+  Fix it, export again and witness in a new computer.
+- `after_edit` failed because your edit was wrong: witness again in a new
+  computer; a computer is witnessed once.
+- `near_miss` passed: the checks are too loose. Tighten them, export again
+  and witness again.
+- `after_reset` passed: the reset did not restore the seed. Report it as a
+  limitation.
+
+Stop after three witnesses of a task and report what still fails.
+
+## Measure
+
+Only if the requester asked for it, or by the headless default above. If
+they wanted to review the tasks first, show them each prompt and checks and
+wait for their approval. Then `measure_build_task` each task with `bundle`,
+`task`, `model` and `budget_usd`, its share of the budget. It runs the task
+in fresh computers, 3 times, then 2 more unless they passed none or all, and
+keeps a task that passes 1 to 3 of 5 (`band: "in_band"`). It stops before a
+solve the largest cost so far would take past the budget, and writes the
+record into the bundle's `difficulty.json` and README. The solver needs a
+model endpoint where REA starts: `LITELLM_BASE_URL` and `LITELLM_API_KEY`, or
+`base_url` and `api_key` under `[model]` in `.agentenv/config.toml`; when the
+measure says a solve did not run for want of one, tell the person what to
+set and stop. Read the result's `failures_per_check` and each solve's
+`failed_checks` before calling a task hard: a check that fails in most failed
+solves while the app shows the right change is brittle, so fix the check,
+export and witness again, rather than count it as difficulty.
+
+## Harder tasks
+
+When the requester wants tasks worth evaluating or training on, harden a
+task that came out `too_easy` and measure it again, within the budget. The
+solver sees and fixes its slips on screen, so one edit with the value in the
+prompt is solved almost every time; in measurements on TreeLine with a Sonnet
+5.5 solver (2026-11-10), so were one more dialog, a conditional move of seven
+records, and ten corrections read from a second document and applied across
+the list. Try, one at a time, measuring each:
+
+- A longer chain of exact edits than that, each a value the checks compare
+  whole, so one slip in the chain fails the task.
+- Facts read in one view and used in another: values the solver must read
+  from a second document the app opens, or from another record, rather than
+  from the prompt, such as "the same year as The Quiet Glacier's".
+- Distractors beside each target: records with near-identical names or
+  values, and a guard check on each that it stays as it was.
+- Mistakes that do not show once saved: a value the app displays rounded or
+  formatted unlike what it stores, or an edit the app keeps only when its
+  field loses focus.
+
+Stop when the budget left cannot cover 3 solves of the hardened task, and
+report the bands measured.
+
+Each hardened task stays sound: its checks still fail on the seed and pass on
+its end, its near miss fails, and another valid way of doing it passes, so
+check values, never the order or method the solver used. Put the second
+document in the seed. Count records with `member_count` and check each
+value by a selector that names its record, since no check joins two records.
+
+## Close and report
+
+`close_build_computer` on every computer still open, also after a failure.
+If a close fails, call it again; if it still fails, tell the requester what
+is left.
+
+Report:
+
+- the bundle path and the environment name;
+- each task's name, prompt and end checkpoint;
+- each check, and why it proves the edit and fails the near miss, and each
+  reader's command;
+- each task's witness stages with their results, the verdict, and the paths of
+  `witness.json` and the recording;
+- the seed's contents: `seed_files` and what each holds;
+- `scrubbed_files` and `unscrubbed_files`; an unscrubbed file still names
+  the host or user, so it needs review before sharing. `recompressed_files`
+  are gzip seeds whose headers were cleared, their content unchanged: give
+  their count;
+- limitations: the capture's, the export's and anything you could not do;
+- each measured task's band, passes of finished solves, turns, cost and
+  failures per check, from `difficulty.json`;
+- the build time and the questions you asked.
+
+Never publish or share the bundle yourself.
+
+<!-- /vendor-file -->
+
 <!-- vendor-file: reverse-engineer-anything/references/environments.md -->
 # Agent environments from a live application
 
@@ -1479,7 +2549,9 @@ confirmed. The workflow records the application once with
 again if a hint names a gap, then writes the bundle with
 `export_environment_bundle`. For a HAR the user already has, skip to
 [export](#export-and-hand-off) through `inspect_web_network_capture`, or use
-`rea environment-build <capture.har> <dir>`.
+`rea environment-build <capture.har> <dir>`. For a task in a desktop
+application's exported environment, read
+[its section](#tasks-for-a-desktop-application-environment).
 
 ## Before recording
 
@@ -1757,6 +2829,116 @@ See
 for what the state, replay and the bundle establish, and
 [evidence workflows](evidence-workflows.md) for the manifest and state views.
 
+## Tasks for a desktop application environment
+
+Use this when the user has a folder from `rea capture-desktop-application` and
+wants a task for the environment `rea export-desktop-application` makes from
+it: a prompt for a computer-use agent and checks that grade what the agent
+left in the app's files. You write the prompt and the checks; REA validates
+the task against the capture and exports it. These commands are CLI only. To
+build the environment and its task from a request instead, follow
+[desktop builds](desktop-build.md).
+
+### Describe the change
+
+Run `rea describe-desktop-application-task CAPTURE --format json`. Read:
+
+- `owned_paths`: the only paths whose files the app serves, so the only files
+  a check can read.
+- `files`: each file there whose state differs between the capture's first
+  and last version, with its `role`, the `baseline` and `final` versions and
+  the net `change`. Text changes list each added and removed line once, and
+  `line_counts` gives lines found at both ends whose count changed.
+- `values` in each of those files: what the change added, changed and
+  removed, `before` and `after`, at the pointer a check names it by, with
+  `refers_to` naming the element a key such as `category="44"` stands for.
+  Skip entries noted `by_position` or as noise. Only XML files, archives,
+  JSON and key files have values: a text file's or database's change
+  already lists its lines and rows.
+- `task`: a draft whose `checks` are suggestions from the net change of the
+  documents the user worked on, or of the app's own state when no document
+  changed.
+- `guards`: optional checks that the rest kept its seed values, such as a
+  like sibling's field or a text file's neighbouring lines; add one or two
+  to show the rest is untouched.
+- `notes`: why `files` is empty, or why a file's suggestions are thin, such
+  as `by_position` when no attribute names the changed element.
+
+### Write the prompt
+
+Say what the user wants done, in their words and the app's terms, naming the
+app: "In Mousepad, add buy milk to my to-do list and save it". A solving
+agent's own shell cannot see the computer's files; the app's name sends it to
+the screen. Never say how the file stores it: no
+paths the user would not name, line formats, XML, keys or SQL, and never the
+checks. Replace the draft's placeholder; the export refuses it.
+
+### Pick the checks
+
+Checks must express only the observed change:
+
+- Keep a suggestion only if it says what the user did. Drop those that follow
+  from how the app saves: a format rewrite, renumbered lines, counters. A
+  LibreCAD drawing gaining four holes was rewritten from DXF R12 to 2007, and
+  the draft suggests counts of `SECTION`, `ENDSEC` and `CIRCLE`; only
+  `CIRCLE` equals 9 is the user's change.
+- Never check unchanged content, whole files, or values the app stamps:
+  times, ids it assigns, window sizes. REA refuses ISO 8601 and `asctime`
+  date-times (`Thu Nov  5 09:20:31 2026`); the
+  rest is your judgment.
+- Prefer a few robust checks: whole lines over positions, rows by meaningful
+  columns over generated ids, `at_least` when the user may add more.
+
+Kinds: `file_present` and `file_absent`; `lines_present` and `lines_absent`
+(`lines`); `line_count` (`exact` or `contains`, and `equals`, `at_least` or
+`at_most`); `value_equals` and `value_absent` (a JSON `pointer` into the view,
+such as `/groups/GROUP/KEY` for a key file); `text_equals` and
+`text_contains` (an XML element's whole text at a `pointer`, optional
+`normalize_whitespace`); `row_present` and `row_absent` (`table`, `where` by
+column) and `row_count`. Each names its `file` as a path under the home. A
+document saved as a zip archive, such as FreeCAD's `.FCStd`, reads as its
+entries: point into an entry's view, and name array members by selector
+rather than position, as
+`/entries/[name=Document.xml]/view/root/children/[name=Object][@name=Hole]`,
+so the check survives an app version that writes them in another order. A
+gzip-compressed document, such as Gnumeric's `.gnumeric`, reads as the
+document inside: point into it as into the same document uncompressed. Give
+`value_equals` a `tolerance` to compare a number the app writes as text, such
+as `"5.0000000000000000"`, with a number. Check what the user wrote in a
+document with `text_equals` on its paragraph element, not `value_equals` on a
+text node: apps such as AbiWord and Writer split a paragraph into runs as they
+save, so its first text node holds only part of it; use `text_contains` for a
+value within a sentence, such as a time. A binary document, such as GIMP's
+`.xcf`, has no view: give the task a `readers` entry, the app's own headless
+command printing `REA ` lines, and a check naming it in `reader`, as
+[desktop builds](desktop-build.md#read-a-binary-file-with-a-reader) shows. The
+[desktop application tasks](https://github.com/morluto/rea/blob/main/docs/desktop-application-tasks.md)
+guide has the exact rules.
+
+### Export the task
+
+Write the task as JSON with a `name`, the `prompt` and the `checks`, then run
+`rea export-desktop-application CAPTURE DIRECTORY --task TASK.json`. REA keeps
+the task only when its checks fail on the seed and all pass on the captured
+end state. A refusal names the check: one that fails on the end state does not
+match what the user left; "every check already passes on the seed" means no
+check captures the change. For several tasks from one capture, repeat
+`--task` and name each later task's end with `--task-end NAME=CHECKPOINT`.
+
+When the export refuses an application that no apt repository installs, ask
+the user for the `.deb` file they installed it from and capture with
+`--package-file`, then ask where the computer may download that file and pass
+it as `--package-url`. Never fetch a vendor's download page yourself: such
+sites often refuse automated downloads, and the copy and its licence are the
+user's to choose.
+
+Tell the user the task's name, prompt and checks, and how to measure a solve
+rate: run `agent-env run DIRECTORY --task NAME --agent claude-code` with
+`--model MODEL` three times and count the runs reported `passed`. The runs
+need a model endpoint: `LITELLM_BASE_URL` and `LITELLM_API_KEY`, or
+`base_url` and `api_key` under `[model]` in `.agentenv/config.toml`. Do not run
+agents unless asked. The bundle's seed is the user's real data: keep it local.
+
 <!-- /vendor-file -->
 
 <!-- vendor-file: reverse-engineer-anything/references/evidence-workflows.md -->
@@ -1809,7 +2991,7 @@ member comparison CLI still takes two assembly paths; process comparison takes
 two capture Evidence JSON paths. Check command help for the installed version.
 An input bundle grants no implicit file lookup: `evidence-file` and historical
 graph file selectors are accepted only by contracts advertising them. See the
-[CLI reuse guide](https://github.com/morluto/rea/blob/main/docs/cli.md#import-export-and-compare-evidence).
+[CLI reuse guide](https://github.com/morluto/rea/blob/main/docs/getting-started/cli.md#import-export-and-compare-evidence).
 
 Completed `inspect_artifact` inventory also supports a summary and
 `view: {kind: "inventory", collection: "occurrences", logical_paths: ["package.json", "main.js"]}`.
@@ -1834,6 +3016,14 @@ selected rows. Selecting `value` keeps its string/decoding qualifications.
 Parent Evidence ID plus source index preserves same-address
 alternatives. Follow `coverage.next_offset` only as far as the question needs;
 exhausting retained rows does not establish complete program discovery.
+
+`batch_decompile` returns every body unless you select `detail: "summary"` when
+the connected tool advertises it. Use its parent Evidence ID with
+`view: {kind: "batch-decompile", collection: "items"}` for body-free rows and
+exact `where.indices`, `addresses`, `procedure_addresses` or `statuses`. Add
+`include_pseudocode: true` for several chosen bodies, or use
+`collection: "pseudocode"` with one row's `index` to page a large body. Batch
+limitations aggregate every item, so do not attribute them to one successful row.
 
 Use `record_unknown` to track unresolved questions in the user's investigation
 and name the authority or environment still required. Supply supporting and
@@ -1929,6 +3119,23 @@ still describes the source table, so an empty partial page does not prove absenc
 CLI `inspect-native-exports --detail summary --evidence_output PATH` saves the
 complete bundle for later `inspect-analysis-view --evidence-bundle PATH` requests.
 
+For an ELF load-time dependency question, `inspect_elf_dependencies` accepts
+`detail: "summary"` and retains the complete inventory. Query
+`inspect_analysis_view` with `view: {kind: "elf-dependencies", collection:
+"needed" | "versions" | "definitions" | "maxima" | "imports", names:
+["selected_name"], fields: ["name"], offset: 0, limit: 32}` and the reported
+parent Evidence ID. Collection `"maxima"` matches `names` against namespaces
+such as `GLIBC` and selects `fields` from `namespace`, `maximum`, and
+`evidence_kind`, for example `fields: ["namespace", "maximum"]`. Collection
+`"issues"` takes only `indices`, `offset`, and `limit`.
+Duplicate `DT_NEEDED` names survive; use `source_index` with the parent ID for
+stable identity. Page coverage describes selected retained rows;
+`summary.coverage` or `dependencies.coverage` still describes the source
+tables, so an empty partial page does not prove absence. CLI
+`inspect-elf-dependencies --detail summary --evidence_output PATH` saves the
+complete bundle for later `inspect-analysis-view --evidence-bundle PATH`
+requests.
+
 <!-- /vendor-file -->
 
 <!-- vendor-file: reverse-engineer-anything/references/javascript-applications.md -->
@@ -1940,7 +3147,7 @@ For captured or bundled JavaScript that needs readable source recovery, use
 `additional_paths` when advertised, then analyze the returned `analysis_input`
 directory together. Each input retains its own snapshot, digest and byte-range
 provenance; inputs and recovered code are never executed. Recovery requires a
-caller-supplied Wakaru on Linux x64; see [the recovery guide](https://github.com/morluto/rea/blob/main/docs/javascript-recovery.md).
+caller-supplied Wakaru on Linux x64; see [the recovery guide](https://github.com/morluto/rea/blob/main/docs/guides/javascript/javascript-recovery.md).
 
 Use `analyze_javascript_application` directly on the operator-supplied ASAR or
 extracted tree. When the question concerns known source paths and the connected
@@ -1956,6 +3163,20 @@ file for selections too long for one command line. Omit the selection when the
 question requires complete application analysis; `source_paths: []` is invalid,
 not an unfiltered request. `detail: "summary"` reduces delivery
 and does not by itself reduce analysis work.
+
+To locate member paths in a packaged `app.asar`, call `open_binary` and
+then `inspect_artifact` with `detail: "summary"`. Use
+`normalized_result.parent_evidence_id` with `inspect_analysis_view` to find
+member paths. Pass the selected paths as `source_paths` to
+`analyze_javascript_application`. Narrowing the source selection reduces
+analysis work. The inventory still examines the archive.
+
+If unpacked companions differ from their declared digests after re-signing
+and you intend to preserve those contradictions, pass
+`integrity_policy: "record-and-continue"` to `inspect_artifact`,
+`analyze_javascript_application`, and `extract_artifact` when you call them.
+The default `fail` policy returns `artifact_integrity_mismatch` when an
+operation encounters the contradiction, including the initial inventory.
 
 ASAR header/index admission defaults to 16 MiB / 16777216 bytes;
 an admission error names `asar.max_header_bytes` and its bounds (at most
@@ -2266,17 +3487,38 @@ runtime presence. For compact CLI output, use
 `inspect-desktop-application PATH --detail summary --evidence_output BUNDLE`.
 See [desktop installations](https://github.com/morluto/rea/blob/main/docs/desktop-applications.md).
 
+## Release exposure
+
+Use `audit_release_exposure` (`rea audit-release-exposure PATH`) when the question is what static analysis of a shipped `.app`, install directory, ASAR, or executable recovers. Each check has a stable id, a status, the observation behind it, and fixed remediation. Unknown and unassessed checks stay in the report. The report does not establish that the application is secure.
+
+`text.credential_markers` reports a rule id and location only. Matched bytes, previews, lengths, and hashes of matched bytes are omitted.
+
+`native.hardening`, `macho.hardened_runtime`, and `android.manifest` are not assessed here. Their next probes are `inspect_binary_hardening`, `inspect_signature`, and `inspect_android_package`.
+
+See [release exposure](https://github.com/morluto/rea/blob/main/docs/release-exposure.md).
+
 ## Go build metadata
 
 Use `inspect_go_binary` for an explicit local ELF, PE or Mach-O (universal
 files need `architecture`) when the
 question concerns the embedded compiler version, module/dependency versions,
-local replacements or build settings. No `open_binary`, Go installation or
+local replacements, build settings, or static Go string literals packed without
+NUL terminators. Pass `include_string_literals: true`
+(`--include-string-literals`, optional `max_string_literals` /
+`--max-string-literals`) to recover bounded inferred word-aligned `(ptr, len)`
+UTF-8 string slices from read-only data and page them through `go`
+`string_literals` views. No `open_binary`, Go installation or
 target execution is required. The CLI equivalent is `inspect-go-binary PATH`.
 Preserve artifact SHA-256, original file ranges, framed module bytes and every
 unparsed module-text line. A missing record is an unknown, not proof of a
-non-Go binary; observed metadata does not authenticate its claims. Function,
-source and type recovery remain a separate native-analysis question.
+non-Go binary; observed metadata does not authenticate its claims, and static
+`(ptr, len)` string recovery excludes compiler-inlined stack/immediate strings
+without proving runtime reachability. Function,
+source and type recovery remain a separate native-analysis question. For a
+scanner, project the retained parent with `inspect_analysis_view` kind
+`cyclonedx`. That document is CycloneDX 1.6, reads no target bytes, and states
+`compositions` as incomplete or unknown. See
+[CycloneDX dependencies](https://github.com/morluto/rea/blob/main/docs/guides/native/cyclonedx-view.md).
 
 ## Model files
 
@@ -2308,16 +3550,45 @@ See [IL2CPP metadata](https://github.com/morluto/rea/blob/main/docs/il2cpp-metad
 
 ## Rust dependency metadata
 
-Use `inspect_rust_binary` for an explicit local ELF, PE, or Mach-O (universal
-files need `architecture`) when
-the question concerns the cargo-auditable crate list embedded in `.dep-v0`
-(Mach-O: `__DATA,.dep-v0`). No `open_binary`, Rust installation, or target
-execution is required. The CLI equivalent is `inspect-rust-binary PATH`.
-Preserve artifact SHA-256, package order, dependency indices, and the section
-file range. A missing section is null metadata, not proof the binary has no
-dependencies. An omitted package kind stays null. A rustc commit hash is
-inferred from a read-only `/rustc/<40-hex>/` path and does not by itself
-identify the compiler. See [Rust binaries](https://github.com/morluto/rea/blob/main/docs/rust-binaries.md).
+Use `inspect_uniffi_library` for a PE or ELF library whose exports include
+`uniffi_<namespace>_fn_*`, `ffi_<namespace>_uniffi_contract_version` or
+`UNIFFI_META_*`: it groups them into objects (named by their free/clone
+functions), constructors, methods, functions and callback interfaces, and
+reads the contract version and checksums from constant-return bodies. It
+recovers names, not argument or return types. A method two object names
+could own is listed under the longer one and counted; do not treat that
+owner as confirmed. See
+[UniFFI libraries](https://github.com/morluto/rea/blob/main/docs/guides/native/uniffi-libraries.md).
+
+Use `inspect_rust_binary` for an explicit local ELF, PE, Mach-O (universal
+files need `architecture`), or WebAssembly core module when the question
+concerns the cargo-auditable crate list embedded in `.dep-v0` (Mach-O:
+`__DATA,.dep-v0`; WebAssembly: a custom section). No `open_binary`, Rust
+installation, or target execution is required. The CLI equivalent is
+`inspect-rust-binary PATH`. Preserve artifact SHA-256, package order,
+dependency indices, and the section file range. A missing section is null
+metadata, not proof the binary has no dependencies. An omitted package kind
+stays null. WebAssembly reports `bits: null` on a `32 | 64 | null` word size;
+null means the container declares no word size and must not be coerced to a
+number. ELF, PE and Mach-O stay 32 or 64. Components such as
+`wasm32-wasip2` output are unsupported. A rustc commit hash is inferred from a
+`/rustc/<40-hex>/` path in read-only data or a WebAssembly data section and
+does not by itself identify the compiler. Project the retained parent with `inspect_analysis_view`
+kind `cyclonedx` for one CycloneDX 1.6 document. Build-kind packages are
+`scope: excluded`. See [Rust binaries](https://github.com/morluto/rea/blob/main/docs/rust-binaries.md)
+and [CycloneDX dependencies](https://github.com/morluto/rea/blob/main/docs/guides/native/cyclonedx-view.md).
+
+## Maven POM and Gradle module metadata
+
+Use `inspect_maven_gradle_metadata` for an explicit local Maven `pom.xml` or
+Gradle `.module` file when the question concerns declared coordinates,
+dependency scopes and exclusions, BOM or platform constraints, or unresolved
+property and parent references. No `open_binary`, Maven, Gradle, or repository
+access is required. The CLI equivalent is `inspect-maven-gradle-metadata PATH`.
+Preserve artifact SHA-256, versions as spelled, and `unresolved` entries.
+Interpolation and inheritance are not performed. A missing version is not a
+resolved BOM selection. See
+[Maven POM and Gradle module metadata](https://github.com/morluto/rea/blob/main/docs/maven-gradle-metadata.md).
 
 ## PE Authenticode certificate tables
 
@@ -2346,6 +3617,20 @@ table or overlay. Bound snapshots, loaded IAT contents, and export-forward
 resolution remain unobserved. See
 [PE import and delay-load tables](https://github.com/morluto/rea/blob/main/docs/pe-imports.md).
 
+## Windows Shell Link shortcuts
+
+Use `inspect_windows_shortcut` for an explicit local `.lnk` file when the
+question concerns the recorded target path, arguments, working directory, icon
+location, volume serial, network share names, ExtraData blocks, or Tracker
+droid identifiers. No `open_binary`, Windows SDK, COM, or target execution is
+required. The CLI equivalent is `inspect-windows-shortcut PATH`. Preserve
+artifact SHA-256, FILETIME raw decimals, IDList type bytes, and ExtraData
+signatures. Unknown IDList items and ExtraData signatures remain raw with
+SHA-256; they are not guessed. Version-1 UUID MAC and timestamp values are
+labelled derived. A missing optional section is observed absence of that
+structure. See
+[Windows Shell Link shortcuts](https://github.com/morluto/rea/blob/main/docs/guides/native/windows-shortcut.md).
+
 ## PE TLS callbacks and load configuration
 
 Use `inspect_pe_load_config` for an explicit local PE32/PE32+ image when the
@@ -2359,16 +3644,150 @@ mitigations carry `evidence_kind: "inferred"`; enforcement remains unobserved.
 See
 [PE TLS callbacks and load configuration](https://github.com/morluto/rea/blob/main/docs/pe-load-config.md).
 
+## PE x64 exception-directory function ranges
+
+Use `inspect_pe_unwind_ranges` for an explicit local x64 PE32+ image when the
+question is where functions start and end without a PDB, or whether a
+provider's procedure inventory agrees with the compiler's records. The CLI
+equivalent is `inspect-pe-unwind-ranges PATH`. Primary entries start functions;
+chained entries are fragments of the entry named by `primary_index`, not
+separate functions. Leaf functions have no entry, so a missing entry is not
+absence. Compare provider addresses minus `image_base` with the RVAs. See
+[PE x64 exception-directory function ranges](https://github.com/morluto/rea/blob/main/docs/guides/native/pe-unwind-ranges.md).
+
+## Mach-O function starts and data in code
+
+Use `inspect_macho_function_starts` for an explicit local thin Mach-O, or one
+slice of a universal Mach-O, when the question is which addresses the linker
+recorded as function starts, or which bytes inside code are jump tables or
+literal data. Pass `architecture` for a universal file. The CLI equivalent is
+`inspect-macho-function-starts PATH`. Starts are absolute VM addresses from
+`LC_FUNCTION_STARTS` (ULEB128 deltas from the `__TEXT` vmaddr). Data-in-code
+entries name offset, length, kind (`DICE_KIND_DATA`, `JUMP_TABLE8`,
+`JUMP_TABLE16`, `JUMP_TABLE32`, `ABS_JUMP_TABLE32`, or the numeric kind), and
+the function start that owns the address. Page with `offset` and `limit`.
+Counts cover every entry. A stripped image can still carry these tables. The
+reader does not disassemble. See
+[Mach-O function starts and data in code](https://github.com/morluto/rea/blob/main/docs/guides/native/macho-function-starts.md).
+
+## PE overlay
+
+Use `inspect_pe_overlay` for an explicit local PE32/PE32+ image when the
+question concerns bytes appended after the image: where the image ends on
+disk, whether an overlay is present, and how much of that span is the
+Authenticode certificate table. No `open_binary`, Windows SDK, or target
+execution is required. The CLI equivalent is `inspect-pe-overlay PATH`.
+Preserve artifact SHA-256, image end, and each range's file offset and size.
+`certificate_table` is the security directory when it lies entirely in the
+overlay. A security directory that fails certificate-table checks, such as an
+unaligned offset, or that starts inside the image and ends in the overlay,
+stays in other ranges and adds a limitation. Each other range includes SHA-256, a fixed 4096-byte Shannon entropy
+sample, the first 16 bytes, and a leading format only when an existing
+recognizer names one. Packers are not identified. Signatures, chains, and
+digest coverage are not verified. Section slack inside the image is not
+reported as overlay. Image end uses each section's declared PointerToRawData
+plus SizeOfRawData; the loader's 512-byte rounded pointer is recorded per
+section and does not shorten that end. See
+[PE overlay](https://github.com/morluto/rea/blob/main/docs/guides/native/pe-overlay.md).
+
+## Binary hardening
+
+Use `inspect_binary_hardening` for an explicit local ELF, PE, or Mach-O file
+when the question concerns PIE or ASLR, NX, RELRO, stack-protector or FORTIFY
+signs, control-flow flags, or stripped state. No `open_binary`, pwntools, or
+target execution is required. The CLI equivalent is
+`inspect-binary-hardening PATH`. Universal Mach-O files return one image per
+slice. A missing import is `unknown`, not proof the protection was omitted.
+Authenticode and Mach-O code-signature rows report presence, not validity.
+`hardened_runtime` stays unknown and names `inspect_signature`. See
+[binary hardening](https://github.com/morluto/rea/blob/main/docs/binary-hardening.md).
+
 ## ELF note tables
 
 Use `inspect_elf_notes` for an explicit local ELF32/ELF64 image when the
-question concerns PT_NOTE/SHT_NOTE owners, GNU build-id, or GNU ABI-tag
-fields. No `open_binary` or target execution is required. The CLI equivalent
+question concerns PT_NOTE/SHT_NOTE owners or supported note metadata. Treat
+FDO package and dlopen fields as producer declarations. No `open_binary` or target execution is required. The CLI equivalent
 is `inspect-elf-notes PATH`. Preserve artifact SHA-256, table file ranges,
 descriptor hashes, and original owner spellings. A missing table is observed
 absence of those declarations, not proof the image never carried notes in
 another container. See
 [ELF note tables](https://github.com/morluto/rea/blob/main/docs/elf-notes.md).
+
+## DWARF compile units
+
+Use `inspect_dwarf_units` for an explicit local ELF, Mach-O, or PE image when
+the question concerns compile-unit source file, compilation directory,
+producer, language, or split-DWARF `dwo_name`. No `open_binary` or target
+execution is required. The CLI equivalent is `inspect-dwarf-units PATH`. For a
+`.dSYM` bundle, pass the DWARF file inside the bundle; the bundle itself is
+not opened. Universal Mach-O requires `architecture`. Preserve artifact
+SHA-256, section file ranges, and per-unit issues. Absent `.debug_info`
+describes this file only and does not establish that a separate debug file is
+absent. Partial coverage includes a declared `.debug_info` that was not read,
+such as an undecodable section or a `.dwo` object. A present `.gnu_debuglink` is named and not decoded. Child DIEs,
+types, line tables, and location expressions are not read. See
+[DWARF compile units](https://github.com/morluto/rea/blob/main/docs/guides/native/dwarf-units.md).
+
+## ELF debug files
+
+Use `inspect_elf_debug_link` for an explicit local ELF32/ELF64 image when the
+question concerns `.gnu_debuglink`, `.gnu_debugaltlink`, the GNU build-id, or
+whether one selected file matches that linkage. No `open_binary` or target
+execution is required. The CLI equivalent is `inspect-elf-debug-link PATH`,
+with optional `--candidate-path`. Preserve artifact SHA-256, debuglink CRC32,
+build-id hex, and the returned lookup path strings. Those strings are not
+opened, and a same-directory path is not listed. Pass `candidate_path` only
+for a file you already chose. The verdict compares debuglink CRC32 and GNU
+build-id; the alt-file build-id is not that comparison. A missing named
+section is observed absence only when section names are complete. The
+`.gnu_debugdata` xz payload is not decoded. See
+[ELF debug files](https://github.com/morluto/rea/blob/main/docs/guides/native/elf-debug-link.md).
+
+## ELF dynamic dependencies
+
+Use `inspect_elf_dependencies` for an explicit local ELF32/ELF64 `ET_EXEC` or
+`ET_DYN` image when the question concerns needed libraries, SONAME, rpath /
+runpath, GNU symbol versions, or undefined dynamic imports. No `open_binary`,
+dynamic loader, or `ldd` is required. The CLI equivalent is
+`inspect-elf-dependencies PATH`. Preserve artifact SHA-256, `DT_NEEDED` order
+and duplicates, search-path tokens as written, decoded `DT_FLAGS` /
+`DT_FLAGS_1`, `PT_INTERP`, GNU version names, and `library@version` joins when
+`.gnu.version` names a verneed record. `$ORIGIN`, `$LIB`, and `$PLATFORM` are
+not expanded. A missing `PT_DYNAMIC` is observed absence of that inventory,
+not proof the image never needed libraries in another container. Relocatable
+objects use `inspect_kernel_module`. Core dumps use `inspect_recorded_crash`.
+See
+[ELF dynamic dependencies](https://github.com/morluto/rea/blob/main/docs/elf-dependencies.md).
+
+## ELF and Mach-O initializer functions
+
+Use `inspect_native_initializers` for an explicit local ELF or Mach-O image
+when the question is which functions run before `main` or at exit: ELF
+`DT_PREINIT_ARRAY`, `DT_INIT`, `DT_INIT_ARRAY`, `DT_FINI`, `DT_FINI_ARRAY` and
+legacy `.ctors`/`.dtors`, or Mach-O `__mod_init_func`, `__init_offsets` and
+`__mod_term_func`. Pass `architecture` for a universal Mach-O. The CLI
+equivalent is `inspect-native-initializers PATH`. PIE slots are resolved
+through RELATIVE, RELR and section relocations, and Mach-O slots through
+chained fixups. Keep each entry's `resolution`: `unresolved` means the value was
+not established, and `unresolved_import` names an external symbol. Page with
+`offset` and `limit`. See
+[ELF and Mach-O initializer functions](https://github.com/morluto/rea/blob/main/docs/guides/native/native-initializers.md).
+
+## ELF unwind function ranges
+
+Use `inspect_elf_unwind_ranges` for an explicit local ELF32/ELF64 image when
+the question concerns function starts and lengths that survive `strip`, which
+functions have an LSDA, or which ranges have no exact symbol. No
+`open_binary` or target execution is required. The CLI equivalent is
+`inspect-elf-unwind-ranges PATH`. Preserve artifact SHA-256, FDE start and
+end, containing section, exact symbol name, CIE index, LSDA, and personality.
+Page later ranges with `offset` and `limit`. A missing `.eh_frame` is
+observed absence of that declaration and of `PT_GNU_EH_FRAME`, not proof the
+image has no functions. Header disagreement is a limitation and does not drop
+decoded ranges. `.debug_frame` is reported present or absent and is not
+decoded. CFA instructions are counted and not evaluated. Indirect EH pointers
+are not dereferenced. See
+[ELF unwind function ranges](https://github.com/morluto/rea/blob/main/docs/guides/native/elf-unwind-ranges.md).
 
 ## Apple IPS crash reports
 
@@ -2379,7 +3798,10 @@ Xcode, atos, or target execution is required. The CLI equivalent is
 `inspect-apple-ips PATH`. Preserve artifact SHA-256, `bug_type` as a string,
 uppercase image UUIDs, and integer literals that exceed IEEE-754 range. Only
 `bug_type` `"309"` yields a crash body; other DiagnosticReports types return
-no crash result. Opened Mach-O and dSYM UUID joins remain unobserved. See
+no crash result. Select `join_path` for one local Mach-O or dSYM to match
+report images to slices by UUID and architecture. Preserve the selected
+artifact identity, slice facts and unjoined reasons; a joined static address
+does not resolve function names or dSYM symbols. See
 [Apple IPS crash reports](https://github.com/morluto/rea/blob/main/docs/apple-ips.md).
 
 ## Linux kernel modules
@@ -2401,15 +3823,50 @@ container. gzip, xz, and zstd whole-file containers are unsupported and name
 decompress into a separate file, then call `inspect_kernel_module` on that file. See
 [Linux kernel modules](https://github.com/morluto/rea/blob/main/docs/kernel-modules.md).
 
+## Linux kernel build config
+
+Use `inspect_kernel_build_config` for an explicit local kernel image (`vmlinux`
+ELF, raw arm64 `Image`, x86 `bzImage`/`zImage`, or `configs.ko`) when the
+question is which kernel version it is or how it was configured. No
+`open_binary`, Linux host, or `extract-ikconfig` is required. The CLI
+equivalent is `inspect-kernel-build-config PATH`; pass `name` for one exact
+`CONFIG_*` option and `offset`/`limit` to page the rest. Preserve the banner
+version, builder, and compiler, the config SHA-256 and option count, and each
+entry's value kind (`y`, `m`, `string`, `number`, `not_set`). A config is
+accepted only when `IKCFG_ST` is immediately followed by a valid gzip member
+and `IKCFG_ED`, so an ordinary `IKCFG_ST` string is not a config. Offsets with
+`space: "inflated_payload"` are positions in an inflated bzImage payload, not
+file offsets. An absent config describes only the searched bytes; the kernel
+may have been built without `CONFIG_IKCONFIG` or with it as a module. Truncated
+payloads are incomplete, not absent. A framed blob that does not decode, has a
+bad CRC, or holds non-config text is `malformed`, not absent. xz, lz4, lzma, zstd, bzip2, and lzo
+payloads are unsupported and name `external_decompression`: decompress with an
+external utility, then call `inspect_kernel_build_config` on the result. See
+[Linux kernel build config](https://github.com/morluto/rea/blob/main/docs/guides/native/kernel-build-config.md).
+
 ## CPython pyc files
 
-Use `inspect_python_pyc` for an explicit local CPython 3.7–3.13 `.pyc` when the
+Use `inspect_python_pyc` for an explicit local CPython 3.7–3.15 `.pyc` when the
 question concerns the header magic, PEP 552 source hash or timestamp, nested
 code-object names, or bytecode identity. No `open_binary`, Python installation,
 or target execution is required. The CLI equivalent is `inspect-python-pyc PATH`.
 Preserve artifact SHA-256, the 16-byte header fields, nested code names, and
 bytecode SHA-256. Bytecode is not decompiled. A decoded header does not prove
 the matching `.py` is present. See [CPython pyc inspection](https://github.com/morluto/rea/blob/main/docs/python-pyc.md).
+
+## Debian packages
+
+Use `inspect_deb_package` for an explicit local `.deb` when the question
+concerns ar members, control identity, relationship alternatives, maintainer
+script presence, or the data.tar inventory. No `dpkg`, package installation,
+or target execution is required. The CLI equivalent is
+`inspect-deb-package PATH`. Preserve artifact SHA-256, the debian-binary
+version, parsed relationship operators and architecture qualifiers, script
+interpreter lines and byte lengths, and md5sums path presence. Script text is
+not returned and is never executed. gzip, zstd, xz, and uncompressed members are
+decoded; bzip2 and lzma members are unsupported. Package signatures are
+not verified. Missing optional fields stay null. See
+[Debian package inspection](https://github.com/morluto/rea/blob/main/docs/deb-package.md).
 
 ## Erlang BEAM files
 
@@ -2425,11 +3882,71 @@ exports retain every arity and original atom index. CLI summary delivery require
 `--evidence_output`. Null table counts remain distinct from decoded empty tables. See
 [Erlang BEAM files](https://github.com/morluto/rea/blob/main/docs/erlang-beam.md).
 
+## NuGet packages
+
+Use `inspect_nuget_nupkg` for an explicit local `.nupkg` when the question
+concerns package identity, license, repository, dependency groups, or the ZIP
+contents inventory. No `open_binary`, restore, feed access, or target execution
+is required. The CLI equivalent is `inspect-nuget-nupkg PATH`. Preserve artifact
+SHA-256, `.nuspec` fields as present, dependency version ranges as spelled, and
+path-derived member roles (`lib`, `ref`, `runtimes`, and the other NuGet folder
+conventions). Missing, ambiguous, or malformed `.nuspec` members succeed with
+inventory and limitations. Encrypted members are listed and not extracted.
+Roles are folder conventions, not restore-time asset selection. See
+[NuGet packages](https://github.com/morluto/rea/blob/main/docs/guides/managed/nuget-nupkg.md).
+
+## VS Code extension packages
+
+Use `inspect_vsix_package` for an explicit local `.vsix` when the question
+concerns package identity from `extension.vsixmanifest` and
+`extension/package.json`, engine range, activation events, contributes,
+declared dependencies, native/wasm/executable members, or signature-file
+presence. No `open_binary`, install, marketplace access, or target execution
+is required. The CLI equivalent is `inspect-vsix-package PATH`. Preserve
+artifact SHA-256, both manifests as present, identity disagreements, and
+hashed interesting members with observed vs inferred classification. Missing
+or malformed manifests succeed with inventory and limitations. Encrypted
+members are listed and not extracted. Signature files are reported present or
+absent and are not verified. See
+[VS Code extension packages](https://github.com/morluto/rea/blob/main/docs/guides/managed/vsix-package.md).
+
+## OCI image layouts
+
+Use `inspect_oci_image_layout` for an explicit local OCI image-layout directory
+(`oci-layout`, `index.json`, `blobs/<alg>/<hex>`) when the question concerns
+layout version, index entries, image config, layers, or blob digest
+verification. No `open_binary`, registry access, layer decompression, or
+target execution is required. The CLI equivalent is
+`inspect-oci-image-layout PATH`. Preserve snapshot identity, descriptor digests,
+and Env names and values; set `include_env_values` to false to omit the values.
+Missing blobs, digest mismatches, size mismatches, unreferenced blobs, unknown
+media types, unsupported digest algorithms, and symlink blobs are findings.
+Child symbolic links are not followed. Directory form only; tar image layouts
+are not inspected. See
+[OCI image layouts](https://github.com/morluto/rea/blob/main/docs/guides/artifacts/oci-image-layout.md).
+
+## YARA rule matches
+
+Use `inspect_yara_matches` when the caller supplies YARA rule files and asks
+which rules match one explicit local file. It runs the installed `yara` command
+(`REA_YARA_COMMAND` or `yara` on `PATH`) with an argument list, never a shell,
+and needs no `open_binary`. REA ships no rules and downloads nothing; do not
+write or fetch rules unless asked. The CLI equivalent is
+`inspect-yara-matches PATH --rule_paths RULE`. Cite the file SHA-256 and each
+rule file SHA-256 with the matched rules, tags, meta, and string offsets.
+`data` is yara's display text; read `length` bytes at `file_offset` for exact
+bytes. `coverage.status: "partial"` means string matches beyond `max_matches`
+are counted but unlisted; raise `max_matches` to list them. A compile error is
+`invalid_request` naming the rule file; fix the rule rather than retrying. A
+missing command is `capability_unavailable`. Absent rules did not match; that
+says nothing about why. See
+[YARA rule matches](https://github.com/morluto/rea/blob/main/docs/guides/native/yara-matches.md).
+
 ## SQLite snapshots
 
 Use `inspect_sqlite_database` with an explicit local database snapshot for its
-schema and optional rows from one exact ordinary table. It requires Node.js
-24.x >=24.15 or 26+ with the native `DatabaseSync.limits` API. It also consumes the
+schema and optional rows from one exact ordinary table. It needs the native
+`DatabaseSync.limits` API, so it is unavailable when REA runs on Node.js 22.x. It also consumes the
 existing sibling `-wal`; retain both original digests when citing its result.
 Default output is a compact inventory; a selected table expands only its own
 schema and samples 20 rows. Select `columns` to avoid irrelevant or large cells,
@@ -2438,7 +3955,7 @@ Choose `row_limit` when a finite sample is useful and keep truncation and
 unspecified row order explicit. Virtual tables, shadow tables and views are
 schema facts, not row-read targets. REA inspects private copies and leaves
 the source files untouched; obtain a coherent quiescent database/WAL snapshot
-before inspection. See [SQLite snapshots](https://github.com/morluto/rea/blob/main/docs/sqlite-databases.md).
+before inspection. See [SQLite snapshots](https://github.com/morluto/rea/blob/main/docs/guides/data/sqlite-databases.md).
 
 ## Recorded Linux crashes
 
@@ -2453,7 +3970,7 @@ The optional `include_debugger_context` facet adds mapping candidates through
 caller-supplied GDB/pwndbg in an owned core-only session. Display names do not
 establish current file identity; zero reported flags leave permissions unknown.
 Requested unavailable context fails with setup guidance. See
-[recorded crashes](https://github.com/morluto/rea/blob/main/docs/recorded-crashes.md)
+[recorded crashes](https://github.com/morluto/rea/blob/main/docs/guides/native/recorded-crashes.md)
 for exact upstream profiles, bounds and verification coverage.
 
 ## Offline ELF layout
@@ -2478,6 +3995,14 @@ Facets also include sections, imports, candidates, glue, WAT, headers, details
 and tool profile. Text offsets count UTF-16 code units; follow `next_offset`.
 The complete source remains retained after an oversized MCP reply. No target
 execution or network acquisition is implied, and WAT is decoded representation.
+
+For exact core-module import/export differences, use `compare_wasm_interfaces`
+with two complete inspection Evidence records (or current-session retained
+references) and explicit scope. Preserve unknown types/duplicate names; static
+interface equality is not runtime compatibility. CLI accepts complete inline
+Evidence in `rea compare-wasm-interfaces input.json --json`, or exact references
+with `--evidence-bundle /absolute/path/evidence.json`. Use the complete parent
+ID when the inspection returned a summary.
 
 ## Offline APK signatures
 
@@ -2511,6 +4036,18 @@ question. Prefer literal search, names, decompilation, callers, callees, and
 cross-references. Addresses and recovered pseudocode are analysis observations,
 not original source. Provider unavailability and unsupported metadata remain
 unknown rather than false.
+
+For large pseudocode, request `procedure_pseudo_code` with `detail: "summary"`
+on the first MCP call. It retains the complete observation and returns the
+original selection, text availability and length without the body. Use
+`normalized_result.parent_evidence_id` with `inspect_analysis_view` and
+`view: {kind: "native", facet: "pseudocode", offset: 0, limit: 20000}`;
+follow `coverage.next_offset` for later pages. Choose a smaller limit if one
+page exceeds the client or transport budget. Offsets and limits count UTF-16
+code units, not lines or tokens. Pages reuse the same observation without
+repeating decompilation. Null and empty text remain distinct. Omitted or
+`complete` detail preserves full inline delivery. Summary delivery requires a
+retaining session and does not reduce the work or memory of decompilation.
 
 For a completed `analyze_function` dossier, use `inspect_analysis_view` with
 `view: {kind: "native", facet: "value_flow_operations", offset: 0, limit: 32}`
@@ -2562,6 +4099,28 @@ operation's full ordered list. Candidate capabilities, returned with complete
 detail, describe possible providers. Top-level session capabilities describe the current route, and
 `analysis_provider_binding` identifies the selected provider.
 
+## Continue editable Ghidra analysis across processes
+
+For a task spanning agent sessions, check `binary_session` after selecting
+Ghidra: the current provider's `capabilities[].shared_limitations` states whether
+Program checkpoints are enabled or the session is ephemeral. Successful native
+queries distinguish initial analysis from an actually restored packed Program;
+do not infer that restoration happened merely because checkpoint mode is enabled.
+
+In ephemeral mode, choose a private absolute directory and set
+`REA_GHIDRA_CHECKPOINT_DIR` in the environment starting REA. Restart the MCP server
+after changing that launch configuration; no current tool call or runtime
+analysis-setting update enables it. Stock ELF/PE/Mach-O imports on Linux/macOS
+are supported; see the [checkpoint setup and limitations](https://github.com/morluto/rea/blob/main/docs/getting-started/installation.md#automatically-checkpoint-an-owned-ghidra-program).
+
+With the setting enabled, normal opens restore compatible saved Programs
+automatically. Initial completed analysis is saved, and `close_binary` saves
+later metadata edits; no separate save/restore tool is needed. Repair a reported
+save failure and retry close. Cancellation or process failure can lose edits
+after the last successful save; unfinished initial analysis cannot resume.
+Keep the same checkpoint configuration for later processes. Evidence/Unknown
+history and immutable REA query snapshots have separate persistence workflows.
+
 ## Reuse caller-selected Ghidra analysis
 
 When the caller supplies an expanded project, configure `REA_GHIDRA_PROJECT_PATH`
@@ -2573,7 +4132,7 @@ import overrides and repair scripts are unavailable in this mode. Treat original
 analysis completeness/settings as unknown and prior edits as caller-project state.
 The program's recorded import digest must match the target; changed project content
 requires reopening for a fresh profile. See the
-[setup and preparation guide](https://github.com/morluto/rea/blob/main/docs/installation.md#reuse-an-existing-ghidra-project).
+[setup and preparation guide](https://github.com/morluto/rea/blob/main/docs/getting-started/installation.md#reuse-an-existing-ghidra-project).
 
 ## Ghidra startup deadline recovery
 
@@ -2585,7 +4144,7 @@ When the error names `ghidra.startup_timeout_ms`, call
 `update_analysis_settings` with `action: "set"` and a larger value within the
 reported bounds. Resolve retained cleanup before the next startup attempt.
 No REA restart is needed; an already accepted startup keeps its original
-budget. A new attempt repeats import. Preserve useful Evidence before closing
+budget. Follow the error's session-specific restart guidance, and preserve useful Evidence before closing
 and reopening the target when remediation requires that lifecycle step.
 
 For a per-function timeout, update `ghidra.decompile_timeout_seconds` and retry
@@ -2607,7 +4166,7 @@ and memory controls in place. Disable specific expensive analyzers only when
 their missing coverage is acceptable and retain the resulting limitations.
 Exported C and embedded resources remain useful independent evidence, but a
 timeout does not establish complete analysis or absence of code. See the
-[deadline and client guide](https://github.com/morluto/rea/blob/main/docs/mcp-contracts.md#ghidra-first-query-deadlines-and-recovery).
+[deadline and client guide](https://github.com/morluto/rea/blob/main/docs/reference/mcp-contracts.md#ghidra-first-query-deadlines-and-recovery).
 
 ## Bridge request ceiling
 
@@ -2622,8 +4181,7 @@ the framing LF still fits. Cutter measures, signs, and writes a fitting
 response in bounded chunks. The bridge searches only the newly read bytes
 for the framing LF. The client unescapes each socket chunk into one response
 string before parsing it, so this ceiling does not keep the paged wire frame
-and another concatenated copy. Invalid values are configuration errors and do not fall back to 16777216. Set the variable in the environment that starts REA, restart REA,
-and start Hopper or Cutter from that same environment. An out-of-band bridge
+and another concatenated copy. Invalid values are configuration errors and do not fall back to 16777216. `bridge.max_request_bytes` can be changed at runtime with `update_analysis_settings`. The launch seed is `REA_BRIDGE_MAX_REQUEST_BYTES`. Start Hopper or Cutter from that same environment so the bridge keeps the ceiling it started with until that bridge starts again. An out-of-band bridge
 without the setting stays at 16777216 bytes. The client reports that mismatch
 during discovery only after the hello proves a live authenticated bridge, and
 does not send a status request or the command. A stale descriptor is ignored.
@@ -2730,12 +4288,56 @@ for one selected type. For questions about a selected type, select
 names), coverage and per-collection counts. Page rows with
 `view: {kind: "managed-members", collection: "call_edges", offset: 0, limit: 64}`
 over `types`, `exported_types`, `fields`, `methods`, `member_refs`, `call_edges`,
-`field_accesses` or `user_strings`.
+`field_accesses`, `user_strings` or `unresolved_definitions`. The last collection
+pages checked TypeDef and MethodDef coordinates with failed name columns.
 Use exact `names` and `declaring_types` filters before paging supported
 collections. For a compact method lookup, request `fields: ["name",
 "declaring_type", "signature"]`; omit `body` to avoid anchors. Identity tokens,
 original `source_index`, module/MVID and source coverage remain. Check
 `unresolved_filter_rows` before interpreting an empty match as absence.
+
+### .NET resource sets
+
+A `.resources` file (magic `0xBEEFCACE`), such as a WPF assembly's
+`<Assembly>.g.resources` holding BAML, is an artifact: `inspect_artifact`
+needs no provider. Each named resource is a member whose bytes are a stored
+range: strings as UTF-8, byte arrays and streams as their payload, primitives
+as stored bytes with a decoded `value` in `format_metadata`. Serialized
+objects keep `value_kind: "serialized"` and `user_type_name` and are never
+deserialized; do not claim their contents. `name_hash_matches` false or root
+`name_hashes_sorted` false means runtime lookups by name fail. Use
+`extract_artifact` with occurrence IDs to write selected members; names that
+collide as paths extract one at a time.
+
+A managed assembly whose CLI header declares a Resources directory
+inventories as `dotnet-assembly`: each embedded ManifestResource is a member
+holding its stored bytes, and linked resources are named in root metadata only.
+Extract `<Assembly>.g.resources` from it, then inspect that file as a resource
+set. `inspect_baml` decodes an extracted `.baml` view: element tree with
+types, `x:Name`, dictionary keys and code-behind connection IDs, property
+values with converters and markup extensions, `Binding` paths and
+`StaticResource`/`DynamicResource` keys. WPF's own type names come from a
+pinned table; geometry and system resource keys are named, not decoded. See
+[WPF BAML documents](https://github.com/morluto/rea/blob/main/docs/guides/managed/baml.md).
+`recover_protobuf_descriptors` reads the base64 literals that Google.Protobuf's
+generated `<File>Reflection` static constructors pass to
+`Convert.FromBase64String` and returns each `.proto` file's package, messages
+and services, plus a FileDescriptorSet (dependencies first, well-known imports
+added) to save and pass as a capture's `descriptor_set_path`. Encrypted or
+run-time strings are out of reach; an empty result is not proof that no
+protobuf is used. See
+[protobuf descriptors](https://github.com/morluto/rea/blob/main/docs/guides/managed/protobuf-descriptors.md) and
+[.NET resource sets](https://github.com/morluto/rea/blob/main/docs/guides/managed/dotnet-resources.md).
+`inventory_managed_features` maps an application's feature surface: the enums
+it defines (names ending in Type, Kind, Mode or Category are marked), each
+constant pushed directly before a call for an enum parameter, with the member
+it names when the enum is defined in the same assembly, and GUID string
+literals, each with its method token and IL offset. Obfuscation renames types
+and methods but keeps enum values and literals, so these sites lead to the
+code behind a feature. Run it on a separate localization or contracts
+assembly to name the values of enums defined there. It identifies and lists
+only. See
+[feature inventory](https://github.com/morluto/rea/blob/main/docs/guides/managed/feature-inventory.md).
 
 ### .NET NativeAOT
 
@@ -2758,7 +4360,7 @@ broader metadata recovery on Linux; it requires an explicitly configured
 NativeAOT JAR. These are separate routes. The built-in parser also runs on
 Windows Ghidra P0; read frozen literals from its report, because
 `search_strings` does not include them. See the
-[NativeAOT guide](https://github.com/morluto/rea/blob/main/docs/ghidra-nativeaot.md)
+[NativeAOT guide](https://github.com/morluto/rea/blob/main/docs/providers/ghidra-nativeaot.md)
 for setup, supported layouts, and host restrictions. Preserve binary identity
 and distinguish derived metadata from Ghidra database observations. Recovered
 types and native pseudocode are not original C# source. Windows Ghidra P0 has
@@ -2787,20 +4389,22 @@ every executable in the bundle. It also lists missing or weak loads and earlier
 provides them.
 
 Use `extract_artifact` when materialized files from a supported format are needed.
-It extracts the active target and accepts optional `integrity_policy`; see the [MCP contracts](https://github.com/morluto/rea/blob/main/docs/mcp-contracts.md).
+It extracts the active target and accepts optional `integrity_policy`; see the [MCP contracts](https://github.com/morluto/rea/blob/main/docs/reference/mcp-contracts.md).
 It materializes all regular files into a fresh temporary directory chosen by
 REA. Symlinks and encrypted entries are inventory facts, not extractable files.
 The result reports the materialized directory; callers do not choose the
 destination. No separate permission grant is needed.
 
-For classic iNES cartridges, `open_binary` recognizes the byte signature without
-an executable architecture. `inspect_artifact` retains header facts and each
-PRG/CHR file unit's offset, length and SHA-256; its nested inventory's
+For iNES and NES 2.0 cartridges, `open_binary` recognizes the byte signature
+without an executable architecture. `inspect_artifact` retains header facts and
+each PRG/CHR file unit's offset, length and SHA-256; its nested inventory's
 `ines.reconstruction` verifies the actual ordered region bytes against the
-whole-file digest. Extraction includes the original header, optional trainer
-and uninterpreted trailing bytes. These file units are not mapper/CPU bank
-maps. NES 2.0, UNIF, dirty legacy headers and truncated payloads are explicitly
-refused. No emulator or 6502 analysis is performed. See the
+whole-file digest. Extraction includes the original header, optional trainer,
+NES 2.0 miscellaneous ROM bytes and uninterpreted trailing bytes. These file
+units are not mapper/CPU bank maps; NES 2.0 RAM, timing and console values are
+header declarations. UNIF, dirty legacy headers, malformed NES 2.0 declarations
+and truncated payloads are explicitly refused. No emulator or 6502 analysis is
+performed. See the
 [iNES guide](https://github.com/morluto/rea/blob/main/docs/ines-containers.md).
 
 Native DMG traversal automatically uses a read-only mount on supported macOS
@@ -2813,23 +4417,79 @@ and detach the mount you created when finished. REA's inspection mount is
 temporary, not a retained export of the image's contents.
 
 For headerless DOS COM, explicitly open with `format: "dos-com"` (CLI
-`--target-format dos-com`). Inspect the load image before trusting function
-analysis: the entry is `0x10100`, file offset zero, with imposed real-mode segment
-context. PSP/stack/device state remains unmodeled. See [DOS guide](https://github.com/morluto/rea/blob/main/docs/ghidra-dos.md).
+`--target-format dos-com`). Do not pass a loader or base. Inspect the load
+image before trusting function analysis. A Ghidra ComLoader import records
+`loader: "ComLoader"` and `load_address: "0000:0100"` (linear entry `0x100`,
+file offset zero) plus a zero-filled PSP placeholder at `0000:0000`. An image
+ComLoader rejects records `loader: "BinaryLoader"`, `load_address: "1000:0100"`
+(linear `0x10100`), and `loader_fallback.reason`. Segment context is imposed for
+analysis. PSP contents, stack, and device state remain unmodeled. See [DOS guide](https://github.com/morluto/rea/blob/main/docs/providers/ghidra-dos.md).
 
-Use `inspect_byte_entropy` to triage high- and low-entropy ranges before extraction.
+Use `inspect_byte_entropy` to triage high- and low-entropy ranges before extraction,
+and `inspect_firmware_architecture_candidates` (`rea inspect-firmware-architecture-candidates PATH`)
+when a firmware blob's CPU family, endianness, or Cortex-M `base_address` is
+unknown: it checks CRC-verified uImage headers, embedded ELF `e_machine`
+consensus (`mixed` without a strict majority), 128-byte aligned M-profile vector
+tables, and aligned prologue/return opcode margins without opening a session.
+See [firmware CPU candidates](https://github.com/morluto/rea/blob/main/docs/guides/firmware/firmware-architecture-candidates.md).
+Also use `inspect_firmware_vector_table` (`rea inspect-firmware-vector-table PATH --architecture ARCH --base-address HEX`)
+to decode ARM M-profile exception/IRQ tables for the raw-image variant names
+(`armv6-m` through `armv8.1-m.main`)
+or RISC-V `mtvec` jump slots, flag clear Thumb bit-0 anomalies and shared dummy
+handlers, and optionally bind CMSIS-SVD `<interrupt>` names via `svd_xml`.
+See [firmware vector tables](https://github.com/morluto/rea/blob/main/docs/guides/firmware/firmware-vector-tables.md).
+For raw firmware at a known `base_address`, use `inspect_firmware_mmio`
+(`rea inspect-firmware-mmio PATH --architecture ARCH --base-address HEX [--svd-xml XML] [--detail summary]`)
+to find the peripheral addresses the code accesses: literal-pool loads for
+`arm-thumb`, `arm-a32` and `xtensa`, and split-immediate pairs for `riscv32`/`riscv64`,
+`mips32le`/`mips32be`, `ppc32be` and `arm64`, attributed to optional CMSIS-SVD
+peripherals and registers or architectural blocks. Page retained `accesses` and
+`peripheral_groups` with `inspect_analysis_view` kind `firmware-mmio`.
+See [firmware MMIO access disassembly](https://github.com/morluto/rea/blob/main/docs/guides/firmware/firmware-mmio.md).
+For ESP32/ESP8266 flash dumps or carved `partitions/nvs.bin` files (`esp-nvs`), use
+`inspect_esp_nvs` (`rea inspect-esp-nvs PATH [--partition-offset N] [--partition-bytes N]`)
+to decode ESP-IDF v1/v2 Non-Volatile Storage pages, CRC32 checksums, namespaces,
+strings, integers, floats, and multi-chunk v2 blobs, marking older copies of a
+key `superseded`; encrypted NVS entries are not decrypted. See [ESP-IDF NVS partitions](https://github.com/morluto/rea/blob/main/docs/guides/firmware/esp-nvs.md).
+When analyzing disassembled bootloaders, RTOS handlers, kernels, or BIOS/UEFI
+functions in an open target, use `inspect_procedure_hardware_instructions`
+(`rea inspect-procedure-hardware-instructions TARGET PROCEDURE --hardware-architecture ARCH`)
+to extract non-MMIO hardware channels (`MRS`/`MSR`, `CPSID`, `MCR`/`MRC`,
+RISC-V `csrr*`, Xtensa `rsr`/`wsr`, MIPS `mfc0`/`mtc0`, x86 `in`/`out` and
+`rdmsr`/`wrmsr`/`cr*`). See [hardware instruction channels](https://github.com/morluto/rea/blob/main/docs/guides/firmware/hardware-instruction-channels.md).
 
 For other headerless images (embedded firmware without ELF/Mach-O/PE/MZ
 headers), open with `format: "raw-binary"`, `architecture` (`x86`, `x86_64`,
-`arm`, `arm64`, `6502`, or `m68k`), and `entry_point` (`0x` hex). File offset 0 is mapped at
+`arm`, `arm64`, `6502`, `m68k`, or `8051`), and `entry_point` (`0x` hex). File offset 0 is mapped at
 that address. Hopper and IDA refuse this interpretation; Ghidra uses
-`BinaryLoader` with a generic language: big-endian for `m68k`, little-endian
-otherwise. Big-endian ARM, Thumb-only, and Cortex-M variants are unsupported.
+`BinaryLoader` with a generic language: big-endian for `m68k` and `8051`,
+little-endian otherwise. For a Cortex-M dump, add `architecture_variant` (`armv6-m`,
+`armv7-m`, `armv7e-m`, `armv8-m.base`, `armv8-m.main` or `armv8.1-m.main`)
+and `base_address`, which maps file offset 0 separately; each requires the
+other. Omit `entry_point` to take Reset from the vector table, adding
+`vector_table_address` when a header precedes it. An odd entry is refused.
+Results report canonical addresses (`0x08000000` as `0x8000000`) and treat an
+omitted `vector_table_address` as one at the base; when your exact spelling
+matters, save your request beside the Evidence, together with its
+`evidence_id`. Big-endian ARM is unsupported.
 `6502` selects NMOS 6502; the entry and complete file mapping must fit within
 `0x0000..0xffff`. 65C02, 65816, cartridge containers, bank switching, and mapper
 semantics are unsupported. `m68k` requires an even entry and decodes the 68040
 superset of the 68000 family; Amiga/Atari containers and vector-table entry
-discovery are unsupported. Windows Ghidra P0 admits raw images only for `6502`. See [raw binary guide](https://github.com/morluto/rea/blob/main/docs/raw-binary.md).
+discovery are unsupported. A Mega Drive or Genesis ROM is a container:
+`inspect_artifact` reads its header, and an `.smd` dump is de-interleaved to
+`program.bin`. Open that file as raw-binary `m68k` with `entry_point` set to
+`rom.bus_start`, the 24-bit ROM start, usually `0x0`. `8051` maps one image of at most 64 KiB into `CODE` (`8051:BE:16:default`);
+split a banked image into bank files and open each at its code address (`0x0`
+for complete 64 KiB banks, the window address for paged banks). The entry byte
+must decode as an instruction. Bank-switch thunks and Keil `?C?CCASE` switch
+arms are not followed by auto-analysis; supply their targets as function seeds
+through `REA_GHIDRA_SEED_FILE`. The seed path is fixed when the CLI or MCP
+server starts and applies to every Ghidra target it opens; its contents are
+read when a target is opened and must not change while that session is open
+(`seed_changed`). Prefer one CLI call per bank (`rea decompile`, `rea function`)
+over a shared MCP server. Seeds derived from byte patterns are inferences;
+confirm each in the disassembly before citing it. Windows Ghidra P0 admits raw images only for `6502`. See [raw binary guide](https://github.com/morluto/rea/blob/main/docs/providers/raw-binary.md).
 
 Intel HEX, S-record, UF2 and DfuSe files are containers, not raw images:
 `inspect_artifact` lists address regions (UF2 per familyID, DfuSe per element
@@ -2841,7 +4501,12 @@ numbering gaps leave coverage unknown; a DfuSe suffix CRC mismatch follows
 ### Function annotations in Ghidra
 
 Fresh-import sessions admit annotations; existing-project reuse is read-only.
-Use `annotate_native_function` for one function name and/or entry comments, with at least one explicit change. Review its annotation readback and refreshed dossier inline. Changes are atomic and session-scoped; empty comments clear them, omitted fields preserve them. Later MCP calls observe edits until close. CLI `annotate-native-function` returns the updated analysis before discarding the session. Original executable bytes are unchanged; edits invalidate immutable snapshots. Windows P0 does not admit database mutations. For naming only, `set_address_name` / `set_addresses_names` also work with Ghidra: they name function entries or data addresses (primary labels) and return compact per-address success booleans instead of a dossier. Ghidra rejects batch addresses that request the same name or a name another selected address holds; `raw_result.failures` gives each failure's reason.
+Use `annotate_native_function` for one function name, C prototype (`signature`) and/or entry comments, with at least one explicit change. When pseudocode for a target without debug information reads fixed offsets from one pointer, assert the layout with `define_native_data_types` and set the prototype; treat the resulting field names as your hypothesis (`signature_source: user_defined`, type `source: caller-defined`), not as recovered facts, and confirm each offset against the instructions. Review its annotation readback and refreshed dossier inline. Changes are atomic; empty comments clear them, omitted fields preserve them. Later MCP calls observe edits. Normal close saves them when owned Program checkpoint mode is enabled; ephemeral mode discards them. CLI `annotate-native-function` follows the same setting when closing after its updated result. Select the [checkpoint workflow](#continue-editable-ghidra-analysis-across-processes) before edits that must survive a later process. Original executable bytes are unchanged; edits invalidate immutable snapshots. Windows P0 does not admit database mutations. For naming only, `set_address_name` / `set_addresses_names` also work with Ghidra: they name function entries or data addresses (primary labels) and return compact per-address success booleans instead of a dossier. Ghidra rejects batch addresses that request the same name or a name another selected address holds; `raw_result.failures` gives each failure's reason.
+
+A provider switch or different target can retire the active Ghidra database and discard
+its edits, even if the new provider fails on a later call. Same-target,
+same-profile reopen keeps the active database. Retained annotation Evidence
+records what happened; it does not restore the edits.
 
 For `compare_functions`, obtain `analyze_function` Evidence before and after the
 edit while the MCP session is open; annotation Evidence is not a comparison
@@ -2863,7 +4528,7 @@ code pages, payload hashes and static icon-group references. Same-language icon
 resolution is explicit; missing references and size mismatch remain visible.
 Other payloads are opaque, and this operation does not decode images or simulate
 Windows resource loading. Consult the budgets and supported tree profile in
-[offline binary diagnostics](https://github.com/morluto/rea/blob/main/docs/binary-diagnostics.md).
+[offline binary diagnostics](https://github.com/morluto/rea/blob/main/docs/guides/native/binary-diagnostics.md).
 
 ## Offline PE and ELF export tables
 
@@ -2873,15 +4538,7 @@ directory or ELF dynamic symbol table on any host without opening a native
 target. Ordinal-only, forwarded and hidden-version exports stay distinct;
 partial or unsupported coverage means the inventory is incomplete, not that
 exports are absent. Use `inspect_macho` for Mach-O. See
-[offline binary diagnostics](https://github.com/morluto/rea/blob/main/docs/binary-diagnostics.md).
-
-For exact core-module import/export differences, use `compare_wasm_interfaces`
-with two complete inspection Evidence records (or current-session retained
-references) and explicit scope. Preserve unknown types/duplicate names; static
-interface equality is not runtime compatibility. CLI accepts complete inline
-Evidence in `rea compare-wasm-interfaces input.json --json`, or exact references
-with `--evidence-bundle /absolute/path/evidence.json`. Use the complete parent
-ID when the inspection returned a summary.
+[offline binary diagnostics](https://github.com/morluto/rea/blob/main/docs/guides/native/binary-diagnostics.md).
 
 ## Godot PCK
 
@@ -2912,12 +4569,232 @@ cache one decoded block and support retained filtered/paged views. No
 decryption or SerializedFile object decoding is provided. See
 [UnityFS](https://github.com/morluto/rea/blob/main/docs/unityfs.md).
 
+WeChat mini-program packages (`.wxapkg` files with `0xBE`/`0xED` marks) list
+members with declared names and absolute carrier offsets; member bytes are
+stored verbatim. `V1MMWX` PC-client packages report `encrypted` directory
+status with unknown coverage and are refused on extraction; no decryption is
+attempted. See
+[wxapkg](https://github.com/morluto/rea/blob/main/docs/wxapkg.md).
+
+macOS flat installer packages (`.pkg` files beginning with `xar!`) use the
+same inspection/extraction workflows on every host. Prefer a retained summary
+for XAR header/TOC facts, Distribution `pkg-ref` and choices, PackageInfo
+identity, Scripts `preinstall`/`postinstall` presence, and gzip cpio Payload
+paths, including each component's Scripts/Payload until the expansion budget
+is exhausted. XAR signatures are named and not verified. `pbzx` payloads keep
+the stored member with an unsupported-compression refusal; Bom is presence
+and size only; installer JavaScript is never executed. See
+[macOS flat installer packages](https://github.com/morluto/rea/blob/main/docs/macos-pkg.md).
+
 U-Boot legacy uImages use the same inspection/extraction workflows. Prefer a
 retained summary and selected inventory views for header facts or component
 IDs. Header addresses/CPU/OS are declarations; payloads remain as stored.
 Multi-file components retain their aligned physical ranges; the full payload
 is also materialized. Unknown name text retains its original 32 bytes. See
 [U-Boot uImage](https://github.com/morluto/rea/blob/main/docs/uimage.md).
+
+Android boot, init_boot, recovery, and vendor_boot images use the same
+inspection and extraction workflows. `ANDROID!` versions 0-4 and `VNDRBOOT`
+versions 3-4 expose header facts and stored component bytes. The header does
+not record whether an `ANDROID!` image is boot, init_boot, or recovery.
+Command lines and names are target-derived. gzip, lz4, and zstd payloads stay
+stored. The v4 signature and any AVB footer are reported with sizes and are
+not verified. Extract `dtb` and pass that file to `inspect_devicetree`. See
+[Android boot images](https://github.com/morluto/rea/blob/main/docs/android-boot-image.md).
+
+Android DTBO partition table images (`0xd7b7ab1e`, table versions `0` and `1`)
+expose child `dtbo-<index>.dtbo` blobs with `id`, `rev`, version-1 compression
+flags (`none`, `zlib`, `gzip`, `unknown`), `custom` words, and leading
+`0xd00dfeed` FDT magic checks. Compressed entries remain stored with explicit
+limitations; extract uncompressed `0xd00dfeed` entries and pass them to
+`inspect_devicetree`. Entry count and entry-table bytes are bounded via
+`artifact_limits.android_dtbo`. See
+[Android DTBO partition images](https://github.com/morluto/rea/blob/main/docs/android-dtbo.md).
+
+ISO 9660 disc images (`CD001` at sector 16, any filename, even `.hop`) use
+the same inspection and extraction workflows on every host, without mounting.
+Volume identifiers and dates are target-derived. One tree is walked: an
+eligible Joliet tree when present, else the primary tree (`name_source`).
+Files only in an unwalked tree are not listed, so coverage is `unknown`
+whenever the image has another tree. Unsafe names become `entry-<index>`
+with the stored identifier in `source_path`. Separated multi-extent and interleaved files are listed with
+unavailable hashes, so extract other files by `occurrence_ids`. Rock Ridge,
+UDF, and El Torito boot images are not decoded. See
+[ISO 9660 disc images](https://github.com/morluto/rea/blob/main/docs/guides/firmware/iso9660-images.md).
+
+uClinux bFLT flat executables (`bFLT` magic, any filename) use the same
+inspection and extraction workflows. The header does not name a CPU, so the
+root architecture stays unknown. Header facts are big-endian declarations;
+relocations are listed, not applied. `text.bin` (header included), `data.bin`
+and `relocations.bin` are extractable. gzip and gzdata bodies are inflated
+under `artifact_limits.expanded_bytes`; revision 2 bodies are read as stored.
+Open `text.bin` as a raw binary with a chosen architecture. See
+[uClinux bFLT flat executables](https://github.com/morluto/rea/blob/main/docs/bflt-executables.md).
+
+Game Boy and Game Boy Color ROMs (`game-boy-rom`) are detected from the boot
+logo at `0x104` (at least its first 24 bytes), not the filename. Game Boy
+Advance ROMs (`gba-rom`) are detected from an ARM branch at `0x00`, the fixed
+value `0x96` at `0xB2`, and the boot logo or a matching complement check.
+Both use the same inspection and extraction workflows. `root_format_metadata`
+holds the header facts: for Game Boy the entry code, logo match, title, CGB
+and SGB flags, mapper and features, declared ROM and RAM sizes, licensee
+codes, version, and declared and computed header and global checksums; for
+GBA the entry branch target, logo match, title, game and maker codes, fixed
+value, unit and device type, version, complement check, and whether the
+multiboot fields could apply. Members are `header.bin` and `program.bin`,
+both stored ranges. A checksum, logo or size disagreement leaves coverage
+`unknown`; nothing is executed or patched. A header cut short is refused as
+truncated with the offset where the file ends. See
+[Game Boy ROMs](https://github.com/morluto/rea/blob/main/docs/guides/firmware/game-boy-roms.md)
+and
+[Game Boy Advance ROMs](https://github.com/morluto/rea/blob/main/docs/guides/firmware/gba-roms.md).
+
+Nintendo DS ROMs (`nds`) are detected from the header (logo CRC `0xCF56`,
+unit code, ARM9 offset, and a matching logo or header CRC), not the filename,
+and use the same inspection and extraction workflows. `root_format_metadata`
+holds the cartridge header facts; members are `arm9.bin`, `arm7.bin`,
+`overlays/<cpu>/overlay_<id>.bin`, FNT-named `data/<path>` files, and
+unnamed `fat/<id>.bin` files. A CRC mismatch, a partial table, or a range past
+the file end leaves coverage `unknown`. Secure-area encryption, compressed
+overlays, and NitroARC archives are not decoded. See
+[Nintendo DS ROMs](https://github.com/morluto/rea/blob/main/docs/guides/firmware/nds-roms.md).
+
+Sega Mega Drive and Genesis ROMs (plain `.bin`, `.md`, `.gen`, or an
+interleaved `.smd` copier dump) use the same inspection and extraction
+workflows. Recognition is `SEGA` at file offset `0x100`, or the SMD copier
+mark `0xAA 0xBB` at bytes 8 and 9 with a block count whose de-interleaved
+bytes carry `SEGA`. Root metadata holds the vector table, header strings,
+declared and computed checksum, ROM and RAM ranges, external RAM and region
+codes. Members are `vectors.bin`, `header.bin` and `program.bin`. An SMD
+member has no file offset because its bytes are de-interleaved. A checksum
+mismatch or a ROM range that disagrees with the file leaves coverage
+`unknown`. 32X and Sega CD system strings are reported and not decoded.
+Extract `program.bin` and open it as raw-binary `m68k` with `entry_point`
+set to `rom.bus_start` (usually `0x0`), so file offset 0 maps at that
+address. Raw m68k does not apply the console's 24-bit address aliases, so use
+the bus values, not the stored `rom.start`. `reset_pc_bus` is where code
+begins; raw-binary does not discover
+vectors, and analysis at `entry_point` `0x0` starts on the vector table.
+Windows Ghidra P0 does not admit `m68k`. The image ceiling is 8 MiB, and an
+SMD dump is at most 512 blocks; this release has no runtime override. See
+[Sega Mega Drive ROMs](https://github.com/morluto/rea/blob/main/docs/guides/firmware/mega-drive-roms.md).
+
+Nintendo 64 ROMs (`n64-rom`) are detected from the first word in z64
+(`80 37 12 40`), v64 (`37 80 40 12`) or n64 (`40 12 37 80`) order, plus a
+plausible boot address, and use the same inspection and extraction workflows.
+`root_format_metadata` holds the cartridge header, the IPL3/CIC variant and
+the CRC pair when that variant is known. Members are `header.bin`, `ipl3.bin`
+and `program.z64`. v64 and n64 dumps serve those members in big-endian order
+through a decoder; `decoded` records that swap. A CRC mismatch, an unknown
+CIC, a short checksum window or reserved header bytes leave coverage
+`unknown`. Nothing is executed or patched. `program.z64` is the big-endian
+image. `boot_address` is the address IPL3 jumps to, not the address of file
+offset 0. The MIPS lane admits ELF, and `raw-binary` does not admit
+big-endian MIPS, so REA does not open this image as MIPS. See
+[Nintendo 64 ROMs](https://github.com/morluto/rea/blob/main/docs/guides/firmware/n64-roms.md).
+
+PlayStation executables (`psx-exe`) are detected from the `PS-X EXE` magic,
+not the filename (`SLUS_000.01`, `PSX.EXE`), and use the same inspection and
+extraction workflows. `root_format_metadata` holds the initial PC and GP,
+the text, data and BSS ranges, the stack base and offset with the initial SP,
+the region marker string and its region, and whether the file length agrees
+with `0x800` plus the declared text size. Members are `header.bin` and
+`text.bin`; `text.bin` carries `load_address`, the RAM address of its first
+byte, and holds only the bytes the file has. A size disagreement leaves
+coverage `unknown`; a file that ends inside the 2048-byte header is refused as
+truncated with the offset where it ends. Nothing is executed. `raw-binary`
+does not admit MIPS, so REA does not disassemble `text.bin`. See
+[PlayStation executables](https://github.com/morluto/rea/blob/main/docs/guides/firmware/psx-exe.md).
+
+Legacy Qualcomm MBN boot images (`sbl1.mbn`, `aboot.mbn`, `tz.mbn`) use the
+same inspection and extraction workflows. The header has no magic; REA claims
+it only when version 3, 5 or 6 sizes and pointers are self-consistent.
+MBN headers are 40 bytes for v3 and v5, and 48 for v6. Inventory lists stored
+code, signature, certificate-chain and v6 metadata regions;
+ranges past the file end are limitations with `unknown` coverage. ELF images
+with a Qualcomm hash segment inventory as `qualcomm-mbn` (hash table and per
+program header hash offsets) but still resolve as ELF for native analysis.
+Signatures and certificates are located, not verified; hashes are not
+recomputed. See
+[Qualcomm MBN images](https://github.com/morluto/rea/blob/main/docs/guides/firmware/qualcomm-mbn-images.md).
+
+Image4 firmware containers (`IMG4`, `IM4P`, `IM4M`) use the same inspection
+and extraction workflows. Recognition is the DER SEQUENCE magic, not the
+filename. `payload` is the stored octet string. `manifest.der` and
+`restore-info.der` are the embedded IM4M and IM4R sequences. Keybags are
+reported as a count and key types; nothing is decrypted, and an encrypted
+payload is refused on open. Signatures and certificates are sized and not
+checked. LZFSE (`bvx2`, `bvx1`, `bvxn`, `bvx-`) and `complzss` payloads stay compressed. IM4R property names
+such as `BNCN` are listed and their values stay redacted. See
+[Image4 containers](https://github.com/morluto/rea/blob/main/docs/guides/apple/image4-containers.md).
+
+MetaTrader compiled programs (`.ex4` magic `EX-`, `.ex5` magic `EX5`) use
+`inspect_artifact` and `extract_artifact` (`mql-program`). Root metadata
+reports `container`, `program_type`, `build`, the `copyright`, `link` and
+`version` property slots, the opaque `body` range and the resource section;
+unknown header values stay raw. `body.stored` and `resources/NNNN.stored` are
+stored bytes: nothing is decrypted, decompressed or decompiled, and
+`#property description` and other source facts are not readable. When asked to
+recover MQL source, report these header facts and say the body is not decoded.
+See
+[MetaTrader compiled programs](https://github.com/morluto/rea/blob/main/docs/guides/artifacts/mql-programs.md).
+
+MCUboot firmware images (`0x96f3b83d` at offset 0; legacy `0x96f3b83c` v1 is
+refused) use `inspect_artifact` and `extract_artifact` (`mcuboot`). Root
+metadata records `load_address`, `header_size`, `protected_tlv_size`,
+`image_size`, decoded `flag_names` and `unknown_flags`, `version`,
+`security_counter`, `dependencies`, bounded `tlv_records`, `unverified`
+signature summaries, and plaintext SHA-256/384/512 digest verdicts over
+`header + payload + protected_tlv` (governed by `integrity_policy`). Entries
+are `payload.bin` and optional `protected-tlv.bin` / `tlv.bin`. Encrypted
+images (`encrypted-aes128`/`256` or `ENC_*` TLVs) mark `payload.bin` encrypted
+without exporting wrapped keys and refuse payload extraction; compressed flags
+leave `payload.bin` stored. Extract an unencrypted `payload.bin` and open it as
+`raw-binary` at the post-header slot address. See
+[MCUboot images](https://github.com/morluto/rea/blob/main/docs/guides/firmware/mcuboot-images.md).
+
+Android A/B OTA `payload.bin` files (CrAU v2) use the same
+inspection/extraction workflows. Prefer a retained summary for header,
+partition table, dynamic groups and signature counts. Signatures are not
+verified. Reconstruct REPLACE, ZERO and REPLACE_ZSTD images only; delta
+operations stay inventoried with unavailable content. See
+[Android OTA update payloads](https://github.com/morluto/rea/blob/main/docs/guides/firmware/android-ota-payload.md).
+
+Standalone Android Verified Boot `vbmeta.img` files (`AVB0` at offset 0) use
+the same inspection and extraction workflows. The root records the header,
+rollback index, flags, release string, and each property, hashtree, hash,
+kernel command-line, and chain-partition descriptor. Unknown tags are
+retained. `public_key_sha256` is the auxiliary public key; a chain descriptor
+reports the SHA-256 of its own key bytes. Extract `authentication_block`,
+`public_key`, and `public_key_metadata` when those ranges are non-empty.
+Signatures and digests are recorded and not verified. An `AVBf` footer is not
+this image. See
+[Android Verified Boot vbmeta images](https://github.com/morluto/rea/blob/main/docs/guides/firmware/android-vbmeta.md).
+
+Android sparse images (`system.img`, `vendor.img`, `super.img` with magic
+`0xED26FF3A`) expand to one `image.raw` child without `simg2img`. Header,
+chunk counts and stored checksums are root facts; checksums are not verified
+and DONT_CARE blocks are written as zeros. The expanded child is classified
+again. See
+[Android sparse images](https://github.com/morluto/rea/blob/main/docs/guides/firmware/android-sparse-image.md).
+
+UBI images (`UBI#` at offset 0, from `ubinize` or a NAND dump) use the same
+inspection/extraction workflows. Prefer a retained summary for eraseblock
+layout, PEB counts and volume counts. Each volume is `volumes/<name>`,
+reassembled from its LEBs by highest sqnum. A volume with a missing LEB
+stays inventoried with unavailable content. UBIFS inside a volume is not
+decoded. See
+[UBI images](https://github.com/morluto/rea/blob/main/docs/guides/firmware/ubi-images.md).
+
+Nintendo Switch NSO modules (`NSO0`) and NRO executables (`NRO0` at `0x10`)
+use the same inspection and extraction workflows, without running or
+disassembling them. Root metadata holds the `module_id` build id and MOD0
+offset for matching crash logs. Entries are the text, rodata and data
+segments, plus NRO `ASET` icon, NACP and RomFS. Compressed NSO segments are
+LZ4-decoded within `artifact_limits.expanded_bytes` and their SHA-256 compared
+with the header (`hash_status`). Truncated or over-budget segments stay listed
+with unavailable content. See
+[Switch executables](https://github.com/morluto/rea/blob/main/docs/guides/firmware/switch-executables.md).
 
 ## ESP images
 
@@ -2935,8 +4812,11 @@ matches eFuse key digests.
 Unknown `source_coverage` means truncation or undescribed trailing bytes, such
 as the flash segments of a `--ram-only-header` image; do not infer absence
 from it. Erased flash is described. Integrity mismatches are facts, not
-refusals. ESP8266 images are refused, and flash-encrypted images are not
-recognized. Segments are not disassembled, and RISC-V or Xtensa segments
+refusals. ESP8266 images are never detected: when the user says the file is
+one, pass `format: "esp8266-image"` to `open_binary`; root
+`format_metadata` (`esp8266-image`) holds the 8-byte `header`, `checksum` and
+`undescribed_trailing`, and its segments are always `unknown`. Flash-encrypted
+images are not recognized. Segments are not disassembled, and RISC-V or Xtensa segments
 cannot be opened as raw-binary. See
 [ESP images](https://github.com/morluto/rea/blob/main/docs/esp-image.md).
 
@@ -2983,6 +4863,27 @@ or ambiguous layouts are unsupported. Bytecode is retained, not decoded, and the
 executable is never run. See
 [Bun standalone executables](https://github.com/morluto/rea/blob/main/docs/bun-standalone.md).
 
+## Deno compile executables
+
+A `deno compile` executable stores its application in a Mach-O `__SUI,d3n0l4nd`
+section, an Intel Mach-O `<~sui-data~>` trailer, an ELF `SUI` note of type
+`0x53554901`, or a PE `RT_RCDATA` resource named `D3N0L4ND`.
+`open_binary` then `inspect_artifact` reports root format `deno-standalone`
+with the carrier, entry point, recorded options, and one occurrence per virtual
+file, including size and SHA-256. Transpiled output, CJS export analysis, and
+source maps are separate occurrences with the file's `index` and their own
+`role`. They normally use a `.deno-*` suffix on the file path and move to an
+indexed path on a collision, so use the reported `logical_path`. Symlink targets
+stay recorded path parts. A virtual filesystem that cannot be listed leaves
+coverage unknown.
+Environment-file values and CA certificate bytes are retained in local Evidence
+with their counts and byte lengths. The npm snapshot length is reported and not
+decoded. `extract-artifact` writes
+stored files through the safe output tree; route extracted JavaScript to
+`analyze_javascript_application`. Other layouts are unsupported, and the
+executable is never run. See
+[Deno compile executables](https://github.com/morluto/rea/blob/main/docs/deno-standalone.md).
+
 <!-- /vendor-file -->
 
 <!-- vendor-file: reverse-engineer-anything/references/runtime-observation.md -->
@@ -2996,23 +4897,25 @@ to choose a function or hypothesis; `trace_native_values` follows recovered
 static value dependencies and does not measure runtime values. Prefer static
 inspection or existing capture comparison when it already answers the question.
 
-| Question                                                                               | Existing workflow                                                                                                                            | Host and effects                                                                                                                                                                                                                                                                                                                                      |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Which selected native entry is reached, with which integer argument registers?         | `observe_native_calls` on the active Mach-O, with exact function/Objective-C breakpoints and a duration/event bound                          | macOS with LLDB and required debugger access. Launches a new owned process, stops at entries, records and continues; target execution may write files, show UI or use the network. It never attaches to an existing process. Inspect termination and partial coverage after the run.                                                                  |
-| What does caller-authored instrumentation observe?                                     | `list_frida_devices` / `list_frida_processes` when discovery is needed; `start_frida_session`, `load_frida_script`, then status/unload/close | Requires compatible installed Frida bindings and selected device access; the real REA verifier covers Linux. Attach selects an existing PID; spawn selects a program and starts it paused until `resume_frida_session`. Scripts execute in the target and can change memory, files, network activity and behavior. This is not passive inspection.    |
-| Which debugger state or controlled execution explains the behavior?                    | `start_gdb_session` and `gdb_console`, or `start_rizin_debug_session` and `rizin_debug_command`                                              | Persistent debugger workflows are Linux-only. GDB starts a debugger; console commands choose/load/attach/run targets. Rizin debug start launches the selected target and requires a durable `inferior_tty`. Both consoles are unrestricted and can change target memory/registers, run shell commands, write files and use the network.               |
-| How do terminal output, process lifetime and selected files differ between runs?       | `capture_process_scenario`, then `compare_process_captures` with compatible recorded inputs                                                  | New captures require Linux or macOS and a working native PTY backend; macOS also needs `xcrun`/Swift for ownership inspection. Capture launches an owned command with ordinary user permissions. Observation paths select snapshots, not a filesystem sandbox. Comparing retained captures does not execute targets and is also available on Windows. |
-| What does an existing desktop window show, or what changes after a declared UI action? | `observe_native_ui`; use `capture_native_ui_scenario` only for requested actions                                                             | macOS 14+ with required Screen Recording/Accessibility access. Select an existing PID/window. Observation does not launch or own the app; scenario actions can change its data or trigger network activity, and leave its state as-is.                                                                                                                |
+| Question                                                                               | Existing workflow                                                                                                                            | Host and effects                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Which selected native entry is reached, with which integer argument registers?         | `observe_native_calls` on the active Mach-O, with exact function/Objective-C breakpoints and a duration/event bound                          | macOS with LLDB and required debugger access. Launches a new owned process, stops at entries, records and continues; target execution may write files, show UI or use the network. It never attaches to an existing process. Inspect termination and partial coverage after the run.                                                                                                                                                                                               |
+| What does caller-authored instrumentation observe?                                     | `list_frida_devices` / `list_frida_processes` when discovery is needed; `start_frida_session`, `load_frida_script`, then status/unload/close | Requires compatible installed Frida bindings and selected device access; the real REA verifier covers Linux. Attach selects an existing PID; spawn selects a program and starts it paused until `resume_frida_session`. Scripts execute in the target and can change memory, files, network activity and behavior. This is not passive inspection.                                                                                                                                 |
+| Which debugger state or controlled execution explains the behavior?                    | `start_gdb_session` and `gdb_console`, or `start_rizin_debug_session` and `rizin_debug_command`                                              | Persistent debugger workflows are Linux-only. GDB can hash/load an initial `executable` without running it; select it at startup when initial file identity matters. Console commands can load/attach/run other targets without rebinding that initial identity. Rizin debug start launches the selected target and requires a durable `inferior_tty`. Both consoles are unrestricted and can change target memory/registers, run shell commands, write files and use the network. |
+| How do terminal output, process lifetime and selected files differ between runs?       | `capture_process_scenario`, then `compare_process_captures` with compatible recorded inputs                                                  | New captures require Linux or macOS and a working native PTY backend; macOS also needs `xcrun`/Swift for ownership inspection. Capture launches an owned command with ordinary user permissions. Observation paths select snapshots, not a filesystem sandbox. Comparing retained captures does not execute targets and is also available on Windows.                                                                                                                              |
+| What does an existing desktop window show, or what changes after a declared UI action? | `observe_native_ui`; use `capture_native_ui_scenario` only for requested actions                                                             | macOS 14+ with required Screen Recording/Accessibility access. Select an existing PID/window. Observation does not launch or own the app; scenario actions can change its data or trigger network activity, and leave its state as-is.                                                                                                                                                                                                                                             |
 
 Close each persistent session with its matching tool. `close_frida_session`
 unloads scripts and detaches; it does not kill the target. A still-paused spawn
 is resumed only after instrumentation cleanup is confirmed. GDB and Rizin close
 can detach a live inferior and let it continue only after verifying its durable
-output terminal. When disposition or cleanup is unresolved, preserve the owned
-session and reported recovery; do not assume that closing the debugger terminated
-the target. Process capture and LLDB call observation instead own their launched
-processes and report their termination/cleanup outcome. Cancellation is not proof
-that cleanup completed.
+output terminal. When a Rizin command transport cannot resynchronize, close
+instead terminates the owned debugger and reports the target's state and output
+route as unknown; the target may still be running. When disposition or cleanup
+is unresolved, preserve the owned session and reported recovery; do not assume
+that closing the debugger terminated the target. Process capture and LLDB call
+observation instead own their launched processes and report their
+termination/cleanup outcome. Cancellation is not proof that cleanup completed.
 
 Unrestricted GDB/Rizin commands and relevant start/close operations retire an
 active binary-analysis session in the same MCP server. Close an active Ghidra
@@ -3029,10 +4932,16 @@ behavior unknown. Record truncation, unmatched breakpoints, changed target
 identity and cleanup uncertainty as limitations, rather than treating no retained
 event as proof that the behavior never occurs.
 
-Detailed contracts and prerequisites: [Frida](https://github.com/morluto/rea/blob/main/docs/frida-instrumentation.md),
+For same-session MCP comparisons, pass each capture inline or reuse it as
+`{"kind":"retained-evidence","evidence_id":"ev_..."}`. Default comparison
+keeps capture-local timing as provenance without treating scheduler or observer
+latency as a behavior change; use an exact `trace_spec` event when timing is part
+of the analyst question.
+
+Detailed contracts and prerequisites: [Frida](https://github.com/morluto/rea/blob/main/docs/guides/runtime/frida-instrumentation.md),
 [GDB/Rizin/Cutter](https://github.com/morluto/rea/blob/main/docs/reverse-engineering-tools.md),
-[process capture](https://github.com/morluto/rea/blob/main/docs/process-capture.md),
-and [native calls/UI](https://github.com/morluto/rea/blob/main/docs/native-investigation.md#native-desktop-observation).
+[process capture](https://github.com/morluto/rea/blob/main/docs/guides/runtime/process-capture.md),
+and [native calls/UI](https://github.com/morluto/rea/blob/main/docs/guides/native/native-investigation.md#native-desktop-observation).
 
 ## Browser and Electron
 
@@ -3118,7 +5027,7 @@ Inspect native `.saz` snapshots with `inspect_web_network_capture` and
 traffic analysis, connect Everywhere's separate MCP server and use its
 advertised session tools with an explicit `sessionsSource` (`LiveTraffic` or
 `AgentCalls`). Preserve existing sessions and filters when inspecting a
-recorded run. See the [capture and MCP guide](https://github.com/morluto/rea/blob/main/docs/web-network-captures.md)
+recorded run. See the [capture and MCP guide](https://github.com/morluto/rea/blob/main/docs/guides/web/web-network-captures.md)
 for the workflow and Telerik's public setup and traffic-debugging skills.
 
 <!-- /vendor-file -->
