@@ -8,11 +8,13 @@ Every third-party skill bundled into build-loop, unchanged. Print one with `pyth
 |---|---|---|
 | `reverse-api-engineer` | `vendor.py reverse-api-engineer reverse-api-engineer/SKILL.md` | Reverse engineer a website's private HTTP API into a typed, runnable client (Python, TypeScript, Go and 7 more) with the reverse-api-engineer CLI. A browser performs… |
 
-## rea — 5 skills (MIT)
+## rea — 7 skills (MIT)
 
 | skill | read | what it does |
 |---|---|---|
 | `rea-analysis-optimization` | `vendor.py rea rea-analysis-optimization/SKILL.md` | Optimize REA providers and shared analysis workflows for agent context, latency, CPU, and memory while preserving correctness and Evidence. Use for analysis bottlenecks… |
+| `rea-artifact-format` | `vendor.py rea rea-artifact-format/SKILL.md` | Add or change a file format that inspect_artifact recognizes and extract_artifact extracts, such as a firmware image, ROM or compiled program container; not for… |
+| `rea-bug-fix` | `vendor.py rea rea-bug-fix/SKILL.md` | Fix a reproduced REA defect at its owning boundary; use when a tool, contract, recovery, lifecycle, or result is wrong, not for new features or suite-wide CI audits. |
 | `rea-changelog-update` | `vendor.py rea rea-changelog-update/SKILL.md` | Prepare or rewrite REA release changelogs and GitHub release notes from pinned Git history, with verified contributor thanks and Release Please synchronization. |
 | `rea-ci-tests-audit` | `vendor.py rea rea-ci-tests-audit/SKILL.md` | Audit REA CI and test suites for correctness, fixture drift, false passes, and measured performance; use for suite or workflow investigations and efficiency changes,… |
 | `rea-tool-design` | `vendor.py rea rea-tool-design/SKILL.md` | Audit, investigate, design, or change REA investigation tools, CLI/MCP contracts, provider capabilities, and Evidence semantics. |
@@ -59,18 +61,18 @@ Every third-party skill bundled into build-loop, unchanged. Print one with `pyth
 | `knowledge-agent` | `vendor.py claude-mem knowledge-agent/SKILL.md` | Build and query AI-powered knowledge bases from claude-mem observations. Use when users want to create focused "brains" from their observation history, ask questions… |
 | `learn-codebase` | `vendor.py claude-mem learn-codebase/SKILL.md` | Prime a codebase by reading every source file in full. Use when starting work on a new or unfamiliar project, or when the user asks to "learn the codebase", "read the… |
 | `make-plan` | `vendor.py claude-mem make-plan/SKILL.md` | Create a detailed, phased implementation plan with documentation discovery. Use when asked to plan a feature, task, or multi-step implementation — especially before… |
-| `mem-search` | `vendor.py claude-mem mem-search/SKILL.md` | Smart search (default). Search claude-mem's persistent cross-session memory database in three steps: search, timeline, then selected get_observations. Use when user… |
+| `mem-search` | `vendor.py claude-mem mem-search/SKILL.md` | Smart search (default). Search claude-mem's persistent cross-session memory database in three steps — search, timeline, then selected get_observations. Use when user… |
 | `mode-creator` | `vendor.py claude-mem mode-creator/SKILL.md` | Interactively create, install, activate, and verify custom claude-mem modes, including domain-specific observation types, concept tags, optional Telegram alerts, bot… |
 | `oh-my-issues` | `vendor.py claude-mem oh-my-issues/SKILL.md` | Cluster a GitHub issue backlog by root cause into a small set of plan-master issues, redirect children with a standardized comment, and bundle architectural-fix PRs… |
 | `owner-goals` | `vendor.py claude-mem owner-goals/SKILL.md` | Map what the owner wants from the prompts they typed themselves (prompts an agent wrote are left out), then sort it into focus areas, asks and rules, each with dated… |
 | `pathfinder` | `vendor.py claude-mem pathfinder/SKILL.md` | Map a codebase into feature-grouped flowcharts, identify duplicated concerns across features, and propose a unified architecture. Use when asked to "find the ideal… |
 | `release` | `vendor.py claude-mem release/SKILL.md` | Fully automate a release with version-bump and childhood. |
-| `request-progress` | `vendor.py claude-mem request-progress/SKILL.md` | Group recent conversations into overall requests, review each one's progress from memory, sort each into one of the owner's focus areas, and write the build story, so… |
+| `request-progress` | `vendor.py claude-mem request-progress/SKILL.md` | Group recent conversations into overall requests, review each one's progress from memory, sort each into one of the owner's focus areas and group each area's requests… |
 | `screenpipe` | `vendor.py claude-mem screenpipe/SKILL.md` | Search screen and audio history recorded by Screenpipe and optionally save selected context into claude-mem. Use when the user asks to recall desktop activity, a… |
 | `smart-explore` | `vendor.py claude-mem smart-explore/SKILL.md` | Token-optimized structural code search using tree-sitter AST parsing. Use instead of reading full files when you need to understand code structure, find functions, or… |
 | `standup` | `vendor.py claude-mem standup/SKILL.md` | Facilitate a read-only standup across git worktrees, branches, or PRs to compare changes and produce one consolidation plan. |
 | `timeline-report` | `vendor.py claude-mem timeline-report/SKILL.md` | Generate a "Journey Into [Project]" narrative report analyzing a project's entire development history from claude-mem's timeline. Use when asked for a timeline report,… |
-| `version-bump` | `vendor.py claude-mem version-bump/SKILL.md` | Automated semantic versioning and release workflow for Claude Code plugins. Handles version increments across package.json, marketplace.json, plugin.json manifests,… |
+| `version-bump` | `vendor.py claude-mem version-bump/SKILL.md` | Maintainer release workflow for the thedotmack/claude-mem repository only. Handles version increments across package.json, marketplace.json, plugin.json manifests,… |
 | `weekly-digests` | `vendor.py claude-mem weekly-digests/SKILL.md` | Generate a serial week-by-week narrative digest of a project's full claude-mem timeline. Splits the timeline into per-ISO-week files, then runs one consecutive subagent… |
 | `what-the` | `vendor.py claude-mem what-the/SKILL.md` | What the? Use when the user wants a plain-English breakdown of something technical — the who, what, where, why, and when. |
 | `wowerpoint` | `vendor.py claude-mem wowerpoint/SKILL.md` | Turn one document into a kawaii NotebookLM slide deck. Use for "wowerpoint this", "make a deck about <file>", "turn this report into slides", or any request to render a… |

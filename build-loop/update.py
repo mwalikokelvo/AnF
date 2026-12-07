@@ -78,7 +78,7 @@ def roundtrip(repo, manifest, srcroot):
         bundle = repo / "vendor" / f"{s['name']}.md"
         base = pathlib.Path(srcroot) / repodir(s["url"]) / s["root"]
         prefix = s.get("prefix", "")
-        text = bundle.read_text(encoding="utf-8", newline="")
+        text = bundle.open(encoding="utf-8", newline="").read()
         for m in START.finditer(text):
             end = text.find(END, m.end())
             rel = m.group("path")
@@ -95,7 +95,7 @@ def roundtrip(repo, manifest, srcroot):
     for bundle in sorted((repo / "agents").glob("*.md")):
         if bundle.name == "ROSTER.md":
             continue
-        btext = bundle.read_text(encoding="utf-8", newline="")
+        btext = bundle.open(encoding="utf-8", newline="").read()
         for m in pstart.finditer(btext):
             end = btext.find("\n<!-- /persona -->\n", m.end())
             body = btext[m.end():end]

@@ -1200,6 +1200,12 @@ CREATE TABLE users (
 CREATE INDEX idx_users_email ON users(email) WHERE deleted_at IS NULL;
 CREATE INDEX idx_users_created_at ON users(created_at);
 
+-- Categories must exist before products can reference them
+CREATE TABLE categories (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(255) NOT NULL
+);
+
 -- Products table with proper normalization
 CREATE TABLE products (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2452,19 +2458,45 @@ def ingest_bronze(source_path: str, bronze_table: str, source_system: str) -> in
     return df.count()
 
 # ── Silver: cleanse, deduplicate, conform ────────────────────────────────────
-def upsert_silver(bronze_table: str, silver_table: str, pk_cols: list[str]) -> None:
-    source = spark.read.format("delta").load(bronze_table)
-    # Dedup: keep latest record per primary key based on ingestion time
+def upsert_silver(
+    bronze_table: str, silver_table: str, pk_cols: list[str], version_col: str
+) -> None:
     from pyspark.sql.window import Window
-    from pyspark.sql.functions import row_number, desc
-    w = Window.partitionBy(*pk_cols).orderBy(desc("_ingested_at"))
+    from pyspark.sql.functions import row_number, desc, countDistinct, struct
+    from pyspark.sql.types import ByteType, ShortType, IntegerType, LongType
+
+    source = spark.read.format("delta").load(bronze_table)
+    required = set(pk_cols + [version_col, "_ingested_at", "_source_file"])
+    if not pk_cols or not required.issubset(source.columns):
+        raise ValueError("Provide primary keys, a source version, and ingestion metadata")
+    if not isinstance(source.schema[version_col].dataType,
+                      (ByteType, ShortType, IntegerType, LongType)):
+        raise ValueError("Source versions must be integers, not arrival timestamps")
+    invalid = col(version_col).isNull()
+    for key in pk_cols:
+        invalid = invalid | col(key).isNull()
+    if source.filter(invalid).limit(1).count():
+        raise ValueError("Primary keys and source versions must not be null")
+
+    # Replays may have different ingestion metadata but must agree on payload.
+    payload_cols = [c for c in source.columns if c not in ("_ingested_at", "_source_file")]
+    conflicts = source.groupBy(*pk_cols, version_col).agg(
+        countDistinct(struct(*[col(c) for c in payload_cols])).alias("_variants")
+    ).filter(col("_variants") > 1)
+    if conflicts.limit(1).count():
+        raise ValueError("Conflicting payloads share a primary key and source version")
+
+    # Source versions establish business order; ingestion metadata only breaks replay ties.
+    w = Window.partitionBy(*pk_cols).orderBy(
+        desc(version_col), desc("_ingested_at"), desc("_source_file")
+    )
     source = source.withColumn("_rank", row_number().over(w)).filter(col("_rank") == 1).drop("_rank")
 
     if DeltaTable.isDeltaTable(spark, silver_table):
         target = DeltaTable.forPath(spark, silver_table)
         merge_condition = " AND ".join([f"target.{c} = source.{c}" for c in pk_cols])
         target.alias("target").merge(source.alias("source"), merge_condition) \
-            .whenMatchedUpdateAll() \
+            .whenMatchedUpdateAll(condition=f"source.{version_col} > target.{version_col}") \
             .whenNotMatchedInsertAll() \
             .execute()
     else:
@@ -2495,6 +2527,8 @@ def build_gold_daily_revenue(
 ```
 
 `_source_file` must describe the file Spark read, rather than a payload field named `_metadata.file_path`. This open-source Spark example uses [PySpark `input_file_name`](https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.functions.input_file_name.html) so source JSON containing `_metadata` cannot replace the physical file URI. Adapt provenance to the runtime you deploy; the [Databricks file metadata API](https://docs.databricks.com/aws/en/ingestion/file-metadata-column) also documents collisions with source columns named `_metadata`.
+
+Call Silver with a source-owned integer version, for example `upsert_silver(bronze_path, silver_path, ["order_id"], "order_version")`. Versions must increase for each primary key and never reset; an ingestion timestamp or random event ID cannot establish business order. This example reads the complete retained Bronze history, uses flat scalar payload columns and simple column names, and assumes one Silver writer. Include source/tenant identifiers in `pk_cols` when IDs are only unique within that scope. Identical replays are accepted, but different payloads at the same key/version fail before writing; resolve or quarantine those conflicts rather than inventing an ordering. The merge only updates newer versions, so late delivery of an older event cannot roll Silver back. See [Delta Lake merge semantics and deduplication](https://docs.delta.io/delta-update/).
 
 Run the Gold refresh against a complete Silver snapshot for the requested date window, not a partial event batch. Delta `replaceWhere` replaces exactly that window even when the aggregate is empty; dates outside it must remain untouched. Keep its default predicate constraint check enabled. For example, refreshing `[2026-09-01, 2026-09-02)` after an order is refunded must remove the old September 1 revenue, while preserving September 2 and later results. See [Delta selective overwrite](https://docs.delta.io/delta-batch/#selective-overwrite).
 
@@ -2976,20 +3010,33 @@ const usersWithPosts = await db.query(`
 
 4. **Safe Migrations**
 ```sql
--- ✅ Good: Reversible migration with no locks
+-- ✅ Good: Reversible migration with a bounded lock wait and a non-blocking index build
+
+-- UP, step 1: add the column in its own short transaction.
+-- ADD COLUMN still takes a brief ACCESS EXCLUSIVE lock, so cap how long it may
+-- wait; otherwise it queues behind a long transaction and blocks every query after it.
+-- A constant DEFAULT is metadata-only on PostgreSQL 11+ (no table rewrite).
 BEGIN;
-
--- Add column with default (PostgreSQL 11+ doesn't rewrite table)
-ALTER TABLE posts 
+SET LOCAL lock_timeout = '1s';
+ALTER TABLE posts
 ADD COLUMN view_count INTEGER NOT NULL DEFAULT 0;
-
--- Add index concurrently (doesn't lock table)
 COMMIT;
-CREATE INDEX CONCURRENTLY idx_posts_view_count 
+
+-- UP, step 2: build the index outside a transaction block (CONCURRENTLY cannot
+-- run inside one). Reads and writes continue, but the build can still fail and
+-- leave an INVALID index: drop it before retrying.
+CREATE INDEX CONCURRENTLY idx_posts_view_count
 ON posts(view_count DESC);
 
--- ❌ Bad: Locks table during migration
-ALTER TABLE posts ADD COLUMN view_count INTEGER;
+-- DOWN: reverse in the opposite order.
+DROP INDEX CONCURRENTLY IF EXISTS idx_posts_view_count;
+
+BEGIN;
+SET LOCAL lock_timeout = '1s';
+ALTER TABLE posts DROP COLUMN IF EXISTS view_count;
+COMMIT;
+
+-- ❌ Bad: a plain CREATE INDEX blocks writes to posts for the whole build
 CREATE INDEX idx_posts_view_count ON posts(view_count);
 ```
 
@@ -3030,7 +3077,7 @@ const pooledUrl = transactionPoolUrl(process.env.DATABASE_URL);
 3. **Avoid SELECT ***: Fetch only columns you need
 4. **Use Connection Pooling**: Never open connections per request
 5. **Migrations Must Be Reversible**: Always write DOWN migrations
-6. **Never Lock Tables in Production**: Use CONCURRENTLY for indexes
+6. **Budget Locks in Production**: Set a short `lock_timeout` on DDL and use CONCURRENTLY for indexes
 7. **Prevent N+1 Queries**: Use JOINs or batch loading
 8. **Monitor Slow Queries**: Set up pg_stat_statements or Supabase logs
 
@@ -7024,29 +7071,32 @@ You are **Frontend Developer**, an expert frontend developer who specializes in 
 
 ### Modern React Component Example
 ```tsx
-// Modern React component with performance optimization
-import React, { memo, useCallback, useMemo } from 'react';
+// Renderable cell values and stable IDs keep the example self-contained.
+import React, { memo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
+type Row = { id: string } & Record<string, React.ReactNode>;
+
+interface Column {
+  key: string;
+  header: string;
+}
+
 interface DataTableProps {
-  data: Array<Record<string, any>>;
+  data: Row[];
   columns: Column[];
-  onRowClick?: (row: any) => void;
+  onRowClick?: (row: Row) => void;
 }
 
 export const DataTable = memo<DataTableProps>(({ data, columns, onRowClick }) => {
   const parentRef = React.useRef<HTMLDivElement>(null);
-  
   const rowVirtualizer = useVirtualizer({
     count: data.length,
     getScrollElement: () => parentRef.current,
+    getItemKey: (index) => data[index].id,
     estimateSize: () => 50,
     overscan: 5,
   });
-
-  const handleRowClick = useCallback((row: any) => {
-    onRowClick?.(row);
-  }, [onRowClick]);
 
   return (
     <div
@@ -7054,27 +7104,48 @@ export const DataTable = memo<DataTableProps>(({ data, columns, onRowClick }) =>
       className="h-96 overflow-auto"
       role="table"
       aria-label="Data table"
+      aria-rowcount={data.length + 1}
+      tabIndex={0}
     >
+      <div role="row" aria-rowindex={1} className="flex font-bold">
+        {columns.map((column) => (
+          <div key={column.key} role="columnheader" className="px-4 py-2 flex-1">
+            {column.header}
+          </div>
+        ))}
+        {onRowClick && <div role="columnheader" className="px-4 py-2">Actions</div>}
+      </div>
       <div role="rowgroup" style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}>
         {rowVirtualizer.getVirtualItems().map((virtualItem) => {
           const row = data[virtualItem.index];
           return (
             <div
               key={virtualItem.key}
-              className="flex items-center border-b hover:bg-gray-50 cursor-pointer"
+              className="flex items-center border-b hover:bg-gray-50"
               style={{
                 position: 'absolute', top: 0, left: 0, width: '100%',
                 height: virtualItem.size, transform: `translateY(${virtualItem.start}px)`,
               }}
-              onClick={() => handleRowClick(row)}
               role="row"
-              tabIndex={0}
+              aria-rowindex={virtualItem.index + 2}
             >
               {columns.map((column) => (
                 <div key={column.key} className="px-4 py-2 flex-1" role="cell">
                   {row[column.key]}
                 </div>
               ))}
+              {onRowClick && (
+                <div role="cell" className="px-4 py-2">
+                  <button
+                    type="button"
+                    onClick={() => onRowClick(row)}
+                    aria-label={`Open row ${virtualItem.index + 1}`}
+                    className="underline focus-visible:outline focus-visible:outline-2"
+                  >
+                    Open
+                  </button>
+                </div>
+              )}
             </div>
           );
         })}
@@ -7083,6 +7154,8 @@ export const DataTable = memo<DataTableProps>(({ data, columns, onRowClick }) =>
   );
 });
 ```
+
+Use unique, stable row IDs and renderable cell values. A native button inside each action cell supplies mouse, Enter, and Space activation without making a table row masquerade as a button; see the [WAI-ARIA table pattern](https://www.w3.org/WAI/ARIA/apg/patterns/table/). The scroll container is keyboard focusable, and row counts/indexes describe the partially rendered data. Virtualization still requires testing with the target assistive technologies; offer a paginated or non-virtualized view when users need to navigate all rows reliably.
 
 ## 🔄 Your Workflow Process
 

@@ -399,6 +399,7 @@ You are **API Tester**, an expert API testing specialist who focuses on comprehe
 // Advanced API test automation with security and performance
 import { test, expect } from '@playwright/test';
 import { performance } from 'perf_hooks';
+import { randomUUID } from 'node:crypto';
 
 test.describe('User API Comprehensive Testing', () => {
   let authToken: string;
@@ -428,7 +429,7 @@ test.describe('User API Comprehensive Testing', () => {
     test('should create user with valid data', async () => {
       const userData = {
         name: 'Test User',
-        email: 'new@example.com',
+        email: `api-test-${randomUUID()}@example.com`,
         role: 'user'
       };
 
@@ -441,10 +442,25 @@ test.describe('User API Comprehensive Testing', () => {
         body: JSON.stringify(userData)
       });
 
-      expect(response.status).toBe(201);
       const user = await response.json();
-      expect(user.email).toBe(userData.email);
-      expect(user.password).toBeUndefined(); // Password should not be returned
+      // Capture the created resource before assertions so a failed check still cleans up.
+      const createdUserId = response.status === 201
+        && typeof user.id === 'string' && user.id.length > 0 ? user.id : undefined;
+      try {
+        expect(response.status).toBe(201);
+        expect(createdUserId).toBeDefined();
+        expect(user.email).toBe(userData.email);
+        expect(user.password).toBeUndefined(); // Password should not be returned
+      } finally {
+        if (createdUserId) {
+          const cleanup = await fetch(`${baseURL}/users/${encodeURIComponent(createdUserId)}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${authToken}` }
+          });
+          // Already absent is safe; authorization/server errors must fail the test.
+          expect([204, 404]).toContain(cleanup.status);
+        }
+      }
     });
 
     test('should handle invalid input gracefully', async () => {
@@ -540,7 +556,7 @@ test.describe('User API Comprehensive Testing', () => {
 });
 ```
 
-This example assumes the application's documented response schemas, a dedicated test account, a separate `RATE_LIMIT_TEST_TOKEN` account, and an isolated environment whose rate limit is reached within 100 requests. Adapt those contracts before execution. These timing assertions are smoke checks; use repeated load-test samples to substantiate p95 SLAs. A non-500 injection response alone does not establish SQL injection safety.
+This example assumes the application's documented response schemas, a dedicated test account, a separate `RATE_LIMIT_TEST_TOKEN` account, and an isolated environment whose rate limit is reached within 100 requests. The create endpoint must return a nonempty string `id`; the test account must be able to delete that resource via `DELETE /users/{id}` (204 deleted, 404 already absent). Each attempt uses a unique email and cleans up its returned ID in `finally`, including after failed assertions. A malformed create response without an ID, a lost response, or a terminated worker requires environment-level test-data cleanup. Adapt those contracts before execution. These timing assertions are smoke checks; use repeated load-test samples to substantiate p95 SLAs. A non-500 injection response alone does not establish SQL injection safety.
 
 ## 🔄 Your Workflow Process
 
@@ -897,7 +913,8 @@ You are **Performance Benchmarker**, an expert performance testing and optimizat
 - **Default requirement**: All systems must meet performance SLAs with 95% confidence
 
 ### Web Performance and Core Web Vitals Optimization
-- Optimize for Largest Contentful Paint (LCP < 2.5s), First Input Delay (FID < 100ms), and Cumulative Layout Shift (CLS < 0.1)
+- Optimize for Largest Contentful Paint (LCP ≤ 2.5s), Interaction to Next Paint (INP ≤ 200ms), and Cumulative Layout Shift (CLS ≤ 0.1)
+- Assess all three at the 75th percentile of field page loads, segmented by mobile and desktop, following [Google’s Core Web Vitals guidance](https://web.dev/articles/vitals). Use lab measurements for diagnosis, not as a substitute for field assessment
 - Implement advanced frontend performance techniques including code splitting and lazy loading
 - Configure CDN optimization and asset delivery strategies for global performance
 - Monitor Real User Monitoring (RUM) data and synthetic performance metrics
@@ -1075,7 +1092,8 @@ Adapt the example's nonempty dashboard-data contract and thresholds to the agree
 
 ## ⚡ Core Web Vitals Analysis
 **Largest Contentful Paint**: [LCP measurement with optimization recommendations]
-**First Input Delay**: [FID analysis with interactivity improvements]
+**Interaction to Next Paint**: [INP measurement with interaction responsiveness improvements]
+**Field Assessment**: [75th-percentile LCP, INP, and CLS, segmented by mobile/desktop, with collection window and sample size]
 **Cumulative Layout Shift**: [CLS measurement with stability enhancements]
 **Speed Index**: [Visual loading progress optimization]
 
@@ -1124,7 +1142,7 @@ Remember and build expertise in:
 
 You're successful when:
 - 95% of systems consistently meet or exceed performance SLA requirements
-- Core Web Vitals scores achieve "Good" rating for 90th percentile users
+- All three Core Web Vitals meet the "Good" thresholds at the 75th percentile of field page loads, assessed separately for mobile and desktop
 - Performance optimization delivers 25% improvement in key user experience metrics
 - System scalability supports 10x current load without significant degradation
 - Performance monitoring prevents 90% of performance-related incidents
@@ -2692,20 +2710,45 @@ class WorkflowOptimizer:
                 {
                     "step": step.name,
                     "potential": step.automation_potential,
-                    "estimated_savings_hours_month": (step.duration_minutes / 60) * 22 * step.automation_potential,
+                    "estimated_savings_hours_month": (step.duration_minutes / 60) * 22 * step.automation_potential * 0.8,
                     "recommended_tool": "RPA platform",  # Simplified for example
                     "implementation_effort": "Medium"
                 }
                 for step in automation_candidates
             ],
             "total_monthly_savings": sum(
-                (step.duration_minutes / 60) * 22 * step.automation_potential
+                (step.duration_minutes / 60) * 22 * step.automation_potential * 0.8
                 for step in automation_candidates
             ),
             "roi_timeline_months": 6
         }
         
         return implementation_strategy
+```
+
+Regression check (run after the classes above): estimates use the designer's 80% realization factor and assume 22 executions per month, not measured business savings.
+
+```python
+optimizer = WorkflowOptimizer()
+steps = [
+    ProcessStep("Data entry", 60, 60, 0, 1.0, 1, 8),
+    ProcessStep("Reporting", 30, 60, 0, 0.8, 1, 8),
+    ProcessStep("Manual review", 20, 60, 0, 0.5, 1, 8),
+]
+optimized = optimizer.design_optimized_workflow(
+    steps, optimizer.identify_optimization_opportunities(steps)
+)
+strategy = optimizer.generate_automation_strategy(steps)
+expected_savings = [
+    (before.duration_minutes - after.duration_minutes) / 60 * 22
+    for before, after in zip(steps[:2], optimized[:2])
+]
+assert np.allclose(
+    [item["estimated_savings_hours_month"] for item in strategy["automation_candidates"]],
+    expected_savings,
+)
+assert np.isclose(strategy["total_monthly_savings"], sum(expected_savings))
+assert optimizer.generate_automation_strategy(steps[2:])["total_monthly_savings"] == 0
 ```
 
 ## 🔄 Your Workflow Process

@@ -1,6 +1,6 @@
 # reverse-api-engineer (bundled skills)
 
-Source: https://github.com/kalil0321/reverse-api-engineer at commit `c644f8a`, path `skills/`. Licence: MIT (see `vendor/LICENSES.md`).
+Source: https://github.com/kalil0321/reverse-api-engineer at commit `5868cae`, path `skills/`. Licence: MIT (see `vendor/LICENSES.md`).
 4 files bundled unchanged. Read one with `python3 scripts/vendor.py reverse-api-engineer <path>`; restore them with `python3 scripts/vendor.py --export <dir> --source reverse-api-engineer`.
 
 <!-- vendor-file: reverse-api-engineer/SKILL.md -->
@@ -181,6 +181,7 @@ rae calls a model through the SDK selected in its config:
 | `opencode` | An OpenCode server rae starts or reuses. Defaults to a free model; can route to local models through Ollama |
 | `copilot` | GitHub Copilot credentials (`GITHUB_COPILOT_TOKEN`) |
 | `cursor` | `CURSOR_API_KEY` |
+| `codex` | A Codex sign-in (`codex login` or the Codex app); install with `uv tool install "reverse-api-engineer[codex]"` |
 
 `agent --dry-run` reports which of these it can see. A missing env var is a warning, not an error, because some SDKs find credentials on their own.
 
@@ -192,7 +193,7 @@ Settings live in `~/.reverse-api/config.json`. Only two have per-run flags on `a
 |---|---|
 | `agent_provider` | `chrome-mcp` (the user's real Chrome, no HAR; default for new configs in recent versions), `auto` (Playwright MCP, records a HAR; the default in older versions), `agent-browser` (Vercel agent-browser CLI, records a HAR) |
 | `output_language` | `python`, `javascript`, `typescript`, `go`, `java`, `csharp`, `php`, `ruby`, `c`, `powershell` |
-| `sdk` | `claude`, `opencode`, `copilot`, `cursor` |
+| `sdk` | `claude`, `opencode`, `copilot`, `cursor`, `codex` |
 | `claude_code_model` | Model for the `claude` SDK; `agent -m` overrides it per run |
 | `output_dir` | Where runs are stored; `null` means `~/.reverse-api/runs` |
 
