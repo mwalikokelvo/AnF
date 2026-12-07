@@ -116,3 +116,40 @@ Grok and Kevo additions arrive as small drips (one voice helper, one weather mod
 - **Never open a pull request from a `grok/` feature branch**, and never push to `main`. Small `grok/` branches are for working out an idea only; the finished commit is cherry-picked or rebased onto `integration/grok-kevo`.
 - **The pull request opens automatically.** `.github/workflows/staging-auto-pr.yml` runs daily and on every push to `integration/grok-kevo`. When staging is big enough — 5 or more commits ahead of `main`, or 400 or more added lines, or the oldest unmerged commit is 7 or more days old, whichever comes first — it opens a **draft** pull request from staging to `main`. If a staging pull request is already open, it does nothing. It never merges anything: the draft stays a draft until the checks are green and an assistant that did not write it reviews it (§3).
 - **After the staging pull request merges, staging starts again.** The merged staging branch is deleted and recreated from the new `main` (same name, `integration/grok-kevo`), so the next cycle collects from a clean base. If staging conflicts with `main`, rebase staging onto `main`; never force-push `main`, and never merge `main` into staging just to quiet a conflict without checking the result still passes §8.
+
+## 11. Parallel-work checklist
+
+When several agents work at once, the orchestrator runs this checklist before any fan-out:
+
+- **Approve the breakdown first**: the task split is approved (by the orchestrator or the owner) before agents fan out. No agent starts work off an unapproved split.
+- **One worktree / branch per task**: each agent gets its own worktree and branch; never two agents on the same branch.
+- **One owner for shared files**: no two agents edit the same files at the same time. If two tasks touch the same file, the orchestrator assigns one owner and sequences the other task after it.
+- **Sequence dependencies**: tasks that depend on each other's output run in order, not in parallel.
+- **Verify the combined result**: the verifier checks the merged work, not just each branch alone. Merges still go one at a time, with green checks (§3).
+- **Worktrees do not isolate everything**: a fresh worktree shares the machine's ports and databases — give each worktree its own port, database and environment — and a fresh worktree has no `.env`; check before running anything that needs one.
+
+## 12. Skillify PR loop
+
+After each merged pull request, the lesson goes back into the shared skill layer instead of dying in the PR:
+
+- **The agent that did the work proposes the patch**: review the merged branch and the verifier feedback, and propose a patch to `build-loop` (or the relevant sub-skill) capturing the verifier's corrections and edge cases.
+- **Promote only what helps another agent**: a correction goes into the shared skill only if it would help a *different* agent too. Model-specific quirks stay out — they would hobble the others.
+- **Review before shipping**: the patch is reviewed before the updater ships it to the other repo and the other agents.
+- Adapted prompt: "Review this merged branch and the verifier feedback, and propose a patch to build-loop capturing the corrections and edge cases."
+
+## 13. Separate identities, narrow agents
+
+- **One repo / task / branch per agent**: an agent gets one job, on one branch, in one repo — with only the context and tools that job needs. Strip the rest; extra context and tools make an agent less capable, not more.
+- **Differentiate by task and branch, not by bespoke instructions**: do not give each agent its own private instructions or config. The skill layer — `build-loop` plus project skills plus borrowed skills — stays identical and shared across agents, so a lesson learned by one agent helps the others.
+
+## 14. Skill Creator is the default skill generator
+
+- **When creating or substantially revising a skill, use Anthropic's Skill Creator by default.** Do not hand-write `SKILL.md` (Level 0); the generator knows the format and best practices better than a first draft. Feed it your best examples, not just a description.
+- **Generate in Claude, ship everywhere**: Skill Creator is Claude-side only, but its output is a portable `SKILL.md` (open standard). Commit the resulting skill folder via the manifest / updater so Grok, Codex, Cursor, Antigravity, Hermes and every other partner consume the same artefact.
+- **Exception**: exact wording that must not drift (safety rules, coordination rules such as the merge discipline) is still hand-written; let the generator build the rest around it.
+
+## 15. Borrowed-skills vetting discipline
+
+- **Vet before installing**: every borrowed skill is checked by a partner agent first — read the `SKILL.md` *and* any bundled scripts, since skills can run code. Check for conflicts with `build-loop`, not just for malice (two skills giving contradictory branch / PR instructions is a real failure).
+- **Pin the version**: record the commit or version vetted; install through the manifest / updater, never ad-hoc per agent.
+- **Install only what a repeated task needs**: never bulk-install all 201 curated skills — unused skills are clutter and multiply the chance of conflicting instructions. Add a one-line project adaptation (e.g. this repo's Tauri / Python constraints) rather than using a borrowed skill verbatim.
