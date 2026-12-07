@@ -2,7 +2,9 @@
 use crate::{platform, settings};
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
-use std::{io::Write, net::IpAddr, path::Path, process::Command};
+use std::{io::Write, net::IpAddr, path::Path};
+#[cfg(windows)]
+use std::process::Command;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

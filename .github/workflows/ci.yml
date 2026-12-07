@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.99.0
+          components: clippy
+
+      - name: Install Linux GUI dev packages (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            libgtk-layer-shell-dev \
+            librsvg2-dev \
+            libdbus-1-dev \
+            libasound2-dev \
+            libglib2.0-dev \
+            libpulse-dev \
+            libssl-dev
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: npm ci + Vite build (Tauri app)
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+        working-directory: windows
+
+      - name: Prepare native bundle resources (placeholders for CI)
+        # tauri.conf.json bundles git-ignored files from windows/local-ai/ and
+        # windows/media/; a clean checkout lacks them and the native build
+        # fails while generating the Tauri context. docs/BUILDER-RUNBOOK.md:
+        # placeholder files are enough for `cargo test`.
+        # chat-template.jinja is tracked; the hook is built for real below.
+        # The Linux leg also needs the two Linux-only bundle resources from
+        # tauri.linux.conf.json: ../local-ai/llama-server and
+        # ../local-ai/lib*.so* — without them cargo check fails at the
+        # Tauri build script. The Windows leg ignores these two files.
+        shell: bash
+        working-directory: windows
+        run: |
+          mkdir -p local-ai media
+          : > local-ai/llama-server.exe
+          : > local-ai/llama-server
+          : > local-ai/libplaceholder.so
+          : > local-ai/placeholder.dll
+          : > local-ai/placeholder.rten
+          : > local-ai/NOTICE.txt
+          : > local-ai/LICENSE-placeholder.txt
+          : > media/ffmpeg.exe
+          : > media/SOURCES.txt
+          : > media/LICENSE-placeholder.txt
+
+      - name: Build coucou-hook (bundled resource)
+        # The app bundles target/release/coucou-hook(.exe) as a resource, and
+        # the native build refuses to run until that file exists (as in the
+        # Linux and Windows workflows).
+        run: cargo build --release --locked -p coucou-hook
+        working-directory: windows
+
+      - name: Cargo check
+        run: cargo check --all-targets --locked
+        working-directory: windows/src-tauri
+
+      - name: Cargo clippy (warnings as errors)
+        run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: windows/src-tauri
+
+      - name: Cargo test
+        run: cargo test --locked
+        working-directory: windows/src-tauri

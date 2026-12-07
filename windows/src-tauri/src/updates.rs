@@ -38,7 +38,7 @@ fn pick_latest(releases: &[Value], current: &str) -> Result<UpdateInfo, String> 
         let Some(rest) = tag.strip_prefix("windows-v") else { continue };
         let Some(version) = parse_version(rest) else { continue };
         if !url.starts_with(PAGE_PREFIX) || url.contains(['?', '#', ' ']) { continue; }
-        if best.as_ref().map_or(true, |(b, _)| version > *b) { best = Some((version, url.to_string())); }
+        if best.as_ref().is_none_or(|(b, _)| version > *b) { best = Some((version, url.to_string())); }
     }
     let current_text = current.to_string();
     Ok(match best {

@@ -366,7 +366,7 @@ pub fn compute_hardware_profile(
         "fast".to_string()
     };
 
-    let recommended_threads = cpu_cores.min(8).max(1);
+    let recommended_threads = cpu_cores.clamp(1, 8);
 
     KevoHardwareProfile {
         total_ram_gb,

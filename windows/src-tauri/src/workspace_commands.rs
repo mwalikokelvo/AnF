@@ -79,6 +79,7 @@ fn kevo_messages(query: &str, history: &[Value], system: Option<&str>, memory: O
 
 /// Answers a spoken question briefly, sending each finished sentence as a `kevo-reply-part` event so it can be
 /// shown and spoken while the rest is still being written. Returns the whole answer or tool calls.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn kevo_ask(
     app: tauri::AppHandle,
@@ -210,6 +211,7 @@ pub struct Reply {
     pub notice: String,
     pub evidence: Vec<Evidence>,
 }
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn workspace_ask(
     jobs: State<'_, Jobs>,
@@ -251,7 +253,7 @@ pub async fn ask_local(chat:&Chat,query:String,sources:Vec<Source>,history:Vec<V
                     .map(|p| {
                         p.len() != 1
                             || p.iter()
-                                .any(|p| p["text"].as_str().map_or(true, |t| t.len() > 6000))
+                                .any(|p| p["text"].as_str().is_none_or(|t| t.len() > 6000))
                     })
                     .unwrap_or(true)
         })
@@ -458,7 +460,7 @@ fn validated_restore(text:&str)->Result<Vec<projects::Project>,String>{
   if value.get("kind").and_then(|kind|kind.as_str())==Some("coucou-mobile-backup"){return mobile_projects(&value);}
  }
   #[derive(serde::Deserialize)]struct Backup{kind:String,version:u32,projects:Vec<projects::Project>}
-  let mut backup:Backup=serde_json::from_str(&text).map_err(|_|"Choose a AnF Windows backup.")?;
+  let mut backup:Backup=serde_json::from_str(text).map_err(|_|"Choose a AnF Windows backup.")?;
   if backup.kind!="coucou-windows-backup"||backup.version!=1||backup.projects.len()>200{return Err("Unsupported Windows backup.".into());}
   for p in &mut backup.projects{p.id=crate::local_ai::random_key()?;for source in &mut p.sources{source.path=None;}projects::validate(p)?;}
  Ok(backup.projects)
