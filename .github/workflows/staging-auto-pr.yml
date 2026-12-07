@@ -45,7 +45,7 @@ jobs:
       GH_TOKEN: ${{ secrets.STAGING_PR_TOKEN || secrets.GITHUB_TOKEN }}
     steps:
       - name: Check out staging with full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: integration/grok-kevo
           fetch-depth: 0
