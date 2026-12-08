@@ -180,22 +180,27 @@ const RADIO_NAME = [
 
 type RadioMock = (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
-function radioFetch(routes: Array<[string, unknown]>, opts?: { failHosts?: string[]; failAll?: boolean }): RadioMock {
+function radioFetch(routes: Array<{ tag?: string; name?: string; body: unknown }>, opts?: { failHosts?: string[]; failAll?: boolean }): RadioMock {
   return async (url: string) => {
     if (opts?.failAll) throw new Error('network down');
-    if (opts?.failHosts?.some((h) => url.includes(h))) throw new Error('mirror down');
-    for (const [needle, body] of routes) {
-      if (url.includes(needle)) return { ok: true, status: 200, json: async () => body };
+    // Anchored host check (not a substring): the cycle 35 review defect was
+    // CodeQL js/incomplete-url-substring-sanitization on substring host checks.
+    if (opts?.failHosts?.some((h) => url.startsWith(`https://${h}/`))) throw new Error('mirror down');
+    const u = new URL(url);
+    for (const route of routes) {
+      if (route.tag && u.pathname === `/json/stations/bytag/${route.tag}`) return { ok: true, status: 200, json: async () => route.body };
+      if (route.name && u.pathname === '/json/stations/search' && u.searchParams.get('name') === route.name) return { ok: true, status: 200, json: async () => route.body };
     }
     return { ok: true, status: 200, json: async () => [] };
   };
 }
 
-function stubFetchRadio(bodyByNeedle: Array<[string, unknown]>) {
+function stubFetchRadio(bodyByTag: Array<{ tag: string; body: unknown }>) {
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string) => {
-    for (const [needle, body] of bodyByNeedle) {
-      if (url.includes(needle)) return { ok: true, status: 200, json: async () => body };
+    const u = new URL(url);
+    for (const { tag, body } of bodyByTag) {
+      if (u.pathname === `/json/stations/bytag/${tag}`) return { ok: true, status: 200, json: async () => body };
     }
     return { ok: true, status: 200, json: async () => [] };
   }) as typeof fetch;
@@ -226,7 +231,7 @@ describe('Kevo: internet radio search by voice', () => {
   });
 
   it('searches by tag first and returns up to 3 real stations', async () => {
-    const stations = await searchRadioStationsVoice('jazz', radioFetch([['bytag/jazz', RADIO_JAZZ_BYTAG]]));
+    const stations = await searchRadioStationsVoice('jazz', radioFetch([{ tag: 'jazz', body: RADIO_JAZZ_BYTAG }]));
     assert.equal(stations.length, 2);
     assert.equal(stations[0].name, 'Jazz FM');
     assert.equal(stations[0].country, 'United Kingdom');
@@ -236,7 +241,7 @@ describe('Kevo: internet radio search by voice', () => {
   });
 
   it('falls back to name search when the tag endpoint is empty', async () => {
-    const stations = await searchRadioStationsVoice('bbc', radioFetch([['bytag/bbc', []], ['search?name=bbc', RADIO_NAME]]));
+    const stations = await searchRadioStationsVoice('bbc', radioFetch([{ tag: 'bbc', body: [] }, { name: 'bbc', body: RADIO_NAME }]));
     assert.equal(stations.length, 1);
     assert.equal(stations[0].name, 'BBC Radio 2');
   });
@@ -244,7 +249,7 @@ describe('Kevo: internet radio search by voice', () => {
   it('fails over to the next mirror when the first does not answer', async () => {
     const stations = await searchRadioStationsVoice(
       'jazz',
-      radioFetch([['bytag/jazz', RADIO_JAZZ_BYTAG]], { failHosts: ['de1.api.radio-browser.info'] }),
+      radioFetch([{ tag: 'jazz', body: RADIO_JAZZ_BYTAG }], { failHosts: ['de1.api.radio-browser.info'] }),
     );
     assert.equal(stations.length, 2);
     assert.equal(stations[0].name, 'Jazz FM');
@@ -279,7 +284,7 @@ describe('Kevo: internet radio search by voice', () => {
   });
 
   it('searches radio through the dispatcher', async () => {
-    const restore = stubFetchRadio([['bytag/jazz', RADIO_JAZZ_BYTAG]]);
+    const restore = stubFetchRadio([{ tag: 'jazz', body: RADIO_JAZZ_BYTAG }]);
     try {
       const agent = new JarvisVoiceAgent({ switchView: () => {}, onlineLookupsEnabled: () => true });
       const res = await agent.processVoiceInput('find a jazz radio station');
@@ -300,7 +305,7 @@ describe('Kevo: internet radio search by voice', () => {
   });
 
   it('executes radio_search via executeKevoAction', async () => {
-    const restore = stubFetchRadio([['bytag/news', [{ stationuuid: 'uuid-9', name: 'News Radio', url_resolved: 'https://news.example/live', country: 'United Kingdom', tags: 'news', bitrate: 96 }]]]);
+    const restore = stubFetchRadio([{ tag: 'news', body: [{ stationuuid: 'uuid-9', name: 'News Radio', url_resolved: 'https://news.example/live', country: 'United Kingdom', tags: 'news', bitrate: 96 }] }]);
     try {
       const result = await executeKevoAction('radio_search', { query: 'news' }, {
         switchView: () => {},
@@ -343,11 +348,14 @@ type DiscoveryMock = (url: string, init?: { headers?: Record<string, string> }) 
 function discoveryFetch(opts?: { failAudius?: boolean; failITunes?: boolean; failAll?: boolean }): DiscoveryMock {
   return async (url: string) => {
     if (opts?.failAll) throw new Error('network down');
-    if (url.includes('api.audius.co')) {
+    // Anchored hostname check (not a substring): the cycle 35 review defect was
+    // CodeQL js/incomplete-url-substring-sanitization on substring host checks.
+    const host = new URL(url).hostname;
+    if (host === 'api.audius.co') {
       if (opts?.failAudius) throw new Error('audius down');
       return { ok: true, status: 200, json: async () => AUDIUS_DISCOVERY_BODY };
     }
-    if (url.includes('itunes.apple.com')) {
+    if (host === 'itunes.apple.com') {
       if (opts?.failITunes) throw new Error('itunes down');
       return { ok: true, status: 200, json: async () => ITUNES_DISCOVERY_BODY };
     }
@@ -358,8 +366,9 @@ function discoveryFetch(opts?: { failAudius?: boolean; failITunes?: boolean; fai
 function stubFetchDiscovery() {
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string) => {
-    if (url.includes('api.audius.co')) return { ok: true, status: 200, json: async () => AUDIUS_DISCOVERY_BODY };
-    if (url.includes('itunes.apple.com')) return { ok: true, status: 200, json: async () => ITUNES_DISCOVERY_BODY };
+    const host = new URL(url).hostname;
+    if (host === 'api.audius.co') return { ok: true, status: 200, json: async () => AUDIUS_DISCOVERY_BODY };
+    if (host === 'itunes.apple.com') return { ok: true, status: 200, json: async () => ITUNES_DISCOVERY_BODY };
     return { ok: true, status: 200, json: async () => ({ data: [], results: [] }) };
   }) as typeof fetch;
   return () => {
