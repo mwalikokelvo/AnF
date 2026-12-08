@@ -45,21 +45,21 @@ jobs:
       GH_TOKEN: ${{ secrets.STAGING_PR_TOKEN || secrets.GITHUB_TOKEN }}
     steps:
       - name: Check out staging with full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           ref: integration/grok-kevo
           fetch-depth: 0
 
       - name: Fetch main
-        run: git fetch --no-tags origin main integration/grok-kevo
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main +refs/heads/integration/grok-kevo:refs/remotes/origin/integration/grok-kevo
 
       - name: Measure staging vs main
         id: measure
         run: |
           set -euo pipefail
-          COMMITS=$(git rev-list --count main..integration/grok-kevo)
-          ADDED=$(git diff --numstat main...integration/grok-kevo | awk '{s+=$1} END {print s+0}')
-          OLDEST=$(git log main..integration/grok-kevo --reverse --format=%ct | head -n 1 || true)
+          COMMITS=$(git rev-list --count origin/main..integration/grok-kevo)
+          ADDED=$(git diff --numstat origin/main...integration/grok-kevo | awk '{s+=$1} END {print s+0}')
+          OLDEST=$(git log origin/main..integration/grok-kevo --reverse --format=%ct | head -n 1 || true)
           NOW=$(date +%s)
           if [ -z "$OLDEST" ]; then
             AGE_DAYS=0
@@ -98,7 +98,7 @@ jobs:
           ADDED="${{ steps.measure.outputs.added }}"
           AGE="${{ steps.measure.outputs.age_days }}"
           TODAY=$(date +%Y-%m-%d)
-          git log main..integration/grok-kevo --format='- %h %s' > /tmp/staging-commits.txt
+          git log origin/main..integration/grok-kevo --format='- %h %s' > /tmp/staging-commits.txt
           {
             echo "## Staging batch — Grok/Kevo additions"
             echo
