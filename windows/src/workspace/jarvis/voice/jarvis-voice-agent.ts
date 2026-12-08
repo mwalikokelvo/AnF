@@ -33,6 +33,7 @@ import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { getCryptoPrice, isCryptoRequest } from './kevo-crypto';
+import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
@@ -1175,6 +1176,16 @@ export class JarvisVoiceAgent {
       const price = await getCryptoPrice(coin);
       if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
       return { handled: true, actionName: 'crypto_price', speechReply: price.speech, status: price.ok ? 'success' : 'failure', verified: price.ok };
+    }
+
+    // Stock quotes (Yahoo Finance chart API, no key): "stock price of AAPL", "what's the stock price of MSFT".
+    const ticker = parseStockRequest(lower);
+    if (ticker) {
+      if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: 'stock_quote', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      const asked = this.generation;
+      const quote = await getStockQuote(ticker);
+      if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+      return { handled: true, actionName: 'stock_quote', speechReply: quote.speech, status: quote.ok ? 'success' : 'failure', verified: quote.ok, data: quote.price !== undefined ? { symbol: quote.symbol, price: quote.price } : undefined };
     }
 
     if (isCoinFlipRequest(lower)) {
