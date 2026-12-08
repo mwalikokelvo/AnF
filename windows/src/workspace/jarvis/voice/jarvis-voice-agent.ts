@@ -1079,11 +1079,14 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'air_quality_off', speechReply: 'Air quality is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
       }
       const place = answeredAqiPlace ?? airQualityPlace(text);
+      const asked = this.generation;
       try {
         const summary = await this.context.getAirQuality(place);
+        if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
         if (!summary) return { handled: true, actionName: 'air_quality_needs_place', speechReply: 'Which city? Say, for example, air quality in Nairobi.' };
         return { handled: true, actionName: 'air_quality', speechReply: summary };
       } catch (err) {
+        if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
         return { handled: true, actionName: 'air_quality_failed', speechReply: `I could not get the air quality: ${String(err).replace(/^Error:\s*/, '')}` };
       }
     }
@@ -1552,7 +1555,7 @@ export function placeReply(text: string): string | undefined {
 /** The place in an air quality request, as said ("air quality in New York" gives "New York"), or undefined. */
 export function airQualityPlace(text: string): string | undefined {
   const said = text.replace(/[.!?]+$/, '').trim();
-  const m = /\bair(?: quality)?\b(?:\s+(?:like|today|now|right now|outside|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said);
+  const m = /\bair(?: quality(?: index)?)?\b(?:\s+(?:like|today|now|right now|outside|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said);
   if (!m) return undefined;
   const place = m[1].replace(/\s+(?:today|now|right now|please|tomorrow|outside|tonight|this (?:morning|afternoon|evening)|(?:going to be )?like)$/i, '').trim();
   return place || undefined;

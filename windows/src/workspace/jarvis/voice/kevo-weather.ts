@@ -10,6 +10,8 @@
  * implemented from public docs without proprietary code.
  */
 
+import { onlineGet, type LookupFetch } from './kevo-online';
+
 export interface WeatherResult {
   temperature: number;
   condition: string;
@@ -95,7 +97,7 @@ export async function getAirQuality(lat: number, lon: number, locationName = 'yo
   }
 }
 
-export async function getNextHoliday(countryCode = 'US'): Promise<HolidayResult | { error: string }> {
+export async function getNextHoliday(countryCode = 'US', options: { fetchFn?: LookupFetch; timeoutMs?: number } = {}): Promise<HolidayResult | { error: string }> {
   const year = new Date().getFullYear();
   const key = `holiday:${countryCode}:${year}`;
   const cached = getCached<HolidayResult[]>(key);
@@ -104,9 +106,9 @@ export async function getNextHoliday(countryCode = 'US'): Promise<HolidayResult 
   if (!holidays.length) {
     try {
       const url = `https://date.nager.at/api/v3/PublicHolidays/${year}/${countryCode}`;
-      const res = await fetch(url);
+      const res = await onlineGet(url, 'the holiday service', options.fetchFn, undefined, options.timeoutMs);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      holidays = await res.json();
+      holidays = (await res.json()) as HolidayResult[];
       setCached(key, holidays);
     } catch (err) {
       return { error: `Could not fetch holidays: ${String(err)}` };

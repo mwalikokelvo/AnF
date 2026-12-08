@@ -31,6 +31,7 @@ describe('Kevo air quality', () => {
     assert.equal(airQualityPlace("What's the air quality in London?"), 'London');
     assert.equal(airQualityPlace("How's the air in New York today"), 'New York');
     assert.equal(airQualityPlace('air quality for Haubstadt, Indiana'), 'Haubstadt, Indiana');
+    assert.equal(airQualityPlace('air quality index in Paris'), 'Paris');
     assert.equal(airQualityPlace("What's the air quality"), undefined);
   });
 
@@ -114,6 +115,20 @@ describe('Kevo air quality', () => {
     const res = await agent.processVoiceInput("What's the air quality in Nairobi?");
     assert.equal(res.actionName, 'air_quality_unavailable');
   });
+
+  it('"air quality index in Paris" answers for Paris, not the saved last place', async () => {
+    const places: (string | undefined)[] = [];
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      weatherEnabled: () => true,
+      // Like main.ts: no place named means null (the saved last place), never a guess.
+      getAirQuality: async (place) => { places.push(place); return place ? `Air quality in ${place} is 42, which is Good.` : null; },
+    });
+    const res = await agent.processVoiceInput('air quality index in Paris');
+    assert.equal(res.actionName, 'air_quality');
+    assert.match(res.speechReply, /Air quality in Paris is 42/);
+    assert.deepEqual(places, ['Paris']);
+  });
 });
 
 describe('Kevo next holiday', () => {
@@ -139,6 +154,15 @@ describe('Kevo next holiday', () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+
+  // A fetch that never answers must fail at the timeout, not hang the voice turn.
+  // Runs before the success test below fills the cache; a short timeout keeps it fast.
+  it('fails fast when the holiday service never answers, instead of hanging', async () => {
+    const started = Date.now();
+    const res = await getNextHoliday('US', { fetchFn: () => new Promise<never>(() => {}), timeoutMs: 50 });
+    assert.ok(Date.now() - started < 5000, `took ${Date.now() - started}ms`);
+    assert.match('error' in res ? res.error : '', /did not answer/);
   });
 
   it('answers the next public holiday from Nager.Date, default country', async () => {
