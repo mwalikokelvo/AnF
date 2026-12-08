@@ -35,6 +35,7 @@
  * - convert_units: length, mass and temperature, offline
  * - random_advice: life advice and tips (online/offline)
  * - news_headlines: BBC top headlines (online, when online lookups are on)
+ * - crypto_price: current USD price of a major cryptocurrency via CoinGecko (online, when online lookups are on)
  * - recommend_similar: similar tracks from the Music Hub library
  * - playlist_create / playlist_add / playlist_play / playlist_list: voice playlist builder over the Music Hub playlists
  * - music_shuffle / music_repeat / music_playback_modes: voice shuffle and repeat over the Music Hub queue
@@ -69,6 +70,7 @@ import { spotifySearchUrl, formatSpotifySearchReply, formatSpotifySearchReplyWit
 import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
 import { fetchHeadlines } from './kevo-news';
+import { getCryptoPrice } from './kevo-crypto';
 import { recommendSimilar } from './kevo-recommend';
 import { formatPlaylistResult, formatPlaylistList } from './kevo-playlist';
 import { formatShuffleResult, formatRepeatResult, formatPlaybackModes } from './kevo-shuffle-repeat';
@@ -1287,6 +1289,37 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: result.ok ? 'success' : 'failure',
         verified: result.ok,
         data: result.items ? { items: result.items } : undefined,
+      };
+    },
+  },
+  {
+    name: 'crypto_price',
+    description: 'Reports the current USD price of a major cryptocurrency via CoinGecko (online, when online lookups are on).',
+    parameters: {
+      type: 'object',
+      properties: {
+        coin: { type: 'string', description: 'Cryptocurrency name or symbol, e.g. Bitcoin or ETH' },
+      },
+    },
+    execute: async (args: { coin?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('crypto_price');
+      const coin = args?.coin?.trim();
+      if (!coin) {
+        return {
+          handled: true,
+          actionName: 'crypto_price',
+          speechReply: 'Which coin would you like the price for, sir?',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const result = await getCryptoPrice(coin);
+      return {
+        handled: true,
+        actionName: 'crypto_price',
+        speechReply: result.speech,
+        status: result.ok ? 'success' : 'failure',
+        verified: result.ok,
       };
     },
   },
