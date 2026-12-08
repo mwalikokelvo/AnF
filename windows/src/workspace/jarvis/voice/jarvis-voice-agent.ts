@@ -42,6 +42,7 @@ import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, for
 import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
 import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
+import { parseDiscoveryRequest, discoverMusic, formatDiscoveryReply } from './kevo-discovery';
 import type { RepeatMode } from '../../audio-queue';
 import {
   createReminder,
@@ -347,7 +348,7 @@ export function stripLeadIn(text: string): string {
 /** "open Brave and play YouTube" is two requests. Only split where a new command starts ("rock and roll" stays one). */
 export function splitRequests(text: string): string[] {
   return text
-    .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock|date|air quality|air(?= (?:in|for|at|near|today|now|tonight|like)|$))|weather (?:in|for|today|tomorrow|now)|weather (?:this|next|coming) week|will it rain|chance of rain|when (?:does|is) the sun (?:rise|set)|when (?:is|does)(?: the)? (?:sunrise|sunset)|sun(?:rise|set)(?: time)?|next (?:public )?holidays?|when is (?:the )?next (?:public )?holidays?|what(?:'s| is) (?:the )?next (?:public )?holidays?|(?:how many days until|days until)|what day (?:is it|will it be)|tell me (?:a|another) joke|joke|flip (?:a|the) coin|roll (?:a |the |some )?(?:dice|die)|roll \w*d\d+|dj (?:for|something)|shuffle|turn shuffle (?:on|off)|turn (?:on|off) shuffle|repeat (?:this|the) (?:song|track)|repeat (?:all|off|on)|wake me|remind me|list (?:my |the )?(?:playlists|habits|to-do|todo|shopping|reminders|alarms|memories)|add .+ to (?:the |my )?(?:(?:shopping|to-do|todo) list|habits|playlist)|check off|(?:pomodoro|focus timer)(?: status)?|extend (?:the |my )?(?:pomodoro|focus)|cancel (?:the |my )?(?:pomodoro|focus timer|alarm|reminder)|stop (?:the )?stopwatch|stopwatch|(?:crypto|stock) price of|what(?:'s| is) the price of|(?:football|soccer|live) scores|what(?:'s| is) the score|what are the lyrics|lyrics(?: to| for)?|show(?: me)? the lyrics|sing along|find (?:a |some )?podcasts? (?:about|on)|podcasts? (?:about|on)|find (?:a |an |some )?(?:\w+ )?radio stations?|play (?:a |an )?(?:\w+ )?radio station|find .+ on spotify|spotify search|translate|define|convert|spell (?:the word )?|how (?:do you )?spell|remember\b|schedule (?:a |the )?(?:daily |morning )?briefing|create (?:a )?playlist|make a playlist|next (?:track|song)|previous (?:track|song)|(?:tell|give) me (?:the )?(?:latest )?(?:news|headlines)|(?:the )?(?:latest )?(?:news|headlines)|what(?:'s| is) (?:happening|the news|in the news)|trivia|quiz me|(?:ask|give|tell) me (?:a |another )?(?:trivia|quiz) question|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
+    .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock|date|air quality|air(?= (?:in|for|at|near|today|now|tonight|like)|$))|weather (?:in|for|today|tomorrow|now)|weather (?:this|next|coming) week|will it rain|chance of rain|when (?:does|is) the sun (?:rise|set)|when (?:is|does)(?: the)? (?:sunrise|sunset)|sun(?:rise|set)(?: time)?|next (?:public )?holidays?|when is (?:the )?next (?:public )?holidays?|what(?:'s| is) (?:the )?next (?:public )?holidays?|(?:how many days until|days until)|what day (?:is it|will it be)|tell me (?:a|another) joke|joke|flip (?:a|the) coin|roll (?:a |the |some )?(?:dice|die)|roll \w*d\d+|dj (?:for|something)|shuffle|turn shuffle (?:on|off)|turn (?:on|off) shuffle|repeat (?:this|the) (?:song|track)|repeat (?:all|off|on)|wake me|remind me|list (?:my |the )?(?:playlists|habits|to-do|todo|shopping|reminders|alarms|memories)|add .+ to (?:the |my )?(?:(?:shopping|to-do|todo) list|habits|playlist)|check off|(?:pomodoro|focus timer)(?: status)?|extend (?:the |my )?(?:pomodoro|focus)|cancel (?:the |my )?(?:pomodoro|focus timer|alarm|reminder)|stop (?:the )?stopwatch|stopwatch|(?:crypto|stock) price of|what(?:'s| is) the price of|(?:football|soccer|live) scores|what(?:'s| is) the score|what are the lyrics|lyrics(?: to| for)?|show(?: me)? the lyrics|sing along|find (?:a |some )?podcasts? (?:about|on)|podcasts? (?:about|on)|find (?:a |an |some )?(?:\w+ )?radio stations?|play (?:a |an )?(?:\w+ )?radio station|find .+ on spotify|spotify search|discover(?: new)? (?:music|songs?|tracks?)|find new music (?:like|about|on)|translate|define|convert|spell (?:the word )?|how (?:do you )?spell|remember\b|schedule (?:a |the )?(?:daily |morning )?briefing|create (?:a )?playlist|make a playlist|next (?:track|song)|previous (?:track|song)|(?:tell|give) me (?:the )?(?:latest )?(?:news|headlines)|(?:the )?(?:latest )?(?:news|headlines)|what(?:'s| is) (?:happening|the news|in the news)|trivia|quiz me|(?:ask|give|tell) me (?:a |another )?(?:trivia|quiz) question|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
     .map((part) => part.trim())
     .filter(Boolean)
     .slice(0, 3);
@@ -1454,6 +1455,15 @@ export class JarvisVoiceAgent {
     if (radioReq) {
       return this.online('radio_search', 'search radio stations', () => searchRadioStationsVoice(radioReq.query), (stations) =>
         formatRadioSearchReply(radioReq.query, stations),
+      );
+    }
+
+    // Online music discovery by voice: "find new music like Adele", "discover songs about love".
+    // Real tracks from Audius and iTunes, behind the online lookups switch. Discovery only — it names tracks, never claims playback.
+    const discoveryReq = parseDiscoveryRequest(lower);
+    if (discoveryReq) {
+      return this.online('music_discovery', 'discover new music', () => discoverMusic(discoveryReq.query), (results) =>
+        formatDiscoveryReply(discoveryReq.query, results),
       );
     }
 

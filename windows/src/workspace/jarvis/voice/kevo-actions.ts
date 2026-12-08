@@ -44,6 +44,7 @@
  * - listening_stats: most-played tracks/artists and total listening time from the Music Hub's heard-seconds record
  * - dj_mood_queue: DJ / mood queue from the Music Hub library by genre tags, deterministic shuffle when no tags match
  * - radio_search: internet radio search by tag or name on Radio Browser (search only — live radio cannot play in the desktop app yet)
+ * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -83,6 +84,7 @@ import { formatShuffleResult, formatRepeatResult, formatPlaybackModes } from './
 import { formatListeningStats, type ListeningStatsFocus } from './kevo-listening-stats';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
 import { searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
+import { discoverMusic, formatDiscoveryReply } from './kevo-discovery';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
 import {
@@ -1902,6 +1904,45 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         };
       } catch (err: any) {
         return lookupFailed('radio_search', `Radio search failed: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'discover_music',
+    description: 'Discovers new music like an artist or about a topic from Audius and the iTunes Search API and returns the top tracks. Discovery only: it names tracks, it never claims playback.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Artist to find music like, or topic to discover songs about' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('discover_music');
+      const q = (args?.query || '').trim();
+      if (!q) {
+        return {
+          handled: false,
+          actionName: 'discover_music',
+          speechReply: 'What should I discover music like, sir?',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      try {
+        const results = await discoverMusic(q, undefined, 3);
+        return {
+          handled: true,
+          actionName: 'discover_music',
+          speechReply: formatDiscoveryReply(q, results),
+          data: results,
+          status: 'success',
+          verified: true,
+          verificationDetails: `Found ${results.length} discovery(ies)`,
+        };
+      } catch (err: any) {
+        return lookupFailed('discover_music', `Music discovery failed: ${err?.message || String(err)}`);
       }
     },
   },

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, seededShuffle, MOOD_QUEUE_LIMIT, type Mood } from '../src/workspace/jarvis/voice/kevo-dj';
 import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from '../src/workspace/jarvis/voice/kevo-radio-search';
+import { parseDiscoveryRequest, discoverMusic, formatDiscoveryReply } from '../src/workspace/jarvis/voice/kevo-discovery';
 import { JarvisVoiceAgent, splitRequests, type JarvisActionContext } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { executeKevoAction } from '../src/workspace/jarvis/voice/kevo-actions';
 import type { TrackMeta } from '../src/workspace/jarvis/voice/kevo-recommend';
@@ -317,5 +318,159 @@ describe('Kevo: internet radio search by voice', () => {
   it('chaining splits a radio search from a following command', () => {
     assert.deepEqual(splitRequests('play music and find a jazz radio station'), ['play music', 'find a jazz radio station']);
     assert.deepEqual(splitRequests('tell me the time and play a news radio station'), ['tell me the time', 'play a news radio station']);
+  });
+});
+
+const AUDIUS_DISCOVERY_BODY = {
+  data: [
+    { id: 'a1', title: 'Midnight City', duration: 243, user: { name: 'M83', handle: 'm83' } },
+    { id: 'a2', title: 'Lo-Fi Study Beats', duration: 180, user: { handle: 'chillhop' } },
+    { id: 'a3', title: '', duration: 120, user: { name: 'No Title' } },
+  ],
+};
+
+const ITUNES_DISCOVERY_BODY = {
+  resultCount: 3,
+  results: [
+    { trackName: 'Midnight City', artistName: 'M83', collectionName: 'Hurry Up, We Are Dreaming' },
+    { trackName: 'Hello', artistName: 'Adele', collectionName: '25' },
+    { trackName: '', artistName: 'No Title', collectionName: 'X' },
+  ],
+};
+
+type DiscoveryMock = (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+function discoveryFetch(opts?: { failAudius?: boolean; failITunes?: boolean; failAll?: boolean }): DiscoveryMock {
+  return async (url: string) => {
+    if (opts?.failAll) throw new Error('network down');
+    if (url.includes('api.audius.co')) {
+      if (opts?.failAudius) throw new Error('audius down');
+      return { ok: true, status: 200, json: async () => AUDIUS_DISCOVERY_BODY };
+    }
+    if (url.includes('itunes.apple.com')) {
+      if (opts?.failITunes) throw new Error('itunes down');
+      return { ok: true, status: 200, json: async () => ITUNES_DISCOVERY_BODY };
+    }
+    return { ok: true, status: 200, json: async () => ({ data: [], results: [] }) };
+  };
+}
+
+function stubFetchDiscovery() {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    if (url.includes('api.audius.co')) return { ok: true, status: 200, json: async () => AUDIUS_DISCOVERY_BODY };
+    if (url.includes('itunes.apple.com')) return { ok: true, status: 200, json: async () => ITUNES_DISCOVERY_BODY };
+    return { ok: true, status: 200, json: async () => ({ data: [], results: [] }) };
+  }) as typeof fetch;
+  return () => {
+    globalThis.fetch = origFetch;
+  };
+}
+
+describe('Kevo: online music discovery by voice', () => {
+  it('parses discovery requests', () => {
+    assert.deepEqual(parseDiscoveryRequest('find new music like Adele'), { query: 'Adele' });
+    assert.deepEqual(parseDiscoveryRequest('discover songs about love'), { query: 'love' });
+    assert.deepEqual(parseDiscoveryRequest('find music like M83'), { query: 'M83' });
+    assert.deepEqual(parseDiscoveryRequest('discover new tracks about summer'), { query: 'summer' });
+    assert.deepEqual(parseDiscoveryRequest('show me music similar to Daft Punk'), { query: 'Daft Punk' });
+    assert.deepEqual(parseDiscoveryRequest('find songs on heartbreak'), { query: 'heartbreak' });
+    assert.deepEqual(parseDiscoveryRequest('kevo, discover songs about love please'), { query: 'love' });
+  });
+
+  it('does not mistake other requests for discovery', () => {
+    assert.equal(parseDiscoveryRequest('find new music'), null);
+    assert.equal(parseDiscoveryRequest('discover music'), null);
+    assert.equal(parseDiscoveryRequest('play music like this'), null);
+    assert.equal(parseDiscoveryRequest('search spotify for Adele'), null);
+    assert.equal(parseDiscoveryRequest('find a podcast about jazz'), null);
+    assert.equal(parseDiscoveryRequest('find new books like Dune'), null);
+  });
+
+  it('merges Audius and iTunes, de-duplicates, and caps at 3', async () => {
+    const results = await discoverMusic('M83', discoveryFetch());
+    assert.equal(results.length, 3);
+    assert.deepEqual(results[0], { title: 'Midnight City', artist: 'M83', source: 'Audius' });
+    assert.deepEqual(results[1], { title: 'Lo-Fi Study Beats', artist: 'chillhop', source: 'Audius' });
+    assert.deepEqual(results[2], { title: 'Hello', artist: 'Adele', source: 'iTunes' });
+  });
+
+  it('uses the other service when one does not answer', async () => {
+    const itunesOnly = await discoverMusic('Adele', discoveryFetch({ failAudius: true }));
+    assert.equal(itunesOnly.length, 2);
+    assert.ok(itunesOnly.every((t) => t.source === 'iTunes'));
+    const audiusOnly = await discoverMusic('M83', discoveryFetch({ failITunes: true }));
+    assert.equal(audiusOnly.length, 2);
+    assert.ok(audiusOnly.every((t) => t.source === 'Audius'));
+  });
+
+  it('returns no discoveries when both services answer with none', async () => {
+    const empty: DiscoveryMock = async () => ({ ok: true, status: 200, json: async () => ({ data: [], results: [] }) });
+    assert.deepEqual(await discoverMusic('zzzzz', empty), []);
+  });
+
+  it('throws honestly when neither service answers', async () => {
+    await assert.rejects(() => discoverMusic('Adele', discoveryFetch({ failAll: true })), /did not answer/);
+  });
+
+  it('formats discovery results for speech, top 3 only', () => {
+    const results = [
+      { title: 'Midnight City', artist: 'M83', source: 'Audius' as const },
+      { title: 'Hello', artist: 'Adele', source: 'iTunes' as const },
+    ];
+    const reply = formatDiscoveryReply('M83', results);
+    assert.ok(reply.startsWith('I found 2 new tracks like M83, sir.'));
+    assert.ok(reply.includes('1. Midnight City by M83 (Audius)'));
+    assert.ok(reply.includes('2. Hello by Adele (iTunes)'));
+    assert.equal(formatDiscoveryReply('M83', []), "I couldn't find any new music like M83, sir.");
+  });
+
+  it('discovers music through the dispatcher', async () => {
+    const restore = stubFetchDiscovery();
+    try {
+      const agent = new JarvisVoiceAgent({ switchView: () => {}, onlineLookupsEnabled: () => true });
+      const res = await agent.processVoiceInput('find new music like Adele');
+      assert.equal(res.handled, true);
+      assert.equal(res.actionName, 'music_discovery');
+      assert.ok(res.speechReply.includes('Midnight City by M83'));
+      assert.ok(res.speechReply.includes('Hello by Adele'));
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses discovery when online lookups are off', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {}, onlineLookupsEnabled: () => false });
+    const res = await agent.processVoiceInput('discover songs about love');
+    assert.equal(res.status, 'failure');
+    assert.ok(res.speechReply.includes('Online lookups are off'));
+  });
+
+  it('executes discover_music via executeKevoAction', async () => {
+    const restore = stubFetchDiscovery();
+    try {
+      const result = await executeKevoAction('discover_music', { query: 'Adele' }, {
+        switchView: () => {},
+        onlineLookupsEnabled: () => true,
+      });
+      assert.equal(result.handled, true);
+      assert.equal(result.actionName, 'discover_music');
+      assert.equal(result.status, 'success');
+      assert.ok(result.speechReply.includes('Midnight City'));
+
+      const empty = await executeKevoAction('discover_music', { query: '' }, {
+        switchView: () => {},
+        onlineLookupsEnabled: () => true,
+      });
+      assert.equal(empty.status, 'failure');
+      assert.equal(empty.reason, 'INVALID_ARGUMENT');
+    } finally {
+      restore();
+    }
+  });
+
+  it('chaining splits a discovery request from a following command', () => {
+    assert.deepEqual(splitRequests('find new music like Adele and tell me the time'), ['find new music like Adele', 'tell me the time']);
+    assert.deepEqual(splitRequests('play music and discover songs about love'), ['play music', 'discover songs about love']);
   });
 });
