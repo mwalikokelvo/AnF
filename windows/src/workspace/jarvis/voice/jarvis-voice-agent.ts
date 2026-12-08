@@ -32,6 +32,9 @@ import { parseSpotifySearchRequest, spotifySearchUrl, formatSpotifySearchReply }
 import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
+import { getCryptoPrice, isCryptoRequest } from './kevo-crypto';
+import { getStockQuote, parseStockRequest } from './kevo-stocks';
+import { getSportsScores, isSportsRequest } from './kevo-sports';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
@@ -1164,6 +1167,35 @@ export class JarvisVoiceAgent {
       const news = await fetchHeadlines();
       if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
       return { handled: true, actionName: 'news_headlines', speechReply: news.speech, status: news.ok ? 'success' : 'failure', verified: news.ok, data: news.items ? { items: news.items } : undefined };
+    }
+
+    // Crypto prices (free CoinGecko, no key): "crypto price of Bitcoin", "what's the price of ethereum".
+    const coin = isCryptoRequest(lower);
+    if (coin) {
+      if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: 'crypto_price', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      const asked = this.generation;
+      const price = await getCryptoPrice(coin);
+      if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+      return { handled: true, actionName: 'crypto_price', speechReply: price.speech, status: price.ok ? 'success' : 'failure', verified: price.ok };
+    }
+
+    // Stock quotes (Yahoo Finance chart API, no key): "stock price of AAPL", "what's the stock price of MSFT".
+    const ticker = parseStockRequest(lower);
+    if (ticker) {
+      if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: 'stock_quote', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      const asked = this.generation;
+      const quote = await getStockQuote(ticker);
+      if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+      return { handled: true, actionName: 'stock_quote', speechReply: quote.speech, status: quote.ok ? 'success' : 'failure', verified: quote.ok, data: quote.price !== undefined ? { symbol: quote.symbol, price: quote.price } : undefined };
+    }
+
+    // Football scores (ESPN scoreboard, no key): "what's the score", "football scores", "live scores".
+    if (isSportsRequest(lower)) {
+      if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: 'sports_scores', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      const asked = this.generation;
+      const scores = await getSportsScores();
+      if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+      return { handled: true, actionName: 'sports_scores', speechReply: scores.speech, status: scores.ok ? 'success' : 'failure', verified: scores.ok, data: scores.scores ? { scores: scores.scores } : undefined };
     }
 
     if (isCoinFlipRequest(lower)) {
