@@ -18,6 +18,9 @@
  * - previous_track: go back to the previous track
  * - timer_set: set countdown timer
  * - timer_cancel: cancel timer
+ * - pomodoro_start / pomodoro_status / pomodoro_extend / pomodoro_pause / pomodoro_resume / pomodoro_cancel: voice control for the dashboard Pomodoro engine
+ * - set_alarm / list_alarms / cancel_alarm: alarms as reminders in the persistent schedule store
+ * - todo_add / todo_list / todo_complete / todo_clear_completed / todo_clear_all: voice to-do list
  * - take_note: save note to vault
  * - search_notes: search notes in vault
  * - change_voice: change Kevo's spoken voice
@@ -42,6 +45,16 @@ import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber } from './kevo-randomizer';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
 import { setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
+import {
+  startPomodoroVoice,
+  getPomodoroVoiceStatus,
+  extendPomodoroVoice,
+  pausePomodoroVoice,
+  resumePomodoroVoice,
+  cancelPomodoroVoice,
+} from './kevo-pomodoro';
+import { setAlarm, listAlarms, cancelAlarm } from './kevo-alarm';
+import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
 import { ONLINE_LOOKUPS_OFF } from './kevo-online';
 import { wikipediaSummary } from './kevo-wikipedia';
 import { lookupWord, formatDefinition } from './kevo-dictionary';
@@ -1909,6 +1922,277 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: missing ? 'failure' : 'success',
         verified: !missing,
         ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+  {
+    name: 'pomodoro_start',
+    description: 'Starts a Pomodoro focus timer (default 25 minutes) or a short/long break.',
+    parameters: {
+      type: 'object',
+      properties: {
+        minutes: { type: 'number', description: 'Focus or break length in minutes (default 25)' },
+        label: { type: 'string', description: 'What the focus session is for' },
+        mode: { type: 'string', description: 'focus, short-break or long-break' },
+      },
+    },
+    execute: async (args: { minutes?: number; label?: string; mode?: 'focus' | 'short-break' | 'long-break' }, ctx: JarvisActionContext) => {
+      if (ctx?.dryRun) {
+        return {
+          handled: true,
+          actionName: 'pomodoro_start',
+          speechReply: `Pomodoro started: ${args?.minutes || 25} minutes of focus, sir.`,
+          status: 'success',
+          verified: true,
+        };
+      }
+      const reply = startPomodoroVoice(args?.minutes, args?.label, args?.mode, (msg) => {
+        ctx?.announce?.(msg);
+      });
+      return {
+        handled: true,
+        actionName: 'pomodoro_start',
+        speechReply: reply,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'pomodoro_status',
+    description: 'Reports the current Pomodoro / focus timer status.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'pomodoro_status',
+      speechReply: getPomodoroVoiceStatus(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'pomodoro_extend',
+    description: 'Adds minutes to the running Pomodoro / focus timer.',
+    parameters: {
+      type: 'object',
+      properties: {
+        minutes: { type: 'number', description: 'Minutes to add' },
+      },
+      required: ['minutes'],
+    },
+    execute: async (args: { minutes: number }) => {
+      const reply = extendPomodoroVoice(args?.minutes);
+      const missing = /No pomodoro is running/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'pomodoro_extend',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+        ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+  {
+    name: 'pomodoro_pause',
+    description: 'Pauses the running Pomodoro / focus timer.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      const reply = pausePomodoroVoice();
+      const missing = /not running|No pomodoro/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'pomodoro_pause',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+      };
+    },
+  },
+  {
+    name: 'pomodoro_resume',
+    description: 'Resumes a paused Pomodoro / focus timer.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      const reply = resumePomodoroVoice();
+      const missing = /not paused|No pomodoro/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'pomodoro_resume',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+      };
+    },
+  },
+  {
+    name: 'pomodoro_cancel',
+    description: 'Cancels the running Pomodoro / focus timer.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      const reply = cancelPomodoroVoice();
+      const missing = /No pomodoro is running/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'pomodoro_cancel',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+      };
+    },
+  },
+  {
+    name: 'set_alarm',
+    description: 'Sets an alarm for a clock time (e.g. "7 AM"), as a reminder in the persistent schedule store.',
+    parameters: {
+      type: 'object',
+      properties: {
+        time: { type: 'string', description: 'Clock time, e.g. "7 AM", "7:30 PM", "noon"' },
+        label: { type: 'string', description: 'What the alarm is for' },
+        daily: { type: 'boolean', description: 'Repeat every day when true' },
+      },
+      required: ['time'],
+    },
+    execute: async (args: { time: string; label?: string; daily?: boolean }) => {
+      const res = await setAlarm(args?.time, args?.label, args?.daily);
+      return {
+        handled: res.ok,
+        actionName: 'set_alarm',
+        speechReply: res.speech,
+        status: res.ok ? 'success' : 'failure',
+        verified: res.ok,
+      };
+    },
+  },
+  {
+    name: 'list_alarms',
+    description: 'Lists the alarms currently set.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'list_alarms',
+      speechReply: await listAlarms(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'cancel_alarm',
+    description: 'Cancels an alarm by time or label, or all alarms.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Time or label to match, or "all"' },
+      },
+    },
+    execute: async (args: { query?: string }) => {
+      const res = await cancelAlarm(args?.query || 'all');
+      return {
+        handled: res.ok,
+        actionName: 'cancel_alarm',
+        speechReply: res.speech,
+        status: res.ok ? 'success' : 'failure',
+        verified: res.ok,
+        ...(res.ok ? {} : { reason: 'NOT_FOUND' as const }),
+      };
+    },
+  },
+  {
+    name: 'todo_add',
+    description: 'Adds a task to the to-do list.',
+    parameters: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', description: 'Task description' },
+      },
+      required: ['task'],
+    },
+    execute: async (args: { task: string }, ctx: JarvisActionContext) => {
+      if (ctx?.dryRun) {
+        return {
+          handled: true,
+          actionName: 'todo_add',
+          speechReply: `Added ${String(args?.task || '').trim()} to your to-do list.`,
+          status: 'success',
+          verified: true,
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'todo_add',
+        speechReply: addTodo(args?.task),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'todo_list',
+    description: 'Reads out the open to-do items.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'todo_list',
+      speechReply: listTodos(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'todo_complete',
+    description: 'Marks a to-do item as done, by task text, id or number.',
+    parameters: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', description: 'Task text, id or number (e.g. "task 2")' },
+      },
+      required: ['task'],
+    },
+    execute: async (args: { task: string }) => {
+      const reply = completeTodo(args?.task || '');
+      const missing = /could not find that open task/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'todo_complete',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+        ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+  {
+    name: 'todo_clear_completed',
+    description: 'Clears completed tasks from the to-do list.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'todo_clear_completed',
+      speechReply: clearCompletedTodos(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'todo_clear_all',
+    description: 'Clears all tasks from the to-do list.',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: Record<string, never>, ctx: JarvisActionContext) => {
+      if (ctx?.dryRun) {
+        return {
+          handled: true,
+          actionName: 'todo_clear_all',
+          speechReply: 'Cleared your to-do list, sir.',
+          status: 'success',
+          verified: true,
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'todo_clear_all',
+        speechReply: clearTodoList(),
+        status: 'success',
+        verified: true,
       };
     },
   },

@@ -148,6 +148,20 @@ export class PomodoroSession {
     this.notify();
   }
 
+  /**
+   * Adds minutes to a running or paused session (voice "extend my pomodoro
+   * by 5 minutes"). Returns false when nothing is active to extend.
+   */
+  public extend(minutes: number): boolean {
+    if (!Number.isFinite(minutes) || minutes <= 0) return false;
+    if (this.state !== 'running' && this.state !== 'paused') return false;
+    const seconds = Math.round(minutes * 60);
+    this.remainingSeconds += seconds;
+    this.totalSeconds += seconds;
+    this.notify();
+    return true;
+  }
+
   public tick(): void {
     if (this.remainingSeconds > 0) {
       this.remainingSeconds--;

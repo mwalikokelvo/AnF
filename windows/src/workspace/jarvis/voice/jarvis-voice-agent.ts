@@ -13,6 +13,15 @@ import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
 import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
 import { parseSpellingRequest, spellWord, phoneticSpelling } from './kevo-spelling';
 import { parseSleepTimerRequest, setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
+import {
+  parsePomodoroRequest,
+  startPomodoroVoice,
+  getPomodoroVoiceStatus,
+  extendPomodoroVoice,
+  pausePomodoroVoice,
+  resumePomodoroVoice,
+  cancelPomodoroVoice,
+} from './kevo-pomodoro';
 import { parseTimezoneRequest, placeName, timeInPlace } from './kevo-timezone';
 import { answerTrivia, askTrivia, fetchTrivia, isTriviaRequest, type TriviaQuestion } from './kevo-trivia';
 import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
@@ -36,6 +45,8 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
+import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm } from './kevo-alarm';
+import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
 import { kevoLinkBus } from '../kevo-link-bus';
 
 export type JarvisAskAiResult =
@@ -415,6 +426,26 @@ export class JarvisVoiceAgent {
       }
     }
 
+    // Pomodoro / focus timer, on the dashboard's engine ("start a pomodoro
+    // for 25 minutes", "pomodoro status", "extend my pomodoro by 5 minutes",
+    // "cancel the pomodoro"). Before the generic timer branch: "start a
+    // focus timer" names a timer, but it is a Pomodoro request, not a
+    // countdown timer.
+    const pomodoroRequest = parsePomodoroRequest(lower);
+    if (pomodoroRequest) {
+      if (pomodoroRequest.action === 'cancel') return done('pomodoro_cancel', cancelPomodoroVoice());
+      if (pomodoroRequest.action === 'pause') return done('pomodoro_pause', pausePomodoroVoice());
+      if (pomodoroRequest.action === 'resume') return done('pomodoro_resume', resumePomodoroVoice());
+      if (pomodoroRequest.action === 'status') return done('pomodoro_status', getPomodoroVoiceStatus());
+      if (pomodoroRequest.action === 'extend') return done('pomodoro_extend', extendPomodoroVoice(pomodoroRequest.minutes));
+      return done(
+        'pomodoro_start',
+        startPomodoroVoice(pomodoroRequest.minutes, pomodoroRequest.label, pomodoroRequest.mode, (msg) => {
+          this.context.announce?.(msg);
+        }),
+      );
+    }
+
     if (/\b(cancel|stop|clear)\b.*\btimers?\b/.test(lower)) {
       const count = this.timers.size;
       this.timers.forEach(clearTimeout);
@@ -751,6 +782,35 @@ export class JarvisVoiceAgent {
       }
     }
 
+    // Fast path for alarms ("wake me at 7 AM", "set an alarm for 7 AM").
+    // An alarm is a reminder in the persistent schedule store, so it
+    // survives reloads and fires through the reminder alerts.
+    const alarmRequest = parseAlarmRequest(lower);
+    if (alarmRequest) {
+      if (alarmRequest.action === 'list') {
+        return { handled: true, actionName: 'list_alarms', speechReply: await listAlarms(), status: 'success', verified: true };
+      }
+      if (alarmRequest.action === 'cancel') {
+        const res = await cancelAlarm(alarmRequest.query);
+        return {
+          handled: res.ok,
+          actionName: 'cancel_alarm',
+          speechReply: res.speech,
+          status: res.ok ? 'success' : 'failure',
+          verified: res.ok,
+          ...(res.ok ? {} : { reason: 'NOT_FOUND' as const }),
+        };
+      }
+      const res = await setAlarm(alarmRequest.time, alarmRequest.label, alarmRequest.daily);
+      return {
+        handled: res.ok,
+        actionName: 'set_alarm',
+        speechReply: res.speech,
+        status: res.ok ? 'success' : 'failure',
+        verified: res.ok,
+      };
+    }
+
     // Fast path for shopping / grocery list
     const shopText = text
       .trim()
@@ -804,6 +864,67 @@ export class JarvisVoiceAgent {
         verified: !missing,
         ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
       };
+    }
+
+    // Fast path for the voice to-do list ("add write report to my to-do
+    // list", "complete task 2", "clear completed tasks"). The dashboard
+    // tasks are checkboxes in vault drafts, not a list store, so this is
+    // its own list, persisted like the shopping list.
+    const addTodoMatch = /^add\s+(.+?)\s+to\s+(?:the\s+|my\s+)?(?:to-?do|todo)\s+list$/i.exec(shopText)
+      || /^add\s+(.+?)\s+to\s+(?:the\s+|my\s+)?tasks$/i.exec(shopText);
+    if (addTodoMatch) {
+      const task = addTodoMatch[1].trim();
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'todo_add', speechReply: `Added ${task} to your to-do list.`, status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'todo_add', speechReply: addTodo(task), status: 'success', verified: true };
+    }
+    const listTodoMatch = /^(?:what(?:'s|\s+is)\s+on\s+(?:the\s+|my\s+)?(?:to-?do|todo)\s+list|(?:list|read|show|check)\s+(?:the\s+|my\s+)?(?:to-?do|todo)\s+list)$/i.exec(shopText)
+      || /^(?:(?:what are|list|show|check)\s+(?:my\s+)?tasks|what(?:'s|\s+is)\s+on\s+(?:my\s+)?tasks)$/i.exec(shopText);
+    if (listTodoMatch) {
+      return { handled: true, actionName: 'todo_list', speechReply: listTodos(), status: 'success', verified: true };
+    }
+    const completeTodoMatch = /^(?:complete|finish|done with)\s+(.+)$/i.exec(shopText)
+      || /^mark\s+(.+?)\s+(?:as\s+)?(?:done|complete|finished)$/i.exec(shopText)
+      || /^check\s+off\s+(.+)$/i.exec(shopText);
+    if (completeTodoMatch) {
+      const task = completeTodoMatch[1].trim();
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'todo_complete', speechReply: `Marked ${task} complete, sir.`, status: 'success', verified: true };
+      }
+      const reply = completeTodo(task);
+      const missing = /could not find that open task/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'todo_complete',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+        ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    }
+    const clearDoneMatch = /^(?:clear|remove)\s+(?:the\s+)?(?:completed|done|finished)\s+(?:tasks|to-?dos?|items)$/i.exec(shopText);
+    if (clearDoneMatch) {
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'todo_clear_completed', speechReply: 'Cleared your completed tasks, sir.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'todo_clear_completed', speechReply: clearCompletedTodos(), status: 'success', verified: true };
+    }
+    const clearTodoMatch = /^(?:clear|empty)\s+(?:the\s+|my\s+)?(?:to-?do|todo)\s+list$/i.exec(shopText);
+    if (clearTodoMatch) {
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'todo_clear_all', speechReply: 'Cleared your to-do list, sir.', status: 'success', verified: true };
+      }
+      this.setPendingApproval({
+        id: `clear-todo-${Date.now()}`,
+        action: 'todo_clear_all',
+        summary: 'Clear your entire to-do list',
+        answer: async (approved) => {
+          this.setPendingApproval(null);
+          if (approved) clearTodoList();
+        },
+      });
+      return { handled: true, actionName: 'approval_requested', speechReply: 'Clear your entire to-do list? Say yes to confirm or no to cancel.', status: 'success', verified: true };
     }
 
     // Right after an app was not found, a short name on its own ("Brave browser") is the app to open.
