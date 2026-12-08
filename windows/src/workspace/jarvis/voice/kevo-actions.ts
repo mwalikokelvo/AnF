@@ -64,6 +64,7 @@ import { lookupWord, formatDefinition } from './kevo-dictionary';
 import { currencyCode, convertCurrency, formatConversion } from './kevo-currency';
 import { formatWhatsPlaying } from './kevo-whats-playing';
 import { formatLyricsReply, trackLabel } from './kevo-lyrics';
+import { searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
 import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
 import { fetchHeadlines } from './kevo-news';
@@ -1689,6 +1690,45 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         };
       } catch (err: any) {
         return lookupFailed('lyrics', `I could not look up the lyrics: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'podcast_search',
+    description: 'Searches real podcasts by topic or name on the iTunes Search API and returns speech-friendly results.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Topic or name to search podcasts for' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('podcast_search');
+      const q = (args?.query || '').trim();
+      if (!q) {
+        return {
+          handled: false,
+          actionName: 'podcast_search',
+          speechReply: 'What should I search podcasts for, sir?',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      try {
+        const results = await searchPodcasts(q, undefined, 5);
+        return {
+          handled: true,
+          actionName: 'podcast_search',
+          speechReply: formatPodcastSearchReply(q, results),
+          data: results,
+          status: 'success',
+          verified: true,
+          verificationDetails: `Found ${results.length} podcast(s)`,
+        };
+      } catch (err: any) {
+        return lookupFailed('podcast_search', `Podcast search failed: ${err?.message || String(err)}`);
       }
     },
   },

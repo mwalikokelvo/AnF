@@ -27,6 +27,7 @@ import { answerTrivia, askTrivia, fetchTrivia, isTriviaRequest, type TriviaQuest
 import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
 import { isWhatsPlayingRequest, formatWhatsPlaying } from './kevo-whats-playing';
 import { parseLyricsRequest, formatLyricsReply, trackLabel } from './kevo-lyrics';
+import { parsePodcastSearchRequest, searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
 import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
@@ -626,7 +627,7 @@ export class JarvisVoiceAgent {
    * An answer from an online service, behind the online lookups switch. `say` runs only when the answer is still
    * wanted: Stop pressed or a new conversation while it was on its way leaves nothing said or kept.
    */
-  private async online<T>(kind: 'translate' | 'trivia' | 'today_in_history', what: string, ask: () => Promise<T>, say: (answer: T) => string): Promise<ActionResult> {
+  private async online<T>(kind: 'translate' | 'trivia' | 'today_in_history' | 'podcast_search', what: string, ask: () => Promise<T>, say: (answer: T) => string): Promise<ActionResult> {
     if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: kind, speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
     const asked = this.generation;
     try {
@@ -1516,6 +1517,15 @@ export class JarvisVoiceAgent {
         const errMsg = err?.message || String(err);
         return { handled: true, actionName: 'lyrics', speechReply: `I could not look up the lyrics: ${errMsg}`, status: 'failure', verified: false, error: errMsg, reason: 'EXECUTION_FAILED' };
       }
+    }
+
+    // Podcast search by voice: "search podcasts for Roman history", "find a podcast about space".
+    // Real shows from the iTunes Search API, behind the online lookups switch.
+    const podcastQuery = parsePodcastSearchRequest(lower);
+    if (podcastQuery) {
+      return this.online('podcast_search', 'search podcasts', () => searchPodcasts(podcastQuery), (results) =>
+        formatPodcastSearchReply(podcastQuery, results),
+      );
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.

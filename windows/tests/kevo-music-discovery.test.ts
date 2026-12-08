@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLyricsRequest, formatLyricsReply, firstLyricLines, trackLabel } from '../src/workspace/jarvis/voice/kevo-lyrics';
+import { parsePodcastSearchRequest, searchPodcasts, formatPodcastSearchReply, type PodcastResult } from '../src/workspace/jarvis/voice/kevo-podcasts';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { executeKevoAction } from '../src/workspace/jarvis/voice/kevo-actions';
 
@@ -154,5 +155,146 @@ describe('Kevo: lyrics by voice', () => {
     const off = await executeKevoAction('lyrics', {}, { ...context, onlineLookupsEnabled: () => false });
     assert.equal(off.status, 'failure');
     assert.ok(off.speechReply.includes('Online lookups are off'));
+  });
+});
+
+const ITUNES_BODY = {
+  resultCount: 2,
+  results: [
+    { collectionName: 'The History of Rome', artistName: 'Mike Duncan', feedUrl: 'https://example.com/rome.xml', trackCount: 189, collectionViewUrl: 'https://example.com/rome' },
+    { collectionName: 'Hardcore History', artistName: 'Dan Carlin', feedUrl: 'https://example.com/hh.xml', trackCount: 74 },
+  ],
+};
+
+function stubFetch(body: unknown, ok = true, status = 200) {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () => ({ ok, status, json: async () => body })) as typeof fetch;
+  return () => {
+    globalThis.fetch = origFetch;
+  };
+}
+
+describe('Kevo: podcast search by voice', () => {
+  it('parses podcast search requests', () => {
+    assert.equal(parsePodcastSearchRequest('search podcasts for Roman history'), 'Roman history');
+    assert.equal(parsePodcastSearchRequest('search podcast for space'), 'space');
+    assert.equal(parsePodcastSearchRequest('find a podcast about space'), 'space');
+    assert.equal(parsePodcastSearchRequest('find podcasts on cooking'), 'cooking');
+    assert.equal(parsePodcastSearchRequest('search for podcasts about true crime'), 'true crime');
+    assert.equal(parsePodcastSearchRequest('look for a podcast about chess'), 'chess');
+    assert.equal(parsePodcastSearchRequest('podcasts about history'), 'history');
+    assert.equal(parsePodcastSearchRequest("kevo, search podcasts for jazz please"), 'jazz');
+  });
+
+  it('does not mistake other requests for podcast search', () => {
+    assert.equal(parsePodcastSearchRequest('search podcasts'), null);
+    assert.equal(parsePodcastSearchRequest('play a podcast'), null);
+    assert.equal(parsePodcastSearchRequest('search music for jazz'), null);
+    assert.equal(parsePodcastSearchRequest('what podcasts do I follow'), null);
+  });
+
+  it('searches iTunes and maps only real fields', async () => {
+    const restore = stubFetch(ITUNES_BODY);
+    try {
+      const results = await searchPodcasts('roman history');
+      assert.equal(results.length, 2);
+      assert.equal(results[0].collectionName, 'The History of Rome');
+      assert.equal(results[0].artistName, 'Mike Duncan');
+      assert.equal(results[0].trackCount, 189);
+      assert.equal(results[1].collectionName, 'Hardcore History');
+      assert.deepEqual(await searchPodcasts(''), []);
+      assert.deepEqual(await searchPodcasts('   '), []);
+    } finally {
+      restore();
+    }
+  });
+
+  it('returns an empty list when the catalogue has no matches', async () => {
+    const restore = stubFetch({ resultCount: 0, results: [] });
+    try {
+      assert.deepEqual(await searchPodcasts('zzzqqq'), []);
+    } finally {
+      restore();
+    }
+  });
+
+  it('throws honestly when the service does not answer', async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (() => Promise.reject(new Error('network'))) as typeof fetch;
+    try {
+      await assert.rejects(() => searchPodcasts('history'), /iTunes podcast search did not answer/);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+    const restore = stubFetch({}, false, 500);
+    try {
+      await assert.rejects(() => searchPodcasts('history'), /HTTP 500/);
+    } finally {
+      restore();
+    }
+  });
+
+  it('formats podcast results for speech, top 3 only', () => {
+    const shows: PodcastResult[] = [
+      { collectionName: 'Show One', artistName: 'Host A' },
+      { collectionName: 'Show Two' },
+      { collectionName: 'Show Three', artistName: 'Host C' },
+      { collectionName: 'Show Four', artistName: 'Host D' },
+    ];
+    const reply = formatPodcastSearchReply('history', shows);
+    assert.ok(reply.startsWith('I found 4 podcasts about history, sir.'));
+    assert.ok(reply.includes('1. Show One by Host A'));
+    assert.ok(reply.includes('2. Show Two'));
+    assert.ok(reply.includes('3. Show Three by Host C'));
+    assert.ok(!reply.includes('Show Four'));
+    assert.equal(formatPodcastSearchReply('history', []), "I couldn't find any podcasts about history, sir.");
+    assert.equal(
+      formatPodcastSearchReply('jazz', [{ collectionName: 'Jazz Notes', artistName: 'Blue' }]),
+      'I found 1 podcast about jazz, sir. 1. Jazz Notes by Blue.',
+    );
+  });
+
+  it('answers podcast search through the dispatcher', async () => {
+    const restore = stubFetch(ITUNES_BODY);
+    try {
+      const agent = new JarvisVoiceAgent({ switchView: () => {}, onlineLookupsEnabled: () => true });
+      const res = await agent.processVoiceInput('search podcasts for Roman history');
+      assert.equal(res.handled, true);
+      assert.equal(res.actionName, 'podcast_search');
+      assert.ok(res.speechReply.includes('The History of Rome by Mike Duncan'));
+      assert.ok(res.speechReply.includes('Hardcore History by Dan Carlin'));
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses podcast search when online lookups are off', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {}, onlineLookupsEnabled: () => false });
+    const res = await agent.processVoiceInput('search podcasts for history');
+    assert.equal(res.status, 'failure');
+    assert.ok(res.speechReply.includes('Online lookups are off'));
+  });
+
+  it('executes podcast_search via executeKevoAction', async () => {
+    const restore = stubFetch(ITUNES_BODY);
+    try {
+      const result = await executeKevoAction('podcast_search', { query: 'roman history' }, {
+        switchView: () => {},
+        onlineLookupsEnabled: () => true,
+      });
+      assert.equal(result.handled, true);
+      assert.equal(result.actionName, 'podcast_search');
+      assert.ok(result.speechReply.includes('The History of Rome'));
+      assert.equal(result.status, 'success');
+
+      const empty = await executeKevoAction('podcast_search', { query: '' }, {
+        switchView: () => {},
+        onlineLookupsEnabled: () => true,
+      });
+      assert.equal(empty.status, 'failure');
+      assert.equal(empty.reason, 'INVALID_ARGUMENT');
+    } finally {
+      restore();
+    }
   });
 });
