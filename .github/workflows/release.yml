@@ -1,18 +1,282 @@
-name: Release (build check)
+# Builds and publishes an AnF release from GitHub's runners.
+#
+# Start it from the Actions tab (Release > Run workflow, version 0.1.67) or with
+#   gh workflow run release.yml -f version=0.1.67
+# once main carries that version (all three version files must say it: see the
+# check job). The release and its tag v<version> are created at the end, on the
+# commit that was built. Pushing a v* tag also runs it.
+#
+# This replaces the old release.yml, which only verified the macOS NotchBuddy
+# build on a clean machine. That check is preserved below as the
+# macos-build-check job, so nothing is lost.
+#
+# What it ships (v1): the Windows installer + portable zip, and the Linux
+# AppImage, .deb and .rpm — all built on GitHub runners from main.
+# What it does NOT ship (v1): Android (its release-APK signing path is
+# unverified — see the apply guide) and macOS (the Tauri app is Windows +
+# Linux; macOS is the separate NotchBuddy Swift app, checked only).
+# The Windows installer is unsigned in v1 (same as 0.1.66); the release notes
+# say so and tell the user to verify the SHA-256 first.
+#
+# The build jobs run the same commands the repo's own Windows and Linux
+# workflows use (prepare-offline.ps1 / prepare-media.ps1 / prepare-linux.mjs,
+# npm run pack). They run the CI-scope tests (npm test, cargo test --locked,
+# check-release.mjs); the heavier kevo-ears workspace suite and the offline
+# strace gate stay in windows.yml / linux.yml, which already run them on
+# every push to main. The Kevo model itself is downloaded by the app at
+# runtime (Settings > Offline models), never bundled here.
+name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release; main must already carry it (for example 0.1.67)
+        required: true
 
 permissions:
-  contents: read
+  contents: write
 
-# Notarization is done locally with scripts/release.sh.
-# This workflow only verifies the build compiles on a clean machine.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  build-check:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check the version
+        id: version
+        run: |
+          wanted="${{ github.event.inputs.version || '' }}"
+          if [ -z "$wanted" ]; then wanted="${GITHUB_REF_NAME#v}"; fi
+          wanted="${wanted#v}"
+          conf=$(node -p "require('./windows/src-tauri/tauri.conf.json').version")
+          pkg=$(node -p "require('./windows/package.json').version")
+          cargo=$(sed -nE 's/^version\s*=\s*"(.+)"/\1/p' windows/Cargo.toml | head -1)
+          echo "wanted=$wanted tauri.conf=$conf package.json=$pkg Cargo.toml=$cargo"
+          bad=""
+          [ "$wanted" = "$conf" ]  || bad="$bad tauri.conf.json says $conf;"
+          [ "$wanted" = "$pkg" ]   || bad="$bad package.json says $pkg;"
+          [ "$wanted" = "$cargo" ] || bad="$bad Cargo.toml says $cargo;"
+          if [ -n "$bad" ]; then echo "::error title=Release check::wanted $wanted but$bad"; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" != "tag" ] && git tag --list "v$wanted" | grep -q .; then
+            echo "::error title=Release check::v$wanted is already released."
+            exit 1
+          fi
+          echo "version=$wanted" >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            windows/target
+          key: windows-cargo-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: windows-cargo-
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.99.0
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Same verified asset preparation as the Windows workflow.
+      - name: Prepare verified offline AI and OCR assets
+        shell: pwsh
+        run: ./scripts/prepare-offline.ps1
+
+      - name: Prepare verified audio runtime
+        shell: pwsh
+        run: ./scripts/prepare-media.ps1
+
+      - name: Build the web frontend
+        run: npm run build
+
+      - name: Frontend tests
+        run: npm test
+
+      - name: Native tests
+        working-directory: windows/src-tauri
+        run: cargo test --locked
+
+      - name: Release regression checks
+        shell: pwsh
+        run: |
+          npm ci --prefix ../android
+          if ($LASTEXITCODE) { throw 'Android frontend dependencies failed' }
+          node ../scripts/check-release.mjs
+          if ($LASTEXITCODE) { throw 'Release regression checks failed' }
+
+      # `npm run pack` is `tauri build --features kevo-ears && node scripts/pack.mjs`
+      # (windows/package.json); pack.mjs copies the installer and the portable
+      # folder into windows/release/ under their shipping names. No code signing
+      # in v1: the installer stays unsigned, as 0.1.66 was.
+      - name: Build and pack the installer
+        shell: pwsh
+        run: |
+          Remove-Item target/debug,target/offline-runtime,target/media-runtime -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item local-ai/model-source.gguf,local-ai/runtime.zip,local-ai/runtime-vulkan.zip -Force -ErrorAction SilentlyContinue
+          npm run pack
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+          Compress-Archive -Path "release/AnF-Windows-$env:VERSION-portable" -DestinationPath "release/AnF-Windows-$env:VERSION-portable.zip"
+          Get-ChildItem release | Format-Table Name, Length
+          Get-ChildItem release -File -Filter "AnF-Windows-$env:VERSION-setup.exe" | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content release/SHA256SUMS-Windows
+          Get-ChildItem release -File -Filter "AnF-Windows-$env:VERSION-portable.zip" | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Add-Content release/SHA256SUMS-Windows
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AnF-Windows
+          path: |
+            windows/release/AnF-Windows-${{ env.VERSION }}-setup.exe
+            windows/release/AnF-Windows-${{ env.VERSION }}-portable.zip
+            windows/release/SHA256SUMS-Windows
+          if-no-files-found: error
+          retention-days: 7
+
+  build-linux:
+    needs: check
+    # The oldest supported Ubuntu: an AppImage only runs on systems whose glibc
+    # is at least as new as the one it was built against.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Reserve disk space for offline packages
+        run: |
+          # These preinstalled SDKs are unused by the Linux Rust/Node build.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h .
+
+      # webkit2gtk, gtk-layer-shell and appindicator to build against; patchelf
+      # and the GStreamer plugins for the AppImage, which carries its own
+      # GStreamer so the sounds play.
+      - name: Install system libraries
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-layer-shell-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libdbus-1-dev libasound2-dev patchelf \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good ffmpeg
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            windows/target
+          key: linux-cargo-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: linux-cargo-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.99.0
+
+      - name: Prepare verified offline assets
+        run: node scripts/prepare-linux.mjs
+
+      - name: Build the web frontend
+        run: npm run build
+
+      - name: Frontend tests
+        run: npm test
+
+      - name: Native tests
+        working-directory: windows/src-tauri
+        run: cargo test --locked
+
+      - name: Release regression checks
+        run: |
+          npm ci --prefix ../android
+          node ../scripts/check-release.mjs
+
+      # linuxdeploy is itself an AppImage; runners have no FUSE, so it unpacks
+      # itself instead of mounting.
+      - name: Build and pack
+        timeout-minutes: 45
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          /usr/bin/time -v npm run pack
+          cd release
+          sha256sum AnF-Linux-* > SHA256SUMS
+          ls -la
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AnF-Linux
+          path: |
+            windows/release/AnF-Linux-*
+            windows/release/SHA256SUMS
+          retention-days: 7
+
+  macos-build-check:
+    # Preserved from the old release.yml: the macOS app (NotchBuddy) is a
+    # separate Swift app; this only verifies it still compiles on a clean
+    # machine. It does not block publishing.
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -31,3 +295,66 @@ jobs:
             build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
+
+  publish:
+    needs: [check, build-windows, build-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: AnF-Windows
+          path: release/windows
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: AnF-Linux
+          path: release/linux
+
+      - name: Checksums and release notes
+        run: |
+          cd release
+          : > "AnF-$VERSION-SHA256SUMS.txt"
+          (cd windows && sha256sum AnF-Windows-*) >> "AnF-$VERSION-SHA256SUMS.txt"
+          (cd linux && sha256sum AnF-Linux-*) >> "AnF-$VERSION-SHA256SUMS.txt"
+          cat "AnF-$VERSION-SHA256SUMS.txt"
+          python3 - "$VERSION" <<'PYEOF'
+          import os, re, sys
+          version = sys.argv[1]
+          text = open('../CHANGELOG.md', encoding='utf-8').read()
+          m = re.search(r'(?ms)^## ' + re.escape(version) + r' — [^\n]*\n(.*?)(?=^## |\Z)', text)
+          section = m.group(1).strip() if m else ''
+          if not section:
+              section = 'See CHANGELOG.md.'
+          notes = section + """
+
+          **Installing:** the Windows installer below is unsigned (same as 0.1.66) — SmartScreen will warn and Defender has falsely flagged earlier unsigned installers. Verify the SHA-256 in AnF-""" + version + """-SHA256SUMS.txt before running anything. Quit the app from its tray menu before updating; the installer keeps your data. Linux: AppImage (any distribution, `chmod +x` and run it), Debian/Ubuntu (`.deb`), Fedora/openSUSE (`.rpm`); check with `sha256sum -c AnF-""" + version + """-SHA256SUMS.txt --ignore-missing`.
+
+          This release has no Android APK: Android is built by the separate Android workflow and its release signing is not part of this workflow yet."""
+          open('../release-notes.md', 'w', encoding='utf-8').write(notes)
+          PYEOF
+
+      - name: Publish the GitHub release
+        run: |
+          assets=(
+            "release/windows/AnF-Windows-$VERSION-setup.exe"
+            "release/windows/AnF-Windows-$VERSION-portable.zip"
+            "release/linux/AnF-Linux-$VERSION-x86_64.AppImage"
+            "release/linux/AnF-Linux-$VERSION-amd64.deb"
+            "release/linux/AnF-Linux-$VERSION-x86_64.rpm"
+            "release/AnF-$VERSION-SHA256SUMS.txt"
+          )
+          for f in "${assets[@]}"; do test -f "$f" || { echo "::error::Missing asset $f"; exit 1; }; done
+          # A rolling Release Drafter draft may already hold this tag, and
+          # `gh release create` fails when the tag is taken. Remove only a
+          # draft for this tag (never a published release).
+          existing_is_draft=$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null || echo "")
+          if [ "$existing_is_draft" = "true" ]; then gh release delete "v$VERSION" --yes --cleanup-tag; fi
+          gh release create "v$VERSION" "${assets[@]}" --target "$GITHUB_SHA" --title "AnF $VERSION" --prerelease --notes-file release-notes.md
