@@ -725,6 +725,25 @@ export class JarvisVoiceAgent {
     if (dateInDaysMatch) {
       return { handled: true, actionName: 'date_in_days', speechReply: dateInDays(Number(dateInDaysMatch[1])), status: 'success', verified: true };
     }
+    // Sunrise and sunset (Open-Meteo daily, no key): "when does the sun set today", "what time is sunrise".
+    // Before the clock below: its "what time" match would otherwise answer "what time is sunset" with the time here.
+    // Same weather switch and "Which city?" follow-up as weather.
+    const answeredSunPlace = this.lastAction === 'sun_times_needs_place' ? placeReply(text) : undefined;
+    const sunRequest = parseSunTimesRequest(lower);
+    if (answeredSunPlace || sunRequest) {
+      if (!this.context.weatherEnabled?.()) {
+        return { handled: true, actionName: 'sun_times_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
+      }
+      const place = answeredSunPlace ?? sunTimesPlace(text);
+      if (!place) return { handled: true, actionName: 'sun_times_needs_place', speechReply: 'Which city? Say, for example, when does the sun set in Nairobi?' };
+      try {
+        const summary = await fetchSunTimes(place, { day: sunRequest?.day ?? 0, kind: sunRequest?.kind ?? 'both' });
+        return { handled: true, actionName: 'sun_times', speechReply: summary };
+      } catch (err) {
+        return { handled: true, actionName: 'sun_times_failed', speechReply: `I could not get the sun times: ${String(err).replace(/^Error:\s*/, '')}` };
+      }
+    }
+
     // Clock / calendar (Phase 2B)
     if (
       lower.includes('what time') ||
@@ -2064,6 +2083,73 @@ export function rainPlace(text: string): string | undefined {
   const said = text.replace(/[.!?]+$/, '').trim();
   const m = /\brain\b(?:\s+(?:today|tomorrow|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said)
     ?? /\bchance of rain\b(?:\s+(?:today|tomorrow|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said);
+  if (!m) return undefined;
+  const place = m[1].replace(/\s+(?:today|now|right now|please|tomorrow|outside|tonight)$/i, '').trim();
+  return place || undefined;
+}
+
+/** "2026-12-08T07:12" (Open-Meteo's local time, timezone=auto) as "7:12 AM"; null when it is not a time. */
+export function formatSunTime(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const m = /T(\d{1,2}):(\d{2})/.exec(iso);
+  if (!m) return null;
+  const h = Number(m[1]);
+  if (h < 0 || h > 23) return null;
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/**
+ * Sunrise and sunset for a place today or tomorrow, as one spoken line, from Open-Meteo's daily
+ * sunrise/sunset (free, no key; timezone=auto, so the times are the place's local times).
+ * Only the half asked for is spoken; a missing time is refused instead of guessed.
+ */
+export async function fetchSunTimes(place: string, options: { day?: 0 | 1; kind?: 'sunrise' | 'sunset' | 'both'; fetchFn?: LookupFetch; timeoutMs?: number } = {}): Promise<string> {
+  const get = (url: string) => onlineGet(url, 'the weather service', options.fetchFn, undefined, options.timeoutMs);
+  const found = await geocodePlace(place, options.fetchFn, options.timeoutMs);
+  const res = await get(`https://api.open-meteo.com/v1/forecast?latitude=${found.latitude}&longitude=${found.longitude}&daily=sunrise,sunset&timezone=auto&forecast_days=2`);
+  if (!res.ok) throw new Error(`the weather service answered ${res.status}.`);
+  const data = (await res.json()) as { daily?: { sunrise?: (string | null)[]; sunset?: (string | null)[] } };
+  const day = options.day ?? 0;
+  const kind = options.kind ?? 'both';
+  const rise = formatSunTime(data.daily?.sunrise?.[day]);
+  const set = formatSunTime(data.daily?.sunset?.[day]);
+  if (kind !== 'sunset' && !rise) throw new Error('the weather service sent no sunrise time.');
+  if (kind !== 'sunrise' && !set) throw new Error('the weather service sent no sunset time.');
+  const where = `In ${found.name} ${day === 1 ? 'tomorrow' : 'today'}`;
+  if (kind === 'sunrise') return `${where}, the sun rises at ${rise}.`;
+  if (kind === 'sunset') return `${where}, the sun sets at ${set}.`;
+  return `${where}, the sun rises at ${rise} and sets at ${set}.`;
+}
+
+/**
+ * "when does the sun set today", "what time is sunrise in Nairobi tomorrow", "sunset time",
+ * "sunrise and sunset times": which half, and which day — or null. The clock's "what time" must not
+ * swallow "what time is sunset", so this is checked before the clock.
+ */
+export function parseSunTimesRequest(lower: string): { kind: 'sunrise' | 'sunset' | 'both'; day: 0 | 1 } | null {
+  const said = withoutPoliteWords(lower.replace(/[\u2018\u2019]/g, "'").replace(/[.!?]+$/, '').trim());
+  const day = /\btomorrow\b/.test(said) ? 1 : 0;
+  const tail = '(?: (?:today|tomorrow|tonight))?(?: (?:in|for|at|near) [a-z][a-z .,\'-]*)?';
+  const both = new RegExp(`^(?:when (?:are|is)|what time (?:are|is)|what(?:'s| is))(?: the)? (?:sunrise and sunset|sunset and sunrise)(?: times?)?${tail}$`).test(said)
+    || new RegExp(`^(?:sunrise and sunset|sunset and sunrise)(?: times?)?${tail}$`).test(said);
+  if (both) return { kind: 'both', day };
+  const rise = new RegExp(`^(?:when (?:does|is)|what time (?:does|is)|what(?:'s| is) the time of)(?: the)? sun rise${tail}$`).test(said)
+    || new RegExp(`^(?:what time (?:is|does)|when (?:is|does))(?: the)? sunrise${tail}$`).test(said)
+    || new RegExp(`^sunrise(?: time)?${tail}$`).test(said);
+  if (rise) return { kind: 'sunrise', day };
+  const set = new RegExp(`^(?:when (?:does|is)|what time (?:does|is)|what(?:'s| is) the time of)(?: the)? sun set${tail}$`).test(said)
+    || new RegExp(`^(?:what time (?:is|does)|when (?:is|does))(?: the)? sunset${tail}$`).test(said)
+    || new RegExp(`^sunset(?: time)?${tail}$`).test(said);
+  if (set) return { kind: 'sunset', day };
+  return null;
+}
+
+/** The place in a sun-times request, as said ("when does the sun set in Nairobi" gives "Nairobi"), or undefined. */
+export function sunTimesPlace(text: string): string | undefined {
+  const said = text.replace(/[.!?]+$/, '').trim();
+  const m = /(?:\bsun ?rise\b|\bsun ?set\b|\bsunrise\b|\bsunset\b)(?:\s+(?:today|tomorrow|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said)
+    ?? /(?:sunrise and sunset|sunset and sunrise)(?: times?)?(?:\s+(?:today|tomorrow|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said);
   if (!m) return undefined;
   const place = m[1].replace(/\s+(?:today|now|right now|please|tomorrow|outside|tonight)$/i, '').trim();
   return place || undefined;
