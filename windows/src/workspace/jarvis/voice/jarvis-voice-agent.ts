@@ -31,6 +31,10 @@ import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
+import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
+import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
+import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
+import type { RepeatMode } from '../../audio-queue';
 import {
   createReminder,
   listReminders,
@@ -94,6 +98,22 @@ export interface JarvisActionContext {
   searchMusic?: (query: string) => Promise<boolean>;
   /** Why the last `searchMusic` call failed ('preview-only' | 'not-found'), or null. Read after a false return so Kevo can say the real reason. */
   searchMusicFailure?: () => string | null;
+  /** Named playlists in the Music Hub, with track counts. */
+  listPlaylists?: () => PlaylistSummary[];
+  /** Creates a named playlist; with a query, fills it with library tracks matching it. */
+  createPlaylist?: (name: string, query?: string) => Promise<PlaylistVoiceResult>;
+  /** Adds a track (library match first, else the top streaming hit) to a named playlist, creating it when needed. */
+  addTrackToPlaylist?: (trackQuery: string, playlistName: string) => Promise<PlaylistVoiceResult>;
+  /** Plays a named playlist from the Music Hub; streamed tracks rehydrate first, so it comes back with tracks. */
+  playPlaylist?: (name: string) => Promise<PlaylistVoiceResult>;
+  /** Turns Music Hub shuffle on or off (no argument toggles it); returns the new state. */
+  setShuffle?: (on?: boolean) => boolean;
+  /** Sets the Music Hub repeat mode ('cycle' steps off → all → track → off, like the Repeat button); returns the new mode. */
+  setRepeat?: (mode?: RepeatRequest) => RepeatMode;
+  /** Current Music Hub shuffle and repeat state. */
+  getPlaybackModes?: () => { shuffle: boolean; repeat: RepeatMode };
+  /** Listening stats from the Music Hub's real heard-seconds record: most-played tracks/artists and total listening time. */
+  getListeningStats?: () => ListeningStats;
   searchVault?: (query: string) => Promise<string>;
   /** Optional access to workspace notes for vault telemetry. */
   notes?: any[];
@@ -1307,6 +1327,32 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'recommend_similar', speechReply: res.speech, status: 'success', verified: true, data: res.suggestions ? { suggestions: res.suggestions } : undefined };
     }
 
+    // Voice playlist builder: "create a playlist called Chill", "make a playlist of Adele",
+    // "add Hello to playlist Chill", "play playlist Chill", "list my playlists".
+    // Before the generic "play X" branch below, or "play playlist Chill" would be heard as a search for "playlist Chill".
+    const playlistReq = parsePlaylistRequest(lower);
+    if (playlistReq) {
+      if (playlistReq.kind === 'list') {
+        const lists = this.context.listPlaylists ? this.context.listPlaylists() : [];
+        return { handled: true, actionName: 'playlist_list', speechReply: formatPlaylistList(lists), status: 'success', verified: true };
+      }
+      if (playlistReq.kind === 'create' && !this.context.createPlaylist) {
+        return { handled: true, actionName: 'playlist_create', speechReply: 'Playlists need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      if (playlistReq.kind === 'add' && !this.context.addTrackToPlaylist) {
+        return { handled: true, actionName: 'playlist_add', speechReply: 'Playlists need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      if (playlistReq.kind === 'play' && !this.context.playPlaylist) {
+        return { handled: true, actionName: 'playlist_play', speechReply: 'Playlists need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const res = playlistReq.kind === 'create'
+        ? await this.context.createPlaylist!(playlistReq.name, playlistReq.query)
+        : playlistReq.kind === 'add'
+          ? await this.context.addTrackToPlaylist!(playlistReq.trackQuery, playlistReq.playlistName)
+          : await this.context.playPlaylist!(playlistReq.name);
+      return { handled: true, actionName: 'playlist_' + playlistReq.kind, speechReply: formatPlaylistResult(playlistReq, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
+    }
+
     // 2. Music & Media Commands
     if (
       lower.includes('pause music') ||
@@ -1388,10 +1434,40 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'previous_track', speechReply: 'Going back to the previous track, sir.' };
     }
 
+    // Voice shuffle / repeat: "shuffle the queue", "repeat this song", "repeat all", "turn repeat off", "is shuffle on".
+    // Bare "repeat" never reaches here: it means "say that again" and is handled before the music commands.
+    const shuffleRepeatReq = parseShuffleRepeatRequest(lower);
+    if (shuffleRepeatReq) {
+      if (!this.context.setShuffle || !this.context.setRepeat || !this.context.getPlaybackModes) {
+        return { handled: true, actionName: 'music_shuffle_repeat', speechReply: 'Shuffle and repeat need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      if (shuffleRepeatReq.kind === 'modes') {
+        const modes = this.context.getPlaybackModes();
+        return { handled: true, actionName: 'music_playback_modes', speechReply: formatPlaybackModes(modes.shuffle, modes.repeat), status: 'success', verified: true };
+      }
+      if (shuffleRepeatReq.kind === 'shuffle') {
+        const on = this.context.setShuffle(shuffleRepeatReq.on);
+        return { handled: true, actionName: 'music_shuffle', speechReply: formatShuffleResult(on), status: 'success', verified: true };
+      }
+      const mode = this.context.setRepeat(shuffleRepeatReq.mode);
+      return { handled: true, actionName: 'music_repeat', speechReply: formatRepeatResult(mode), status: 'success', verified: true };
+    }
+
     // "What's playing?", "what song is this", "what are we listening to"
     if (isWhatsPlayingRequest(lower)) {
       const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
       return { handled: true, actionName: 'whats_playing', speechReply: formatWhatsPlaying(track), status: 'success', verified: true };
+    }
+
+    // Listening stats: "what have I been listening to most", "most played artists", "how much music have I listened to", "my listening stats".
+    // From the hub's real heard-seconds record — never invented. After "what's playing?", or "what have I been listening to" would be heard as a request for the current track.
+    const listeningReq = parseListeningStatsRequest(lower);
+    if (listeningReq) {
+      if (!this.context.getListeningStats) {
+        return { handled: true, actionName: 'listening_stats', speechReply: 'Listening stats need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const stats = this.context.getListeningStats();
+      return { handled: true, actionName: 'listening_stats', speechReply: formatListeningStats(stats, listeningReq), status: 'success', verified: true };
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.

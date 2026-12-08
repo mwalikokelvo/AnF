@@ -338,6 +338,14 @@ const jarvisActionContext: JarvisActionContext = {
       return await musicHub.searchAndPlay(query);
     },
     searchMusicFailure:()=>musicHub.getSearchMusicFailure?.()??null,
+    listPlaylists:()=>musicHub.listPlaylists(),
+    createPlaylist:async (name,query)=>musicHub.createPlaylist(name,query),
+    addTrackToPlaylist:async (trackQuery,playlistName)=>musicHub.addTrackToPlaylist(trackQuery,playlistName),
+    playPlaylist:async (name)=>musicHub.playPlaylist(name),
+    setShuffle:(on)=>musicHub.setShuffle(on),
+    setRepeat:(mode)=>musicHub.setRepeat(mode),
+    getPlaybackModes:()=>musicHub.getPlaybackModes(),
+    getListeningStats:()=>musicHub.getListeningStats(),
     searchVault:async (query:string)=>{
       const {summarizeVaultSearch}=await import('./vault-search');
       const list=await invoke<Entry[]>('workspace_list_projects',{query:''});
