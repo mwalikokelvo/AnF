@@ -26,6 +26,7 @@ import { parseTimezoneRequest, placeName, timeInPlace } from './kevo-timezone';
 import { answerTrivia, askTrivia, fetchTrivia, isTriviaRequest, type TriviaQuestion } from './kevo-trivia';
 import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
 import { isWhatsPlayingRequest, formatWhatsPlaying } from './kevo-whats-playing';
+import { parseLyricsRequest, formatLyricsReply, trackLabel } from './kevo-lyrics';
 import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
@@ -114,6 +115,8 @@ export interface JarvisActionContext {
   getPlaybackModes?: () => { shuffle: boolean; repeat: RepeatMode };
   /** Listening stats from the Music Hub's real heard-seconds record: most-played tracks/artists and total listening time. */
   getListeningStats?: () => ListeningStats;
+  /** Fetches lyrics text for a track from LRCLIB (the Music Hub provider), or null when none exist. Never invents lyrics. */
+  getLyricsForTrack?: (track: { title: string; artist?: string; album?: string; duration?: number }) => Promise<string | null>;
   searchVault?: (query: string) => Promise<string>;
   /** Optional access to workspace notes for vault telemetry. */
   notes?: any[];
@@ -1468,6 +1471,51 @@ export class JarvisVoiceAgent {
       }
       const stats = this.context.getListeningStats();
       return { handled: true, actionName: 'listening_stats', speechReply: formatListeningStats(stats, listeningReq), status: 'success', verified: true };
+    }
+
+    // Lyrics by voice: "what are the lyrics", "lyrics to Bohemian Rhapsody by Queen".
+    // Only the opening lines are read aloud; when LRCLIB has nothing, Kevo says so.
+    const lyricsReq = parseLyricsRequest(lower);
+    if (lyricsReq) {
+      if (!this.context.onlineLookupsEnabled?.()) {
+        return { handled: true, actionName: 'lyrics', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      }
+      const track =
+        lyricsReq.kind === 'song'
+          ? { title: lyricsReq.title, artist: lyricsReq.artist }
+          : this.context.getCurrentTrack
+            ? this.context.getCurrentTrack()
+            : null;
+      if (!track || !track.title?.trim()) {
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply:
+            lyricsReq.kind === 'song'
+              ? 'Which song should I find the lyrics for, sir?'
+              : 'Nothing is playing right now, sir. Play a song first, or tell me the song and artist.',
+          status: 'failure',
+          verified: false,
+          reason: 'NOT_FOUND',
+        };
+      }
+      if (!this.context.getLyricsForTrack) {
+        return { handled: true, actionName: 'lyrics', speechReply: 'Lyrics lookup is not available, sir.', status: 'failure', verified: false, reason: 'NOT_FOUND' };
+      }
+      try {
+        const lyrics = await this.context.getLyricsForTrack(track);
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply: formatLyricsReply(track, lyrics),
+          status: 'success',
+          verified: true,
+          data: { track: trackLabel(track) },
+        };
+      } catch (err: any) {
+        const errMsg = err?.message || String(err);
+        return { handled: true, actionName: 'lyrics', speechReply: `I could not look up the lyrics: ${errMsg}`, status: 'failure', verified: false, error: errMsg, reason: 'EXECUTION_FAILED' };
+      }
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.

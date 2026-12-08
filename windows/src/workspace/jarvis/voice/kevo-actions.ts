@@ -63,6 +63,7 @@ import { wikipediaSummary } from './kevo-wikipedia';
 import { lookupWord, formatDefinition } from './kevo-dictionary';
 import { currencyCode, convertCurrency, formatConversion } from './kevo-currency';
 import { formatWhatsPlaying } from './kevo-whats-playing';
+import { formatLyricsReply, trackLabel } from './kevo-lyrics';
 import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
 import { fetchHeadlines } from './kevo-news';
@@ -1637,6 +1638,57 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           error: errMsg,
           reason: 'EXECUTION_FAILED',
         };
+      }
+    },
+  },
+  {
+    name: 'lyrics',
+    description: 'Reads the opening lines of the lyrics for the currently playing track, or for a named song and artist, from LRCLIB.',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Song title; when omitted, the currently playing track' },
+        artist: { type: 'string', description: 'Artist name, for a named song' },
+      },
+      required: [],
+    },
+    execute: async (args: { title?: string; artist?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('lyrics');
+      const title = typeof args?.title === 'string' ? args.title.trim() : '';
+      const artist = typeof args?.artist === 'string' ? args.artist.trim() : '';
+      const track = title ? { title, artist: artist || undefined } : ctx.getCurrentTrack?.() ?? null;
+      if (!track || !track.title?.trim()) {
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply: 'Nothing is playing right now, sir. Tell me the song, or play something first.',
+          status: 'failure',
+          verified: false,
+          reason: 'NOT_FOUND',
+        };
+      }
+      if (!ctx.getLyricsForTrack) {
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply: 'Lyrics lookup is not available, sir.',
+          status: 'failure',
+          verified: false,
+          reason: 'NOT_FOUND',
+        };
+      }
+      try {
+        const lyrics = await ctx.getLyricsForTrack(track);
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply: formatLyricsReply(track, lyrics),
+          status: 'success',
+          verified: true,
+          data: { track: trackLabel(track) },
+        };
+      } catch (err: any) {
+        return lookupFailed('lyrics', `I could not look up the lyrics: ${err?.message || String(err)}`);
       }
     },
   },
