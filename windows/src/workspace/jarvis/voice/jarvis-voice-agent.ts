@@ -63,6 +63,7 @@ import {
   lapStopwatch,
   stopwatchStatus,
 } from './kevo-stopwatch';
+import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { kevoLinkBus } from '../kevo-link-bus';
 
 export type JarvisAskAiResult =
@@ -672,6 +673,24 @@ export class JarvisVoiceAgent {
       const reply = timeInPlace(tzPlace);
       if (reply) return { handled: true, actionName: 'time_in_place', speechReply: reply, status: 'success', verified: true };
       return { handled: true, actionName: 'time_in_place', speechReply: `I do not know the time zone for ${placeName(tzPlace)} yet.`, status: 'failure', verified: false, reason: 'UNKNOWN_PLACE' };
+    }
+    // Days-until / date math ("how many days until Christmas?", "what day is it in 10 days?").
+    // This sits before the clock/calendar block below: "what day is it in 10 days" contains
+    // "what day is", which tell_date would otherwise answer with today's date.
+    const daysUntilMatch = /^(?:how many days (?:until|to|till)|how long (?:until|till)|days? until)\s+(.+?)[.!?]*$/.exec(lower)
+      ?? /^(?:how many days (?:until|to|till)|how long (?:until|till)|days? until)\s+(.+)$/.exec(lower.replace(/^(?:(?:can|could|would|will) you(?:\s+please)?|please)[\s,]+/i, '').trim());
+    if (daysUntilMatch) {
+      const target = daysUntilMatch[1].trim();
+      return { handled: true, actionName: 'days_until', speechReply: answerDaysUntil(target), status: 'success', verified: true };
+    }
+    const bareUntilMatch = /^until\s+(.+?)[.!?]*$/.exec(lower);
+    if (bareUntilMatch && parseDaysTarget(bareUntilMatch[1].trim())) {
+      return { handled: true, actionName: 'days_until', speechReply: answerDaysUntil(bareUntilMatch[1].trim()), status: 'success', verified: true };
+    }
+    const dateInDaysMatch = /^(?:what day (?:is it|will it be)|what(?:'s| is) the date)(?: in)?\s+(\d+)\s+days?(?: from now)?[.!?]*$/.exec(lower)
+      ?? /^in (\d+) days?,? what(?:'s| is) the date[.!?]*$/.exec(lower);
+    if (dateInDaysMatch) {
+      return { handled: true, actionName: 'date_in_days', speechReply: dateInDays(Number(dateInDaysMatch[1])), status: 'success', verified: true };
     }
     // Clock / calendar (Phase 2B)
     if (

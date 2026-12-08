@@ -95,6 +95,7 @@ import {
   lapStopwatch,
   stopwatchStatus,
 } from './kevo-stopwatch';
+import { answerDaysUntil, dateInDays } from './kevo-days';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -2372,6 +2373,46 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         handled: true,
         actionName: 'stopwatch_status',
         speechReply: stopwatchStatus(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'days_until',
+    description: 'Counts the days until a named holiday or a date ("Christmas", "Easter", "2027-03-15").',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Holiday name or date (e.g. "Christmas", "March 15, 2027")' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query: string }) => {
+      return {
+        handled: true,
+        actionName: 'days_until',
+        speechReply: answerDaysUntil(args?.query),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'date_in_days',
+    description: 'Tells the weekday and date a number of days from today.',
+    parameters: {
+      type: 'object',
+      properties: {
+        days: { type: 'string', description: 'Number of days ahead (e.g. "10")' },
+      },
+      required: ['days'],
+    },
+    execute: async (args: { days: string | number }) => {
+      return {
+        handled: true,
+        actionName: 'date_in_days',
+        speechReply: dateInDays(Number(args?.days)),
         status: 'success',
         verified: true,
       };
