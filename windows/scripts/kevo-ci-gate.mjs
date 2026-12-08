@@ -101,7 +101,11 @@ async function main() {
       modelPath,
       '--jinja',
       '-c',
-      '8192',
+      // 16384: the full gate prompt (system prompt + 84 tools) is already
+      // ~8,650 tokens (PR #340: 8,646-8,670 vs the old 8192 context, so
+      // llama-server rejected every request). 16384 leaves headroom for
+      // the next voice-tools PRs, which each add ~150-400 prompt tokens.
+      '16384',
       '--parallel',
       '1',
       '--threads',

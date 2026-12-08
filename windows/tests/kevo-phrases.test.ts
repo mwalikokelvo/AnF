@@ -19,6 +19,12 @@ import {
 type Phrase = { say: string; expect: string; source: 'session 1' | 'session 2' | 'session 3' | 'variant'; before?: string[]; fixed?: string };
 
 const PHRASES = JSON.parse(readFileSync(new URL('./kevo-phrases.json', import.meta.url), 'utf8')) as Phrase[];
+// Gate fetch timeout: Node's fetch (undici) aborts after 300 s with no
+// signal, but a cold-cache full prompt (~8,650 tokens) takes 200-300+ s
+// to process on a slow CI runner, so the first scored call was aborted
+// as `error` (PR #339 rerun). 600 s covers the cold prompt on the
+// slowest observed runner (~13 tok/s) while still bounding a hung call.
+const GATE_FETCH_TIMEOUT_MS = 600_000;
 const SOURCES = ['session 1', 'session 2', 'session 3', 'variant'] as const;
 const VOICES = ['Nath', 'Burt', 'Kevo', 'Jean'];
 /** Apps the fake computer does not have, so the "not found" follow-ups can be tried. */
@@ -57,6 +63,7 @@ function freshAgent(): JarvisVoiceAgent {
       const resp = await fetch(`${serverUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(GATE_FETCH_TIMEOUT_MS),
         body: JSON.stringify({
           model: 'coucou-local',
           messages,
