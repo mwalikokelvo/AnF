@@ -9,6 +9,7 @@
  */
 import { describe, it, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { Agent } from 'undici';
 import { JarvisVoiceAgent, type ActionResult } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { clearJarvisHistory } from '../src/workspace/jarvis/voice/jarvis-memory';
 import {
@@ -18,6 +19,13 @@ import {
   executeKevoToolCalls,
   parseKevoAskResponse,
 } from '../src/workspace/jarvis/voice/kevo-actions';
+
+// Gate fetch timeout, same as the phrase gate (kevo-phrases.test.ts):
+// undici's default 300 s headers/body timeout aborts a cold-cache full
+// prompt (~8,650 tokens, ~665 s on the slowest observed 13 tok/s runner)
+// and an AbortSignal alone cannot extend it, so both fetches carry a
+// custom dispatcher with the same 900 s budget plus a matching signal.
+const GATE_FETCH_TIMEOUT_MS = 900_000;
 
 interface BenchmarkCase {
   category: 'factual' | 'reasoning' | 'tools_memory';
@@ -166,6 +174,11 @@ function createBenchmarkAgent(memoryStore: Map<string, string>): {
         const resp = await fetch(`${serverUrl}/v1/chat/completions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(GATE_FETCH_TIMEOUT_MS),
+          dispatcher: new Agent({
+            headersTimeout: GATE_FETCH_TIMEOUT_MS,
+            bodyTimeout: GATE_FETCH_TIMEOUT_MS,
+          }),
           body: kevoRequest(messages, 160),
         });
         if (!resp.ok) throw new Error(`Server returned ${resp.status}`);
@@ -259,6 +272,11 @@ describe('Kevo Performance Benchmarking & Reasoning Evaluation Suite (Phase 6 St
     const resp = await fetch(`${serverUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(GATE_FETCH_TIMEOUT_MS),
+      dispatcher: new Agent({
+        headersTimeout: GATE_FETCH_TIMEOUT_MS,
+        bodyTimeout: GATE_FETCH_TIMEOUT_MS,
+      }),
       body: kevoRequest(kevoMessages('', [], []), 1),
     });
     assert.ok(resp.ok, `Preload returned ${resp.status}`);

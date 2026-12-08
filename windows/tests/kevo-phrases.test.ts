@@ -6,6 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { Agent } from 'undici';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { clearJarvisHistory } from '../src/workspace/jarvis/voice/jarvis-memory';
 import {
@@ -22,9 +23,14 @@ const PHRASES = JSON.parse(readFileSync(new URL('./kevo-phrases.json', import.me
 // Gate fetch timeout: Node's fetch (undici) aborts after 300 s with no
 // signal, but a cold-cache full prompt (~8,650 tokens) takes 200-300+ s
 // to process on a slow CI runner, so the first scored call was aborted
-// as `error` (PR #339 rerun). 600 s covers the cold prompt on the
-// slowest observed runner (~13 tok/s) while still bounding a hung call.
-const GATE_FETCH_TIMEOUT_MS = 600_000;
+// as `error` (PR #339 rerun). An AbortSignal alone cannot extend that
+// 300 s limit — it can only abort earlier — so the fetch also carries a
+// custom undici dispatcher with the same 900 s budget for headers and
+// body. 900 s covers the cold prompt on the slowest observed runner
+// (~13 tok/s needs ~665 s) plus a long generation, while still bounding
+// a hung call. (PR #341's 600 s signal did not help: proven locally, a
+// 600 s signal against 305 s of delayed headers still aborts at 300 s.)
+const GATE_FETCH_TIMEOUT_MS = 900_000;
 const SOURCES = ['session 1', 'session 2', 'session 3', 'variant'] as const;
 const VOICES = ['Nath', 'Burt', 'Kevo', 'Jean'];
 /** Apps the fake computer does not have, so the "not found" follow-ups can be tried. */
@@ -64,6 +70,10 @@ function freshAgent(): JarvisVoiceAgent {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(GATE_FETCH_TIMEOUT_MS),
+        dispatcher: new Agent({
+          headersTimeout: GATE_FETCH_TIMEOUT_MS,
+          bodyTimeout: GATE_FETCH_TIMEOUT_MS,
+        }),
         body: JSON.stringify({
           model: 'coucou-local',
           messages,
