@@ -47,6 +47,14 @@ import {
 } from './kevo-shopping';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
+import {
+  addHabit,
+  checkHabit,
+  listHabits,
+  formatHabits,
+  removeHabit,
+  clearHabits,
+} from './kevo-habits';
 import { kevoLinkBus } from '../kevo-link-bus';
 
 export type JarvisAskAiResult =
@@ -866,6 +874,65 @@ export class JarvisVoiceAgent {
       };
     }
 
+    // Fast path for habits ("add reading to my habits", "check off reading", "list my habits")
+    const addHabitMatch = /^add\s+(.+?)\s+to\s+(?:the\s+|my\s+)?habits?$/i.exec(shopText)
+      ?? /^(?:add|start|track)\s+(?:a\s+)?habit\s+(?:called\s+)?(.+)$/i.exec(shopText);
+    if (addHabitMatch) {
+      const reply = addHabit(addHabitMatch[1].trim());
+      return { handled: true, actionName: 'add_habit', speechReply: reply, status: 'success', verified: true };
+    }
+    const checkHabitMatch = /^(?:check off|mark)\s+(.+?)(?:\s+as\s+done|\s+done)?$/i.exec(shopText)
+      ?? /^i did\s+(?:my\s+)?(.+?)(?:\s+today)?$/i.exec(shopText);
+    if (checkHabitMatch) {
+      const reply = checkHabit(checkHabitMatch[1].trim());
+      const missing = /have no habit called/i.test(reply);
+      if (!missing) {
+        return {
+          handled: true,
+          actionName: 'check_habit',
+          speechReply: reply,
+          status: 'success',
+          verified: true,
+        };
+      }
+      // Not a habit: fall through so the to-do list below can try
+      // "check off <task>" / "mark <task> done".
+    }
+    const listHabitMatch = /^(?:what(?:'s|\s+is)\s+(?:on\s+)?(?:the\s+|my\s+)?habits?|(?:list|read|show|check)\s+(?:the\s+|my\s+)?habits?|how (?:are|is) my habits? (?:going|doing))$/i.exec(shopText);
+    if (listHabitMatch) {
+      return { handled: true, actionName: 'list_habits', speechReply: formatHabits(listHabits()), status: 'success', verified: true };
+    }
+    const removeHabitMatch = /^(?:remove|delete)\s+(.+?)\s+from\s+(?:the\s+|my\s+)?habits?$/i.exec(shopText)
+      ?? /^(?:remove|delete)\s+habit\s+(.+)$/i.exec(shopText);
+    if (removeHabitMatch) {
+      const reply = removeHabit(removeHabitMatch[1].trim());
+      const missing = /is not one of your habits/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'remove_habit',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+        ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    }
+    const clearHabitMatch = /^(?:clear|empty)\s+(?:the\s+|my\s+)?habits?$/i.exec(shopText);
+    if (clearHabitMatch) {
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'clear_habits', speechReply: 'Cleared your habits, sir.', status: 'success', verified: true };
+      }
+      this.setPendingApproval({
+        id: `clear-habits-${Date.now()}`,
+        action: 'clear_habits',
+        summary: 'Clear all your habits',
+        answer: async (approved) => {
+          this.setPendingApproval(null);
+          if (approved) clearHabits();
+        },
+      });
+      return { handled: true, actionName: 'approval_requested', speechReply: 'Clear all your habits? Say yes to confirm or no to cancel.', status: 'success', verified: true };
+    }
+
     // Fast path for the voice to-do list ("add write report to my to-do
     // list", "complete task 2", "clear completed tasks"). The dashboard
     // tasks are checkboxes in vault drafts, not a list store, so this is
@@ -925,6 +992,7 @@ export class JarvisVoiceAgent {
         },
       });
       return { handled: true, actionName: 'approval_requested', speechReply: 'Clear your entire to-do list? Say yes to confirm or no to cancel.', status: 'success', verified: true };
+    }
     }
 
     // Right after an app was not found, a short name on its own ("Brave browser") is the app to open.
