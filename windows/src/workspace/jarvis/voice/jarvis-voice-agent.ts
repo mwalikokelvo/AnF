@@ -343,7 +343,7 @@ export function stripLeadIn(text: string): string {
 /** "open Brave and play YouTube" is two requests. Only split where a new command starts ("rock and roll" stays one). */
 export function splitRequests(text: string): string[] {
   return text
-    .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock)|weather (?:in|for|today|tomorrow|now)|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
+    .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock|date|air quality|air(?= (?:in|for|at|near|today|now|tonight|like)|$))|weather (?:in|for|today|tomorrow|now)|weather (?:this|next|coming) week|will it rain|chance of rain|when (?:does|is) the sun (?:rise|set)|when (?:is|does)(?: the)? (?:sunrise|sunset)|sun(?:rise|set)(?: time)?|next (?:public )?holidays?|when is (?:the )?next (?:public )?holidays?|what(?:'s| is) (?:the )?next (?:public )?holidays?|(?:how many days until|days until)|what day (?:is it|will it be)|tell me (?:a|another) joke|joke|flip (?:a|the) coin|roll (?:a |the |some )?(?:dice|die)|roll \w*d\d+|shuffle|turn shuffle (?:on|off)|turn (?:on|off) shuffle|repeat (?:this|the) (?:song|track)|repeat (?:all|off|on)|wake me|remind me|list (?:my |the )?(?:playlists|habits|to-do|todo|shopping|reminders|alarms|memories)|add .+ to (?:the |my )?(?:(?:shopping|to-do|todo) list|habits|playlist)|check off|(?:pomodoro|focus timer)(?: status)?|extend (?:the |my )?(?:pomodoro|focus)|cancel (?:the |my )?(?:pomodoro|focus timer|alarm|reminder)|stop (?:the )?stopwatch|stopwatch|(?:crypto|stock) price of|what(?:'s| is) the price of|(?:football|soccer|live) scores|what(?:'s| is) the score|what are the lyrics|lyrics(?: to| for)?|show(?: me)? the lyrics|sing along|find (?:a |some )?podcasts? (?:about|on)|podcasts? (?:about|on)|find .+ on spotify|spotify search|translate|define|convert|spell (?:the word )?|how (?:do you )?spell|remember\b|schedule (?:a |the )?(?:daily |morning )?briefing|create (?:a )?playlist|make a playlist|next (?:track|song)|previous (?:track|song)|(?:tell|give) me (?:the )?(?:latest )?(?:news|headlines)|(?:the )?(?:latest )?(?:news|headlines)|what(?:'s| is) (?:happening|the news|in the news)|trivia|quiz me|(?:ask|give|tell) me (?:a |another )?(?:trivia|quiz) question|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
     .map((part) => part.trim())
     .filter(Boolean)
     .slice(0, 3);
@@ -585,10 +585,15 @@ export class JarvisVoiceAgent {
         // Stop pressed during one part: do not go on to open, play or write the next.
         if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
       }
+      // A part that was not understood, or that failed, is named as such: the joined reply never
+      // claims success for an action that did not run. A failed first part does not stop the second.
+      const parts = results.map((r, i) => (!r.handled ? `I didn't understand "${requests[i]}".` : r.speechReply));
+      const failed = results.some((r) => !r.handled || r.status === 'failure');
       result = {
         handled: results.some((r) => r.handled),
         actionName: results.map((r) => r.actionName).join('+'),
-        speechReply: results.map((r) => r.speechReply).filter(Boolean).join(' '),
+        speechReply: parts.filter(Boolean).join(' '),
+        status: failed ? 'failure' : 'success',
       };
     } else {
       result = await this.handleOne(requests[0] ?? '', onPart);
@@ -732,7 +737,7 @@ export class JarvisVoiceAgent {
     const sunRequest = parseSunTimesRequest(lower);
     if (answeredSunPlace || sunRequest) {
       if (!this.context.weatherEnabled?.()) {
-        return { handled: true, actionName: 'sun_times_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
+        return { handled: true, actionName: 'sun_times_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.', status: 'failure', verified: false };
       }
       const place = answeredSunPlace ?? sunTimesPlace(text);
       if (!place) return { handled: true, actionName: 'sun_times_needs_place', speechReply: 'Which city? Say, for example, when does the sun set in Nairobi?' };
@@ -1252,7 +1257,7 @@ export class JarvisVoiceAgent {
     const answeredWeekPlace = this.lastAction === 'week_forecast_needs_place' ? placeReply(text) : undefined;
     if (answeredWeekPlace || isWeekForecastRequest(lower)) {
       if (!this.context.weatherEnabled?.()) {
-        return { handled: true, actionName: 'week_forecast_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
+        return { handled: true, actionName: 'week_forecast_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.', status: 'failure', verified: false };
       }
       const place = answeredWeekPlace ?? weekForecastPlace(text);
       if (!place) return { handled: true, actionName: 'week_forecast_needs_place', speechReply: 'Which city? Say, for example, weather this week in Nairobi.' };
@@ -1269,7 +1274,7 @@ export class JarvisVoiceAgent {
     const rainRequest = parseRainRequest(lower);
     if (answeredRainPlace || rainRequest) {
       if (!this.context.weatherEnabled?.()) {
-        return { handled: true, actionName: 'rain_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
+        return { handled: true, actionName: 'rain_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.', status: 'failure', verified: false };
       }
       const place = answeredRainPlace ?? rainPlace(text);
       if (!place) return { handled: true, actionName: 'rain_needs_place', speechReply: 'Which city? Say, for example, will it rain tomorrow in Nairobi?' };
@@ -1285,7 +1290,7 @@ export class JarvisVoiceAgent {
     if (answeredPlace || isWeatherRequest(lower)) {
       if (!this.context.getWeather) return { handled: true, actionName: 'weather_unavailable', speechReply: 'Weather is not available right now.' };
       if (!this.context.weatherEnabled?.()) {
-        return { handled: true, actionName: 'weather_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
+        return { handled: true, actionName: 'weather_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.', status: 'failure', verified: false };
       }
       const place = answeredPlace ?? weatherPlace(text);
       try {
@@ -1303,7 +1308,7 @@ export class JarvisVoiceAgent {
     if (answeredAqiPlace || isAirQualityRequest(lower)) {
       if (!this.context.getAirQuality) return { handled: true, actionName: 'air_quality_unavailable', speechReply: 'Air quality is not available right now.' };
       if (!this.context.weatherEnabled?.()) {
-        return { handled: true, actionName: 'air_quality_off', speechReply: 'Air quality is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
+        return { handled: true, actionName: 'air_quality_off', speechReply: 'Air quality is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.', status: 'failure', verified: false };
       }
       const place = answeredAqiPlace ?? airQualityPlace(text);
       const asked = this.generation;
