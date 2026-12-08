@@ -19,6 +19,7 @@
  * - timer_set: set countdown timer
  * - timer_cancel: cancel timer
  * - pomodoro_start / pomodoro_status / pomodoro_extend / pomodoro_pause / pomodoro_resume / pomodoro_cancel: voice control for the dashboard Pomodoro engine
+ * - set_alarm / list_alarms / cancel_alarm: alarms as reminders in the persistent schedule store
  * - take_note: save note to vault
  * - search_notes: search notes in vault
  * - change_voice: change Kevo's spoken voice
@@ -51,6 +52,7 @@ import {
   resumePomodoroVoice,
   cancelPomodoroVoice,
 } from './kevo-pomodoro';
+import { setAlarm, listAlarms, cancelAlarm } from './kevo-alarm';
 import { ONLINE_LOOKUPS_OFF } from './kevo-online';
 import { wikipediaSummary } from './kevo-wikipedia';
 import { lookupWord, formatDefinition } from './kevo-dictionary';
@@ -2031,6 +2033,62 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         speechReply: reply,
         status: missing ? 'failure' : 'success',
         verified: !missing,
+      };
+    },
+  },
+  {
+    name: 'set_alarm',
+    description: 'Sets an alarm for a clock time (e.g. "7 AM"), as a reminder in the persistent schedule store.',
+    parameters: {
+      type: 'object',
+      properties: {
+        time: { type: 'string', description: 'Clock time, e.g. "7 AM", "7:30 PM", "noon"' },
+        label: { type: 'string', description: 'What the alarm is for' },
+        daily: { type: 'boolean', description: 'Repeat every day when true' },
+      },
+      required: ['time'],
+    },
+    execute: async (args: { time: string; label?: string; daily?: boolean }) => {
+      const res = await setAlarm(args?.time, args?.label, args?.daily);
+      return {
+        handled: res.ok,
+        actionName: 'set_alarm',
+        speechReply: res.speech,
+        status: res.ok ? 'success' : 'failure',
+        verified: res.ok,
+      };
+    },
+  },
+  {
+    name: 'list_alarms',
+    description: 'Lists the alarms currently set.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'list_alarms',
+      speechReply: await listAlarms(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'cancel_alarm',
+    description: 'Cancels an alarm by time or label, or all alarms.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Time or label to match, or "all"' },
+      },
+    },
+    execute: async (args: { query?: string }) => {
+      const res = await cancelAlarm(args?.query || 'all');
+      return {
+        handled: res.ok,
+        actionName: 'cancel_alarm',
+        speechReply: res.speech,
+        status: res.ok ? 'success' : 'failure',
+        verified: res.ok,
+        ...(res.ok ? {} : { reason: 'NOT_FOUND' as const }),
       };
     },
   },

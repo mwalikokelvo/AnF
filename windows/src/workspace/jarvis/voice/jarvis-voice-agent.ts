@@ -45,6 +45,7 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
+import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm } from './kevo-alarm';
 import { kevoLinkBus } from '../kevo-link-bus';
 
 export type JarvisAskAiResult =
@@ -776,6 +777,35 @@ export class JarvisVoiceAgent {
           verified: true,
         };
       }
+    }
+
+    // Fast path for alarms ("wake me at 7 AM", "set an alarm for 7 AM").
+    // An alarm is a reminder in the persistent schedule store, so it
+    // survives reloads and fires through the reminder alerts.
+    const alarmRequest = parseAlarmRequest(lower);
+    if (alarmRequest) {
+      if (alarmRequest.action === 'list') {
+        return { handled: true, actionName: 'list_alarms', speechReply: await listAlarms(), status: 'success', verified: true };
+      }
+      if (alarmRequest.action === 'cancel') {
+        const res = await cancelAlarm(alarmRequest.query);
+        return {
+          handled: res.ok,
+          actionName: 'cancel_alarm',
+          speechReply: res.speech,
+          status: res.ok ? 'success' : 'failure',
+          verified: res.ok,
+          ...(res.ok ? {} : { reason: 'NOT_FOUND' as const }),
+        };
+      }
+      const res = await setAlarm(alarmRequest.time, alarmRequest.label, alarmRequest.daily);
+      return {
+        handled: res.ok,
+        actionName: 'set_alarm',
+        speechReply: res.speech,
+        status: res.ok ? 'success' : 'failure',
+        verified: res.ok,
+      };
     }
 
     // Fast path for shopping / grocery list

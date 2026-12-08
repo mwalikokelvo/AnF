@@ -1,6 +1,7 @@
 ## Unreleased — Verified offline model download
 
 - Voice Pomodoro / focus timer: "start a pomodoro for 25 minutes", status, extend, pause, resume and cancel, wired to the dashboard's existing Pomodoro engine (`windows/src/workspace/pomodoro.ts`, plus an `extend()` method on the engine) via the voice dispatcher and `KEVO_ACTIONS`.
+- Alarms by voice: "wake me at 7 AM", "set an alarm for 7 AM every day", list and cancel — a thin wrapper over the existing reminder system, so alarms persist in the schedule store and fire through the reminder alerts (the `grok/kevo-weather-alarm-habit` in-memory alarm list, which never fired, was not used).
 - Qwen3 0.6B and 1.7B (Q8_0 GGUF) can now be downloaded from huggingface.co in Settings > Offline models. Rust owns the pinned URL, size and SHA-256; the file streams to `local-ai/models/*.part`, is hashed, and is renamed into place only if the hash matches. Interrupted downloads resume; a mismatch deletes the file.
 - Redirects are limited to Hugging Face storage hosts and every hop is checked and DNS-pinned to public addresses. The webview CSP is unchanged.
 - Other catalog models carry no hash or URL and stay "Not available yet". Answers show the real model file name only when a verified file serves the slot.
