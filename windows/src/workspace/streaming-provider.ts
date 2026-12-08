@@ -966,8 +966,8 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
           // Each file is its own recording, so there are no chapter start times inside this one stream.
           const track = this.cache.get(`ia:${cleanId}`);
           if (track) {
-            track.streamUrl = streamUrl;
-            this.registerMetadata(track);
+            // Copy before updating: registerMetadata skips the write when the new record is JSON-identical to the cached one, and mutating the cached object in place makes it identical to itself — the resolved URL would never reach storage.
+            this.registerMetadata({ ...track, streamUrl });
           }
           return {
             streamUrl,
@@ -1655,14 +1655,18 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
  * Rebuild the hub's in-memory track for cached stream metadata (the shape
  * `refresh()` rehydrates queued and playlist ids from after a reload). The id is
  * the hub track id: metadata stored under `audius:`/`subsonic:` keeps its prefix,
- * anything else gets the hub's `stream:` prefix. A metadata record with no full
+ * anything else gets the hub's `stream:` prefix. Pass the hub id that was queued
+ * or playlisted as `hubId` when it differs from the stored id — an Audius track
+ * queued from the streaming tab or voice is `stream:audius:xxx` in the queue
+ * while its metadata is stored under `audius:xxx`, and rehydrating it under the
+ * stored id would make `refresh()` drop it as unknown. A metadata record with no full
  * stream is a preview-only track: its clip URL is kept so `select()` can refuse
  * it with the preview message instead of failing on a missing URL.
  */
-export function streamMetadataToAudioTrack(meta: StreamTrackMetadata): AudioTrack {
-  const id = meta.id.startsWith('audius:') || meta.id.startsWith('subsonic:') || meta.id.startsWith('stream:')
+export function streamMetadataToAudioTrack(meta: StreamTrackMetadata, hubId?: string): AudioTrack {
+  const id = hubId ?? (meta.id.startsWith('audius:') || meta.id.startsWith('subsonic:') || meta.id.startsWith('stream:')
     ? meta.id
-    : 'stream:' + meta.id;
+    : 'stream:' + meta.id);
   const preview = !meta.streamUrl && !!meta.previewUrl;
   return {
     id,

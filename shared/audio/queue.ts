@@ -1,4 +1,10 @@
 export type RepeatMode='off'|'track'|'all';
+/** Ids `refresh()` must rehydrate from the stream cache before reconciling: the live queue, the saved queue (the only copy at startup, when the live queue is still empty), the pre-shuffle queue, every playlist order, and the current track. */
+export function streamRehydrateWanted(liveQueue:string[],savedQueue:string[],originalQueue:string[],playlistOrders:string[][],current?:string):string[]{
+ const wanted=new Set<string>([...liveQueue,...savedQueue,...originalQueue,...playlistOrders.flatMap(o=>o)]);
+ if(current)wanted.add(current);
+ return [...wanted];
+}
 export function reconcileQueue(saved:string[],available:string[],includeNew=true):string[]{
  const valid=new Set(available),seen=new Set<string>();return (includeNew?[...saved,...available]:saved).filter(id=>valid.has(id)&&!seen.has(id)&&!!seen.add(id));
 }

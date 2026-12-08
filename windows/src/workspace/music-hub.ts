@@ -9,6 +9,7 @@ import {
   previousTrack,
   shuffled,
   reconcileQueue,
+  streamRehydrateWanted,
   enqueueTrack,
   playNextTrack,
   playPreviousTrack,
@@ -2784,7 +2785,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       // Remember the resolved stream and its later parts so the queue and saved playlists of them survive a reload.
       registerResolvedStream(item,resolved);
       for(const part of follow){
-       streamService.registerMetadata({id:part.id.replace(/^stream:/,''),title:part.title,artist:part.artist,album:part.album,coverUrl:part.coverUrl,streamUrl:part.streamUrl,source:'archive'});
+       streamService.registerMetadata({id:part.id.replace(/^stream:/,''),title:part.title,artist:part.artist,album:part.album,coverUrl:part.coverUrl,streamUrl:part.streamUrl,source:'audiobook'});
       }
       queue=queueWithArchiveParts(queue,track.id,follow.map(part=>part.id));
       save();
@@ -3059,14 +3060,13 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   tracks=await library.tracks();
   playlists=await library.playlists();
   // Streamed tracks live only in memory unless their metadata was registered when they were resolved. Rehydrate every queued, playlisted or current stream id from that cache before reconciling, or the queue and saved playlists of streamed tracks would come back "Empty playlist" after a reload.
-  const wanted=new Set<string>([...queue,...prefs.originalQueue,...playlists.flatMap(p=>p.order)]);
-  if(prefs.current)wanted.add(prefs.current);
+  const wanted=new Set<string>(streamRehydrateWanted(queue,prefs.queue,prefs.originalQueue,playlists.map(p=>p.order),prefs.current));
   const known=new Set(tracks.map(t=>t.id));
   for(const id of wanted){
    if(known.has(id))continue;
    const meta=getCachedStreamTrack(id);
    if(!meta)continue;
-   const rehydrated=streamMetadataToAudioTrack(meta);
+   const rehydrated=streamMetadataToAudioTrack(meta,id);
    if(rehydrated.id!==id)continue;
    tracks.push(rehydrated);
    known.add(id);
@@ -3316,6 +3316,13 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    const local = tracks.find(t => t.title.toLowerCase().includes(q.toLowerCase()) || t.artist.toLowerCase().includes(q.toLowerCase()));
    if (local) {
     if (local.preview && fullSongsOnly) {
+     // A catalogue preview can still resolve to the full recording (select() re-resolves it); only give up once re-resolution still leaves a preview.
+     const playable = await ensurePlayable(local);
+     if (!playable.preview) {
+      report(`Playing local track: "${playable.title}"`);
+      await select(playable, true);
+      return true;
+     }
      lastSearchFailure = 'preview-only';
      report(`"${local.title}" is only a 30-second preview clip, so it was not played.`);
      return false;

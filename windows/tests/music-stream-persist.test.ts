@@ -7,7 +7,7 @@ import {
   streamMetadataToAudioTrack,
   type StreamTrackMetadata,
 } from '../src/workspace/streaming-provider.js';
-import { skipTrackIds } from '../src/workspace/audio-queue.js';
+import { skipTrackIds, streamRehydrateWanted } from '../src/workspace/audio-queue.js';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent.js';
 
 const FULL = 'https://rr1.googlevideo.com/full-song';
@@ -80,6 +80,69 @@ describe('streamed-track metadata survives a reload', () => {
     const audius = streamMetadataToAudioTrack({ id: 'audius:YmJWK', title: 'Lofi', artist: 'DJ', source: 'audius', streamUrl: FULL });
     assert.equal(audius.id, 'audius:YmJWK');
     assert.equal(audius.format, 'audio/mpeg');
+  });
+
+  test('a stream:audius: id round-trips through the cache (voice/streaming-tab path)', () => {
+    mockStorage();
+    const item: StreamTrackMetadata = { id: 'audius:YmJWK', title: 'Lofi Mix', artist: 'DJ', source: 'audius', streamUrl: 'https://discoveryprovider.audius.co/v1/tracks/YmJWK/stream?app_name=AnF', duration: 1690 };
+    const s = new SpotubeStreamService();
+    // resolveStreamingTrack registers under the metadata id (audius:xxx) while the hub queue holds stream:audius:xxx.
+    s.registerResolvedStream(item, { streamUrl: item.streamUrl!, mimeType: 'audio/mpeg', duration: 1690 });
+    const reloaded = new SpotubeStreamService();
+    const meta = reloaded.getCachedStreamTrack('stream:audius:YmJWK');
+    assert.ok(meta);
+    // Without the requested hub id the converter returns 'audius:YmJWK' and refresh() drops it as unknown.
+    assert.equal(streamMetadataToAudioTrack(meta).id, 'audius:YmJWK');
+    const track = streamMetadataToAudioTrack(meta, 'stream:audius:YmJWK');
+    assert.equal(track.id, 'stream:audius:YmJWK');
+    assert.equal(track.streamUrl, item.streamUrl);
+    assert.equal(track.preview, false);
+    // Same for a Subsonic track queued the same way.
+    const sub: StreamTrackMetadata = { id: 'subsonic:abc123', title: 'Sub Song', artist: 'S', source: 'subsonic', streamUrl: FULL, duration: 200 };
+    s.registerResolvedStream(sub, { streamUrl: FULL, mimeType: 'audio/mpeg', duration: 200 });
+    const subMeta = new SpotubeStreamService().getCachedStreamTrack('stream:subsonic:abc123');
+    assert.ok(subMeta);
+    assert.equal(streamMetadataToAudioTrack(subMeta, 'stream:subsonic:abc123').id, 'stream:subsonic:abc123');
+  });
+
+  test('the saved queue is in the rehydration set even when the live queue is still empty (startup)', () => {
+    // At startup refresh() runs while the live queue is [], so prefs.queue is the only copy of the saved queue.
+    const wanted = streamRehydrateWanted([], ['stream:audius:YmJWK', 'stream:7'], ['stream:7'], [['stream:9']], 'stream:7');
+    assert.ok(wanted.includes('stream:audius:YmJWK'));
+    assert.ok(wanted.includes('stream:7'));
+    assert.ok(wanted.includes('stream:9'));
+    assert.equal(new Set(wanted).size, wanted.length);
+    assert.deepEqual(streamRehydrateWanted(['a'], [], [], [], undefined), ['a']);
+  });
+
+  test('resolving an Internet Archive stream persists the resolved URL', async () => {
+    const { store } = mockStorage();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => ({
+      ok: true,
+      json: async () => ({ files: [{ name: 'chapter01.mp3' }, { name: 'chapter02.mp3' }] }),
+    })) as typeof fetch;
+    try {
+      const s = new SpotubeStreamService();
+      s.registerMetadata({ id: 'ia:somebook', title: 'Some Book', artist: 'LibriVox', source: 'audiobook' });
+      const resolved = await s.resolveInternetArchiveStream('ia:somebook');
+      assert.ok(resolved);
+      assert.equal(resolved.streamUrl, 'https://archive.org/download/somebook/chapter01.mp3');
+      // The resolved URL must reach localStorage: mutating the cached record in place used to make the dedup compare the object against itself and skip the write.
+      const stored = JSON.parse(store['anf-spotube-cached-tracks'] ?? '[]');
+      const record = stored.find((t: any) => t.id === 'ia:somebook');
+      assert.ok(record);
+      assert.equal(record.streamUrl, 'https://archive.org/download/somebook/chapter01.mp3');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test('an audiobook follow part rehydrates as an audiobook, not music', () => {
+    // Follow parts are built with kind 'audiobook' in the hub, so they must be registered with source 'audiobook' to keep listening-position restore after a reload.
+    const part = streamMetadataToAudioTrack({ id: 'ia:somebook:2', title: 'Chapter 2', artist: 'LibriVox', album: 'Some Book', source: 'audiobook', streamUrl: 'https://archive.org/download/somebook/chapter02.mp3' });
+    assert.equal(part.id, 'stream:ia:somebook:2');
+    assert.equal(part.kind, 'audiobook');
   });
 });
 
