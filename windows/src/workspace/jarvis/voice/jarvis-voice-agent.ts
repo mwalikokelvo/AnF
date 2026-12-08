@@ -29,6 +29,7 @@ import { isWhatsPlayingRequest, formatWhatsPlaying } from './kevo-whats-playing'
 import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
+import { aqiCategory, formatAQISpeech, formatHolidaySpeech, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import {
   createReminder,
@@ -131,6 +132,8 @@ export interface JarvisActionContext {
   getBriefing?: () => Promise<string>;
   /** Today's weather, spoken. No place: the last place asked about; null when there is none yet (Kevo asks which city). */
   getWeather?: (place?: string, day?: 0 | 1) => Promise<string | null>;
+  /** Today's air quality, spoken. No place: the last place asked about; null when there is none yet (Kevo asks which city). */
+  getAirQuality?: (place?: string) => Promise<string | null>;
   /** Whether weather is on. On unless the owner said "turn off weather": weather sends the city to Open-Meteo. */
   weatherEnabled?: () => boolean;
   /** Turns weather on or off, remembered on this computer. */
@@ -1067,6 +1070,41 @@ export class JarvisVoiceAgent {
       }
     }
 
+    // Air quality (free Open-Meteo air quality API, no key): "what's the air quality", "how's the air in Nairobi".
+    // Same switch and last-place flow as weather; right after "Which city?", a short place name on its own is the answer.
+    const answeredAqiPlace = this.lastAction === 'air_quality_needs_place' ? placeReply(text) : undefined;
+    if (answeredAqiPlace || isAirQualityRequest(lower)) {
+      if (!this.context.getAirQuality) return { handled: true, actionName: 'air_quality_unavailable', speechReply: 'Air quality is not available right now.' };
+      if (!this.context.weatherEnabled?.()) {
+        return { handled: true, actionName: 'air_quality_off', speechReply: 'Air quality is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
+      }
+      const place = answeredAqiPlace ?? airQualityPlace(text);
+      try {
+        const summary = await this.context.getAirQuality(place);
+        if (!summary) return { handled: true, actionName: 'air_quality_needs_place', speechReply: 'Which city? Say, for example, air quality in Nairobi.' };
+        return { handled: true, actionName: 'air_quality', speechReply: summary };
+      } catch (err) {
+        return { handled: true, actionName: 'air_quality_failed', speechReply: `I could not get the air quality: ${String(err).replace(/^Error:\s*/, '')}` };
+      }
+    }
+
+    // Next public holiday (free Nager.Date, no key; default country US — the dispatcher has no country notion):
+    // "when is the next holiday", "what's the next public holiday".
+    if (isHolidayRequest(lower)) {
+      if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: 'next_holiday', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      const asked = this.generation;
+      try {
+        const holiday = await getNextHoliday();
+        if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+        if ('error' in holiday) return { handled: true, actionName: 'holiday_failed', speechReply: holiday.error, status: 'failure', verified: false, error: holiday.error, reason: 'EXECUTION_FAILED' };
+        return { handled: true, actionName: 'next_holiday', speechReply: formatHolidaySpeech(holiday), status: 'success', verified: true };
+      } catch (err) {
+        if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+        const errMsg = String(err).replace(/^Error:\s*/, '');
+        return { handled: true, actionName: 'holiday_failed', speechReply: `I could not get the next holiday: ${errMsg}`, status: 'failure', verified: false, error: errMsg, reason: 'EXECUTION_FAILED' };
+      }
+    }
+
     // Daily Briefing Scheduler (Phase 4 Step 4.3)
     // 1. "schedule daily briefing at 8 AM", "set morning briefing for 8:30"
     const scheduleBriefingMatch = /^(?:please\s+)?(?:schedule|set(?: up)?|turn on|enable)\s+(?:a\s+|the\s+)?(?:daily\s+|morning\s+)?briefing(?:\s+(?:at|for)\s+(.+))?$/i.exec(text.trim());
@@ -1511,18 +1549,54 @@ export function placeReply(text: string): string | undefined {
 }
 
 
+/** The place in an air quality request, as said ("air quality in New York" gives "New York"), or undefined. */
+export function airQualityPlace(text: string): string | undefined {
+  const said = text.replace(/[.!?]+$/, '').trim();
+  const m = /\bair(?: quality)?\b(?:\s+(?:like|today|now|right now|outside|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said);
+  if (!m) return undefined;
+  const place = m[1].replace(/\s+(?:today|now|right now|please|tomorrow|outside|tonight|this (?:morning|afternoon|evening)|(?:going to be )?like)$/i, '').trim();
+  return place || undefined;
+}
+
+const AQI_WHEN = '(?: (?:today|now|right now|outside|tonight))?';
+const AQI_PLACE = '(?: (?:in|for|at|near) [a-z][a-z .,\'-]*?)?';
+/** The air quality itself asked about, as the whole request. "what's the air quality", "how's the air in Nairobi", "air quality index in Haubstadt". */
+const AQI_REQUEST = new RegExp(`^(?:(?:what'?s|what is|how'?s|how is|check|tell me|give me|get(?: me)?)(?: the)? )?(?:air quality(?: index)?|air)(?: like)?${AQI_WHEN}${AQI_PLACE}${AQI_WHEN}( (?:going to be )?like)?$`);
+
+/** "what's the air quality", "how's the air in Nairobi", "air quality in Haubstadt". Not "what is the air speed" or a song. */
+export function isAirQualityRequest(lower: string): boolean {
+  const said = withoutPoliteWords(lower.replace(/[\u2018\u2019]/g, "'").replace(/[.!?]+$/, '').trim());
+  return AQI_REQUEST.test(said);
+}
+
+/** "when is the next holiday", "what's the next public holiday". Not "when is the next meeting" or a holiday song. */
+export function isHolidayRequest(lower: string): boolean {
+  const said = withoutPoliteWords(lower.replace(/[.!?]+$/, '').trim());
+  return /^(?:(?:when is|when'?s|what'?s|what is|tell me|check)(?: the)? )?next (?:public )?holidays?$/.test(said);
+}
+
 /**
- * Today's weather for a place, as one spoken line, from Open-Meteo (https://open-meteo.com: free, no key).
- * Fahrenheit and mph when `fahrenheit` is set (US English), else Celsius and km/h.
+ * One place, as Open-Meteo's geocoder found it. The place-resolution path fetchWeather and fetchAirQuality share:
+ * the same endpoint, the same "could not find a place" answer, the same 8 second limit.
  */
-export async function fetchWeather(place: string, options: { fahrenheit?: boolean; day?: 0 | 1; fetchFn?: LookupFetch } = {}): Promise<string> {
-  const get = (url: string) => onlineGet(url, 'the weather service', options.fetchFn);
+async function geocodePlace(place: string, fetchFn?: LookupFetch): Promise<{ latitude: number; longitude: number; name: string }> {
+  const get = (url: string) => onlineGet(url, 'the weather service', fetchFn);
   const asked = place.trim();
   if (!asked) throw new Error('say which city.');
   const geo = await get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(asked)}&count=1&language=en&format=json`);
   if (!geo.ok) throw new Error(`the weather service answered ${geo.status}.`);
   const found = ((await geo.json()) as { results?: { latitude: number; longitude: number; name: string; country?: string }[] }).results?.[0];
   if (!found) throw new Error(`I could not find a place called ${asked}.`);
+  return found;
+}
+
+/**
+ * Today's weather for a place, as one spoken line, from Open-Meteo (https://open-meteo.com: free, no key).
+ * Fahrenheit and mph when `fahrenheit` is set (US English), else Celsius and km/h.
+ */
+export async function fetchWeather(place: string, options: { fahrenheit?: boolean; day?: 0 | 1; fetchFn?: LookupFetch } = {}): Promise<string> {
+  const get = (url: string) => onlineGet(url, 'the weather service', options.fetchFn);
+  const found = await geocodePlace(place, options.fetchFn);
   const units = options.fahrenheit ? '&temperature_unit=fahrenheit&wind_speed_unit=mph' : '';
   const res = await get(`https://api.open-meteo.com/v1/forecast?latitude=${found.latitude}&longitude=${found.longitude}&current=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2${units}`);
   if (!res.ok) throw new Error(`the weather service answered ${res.status}.`);
@@ -1545,6 +1619,22 @@ export async function fetchWeather(place: string, options: { fahrenheit?: boolea
   if (typeof hi === 'number' && typeof lo === 'number') parts.push(`Today's high is ${Math.round(hi)}, low ${Math.round(lo)}.`);
   if (typeof wind === 'number') parts.push(`Wind ${Math.round(wind)} ${options.fahrenheit ? 'miles' : 'kilometres'} per hour.`);
   return parts.join(' ');
+}
+
+/**
+ * Today's air quality for a place, as one spoken line, from Open-Meteo's air quality API (https://open-meteo.com: free,
+ * no key). Same geocoding path as fetchWeather; the US AQI, falling back to the European AQI when it is missing.
+ */
+export async function fetchAirQuality(place: string, options: { fetchFn?: LookupFetch } = {}): Promise<string> {
+  const get = (url: string) => onlineGet(url, 'the air quality service', options.fetchFn);
+  const found = await geocodePlace(place, options.fetchFn);
+  const res = await get(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${found.latitude}&longitude=${found.longitude}&current=us_aqi,european_aqi&timezone=auto`);
+  if (!res.ok) throw new Error(`the air quality service answered ${res.status}.`);
+  const data = (await res.json()) as { current?: { us_aqi?: number; european_aqi?: number } };
+  const aqi = data.current?.us_aqi ?? data.current?.european_aqi;
+  if (typeof aqi !== 'number') throw new Error('the air quality service sent no reading.');
+  const result: AQIResult = { aqi, category: aqiCategory(aqi), location: found.name };
+  return formatAQISpeech(result);
 }
 
 /** WMO weather code (Open-Meteo's `weather_code`) in a few words. */

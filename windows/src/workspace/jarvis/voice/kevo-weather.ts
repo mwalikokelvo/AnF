@@ -87,11 +87,7 @@ export async function getAirQuality(lat: number, lon: number, locationName = 'yo
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     const aqi = json.current?.us_aqi ?? json.current?.european_aqi ?? 0;
-    let category = 'Good';
-    if (aqi > 150) category = 'Unhealthy';
-    else if (aqi > 100) category = 'Unhealthy for Sensitive Groups';
-    else if (aqi > 50) category = 'Moderate';
-    const result: AQIResult = { aqi, category, location: locationName };
+    const result: AQIResult = { aqi, category: aqiCategory(aqi), location: locationName };
     setCached(key, result);
     return result;
   } catch (err) {
@@ -125,6 +121,14 @@ export async function getNextHoliday(countryCode = 'US'): Promise<HolidayResult 
 
   if (!upcoming) return { error: 'No upcoming holidays found this year.' };
   return { name: upcoming.name || upcoming.localName || 'Holiday', date: upcoming.date, localName: upcoming.localName };
+}
+
+/** US AQI number in words; the one place the thresholds live. */
+export function aqiCategory(aqi: number): string {
+  if (aqi > 150) return 'Unhealthy';
+  if (aqi > 100) return 'Unhealthy for Sensitive Groups';
+  if (aqi > 50) return 'Moderate';
+  return 'Good';
 }
 
 export function formatWeatherSpeech(w: WeatherResult): string {

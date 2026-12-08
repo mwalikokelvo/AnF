@@ -348,6 +348,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     getMusicLibrary: options?.voiceActionContext?.getMusicLibrary,
     setMusicVolume: options?.voiceActionContext?.setMusicVolume,
     getWeather: options?.voiceActionContext?.getWeather,
+    getAirQuality: options?.voiceActionContext?.getAirQuality,
     weatherEnabled: options?.voiceActionContext?.weatherEnabled,
     setWeatherEnabled: options?.voiceActionContext?.setWeatherEnabled,
     onlineLookupsEnabled: options?.voiceActionContext?.onlineLookupsEnabled,

@@ -41,7 +41,7 @@ import {createOpdsPanel} from './opds-panel';
 import {paginatedResponse} from './response-pages';
 import {createZimReader,extractZimArticleText} from './zim-reader';
 import {createJarvisCommandDesk} from './jarvis/jarvis-command-desk';
-import {fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
+import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
 import {getOpenAITools,executeKevoToolCalls,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
 import {listFacts,rememberFact,deleteFact,clearFacts} from './jarvis/voice/jarvis-memory';
@@ -320,6 +320,16 @@ const jarvisActionContext: JarvisActionContext = {
      const where=place?.trim()||saved;
      if(!where)return null;
      const summary=await fetchWeather(where,{fahrenheit:/-US$/i.test(navigator.language),day});
+     try{localStorage.setItem(key,where);}catch{/* Next time Kevo asks again. */}
+     return summary;
+    },
+    // Air quality from Open-Meteo, only when asked. Same last place as weather, kept on this device.
+    getAirQuality:async (place)=>{
+     const key='anf-kevo-weather-place';
+     let saved:string|null=null;try{saved=localStorage.getItem(key);}catch{/* No saved place. */}
+     const where=place?.trim()||saved;
+     if(!where)return null;
+     const summary=await fetchAirQuality(where);
      try{localStorage.setItem(key,where);}catch{/* Next time Kevo asks again. */}
      return summary;
     },
