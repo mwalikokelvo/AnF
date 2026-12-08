@@ -378,7 +378,7 @@ describe('Kevo: Spotify web search by voice', () => {
 
     const withoutOpener = await executeKevoAction('spotify_search', { query: 'Queen' }, { switchView: () => {} });
     assert.equal(withoutOpener.handled, true);
-    assert.ok(withoutOpener.speechReply.includes('https://open.spotify.com/search/Queen'));
+    assert.equal((withoutOpener.data as { url?: string } | undefined)?.url, 'https://open.spotify.com/search/Queen');
     assert.ok(!/playing/i.test(withoutOpener.speechReply));
 
     const empty = await executeKevoAction('spotify_search', { query: '  ' }, { switchView: () => {} });
