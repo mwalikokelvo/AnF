@@ -43,6 +43,7 @@
  * - music_shuffle / music_repeat / music_playback_modes: voice shuffle and repeat over the Music Hub queue
  * - listening_stats: most-played tracks/artists and total listening time from the Music Hub's heard-seconds record
  * - dj_mood_queue: DJ / mood queue from the Music Hub library by genre tags, deterministic shuffle when no tags match
+ * - radio_search: internet radio search by tag or name on Radio Browser (search only — live radio cannot play in the desktop app yet)
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -81,6 +82,7 @@ import { formatPlaylistResult, formatPlaylistList } from './kevo-playlist';
 import { formatShuffleResult, formatRepeatResult, formatPlaybackModes } from './kevo-shuffle-repeat';
 import { formatListeningStats, type ListeningStatsFocus } from './kevo-listening-stats';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
+import { searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
 import {
@@ -1871,6 +1873,35 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         };
       } catch (err: any) {
         return lookupFailed('podcast_search', `Podcast search failed: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'radio_search',
+    description: 'Searches real internet radio stations by tag, genre or name on Radio Browser and returns the top stations. Search only: live radio cannot play in the desktop app until the Phase 3 streaming fix, so this never claims playback.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Tag, genre or station name to search radio stations for; empty returns top stations' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('radio_search');
+      const q = (args?.query || '').trim();
+      try {
+        const results = await searchRadioStationsVoice(q, undefined, 3);
+        return {
+          handled: true,
+          actionName: 'radio_search',
+          speechReply: formatRadioSearchReply(q, results),
+          data: results,
+          status: 'success',
+          verified: true,
+          verificationDetails: `Found ${results.length} radio station(s)`,
+        };
+      } catch (err: any) {
+        return lookupFailed('radio_search', `Radio search failed: ${err?.message || String(err)}`);
       }
     },
   },

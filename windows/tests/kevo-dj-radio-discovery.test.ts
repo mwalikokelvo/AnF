@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, seededShuffle, MOOD_QUEUE_LIMIT, type Mood } from '../src/workspace/jarvis/voice/kevo-dj';
+import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from '../src/workspace/jarvis/voice/kevo-radio-search';
 import { JarvisVoiceAgent, splitRequests, type JarvisActionContext } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { executeKevoAction } from '../src/workspace/jarvis/voice/kevo-actions';
 import type { TrackMeta } from '../src/workspace/jarvis/voice/kevo-recommend';
@@ -163,5 +164,158 @@ describe('Kevo: DJ / mood queue by voice', () => {
   it('chaining splits a mood request from a following command', () => {
     assert.deepEqual(splitRequests('play something upbeat and tell me the time'), ['play something upbeat', 'tell me the time']);
     assert.deepEqual(splitRequests('play music and dj for my workout'), ['play music', 'dj for my workout']);
+  });
+});
+
+const RADIO_JAZZ_BYTAG = [
+  { stationuuid: 'uuid-1', name: 'Jazz FM', url_resolved: 'https://stream.jazzfm.example/live', country: 'United Kingdom', countrycode: 'GB', tags: 'jazz,smooth', bitrate: 128, codec: 'MP3', votes: 900 },
+  { stationuuid: 'uuid-2', name: 'Smooth Jazz 24', url_resolved: 'https://stream.smooth.example/jazz', country: 'United States', countrycode: 'US', tags: 'jazz', bitrate: 192, codec: 'AAC', votes: 400 },
+  { stationuuid: '', name: 'Nameless', url_resolved: '', country: 'Nowhere', tags: 'jazz', bitrate: 64 },
+];
+
+const RADIO_NAME = [
+  { stationuuid: 'uuid-3', name: 'BBC Radio 2', url_resolved: 'https://stream.bbc.example/r2', country: 'United Kingdom', countrycode: 'GB', tags: 'pop,news', bitrate: 128, codec: 'MP3', votes: 5000 },
+];
+
+type RadioMock = (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+function radioFetch(routes: Array<[string, unknown]>, opts?: { failHosts?: string[]; failAll?: boolean }): RadioMock {
+  return async (url: string) => {
+    if (opts?.failAll) throw new Error('network down');
+    if (opts?.failHosts?.some((h) => url.includes(h))) throw new Error('mirror down');
+    for (const [needle, body] of routes) {
+      if (url.includes(needle)) return { ok: true, status: 200, json: async () => body };
+    }
+    return { ok: true, status: 200, json: async () => [] };
+  };
+}
+
+function stubFetchRadio(bodyByNeedle: Array<[string, unknown]>) {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    for (const [needle, body] of bodyByNeedle) {
+      if (url.includes(needle)) return { ok: true, status: 200, json: async () => body };
+    }
+    return { ok: true, status: 200, json: async () => [] };
+  }) as typeof fetch;
+  return () => {
+    globalThis.fetch = origFetch;
+  };
+}
+
+describe('Kevo: internet radio search by voice', () => {
+  it('parses radio search requests', () => {
+    assert.deepEqual(parseRadioSearchRequest('find a jazz radio station'), { query: 'jazz' });
+    assert.deepEqual(parseRadioSearchRequest('find radio stations playing lofi'), { query: 'lofi' });
+    assert.deepEqual(parseRadioSearchRequest('play a news radio station'), { query: 'news' });
+    assert.deepEqual(parseRadioSearchRequest('play jazz radio'), { query: 'jazz' });
+    assert.deepEqual(parseRadioSearchRequest('search radio for jazz'), { query: 'jazz' });
+    assert.deepEqual(parseRadioSearchRequest('radio stations for classical'), { query: 'classical' });
+    assert.deepEqual(parseRadioSearchRequest('find a radio station'), { query: '' });
+    assert.deepEqual(parseRadioSearchRequest('kevo, find a jazz radio station please'), { query: 'jazz' });
+  });
+
+  it('does not mistake other requests for radio search', () => {
+    assert.equal(parseRadioSearchRequest('play music'), null);
+    assert.equal(parseRadioSearchRequest('find a podcast about jazz'), null);
+    assert.equal(parseRadioSearchRequest('play a jazz song'), null);
+    assert.equal(parseRadioSearchRequest('search radio'), null);
+    assert.equal(parseRadioSearchRequest('open radio'), null);
+    assert.equal(parseRadioSearchRequest('find a radio'), null);
+  });
+
+  it('searches by tag first and returns up to 3 real stations', async () => {
+    const stations = await searchRadioStationsVoice('jazz', radioFetch([['bytag/jazz', RADIO_JAZZ_BYTAG]]));
+    assert.equal(stations.length, 2);
+    assert.equal(stations[0].name, 'Jazz FM');
+    assert.equal(stations[0].country, 'United Kingdom');
+    assert.equal(stations[0].bitrate, 128);
+    assert.equal(stations[0].streamUrl, 'https://stream.jazzfm.example/live');
+    assert.equal(stations[1].name, 'Smooth Jazz 24');
+  });
+
+  it('falls back to name search when the tag endpoint is empty', async () => {
+    const stations = await searchRadioStationsVoice('bbc', radioFetch([['bytag/bbc', []], ['search?name=bbc', RADIO_NAME]]));
+    assert.equal(stations.length, 1);
+    assert.equal(stations[0].name, 'BBC Radio 2');
+  });
+
+  it('fails over to the next mirror when the first does not answer', async () => {
+    const stations = await searchRadioStationsVoice(
+      'jazz',
+      radioFetch([['bytag/jazz', RADIO_JAZZ_BYTAG]], { failHosts: ['de1.api.radio-browser.info'] }),
+    );
+    assert.equal(stations.length, 2);
+    assert.equal(stations[0].name, 'Jazz FM');
+  });
+
+  it('returns no stations when the service answers with none', async () => {
+    const stations = await searchRadioStationsVoice('zzzzz', radioFetch([]));
+    assert.deepEqual(stations, []);
+  });
+
+  it('throws honestly when no mirror answers', async () => {
+    await assert.rejects(() => searchRadioStationsVoice('jazz', radioFetch([], { failAll: true })), /did not answer/);
+  });
+
+  it('throws when every mirror answers with an error status', async () => {
+    const failing: RadioMock = async () => ({ ok: false, status: 500, json: async () => ({}) });
+    await assert.rejects(() => searchRadioStationsVoice('jazz', failing), /HTTP 500/);
+  });
+
+  it('formats station results for speech, with the honest no-playback note', () => {
+    const stations = [
+      { id: 'radio:uuid-1', stationuuid: 'uuid-1', name: 'Jazz FM', streamUrl: 'https://stream.jazzfm.example/live', country: 'United Kingdom', tags: ['jazz'], bitrate: 128 },
+      { id: 'radio:uuid-2', stationuuid: 'uuid-2', name: 'Smooth Jazz 24', streamUrl: 'https://stream.smooth.example/jazz', country: 'United States', tags: ['jazz'], bitrate: 192 },
+    ];
+    const reply = formatRadioSearchReply('jazz', stations);
+    assert.ok(reply.includes('2 radio stations for jazz'));
+    assert.ok(reply.includes('1. Jazz FM (United Kingdom), 128kbps'));
+    assert.ok(reply.includes('2. Smooth Jazz 24 (United States), 192kbps'));
+    assert.ok(reply.includes('Phase 3 streaming fix'));
+    assert.ok(!reply.toLowerCase().includes('now playing'));
+    assert.equal(formatRadioSearchReply('jazz', []), "I couldn't find any radio stations for jazz, sir.");
+  });
+
+  it('searches radio through the dispatcher', async () => {
+    const restore = stubFetchRadio([['bytag/jazz', RADIO_JAZZ_BYTAG]]);
+    try {
+      const agent = new JarvisVoiceAgent({ switchView: () => {}, onlineLookupsEnabled: () => true });
+      const res = await agent.processVoiceInput('find a jazz radio station');
+      assert.equal(res.handled, true);
+      assert.equal(res.actionName, 'radio_search');
+      assert.ok(res.speechReply.includes('Jazz FM'));
+      assert.ok(res.speechReply.includes('Phase 3 streaming fix'));
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses radio search when online lookups are off', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {}, onlineLookupsEnabled: () => false });
+    const res = await agent.processVoiceInput('find a jazz radio station');
+    assert.equal(res.status, 'failure');
+    assert.ok(res.speechReply.includes('Online lookups are off'));
+  });
+
+  it('executes radio_search via executeKevoAction', async () => {
+    const restore = stubFetchRadio([['bytag/news', [{ stationuuid: 'uuid-9', name: 'News Radio', url_resolved: 'https://news.example/live', country: 'United Kingdom', tags: 'news', bitrate: 96 }]]]);
+    try {
+      const result = await executeKevoAction('radio_search', { query: 'news' }, {
+        switchView: () => {},
+        onlineLookupsEnabled: () => true,
+      });
+      assert.equal(result.handled, true);
+      assert.equal(result.actionName, 'radio_search');
+      assert.equal(result.status, 'success');
+      assert.ok(result.speechReply.includes('News Radio'));
+    } finally {
+      restore();
+    }
+  });
+
+  it('chaining splits a radio search from a following command', () => {
+    assert.deepEqual(splitRequests('play music and find a jazz radio station'), ['play music', 'find a jazz radio station']);
+    assert.deepEqual(splitRequests('tell me the time and play a news radio station'), ['tell me the time', 'play a news radio station']);
   });
 });
