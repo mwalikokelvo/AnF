@@ -33,6 +33,7 @@ import { aqiCategory, formatAQISpeech, formatHolidaySpeech, getNextHoliday, type
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
+import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
 import type { RepeatMode } from '../../audio-queue';
 import {
   createReminder,
@@ -111,6 +112,8 @@ export interface JarvisActionContext {
   setRepeat?: (mode?: RepeatRequest) => RepeatMode;
   /** Current Music Hub shuffle and repeat state. */
   getPlaybackModes?: () => { shuffle: boolean; repeat: RepeatMode };
+  /** Listening stats from the Music Hub's real heard-seconds record: most-played tracks/artists and total listening time. */
+  getListeningStats?: () => ListeningStats;
   searchVault?: (query: string) => Promise<string>;
   /** Optional access to workspace notes for vault telemetry. */
   notes?: any[];
@@ -1454,6 +1457,17 @@ export class JarvisVoiceAgent {
     if (isWhatsPlayingRequest(lower)) {
       const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
       return { handled: true, actionName: 'whats_playing', speechReply: formatWhatsPlaying(track), status: 'success', verified: true };
+    }
+
+    // Listening stats: "what have I been listening to most", "most played artists", "how much music have I listened to", "my listening stats".
+    // From the hub's real heard-seconds record — never invented. After "what's playing?", or "what have I been listening to" would be heard as a request for the current track.
+    const listeningReq = parseListeningStatsRequest(lower);
+    if (listeningReq) {
+      if (!this.context.getListeningStats) {
+        return { handled: true, actionName: 'listening_stats', speechReply: 'Listening stats need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const stats = this.context.getListeningStats();
+      return { handled: true, actionName: 'listening_stats', speechReply: formatListeningStats(stats, listeningReq), status: 'success', verified: true };
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.

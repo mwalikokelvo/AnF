@@ -38,6 +38,7 @@
  * - recommend_similar: similar tracks from the Music Hub library
  * - playlist_create / playlist_add / playlist_play / playlist_list: voice playlist builder over the Music Hub playlists
  * - music_shuffle / music_repeat / music_playback_modes: voice shuffle and repeat over the Music Hub queue
+ * - listening_stats: most-played tracks/artists and total listening time from the Music Hub's heard-seconds record
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -68,6 +69,7 @@ import { fetchHeadlines } from './kevo-news';
 import { recommendSimilar } from './kevo-recommend';
 import { formatPlaylistResult, formatPlaylistList } from './kevo-playlist';
 import { formatShuffleResult, formatRepeatResult, formatPlaybackModes } from './kevo-shuffle-repeat';
+import { formatListeningStats, type ListeningStatsFocus } from './kevo-listening-stats';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
 import {
@@ -1505,6 +1507,36 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         handled: true,
         actionName: 'music_playback_modes',
         speechReply: formatPlaybackModes(modes.shuffle, modes.repeat),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'listening_stats',
+    description: 'Reports listening stats from the Music Hub: most-played tracks, most-played artists, or total listening time.',
+    parameters: {
+      type: 'object',
+      properties: {
+        focus: { type: 'string', description: 'Which stats to report: summary, tracks, artists, or total' },
+      },
+    },
+    execute: async (args: { focus?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.getListeningStats) {
+        return {
+          handled: true,
+          actionName: 'listening_stats',
+          speechReply: 'Listening stats need the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const focus: ListeningStatsFocus = args?.focus === 'tracks' || args?.focus === 'artists' || args?.focus === 'total' ? args.focus : 'summary';
+      const stats = ctx.getListeningStats();
+      return {
+        handled: true,
+        actionName: 'listening_stats',
+        speechReply: formatListeningStats(stats, focus),
         status: 'success',
         verified: true,
       };

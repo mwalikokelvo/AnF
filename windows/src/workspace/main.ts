@@ -345,6 +345,7 @@ const jarvisActionContext: JarvisActionContext = {
     setShuffle:(on)=>musicHub.setShuffle(on),
     setRepeat:(mode)=>musicHub.setRepeat(mode),
     getPlaybackModes:()=>musicHub.getPlaybackModes(),
+    getListeningStats:()=>musicHub.getListeningStats(),
     searchVault:async (query:string)=>{
       const {summarizeVaultSearch}=await import('./vault-search');
       const list=await invoke<Entry[]>('workspace_list_projects',{query:''});

@@ -47,6 +47,7 @@ function hasHost(rawUrl: string, domain: string): boolean {
 }
 import {resolveCoverSrc} from './cover-src';
 import {matchTracksByQuery,findTrackByQuery,findPlaylistByName,normalizePlaylistName,type PlaylistSummary,type PlaylistVoiceResult} from './jarvis/voice/kevo-playlist';
+import {computeListeningStats,type ListeningStats} from './jarvis/voice/kevo-listening-stats';
 import {echoDna} from './echo-music-dna';
 import {handOffLockScreen,lockScreenPlan,nativeBridgeId} from './lock-screen';
 import {rankMusicFlowCandidates,filterMusicFlowCandidates,audioTrackToFlowItem,type MusicFlowItem} from './music-flow';
@@ -3466,7 +3467,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    paint();
    return prefs.repeat;
   },
-  getPlaybackModes: (): { shuffle: boolean; repeat: RepeatMode } => ({ shuffle: prefs.shuffle, repeat: prefs.repeat })
+  getPlaybackModes: (): { shuffle: boolean; repeat: RepeatMode } => ({ shuffle: prefs.shuffle, repeat: prefs.repeat }),
+  /** Kevo's listening stats: most-played tracks/artists and total listening time from the hub's real heard-seconds record and library metadata — never invented. */
+  getListeningStats: (): ListeningStats => computeListeningStats(listening.seconds, tracks)
  };
 }
 
