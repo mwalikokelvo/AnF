@@ -312,6 +312,7 @@ const jarvisActionContext: JarvisActionContext = {
     // by default, the owner's choice of 22 Nov 2026. "turn off weather" / "turn off online lookups" stores '0' and stops them.
     weatherEnabled:kevoWeather.get,
     setWeatherEnabled:kevoWeather.set,
+    useFahrenheit:()=>/-US$/i.test(navigator.language),
     onlineLookupsEnabled:kevoOnline.get,
     setOnlineLookupsEnabled:kevoOnline.set,
     // Weather from Open-Meteo, only when asked. No place named: the last place asked about, kept on this device.

@@ -181,6 +181,8 @@ export interface JarvisActionContext {
   getAirQuality?: (place?: string) => Promise<string | null>;
   /** Whether weather is on. On unless the owner said "turn off weather": weather sends the city to Open-Meteo. */
   weatherEnabled?: () => boolean;
+  /** Fahrenheit when true (US English); the voice agent's direct Open-Meteo calls use it. Defaults to Celsius. */
+  useFahrenheit?: () => boolean;
   /** Turns weather on or off, remembered on this computer. */
   setWeatherEnabled?: (on: boolean) => void;
   /** Whether online lookups (Wikipedia, dictionary, currency rates and the rest) are on. On unless the owner said "turn off online lookups". */
@@ -1226,6 +1228,40 @@ export class JarvisVoiceAgent {
         ? { handled: true, actionName: 'weather_on', speechReply: 'Weather is on. Ask, for example, what is the weather in Nairobi.' }
         : { handled: true, actionName: 'weather_off', speechReply: 'Weather is off.' };
     }
+    // Seven-day forecast with rain chances (Open-Meteo daily, no key): "what's the weather this week (in Nairobi)",
+    // "7-day forecast". Same weather switch and "Which city?" follow-up as weather.
+    const answeredWeekPlace = this.lastAction === 'week_forecast_needs_place' ? placeReply(text) : undefined;
+    if (answeredWeekPlace || isWeekForecastRequest(lower)) {
+      if (!this.context.weatherEnabled?.()) {
+        return { handled: true, actionName: 'week_forecast_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
+      }
+      const place = answeredWeekPlace ?? weekForecastPlace(text);
+      if (!place) return { handled: true, actionName: 'week_forecast_needs_place', speechReply: 'Which city? Say, for example, weather this week in Nairobi.' };
+      try {
+        const summary = await fetchWeekForecast(place, { fahrenheit: this.context.useFahrenheit?.() });
+        return { handled: true, actionName: 'week_forecast', speechReply: summary };
+      } catch (err) {
+        return { handled: true, actionName: 'week_forecast_failed', speechReply: `I could not get the week's forecast: ${String(err).replace(/^Error:\s*/, '')}` };
+      }
+    }
+
+    // Chance of rain today or tomorrow: "will it rain tomorrow", "chance of rain in Nairobi".
+    const answeredRainPlace = this.lastAction === 'rain_needs_place' ? placeReply(text) : undefined;
+    const rainRequest = parseRainRequest(lower);
+    if (answeredRainPlace || rainRequest) {
+      if (!this.context.weatherEnabled?.()) {
+        return { handled: true, actionName: 'rain_off', speechReply: 'Weather is off. It asks the free Open-Meteo service, which gets the city you name. Say turn on weather to allow it.' };
+      }
+      const place = answeredRainPlace ?? rainPlace(text);
+      if (!place) return { handled: true, actionName: 'rain_needs_place', speechReply: 'Which city? Say, for example, will it rain tomorrow in Nairobi?' };
+      try {
+        const summary = await fetchRainChance(place, { day: rainRequest?.day ?? 0 });
+        return { handled: true, actionName: 'rain_chance', speechReply: summary };
+      } catch (err) {
+        return { handled: true, actionName: 'rain_failed', speechReply: `I could not get the chance of rain: ${String(err).replace(/^Error:\s*/, '')}` };
+      }
+    }
+
     const answeredPlace = this.lastAction === 'weather_needs_place' ? placeReply(text) : undefined;
     if (answeredPlace || isWeatherRequest(lower)) {
       if (!this.context.getWeather) return { handled: true, actionName: 'weather_unavailable', speechReply: 'Weather is not available right now.' };
@@ -1881,8 +1917,8 @@ export function isHolidayRequest(lower: string): boolean {
  * One place, as Open-Meteo's geocoder found it. The place-resolution path fetchWeather and fetchAirQuality share:
  * the same endpoint, the same "could not find a place" answer, the same 8 second limit.
  */
-async function geocodePlace(place: string, fetchFn?: LookupFetch): Promise<{ latitude: number; longitude: number; name: string }> {
-  const get = (url: string) => onlineGet(url, 'the weather service', fetchFn);
+async function geocodePlace(place: string, fetchFn?: LookupFetch, timeoutMs?: number): Promise<{ latitude: number; longitude: number; name: string }> {
+  const get = (url: string) => onlineGet(url, 'the weather service', fetchFn, undefined, timeoutMs);
   const asked = place.trim();
   if (!asked) throw new Error('say which city.');
   const geo = await get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(asked)}&count=1&language=en&format=json`);
@@ -1937,6 +1973,100 @@ export async function fetchAirQuality(place: string, options: { fetchFn?: Lookup
   if (typeof aqi !== 'number') throw new Error('the air quality service sent no reading.');
   const result: AQIResult = { aqi, category: aqiCategory(aqi), location: found.name };
   return formatAQISpeech(result);
+}
+
+/** "2026-12-10" as its weekday name, from the calendar date alone so the machine's time zone cannot shift it. */
+function weekdayName(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+}
+
+/**
+ * Seven days of forecast for a place, as spoken lines, from Open-Meteo (https://open-meteo.com: free, no key).
+ * Daily high/low plus the day's highest precipitation probability; a day whose probability the service did not
+ * send says no rain chance instead of inventing one. Same geocoding path as fetchWeather.
+ */
+export async function fetchWeekForecast(place: string, options: { fahrenheit?: boolean; fetchFn?: LookupFetch; timeoutMs?: number } = {}): Promise<string> {
+  const get = (url: string) => onlineGet(url, 'the weather service', options.fetchFn, undefined, options.timeoutMs);
+  const found = await geocodePlace(place, options.fetchFn, options.timeoutMs);
+  const units = options.fahrenheit ? '&temperature_unit=fahrenheit&wind_speed_unit=mph' : '';
+  const res = await get(`https://api.open-meteo.com/v1/forecast?latitude=${found.latitude}&longitude=${found.longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7${units}`);
+  if (!res.ok) throw new Error(`the weather service answered ${res.status}.`);
+  const data = (await res.json()) as {
+    daily?: { time?: string[]; weather_code?: number[]; temperature_2m_max?: number[]; temperature_2m_min?: number[]; precipitation_probability_max?: (number | null)[] };
+  };
+  const days = data.daily?.time ?? [];
+  const hi = data.daily?.temperature_2m_max ?? [];
+  const lo = data.daily?.temperature_2m_min ?? [];
+  if (!days.length || typeof hi[0] !== 'number' || typeof lo[0] !== 'number') throw new Error('the weather service sent no forecast.');
+  const lines = days.map((date, i) => {
+    const label = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : weekdayName(date);
+    const rain = data.daily?.precipitation_probability_max?.[i];
+    const rainPart = typeof rain === 'number' ? `, ${rain}% chance of rain` : '';
+    return `${label}: ${weatherCodeToText(data.daily?.weather_code?.[i] ?? -1)}, high ${Math.round(hi[i] as number)}, low ${Math.round(lo[i] as number)}${rainPart}.`;
+  });
+  return `The week ahead in ${found.name}: ${lines.join(' ')}`;
+}
+
+/**
+ * The chance of rain for a place today or tomorrow, as one spoken line, from Open-Meteo's daily precipitation
+ * probability (free, no key). No probability in the answer: no claim.
+ */
+export async function fetchRainChance(place: string, options: { day?: 0 | 1; fetchFn?: LookupFetch; timeoutMs?: number } = {}): Promise<string> {
+  const get = (url: string) => onlineGet(url, 'the weather service', options.fetchFn, undefined, options.timeoutMs);
+  const found = await geocodePlace(place, options.fetchFn, options.timeoutMs);
+  const res = await get(`https://api.open-meteo.com/v1/forecast?latitude=${found.latitude}&longitude=${found.longitude}&daily=precipitation_probability_max&timezone=auto&forecast_days=2`);
+  if (!res.ok) throw new Error(`the weather service answered ${res.status}.`);
+  const data = (await res.json()) as { daily?: { precipitation_probability_max?: (number | null)[] } };
+  const day = options.day ?? 0;
+  const chance = data.daily?.precipitation_probability_max?.[day];
+  if (typeof chance !== 'number') throw new Error('the weather service sent no rain forecast.');
+  return `${day === 1 ? 'Tomorrow' : 'Today'} in ${found.name}: ${chance}% chance of rain.`;
+}
+
+/** "what's the weather this week", "weather forecast for the week in Nairobi", "7-day forecast", "weekly forecast". Not today's weather. */
+export function isWeekForecastRequest(lower: string): boolean {
+  const said = withoutPoliteWords(lower.replace(/[\u2018\u2019]/g, "'").replace(/[.!?]+$/, '').trim());
+  return /^(?:(?:what'?s|what is|how'?s|how is|check|tell me|give me|get(?: me)?)(?: the)? )?weather(?: (?:like|forecast|looking|report))? (?:this|next|coming) week(?: (?:in|for|at|near) [a-z][a-z .,'-]*)?$/.test(said)
+    || /^(?:(?:what'?s|what is|give me|show me|tell me)(?: the)? )?(?:7|seven)[ -]day (?:weather )?forecast(?: (?:in|for|at|near) [a-z][a-z .,'-]*)?$/.test(said)
+    || /^(?:(?:what'?s|what is|give me|show me|tell me)(?: the)? )?week(?:ly)? (?:weather )?forecast(?: (?:in|for|at|near) [a-z][a-z .,'-]*)?$/.test(said)
+    || /^(?:(?:what'?s|what is|how'?s|how is|check|tell me|give me)(?: the)? )?weather forecast for (?:this|next|the|coming) week(?: (?:in|for|at|near) [a-z][a-z .,'-]*)?$/.test(said);
+}
+
+/** The place in a week-forecast request, as said ("weather this week in Nairobi" gives "Nairobi"), or undefined. */
+export function weekForecastPlace(text: string): string | undefined {
+  const said = text
+    .replace(/[.!?]+$/, '')
+    .trim()
+    .replace(/\bweek(?:ly)?\s+forecast\b/i, 'forecast')
+    .replace(/\b7[ -]day\b/i, '')
+    .replace(/\b(?:for the |for |this |next |coming )?week\b/i, '');
+  const m = /\b(?:weather|forecast)\b(?:\s+(?:like|forecast|looking|report))?(?:\s+(?:today|now|right now|outside|tomorrow|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said);
+  if (!m) return undefined;
+  const place = m[1].replace(/\s+(?:today|now|right now|please|tomorrow|outside|tonight|this (?:morning|afternoon|evening)|(?:going to be )?like)$/i, '').trim();
+  return place || undefined;
+}
+
+/**
+ * "will it rain tomorrow", "is it going to rain today", "chance of rain tomorrow in Nairobi": the day, or null.
+ * "will it rain on Tuesday" and "will it rain on my wedding day" are not this: no day is named that Kevo can answer.
+ */
+export function parseRainRequest(lower: string): { day: 0 | 1 } | null {
+  const said = withoutPoliteWords(lower.replace(/[\u2018\u2019]/g, "'").replace(/[.!?]+$/, '').trim());
+  if (!/^(?:will it rain|is it going to rain|is it gonna rain|(?:what(?:'s| is)|whats) the chance of rain|chance of rain|will there be rain)/.test(said)) return null;
+  if (/\brain (?:on|during|at my|for my)\b/.test(said)) return null;
+  return { day: /\btomorrow\b/.test(said) ? 1 : 0 };
+}
+
+/** The place in a rain request, as said ("will it rain tomorrow in Nairobi" gives "Nairobi"), or undefined. */
+export function rainPlace(text: string): string | undefined {
+  const said = text.replace(/[.!?]+$/, '').trim();
+  const m = /\brain\b(?:\s+(?:today|tomorrow|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said)
+    ?? /\bchance of rain\b(?:\s+(?:today|tomorrow|tonight))?\s+(?:in|for|at|near)\s+(.+)$/i.exec(said);
+  if (!m) return undefined;
+  const place = m[1].replace(/\s+(?:today|now|right now|please|tomorrow|outside|tonight)$/i, '').trim();
+  return place || undefined;
 }
 
 /** WMO weather code (Open-Meteo's `weather_code`) in a few words. */
