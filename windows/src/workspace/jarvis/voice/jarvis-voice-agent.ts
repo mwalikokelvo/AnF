@@ -63,6 +63,8 @@ export interface JarvisActionContext {
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
   setMusicVolume?: (change: VolumeRequest) => number;
   searchMusic?: (query: string) => Promise<boolean>;
+  /** Why the last `searchMusic` call failed ('preview-only' | 'not-found'), or null. Read after a false return so Kevo can say the real reason. */
+  searchMusicFailure?: () => string | null;
   searchVault?: (query: string) => Promise<string>;
   /** Optional access to workspace notes for vault telemetry. */
   notes?: any[];
@@ -1054,7 +1056,9 @@ export class JarvisVoiceAgent {
             actionName: 'search_play_music',
             speechReply: found
               ? `Playing "${songQuery}" for you now, sir.`
-              : `Searched Music Hub for "${songQuery}", sir.`,
+              : this.context.searchMusicFailure?.() === 'preview-only'
+                ? `I found "${songQuery}", sir, but only a 30-second clip is available, so I did not play it.`
+                : `Searched Music Hub for "${songQuery}", sir.`,
           };
         }
         this.context.playMusic?.();

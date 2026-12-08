@@ -327,6 +327,7 @@ const jarvisActionContext: JarvisActionContext = {
       showView('music');
       return await musicHub.searchAndPlay(query);
     },
+    searchMusicFailure:()=>musicHub.getSearchMusicFailure?.()??null,
     searchVault:async (query:string)=>{
       const {summarizeVaultSearch}=await import('./vault-search');
       const list=await invoke<Entry[]>('workspace_list_projects',{query:''});

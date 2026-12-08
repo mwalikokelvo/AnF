@@ -1624,10 +1624,72 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
     return all.filter(t => t.id.startsWith('stream:'));
   }
 
+  /** Cached metadata for one hub track id: the id as stored, or the id with the hub's `stream:` prefix removed (Audius ids are stored with their `audius:` prefix). */
+  getCachedStreamTrack(audioTrackId: string): StreamTrackMetadata | null {
+    return this.cache.get(audioTrackId) ?? this.cache.get(audioTrackId.replace(/^stream:/, '')) ?? null;
+  }
+
   registerMetadata(track: StreamTrackMetadata): void {
+    const prev = this.cache.get(track.id);
+    if (prev && JSON.stringify(prev) === JSON.stringify(track)) return;
     this.cache.set(track.id, track);
     this.persistToStorage();
   }
+
+  /**
+   * Remember a resolved stream so the hub can rehydrate it after a reload: a full
+   * stream is stored as `streamUrl`, a preview-only one only as `previewUrl` so a
+   * rehydrated track is never mistaken for the full song.
+   */
+  registerResolvedStream(item: StreamTrackMetadata, resolved: ResolvedAudioStream): void {
+    this.registerMetadata({
+      ...item,
+      streamUrl: resolved.preview ? undefined : resolved.streamUrl,
+      previewUrl: resolved.preview ? resolved.streamUrl : item.previewUrl,
+      duration: resolved.duration ?? item.duration,
+    });
+  }
+}
+
+/**
+ * Rebuild the hub's in-memory track for cached stream metadata (the shape
+ * `refresh()` rehydrates queued and playlist ids from after a reload). The id is
+ * the hub track id: metadata stored under `audius:`/`subsonic:` keeps its prefix,
+ * anything else gets the hub's `stream:` prefix. A metadata record with no full
+ * stream is a preview-only track: its clip URL is kept so `select()` can refuse
+ * it with the preview message instead of failing on a missing URL.
+ */
+export function streamMetadataToAudioTrack(meta: StreamTrackMetadata): AudioTrack {
+  const id = meta.id.startsWith('audius:') || meta.id.startsWith('subsonic:') || meta.id.startsWith('stream:')
+    ? meta.id
+    : 'stream:' + meta.id;
+  const preview = !meta.streamUrl && !!meta.previewUrl;
+  return {
+    id,
+    title: meta.title,
+    artist: meta.artist,
+    name: meta.title,
+    album: meta.album || (meta.source === 'audiobook' ? 'Audiobook' : 'Streaming'),
+    kind: meta.source === 'audiobook' ? 'audiobook' : 'music',
+    blob: new Blob([], { type: meta.source === 'audius' ? 'audio/mpeg' : 'audio/mp4' }),
+    streamUrl: meta.streamUrl ?? meta.previewUrl,
+    coverUrl: meta.coverUrl || meta.artworkUrl,
+    duration: meta.duration,
+    format: meta.source === 'audius' ? 'audio/mpeg' : 'audio/mp4',
+    created: Date.now(),
+    preview,
+    chapters: meta.chapters?.map(c => ({ title: c.title, start: c.start })),
+  };
+}
+
+/** Cached stream metadata for one hub track id, or null when nothing was ever registered for it. */
+export function getCachedStreamTrack(audioTrackId: string): StreamTrackMetadata | null {
+  return streamService.getCachedStreamTrack(audioTrackId);
+}
+
+/** Remember a resolved stream on the shared stream service (see `registerResolvedStream`). */
+export function registerResolvedStream(item: StreamTrackMetadata, resolved: ResolvedAudioStream): void {
+  streamService.registerResolvedStream(item, resolved);
 }
 
 export const streamService = new SpotubeStreamService();

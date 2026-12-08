@@ -42,4 +42,16 @@ export function playPreviousTrack(ids:string[],current:string|undefined,id:strin
 export function removeTrack(ids:string[],id:string):string[]{
  return ids.filter(x=>x!==id);
 }
+/** Advance from `start` past every id `isSkipped` rejects (for example 30 s preview clips under "Full songs only") and return the first playable id, or undefined when every remaining id is skipped. Bounded by the queue length, so a queue of only skipped tracks terminates instead of wrapping forever on repeat-all. */
+export function skipTrackIds(ids:string[],start:string|undefined,repeat:RepeatMode,automatic:boolean,isSkipped:(id:string)=>boolean,direction:1|-1=1):string|undefined{
+ let probe=start;
+ for(let guard=ids.length+1;guard>0;guard--){
+  if(probe===undefined)return undefined;
+  if(!isSkipped(probe))return probe;
+  const next=direction>0?nextTrack(ids,probe,repeat,automatic):previousTrack(ids,probe,repeat);
+  if(!next||next===probe)return undefined;
+  probe=next;
+ }
+ return undefined;
+}
 

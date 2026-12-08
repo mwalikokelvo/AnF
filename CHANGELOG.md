@@ -6,6 +6,7 @@
 - No model weights have been downloaded from a real network in CI or tests; see PR for what was exercised.
 
 - Vendor 14 agent skills from agenticskills.io into `build-loop/` (superpowers, Sentry, Vercel, Google rust-skills) with a per-partner install sheet; fix the updater's repo-basename clone collision (anthropics/skills vs getsentry/skills).
+- Music Hub: streamed tracks now survive a reload — when a stream is resolved its metadata (title, artist, stream URL, duration, source) is remembered in the existing stream cache, and the queue, current track and saved playlists rehydrate from it instead of coming back "Empty playlist". Voice "play X" no longer confirms a 30-second preview as playing: it returns false and Kevo says only a 30-second clip is available, and Next/previous skips preview-only tracks instead of stalling at the end of a track.
 
 ## 0.1.21 — Music Hub
 
