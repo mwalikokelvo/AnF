@@ -18,6 +18,7 @@
  * - previous_track: go back to the previous track
  * - timer_set: set countdown timer
  * - timer_cancel: cancel timer
+ * - pomodoro_start / pomodoro_status / pomodoro_extend / pomodoro_pause / pomodoro_resume / pomodoro_cancel: voice control for the dashboard Pomodoro engine
  * - take_note: save note to vault
  * - search_notes: search notes in vault
  * - change_voice: change Kevo's spoken voice
@@ -42,6 +43,14 @@ import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber } from './kevo-randomizer';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
 import { setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
+import {
+  startPomodoroVoice,
+  getPomodoroVoiceStatus,
+  extendPomodoroVoice,
+  pausePomodoroVoice,
+  resumePomodoroVoice,
+  cancelPomodoroVoice,
+} from './kevo-pomodoro';
 import { ONLINE_LOOKUPS_OFF } from './kevo-online';
 import { wikipediaSummary } from './kevo-wikipedia';
 import { lookupWord, formatDefinition } from './kevo-dictionary';
@@ -1906,6 +1915,122 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: missing ? 'failure' : 'success',
         verified: !missing,
         ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+  {
+    name: 'pomodoro_start',
+    description: 'Starts a Pomodoro focus timer (default 25 minutes) or a short/long break.',
+    parameters: {
+      type: 'object',
+      properties: {
+        minutes: { type: 'number', description: 'Focus or break length in minutes (default 25)' },
+        label: { type: 'string', description: 'What the focus session is for' },
+        mode: { type: 'string', description: 'focus, short-break or long-break' },
+      },
+    },
+    execute: async (args: { minutes?: number; label?: string; mode?: 'focus' | 'short-break' | 'long-break' }, ctx: JarvisActionContext) => {
+      if (ctx?.dryRun) {
+        return {
+          handled: true,
+          actionName: 'pomodoro_start',
+          speechReply: `Pomodoro started: ${args?.minutes || 25} minutes of focus, sir.`,
+          status: 'success',
+          verified: true,
+        };
+      }
+      const reply = startPomodoroVoice(args?.minutes, args?.label, args?.mode, (msg) => {
+        ctx?.announce?.(msg);
+      });
+      return {
+        handled: true,
+        actionName: 'pomodoro_start',
+        speechReply: reply,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'pomodoro_status',
+    description: 'Reports the current Pomodoro / focus timer status.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'pomodoro_status',
+      speechReply: getPomodoroVoiceStatus(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'pomodoro_extend',
+    description: 'Adds minutes to the running Pomodoro / focus timer.',
+    parameters: {
+      type: 'object',
+      properties: {
+        minutes: { type: 'number', description: 'Minutes to add' },
+      },
+      required: ['minutes'],
+    },
+    execute: async (args: { minutes: number }) => {
+      const reply = extendPomodoroVoice(args?.minutes);
+      const missing = /No pomodoro is running/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'pomodoro_extend',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+        ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+  {
+    name: 'pomodoro_pause',
+    description: 'Pauses the running Pomodoro / focus timer.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      const reply = pausePomodoroVoice();
+      const missing = /not running|No pomodoro/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'pomodoro_pause',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+      };
+    },
+  },
+  {
+    name: 'pomodoro_resume',
+    description: 'Resumes a paused Pomodoro / focus timer.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      const reply = resumePomodoroVoice();
+      const missing = /not paused|No pomodoro/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'pomodoro_resume',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+      };
+    },
+  },
+  {
+    name: 'pomodoro_cancel',
+    description: 'Cancels the running Pomodoro / focus timer.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      const reply = cancelPomodoroVoice();
+      const missing = /No pomodoro is running/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'pomodoro_cancel',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
       };
     },
   },

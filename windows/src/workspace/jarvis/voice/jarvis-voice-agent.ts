@@ -13,6 +13,15 @@ import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
 import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
 import { parseSpellingRequest, spellWord, phoneticSpelling } from './kevo-spelling';
 import { parseSleepTimerRequest, setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
+import {
+  parsePomodoroRequest,
+  startPomodoroVoice,
+  getPomodoroVoiceStatus,
+  extendPomodoroVoice,
+  pausePomodoroVoice,
+  resumePomodoroVoice,
+  cancelPomodoroVoice,
+} from './kevo-pomodoro';
 import { parseTimezoneRequest, placeName, timeInPlace } from './kevo-timezone';
 import { answerTrivia, askTrivia, fetchTrivia, isTriviaRequest, type TriviaQuestion } from './kevo-trivia';
 import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
@@ -411,6 +420,26 @@ export class JarvisVoiceAgent {
         });
         return done('set_sleep_timer', res.speech);
       }
+    }
+
+    // Pomodoro / focus timer, on the dashboard's engine ("start a pomodoro
+    // for 25 minutes", "pomodoro status", "extend my pomodoro by 5 minutes",
+    // "cancel the pomodoro"). Before the generic timer branch: "start a
+    // focus timer" names a timer, but it is a Pomodoro request, not a
+    // countdown timer.
+    const pomodoroRequest = parsePomodoroRequest(lower);
+    if (pomodoroRequest) {
+      if (pomodoroRequest.action === 'cancel') return done('pomodoro_cancel', cancelPomodoroVoice());
+      if (pomodoroRequest.action === 'pause') return done('pomodoro_pause', pausePomodoroVoice());
+      if (pomodoroRequest.action === 'resume') return done('pomodoro_resume', resumePomodoroVoice());
+      if (pomodoroRequest.action === 'status') return done('pomodoro_status', getPomodoroVoiceStatus());
+      if (pomodoroRequest.action === 'extend') return done('pomodoro_extend', extendPomodoroVoice(pomodoroRequest.minutes));
+      return done(
+        'pomodoro_start',
+        startPomodoroVoice(pomodoroRequest.minutes, pomodoroRequest.label, pomodoroRequest.mode, (msg) => {
+          this.context.announce?.(msg);
+        }),
+      );
     }
 
     if (/\b(cancel|stop|clear)\b.*\btimers?\b/.test(lower)) {
