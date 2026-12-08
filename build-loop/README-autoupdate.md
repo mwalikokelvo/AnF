@@ -26,7 +26,7 @@ Two steps stay yours by design: **merging the PR** to the default branch, and **
 ```bash
 python3 update.py --repo . --latest          # clone latest, regenerate, repackage, report
 python3 update.py --repo . --pin              # clone the recorded commits — proves reproducibility
-python3 update.py --repo . --use-src DIR      # reuse existing clones under DIR/<repo-basename>
+python3 update.py --repo . --use-src DIR      # reuse existing clones under DIR/<owner-repo>
 ```
 
 Outputs `build-loop.skill`, `build-loop-update-report.json`, and the `.bl-update-work/` clone dir inside `build-loop/` (all gitignored).

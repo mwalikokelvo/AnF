@@ -1,6 +1,6 @@
 # rea (bundled skills)
 
-Source: https://github.com/morluto/rea at commit `9c63eec`, path `.agents/skills/`. Licence: MIT (see `vendor/LICENSES.md`).
+Source: https://github.com/morluto/rea at commit `153866f`, path `.agents/skills/`. Licence: MIT (see `vendor/LICENSES.md`).
 21 files bundled unchanged. Read one with `python3 scripts/vendor.py rea <path>`; restore them with `python3 scripts/vendor.py --export <dir> --source rea`.
 
 <!-- vendor-file: rea-analysis-optimization/SKILL.md -->

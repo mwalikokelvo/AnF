@@ -5,6 +5,8 @@
 - Other catalog models carry no hash or URL and stay "Not available yet". Answers show the real model file name only when a verified file serves the slot.
 - No model weights have been downloaded from a real network in CI or tests; see PR for what was exercised.
 
+- Vendor 14 agent skills from agenticskills.io into `build-loop/` (superpowers, Sentry, Vercel, Google rust-skills) with a per-partner install sheet; fix the updater's repo-basename clone collision (anthropics/skills vs getsentry/skills).
+
 ## 0.1.21 — Music Hub
 
 - Add a responsive charcoal/mint Music Hub with artwork, search, local imports, listening history, playlists and a persistent player.

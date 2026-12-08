@@ -103,3 +103,37 @@ Every third-party skill bundled into build-loop, unchanged. Print one with `pyth
 |---|---|---|
 | `SKILL.md` | `vendor.py frontend-slides SKILL.md` | Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. Use when the user wants to build a presentation, convert a PPT/PPTX… |
 
+## superpowers — 9 skills (MIT)
+
+| skill | read | what it does |
+|---|---|---|
+| `brainstorming` | `vendor.py superpowers brainstorming/SKILL.md` | You MUST use this before any creative work - creating features, building components, adding functionality, modifying behavior, or planning anything new, in software or… |
+| `dispatching-parallel-agents` | `vendor.py superpowers dispatching-parallel-agents/SKILL.md` | Use when facing 2+ independent tasks that can be worked on without shared state or sequential dependencies |
+| `receiving-code-review` | `vendor.py superpowers receiving-code-review/SKILL.md` | Use when receiving code review feedback, before implementing suggestions, especially if feedback seems unclear or technically questionable - requires technical rigor… |
+| `requesting-code-review` | `vendor.py superpowers requesting-code-review/SKILL.md` | Use when completing tasks, implementing major features, or before merging to verify work meets requirements |
+| `systematic-debugging` | `vendor.py superpowers systematic-debugging/SKILL.md` | Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes |
+| `test-driven-development` | `vendor.py superpowers test-driven-development/SKILL.md` | Use when implementing any feature or bugfix, before writing implementation code |
+| `using-git-worktrees` | `vendor.py superpowers using-git-worktrees/SKILL.md` | Use when starting feature work that needs isolation from current workspace or before executing implementation plans - ensures an isolated workspace exists via native… |
+| `verification-before-completion` | `vendor.py superpowers verification-before-completion/SKILL.md` | Use when about to claim work is complete, fixed, or passing, before committing or creating PRs - requires running verification commands and confirming output before… |
+| `writing-plans` | `vendor.py superpowers writing-plans/SKILL.md` | Use when you have a spec or requirements for a multi-step task, before touching code |
+
+## sentry-skills — 3 skills (Apache-2.0)
+
+| skill | read | what it does |
+|---|---|---|
+| `agents-md` | `vendor.py sentry-skills agents-md/SKILL.md` | Creates and maintains concise AGENTS.md and CLAUDE.md project instruction files. Use when asked to create AGENTS.md, update AGENTS.md, maintain agent docs, set up… |
+| `code-review` | `vendor.py sentry-skills code-review/SKILL.md` | Perform code reviews following Sentry engineering practices. Use when reviewing pull requests, examining code changes, or providing feedback on code quality. Covers… |
+| `find-bugs` | `vendor.py sentry-skills find-bugs/SKILL.md` | Find bugs, security vulnerabilities, and code quality issues in local branch changes. Use when asked to review changes, find bugs, security review, or audit code on the… |
+
+## vercel-agent-skills — 1 skills (MIT)
+
+| skill | read | what it does |
+|---|---|---|
+| `web-design-guidelines` | `vendor.py vercel-agent-skills web-design-guidelines/SKILL.md` | Review UI code for Web Interface Guidelines compliance. Use when asked to "review my UI", "check accessibility", "audit design", "review UX", or "check my site against… |
+
+## rust-skills — 1 skills (Apache-2.0)
+
+| skill | read | what it does |
+|---|---|---|
+| `unsafe_rust_review` | `vendor.py rust-skills unsafe_rust_review/SKILL.md` | Write and review unsafe Rust `# Safety` documentation and safety comments (e.g., `// safety:` or `/// safety:` in any capitalization) as proof obligations grounded in… |
+
