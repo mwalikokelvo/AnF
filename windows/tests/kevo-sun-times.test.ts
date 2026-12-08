@@ -19,7 +19,7 @@ const SUN = {
 
 function mockFetch(sun: unknown = SUN, geo: unknown = GEO): LookupFetch {
   return async (url: string) => {
-    if (url.includes('geocoding-api.open-meteo.com')) return { ok: true, status: 200, json: async () => geo };
+    if (url.startsWith('https://geocoding-api.open-meteo.com/')) return { ok: true, status: 200, json: async () => geo };
     assert.match(url, /daily=sunrise,sunset/);
     assert.match(url, /forecast_days=2/);
     return { ok: true, status: 200, json: async () => sun };
@@ -110,7 +110,7 @@ describe('Kevo sun times: voice', () => {
     let calls = 0;
     globalThis.fetch = (async (url: string) => {
       calls++;
-      if (String(url).includes('geocoding-api.open-meteo.com')) return { ok: true, status: 200, json: async () => GEO } as any;
+      if (String(url).startsWith('https://geocoding-api.open-meteo.com/')) return { ok: true, status: 200, json: async () => GEO } as any;
       return { ok: true, status: 200, json: async () => SUN } as any;
     }) as any;
     try {

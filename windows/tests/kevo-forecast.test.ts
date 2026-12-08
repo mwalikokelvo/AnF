@@ -31,7 +31,7 @@ const RAIN = {
 /** Geocoder + forecast answers for the URL the code asks for; anything else is a test bug. */
 function mockFetch(week: unknown = WEEK, rain: unknown = RAIN, geo: unknown = GEO): LookupFetch {
   return async (url: string) => {
-    if (url.includes('geocoding-api.open-meteo.com')) return { ok: true, status: 200, json: async () => geo };
+    if (url.startsWith('https://geocoding-api.open-meteo.com/')) return { ok: true, status: 200, json: async () => geo };
     if (url.includes('forecast_days=7')) {
       assert.match(url, /precipitation_probability_max/);
       return { ok: true, status: 200, json: async () => week };
@@ -145,7 +145,7 @@ describe('Kevo week forecast and rain: voice', () => {
     let calls = 0;
     globalThis.fetch = (async (url: string) => {
       calls++;
-      if (String(url).includes('geocoding-api.open-meteo.com')) return { ok: true, status: 200, json: async () => GEO } as any;
+      if (String(url).startsWith('https://geocoding-api.open-meteo.com/')) return { ok: true, status: 200, json: async () => GEO } as any;
       return { ok: true, status: 200, json: async () => (String(url).includes('forecast_days=7') ? WEEK : RAIN) } as any;
     }) as any;
     try {
