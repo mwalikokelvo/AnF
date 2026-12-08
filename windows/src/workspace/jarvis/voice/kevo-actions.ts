@@ -42,6 +42,7 @@
  * - playlist_create / playlist_add / playlist_play / playlist_list: voice playlist builder over the Music Hub playlists
  * - music_shuffle / music_repeat / music_playback_modes: voice shuffle and repeat over the Music Hub queue
  * - listening_stats: most-played tracks/artists and total listening time from the Music Hub's heard-seconds record
+ * - dj_mood_queue: DJ / mood queue from the Music Hub library by genre tags, deterministic shuffle when no tags match
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -79,6 +80,7 @@ import { recommendSimilar } from './kevo-recommend';
 import { formatPlaylistResult, formatPlaylistList } from './kevo-playlist';
 import { formatShuffleResult, formatRepeatResult, formatPlaybackModes } from './kevo-shuffle-repeat';
 import { formatListeningStats, type ListeningStatsFocus } from './kevo-listening-stats';
+import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
 import {
@@ -1631,6 +1633,56 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         speechReply: formatListeningStats(stats, focus),
         status: 'success',
         verified: true,
+      };
+    },
+  },
+  {
+    name: 'dj_mood_queue',
+    description: 'Builds and plays a mood queue (upbeat, chill, focus, workout, party, sleep) from the Music Hub library, matched on genre tags with a deterministic shuffle when no tags match.',
+    parameters: {
+      type: 'object',
+      properties: {
+        mood: { type: 'string', description: 'The mood: upbeat, chill, focus, workout, party, or sleep' },
+      },
+      required: ['mood'],
+    },
+    execute: async (args: { mood?: string }, ctx: JarvisActionContext) => {
+      const mood: Mood | null = parseMoodRequest(`play something ${String(args?.mood || '').trim()}`.toLowerCase());
+      if (!mood) {
+        return {
+          handled: false,
+          actionName: 'dj_mood_queue',
+          speechReply: 'Which mood should I DJ, sir — upbeat, chill, focus, workout, party, or sleep?',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      if (!ctx.playTracks) {
+        return {
+          handled: true,
+          actionName: 'dj_mood_queue',
+          speechReply: 'A mood mix needs the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const library = ctx.getMusicLibrary ? ctx.getMusicLibrary() : [];
+      const built = buildMoodQueue(mood, library);
+      if (!built.queue.length) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: formatMoodQueueReply(mood, built), status: 'failure', verified: false };
+      }
+      const played = await ctx.playTracks(built.queue);
+      if (!played.ok) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: 'I built a mood mix, sir, but the Music Hub could not queue it.', status: 'failure', verified: false };
+      }
+      return {
+        handled: true,
+        actionName: 'dj_mood_queue',
+        speechReply: formatMoodQueueReply(mood, built),
+        status: 'success',
+        verified: true,
+        data: { mood, count: played.count },
       };
     },
   },
