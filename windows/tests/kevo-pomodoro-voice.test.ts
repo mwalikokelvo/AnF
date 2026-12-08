@@ -95,6 +95,28 @@ describe('Kevo pomodoro voice wiring', () => {
     assert.match(getPomodoroVoiceStatus(), /short break timer has/);
   });
 
+  it('status names the interval that just finished, not the next one', async () => {
+    // Focus completes -> the engine already switched mode to the break,
+    // but the status must say the focus finished.
+    startPomodoroVoice(1 / 60, undefined, 'focus', () => {});
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(getPomodoroVoiceStatus(), 'focus finished, sir. 1 focus session completed so far.');
+    cancelPomodoroVoice();
+
+    // Short break completes -> the engine switched back to focus, but
+    // the status must say the short break finished. (Fresh session, so
+    // no focus count suffix.)
+    startPomodoroVoice(1 / 60, undefined, 'short-break', () => {});
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(getPomodoroVoiceStatus(), 'short break finished, sir.');
+    cancelPomodoroVoice();
+
+    // Long break completes -> the label must be "long break".
+    startPomodoroVoice(1 / 60, undefined, 'long-break', () => {});
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(getPomodoroVoiceStatus(), 'long break finished, sir.');
+  });
+
   it('announces when a focus interval completes', async () => {
     const announced: string[] = [];
     // 1/60 of a minute is one second: the engine ticks once and completes.

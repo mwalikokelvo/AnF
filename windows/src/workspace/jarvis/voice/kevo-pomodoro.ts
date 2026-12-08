@@ -29,6 +29,13 @@ const MAX_POMODORO_MINUTES = 240;
 let session: PomodoroSession | null = null;
 let onComplete: ((message: string) => void) | null = null;
 let announcedKey = '';
+// Mode of the interval that was running before the latest engine
+// notification. completeSession() switches `mode` to the NEXT interval
+// before notifying, so the completed status must name this mode, not
+// the current one. Updated on every non-completed notification (the
+// subscribe callback also fires immediately with the starting mode,
+// and ticks keep it current until the interval completes).
+let lastRunningMode: PomodoroMode = 'focus';
 
 function modeLabel(mode: PomodoroMode): string {
   return mode === 'focus' ? 'focus' : mode === 'short-break' ? 'short break' : 'long break';
@@ -102,7 +109,10 @@ export function parsePomodoroRequest(lower: string): PomodoroVoiceRequest | null
 function listenForCompletion(next: PomodoroSession): void {
   announcedKey = '';
   next.subscribe((status) => {
-    if (status.state !== 'completed') return;
+    if (status.state !== 'completed') {
+      lastRunningMode = status.mode;
+      return;
+    }
     const key = `${status.mode}:${status.completedFocusCount}`;
     if (key === announcedKey) return;
     announcedKey = key;
@@ -161,7 +171,7 @@ export function getPomodoroVoiceStatus(): string {
     ? ` ${status.completedFocusCount} focus session${status.completedFocusCount === 1 ? '' : 's'} completed so far.`
     : '';
   if (status.state === 'paused') return `${modeLabel(status.mode)} timer paused with ${left} left, sir.${done}`;
-  if (status.state === 'completed') return `${modeLabel(status.mode)} finished, sir.${done}`;
+  if (status.state === 'completed') return `${modeLabel(lastRunningMode)} finished, sir.${done}`;
   return `${modeLabel(status.mode)} timer has ${left} left, sir.${done}`;
 }
 
