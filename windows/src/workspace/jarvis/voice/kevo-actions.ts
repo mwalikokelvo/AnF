@@ -80,6 +80,22 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
+import {
+  addHabit,
+  checkHabit,
+  listHabits,
+  formatHabits,
+  removeHabit,
+} from './kevo-habits';
+import {
+  startStopwatch,
+  pauseStopwatch,
+  stopStopwatch,
+  resetStopwatch,
+  lapStopwatch,
+  stopwatchStatus,
+} from './kevo-stopwatch';
+import { answerDaysUntil, dateInDays } from './kevo-days';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -2191,6 +2207,212 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         handled: true,
         actionName: 'todo_clear_all',
         speechReply: clearTodoList(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'add_habit',
+    description: 'Adds a new daily habit to track.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Habit name (e.g. "reading", "morning run")' },
+      },
+      required: ['name'],
+    },
+    execute: async (args: { name: string }) => {
+      const reply = addHabit(args?.name);
+      return {
+        handled: true,
+        actionName: 'add_habit',
+        speechReply: reply,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'check_habit',
+    description: 'Checks off a habit for today, counting one day toward its streak.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Habit name to check off' },
+      },
+      required: ['name'],
+    },
+    execute: async (args: { name: string }) => {
+      const reply = checkHabit(args?.name);
+      const missing = /have no habit called/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'check_habit',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+        ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+  {
+    name: 'list_habits',
+    description: 'Lists all tracked habits with their streaks.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      const reply = formatHabits(listHabits());
+      return {
+        handled: true,
+        actionName: 'list_habits',
+        speechReply: reply,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'remove_habit',
+    description: 'Removes a tracked habit.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Habit name to remove' },
+      },
+      required: ['name'],
+    },
+    execute: async (args: { name: string }) => {
+      const reply = removeHabit(args?.name);
+      const missing = /is not one of your habits/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'remove_habit',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+        ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+  {
+    name: 'start_stopwatch',
+    description: 'Starts (or resumes) the stopwatch.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'start_stopwatch',
+        speechReply: startStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'stop_stopwatch',
+    description: 'Stops the stopwatch and reports the final elapsed time.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'stop_stopwatch',
+        speechReply: stopStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'pause_stopwatch',
+    description: 'Pauses the stopwatch, keeping the elapsed time so it can resume.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'pause_stopwatch',
+        speechReply: pauseStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'reset_stopwatch',
+    description: 'Resets the stopwatch to zero and clears laps.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'reset_stopwatch',
+        speechReply: resetStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'lap_stopwatch',
+    description: 'Records a lap time on the running stopwatch.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'lap_stopwatch',
+        speechReply: lapStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'stopwatch_status',
+    description: 'Reports whether the stopwatch is running and its elapsed time.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'stopwatch_status',
+        speechReply: stopwatchStatus(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'days_until',
+    description: 'Counts the days until a named holiday or a date ("Christmas", "Easter", "2027-03-15").',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Holiday name or date (e.g. "Christmas", "March 15, 2027")' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query: string }) => {
+      return {
+        handled: true,
+        actionName: 'days_until',
+        speechReply: answerDaysUntil(args?.query),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'date_in_days',
+    description: 'Tells the weekday and date a number of days from today.',
+    parameters: {
+      type: 'object',
+      properties: {
+        days: { type: 'string', description: 'Number of days ahead (e.g. "10")' },
+      },
+      required: ['days'],
+    },
+    execute: async (args: { days: string | number }) => {
+      return {
+        handled: true,
+        actionName: 'date_in_days',
+        speechReply: dateInDays(Number(args?.days)),
         status: 'success',
         verified: true,
       };
