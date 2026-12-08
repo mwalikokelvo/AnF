@@ -37,6 +37,7 @@
  * - news_headlines: BBC top headlines (online, when online lookups are on)
  * - recommend_similar: similar tracks from the Music Hub library
  * - playlist_create / playlist_add / playlist_play / playlist_list: voice playlist builder over the Music Hub playlists
+ * - music_shuffle / music_repeat / music_playback_modes: voice shuffle and repeat over the Music Hub queue
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -66,6 +67,7 @@ import { randomAdvice } from './kevo-advice';
 import { fetchHeadlines } from './kevo-news';
 import { recommendSimilar } from './kevo-recommend';
 import { formatPlaylistResult, formatPlaylistList } from './kevo-playlist';
+import { formatShuffleResult, formatRepeatResult, formatPlaybackModes } from './kevo-shuffle-repeat';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
 import {
@@ -1417,6 +1419,92 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         handled: true,
         actionName: 'playlist_list',
         speechReply: formatPlaylistList(lists),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'music_shuffle',
+    description: 'Turns Music Hub shuffle on or off; no argument toggles it.',
+    parameters: {
+      type: 'object',
+      properties: {
+        on: { type: 'boolean', description: 'True for shuffle on, false for off; omit to toggle' },
+      },
+    },
+    execute: async (args: { on?: boolean }, ctx: JarvisActionContext) => {
+      if (!ctx.setShuffle) {
+        return {
+          handled: true,
+          actionName: 'music_shuffle',
+          speechReply: 'Shuffle needs the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const on = ctx.setShuffle(args?.on);
+      return {
+        handled: true,
+        actionName: 'music_shuffle',
+        speechReply: formatShuffleResult(on),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'music_repeat',
+    description: 'Sets the Music Hub repeat mode: off, all, this track, or cycle (off → all → track → off).',
+    parameters: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', description: 'Repeat mode: off, all, track, or cycle' },
+      },
+    },
+    execute: async (args: { mode?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.setRepeat) {
+        return {
+          handled: true,
+          actionName: 'music_repeat',
+          speechReply: 'Repeat needs the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const mode = args?.mode === 'off' || args?.mode === 'all' || args?.mode === 'track' || args?.mode === 'cycle' ? args.mode : 'cycle';
+      const next = ctx.setRepeat(mode);
+      return {
+        handled: true,
+        actionName: 'music_repeat',
+        speechReply: formatRepeatResult(next),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'music_playback_modes',
+    description: 'Reports the current Music Hub shuffle and repeat state.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      if (!ctx.getPlaybackModes) {
+        return {
+          handled: true,
+          actionName: 'music_playback_modes',
+          speechReply: 'Shuffle and repeat need the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const modes = ctx.getPlaybackModes();
+      return {
+        handled: true,
+        actionName: 'music_playback_modes',
+        speechReply: formatPlaybackModes(modes.shuffle, modes.repeat),
         status: 'success',
         verified: true,
       };

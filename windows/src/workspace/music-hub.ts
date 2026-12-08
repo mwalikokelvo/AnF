@@ -3445,7 +3445,28 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    save();
    await select(list[0]);
    return { ok: true, name: playlist.name, count: list.length };
-  }
+  },
+  /** Kevo's voice shuffle / repeat: the same state changes as the hub's Shuffle and Repeat buttons, so voice and UI never disagree. */
+  setShuffle: (on?: boolean): boolean => {
+   const next = typeof on === 'boolean' ? on : !prefs.shuffle;
+   if (next === prefs.shuffle) return prefs.shuffle;
+   prefs.shuffle = next;
+   if (next) {
+    prefs.originalQueue = [...queue];
+    queue = [...(current ? [current.id] : []), ...shuffled(queue.filter((id) => id !== current?.id))];
+   } else queue = reconcileQueue(prefs.originalQueue, tracks.map((t) => t.id), false);
+   save();
+   paint();
+   renderQueue();
+   return prefs.shuffle;
+  },
+  setRepeat: (mode?: 'off' | 'all' | 'track' | 'cycle'): RepeatMode => {
+   prefs.repeat = !mode || mode === 'cycle' ? ({ off: 'all', all: 'track', track: 'off' } as const)[prefs.repeat] : mode;
+   save();
+   paint();
+   return prefs.repeat;
+  },
+  getPlaybackModes: (): { shuffle: boolean; repeat: RepeatMode } => ({ shuffle: prefs.shuffle, repeat: prefs.repeat })
  };
 }
 

@@ -32,6 +32,8 @@ import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
+import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
+import type { RepeatMode } from '../../audio-queue';
 import {
   createReminder,
   listReminders,
@@ -103,6 +105,12 @@ export interface JarvisActionContext {
   addTrackToPlaylist?: (trackQuery: string, playlistName: string) => Promise<PlaylistVoiceResult>;
   /** Plays a named playlist from the Music Hub; streamed tracks rehydrate first, so it comes back with tracks. */
   playPlaylist?: (name: string) => Promise<PlaylistVoiceResult>;
+  /** Turns Music Hub shuffle on or off (no argument toggles it); returns the new state. */
+  setShuffle?: (on?: boolean) => boolean;
+  /** Sets the Music Hub repeat mode ('cycle' steps off → all → track → off, like the Repeat button); returns the new mode. */
+  setRepeat?: (mode?: RepeatRequest) => RepeatMode;
+  /** Current Music Hub shuffle and repeat state. */
+  getPlaybackModes?: () => { shuffle: boolean; repeat: RepeatMode };
   searchVault?: (query: string) => Promise<string>;
   /** Optional access to workspace notes for vault telemetry. */
   notes?: any[];
@@ -1421,6 +1429,25 @@ export class JarvisVoiceAgent {
     if (asksFor(lower, /\b(?:previous|prev|last|back(?: a| one)?) (?:song|track)/, /^(?:(?:go|jump|move|switch|play|put on|give me|skip)(?: back)?(?: to)? )?(?:the )?(?:previous|prev|last|a|one) (?:song|track)\b/)) {
       this.context.previousTrack?.();
       return { handled: true, actionName: 'previous_track', speechReply: 'Going back to the previous track, sir.' };
+    }
+
+    // Voice shuffle / repeat: "shuffle the queue", "repeat this song", "repeat all", "turn repeat off", "is shuffle on".
+    // Bare "repeat" never reaches here: it means "say that again" and is handled before the music commands.
+    const shuffleRepeatReq = parseShuffleRepeatRequest(lower);
+    if (shuffleRepeatReq) {
+      if (!this.context.setShuffle || !this.context.setRepeat || !this.context.getPlaybackModes) {
+        return { handled: true, actionName: 'music_shuffle_repeat', speechReply: 'Shuffle and repeat need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      if (shuffleRepeatReq.kind === 'modes') {
+        const modes = this.context.getPlaybackModes();
+        return { handled: true, actionName: 'music_playback_modes', speechReply: formatPlaybackModes(modes.shuffle, modes.repeat), status: 'success', verified: true };
+      }
+      if (shuffleRepeatReq.kind === 'shuffle') {
+        const on = this.context.setShuffle(shuffleRepeatReq.on);
+        return { handled: true, actionName: 'music_shuffle', speechReply: formatShuffleResult(on), status: 'success', verified: true };
+      }
+      const mode = this.context.setRepeat(shuffleRepeatReq.mode);
+      return { handled: true, actionName: 'music_repeat', speechReply: formatRepeatResult(mode), status: 'success', verified: true };
     }
 
     // "What's playing?", "what song is this", "what are we listening to"
