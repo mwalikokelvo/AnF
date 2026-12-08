@@ -48,6 +48,7 @@
  * - radio_search: internet radio search by tag or name on Radio Browser (search only — live radio cannot play in the desktop app yet)
  * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
  * - battery_status / system_status: battery level and charging state (Web Battery API), plus storage free for AnF, approximate memory and session uptime — only what the platform exposes
+ * - advanced_calc: BMI (with category), simple interest, square root and tip — pure local computation; basic arithmetic and percent-of stay in the dispatcher's solveArithmetic
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -122,6 +123,7 @@ import {
   stopwatchStatus,
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays } from './kevo-days';
+import { advancedCalc } from './kevo-advanced-calc';
 import { getBatteryStatus, getSystemStatus } from './kevo-battery';
 
 export interface JSONSchemaParameter {
@@ -2105,6 +2107,37 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         handled: true,
         actionName: 'system_status',
         speechReply: await getSystemStatus(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'advanced_calc',
+    description: 'Answers an advanced calculation by voice: BMI (with category), simple interest, square root or tip. Pure local computation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        request: { type: 'string', description: 'The calculation as spoken, e.g. "bmi for 70 kg and 175 cm" or "tip on 50 dollars at 20 percent"' },
+      },
+      required: ['request'],
+    },
+    execute: async (args: { request: string }, _ctx: JarvisActionContext) => {
+      const reply = advancedCalc((args?.request || '').toLowerCase());
+      if (!reply) {
+        return {
+          handled: false,
+          actionName: 'advanced_calc',
+          speechReply: 'That is not a calculation I can do. Try a BMI, simple interest, square root or tip, sir.',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'advanced_calc',
+        speechReply: reply,
         status: 'success',
         verified: true,
       };

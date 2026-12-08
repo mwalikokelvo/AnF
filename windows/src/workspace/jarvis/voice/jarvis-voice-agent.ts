@@ -80,6 +80,7 @@ import {
   stopwatchStatus,
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
+import { advancedCalc } from './kevo-advanced-calc';
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { kevoLinkBus } from '../kevo-link-bus';
 
@@ -546,6 +547,11 @@ export class JarvisVoiceAgent {
 
     const sum = solveArithmetic(lower);
     if (sum) return done('arithmetic', sum);
+
+    // Advanced calculator: BMI, simple interest, square root, tip. After basic
+    // arithmetic, whose percent-of and four operations this does not repeat.
+    const advanced = advancedCalc(lower);
+    if (advanced) return done('advanced_calc', advanced);
 
     return null;
   }
