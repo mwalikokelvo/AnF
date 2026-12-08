@@ -80,6 +80,7 @@ import {
   stopwatchStatus,
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
+import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { kevoLinkBus } from '../kevo-link-bus';
 
 export type JarvisAskAiResult =
@@ -1714,6 +1715,14 @@ export class JarvisVoiceAgent {
         const errorMsg = String(err).replace(/^Error:\s*/, '');
         return { handled: true, actionName: 'open_site_failed', speechReply: `I could not open the browser: ${errorMsg}`, status: 'failure', verified: false, error: errorMsg, reason: 'EXECUTION_FAILED' };
       }
+    }
+
+    // Battery / system status by voice: "how much battery?", "system status".
+    // Local browser APIs only; anything the platform does not expose is reported as unavailable, never invented.
+    if (isBatteryRequest(lower) || isSystemStatusRequest(lower)) {
+      const full = isSystemStatusRequest(lower);
+      const reply = full ? await getSystemStatus() : await getBatteryStatus();
+      return { handled: true, actionName: full ? 'system_status' : 'battery_status', speechReply: reply, status: 'success', verified: true };
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.

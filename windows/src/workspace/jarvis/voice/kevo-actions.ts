@@ -47,6 +47,7 @@
  * - artist_radio: local radio queue seeded on the track now playing — same artist, then genre, then album, the rest a deterministic shuffle
  * - radio_search: internet radio search by tag or name on Radio Browser (search only — live radio cannot play in the desktop app yet)
  * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
+ * - battery_status / system_status: battery level and charging state (Web Battery API), plus storage free for AnF, approximate memory and session uptime — only what the platform exposes
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -121,6 +122,7 @@ import {
   stopwatchStatus,
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays } from './kevo-days';
+import { getBatteryStatus, getSystemStatus } from './kevo-battery';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -2072,6 +2074,40 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           reason: 'EXECUTION_FAILED',
         };
       }
+    },
+  },
+  {
+    name: 'battery_status',
+    description: 'Reports the battery level and charging state from the Web Battery API, or says honestly when the platform does not expose it.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: {}, _ctx: JarvisActionContext) => {
+      return {
+        handled: true,
+        actionName: 'battery_status',
+        speechReply: await getBatteryStatus(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'system_status',
+    description: 'Reports system status: battery, storage free for AnF, approximate memory and session uptime — only what the platform really exposes.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: {}, _ctx: JarvisActionContext) => {
+      return {
+        handled: true,
+        actionName: 'system_status',
+        speechReply: await getSystemStatus(),
+        status: 'success',
+        verified: true,
+      };
     },
   },
   {
