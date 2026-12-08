@@ -82,6 +82,7 @@ import {
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
+import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
 
 export type JarvisAskAiResult =
@@ -1729,6 +1730,20 @@ export class JarvisVoiceAgent {
       const full = isSystemStatusRequest(lower);
       const reply = full ? await getSystemStatus() : await getBatteryStatus();
       return { handled: true, actionName: full ? 'system_status' : 'battery_status', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Clipboard read/write by voice: "copy X to the clipboard", "what's on the clipboard".
+    // Real navigator.clipboard via kevo-clipboard; no clipboard API or refused permission is said honestly.
+    const clipboardReq = parseClipboardRequest(lower);
+    if (clipboardReq) {
+      if (clipboardReq.kind === 'write') {
+        const res = await writeClipboard(clipboardReq.text);
+        if (res.ok) return { handled: true, actionName: 'clipboard_copy', speechReply: 'Copied to the clipboard, sir.', status: 'success', verified: true };
+        return { handled: true, actionName: 'clipboard_copy', speechReply: `${formatClipboardFailure(res.reason)}, sir.`, status: 'failure', verified: false };
+      }
+      const res = await readClipboard();
+      if (res.ok) return { handled: true, actionName: 'clipboard_read', speechReply: formatClipboardReply(res.text), status: 'success', verified: true };
+      return { handled: true, actionName: 'clipboard_read', speechReply: `${formatClipboardFailure(res.reason)}, sir.`, status: 'failure', verified: false };
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.

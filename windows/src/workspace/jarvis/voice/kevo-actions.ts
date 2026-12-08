@@ -49,6 +49,7 @@
  * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
  * - battery_status / system_status: battery level and charging state (Web Battery API), plus storage free for AnF, approximate memory and session uptime — only what the platform exposes
  * - advanced_calc: BMI (with category), simple interest, square root and tip — pure local computation; basic arithmetic and percent-of stay in the dispatcher's solveArithmetic
+ * - clipboard_copy / clipboard_read: voice clipboard via the real navigator.clipboard; no API or refused permission is reported honestly
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -125,6 +126,7 @@ import {
 import { answerDaysUntil, dateInDays } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
 import { getBatteryStatus, getSystemStatus } from './kevo-battery';
+import { readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -2140,6 +2142,63 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         speechReply: reply,
         status: 'success',
         verified: true,
+      };
+    },
+  },
+  {
+    name: 'clipboard_copy',
+    description: 'Copies text to the system clipboard via navigator.clipboard. Says honestly when clipboard access is unavailable or refused.',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'The text to copy to the clipboard' },
+      },
+      required: ['text'],
+    },
+    execute: async (args: { text: string }, _ctx: JarvisActionContext) => {
+      const res = await writeClipboard((args?.text || '').trim());
+      if (res.ok) {
+        return {
+          handled: true,
+          actionName: 'clipboard_copy',
+          speechReply: 'Copied to the clipboard, sir.',
+          status: 'success',
+          verified: true,
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'clipboard_copy',
+        speechReply: `${formatClipboardFailure(res.reason)}, sir.`,
+        status: 'failure',
+        verified: false,
+      };
+    },
+  },
+  {
+    name: 'clipboard_read',
+    description: 'Reads the system clipboard via navigator.clipboard and speaks its contents (truncated when long). Says honestly when clipboard access is unavailable or refused.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: {}, _ctx: JarvisActionContext) => {
+      const res = await readClipboard();
+      if (res.ok) {
+        return {
+          handled: true,
+          actionName: 'clipboard_read',
+          speechReply: formatClipboardReply(res.text),
+          status: 'success',
+          verified: true,
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'clipboard_read',
+        speechReply: `${formatClipboardFailure(res.reason)}, sir.`,
+        status: 'failure',
+        verified: false,
       };
     },
   },
