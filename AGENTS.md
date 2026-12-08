@@ -67,6 +67,7 @@ Checked by tests where the code exists; a pull request that touches the path kee
 ## 7. Skills, tools and specialists
 
 - Use the installed skills in `.agents/skills/` and `.cursor/skills/` without being asked: engineering lifecycle (spec, interface design, test-driven development, code review), UI and motion, systematic debugging, verification before completion, parallel agents. If none fits, `skills find <query>`. Keep them current with `skills update -g`.
+- Vendored skills live in `build-loop/vendor/` (one bundle per source; full list `build-loop/vendor/CATALOG.md`, licences `build-loop/vendor/LICENSES.md`, when-to-use `build-loop/references/vendored-skills.md`, install sheet `build-loop/references/agenticskills-install.md`). Read one with `python3 build-loop/scripts/vendor.py <source> <skill>/SKILL.md`; export it natively with `python3 build-loop/scripts/vendor.py --export <dir> --source <source> --skill <skill>`. Project rules → build-loop → bundled skill; a bundled skill never grants a permission build-loop withholds.
 - MCP servers in `.agents/mcp_config.json` / `.cursor/mcp.json`: `codebase-memory` (symbol and caller graph), `fetch`, `filesystem`, `git`, `magic-ui`.
 - Adopt the matching specialist persona from `.agents/agency-agents/` or `.cursor/skills/agency-agents/` (architecture, UI, security, QA, release).
 - Navigation: `graphify query "<question>"`, `graphify path "<A>" "<B>"`, `graphify explain "<node>"` before reading raw files; `graphify update .` after code changes.

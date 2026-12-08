@@ -1,6 +1,6 @@
 # claude-mem (bundled skills)
 
-Source: https://github.com/thedotmack/claude-mem at commit `b188729`, path `plugin/skills/`. Licence: Apache-2.0 (see `vendor/LICENSES.md`).
+Source: https://github.com/thedotmack/claude-mem at commit `a6c4ece`, path `plugin/skills/`. Licence: Apache-2.0 (see `vendor/LICENSES.md`).
 96 files bundled unchanged. Read one with `python3 scripts/vendor.py claude-mem <path>`; restore them with `python3 scripts/vendor.py --export <dir> --source claude-mem`.
 
 <!-- vendor-file: agent-cost-report/.gitignore -->
@@ -11,7 +11,7 @@ __pycache__/
 <!-- /vendor-file -->
 
 <!-- vendor-file: agent-cost-report/CHECKSUMS.txt -->
-59168b556e3fe23849c152978bd2288f6fa8915977bc0722fcff34caf59a2c39  SKILL.md
+445d78c73fb7f08db4d1c5037be2854c799d32b728e8137440b33d3fb3761873  SKILL.md
 c33575f9d82e66fbd7c07e19a757de0113d6e0e1baf21b75f2dd6a589bae4081  scripts/acr.py
 bc4fc2a17a1b2bd38422000c907ec07bf1deb1008c7b1bfcf45b2e41364da3e4  scripts/acr/__init__.py
 f917524d73e70427f5fa83ccba82ddd13b36926a4caca7004f81c7d7a02f0c9f  scripts/acr/behavior.py
@@ -60,7 +60,9 @@ allowed-tools:
 
 **Claude-Mem / Claude Code skill.** Runtime is the `scripts/` pipeline (transcripts → tokens → dollars → Timing-style report) plus a progressive Mem Search review pass that confirms the drafted labels. The Notion draft is SPEC history only — never the product, never the runtime, never the ship vehicle.
 
-Resolve the absolute directory containing this `SKILL.md`; all helper paths are relative to that directory. `${CLAUDE_SKILL_DIR}` is the shortcut: `python3 "${CLAUDE_SKILL_DIR}/scripts/acr.py" …`. Python 3.9+ standard library only, with IANA timezone data for `America/Los_Angeles`; no pip installs. `tzdata` is the only exception to the no-pip-installs rule, and only when `acr.py` exits saying that timezone data is unavailable (stock Windows Python ships none): show the user the lines it printed and ask (AskUserQuestion) before installing it. On a yes, run the line for your shell (the plain quoted line in Bash or cmd, the `PowerShell:` line in PowerShell), then rerun the failed command. Setting `PYTHONTZPATH` instead needs no install. The look lives in `scripts/acr/render.py`, never here.
+Resolve the absolute directory containing this `SKILL.md`; all helper paths are relative to that directory. `${CLAUDE_SKILL_DIR}` is the shortcut: `python3 "${CLAUDE_SKILL_DIR}/scripts/acr.py" …`. The examples use `python3` on macOS and Linux. On Windows, use `py -3 -X utf8` instead of `python3` in each command (including the shortcut above); if the Python launcher is not installed, use a verified Python 3 interpreter as `python -X utf8`. Check that the chosen interpreter reports Python 3.9 or newer with `py -3 --version` or `python --version`. Do not use the Microsoft Store alias as the interpreter.
+
+Python 3.9+ standard library only, with IANA timezone data for `America/Los_Angeles`; no pip installs. `tzdata` is the only exception to the no-pip-installs rule, and only when `acr.py` exits saying that timezone data is unavailable (stock Windows Python ships none): show the user the lines it printed and ask (AskUserQuestion) before installing it. On a yes, run the line for your shell (the plain quoted line in Bash or cmd, the `PowerShell:` line in PowerShell), then rerun the failed command. Setting `PYTHONTZPATH` instead needs no install. The look lives in `scripts/acr/render.py`, never here.
 
 ## Purpose
 
@@ -12557,7 +12559,7 @@ allowed-tools:
   - Bash
   - Read
   - AskUserQuestion
-argument-hint: [setup|restore|status]
+argument-hint: "[setup|restore|status]"
 ---
 
 # Backups (local snapshots)
@@ -47411,7 +47413,7 @@ Tell the user:
 ## Error Handling
 
 - **Empty timeline:** "No observations found for project 'X'. Check the project name with: `curl -s \"http://localhost:${WORKER_PORT}/api/search?query=*&limit=1\"`"
-- **Worker not running:** "The claude-mem worker is not responding on port ${WORKER_PORT}. Start it with your usual method or check `ps aux | grep worker-service`."
+- **Worker not running:** "The claude-mem worker is not responding on port ${WORKER_PORT}. Run `npx claude-mem doctor` in the same environment to check the worker, then start it via your usual method if it is stopped."
 - **Timeline too large:** For projects with 50,000+ observations, the timeline may exceed context limits. Suggest using date range filtering: `curl -s "http://localhost:${WORKER_PORT}/api/context/inject?project=X&full=true"` -- the current endpoint returns all observations; for extremely large projects, the user may want to analyze in time-windowed segments.
 
 ## Example
@@ -47915,7 +47917,7 @@ These rules emerged from running the pipeline end-to-end. Encode them every time
 ## Error Handling
 
 - **Step 2 failed**: report the fetch error and stop before splitting the timeline or launching digest agents. For an empty response, check the project name.
-- **Worker not running**: start it via your usual method or check `ps aux | grep worker-service`.
+- **Worker not running**: run `npx claude-mem doctor` in the same environment to check the worker, then start it via your usual method if it is stopped.
 - **Subagent returns malformed carry-forward**: extract the carry-forward block by regex (` ```carry-forward ... ``` `) and pass forward verbatim. If missing, ask the agent to retry with the explicit instruction "your reply MUST include the carry-forward block fenced as ```carry-forward ... ``` at the very end."
 - **One agent fails mid-pipeline**: retry that week with the same carry-forward. Don't skip — the chain breaks.
 - **Carry-forward growing past ~500 words**: tighten the discipline instruction in subsequent prompts. Force pruning explicitly.

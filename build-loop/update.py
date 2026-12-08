@@ -44,7 +44,11 @@ def sh(args, cwd=None):
 
 
 def repodir(url):
-    return url.rstrip("/").rsplit("/", 1)[-1]
+    # Owner + repo, not just the repo basename: two sources can share a basename
+    # (anthropics/skills and getsentry/skills both end in "skills") and the second
+    # clone would silently replace the first. Clone dirs are owner-repo everywhere.
+    parts = url.rstrip("/").split("/")
+    return f"{parts[-2]}-{parts[-1]}"
 
 
 def owner_repo(url):
