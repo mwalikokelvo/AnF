@@ -87,6 +87,14 @@ import {
   formatHabits,
   removeHabit,
 } from './kevo-habits';
+import {
+  startStopwatch,
+  pauseStopwatch,
+  stopStopwatch,
+  resetStopwatch,
+  lapStopwatch,
+  stopwatchStatus,
+} from './kevo-stopwatch';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -2282,6 +2290,90 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: missing ? 'failure' : 'success',
         verified: !missing,
         ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+  {
+    name: 'start_stopwatch',
+    description: 'Starts (or resumes) the stopwatch.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'start_stopwatch',
+        speechReply: startStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'stop_stopwatch',
+    description: 'Stops the stopwatch and reports the final elapsed time.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'stop_stopwatch',
+        speechReply: stopStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'pause_stopwatch',
+    description: 'Pauses the stopwatch, keeping the elapsed time so it can resume.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'pause_stopwatch',
+        speechReply: pauseStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'reset_stopwatch',
+    description: 'Resets the stopwatch to zero and clears laps.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'reset_stopwatch',
+        speechReply: resetStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'lap_stopwatch',
+    description: 'Records a lap time on the running stopwatch.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'lap_stopwatch',
+        speechReply: lapStopwatch(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'stopwatch_status',
+    description: 'Reports whether the stopwatch is running and its elapsed time.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => {
+      return {
+        handled: true,
+        actionName: 'stopwatch_status',
+        speechReply: stopwatchStatus(),
+        status: 'success',
+        verified: true,
       };
     },
   },

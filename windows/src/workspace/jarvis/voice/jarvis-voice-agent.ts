@@ -55,6 +55,14 @@ import {
   removeHabit,
   clearHabits,
 } from './kevo-habits';
+import {
+  startStopwatch,
+  pauseStopwatch,
+  stopStopwatch,
+  resetStopwatch,
+  lapStopwatch,
+  stopwatchStatus,
+} from './kevo-stopwatch';
 import { kevoLinkBus } from '../kevo-link-bus';
 
 export type JarvisAskAiResult =
@@ -993,6 +1001,26 @@ export class JarvisVoiceAgent {
       });
       return { handled: true, actionName: 'approval_requested', speechReply: 'Clear your entire to-do list? Say yes to confirm or no to cancel.', status: 'success', verified: true };
     }
+    // Fast path for the stopwatch ("start the stopwatch", "stop the stopwatch", "stopwatch status").
+    // Placed here, not with the countdown timers above: "stopwatch" has no "timer" word, so those
+    // regexes never match it, and this block must not swallow "set a timer for five minutes".
+    if (/^(?:start|begin|resume)\s+(?:the\s+)?stopwatch$/i.test(shopText)) {
+      return { handled: true, actionName: 'start_stopwatch', speechReply: startStopwatch(), status: 'success', verified: true };
+    }
+    if (/^(?:stop)\s+(?:the\s+)?stopwatch$/i.test(shopText)) {
+      return { handled: true, actionName: 'stop_stopwatch', speechReply: stopStopwatch(), status: 'success', verified: true };
+    }
+    if (/^(?:pause)\s+(?:the\s+)?stopwatch$/i.test(shopText)) {
+      return { handled: true, actionName: 'pause_stopwatch', speechReply: pauseStopwatch(), status: 'success', verified: true };
+    }
+    if (/^(?:reset|clear)\s+(?:the\s+)?stopwatch$/i.test(shopText)) {
+      return { handled: true, actionName: 'reset_stopwatch', speechReply: resetStopwatch(), status: 'success', verified: true };
+    }
+    if (/^(?:lap|mark a lap)(?:\s+(?:on|for)\s+(?:the\s+)?stopwatch)?$/i.test(shopText)) {
+      return { handled: true, actionName: 'lap_stopwatch', speechReply: lapStopwatch(), status: 'success', verified: true };
+    }
+    if (/^(?:stopwatch\s+status|how long (?:is )?on (?:the\s+)?stopwatch|check (?:the\s+)?stopwatch|what(?:'s| is) (?:the\s+)?stopwatch (?:at|showing))$/i.test(shopText)) {
+      return { handled: true, actionName: 'stopwatch_status', speechReply: stopwatchStatus(), status: 'success', verified: true };
     }
 
     // Right after an app was not found, a short name on its own ("Brave browser") is the app to open.
