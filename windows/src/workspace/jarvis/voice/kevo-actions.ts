@@ -37,6 +37,7 @@
  * - news_headlines: BBC top headlines (online, when online lookups are on)
  * - crypto_price: current USD price of a major cryptocurrency via CoinGecko (online, when online lookups are on)
  * - stock_quote: latest stock quote via Yahoo Finance (online, when online lookups are on)
+ * - sports_scores: today's Premier League scores via ESPN (online, when online lookups are on)
  * - recommend_similar: similar tracks from the Music Hub library
  * - playlist_create / playlist_add / playlist_play / playlist_list: voice playlist builder over the Music Hub playlists
  * - music_shuffle / music_repeat / music_playback_modes: voice shuffle and repeat over the Music Hub queue
@@ -73,6 +74,7 @@ import { randomAdvice } from './kevo-advice';
 import { fetchHeadlines } from './kevo-news';
 import { getCryptoPrice } from './kevo-crypto';
 import { getStockQuote } from './kevo-stocks';
+import { getSportsScores } from './kevo-sports';
 import { recommendSimilar } from './kevo-recommend';
 import { formatPlaylistResult, formatPlaylistList } from './kevo-playlist';
 import { formatShuffleResult, formatRepeatResult, formatPlaybackModes } from './kevo-shuffle-repeat';
@@ -1354,6 +1356,26 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: result.ok ? 'success' : 'failure',
         verified: result.ok,
         data: result.price !== undefined ? { symbol: result.symbol, price: result.price } : undefined,
+      };
+    },
+  },
+  {
+    name: 'sports_scores',
+    description: "Reports today's Premier League football scores via ESPN (online, when online lookups are on).",
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('sports_scores');
+      const result = await getSportsScores();
+      return {
+        handled: true,
+        actionName: 'sports_scores',
+        speechReply: result.speech,
+        status: result.ok ? 'success' : 'failure',
+        verified: result.ok,
+        data: result.scores ? { scores: result.scores } : undefined,
       };
     },
   },
