@@ -46,6 +46,7 @@ function hasHost(rawUrl: string, domain: string): boolean {
   }
 }
 import {resolveCoverSrc} from './cover-src';
+import {matchTracksByQuery,findTrackByQuery,findPlaylistByName,normalizePlaylistName,type PlaylistSummary,type PlaylistVoiceResult} from './jarvis/voice/kevo-playlist';
 import {echoDna} from './echo-music-dna';
 import {handOffLockScreen,lockScreenPlan,nativeBridgeId} from './lock-screen';
 import {rankMusicFlowCandidates,filterMusicFlowCandidates,audioTrackToFlowItem,type MusicFlowItem} from './music-flow';
@@ -3387,7 +3388,64 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    return false;
   },
   /** Why the last voice `searchAndPlay` failed ('preview-only' | 'not-found'), or null when it succeeded or never ran. */
-  getSearchMusicFailure: () => lastSearchFailure
+  getSearchMusicFailure: () => lastSearchFailure,
+  /** Kevo's voice playlist builder: named playlists through the same IndexedDB store the Playlists tab uses, so a playlist built by voice comes back with its tracks after a reload (refresh() rehydrates streamed ids from the stream cache first). */
+  listPlaylists: (): PlaylistSummary[] => playlists.map((p) => ({ id: p.id, name: p.name, count: p.order.length })),
+  createPlaylist: async (name: string, query?: string): Promise<PlaylistVoiceResult> => {
+   const clean = normalizePlaylistName(name);
+   if (!clean) return { ok: false, name, reason: 'invalid' };
+   await refresh();
+   if (findPlaylistByName(clean, playlists)) return { ok: false, name: clean, reason: 'exists' };
+   const ids = query ? matchTracksByQuery(query, tracks).map((t) => t.id) : [];
+   if (query && !ids.length) return { ok: false, name: clean, reason: 'no-matches' };
+   await library.savePlaylist({ id: crypto.randomUUID(), name: clean, order: ids });
+   await refresh();
+   report(ids.length ? `Created playlist "${clean}" with ${ids.length} tracks.` : `Created playlist "${clean}".`);
+   return { ok: true, name: clean, count: ids.length };
+  },
+  addTrackToPlaylist: async (trackQuery: string, playlistName: string): Promise<PlaylistVoiceResult> => {
+   const clean = normalizePlaylistName(playlistName);
+   if (!clean || !trackQuery.trim()) return { ok: false, name: clean || playlistName, reason: 'invalid' };
+   await refresh();
+   let track = findTrackByQuery(trackQuery, tracks);
+   if (track?.preview && fullSongsOnly) {
+    // A catalogue preview can still resolve to the full recording; only give up once re-resolution still leaves a preview.
+    const playable = await ensurePlayable(track);
+    if (!playable.preview) track = playable;
+    else return { ok: false, name: clean, reason: 'preview-only' };
+   }
+   if (!track) {
+    try {
+     const results = await searchMultiSource(trackQuery, { service: 'all', limit: 5 });
+     if (results.length) track = await resolveStreamingTrack(results[0]);
+    } catch (err) {
+     if (/preview/i.test(String(err))) return { ok: false, name: clean, reason: 'preview-only' };
+     track = undefined;
+    }
+   }
+   if (!track) return { ok: false, name: clean, reason: 'not-found' };
+   if (track.preview && fullSongsOnly) return { ok: false, name: clean, reason: 'preview-only' };
+   let playlist = findPlaylistByName(clean, playlists);
+   if (!playlist) playlist = { id: crypto.randomUUID(), name: clean, order: [] };
+   if (playlist.order.includes(track.id)) return { ok: false, name: playlist.name, track: track.title, reason: 'already-there' };
+   const order = [...playlist.order, track.id];
+   await library.savePlaylist({ ...playlist, order });
+   await refresh();
+   report(`Added "${track.title}" to playlist "${playlist.name}".`);
+   return { ok: true, name: playlist.name, track: track.title, count: order.length };
+  },
+  playPlaylist: async (name: string): Promise<PlaylistVoiceResult> => {
+   await refresh();
+   const playlist = findPlaylistByName(name, playlists);
+   if (!playlist) return { ok: false, name: normalizePlaylistName(name) || name, reason: 'not-found' };
+   const list = playlist.order.map((id) => tracks.find((t) => t.id === id)).filter((t): t is AudioTrack => !!t);
+   if (!list.length) return { ok: false, name: playlist.name, reason: 'empty' };
+   prefs.originalQueue = list.map((t) => t.id);
+   queue = [...prefs.originalQueue];
+   save();
+   await select(list[0]);
+   return { ok: true, name: playlist.name, count: list.length };
+  }
  };
 }
 

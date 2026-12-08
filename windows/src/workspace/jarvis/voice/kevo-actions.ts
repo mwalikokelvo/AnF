@@ -36,6 +36,7 @@
  * - random_advice: life advice and tips (online/offline)
  * - news_headlines: BBC top headlines (online, when online lookups are on)
  * - recommend_similar: similar tracks from the Music Hub library
+ * - playlist_create / playlist_add / playlist_play / playlist_list: voice playlist builder over the Music Hub playlists
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -64,6 +65,7 @@ import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
 import { fetchHeadlines } from './kevo-news';
 import { recommendSimilar } from './kevo-recommend';
+import { formatPlaylistResult, formatPlaylistList } from './kevo-playlist';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
 import {
@@ -1307,6 +1309,116 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: 'success',
         verified: true,
         data: res.suggestions ? { suggestions: res.suggestions } : undefined,
+      };
+    },
+  },
+  {
+    name: 'playlist_create',
+    description: 'Creates a named playlist in the Music Hub; with a query, fills it with library tracks matching the query.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Name for the new playlist' },
+        query: { type: 'string', description: 'Optional artist, album, genre or title to fill the playlist with' },
+      },
+      required: ['name'],
+    },
+    execute: async (args: { name: string; query?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.createPlaylist) {
+        return {
+          handled: true,
+          actionName: 'playlist_create',
+          speechReply: 'Playlists need the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const res = await ctx.createPlaylist(args.name, args.query);
+      return {
+        handled: true,
+        actionName: 'playlist_create',
+        speechReply: formatPlaylistResult({ kind: 'create', name: args.name, query: args.query }, res),
+        status: res.ok ? 'success' : 'failure',
+        verified: res.ok,
+      };
+    },
+  },
+  {
+    name: 'playlist_add',
+    description: 'Adds a track to a named playlist in the Music Hub, creating the playlist when it does not exist yet.',
+    parameters: {
+      type: 'object',
+      properties: {
+        track: { type: 'string', description: 'Track title or artist to add' },
+        playlist: { type: 'string', description: 'Name of the playlist to add to' },
+      },
+      required: ['track', 'playlist'],
+    },
+    execute: async (args: { track: string; playlist: string }, ctx: JarvisActionContext) => {
+      if (!ctx.addTrackToPlaylist) {
+        return {
+          handled: true,
+          actionName: 'playlist_add',
+          speechReply: 'Playlists need the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const res = await ctx.addTrackToPlaylist(args.track, args.playlist);
+      return {
+        handled: true,
+        actionName: 'playlist_add',
+        speechReply: formatPlaylistResult({ kind: 'add', trackQuery: args.track, playlistName: args.playlist }, res),
+        status: res.ok ? 'success' : 'failure',
+        verified: res.ok,
+      };
+    },
+  },
+  {
+    name: 'playlist_play',
+    description: 'Plays a named playlist from the Music Hub.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Name of the playlist to play' },
+      },
+      required: ['name'],
+    },
+    execute: async (args: { name: string }, ctx: JarvisActionContext) => {
+      if (!ctx.playPlaylist) {
+        return {
+          handled: true,
+          actionName: 'playlist_play',
+          speechReply: 'Playlists need the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const res = await ctx.playPlaylist(args.name);
+      return {
+        handled: true,
+        actionName: 'playlist_play',
+        speechReply: formatPlaylistResult({ kind: 'play', name: args.name }, res),
+        status: res.ok ? 'success' : 'failure',
+        verified: res.ok,
+      };
+    },
+  },
+  {
+    name: 'playlist_list',
+    description: 'Lists the named playlists in the Music Hub with their track counts.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      const lists = ctx.listPlaylists ? ctx.listPlaylists() : [];
+      return {
+        handled: true,
+        actionName: 'playlist_list',
+        speechReply: formatPlaylistList(lists),
+        status: 'success',
+        verified: true,
       };
     },
   },

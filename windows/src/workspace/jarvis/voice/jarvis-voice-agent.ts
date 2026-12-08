@@ -31,6 +31,7 @@ import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
+import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import {
   createReminder,
   listReminders,
@@ -94,6 +95,14 @@ export interface JarvisActionContext {
   searchMusic?: (query: string) => Promise<boolean>;
   /** Why the last `searchMusic` call failed ('preview-only' | 'not-found'), or null. Read after a false return so Kevo can say the real reason. */
   searchMusicFailure?: () => string | null;
+  /** Named playlists in the Music Hub, with track counts. */
+  listPlaylists?: () => PlaylistSummary[];
+  /** Creates a named playlist; with a query, fills it with library tracks matching it. */
+  createPlaylist?: (name: string, query?: string) => Promise<PlaylistVoiceResult>;
+  /** Adds a track (library match first, else the top streaming hit) to a named playlist, creating it when needed. */
+  addTrackToPlaylist?: (trackQuery: string, playlistName: string) => Promise<PlaylistVoiceResult>;
+  /** Plays a named playlist from the Music Hub; streamed tracks rehydrate first, so it comes back with tracks. */
+  playPlaylist?: (name: string) => Promise<PlaylistVoiceResult>;
   searchVault?: (query: string) => Promise<string>;
   /** Optional access to workspace notes for vault telemetry. */
   notes?: any[];
@@ -1305,6 +1314,32 @@ export class JarvisVoiceAgent {
       const library = this.context.getMusicLibrary ? this.context.getMusicLibrary() : [];
       const res = recommendSimilar(track, library);
       return { handled: true, actionName: 'recommend_similar', speechReply: res.speech, status: 'success', verified: true, data: res.suggestions ? { suggestions: res.suggestions } : undefined };
+    }
+
+    // Voice playlist builder: "create a playlist called Chill", "make a playlist of Adele",
+    // "add Hello to playlist Chill", "play playlist Chill", "list my playlists".
+    // Before the generic "play X" branch below, or "play playlist Chill" would be heard as a search for "playlist Chill".
+    const playlistReq = parsePlaylistRequest(lower);
+    if (playlistReq) {
+      if (playlistReq.kind === 'list') {
+        const lists = this.context.listPlaylists ? this.context.listPlaylists() : [];
+        return { handled: true, actionName: 'playlist_list', speechReply: formatPlaylistList(lists), status: 'success', verified: true };
+      }
+      if (playlistReq.kind === 'create' && !this.context.createPlaylist) {
+        return { handled: true, actionName: 'playlist_create', speechReply: 'Playlists need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      if (playlistReq.kind === 'add' && !this.context.addTrackToPlaylist) {
+        return { handled: true, actionName: 'playlist_add', speechReply: 'Playlists need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      if (playlistReq.kind === 'play' && !this.context.playPlaylist) {
+        return { handled: true, actionName: 'playlist_play', speechReply: 'Playlists need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const res = playlistReq.kind === 'create'
+        ? await this.context.createPlaylist!(playlistReq.name, playlistReq.query)
+        : playlistReq.kind === 'add'
+          ? await this.context.addTrackToPlaylist!(playlistReq.trackQuery, playlistReq.playlistName)
+          : await this.context.playPlaylist!(playlistReq.name);
+      return { handled: true, actionName: 'playlist_' + playlistReq.kind, speechReply: formatPlaylistResult(playlistReq, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
     }
 
     // 2. Music & Media Commands
