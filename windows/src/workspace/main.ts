@@ -4,6 +4,7 @@ import {workflowButtons} from './workflows';
 import {quickCapture} from './quick-capture';
 import {createAudioStudio} from './audio-studio';
 import {createMusicHub} from './music-hub';
+import {fetchOnlineLyrics} from './lyrics-provider';
 import {attachDesktopSpotube} from './spotube-desktop';
 import {backupTools} from './backup-tools';
 import {marketplacePanel,restoreTheme} from './addons';
@@ -346,6 +347,8 @@ const jarvisActionContext: JarvisActionContext = {
     setRepeat:(mode)=>musicHub.setRepeat(mode),
     getPlaybackModes:()=>musicHub.getPlaybackModes(),
     getListeningStats:()=>musicHub.getListeningStats(),
+    // Lyrics for the current track (or a named song) from LRCLIB, the Music Hub's provider. Null when it has none.
+    getLyricsForTrack:async (track)=> (await fetchOnlineLyrics(track)) ?? null,
     searchVault:async (query:string)=>{
       const {summarizeVaultSearch}=await import('./vault-search');
       const list=await invoke<Entry[]>('workspace_list_projects',{query:''});

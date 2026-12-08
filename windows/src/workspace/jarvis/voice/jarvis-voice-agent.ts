@@ -26,6 +26,9 @@ import { parseTimezoneRequest, placeName, timeInPlace } from './kevo-timezone';
 import { answerTrivia, askTrivia, fetchTrivia, isTriviaRequest, type TriviaQuestion } from './kevo-trivia';
 import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
 import { isWhatsPlayingRequest, formatWhatsPlaying } from './kevo-whats-playing';
+import { parseLyricsRequest, formatLyricsReply, trackLabel } from './kevo-lyrics';
+import { parsePodcastSearchRequest, searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
+import { parseSpotifySearchRequest, spotifySearchUrl, formatSpotifySearchReply } from './kevo-spotify-search';
 import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
@@ -114,6 +117,8 @@ export interface JarvisActionContext {
   getPlaybackModes?: () => { shuffle: boolean; repeat: RepeatMode };
   /** Listening stats from the Music Hub's real heard-seconds record: most-played tracks/artists and total listening time. */
   getListeningStats?: () => ListeningStats;
+  /** Fetches lyrics text for a track from LRCLIB (the Music Hub provider), or null when none exist. Never invents lyrics. */
+  getLyricsForTrack?: (track: { title: string; artist?: string; album?: string; duration?: number }) => Promise<string | null>;
   searchVault?: (query: string) => Promise<string>;
   /** Optional access to workspace notes for vault telemetry. */
   notes?: any[];
@@ -623,7 +628,7 @@ export class JarvisVoiceAgent {
    * An answer from an online service, behind the online lookups switch. `say` runs only when the answer is still
    * wanted: Stop pressed or a new conversation while it was on its way leaves nothing said or kept.
    */
-  private async online<T>(kind: 'translate' | 'trivia' | 'today_in_history', what: string, ask: () => Promise<T>, say: (answer: T) => string): Promise<ActionResult> {
+  private async online<T>(kind: 'translate' | 'trivia' | 'today_in_history' | 'podcast_search', what: string, ask: () => Promise<T>, say: (answer: T) => string): Promise<ActionResult> {
     if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: kind, speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
     const asked = this.generation;
     try {
@@ -1468,6 +1473,77 @@ export class JarvisVoiceAgent {
       }
       const stats = this.context.getListeningStats();
       return { handled: true, actionName: 'listening_stats', speechReply: formatListeningStats(stats, listeningReq), status: 'success', verified: true };
+    }
+
+    // Lyrics by voice: "what are the lyrics", "lyrics to Bohemian Rhapsody by Queen".
+    // Only the opening lines are read aloud; when LRCLIB has nothing, Kevo says so.
+    const lyricsReq = parseLyricsRequest(lower);
+    if (lyricsReq) {
+      if (!this.context.onlineLookupsEnabled?.()) {
+        return { handled: true, actionName: 'lyrics', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      }
+      const track =
+        lyricsReq.kind === 'song'
+          ? { title: lyricsReq.title, artist: lyricsReq.artist }
+          : this.context.getCurrentTrack
+            ? this.context.getCurrentTrack()
+            : null;
+      if (!track || !track.title?.trim()) {
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply:
+            lyricsReq.kind === 'song'
+              ? 'Which song should I find the lyrics for, sir?'
+              : 'Nothing is playing right now, sir. Play a song first, or tell me the song and artist.',
+          status: 'failure',
+          verified: false,
+          reason: 'NOT_FOUND',
+        };
+      }
+      if (!this.context.getLyricsForTrack) {
+        return { handled: true, actionName: 'lyrics', speechReply: 'Lyrics lookup is not available, sir.', status: 'failure', verified: false, reason: 'NOT_FOUND' };
+      }
+      try {
+        const lyrics = await this.context.getLyricsForTrack(track);
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply: formatLyricsReply(track, lyrics),
+          status: 'success',
+          verified: true,
+          data: { track: trackLabel(track) },
+        };
+      } catch (err: any) {
+        const errMsg = err?.message || String(err);
+        return { handled: true, actionName: 'lyrics', speechReply: `I could not look up the lyrics: ${errMsg}`, status: 'failure', verified: false, error: errMsg, reason: 'EXECUTION_FAILED' };
+      }
+    }
+
+    // Podcast search by voice: "search podcasts for Roman history", "find a podcast about space".
+    // Real shows from the iTunes Search API, behind the online lookups switch.
+    const podcastQuery = parsePodcastSearchRequest(lower);
+    if (podcastQuery) {
+      return this.online('podcast_search', 'search podcasts', () => searchPodcasts(podcastQuery), (results) =>
+        formatPodcastSearchReply(podcastQuery, results),
+      );
+    }
+
+    // Spotify web search: "search Spotify for Daft Punk", "find Adele on Spotify".
+    // URL-only (Spotify Connect is banned): opens a real Spotify search page, never playback.
+    const spotifyQuery = parseSpotifySearchRequest(lower);
+    if (spotifyQuery && (this.context.openUrl || this.context.dryRun)) {
+      const url = spotifySearchUrl(spotifyQuery);
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'spotify_search', speechReply: formatSpotifySearchReply(spotifyQuery), status: 'success', verified: true, data: { url } };
+      }
+      try {
+        await this.context.openUrl!(url);
+        return { handled: true, actionName: 'spotify_search', speechReply: formatSpotifySearchReply(spotifyQuery), status: 'success', verified: true, data: { url } };
+      } catch (err) {
+        const errorMsg = String(err).replace(/^Error:\s*/, '');
+        return { handled: true, actionName: 'open_site_failed', speechReply: `I could not open the browser: ${errorMsg}`, status: 'failure', verified: false, error: errorMsg, reason: 'EXECUTION_FAILED' };
+      }
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.

@@ -63,6 +63,9 @@ import { wikipediaSummary } from './kevo-wikipedia';
 import { lookupWord, formatDefinition } from './kevo-dictionary';
 import { currencyCode, convertCurrency, formatConversion } from './kevo-currency';
 import { formatWhatsPlaying } from './kevo-whats-playing';
+import { formatLyricsReply, trackLabel } from './kevo-lyrics';
+import { searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
+import { spotifySearchUrl, formatSpotifySearchReply, formatSpotifySearchReplyWithUrl } from './kevo-spotify-search';
 import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
 import { fetchHeadlines } from './kevo-news';
@@ -1632,6 +1635,154 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           handled: false,
           actionName: 'audius_search',
           speechReply: `Audius search failed: ${errMsg}`,
+          status: 'failure',
+          verified: false,
+          error: errMsg,
+          reason: 'EXECUTION_FAILED',
+        };
+      }
+    },
+  },
+  {
+    name: 'lyrics',
+    description: 'Reads the opening lines of the lyrics for the currently playing track, or for a named song and artist, from LRCLIB.',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Song title; when omitted, the currently playing track' },
+        artist: { type: 'string', description: 'Artist name, for a named song' },
+      },
+      required: [],
+    },
+    execute: async (args: { title?: string; artist?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('lyrics');
+      const title = typeof args?.title === 'string' ? args.title.trim() : '';
+      const artist = typeof args?.artist === 'string' ? args.artist.trim() : '';
+      const track = title ? { title, artist: artist || undefined } : ctx.getCurrentTrack?.() ?? null;
+      if (!track || !track.title?.trim()) {
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply: 'Nothing is playing right now, sir. Tell me the song, or play something first.',
+          status: 'failure',
+          verified: false,
+          reason: 'NOT_FOUND',
+        };
+      }
+      if (!ctx.getLyricsForTrack) {
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply: 'Lyrics lookup is not available, sir.',
+          status: 'failure',
+          verified: false,
+          reason: 'NOT_FOUND',
+        };
+      }
+      try {
+        const lyrics = await ctx.getLyricsForTrack(track);
+        return {
+          handled: true,
+          actionName: 'lyrics',
+          speechReply: formatLyricsReply(track, lyrics),
+          status: 'success',
+          verified: true,
+          data: { track: trackLabel(track) },
+        };
+      } catch (err: any) {
+        return lookupFailed('lyrics', `I could not look up the lyrics: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'podcast_search',
+    description: 'Searches real podcasts by topic or name on the iTunes Search API and returns speech-friendly results.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Topic or name to search podcasts for' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('podcast_search');
+      const q = (args?.query || '').trim();
+      if (!q) {
+        return {
+          handled: false,
+          actionName: 'podcast_search',
+          speechReply: 'What should I search podcasts for, sir?',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      try {
+        const results = await searchPodcasts(q, undefined, 5);
+        return {
+          handled: true,
+          actionName: 'podcast_search',
+          speechReply: formatPodcastSearchReply(q, results),
+          data: results,
+          status: 'success',
+          verified: true,
+          verificationDetails: `Found ${results.length} podcast(s)`,
+        };
+      } catch (err: any) {
+        return lookupFailed('podcast_search', `Podcast search failed: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'spotify_search',
+    description:
+      'Opens a real Spotify web search page for a track or artist in the browser. URL-only: AnF has no Spotify API key and cannot play Spotify, so this never claims playback.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Track or artist to search for on Spotify' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query: string }, ctx: JarvisActionContext) => {
+      const q = (args?.query || '').trim();
+      if (!q) {
+        return {
+          handled: false,
+          actionName: 'spotify_search',
+          speechReply: 'What should I search Spotify for, sir?',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      const url = spotifySearchUrl(q);
+      if (!ctx.openUrl) {
+        return {
+          handled: true,
+          actionName: 'spotify_search',
+          speechReply: formatSpotifySearchReplyWithUrl(q, url),
+          status: 'success',
+          verified: true,
+          data: { url },
+        };
+      }
+      try {
+        await ctx.openUrl(url);
+        return {
+          handled: true,
+          actionName: 'spotify_search',
+          speechReply: formatSpotifySearchReply(q),
+          status: 'success',
+          verified: true,
+          data: { url },
+        };
+      } catch (err: any) {
+        const errMsg = String(err).replace(/^Error:\s*/, '');
+        return {
+          handled: true,
+          actionName: 'open_site_failed',
+          speechReply: `I could not open the browser: ${errMsg}`,
           status: 'failure',
           verified: false,
           error: errMsg,
