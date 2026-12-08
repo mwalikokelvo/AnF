@@ -9,10 +9,12 @@ import {
   previousTrack,
   shuffled,
   reconcileQueue,
+  streamRehydrateWanted,
   enqueueTrack,
   playNextTrack,
   playPreviousTrack,
   removeTrack,
+  skipTrackIds,
   type RepeatMode
 } from './audio-queue';
 import {kindFromFile,kindLabel} from './media-kinds';
@@ -62,6 +64,9 @@ import {
   isAudioContentType,
   shouldResolveCatalogueTrack,
   parseYouTubeVideoId,
+  getCachedStreamTrack,
+  registerResolvedStream,
+  streamMetadataToAudioTrack,
   type ResolvedAudioStream,
   type StreamTrackMetadata
 } from './streaming-provider';
@@ -222,6 +227,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  let tracks:AudioTrack[]=[],playlists:AudioPlaylist[]=[],tab='music',feeds:PodcastFeed[]=loadFeeds(),selectedFeed:PodcastFeed|null=null,current:AudioTrack|undefined,queue:string[]=[],epoch=0,source='',cover='',pending=0,busy=false,lastSave=0,suspended=false,libraryLimit=80;
  let playbackState:PlaybackState='idle',playbackError:string|null=null;
  let streamingResults:StreamTrackMetadata[]=[],streamingQuery='',streamingBusy=false,streamingServiceTab:'all'|'audius'|'archive'|'youtube'|'spotify'|'audiobook'|'subsonic'|'cached'='all',directUrlInput='',fullSongsOnly=true;
+ /** Why the last voice `searchAndPlay` failed: 'preview-only' when only a 30 s clip exists, 'not-found' when nothing resolved. The voice dispatcher reads it so Kevo can say the real reason instead of "Playing…". */
+ let lastSearchFailure:string|null=null;
  let archiveResults:StreamTrackMetadata[]=[],archiveQuery='',archiveBusy=false;
  let subsonicResults:SubsonicTrack[]=[],subsonicQuery='',subsonicBusy=false;
  let audiusResults:AudiusTrack[]=[],audiusQuery='',audiusBusy=false,audiusAttempted=false,audiusError='';
@@ -1371,7 +1378,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   const id=direction>0
    ?nextTrack(queue,current.id,prefs.repeat,automatic)
    :previousTrack(queue,current.id,prefs.repeat);
-  const track=tracks.find(t=>t.id===id);
+  // A preview-only track in the queue used to stall autoplay: select() refuses it and step() never advanced past it. Skip previews to the next full track instead.
+  const playableId=id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>{const t=tracks.find(x=>x.id===candidate);return !!t?.preview&&fullSongsOnly;},direction>0?1:-1):undefined;
+  const track=playableId?tracks.find(t=>t.id===playableId):undefined;
   if(track){
    if(track.id===current.id&&prefs.repeat==='track'){
     audio.currentTime=0;
@@ -1542,6 +1551,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    created:Date.now(),
    duration:item.duration||undefined
   };
+  // Remember the Audius stream so a queued or playlisted track survives a reload: the hub rehydrates it from this cache in refresh().
+  streamService.registerMetadata({id:track.id,title:track.title,artist:track.artist,album:track.album,duration:track.duration,coverUrl:track.coverUrl,streamUrl:track.streamUrl,source:'audius'});
   const at=tracks.findIndex(t=>t.id===track.id);
   if(at>=0)tracks[at]=track;else tracks.push(track);
   return track;
@@ -1567,6 +1578,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    preview:!!resolved.preview,
    chapters:item.chapters?.map(c=>({title:c.title,start:c.start}))
   };
+  // Remember the resolved stream so a queued or playlisted track survives a reload: refresh() rehydrates it from this cache.
+  registerResolvedStream(item,resolved);
   const at=tracks.findIndex(t=>t.id===track.id);
   if(at>=0)tracks[at]=track;else tracks.push(track);
   return track;
@@ -2602,6 +2615,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       format:res.stream.mimeType||'audio/mp4',
       created:Date.now()
      };
+     registerResolvedStream(res.track,res.stream);
      if(!tracks.some(x=>x.id===track.id))tracks.push(track);
      if(!queue.includes(track.id))queue.push(track.id);
      save();
@@ -2767,6 +2781,11 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       for(const part of [track,...follow]){
        const at=tracks.findIndex(t=>t.id===part.id);
        if(at>=0)tracks[at]=part;else tracks.push(part);
+      }
+      // Remember the resolved stream and its later parts so the queue and saved playlists of them survive a reload.
+      registerResolvedStream(item,resolved);
+      for(const part of follow){
+       streamService.registerMetadata({id:part.id.replace(/^stream:/,''),title:part.title,artist:part.artist,album:part.album,coverUrl:part.coverUrl,streamUrl:part.streamUrl,source:'audiobook'});
       }
       queue=queueWithArchiveParts(queue,track.id,follow.map(part=>part.id));
       save();
@@ -3040,6 +3059,18 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
  async function refresh(){
   tracks=await library.tracks();
   playlists=await library.playlists();
+  // Streamed tracks live only in memory unless their metadata was registered when they were resolved. Rehydrate every queued, playlisted or current stream id from that cache before reconciling, or the queue and saved playlists of streamed tracks would come back "Empty playlist" after a reload.
+  const wanted=new Set<string>(streamRehydrateWanted(queue,prefs.queue,prefs.originalQueue,playlists.map(p=>p.order),prefs.current));
+  const known=new Set(tracks.map(t=>t.id));
+  for(const id of wanted){
+   if(known.has(id))continue;
+   const meta=getCachedStreamTrack(id);
+   if(!meta)continue;
+   const rehydrated=streamMetadataToAudioTrack(meta,id);
+   if(rehydrated.id!==id)continue;
+   tracks.push(rehydrated);
+   known.add(id);
+  }
   const trackIds=tracks.map(t=>t.id);
   queue=reconcileQueue(queue,trackIds,false);
   prefs.originalQueue=reconcileQueue(prefs.originalQueue,trackIds,false);
@@ -3281,8 +3312,21 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   searchAndPlay: async (query: string): Promise<boolean> => {
    const q = query.trim();
    if (!q) return false;
+   lastSearchFailure = null;
    const local = tracks.find(t => t.title.toLowerCase().includes(q.toLowerCase()) || t.artist.toLowerCase().includes(q.toLowerCase()));
    if (local) {
+    if (local.preview && fullSongsOnly) {
+     // A catalogue preview can still resolve to the full recording (select() re-resolves it); only give up once re-resolution still leaves a preview.
+     const playable = await ensurePlayable(local);
+     if (!playable.preview) {
+      report(`Playing local track: "${playable.title}"`);
+      await select(playable, true);
+      return true;
+     }
+     lastSearchFailure = 'preview-only';
+     report(`"${local.title}" is only a 30-second preview clip, so it was not played.`);
+     return false;
+    }
     report(`Playing local track: "${local.title}"`);
     await select(local, true);
     return true;
@@ -3303,6 +3347,12 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      report(`Streaming top match: "${top.title}" by ${top.artist}`);
      const resolved = await streamService.resolveStream(top);
      if (resolved?.streamUrl) {
+      // A preview-only top hit must not be confirmed as playing: select() would refuse it under "Full songs only" and nothing would sound. Say so and return false instead.
+      if (resolved.preview && fullSongsOnly) {
+       lastSearchFailure = 'preview-only';
+       report(`"${top.title}" only has a 30-second preview clip, so it was not played.`);
+       return false;
+      }
       const track: AudioTrack = {
        id: 'stream:' + top.id,
        title: top.title,
@@ -3318,6 +3368,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
        created: Date.now(),
        preview: !!resolved.preview
       };
+      registerResolvedStream(top, resolved);
       if (!tracks.some(t => t.id === track.id)) tracks.push(track);
       if (!queue.includes(track.id)) queue.unshift(track.id);
       save();
@@ -3325,14 +3376,18 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       return true;
      }
     }
+    lastSearchFailure = 'not-found';
    } catch (err) {
+    lastSearchFailure = 'not-found';
     report('Search error: ' + String(err));
    } finally {
     streamingBusy = false;
     render();
    }
    return false;
-  }
+  },
+  /** Why the last voice `searchAndPlay` failed ('preview-only' | 'not-found'), or null when it succeeded or never ran. */
+  getSearchMusicFailure: () => lastSearchFailure
  };
 }
 

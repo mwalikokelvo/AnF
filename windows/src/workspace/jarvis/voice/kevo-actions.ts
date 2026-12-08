@@ -383,13 +383,16 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         try {
           const found = ctx.dryRun ? true : await ctx.searchMusic(q);
           if (found === false) {
+            const previewOnly = ctx.searchMusicFailure?.() === 'preview-only';
             return {
               handled: false,
               actionName: 'music_play',
-              speechReply: `I could not find any music matching "${q}", sir.`,
+              speechReply: previewOnly
+                ? `I found "${q}", sir, but only a 30-second clip is available, so I did not play it.`
+                : `I could not find any music matching "${q}", sir.`,
               status: 'failure',
               verified: false,
-              reason: 'NO_MATCH',
+              reason: previewOnly ? 'PREVIEW_ONLY' : 'NO_MATCH',
             };
           }
           return {
