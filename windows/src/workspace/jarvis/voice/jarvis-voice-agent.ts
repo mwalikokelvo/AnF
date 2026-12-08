@@ -28,6 +28,7 @@ import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
 import { isWhatsPlayingRequest, formatWhatsPlaying } from './kevo-whats-playing';
 import { parseLyricsRequest, formatLyricsReply, trackLabel } from './kevo-lyrics';
 import { parsePodcastSearchRequest, searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
+import { parseSpotifySearchRequest, spotifySearchUrl, formatSpotifySearchReply } from './kevo-spotify-search';
 import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
@@ -1526,6 +1527,23 @@ export class JarvisVoiceAgent {
       return this.online('podcast_search', 'search podcasts', () => searchPodcasts(podcastQuery), (results) =>
         formatPodcastSearchReply(podcastQuery, results),
       );
+    }
+
+    // Spotify web search: "search Spotify for Daft Punk", "find Adele on Spotify".
+    // URL-only (Spotify Connect is banned): opens a real Spotify search page, never playback.
+    const spotifyQuery = parseSpotifySearchRequest(lower);
+    if (spotifyQuery && (this.context.openUrl || this.context.dryRun)) {
+      const url = spotifySearchUrl(spotifyQuery);
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'spotify_search', speechReply: formatSpotifySearchReply(spotifyQuery), status: 'success', verified: true, data: { url } };
+      }
+      try {
+        await this.context.openUrl!(url);
+        return { handled: true, actionName: 'spotify_search', speechReply: formatSpotifySearchReply(spotifyQuery), status: 'success', verified: true, data: { url } };
+      } catch (err) {
+        const errorMsg = String(err).replace(/^Error:\s*/, '');
+        return { handled: true, actionName: 'open_site_failed', speechReply: `I could not open the browser: ${errorMsg}`, status: 'failure', verified: false, error: errorMsg, reason: 'EXECUTION_FAILED' };
+      }
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.
