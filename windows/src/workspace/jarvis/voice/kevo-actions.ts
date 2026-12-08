@@ -20,6 +20,7 @@
  * - timer_cancel: cancel timer
  * - pomodoro_start / pomodoro_status / pomodoro_extend / pomodoro_pause / pomodoro_resume / pomodoro_cancel: voice control for the dashboard Pomodoro engine
  * - set_alarm / list_alarms / cancel_alarm: alarms as reminders in the persistent schedule store
+ * - todo_add / todo_list / todo_complete / todo_clear_completed / todo_clear_all: voice to-do list
  * - take_note: save note to vault
  * - search_notes: search notes in vault
  * - change_voice: change Kevo's spoken voice
@@ -53,6 +54,7 @@ import {
   cancelPomodoroVoice,
 } from './kevo-pomodoro';
 import { setAlarm, listAlarms, cancelAlarm } from './kevo-alarm';
+import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
 import { ONLINE_LOOKUPS_OFF } from './kevo-online';
 import { wikipediaSummary } from './kevo-wikipedia';
 import { lookupWord, formatDefinition } from './kevo-dictionary';
@@ -2089,6 +2091,105 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: res.ok ? 'success' : 'failure',
         verified: res.ok,
         ...(res.ok ? {} : { reason: 'NOT_FOUND' as const }),
+      };
+    },
+  },
+  {
+    name: 'todo_add',
+    description: 'Adds a task to the to-do list.',
+    parameters: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', description: 'Task description' },
+      },
+      required: ['task'],
+    },
+    execute: async (args: { task: string }, ctx: JarvisActionContext) => {
+      if (ctx?.dryRun) {
+        return {
+          handled: true,
+          actionName: 'todo_add',
+          speechReply: `Added ${String(args?.task || '').trim()} to your to-do list.`,
+          status: 'success',
+          verified: true,
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'todo_add',
+        speechReply: addTodo(args?.task),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'todo_list',
+    description: 'Reads out the open to-do items.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'todo_list',
+      speechReply: listTodos(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'todo_complete',
+    description: 'Marks a to-do item as done, by task text, id or number.',
+    parameters: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', description: 'Task text, id or number (e.g. "task 2")' },
+      },
+      required: ['task'],
+    },
+    execute: async (args: { task: string }) => {
+      const reply = completeTodo(args?.task || '');
+      const missing = /could not find that open task/i.test(reply);
+      return {
+        handled: !missing,
+        actionName: 'todo_complete',
+        speechReply: reply,
+        status: missing ? 'failure' : 'success',
+        verified: !missing,
+        ...(missing ? { reason: 'NOT_FOUND' as const } : {}),
+      };
+    },
+  },
+  {
+    name: 'todo_clear_completed',
+    description: 'Clears completed tasks from the to-do list.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'todo_clear_completed',
+      speechReply: clearCompletedTodos(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'todo_clear_all',
+    description: 'Clears all tasks from the to-do list.',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: Record<string, never>, ctx: JarvisActionContext) => {
+      if (ctx?.dryRun) {
+        return {
+          handled: true,
+          actionName: 'todo_clear_all',
+          speechReply: 'Cleared your to-do list, sir.',
+          status: 'success',
+          verified: true,
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'todo_clear_all',
+        speechReply: clearTodoList(),
+        status: 'success',
+        verified: true,
       };
     },
   },
