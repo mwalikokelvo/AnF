@@ -15,7 +15,7 @@ function run(program,args,env=process.env) {
 }
 run(process.execPath,[...process.execArgv,path.join(root,'scripts/prepare-offline.mjs')]);
 await mkdir(extract,{recursive:true});
-run('tar',['-xzf',path.join(local,'runtime.tar.gz'),'-C',extract]);
+run('tar',['--no-same-owner','-xzf',path.join(local,'runtime.tar.gz'),'-C',extract]);
 async function files(dir) {
   const out=[];
   for(const entry of await readdir(dir,{withFileTypes:true})) {
@@ -31,7 +31,7 @@ for(const file of extracted.filter(f=>/^lib.*\.so(?:\..*)?$/.test(path.basename(
 if(await stat(path.join(local,'runtime-vulkan.tar.gz')).catch(()=>null)) {
   const vulkanExtract=path.join(root,'target/offline-runtime-vulkan-linux');
   await mkdir(vulkanExtract,{recursive:true});
-  run('tar',['-xzf',path.join(local,'runtime-vulkan.tar.gz'),'-C',vulkanExtract]);
+  run('tar',['--no-same-owner','-xzf',path.join(local,'runtime-vulkan.tar.gz'),'-C',vulkanExtract]);
   const vulkanFiles=await files(vulkanExtract);
   for(const file of vulkanFiles.filter(f=>/^lib.*\.so(?:\..*)?$/.test(path.basename(f)))) {
     await cp(file,path.join(local,path.basename(file)),{dereference:false,verbatimSymlinks:true});
