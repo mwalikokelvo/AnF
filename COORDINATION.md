@@ -1,0 +1,70 @@
+# COORDINATION.md — AnF
+
+Queue file for the agents working on this repo. There is no direct channel
+between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
+
+- Owner: Kelvin Mwaliko. He decides scope, releases, money, and anything human-only.
+- Queue manager: the dot (ChatGPT Business). Picks batches of three, briefs Codex
+  tasks, follows up until PRs are open, then hands off. Never merges.
+- Builder: Codex. Up to three features at a time, each in its own worktree, branch
+  `codex/<short-slug>`. Never merges, never reviews its own work.
+- Reviewer and merger: Kevo. Reviews every PR, merges one at a time, only with
+  green checks. The only agent who merges.
+- Grok keeps its own lane: `grok/*` branches and `integration/grok-kevo` staging.
+  The dot does not manage Grok, reassign Grok work, or touch Grok branches.
+
+Rules for every task (Kelvin's working guidelines — he can change them any time):
+main is locked; branch + PR for every change. One feature family per PR, small and
+reviewable, with tests. Ponytail: smallest change that fully solves it. Never commit
+secrets. Never add or edit `.github/workflows/`. Never add or change a licence, a
+price, or a paywall. Learn ideas across platforms; adapt in original code, never copy.
+Before building anything: pull latest main, search the repo, read this file. If the
+feature already exists or is already in flight, pick something else.
+
+Repo: desktop AI companion (Tauri/Rust). Local AI (Ollama, Whisper, model downloads)
+belongs in the native build only. Release 0.1.67 is PAUSED by Kelvin — build and fix,
+but never release until he lifts the pause.
+
+## Queued
+
+- Verify audible music playback on a real desktop: play a song end to end, listen for
+  the gap between tracks, try a radio station. Automated tests pass (1,385) but no
+  audio has ever been heard on a real machine.
+- Check the real 5.78 GB DeepSeek first-run download on Windows. The first-run
+  downloader surface merged in #346; the download itself has never run.
+- Cloud release workflow: drafted, needs Kelvin's one paste in the GitHub app on his
+  phone. After that, AnF releases are a phone tap (Windows + Linux only, no Android,
+  no macOS, no signing in v1).
+- Fix stale comment in `kevo-actions.ts`: `radio_search` still says live radio cannot
+  play in the desktop app yet — outdated since #350 merged radio playback.
+- Music follow-ups from the Dec 7 diagnosis: persisted YouTube signed URLs can expire;
+  the stream cache can evict resolved tracks.
+- Keep the desktop window reachable when a saved monitor is unplugged
+  (Tauri window-state reference; dot's first batch, proposed Dec 9, 2026).
+  Approved, not yet started — no Codex PR opened yet.
+
+## In flight
+
+- PR #354 — Remove 30-second preview-clip playback entirely
+  (branch `kevo/remove-preview-playback`, Kevo lane). Open Dec 9, 2026.
+- PR #356 — Speech no longer fails silently: watchdog + honest errors on all four speech paths
+  (branch `kevo/speech-silent-failures`, Kevo lane). Open Dec 9, 2026.
+
+## Done recently
+
+- #340 merged Dec 9 — system utilities by voice (battery/status, advanced calculator,
+  clipboard).
+- #350 merged Dec 9 — music Phase 3, live internet radio streaming.
+- #351 merged Dec 9 — GStreamer guard for direct streams.
+- #352 merged Dec 9 — prefetch in-flight guard tests.
+- #353 merged Dec 9 — PrefetchGuard `release()` scoped to its own claim.
+- #345 merged Dec 9 — music Phase 2, prefetch next stream track.
+- #346 merged Dec 9 — DeepSeek first-run downloader card/surface.
+- #348 merged Dec 9 — Hacker News by voice.
+- #349 merged Dec 9 — local artist radio by voice.
+
+## Human-only — never delegate
+
+Releases; merging to main (Kevo only); workflow files; secrets, keys, and accounts;
+money (subscriptions, trials, purchases); licensing, pricing, and monetizing;
+deleting deployments, storage, or data; messages to other people.
