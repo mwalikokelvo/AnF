@@ -25,11 +25,6 @@ Repo: desktop AI companion (Tauri/Rust). Local AI (Ollama, Whisper, model downlo
 belongs in the native build only. Release 0.1.67 is PAUSED by Kelvin — build and fix,
 but never release until he lifts the pause.
 
-## Proposed — awaiting Kelvin's approval (not queued yet)
-
-- (Dot's first batch, proposed Dec 9, 2026) Keep the desktop window reachable when a
-  saved monitor is unplugged. (Tauri window-state reference.)
-
 ## Queued
 
 - Verify audible music playback on a real desktop: play a song end to end, listen for
@@ -43,12 +38,17 @@ but never release until he lifts the pause.
 - Fix stale comment in `kevo-actions.ts`: `radio_search` still says live radio cannot
   play in the desktop app yet — outdated since #350 merged radio playback.
 - Music follow-ups from the Dec 7 diagnosis: persisted YouTube signed URLs can expire;
-  the 500-entry stream cache can evict resolved tracks.
+  the stream cache can evict resolved tracks.
+- Keep the desktop window reachable when a saved monitor is unplugged
+  (Tauri window-state reference; dot's first batch, proposed Dec 9, 2026).
+  Approved, not yet started — no Codex PR opened yet.
 
 ## In flight
 
 - PR #354 — Remove 30-second preview-clip playback entirely
   (branch `kevo/remove-preview-playback`, Kevo lane). Open Dec 9, 2026.
+- PR #356 — Speech no longer fails silently: watchdog + honest errors on all four speech paths
+  (branch `kevo/speech-silent-failures`, Kevo lane). Open Dec 9, 2026.
 
 ## Done recently
 
