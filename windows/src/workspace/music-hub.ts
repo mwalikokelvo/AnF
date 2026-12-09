@@ -65,6 +65,8 @@ import {
   describeStreamError,
   unresolvedStreamError,
   verifyAudioUrl,
+  StreamResolutionError,
+  NOT_AUDIO_MESSAGE,
   isAudioContentType,
   shouldResolveCatalogueTrack,
   parseYouTubeVideoId,
@@ -194,6 +196,36 @@ export async function pauseOtherPlayers(beforePlay:()=>void|Promise<void>,waitMs
  try{await Promise.race([Promise.resolve().then(beforePlay),new Promise<void>(done=>{timer=setTimeout(done,waitMs);})]);}
  catch(err){console.warn('Could not pause the other player before playing:',err);}
  finally{clearTimeout(timer);}
+}
+
+/**
+ * True when select() hands this URL straight to the <audio> element: an https
+ * URL Rust does not fetch whole first (needsRustFetch) and not an iTunes /
+ * googlevideo URL (those go through the Rust fetch too, which refuses
+ * non-audio itself). Only on this path is there no content-type check between
+ * the server's answer and GStreamer — a dead Audius / Archive.org link
+ * answering with an HTML error page used to reach the element and log
+ * "Missing decoder: text/html" on Linux.
+ */
+export function playsDirectInElement(url: string): boolean {
+ const safe = safeHttpsUrl(url) || '';
+ return !!safe && !needsRustFetch(safe) && !hasHost(safe, 'audio-ssl.itunes.apple.com') && !hasHost(safe, 'googlevideo.com');
+}
+
+/**
+ * False only when the server provably answers this URL with a page or other
+ * non-audio type. Anything inconclusive (network failure, a fetch the CSP
+ * blocks, a 5xx with no usable answer) still plays, as before — the player's
+ * own error handler decides then, so an unreachable host is never mistaken
+ * for a dead link.
+ */
+export async function isPlayableDirectStream(url: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+ try {
+  await verifyAudioUrl(url, fetchImpl);
+  return true;
+ } catch (err) {
+  return !(err instanceof StreamResolutionError && err.code === 'not-audio');
+ }
 }
 
 export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Promise<void>;notify:(text:string)=>void;beforePlay:()=>void|Promise<void>}){
@@ -1271,6 +1303,10 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    const safe=safeHttpsUrl(resolved.streamUrl)||'';
    // select() plays these through the Rust whole-file fetch, so a standby <audio> element cannot warm them.
    if(!safe||needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))return;
+   // A page, not audio: do not warm the standby element with it. Feeding it
+   // here logged "Missing decoder: text/html" in the background while the
+   // current track still played, and select() refuses it honestly instead.
+   if(!(await isPlayableDirectStream(safe)))return;
    prefetched={id,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,preview:!!resolved.preview,format:resolved.format||track.format,at:Date.now()};
    prefetchAudio.src=safe;
    prefetchAudio.load();
@@ -1325,6 +1361,15 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }
   if(track.blob&&track.blob.size>0&&!isAudioContentType(track.blob.type)){
    report('"'+track.title+'" is stored as '+(track.blob.type||'unknown data')+', not audio, so it cannot be played. Remove it from your library.');
+   return;
+  }
+  // A remote stream that goes straight to the <audio> element must be audio
+  // first: a dead link answering with an HTML error page used to reach the
+  // element and log "Missing decoder: text/html" on Linux. Refuse it here,
+  // before it becomes the current track, with the same honest message the
+  // pasted-link flow already uses. Inconclusive answers still play, as before.
+  if(track.streamUrl&&!(track.blob&&track.blob.size>0)&&playsDirectInElement(track.streamUrl)&&!(await isPlayableDirectStream(track.streamUrl))){
+   report(NOT_AUDIO_MESSAGE);
    return;
   }
   pause();
