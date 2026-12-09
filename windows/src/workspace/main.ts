@@ -344,6 +344,7 @@ const jarvisActionContext: JarvisActionContext = {
     createPlaylist:async (name,query)=>musicHub.createPlaylist(name,query),
     addTrackToPlaylist:async (trackQuery,playlistName)=>musicHub.addTrackToPlaylist(trackQuery,playlistName),
     playPlaylist:async (name)=>musicHub.playPlaylist(name),
+    playTracks:async (metas)=>musicHub.playTracks(metas),
     setShuffle:(on)=>musicHub.setShuffle(on),
     setRepeat:(mode)=>musicHub.setRepeat(mode),
     getPlaybackModes:()=>musicHub.getPlaybackModes(),

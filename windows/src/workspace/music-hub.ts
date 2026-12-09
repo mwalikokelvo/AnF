@@ -3469,7 +3469,23 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   getPlaybackModes: (): { shuffle: boolean; repeat: RepeatMode } => ({ shuffle: prefs.shuffle, repeat: prefs.repeat }),
   /** Kevo's listening stats: most-played tracks/artists and total listening time from the hub's real heard-seconds record and library metadata — never invented. */
-  getListeningStats: (): ListeningStats => computeListeningStats(listening.seconds, tracks)
+  getListeningStats: (): ListeningStats => computeListeningStats(listening.seconds, tracks),
+  /** Kevo's DJ / mood queue: plays the given library tracks (matched by title and artist) as one queue, starting with the first. */
+  playTracks: async (metas: { title: string; artist?: string }[]): Promise<{ ok: boolean; count: number }> => {
+   await refresh();
+   const seen = new Set<string>();
+   const list = metas
+     .map((m) => {
+       const title = m.title.trim().toLowerCase();
+       const artist = m.artist?.trim().toLowerCase();
+       return tracks.find((t) => t.title.toLowerCase() === title && (!artist || t.artist.toLowerCase() === artist))
+         ?? tracks.find((t) => t.title.toLowerCase() === title);
+     })
+     .filter((t): t is AudioTrack => !!t && !seen.has(t.id) && (seen.add(t.id), true));
+   if (!list.length) return { ok: false, count: 0 };
+   await playTrack(list[0], list);
+   return { ok: true, count: list.length };
+  }
  };
 }
 

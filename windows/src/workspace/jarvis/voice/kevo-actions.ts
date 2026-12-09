@@ -42,6 +42,9 @@
  * - playlist_create / playlist_add / playlist_play / playlist_list: voice playlist builder over the Music Hub playlists
  * - music_shuffle / music_repeat / music_playback_modes: voice shuffle and repeat over the Music Hub queue
  * - listening_stats: most-played tracks/artists and total listening time from the Music Hub's heard-seconds record
+ * - dj_mood_queue: DJ / mood queue from the Music Hub library by genre tags, deterministic shuffle when no tags match
+ * - radio_search: internet radio search by tag or name on Radio Browser (search only — live radio cannot play in the desktop app yet)
+ * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -79,6 +82,9 @@ import { recommendSimilar } from './kevo-recommend';
 import { formatPlaylistResult, formatPlaylistList } from './kevo-playlist';
 import { formatShuffleResult, formatRepeatResult, formatPlaybackModes } from './kevo-shuffle-repeat';
 import { formatListeningStats, type ListeningStatsFocus } from './kevo-listening-stats';
+import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
+import { searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
+import { discoverMusic, formatDiscoveryReply } from './kevo-discovery';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
 import { rememberFact, listFacts, deleteFact, type KevoFact } from './jarvis-memory';
 import {
@@ -1635,6 +1641,56 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     },
   },
   {
+    name: 'dj_mood_queue',
+    description: 'Builds and plays a mood queue (upbeat, chill, focus, workout, party, sleep) from the Music Hub library, matched on genre tags with a deterministic shuffle when no tags match.',
+    parameters: {
+      type: 'object',
+      properties: {
+        mood: { type: 'string', description: 'The mood: upbeat, chill, focus, workout, party, or sleep' },
+      },
+      required: ['mood'],
+    },
+    execute: async (args: { mood?: string }, ctx: JarvisActionContext) => {
+      const mood: Mood | null = parseMoodRequest(`play something ${String(args?.mood || '').trim()}`.toLowerCase());
+      if (!mood) {
+        return {
+          handled: false,
+          actionName: 'dj_mood_queue',
+          speechReply: 'Which mood should I DJ, sir — upbeat, chill, focus, workout, party, or sleep?',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      if (!ctx.playTracks) {
+        return {
+          handled: true,
+          actionName: 'dj_mood_queue',
+          speechReply: 'A mood mix needs the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const library = ctx.getMusicLibrary ? ctx.getMusicLibrary() : [];
+      const built = buildMoodQueue(mood, library);
+      if (!built.queue.length) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: formatMoodQueueReply(mood, built), status: 'failure', verified: false };
+      }
+      const played = await ctx.playTracks(built.queue);
+      if (!played.ok) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: 'I built a mood mix, sir, but the Music Hub could not queue it.', status: 'failure', verified: false };
+      }
+      return {
+        handled: true,
+        actionName: 'dj_mood_queue',
+        speechReply: formatMoodQueueReply(mood, built),
+        status: 'success',
+        verified: true,
+        data: { mood, count: played.count },
+      };
+    },
+  },
+  {
     name: 'transcribe_video',
     description: 'Fetches the transcript of an educational or video link via privacy-friendly Invidious and creates a note from it.',
     parameters: {
@@ -1819,6 +1875,74 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         };
       } catch (err: any) {
         return lookupFailed('podcast_search', `Podcast search failed: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'radio_search',
+    description: 'Searches real internet radio stations by tag, genre or name on Radio Browser and returns the top stations. Search only: live radio cannot play in the desktop app until the Phase 3 streaming fix, so this never claims playback.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Tag, genre or station name to search radio stations for; empty returns top stations' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('radio_search');
+      const q = (args?.query || '').trim();
+      try {
+        const results = await searchRadioStationsVoice(q, undefined, 3);
+        return {
+          handled: true,
+          actionName: 'radio_search',
+          speechReply: formatRadioSearchReply(q, results),
+          data: results,
+          status: 'success',
+          verified: true,
+          verificationDetails: `Found ${results.length} radio station(s)`,
+        };
+      } catch (err: any) {
+        return lookupFailed('radio_search', `Radio search failed: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'discover_music',
+    description: 'Discovers new music like an artist or about a topic from Audius and the iTunes Search API and returns the top tracks. Discovery only: it names tracks, it never claims playback.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Artist to find music like, or topic to discover songs about' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('discover_music');
+      const q = (args?.query || '').trim();
+      if (!q) {
+        return {
+          handled: false,
+          actionName: 'discover_music',
+          speechReply: 'What should I discover music like, sir?',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      try {
+        const results = await discoverMusic(q, undefined, 3);
+        return {
+          handled: true,
+          actionName: 'discover_music',
+          speechReply: formatDiscoveryReply(q, results),
+          data: results,
+          status: 'success',
+          verified: true,
+          verificationDetails: `Found ${results.length} discovery(ies)`,
+        };
+      } catch (err: any) {
+        return lookupFailed('discover_music', `Music discovery failed: ${err?.message || String(err)}`);
       }
     },
   },
