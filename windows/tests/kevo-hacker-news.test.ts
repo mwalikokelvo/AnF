@@ -24,14 +24,14 @@ const ITEMS: Record<number, Record<string, unknown>> = {
 
 const TOP_IDS = [11, 22, 33, 44, 55, 66, 77, 88];
 
-/** Mock fetch routed on anchored URLs only — never a substring host check. */
+/** Mock fetch routed on anchored URLs only — exact match and startsWith, never a substring host check or a built RegExp. */
 function hnFetch(url: string): Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }> {
   if (url === `${HN}/topstories.json`) {
     return Promise.resolve({ ok: true, status: 200, json: async () => TOP_IDS });
   }
-  const m = new RegExp(`^${HN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/item/(\\d+)\\.json$`).exec(url);
-  if (m) {
-    const id = Number(m[1]);
+  const itemPrefix = `${HN}/item/`;
+  if (url.startsWith(itemPrefix) && url.endsWith('.json')) {
+    const id = Number(url.slice(itemPrefix.length, -'.json'.length));
     if (id === 77) return Promise.resolve({ ok: false, status: 404, json: async () => null });
     const item = ITEMS[id];
     if (!item) return Promise.resolve({ ok: false, status: 404, json: async () => null });
