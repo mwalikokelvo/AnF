@@ -17,6 +17,7 @@ import {
   skipTrackIds,
   shouldPrefetchNext,
   PREFETCHED_URL_MAX_AGE_MS,
+  PrefetchGuard,
   type RepeatMode
 } from './audio-queue';
 import {kindFromFile,kindLabel} from './media-kinds';
@@ -263,11 +264,11 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    return h('div',{class:'music-grid',style:'margin-bottom:14px;'},...rowTracks.map(t=>card(t,currentTrackList)));
   }
  });
- let tracks:AudioTrack[]=[],playlists:AudioPlaylist[]=[],tab='music',feeds:PodcastFeed[]=loadFeeds(),selectedFeed:PodcastFeed|null=null,current:AudioTrack|undefined,queue:string[]=[],epoch=0,source='',cover='',pending=0,busy=false,lastSave=0,suspended=false,libraryLimit=80;
+ let tracks:AudioTrack[]=[],playlists:AudioPlaylist[]=[],tab='music',feeds:PodcastFeed[]=loadFeeds(),selectedFeed:PodcastFeed|null=null,current:AudioTrack|undefined,queue:string[]=[],source='',cover='',pending=0,busy=false,lastSave=0,suspended=false,libraryLimit=80;
  /** The next track's resolved stream, warmed in the standby element. Consumed by select() only while fresh; a stale entry is dropped and the track is resolved again. */
  let prefetched:{id:string;streamUrl:string;duration?:number;preview:boolean;format?:string;at:number}|undefined;
- /** Id of the prefetch currently resolving, if any — dedupes the ~250 ms timeupdate ticks while a lookup is in flight. */
- let prefetching:string|undefined;
+ /** In-flight prefetch guard: the id currently resolving plus the track-change epoch (see PrefetchGuard). */
+ const prefetchGuard=new PrefetchGuard();
  let playbackState:PlaybackState='idle',playbackError:string|null=null;
  let streamingResults:StreamTrackMetadata[]=[],streamingQuery='',streamingBusy=false,streamingServiceTab:'all'|'audius'|'archive'|'youtube'|'spotify'|'audiobook'|'subsonic'|'cached'='all',directUrlInput='',fullSongsOnly=true;
  /** Why the last voice `searchAndPlay` failed: 'preview-only' when only a 30 s clip exists, 'not-found' when nothing resolved. The voice dispatcher reads it so Kevo can say the real reason instead of "Playing…". */
@@ -1291,14 +1292,15 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   // A stale entry must not block a fresh prefetch after a long pause.
   if(prefetched&&Date.now()-prefetched.at>=PREFETCHED_URL_MAX_AGE_MS)clearPrefetch();
   const id=nextPlayableId(true);
-  if(!id||id===current.id||prefetched?.id===id||prefetching===id)return;
+  if(!id||id===current.id||prefetched?.id===id)return;
   const track=tracks.find(t=>t.id===id);
   if(!track||(track.blob&&track.blob.size>0))return; // Local files play instantly; nothing to warm.
-  const token=epoch;
-  prefetching=id;
+  // Claim after the synchronous checks, so an early return above never leaves a claim behind with no finally to release it.
+  if(!prefetchGuard.claim(id))return;
+  const token=prefetchGuard.capture();
   try{
    const resolved=await ensurePlayable(track,false);
-   if(token!==epoch||!current||nextPlayableId(true)!==id)return;
+   if(prefetchGuard.isStale(token)||!current||nextPlayableId(true)!==id)return;
    if(!resolved.streamUrl)return;
    const safe=safeHttpsUrl(resolved.streamUrl)||'';
    // select() plays these through the Rust whole-file fetch, so a standby <audio> element cannot warm them.
@@ -1311,7 +1313,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    prefetchAudio.src=safe;
    prefetchAudio.load();
   }finally{
-   prefetching=undefined;
+   prefetchGuard.release();
   }
  }
 
@@ -1347,14 +1349,14 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  async function select(track:AudioTrack,play=true,position?:number){
-  const token=++epoch;
+  const token=prefetchGuard.bumpEpoch();
   // A prefetched stream is trusted only while fresh; a stale one is dropped and the track resolves again below.
   if(prefetched&&prefetched.id===track.id&&Date.now()-prefetched.at<PREFETCHED_URL_MAX_AGE_MS){
    track={...track,streamUrl:prefetched.streamUrl,duration:prefetched.duration??track.duration,preview:prefetched.preview,format:prefetched.format||track.format};
   }
   clearPrefetch();
   track=await ensurePlayable(track);
-  if(token!==epoch)return;
+  if(prefetchGuard.isStale(token))return;
   if(track.preview&&fullSongsOnly){
    report('"'+track.title+'" is only a 30-second preview clip and was skipped ("Full songs only" is enabled).');
    return;
@@ -1477,7 +1479,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   paint();
   save();
   renderQueue();
-  if(play&&token===epoch)await resume();
+  if(play&&!prefetchGuard.isStale(token))await resume();
   maybePrefetchNext();
  }
 

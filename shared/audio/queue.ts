@@ -71,4 +71,23 @@ export function shouldPrefetchNext(remainingSeconds:number,durationSeconds:numbe
  if(remainingSeconds<=PREFETCH_WINDOW_SECONDS)return true;
  return Number.isFinite(durationSeconds)&&durationSeconds>0&&durationSeconds<=PREFETCH_WINDOW_SECONDS*2;
 }
+/** The in-flight guard for the next-track prefetch, extracted from the Music Hub so it can be tested without the player: one in-flight id plus the track-change epoch. `claim` is the `prefetching===id` early return, `release` is the `finally` clear, and the epoch is the token `select()` bumps on every track change so a prefetch that resolves after the change is dropped. */
+export class PrefetchGuard{
+ private inFlight:string|undefined;
+ private epoch=0;
+ /** Claim `id` for a prefetch; false when the same id is already resolving, so the ~250 ms timeupdate ticks never start a duplicate lookup. A different id is not blocked: it replaces the in-flight one, as before. */
+ claim(id:string):boolean{
+  if(this.inFlight===id)return false;
+  this.inFlight=id;
+  return true;
+ }
+ /** Free the claim once the in-flight prefetch settles, so a later prefetch for the same id can proceed. */
+ release():void{this.inFlight=undefined;}
+ /** The epoch at this moment; a token captured before the latest track change is stale. */
+ capture():number{return this.epoch;}
+ /** Bump the epoch on a track change and return the new token. */
+ bumpEpoch():number{return ++this.epoch;}
+ /** True when `token` was captured before the latest track change. */
+ isStale(token:number):boolean{return token!==this.epoch;}
+}
 
