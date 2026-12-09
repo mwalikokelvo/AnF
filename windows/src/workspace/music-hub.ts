@@ -234,6 +234,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  let tracks:AudioTrack[]=[],playlists:AudioPlaylist[]=[],tab='music',feeds:PodcastFeed[]=loadFeeds(),selectedFeed:PodcastFeed|null=null,current:AudioTrack|undefined,queue:string[]=[],epoch=0,source='',cover='',pending=0,busy=false,lastSave=0,suspended=false,libraryLimit=80;
  /** The next track's resolved stream, warmed in the standby element. Consumed by select() only while fresh; a stale entry is dropped and the track is resolved again. */
  let prefetched:{id:string;streamUrl:string;duration?:number;preview:boolean;format?:string;at:number}|undefined;
+ /** Id of the prefetch currently resolving, if any — dedupes the ~250 ms timeupdate ticks while a lookup is in flight. */
+ let prefetching:string|undefined;
  let playbackState:PlaybackState='idle',playbackError:string|null=null;
  let streamingResults:StreamTrackMetadata[]=[],streamingQuery='',streamingBusy=false,streamingServiceTab:'all'|'audius'|'archive'|'youtube'|'spotify'|'audiobook'|'subsonic'|'cached'='all',directUrlInput='',fullSongsOnly=true;
  /** Why the last voice `searchAndPlay` failed: 'preview-only' when only a 30 s clip exists, 'not-found' when nothing resolved. The voice dispatcher reads it so Kevo can say the real reason instead of "Playing…". */
@@ -1251,25 +1253,30 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   return id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>{const t=tracks.find(x=>x.id===candidate);return !!t?.preview&&fullSongsOnly;},1):undefined;
  }
 
- /** Resolve the next track and warm it in the standby element while the current track still plays. Guarded by epoch: a track change while resolving drops the stale result. */
+ /** Resolve the next track and warm it in the standby element while the current track still plays. Stale results are dropped after the await: the epoch check catches a track change (select() bumps it), and the nextPlayableId(true) re-check catches any other change to what plays next. */
  async function prefetchNext(){
   if(!current||audio.paused)return;
   // A stale entry must not block a fresh prefetch after a long pause.
   if(prefetched&&Date.now()-prefetched.at>=PREFETCHED_URL_MAX_AGE_MS)clearPrefetch();
   const id=nextPlayableId(true);
-  if(!id||id===current.id||prefetched?.id===id)return;
+  if(!id||id===current.id||prefetched?.id===id||prefetching===id)return;
   const track=tracks.find(t=>t.id===id);
   if(!track||(track.blob&&track.blob.size>0))return; // Local files play instantly; nothing to warm.
   const token=epoch;
-  const resolved=await ensurePlayable(track,false);
-  if(token!==epoch||!current||nextPlayableId(true)!==id)return;
-  if(!resolved.streamUrl)return;
-  const safe=safeHttpsUrl(resolved.streamUrl)||'';
-  // select() plays these through the Rust whole-file fetch, so a standby <audio> element cannot warm them.
-  if(!safe||needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))return;
-  prefetched={id,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,preview:!!resolved.preview,format:resolved.format||track.format,at:Date.now()};
-  prefetchAudio.src=safe;
-  prefetchAudio.load();
+  prefetching=id;
+  try{
+   const resolved=await ensurePlayable(track,false);
+   if(token!==epoch||!current||nextPlayableId(true)!==id)return;
+   if(!resolved.streamUrl)return;
+   const safe=safeHttpsUrl(resolved.streamUrl)||'';
+   // select() plays these through the Rust whole-file fetch, so a standby <audio> element cannot warm them.
+   if(!safe||needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))return;
+   prefetched={id,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,preview:!!resolved.preview,format:resolved.format||track.format,at:Date.now()};
+   prefetchAudio.src=safe;
+   prefetchAudio.load();
+  }finally{
+   prefetching=undefined;
+  }
  }
 
  /** Drop a stale prefetch and free the standby element. Called on every track change the prefetch does not belong to. */
