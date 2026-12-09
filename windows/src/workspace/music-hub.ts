@@ -1313,7 +1313,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    prefetchAudio.src=safe;
    prefetchAudio.load();
   }finally{
-   prefetchGuard.release();
+   prefetchGuard.release(id);
   }
  }
 

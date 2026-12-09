@@ -62,11 +62,35 @@ describe('prefetch in-flight guard (PrefetchGuard)', () => {
     const guard = new PrefetchGuard();
     assert.equal(guard.claim('next-a'), true);
     assert.equal(guard.claim('next-a'), false);
-    guard.release();
+    guard.release('next-a');
     assert.equal(guard.claim('next-a'), true);
     // Releasing with nothing in flight is a no-op, not an error.
-    guard.release();
-    guard.release();
+    guard.release('next-a');
+    guard.release('next-a');
+    assert.equal(guard.claim('next-a'), true);
+  });
+
+  test('a stale release does not clear a newer claim', () => {
+    const guard = new PrefetchGuard();
+    assert.equal(guard.claim('next-a'), true);
+    // A second prefetch for a different id replaces the in-flight one while
+    // the first is still resolving.
+    assert.equal(guard.claim('next-b'), true);
+    // The first prefetch settles and its finally releases — but the claim
+    // now belongs to next-b, so the stale release must not clear it.
+    guard.release('next-a');
+    assert.equal(guard.claim('next-b'), false);
+    // Releasing the current id does clear it.
+    guard.release('next-b');
+    assert.equal(guard.claim('next-b'), true);
+  });
+
+  test('releasing an id that was never claimed is a no-op', () => {
+    const guard = new PrefetchGuard();
+    assert.equal(guard.claim('next-a'), true);
+    guard.release('never-claimed');
+    assert.equal(guard.claim('next-a'), false);
+    guard.release('next-a');
     assert.equal(guard.claim('next-a'), true);
   });
 
@@ -94,8 +118,8 @@ describe('prefetch in-flight guard (PrefetchGuard)', () => {
     // select() bumps the epoch on the track change.
     guard.bumpEpoch();
     assert.equal(guard.isStale(token), true);
-    // prefetchNext()'s finally releases, so the next track can prefetch.
-    guard.release();
+    // prefetchNext()'s finally releases its own id, so the next track can prefetch.
+    guard.release('next-a');
     assert.equal(guard.claim('next-a'), true);
     assert.equal(guard.isStale(guard.capture()), false);
   });
