@@ -33,7 +33,7 @@ export function readAloudDraft(req: ReadAloudRequest): void {
     try { synth.cancel(); } catch { /* already gone */ }
     req.onStatus('Read-aloud did not start. Check installed voices.');
   }, req.startTimeoutMs ?? 5000);
-  utterance.onstart = () => { clearTimeout(timer); req.onStatus('Reading aloud with the selected Windows voice. Punctuation is preserved.'); };
+  utterance.onstart = () => { if (settled) return; clearTimeout(timer); req.onStatus('Reading aloud with the selected Windows voice. Punctuation is preserved.'); };
   utterance.onend = () => { if (settled) return; settled = true; clearTimeout(timer); req.onStatus('Finished reading aloud.'); };
   utterance.onerror = () => { if (settled) return; settled = true; clearTimeout(timer); req.onStatus('Read-aloud failed. Check installed voices.'); };
   synth.speak(utterance);

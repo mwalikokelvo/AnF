@@ -150,7 +150,9 @@ describe('reader speech players', () => {
     try {
       globalThis.fetch = (() => new Promise(() => {})) as any;
       const disk = createMemoryVoiceDisk();
-      const provider = new VoiceStudioTtsProvider({ serverUrl: 'http://localhost:3900', timeoutMs: 50 });
+      // The provider outlives the race (500 ms vs 50 ms) so the fallback below proves the player's
+      // own neural timeout, not the provider's timeout.
+      const provider = new VoiceStudioTtsProvider({ serverUrl: 'http://localhost:3900', timeoutMs: 500 });
       const config = { providerId: 'voicestudio', voiceId: 'alloy', format: 'wav' as const, sampleRate: 22050 };
       registerNeuralSpeechProvider({ disk, provider, config });
       setNeuralSpeechEnabled(true);
@@ -161,6 +163,30 @@ describe('reader speech players', () => {
       await sleep(600);
       assert.equal(spoken.length, 1, 'system speech spoke the sentence after the neural fallback');
       assert.equal(info.textContent, 'Reading complete.');
+    } finally {
+      globalThis.fetch = originalFetch;
+      registerNeuralSpeechProvider(null);
+      setNeuralSpeechEnabled(false);
+    }
+  });
+
+  it('workspace player: stopping during a hung neural sentence speaks nothing afterwards', async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (() => new Promise(() => {})) as any;
+      const disk = createMemoryVoiceDisk();
+      const provider = new VoiceStudioTtsProvider({ serverUrl: 'http://localhost:3900', timeoutMs: 5000 });
+      const config = { providerId: 'voicestudio', voiceId: 'alloy', format: 'wav' as const, sampleRate: 22050 };
+      registerNeuralSpeechProvider({ disk, provider, config });
+      setNeuralSpeechEnabled(true);
+      const player = createWorkspacePlayer({ provider, disk, config, neuralTimeoutMs: 50, watchdogMs: 1000 });
+      const { play } = infoAndPlay(player);
+      player.load('Hello world.');
+      await sleep(10);
+      player.stop();
+      await sleep(300);
+      assert.equal(spoken.length, 0, 'the stale neural timeout must not speak the old sentence after Stop');
+      assert.equal(play.textContent, 'Play');
     } finally {
       globalThis.fetch = originalFetch;
       registerNeuralSpeechProvider(null);

@@ -48,6 +48,7 @@ export class DeskCompanionView {
   private level: number = 0;
   private activeApproval: DeskCompanionApprovalRequest | null = null;
   private approvalTimeoutTimer?: ReturnType<typeof setTimeout>;
+  private speakLocalTimer?: ReturnType<typeof setTimeout>;
 
   private readonly orbEl: HTMLElement;
   private readonly coreEl: HTMLElement;
@@ -277,12 +278,14 @@ export class DeskCompanionView {
 
   /** Speak using Android native speech or Web Speech API in standalone mode */
   speakLocal(text: string): void {
+    // A new utterance replaces the old one: drop its safety timer so it cannot fire mid-speech later.
+    if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
     this.setState('speaking', text);
     this.setLevel(0.75);
     const native = getNativeAndroid();
     if (native?.speak) {
       native.speak(text);
-      setTimeout(() => {
+      this.speakLocalTimer = setTimeout(() => {
         if (this.state === 'speaking') {
           this.setState('idle');
           this.setLevel(0);
@@ -292,6 +295,7 @@ export class DeskCompanionView {
       try {
         const u = new SpeechSynthesisUtterance(text);
         u.onend = () => {
+          if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
           if (this.state === 'speaking') {
             this.setState('idle');
             this.setLevel(0);
@@ -299,6 +303,7 @@ export class DeskCompanionView {
         };
         // Without this, an utterance that errors or wedges leaves the companion on "Speaking…" forever.
         u.onerror = () => {
+          if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
           if (this.state === 'speaking') {
             this.setState('idle');
             this.setLevel(0);
@@ -306,7 +311,9 @@ export class DeskCompanionView {
         };
         window.speechSynthesis.speak(u);
         // Same safety reset as the native branch: a voice that never reports back still returns to idle.
-        setTimeout(() => {
+        // (Assigned after speak: an utterance that ends synchronously still arms it, and the callback
+        // only acts while still speaking, so it is a harmless no-op in that case.)
+        this.speakLocalTimer = setTimeout(() => {
           if (this.state === 'speaking') {
             this.setState('idle');
             this.setLevel(0);
@@ -317,7 +324,7 @@ export class DeskCompanionView {
         this.setLevel(0);
       }
     } else {
-      setTimeout(() => {
+      this.speakLocalTimer = setTimeout(() => {
         if (this.state === 'speaking') {
           this.setState('idle');
           this.setLevel(0);
@@ -328,6 +335,7 @@ export class DeskCompanionView {
 
   /** Stop speaking on local phone */
   stopSpeakingLocal(): void {
+    if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
     const native = getNativeAndroid();
     if (native?.stopSpeaking) {
       native.stopSpeaking();

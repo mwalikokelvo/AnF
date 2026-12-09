@@ -63,6 +63,16 @@ describe('writing read-aloud status', () => {
     assert.deepEqual(status, ['Read-aloud failed. Check installed voices.']);
   });
 
+  it('a late start after the watchdog fired does not flip the status back to reading', async () => {
+    readAloudDraft({ text: 'Hello there.', synth: synth() as any, onStatus: (m) => status.push(m), startTimeoutMs: 30 });
+    await sleep(100);
+    assert.deepEqual(status, ['Read-aloud did not start. Check installed voices.']);
+    utterances[0].onstart?.();
+    utterances[0].onend?.();
+    await sleep(50);
+    assert.deepEqual(status, ['Read-aloud did not start. Check installed voices.']);
+  });
+
   it('an empty draft and a missing engine are reported, not thrown', () => {
     readAloudDraft({ text: '   ', synth: synth() as any, onStatus: (m) => status.push(m) });
     readAloudDraft({ text: 'Hello there.', synth: null, onStatus: (m) => status.push(m) });

@@ -43,7 +43,7 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
    finally{if(timer!==undefined)clearTimeout(timer);}
  }
  function speak(){if(!parts.length)return;playing=true;play.textContent='Pause';const request=++token;neuralPlayer?.stop();native?.stopSpeaking?.();window.speechSynthesis?.cancel();update();const done=()=>{if(request!==token||!playing)return;if(index+1<parts.length){index++;speak();}else{stop();info.textContent='Reading complete.';}};
-   void (async()=>{const engine=neuralEngine();if(engine){const outcome=await speakNeural(engine,request);if(outcome==='ok'){done();return;}if(outcome==='cancelled')return;if(outcome==='timeout')neuralPlayer?.stop();}speakSystem(request,done);})();}
+   void (async()=>{const engine=neuralEngine();if(engine){const outcome=await speakNeural(engine,request);if(request!==token||!playing)return;if(outcome==='ok'){done();return;}if(outcome==='cancelled')return;if(outcome==='timeout')neuralPlayer?.stop();}speakSystem(request,done);})();}
  const play=button('Play',()=>playing?stop():speak());
  const root=h('div',{class:'speech-player',hidden:true},info,button('Previous sentence',()=>{index=Math.max(0,index-1);if(playing)speak();else update();}),play,button('Next sentence',next),progress,rate,button('Close audio',()=>{stop();root.hidden=true;}));
  progress.addEventListener('input',()=>{index=Number(progress.value);if(playing)speak();else update();});rate.addEventListener('change',()=>{if(playing)speak();});

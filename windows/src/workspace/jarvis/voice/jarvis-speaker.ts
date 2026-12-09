@@ -286,7 +286,7 @@ export class JarvisSpeaker {
           }
           utterance.rate = tone.rate;
           utterance.pitch = tone.pitch;
-          utterance.onstart = () => { if (watchdog !== undefined) clearTimeout(watchdog); const waiting = this.soundStartWaiters; this.soundStartWaiters = []; for (const w of waiting) w(); };
+          utterance.onstart = () => { if (settled) return; if (watchdog !== undefined) clearTimeout(watchdog); const waiting = this.soundStartWaiters; this.soundStartWaiters = []; for (const w of waiting) w(); };
           utterance.onend = () => finish(true);
           utterance.onerror = () => finish(false);
           // A voice that never starts must not wedge the reply: cancel the stuck utterance and report it.

@@ -433,4 +433,18 @@ describe('Kevo Phase 8: desk companion local speech recovers from a failed voice
     assert.strictEqual(companion.getState(), 'idle');
     assert.strictEqual(companion.getLevel(), 0);
   });
+
+  it('a stale safety timer from an ended utterance cannot cut a new one short', async () => {
+    // Only the first utterance ends: the second one stays speaking so the first timer can be caught firing.
+    fire = (u) => { fire = null; u.onend?.(); };
+    const companion = createDeskCompanionView();
+    companion.speakLocal('Hi.');
+    assert.strictEqual(companion.getState(), 'idle', 'the first utterance ended');
+    companion.speakLocal('Hello there, this is a much longer second line.');
+    assert.strictEqual(companion.getState(), 'speaking');
+    await sleep(1600);
+    assert.strictEqual(companion.getState(), 'speaking', 'the first utterance timer must not end the second one');
+    await sleep(1800);
+    assert.strictEqual(companion.getState(), 'idle', 'the second utterance timer still returns to idle');
+  });
 });
