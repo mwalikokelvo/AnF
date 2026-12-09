@@ -21,7 +21,7 @@ export function offlineModelsPanel(){
    const ev=live.get(p.id);
    const st=statuses.find(s=>s.id===p.id);
    state.textContent=describeInstall(p,st,ev);
-   const busy=ev?(ev.phase==='downloading'||ev.phase==='verifying'):!!st?.downloading;
+   const busy=ev?(ev.phase==='downloading'||ev.phase==='verifying'||ev.phase==='retrying'):!!st?.downloading;
    start.disabled=busy||st?.state==='installed';
    start.textContent=st?.state==='partial'||ev?.phase==='cancelled'||ev?.phase==='failed'?'Resume download':'Download';
    stop.hidden=!busy;

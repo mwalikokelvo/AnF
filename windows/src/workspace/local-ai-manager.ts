@@ -43,7 +43,7 @@ export interface ModelStatus {
 /** Payload of the `local-ai-download` event emitted by Rust. */
 export interface DownloadEvent {
   id: string;
-  phase: 'downloading' | 'verifying' | 'ready' | 'failed' | 'cancelled';
+  phase: 'downloading' | 'verifying' | 'retrying' | 'ready' | 'failed' | 'cancelled';
   done: number;
   total: number;
   error?: string | null;
@@ -141,6 +141,7 @@ export function describeInstall(profile: ModelWeightProfile, status: ModelStatus
     const pct = live.total > 0 ? Math.min(100, Math.floor((live.done / live.total) * 100)) : 0;
     switch (live.phase) {
       case 'downloading': return `Downloading ${pct}% (${gb(live.done)} of ${gb(live.total)})`;
+      case 'retrying': return `Connection dropped — retrying download… ${pct}% kept so far`;
       case 'verifying': return 'Verifying SHA-256, not installed yet';
       case 'ready': return 'Ready: SHA-256 verified';
       case 'cancelled': return 'Cancelled. The partial file is kept so you can resume';

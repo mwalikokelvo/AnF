@@ -23,7 +23,34 @@ const EVENT: &str = "local-ai-download";
 const CANCELLED: &str = "Download cancelled. The partial file is kept so it can resume.";
 const RESTART: &str = "restart";
 
+/// A failed download is retried this many times in total before it reports
+/// `failed`. Retries resume from the surviving `.part` file, so a dropped
+/// connection costs the backoff, not the bytes already on disk.
+pub const MAX_ATTEMPTS: usize = 3;
+/// Backoff between attempts (before attempt 2, then before attempt 3).
+const RETRY_DELAYS: [Duration; MAX_ATTEMPTS - 1] = [Duration::from_secs(2), Duration::from_secs(5)];
+
+/// Error messages that mean "the network failed, the bytes so far are still
+/// good": worth one more attempt. Everything else — a checksum or size
+/// mismatch (whose bytes are deleted by `store::finalize`), a server that
+/// refuses the request, a full disk — is permanent and must not be retried.
+/// The messages are named consts so the creation sites and the classifier
+/// below cannot drift apart.
+const UNREACHABLE: &str = "Could not reach Hugging Face. Check your internet connection and try again.";
+const DNS_TIMEOUT: &str = "Website lookup timed out.";
+const DNS_FAILED: &str = "Could not find the Hugging Face download host. Check your internet connection.";
+const STALLED: &str = "The download stalled. Try again to resume.";
+const DROPPED: &str = "The connection dropped. Try again to resume.";
+const ENDED_EARLY: &str = "The download ended early. Try again to resume.";
+const TRANSIENT_ERRORS: [&str; 6] = [UNREACHABLE, DNS_TIMEOUT, DNS_FAILED, STALLED, DROPPED, ENDED_EARLY];
+
+pub fn is_transient(error: &str) -> bool {
+    TRANSIENT_ERRORS.contains(&error)
+}
+
 /// Phases the UI can show. `ready` is only ever sent after the hash matched.
+/// `retrying` means a transient network failure is being retried from the
+/// surviving partial file; `done` still holds the bytes kept so far.
 #[derive(Clone, Serialize)]
 pub struct Progress {
     pub id: String,
@@ -93,8 +120,8 @@ async fn resolve_public(url: &Url) -> Result<Vec<SocketAddr>, String> {
     let host = url.host_str().ok_or("The address has no host.")?;
     let addrs: Vec<SocketAddr> = tokio::time::timeout(Duration::from_secs(10), tokio::net::lookup_host((host, 443u16)))
         .await
-        .map_err(|_| "Website lookup timed out.".to_string())?
-        .map_err(|_| "Could not find the Hugging Face download host. Check your internet connection.".to_string())?
+        .map_err(|_| DNS_TIMEOUT.to_string())?
+        .map_err(|_| DNS_FAILED.to_string())?
         .collect();
     if addrs.is_empty() || addrs.iter().any(|a| !is_public_ip(a.ip())) {
         return Err("The download host did not resolve to a public internet address, so nothing was downloaded.".into());
@@ -124,7 +151,7 @@ async fn open_stream(spec: &ModelSpec, offset: u64) -> Result<(reqwest::Response
         if offset > 0 {
             request = request.header("Range", format!("bytes={offset}-"));
         }
-        let response = request.send().await.map_err(|_| "Could not reach Hugging Face. Check your internet connection and try again.".to_string())?;
+        let response = request.send().await.map_err(|_| UNREACHABLE.to_string())?;
         let status = response.status().as_u16();
         if is_redirect(status) {
             if hop == MAX_REDIRECTS {
@@ -207,6 +234,10 @@ async fn verify(dir: &Path, spec: &'static ModelSpec, source: store::Source, can
 /// Restart-safe: after any failure the final name is untouched; a `.part` file
 /// survives network errors and cancellation (and is resumed with a Range
 /// request), but is deleted on a size or checksum mismatch.
+/// A transient network failure (dropped connection, stall, DNS) is retried
+/// up to `MAX_ATTEMPTS` times with a backoff, resuming from the `.part` file;
+/// the UI hears a `retrying` phase for each retry and `failed` only once the
+/// attempts are spent. Cancellation, verification and server errors are not retried.
 pub async fn download<F: FnMut(&'static str, u64) + Send>(spec: &'static ModelSpec, dir: &Path, cancel: &Arc<AtomicBool>, emit: &mut F) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create the model folder: {e}"))?;
     if store::installed(dir, spec) {
@@ -216,6 +247,42 @@ pub async fn download<F: FnMut(&'static str, u64) + Send>(spec: &'static ModelSp
         emit("verifying", spec.size);
         return verify(dir, spec, store::Source::Existing, cancel).await;
     }
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        match attempt_download(spec, dir, cancel, emit).await {
+            Ok(()) => return Ok(()),
+            Err(e) if e == CANCELLED => return Err(e),
+            Err(e) if is_transient(&e) && attempt < MAX_ATTEMPTS => {
+                emit("retrying", store::part_len(dir, spec).unwrap_or(0));
+                sleep_or_cancel(RETRY_DELAYS[attempt - 1], cancel).await?;
+                continue;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Wait out a retry backoff, waking early if the download is cancelled.
+async fn sleep_or_cancel(delay: Duration, cancel: &Arc<AtomicBool>) -> Result<(), String> {
+    let start = Instant::now();
+    while start.elapsed() < delay {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(CANCELLED.into());
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return Err(CANCELLED.into());
+    }
+    Ok(())
+}
+
+/// One attempt: stream the missing bytes into the `.part` file (resuming it
+/// when the server honours Range), then verify and install. The 416 restart
+/// (server will not resume this part) is handled inside the attempt; a
+/// transient failure bubbles up to `download` for a retry.
+async fn attempt_download<F: FnMut(&'static str, u64) + Send>(spec: &'static ModelSpec, dir: &Path, cancel: &Arc<AtomicBool>, emit: &mut F) -> Result<(), String> {
     let mut retried = false;
     loop {
         let (mut file, plan) = store::open_part(dir, spec).map_err(|e| format!("Could not open the partial file: {e}"))?;
@@ -248,8 +315,8 @@ pub async fn download<F: FnMut(&'static str, u64) + Send>(spec: &'static ModelSp
             }
             let chunk = tokio::time::timeout(Duration::from_secs(60), response.chunk())
                 .await
-                .map_err(|_| "The download stalled. Try again to resume.".to_string())?
-                .map_err(|_| "The connection dropped. Try again to resume.".to_string())?;
+                .map_err(|_| STALLED.to_string())?
+                .map_err(|_| DROPPED.to_string())?;
             let Some(chunk) = chunk else { break };
             written += chunk.len() as u64;
             if written > spec.size {
@@ -266,7 +333,7 @@ pub async fn download<F: FnMut(&'static str, u64) + Send>(spec: &'static ModelSp
         file.sync_all().map_err(|e| format!("Could not save the model file: {e}"))?;
         drop(file);
         if written != spec.size {
-            return Err("The download ended early. Try again to resume.".into());
+            return Err(ENDED_EARLY.into());
         }
         emit("verifying", written);
         return verify(dir, spec, store::Source::Part, cancel).await;
@@ -370,6 +437,30 @@ mod tests {
         // spans several 1 MiB buffers
         std::fs::write(&p, vec![0u8; 3 << 20]).unwrap();
         assert_eq!(policy::hex(&sha256_file(&p, &live).unwrap()), "bbd05cf6097ac9b1f89ea29d2542c1b7b67ee46848393895f5a9e43fa1f621e5");
+    }
+
+    #[test]
+    fn transient_failures_are_retried_and_permanent_ones_are_not() {
+        for e in TRANSIENT_ERRORS {
+            assert!(is_transient(e), "{e}");
+        }
+        assert_eq!(MAX_ATTEMPTS, 3);
+        // Cancellation, verification and server errors must never trigger a
+        // re-download: a checksum failure already deleted the bytes, and
+        // retrying a refused request or a full disk only burns bandwidth.
+        for e in [
+            CANCELLED,
+            "Checksum mismatch: the file's SHA-256 is 00 but 11 was expected. The file was deleted and not installed.",
+            "The downloaded file has the wrong size and was deleted.",
+            "The server sent more data than the expected model size. The partial file was deleted.",
+            "The server sent a web page instead of the model file.",
+            "Too many redirects (more than 5).",
+            "Could not write the model file (is the disk full?): No space left on device",
+            "Could not create the model folder: Permission denied",
+            "",
+        ] {
+            assert!(!is_transient(e), "{e}");
+        }
     }
 
     #[test]

@@ -26,7 +26,7 @@ const status = (over: Partial<ModelStatus> = {}): ModelStatus => ({
   id: 'deepseek-v4-pro-qwen3.5-9b', file: 'DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf', size: 5_780_092_768, sha256: 'b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65', slot: 'default' as any, state: 'absent', partial_bytes: 0, downloading: false, ...over,
 });
 
-function fakeRuntime(opts: { fail?: string } = {}) {
+function fakeRuntime(opts: { fail?: string; events?: Array<Partial<DownloadEvent>> } = {}) {
   const handlers: Array<(e: DownloadEvent) => void> = [];
   const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
   let unlistened = 0;
@@ -35,12 +35,16 @@ function fakeRuntime(opts: { fail?: string } = {}) {
   const invokeFn = async (cmd: string, args: Record<string, unknown>) => {
     calls.push({ cmd, args });
     if (cmd === 'local_ai_download') {
-      emit({ phase: 'downloading', done: 100 });
-      emit({ id: 'someone-else', phase: 'downloading', done: 900 });
-      emit({ phase: 'downloading', done: 100 }); // duplicate pct is not re-reported
-      emit({ phase: 'downloading', done: 500 });
-      emit({ phase: 'downloading', done: 1000 });
-      emit({ phase: 'verifying', done: 1000 });
+      if (opts.events) {
+        for (const e of opts.events) emit(e);
+      } else {
+        emit({ phase: 'downloading', done: 100 });
+        emit({ id: 'someone-else', phase: 'downloading', done: 900 });
+        emit({ phase: 'downloading', done: 100 }); // duplicate pct is not re-reported
+        emit({ phase: 'downloading', done: 500 });
+        emit({ phase: 'downloading', done: 1000 });
+        emit({ phase: 'verifying', done: 1000 });
+      }
       if (opts.fail) { emit({ phase: 'failed', error: opts.fail }); throw new Error(opts.fail); }
       emit({ phase: 'ready', done: 1000 });
       return undefined;
@@ -101,6 +105,25 @@ describe('verified local-AI download: manager behaviour', () => {
     assert.deepEqual(rt.calls, [{ cmd: 'local_ai_download', args: { id: 'deepseek-v4-pro-qwen3.5-9b' } }]);
     assert.deepEqual(pcts, [10, 50, 99, 100], 'other models and duplicates are ignored; 100 only after ready');
     assert.deepEqual(phases, ['downloading', 'downloading', 'downloading', 'downloading', 'verifying', 'ready']);
+    assert.equal(rt.unlistened(), 1);
+  });
+
+  it('a transient retry is forwarded as a retrying phase and the download still completes', async () => {
+    const rt = fakeRuntime({
+      events: [
+        { phase: 'downloading', done: 100 },
+        { phase: 'retrying', done: 100 },
+        { phase: 'downloading', done: 500 },
+        { phase: 'downloading', done: 1000 },
+        { phase: 'verifying', done: 1000 },
+      ],
+    });
+    const manager = createLocalAiManager({ systemRamGb: 16, invokeFn: rt.invokeFn, listenFn: rt.listenFn });
+    const pcts: number[] = [];
+    const phases: string[] = [];
+    await manager.downloadWeights('deepseek-v4-pro-qwen3.5-9b', p => pcts.push(p), e => phases.push(e.phase));
+    assert.deepEqual(pcts, [10, 50, 99, 100], 'retrying keeps the 10% already downloaded; 100 only after ready');
+    assert.deepEqual(phases, ['downloading', 'retrying', 'downloading', 'downloading', 'verifying', 'ready']);
     assert.equal(rt.unlistened(), 1);
   });
 
@@ -166,6 +189,7 @@ describe('verified local-AI download: honest labels', () => {
     assert.equal(describeInstall(p, status({ state: 'installed' })), 'Ready: SHA-256 verified');
     assert.match(describeInstall(p, status(), ev({ done: 250 })), /^Downloading 25%/);
     assert.match(describeInstall(p, status(), ev({ phase: 'verifying', done: 1000 })), /^Verifying.*not installed yet/);
+    assert.match(describeInstall(p, status(), ev({ phase: 'retrying', done: 250 })), /^Connection dropped — retrying.*25% kept/);
     assert.equal(describeInstall(p, status(), ev({ phase: 'ready' })), 'Ready: SHA-256 verified');
     assert.match(describeInstall(p, status(), ev({ phase: 'failed', error: 'Checksum mismatch' })), /^Failed: Checksum mismatch/);
     assert.match(describeInstall(p, status(), ev({ phase: 'cancelled' })), /^Cancelled/);
