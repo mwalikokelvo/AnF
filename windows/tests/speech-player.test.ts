@@ -160,7 +160,9 @@ describe('reader speech players', () => {
       const player = createWorkspacePlayer({ provider, disk, config, neuralTimeoutMs: 50, watchdogMs: 1000 });
       const { info } = infoAndPlay(player);
       player.load('Hello world.');
-      await sleep(600);
+      // The fallback must already be complete well before the 500 ms provider timeout: that is what
+      // proves the player's own 50 ms race fired, rather than the provider timing out on its own.
+      await sleep(300);
       assert.equal(spoken.length, 1, 'system speech spoke the sentence after the neural fallback');
       assert.equal(info.textContent, 'Reading complete.');
     } finally {
