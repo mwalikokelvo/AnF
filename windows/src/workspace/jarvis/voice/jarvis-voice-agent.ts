@@ -80,6 +80,9 @@ import {
   stopwatchStatus,
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
+import { advancedCalc } from './kevo-advanced-calc';
+import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
+import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
 
 export type JarvisAskAiResult =
@@ -545,6 +548,11 @@ export class JarvisVoiceAgent {
 
     const sum = solveArithmetic(lower);
     if (sum) return done('arithmetic', sum);
+
+    // Advanced calculator: BMI, simple interest, square root, tip. After basic
+    // arithmetic, whose percent-of and four operations this does not repeat.
+    const advanced = advancedCalc(lower);
+    if (advanced) return done('advanced_calc', advanced);
 
     return null;
   }
@@ -1714,6 +1722,28 @@ export class JarvisVoiceAgent {
         const errorMsg = String(err).replace(/^Error:\s*/, '');
         return { handled: true, actionName: 'open_site_failed', speechReply: `I could not open the browser: ${errorMsg}`, status: 'failure', verified: false, error: errorMsg, reason: 'EXECUTION_FAILED' };
       }
+    }
+
+    // Battery / system status by voice: "how much battery?", "system status".
+    // Local browser APIs only; anything the platform does not expose is reported as unavailable, never invented.
+    if (isBatteryRequest(lower) || isSystemStatusRequest(lower)) {
+      const full = isSystemStatusRequest(lower);
+      const reply = full ? await getSystemStatus() : await getBatteryStatus();
+      return { handled: true, actionName: full ? 'system_status' : 'battery_status', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Clipboard read/write by voice: "copy X to the clipboard", "what's on the clipboard".
+    // Real navigator.clipboard via kevo-clipboard; no clipboard API or refused permission is said honestly.
+    const clipboardReq = parseClipboardRequest(lower);
+    if (clipboardReq) {
+      if (clipboardReq.kind === 'write') {
+        const res = await writeClipboard(clipboardReq.text);
+        if (res.ok) return { handled: true, actionName: 'clipboard_copy', speechReply: 'Copied to the clipboard, sir.', status: 'success', verified: true };
+        return { handled: true, actionName: 'clipboard_copy', speechReply: `${formatClipboardFailure(res.reason)}, sir.`, status: 'failure', verified: false };
+      }
+      const res = await readClipboard();
+      if (res.ok) return { handled: true, actionName: 'clipboard_read', speechReply: formatClipboardReply(res.text), status: 'success', verified: true };
+      return { handled: true, actionName: 'clipboard_read', speechReply: `${formatClipboardFailure(res.reason)}, sir.`, status: 'failure', verified: false };
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.

@@ -47,6 +47,9 @@
  * - artist_radio: local radio queue seeded on the track now playing — same artist, then genre, then album, the rest a deterministic shuffle
  * - radio_search: internet radio search by tag or name on Radio Browser (search only — live radio cannot play in the desktop app yet)
  * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
+ * - battery_status / system_status: battery level and charging state (Web Battery API), plus storage free for AnF, approximate memory and session uptime — only what the platform exposes
+ * - advanced_calc: BMI (with category), simple interest, square root and tip — pure local computation; basic arithmetic and percent-of stay in the dispatcher's solveArithmetic
+ * - clipboard_copy / clipboard_read: voice clipboard via the real navigator.clipboard; no API or refused permission is reported honestly
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
  */
 
@@ -121,6 +124,9 @@ import {
   stopwatchStatus,
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays } from './kevo-days';
+import { advancedCalc } from './kevo-advanced-calc';
+import { getBatteryStatus, getSystemStatus } from './kevo-battery';
+import { readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -2072,6 +2078,128 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           reason: 'EXECUTION_FAILED',
         };
       }
+    },
+  },
+  {
+    name: 'battery_status',
+    description: 'Reports the battery level and charging state from the Web Battery API, or says honestly when the platform does not expose it.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: {}, _ctx: JarvisActionContext) => {
+      return {
+        handled: true,
+        actionName: 'battery_status',
+        speechReply: await getBatteryStatus(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'system_status',
+    description: 'Reports system status: battery, storage free for AnF, approximate memory and session uptime — only what the platform really exposes.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: {}, _ctx: JarvisActionContext) => {
+      return {
+        handled: true,
+        actionName: 'system_status',
+        speechReply: await getSystemStatus(),
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'advanced_calc',
+    description: 'Answers an advanced calculation by voice: BMI (with category), simple interest, square root or tip. Pure local computation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        request: { type: 'string', description: 'The calculation as spoken, e.g. "bmi for 70 kg and 175 cm" or "tip on 50 dollars at 20 percent"' },
+      },
+      required: ['request'],
+    },
+    execute: async (args: { request: string }, _ctx: JarvisActionContext) => {
+      const reply = advancedCalc((args?.request || '').toLowerCase());
+      if (!reply) {
+        return {
+          handled: false,
+          actionName: 'advanced_calc',
+          speechReply: 'That is not a calculation I can do. Try a BMI, simple interest, square root or tip, sir.',
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'advanced_calc',
+        speechReply: reply,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
+    name: 'clipboard_copy',
+    description: 'Copies text to the system clipboard via navigator.clipboard. Says honestly when clipboard access is unavailable or refused.',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'The text to copy to the clipboard' },
+      },
+      required: ['text'],
+    },
+    execute: async (args: { text: string }, _ctx: JarvisActionContext) => {
+      const res = await writeClipboard((args?.text || '').trim());
+      if (res.ok) {
+        return {
+          handled: true,
+          actionName: 'clipboard_copy',
+          speechReply: 'Copied to the clipboard, sir.',
+          status: 'success',
+          verified: true,
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'clipboard_copy',
+        speechReply: `${formatClipboardFailure(res.reason)}, sir.`,
+        status: 'failure',
+        verified: false,
+      };
+    },
+  },
+  {
+    name: 'clipboard_read',
+    description: 'Reads the system clipboard via navigator.clipboard and speaks its contents (truncated when long). Says honestly when clipboard access is unavailable or refused.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: {}, _ctx: JarvisActionContext) => {
+      const res = await readClipboard();
+      if (res.ok) {
+        return {
+          handled: true,
+          actionName: 'clipboard_read',
+          speechReply: formatClipboardReply(res.text),
+          status: 'success',
+          verified: true,
+        };
+      }
+      return {
+        handled: true,
+        actionName: 'clipboard_read',
+        speechReply: `${formatClipboardFailure(res.reason)}, sir.`,
+        status: 'failure',
+        verified: false,
+      };
     },
   },
   {
