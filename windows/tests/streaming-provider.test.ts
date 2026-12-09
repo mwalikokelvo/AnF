@@ -158,22 +158,22 @@ describe('Spotube Streaming Audio Service', () => {
     assert.equal(track.bitrate, 64000);
   });
 
-  test('resolveSpotubeStream falls back to the preview clip when offline, flagged as a preview', async () => {
+  test('resolveSpotubeStream returns null when offline: no clip is ever returned', async () => {
     const service = new SpotubeStreamService();
-    const track: StreamTrackMetadata = {
+    // The cast carries the catalogue clip URL the old code fell back to: it must
+    // still come back null, proving the fallback is gone rather than untested.
+    const track = {
       id: 'sp-offline-1',
       title: 'Offline Song',
       artist: 'Spotube Artist',
       source: 'spotube',
       previewUrl: 'https://preview.example.org/audio.mp3',
-    };
+    } as StreamTrackMetadata;
     // Offline: online lookups turned off, so no full stream is looked up.
     setOnlineLookups(false);
     try {
       const resolved = await service.resolveSpotubeStream(track);
-      assert.ok(resolved);
-      assert.equal(resolved.streamUrl, 'https://preview.example.org/audio.mp3');
-      assert.equal(resolved.preview, true);
+      assert.equal(resolved, null);
     } finally {
       setOnlineLookups(true);
     }

@@ -175,7 +175,9 @@ export function formatPlaylistResult(req: PlaylistRequest, res: PlaylistVoiceRes
         ? `I couldn't find "${(req as { trackQuery: string }).trackQuery}", sir, so nothing was added.`
         : `I couldn't find a playlist called "${res.name}", sir.`;
     case 'preview-only':
-      return `I found "${(req as { trackQuery: string }).trackQuery}", sir, but only a 30-second clip is available, so I didn't add it.`;
+      return req.kind === 'play'
+        ? `I found playlist "${res.name}", sir, but "${res.track ?? 'its first track'}" is only a 30-second clip, so nothing is playing.`
+        : `I found "${(req as { trackQuery: string }).trackQuery}", sir, but only a 30-second clip is available, so I didn't add it.`;
     case 'already-there':
       return `"${res.track}" is already in playlist "${res.name}", sir.`;
     case 'empty':

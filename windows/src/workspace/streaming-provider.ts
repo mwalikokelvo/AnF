@@ -9,7 +9,7 @@ import type { AudioTrack } from './audio-library';
 import { gatedFetch, ONLINE_LOOKUPS_OFF, onlineLookupsEnabled, safeHttpsUrl } from './online-lookups';
 import { loadRemoteAudio, needsRustFetch } from './stream-source';
 
-export type StreamErrorCode = 'lookups-off' | 'youtube-unresolved' | 'not-audio' | 'unsupported-url' | 'invalid-url' | 'preview-only' | 'youtube-unavailable' | 'youtube-no-audio';
+export type StreamErrorCode = 'lookups-off' | 'youtube-unresolved' | 'not-audio' | 'unsupported-url' | 'invalid-url' | 'youtube-unavailable' | 'youtube-no-audio';
 
 /** A resolution failure with a message that is safe to show to the user as-is. */
 export class StreamResolutionError extends Error {
@@ -54,9 +54,6 @@ export const YOUTUBE_UNAVAILABLE_MESSAGE =
 /** A lookup service answered but offered no audio stream (for example a live stream or a premiere). */
 export const YOUTUBE_NO_AUDIO_MESSAGE =
   'That YouTube link has no playable audio stream (it may be a live stream or a premiere that has not started). Try another video, ' + FULL_SOURCE_ROUTES;
-/** Shown when only the 30 s clip a catalogue offers for a song could be found, and when someone tries to save such a clip. */
-export const PREVIEW_ONLY_MESSAGE =
-  'Only a 30 s preview of this song is available here, so it is not saved to your library. For the full song, paste its YouTube link (with Online lookups on), paste a direct audio link (MP3, M4A, Opus), or import the audio file into your library.';
 export const NOT_AUDIO_MESSAGE =
   'That link is a web page or file, not audio, so it was not played or saved. Paste a direct audio link (MP3, M4A, Opus) or a YouTube video link.';
 
@@ -263,8 +260,6 @@ export interface StreamTrackMetadata {
   coverUrl?: string;
   artworkUrl?: string;
   streamUrl?: string;
-  /** A catalogue's 30 s clip (iTunes / Spotify embed). It is not the song: it is only played, labelled, when no full source is found. */
-  previewUrl?: string;
   source?: 'youtube' | 'spotify' | 'spotube' | 'audiobook' | 'public' | 'custom' | 'audius' | 'subsonic' | 'archive';
   bitrate?: number;
   isrc?: string;
@@ -285,8 +280,6 @@ export interface ResolvedAudioStream {
   expiresAt?: number;
   blob?: Blob;
   cached?: boolean;
-  /** True when this is only a 30 s preview clip, not the full track. */
-  preview?: boolean;
   /** Length of the audio that will actually play, in seconds. A full match uses the recording, not the 30 s clip. */
   duration?: number;
   /** Every playable file in an Internet Archive item, in listening order. The first is `streamUrl`. */
@@ -319,7 +312,7 @@ function durationSeconds(duration: number | undefined, songSeconds?: number): nu
 /**
  * Order public-video matches so a full recording is tried before a 30 s clip.
  * A clip is dropped when the song is longer than one (or the song length is unknown).
- * Nothing is returned when every hit is a clip — the caller then keeps the labelled catalogue preview.
+ * Nothing is returned when every hit is a clip.
  */
 export function rankFullSongCandidates<T extends { duration?: number; title?: string }>(
   candidates: T[],
@@ -374,18 +367,14 @@ export function internetArchiveParts(identifier: string, files: { name?: unknown
 }
 
 /**
- * A queued catalogue row with no audio of its own, or one still pointing at the labelled 30 s clip,
- * has to be resolved. A local file and a stream that is already a full recording stay as they are.
+ * A queued catalogue row with no audio of its own has to be resolved. A local file
+ * and a stream that already has a full recording stay as they are.
  */
 export function shouldResolveCatalogueTrack(
-  track: { blobSize?: number; streamUrl?: string; preview?: boolean },
-  previewUrl?: string,
+  track: { blobSize?: number; streamUrl?: string },
 ): boolean {
   if (track.blobSize && track.blobSize > 0) return false;
-  if (!track.streamUrl || track.preview) return true;
-  const stream = safeHttpsUrl(track.streamUrl);
-  const preview = safeHttpsUrl(previewUrl);
-  return !!stream && !!preview && stream === preview;
+  return !track.streamUrl;
 }
 
 /** Insert an audiobook's later files immediately after the book, without disturbing the rest of the queue. */
@@ -607,8 +596,15 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
       for (const t of stored) {
         if (!t || !t.id) continue;
         // Older versions kept the catalogue's 30 s clip in streamUrl; it was never the full song.
-        if ((t.source === 'spotube' || t.source === 'spotify') && t.streamUrl && !t.previewUrl) {
-          t.previewUrl = t.streamUrl;
+        // The clip is kept nowhere now: drop it (and any stored previewUrl) so the
+        // record can only ever resolve to a full recording.
+        delete (t as { previewUrl?: string }).previewUrl;
+        // Hostname, not a substring: an attacker-controlled host containing
+        // the iTunes host as a substring must not match, and hostnames are
+        // case-insensitive (URL parsing lowercases the host). safeHttpsUrl
+        // already validates the URL, so new URL() cannot throw here.
+        const clipHost = t.streamUrl ? safeHttpsUrl(t.streamUrl) : undefined;
+        if ((t.source === 'spotube' || t.source === 'spotify') && clipHost && new URL(clipHost).hostname === 'audio-ssl.itunes.apple.com') {
           delete t.streamUrl;
         }
         this.cache.set(t.id, t);
@@ -664,7 +660,6 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
           artworkUrl: item.artworkUrl100 || item.artworkUrl60 || undefined,
           coverUrl: item.artworkUrl100 || item.artworkUrl60 || undefined,
           source: 'spotube' as const,
-          previewUrl: safeHttpsUrl(item.previewUrl),
           year: item.releaseDate ? new Date(item.releaseDate).getFullYear() : undefined,
         }));
 
@@ -817,7 +812,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
       // YouTube fallback failed
     }
 
-    // Try finding the full-length song on Audius or Internet Archive before falling back to a 30 s preview
+    // Try finding the full-length song on Audius or Internet Archive before giving up: there is no preview fallback any more.
     try {
       const cTitle = cleanTitle(track.title);
       const pArtist = primaryArtist(track.artist);
@@ -858,12 +853,11 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
         }
       }
     } catch {
-      // Audius / Archive fallback failed, proceed to preview clip
+      // Audius / Archive fallback failed, and there is no preview fallback: no full song was found.
     }
 
-    // No full source: the catalogue's 30 s clip, flagged so the UI can label it and never save it as the song.
-    const preview = safeHttpsUrl(track.previewUrl);
-    if (preview) return { streamUrl: preview, mimeType: 'audio/mp4', cached: false, preview: true };
+    // No full source anywhere: return null. The catalogue's 30 s clip is never
+    // returned as a stream, so it can never be played, saved or queued as the song.
     return null;
   }
 
@@ -1276,7 +1270,6 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
             const duration = typeof item.duration === 'number' && item.duration > 0
               ? Math.round(item.duration / 1000)
               : undefined;
-            const previewUrl = safeHttpsUrl(item.audioPreview?.url);
 
             const track: StreamTrackMetadata = {
               id: `sp:${trackId}`,
@@ -1287,7 +1280,6 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
               artworkUrl,
               coverUrl: artworkUrl,
               source: 'spotube',
-              previewUrl,
             };
             this.registerMetadata(track);
             tracks.push(track);
@@ -1543,7 +1535,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
       if (iaStream) return iaStream;
     }
 
-    // 3. If Spotube / Spotify track without streamUrl or with previewUrl
+    // 3. If Spotube / Spotify track without a resolved stream
     if (track.source === 'spotube' || track.source === 'spotify') {
       const spStream = await this.resolveSpotubeStream(track);
       if (spStream) return spStream;
@@ -1581,7 +1573,6 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
     if (typeof streamBlobOrUrl === 'string') {
       const safe = safeHttpsUrl(streamBlobOrUrl);
       if (!safe) throw Error('Stream audio must be an https URL.');
-      if (safe === safeHttpsUrl(track.previewUrl)) throw new StreamResolutionError('preview-only', PREVIEW_ONLY_MESSAGE);
       if (needsRustFetch(safe)) {
         // Desktop: the CSP does not allow this host for fetch(); Rust downloads it (audio content types only).
         if (!onlineLookupsEnabled()) throw new Error(ONLINE_LOOKUPS_OFF);
@@ -1637,15 +1628,14 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
   }
 
   /**
-   * Remember a resolved stream so the hub can rehydrate it after a reload: a full
-   * stream is stored as `streamUrl`, a preview-only one only as `previewUrl` so a
-   * rehydrated track is never mistaken for the full song.
+   * Remember a resolved stream so the hub can rehydrate it after a reload. A
+   * resolved stream is always a full recording now: the 30 s clip is never
+   * returned by the resolver, so it is never stored here.
    */
   registerResolvedStream(item: StreamTrackMetadata, resolved: ResolvedAudioStream): void {
     this.registerMetadata({
       ...item,
-      streamUrl: resolved.preview ? undefined : resolved.streamUrl,
-      previewUrl: resolved.preview ? resolved.streamUrl : item.previewUrl,
+      streamUrl: resolved.streamUrl,
       duration: resolved.duration ?? item.duration,
     });
   }
@@ -1659,15 +1649,14 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
  * or playlisted as `hubId` when it differs from the stored id — an Audius track
  * queued from the streaming tab or voice is `stream:audius:xxx` in the queue
  * while its metadata is stored under `audius:xxx`, and rehydrating it under the
- * stored id would make `refresh()` drop it as unknown. A metadata record with no full
- * stream is a preview-only track: its clip URL is kept so `select()` can refuse
- * it with the preview message instead of failing on a missing URL.
+ * stored id would make `refresh()` drop it as unknown. A metadata record with no
+ * full stream builds a track with no stream URL: it is resolved again on play
+ * (and may yet find the full recording), never played as a clip.
  */
 export function streamMetadataToAudioTrack(meta: StreamTrackMetadata, hubId?: string): AudioTrack {
   const id = hubId ?? (meta.id.startsWith('audius:') || meta.id.startsWith('subsonic:') || meta.id.startsWith('stream:')
     ? meta.id
     : 'stream:' + meta.id);
-  const preview = !meta.streamUrl && !!meta.previewUrl;
   return {
     id,
     title: meta.title,
@@ -1676,12 +1665,11 @@ export function streamMetadataToAudioTrack(meta: StreamTrackMetadata, hubId?: st
     album: meta.album || (meta.source === 'audiobook' ? 'Audiobook' : 'Streaming'),
     kind: meta.source === 'audiobook' ? 'audiobook' : 'music',
     blob: new Blob([], { type: meta.source === 'audius' ? 'audio/mpeg' : 'audio/mp4' }),
-    streamUrl: meta.streamUrl ?? meta.previewUrl,
+    streamUrl: meta.streamUrl,
     coverUrl: meta.coverUrl || meta.artworkUrl,
     duration: meta.duration,
     format: meta.source === 'audius' ? 'audio/mpeg' : 'audio/mp4',
     created: Date.now(),
-    preview,
     chapters: meta.chapters?.map(c => ({ title: c.title, start: c.start })),
   };
 }

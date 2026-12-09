@@ -96,6 +96,8 @@ describe('Kevo voice playlist builder: matching', () => {
     assert.match(formatPlaylistResult({ kind: 'add', trackQuery: 'missing', playlistName: 'chill' }, { ok: false, name: 'chill', reason: 'not-found' }), /couldn't find "missing"/);
     assert.match(formatPlaylistResult({ kind: 'play', name: 'chill' }, { ok: true, name: 'chill', count: 2 }), /Playing playlist "chill" — 2 tracks/);
     assert.match(formatPlaylistResult({ kind: 'play', name: 'missing' }, { ok: false, name: 'missing', reason: 'not-found' }), /couldn't find a playlist called "missing"/);
+    assert.match(formatPlaylistResult({ kind: 'add', trackQuery: 'hello', playlistName: 'chill' }, { ok: false, name: 'chill', track: 'Hello', reason: 'preview-only' }), /only a 30-second clip is available, so I didn't add it/);
+    assert.match(formatPlaylistResult({ kind: 'play', name: 'chill' }, { ok: false, name: 'chill', count: 2, track: 'Hello', reason: 'preview-only' }), /"Hello" is only a 30-second clip, so nothing is playing/);
     assert.match(formatPlaylistResult({ kind: 'play', name: 'workout' }, { ok: false, name: 'workout', reason: 'empty' }), /Playlist "workout" is empty/);
     assert.match(formatPlaylistList([]), /don't have any playlists yet/);
     assert.match(formatPlaylistList([{ id: 'p1', name: 'Chill', count: 2 }, { id: 'p2', name: 'Workout', count: 0 }]), /Chill \(2 tracks\), Workout \(0 tracks\)/);

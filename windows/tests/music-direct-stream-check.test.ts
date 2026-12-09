@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   playsDirectInElement,
   isPlayableDirectStream,
+  isClipOnlyTrack,
 } from '../src/workspace/music-hub.js';
 
 // A dead Audius / Archive.org link answering with an HTML error page used to
@@ -88,5 +89,25 @@ describe('direct-to-element streams are checked for audio before playback', () =
       ),
       true,
     );
+  });
+});
+
+// The clip predicate both select() and searchAndPlay's local branch use:
+// an iTunes clip URL can never be a full song, so it is refused honestly
+// in both places instead of "Playing…". No hub harness exists (createMusicHub
+// needs DOM/IndexedDB), so the decision itself is tested here, the same way
+// playsDirectInElement / isPlayableDirectStream are tested above and then
+// trusted inside select().
+describe('a clip-only track is never played, by any path', () => {
+  test('an iTunes clip URL is a clip, whatever the track shape', () => {
+    assert.equal(isClipOnlyTrack({ streamUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview/v4/clip.m4a' }), true);
+    assert.equal(isClipOnlyTrack({ streamUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/x.m4a' }), true);
+  });
+
+  test('a full stream, a local file, or no URL at all is not a clip', () => {
+    assert.equal(isClipOnlyTrack({ streamUrl: 'https://rr1.googlevideo.com/full' }), false);
+    assert.equal(isClipOnlyTrack({ streamUrl: 'https://discoveryprovider.audius.co/v1/tracks/123/stream' }), false);
+    assert.equal(isClipOnlyTrack({}), false);
+    assert.equal(isClipOnlyTrack({ streamUrl: '' }), false);
   });
 });

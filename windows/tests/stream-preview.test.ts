@@ -1,6 +1,6 @@
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { SpotubeStreamService, StreamResolutionError, cacheStreamTrack, PREVIEW_ONLY_MESSAGE, rankFullSongCandidates, shouldResolveCatalogueTrack, type StreamTrackMetadata } from '../src/workspace/streaming-provider.js';
+import { SpotubeStreamService, rankFullSongCandidates, shouldResolveCatalogueTrack, type StreamTrackMetadata } from '../src/workspace/streaming-provider.js';
 import { setOnlineLookups } from '../src/workspace/online-lookups.js';
 
 const PREVIEW = 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview/v4/clip.m4a';
@@ -39,7 +39,6 @@ describe('full-length matches outrank 30 s clips', () => {
     const r = await s.resolveStream(t);
     assert.ok(r);
     assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/live');
-    assert.ok(!r.preview);
     assert.equal(r.duration, 400);
   });
 
@@ -68,7 +67,6 @@ describe('full-length matches outrank 30 s clips', () => {
     assert.ok(r);
     assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/full');
     assert.notEqual(r.streamUrl, PREVIEW);
-    assert.ok(!r.preview);
     assert.equal(r.duration, 240);
   });
 
@@ -95,7 +93,6 @@ describe('full-length matches outrank 30 s clips', () => {
     assert.ok(r);
     assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/full');
     assert.notEqual(r.streamUrl, PREVIEW);
-    assert.ok(!r.preview);
     assert.equal(r.duration, 240);
     assert.ok(queries >= 2);
   });
@@ -117,18 +114,16 @@ describe('30 s previews are never presented as the full song', () => {
 
   const find = async () => { setOnlineLookups(true); stub(); const s = new SpotubeStreamService(); const [t] = await s.searchTracks('wimbo wangu'); assert.ok(t); return { s, t }; };
 
-  test('iTunes previewUrl is kept as previewUrl, never as the track streamUrl', async () => {
+  test('iTunes search results carry no clip URL at all', async () => {
     const { t } = await find();
     assert.equal(t.streamUrl, undefined);
-    assert.equal(t.previewUrl, PREVIEW);
+    assert.equal('previewUrl' in t, false);
   });
 
-  test('no full source found: the stream is flagged as a preview', async () => {
+  test('no full source found: resolveStream returns null, never the clip', async () => {
     const { s, t } = await find();
     const r = await s.resolveStream(t);
-    assert.ok(r);
-    assert.equal(r.streamUrl, PREVIEW);
-    assert.equal(r.preview, true);
+    assert.equal(r, null);
   });
 
   test('a full YouTube match wins over the preview and is not flagged', async () => {
@@ -137,7 +132,6 @@ describe('30 s previews are never presented as the full song', () => {
     const r = await s.resolveStream(t);
     assert.ok(r);
     assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/full');
-    assert.ok(!r.preview);
   });
 
   test('a playable 30 s first hit is skipped when a later result is the full song', async () => {
@@ -158,11 +152,10 @@ describe('30 s previews are never presented as the full song', () => {
     const r = await s.resolveStream(t);
     assert.ok(r);
     assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/full');
-    assert.ok(!r.preview);
     assert.equal(r.duration, 240);
   });
 
-  test('only a 30 s upload is not played as the song: the catalogue clip stays labelled', async () => {
+  test('only a 30 s upload is not played as the song: resolveStream returns null', async () => {
     setOnlineLookups(true);
     globalThis.fetch = (async (input: any) => {
       const u = new URL(String(input));
@@ -173,45 +166,31 @@ describe('30 s previews are never presented as the full song', () => {
     const s = new SpotubeStreamService();
     const [t] = await s.searchTracks('wimbo wangu');
     const r = await s.resolveStream(t);
-    assert.ok(r);
-    assert.equal(r.streamUrl, PREVIEW);
-    assert.equal(r.preview, true);
+    assert.equal(r, null);
   });
 
-  test('a preview cannot be stored as a library song', async () => {
-    const { t } = await find();
-    const put: unknown[] = [];
-    await assert.rejects(() => cacheStreamTrack({ put: async x => { put.push(x); } }, t, PREVIEW), (e: any) => e instanceof StreamResolutionError && e.code === 'preview-only' && e.message === PREVIEW_ONLY_MESSAGE);
-    assert.equal(put.length, 0);
-  });
-
-  test('the message names the full-source routes', () => {
-    assert.match(PREVIEW_ONLY_MESSAGE, /30 s preview/);
-    assert.match(PREVIEW_ONLY_MESSAGE, /YouTube/);
-    assert.match(PREVIEW_ONLY_MESSAGE, /direct audio link/i);
-    assert.match(PREVIEW_ONLY_MESSAGE, /import/i);
-  });
-
-  test('a queued catalogue row still pointing at the 30 s preview is resolved again', () => {
+  test('a catalogue row with no stream is resolved again; a row with a full stream is not', () => {
     const full = 'https://rr1.googlevideo.com/full';
-    assert.equal(shouldResolveCatalogueTrack({ streamUrl: PREVIEW, preview: true }, PREVIEW), true);
-    assert.equal(shouldResolveCatalogueTrack({ streamUrl: PREVIEW }, PREVIEW), true);
-    assert.equal(shouldResolveCatalogueTrack({ streamUrl: full }, PREVIEW), false);
-    assert.equal(shouldResolveCatalogueTrack({ streamUrl: full, preview: true }, PREVIEW), true);
-    assert.equal(shouldResolveCatalogueTrack({ blobSize: 1200, streamUrl: PREVIEW }, PREVIEW), false);
-    assert.equal(shouldResolveCatalogueTrack({}, PREVIEW), true);
+    assert.equal(shouldResolveCatalogueTrack({}), true);
+    assert.equal(shouldResolveCatalogueTrack({ streamUrl: full }), false);
+    assert.equal(shouldResolveCatalogueTrack({ blobSize: 1200, streamUrl: full }), false);
+    assert.equal(shouldResolveCatalogueTrack({ blobSize: 1200 }), false);
   });
 
-  test('stored tracks from older versions had the preview as streamUrl: it moves to previewUrl', () => {
-    const store: Record<string, string> = { 'anf-spotube-cached-tracks': JSON.stringify([{ id: '7', title: 'Old', artist: 'A', source: 'spotube', streamUrl: PREVIEW }, { id: 'yt:zn1FHSWPaTk', title: 'Y', artist: 'B', source: 'youtube', streamUrl: 'https://rr1.googlevideo.com/x' }]) };
+  test('stored tracks from older versions had the preview as streamUrl: the clip is dropped, never kept', () => {
+    const store: Record<string, string> = { 'anf-spotube-cached-tracks': JSON.stringify([{ id: '7', title: 'Old', artist: 'A', source: 'spotube', streamUrl: PREVIEW }, { id: 'yt:zn1FHSWPaTk', title: 'Y', artist: 'B', source: 'youtube', streamUrl: 'https://rr1.googlevideo.com/x' }, { id: '8', title: 'Upper', artist: 'A', source: 'spotify', streamUrl: 'https://AUDIO-SSL.ITUNES.APPLE.COM/itunes-assets/AudioPreview/v4/clip.m4a' }, { id: '9', title: 'Lookalike', artist: 'A', source: 'spotube', streamUrl: 'https://audio-ssl.itunes.apple.com.evil.example/x.mp3' }]) };
     (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
     try {
       const s = new SpotubeStreamService();
-      return Promise.all([s.getTrack('7'), s.getTrack('yt:zn1FHSWPaTk')]).then(([old, yt]) => {
+      return Promise.all([s.getTrack('7'), s.getTrack('yt:zn1FHSWPaTk'), s.getTrack('8'), s.getTrack('9')]).then(([old, yt, upper, lookalike]) => {
         const o = old as StreamTrackMetadata;
         assert.equal(o.streamUrl, undefined);
-        assert.equal(o.previewUrl, PREVIEW);
+        assert.equal('previewUrl' in o, false);
         assert.equal(yt?.streamUrl, 'https://rr1.googlevideo.com/x');
+        // Hostnames are case-insensitive: an uppercase-host clip is still dropped.
+        assert.equal(upper?.streamUrl, undefined);
+        // A lookalike host merely containing the iTunes host as a substring is not one.
+        assert.equal(lookalike?.streamUrl, 'https://audio-ssl.itunes.apple.com.evil.example/x.mp3');
       });
     } finally { delete (globalThis as any).localStorage; }
   });
