@@ -44,6 +44,7 @@
  * - music_shuffle / music_repeat / music_playback_modes: voice shuffle and repeat over the Music Hub queue
  * - listening_stats: most-played tracks/artists and total listening time from the Music Hub's heard-seconds record
  * - dj_mood_queue: DJ / mood queue from the Music Hub library by genre tags, deterministic shuffle when no tags match
+ * - artist_radio: local radio queue seeded on the track now playing — same artist, then genre, then album, the rest a deterministic shuffle
  * - radio_search: internet radio search by tag or name on Radio Browser (search only — live radio cannot play in the desktop app yet)
  * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
@@ -85,6 +86,7 @@ import { formatPlaylistResult, formatPlaylistList } from './kevo-playlist';
 import { formatShuffleResult, formatRepeatResult, formatPlaybackModes } from './kevo-shuffle-repeat';
 import { formatListeningStats, type ListeningStatsFocus } from './kevo-listening-stats';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
+import { buildArtistRadioQueue, formatArtistRadioReply } from './kevo-artist-radio';
 import { searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
 import { discoverMusic, formatDiscoveryReply } from './kevo-discovery';
 import { fetchInvidiousTranscript, formatTranscriptMarkdown } from '../../invidious-service';
@@ -1709,6 +1711,52 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: 'success',
         verified: true,
         data: { mood, count: played.count },
+      };
+    },
+  },
+  {
+    name: 'artist_radio',
+    description: 'Builds and plays a ~20-track radio queue from the Music Hub library seeded on the track now playing: same artist first, then same genre, then same album, the rest a deterministic shuffle.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      const track = ctx.getCurrentTrack ? ctx.getCurrentTrack() : null;
+      if (!track) {
+        return {
+          handled: true,
+          actionName: 'artist_radio',
+          speechReply: 'Nothing is playing to base a radio queue on, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      if (!ctx.playTracks) {
+        return {
+          handled: true,
+          actionName: 'artist_radio',
+          speechReply: 'A radio queue needs the Music Hub, which is not available right now, sir.',
+          status: 'failure',
+          verified: false,
+        };
+      }
+      const library = ctx.getMusicLibrary ? ctx.getMusicLibrary() : [];
+      const built = buildArtistRadioQueue(track, library);
+      if (!built.queue.length) {
+        return { handled: true, actionName: 'artist_radio', speechReply: formatArtistRadioReply(track, built), status: 'failure', verified: false };
+      }
+      const played = await ctx.playTracks(built.queue);
+      if (!played.ok) {
+        return { handled: true, actionName: 'artist_radio', speechReply: 'I built a radio queue, sir, but the Music Hub could not queue it.', status: 'failure', verified: false };
+      }
+      return {
+        handled: true,
+        actionName: 'artist_radio',
+        speechReply: formatArtistRadioReply(track, built),
+        status: 'success',
+        verified: true,
+        data: { seed: track.title, count: played.count, similarCount: built.similarCount },
       };
     },
   },
