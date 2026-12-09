@@ -35,6 +35,7 @@
  * - convert_units: length, mass and temperature, offline
  * - random_advice: life advice and tips (online/offline)
  * - news_headlines: BBC top headlines (online, when online lookups are on)
+ * - hacker_news: top stories on Hacker News (online, when online lookups are on)
  * - crypto_price: current USD price of a major cryptocurrency via CoinGecko (online, when online lookups are on)
  * - stock_quote: latest stock quote via Yahoo Finance (online, when online lookups are on)
  * - sports_scores: today's Premier League scores via ESPN (online, when online lookups are on)
@@ -75,6 +76,7 @@ import { spotifySearchUrl, formatSpotifySearchReply, formatSpotifySearchReplyWit
 import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
 import { fetchHeadlines } from './kevo-news';
+import { fetchHackerNewsTop } from './kevo-hacker-news';
 import { getCryptoPrice } from './kevo-crypto';
 import { getStockQuote } from './kevo-stocks';
 import { getSportsScores } from './kevo-sports';
@@ -1299,6 +1301,26 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: result.ok ? 'success' : 'failure',
         verified: result.ok,
         data: result.items ? { items: result.items } : undefined,
+      };
+    },
+  },
+  {
+    name: 'hacker_news',
+    description: 'Reads the top stories on Hacker News (online, when online lookups are on).',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('hacker_news');
+      const result = await fetchHackerNewsTop();
+      return {
+        handled: true,
+        actionName: 'hacker_news',
+        speechReply: result.speech,
+        status: result.ok ? 'success' : 'failure',
+        verified: result.ok,
+        data: result.stories ? { stories: result.stories } : undefined,
       };
     },
   },
