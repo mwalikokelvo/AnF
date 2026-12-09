@@ -3,15 +3,14 @@ import assert from 'node:assert/strict';
 import {
   SpotubeStreamService,
   getCachedStreamTrack,
-  registerResolvedStream,
   streamMetadataToAudioTrack,
   type StreamTrackMetadata,
 } from '../src/workspace/streaming-provider.js';
 import { skipTrackIds, streamRehydrateWanted } from '../src/workspace/audio-queue.js';
+import { isClipOnlyTrack } from '../src/workspace/music-hub.js';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent.js';
 
 const FULL = 'https://rr1.googlevideo.com/full-song';
-const PREVIEW = 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview/v4/clip.m4a';
 
 function mockStorage(seed: Record<string, string> = {}) {
   const store: Record<string, string> = { ...seed };
@@ -33,7 +32,7 @@ describe('streamed-track metadata survives a reload', () => {
 
   test('a resolved full stream is registered and rehydrated by a fresh service', () => {
     const { store } = mockStorage();
-    const item: StreamTrackMetadata = { id: '7', title: 'Wimbo Wangu', artist: 'JTC', source: 'spotube', previewUrl: PREVIEW, duration: 240 };
+    const item: StreamTrackMetadata = { id: '7', title: 'Wimbo Wangu', artist: 'JTC', source: 'spotube', duration: 240 };
     const s = new SpotubeStreamService();
     s.registerResolvedStream(item, { streamUrl: FULL, mimeType: 'audio/mp4', duration: 240 });
     assert.ok(JSON.parse(store['anf-spotube-cached-tracks'] ?? '[]').some((t: any) => t.id === '7' && t.streamUrl === FULL));
@@ -43,21 +42,20 @@ describe('streamed-track metadata survives a reload', () => {
     const found = reloaded.getCachedStreamTrack('stream:7');
     assert.ok(found);
     assert.equal(found.streamUrl, FULL);
-    assert.equal(found.previewUrl, PREVIEW);
     assert.equal(reloaded.getCachedStreamTrack('7')?.streamUrl, FULL);
   });
 
-  test('a preview-only resolution is stored as previewUrl, never as a full stream', () => {
+  test('a metadata record with no full stream rehydrates with no stream URL, never the clip', () => {
     mockStorage();
-    const item: StreamTrackMetadata = { id: '9', title: 'Clip Only', artist: 'X', source: 'spotube', previewUrl: PREVIEW };
-    registerResolvedStream(item, { streamUrl: PREVIEW, preview: true });
-    const found = getCachedStreamTrack('stream:9');
+    const item: StreamTrackMetadata = { id: '9', title: 'Clip Only', artist: 'X', source: 'spotube' };
+    const s = new SpotubeStreamService();
+    s.registerMetadata(item);
+    const found = s.getCachedStreamTrack('stream:9');
     assert.ok(found);
     assert.equal(found.streamUrl, undefined);
-    assert.equal(found.previewUrl, PREVIEW);
     const track = streamMetadataToAudioTrack(found);
-    assert.equal(track.preview, true);
-    assert.equal(track.streamUrl, PREVIEW);
+    assert.equal(track.streamUrl, undefined);
+    assert.equal('preview' in track, false);
   });
 
   test('registering identical metadata twice does not rewrite storage', () => {
@@ -75,7 +73,7 @@ describe('streamed-track metadata survives a reload', () => {
     const yt = streamMetadataToAudioTrack({ id: 'yt:zn1FHSWPaTk', title: 'Song', artist: 'A', source: 'youtube', streamUrl: FULL, duration: 240 });
     assert.equal(yt.id, 'stream:yt:zn1FHSWPaTk');
     assert.equal(yt.streamUrl, FULL);
-    assert.equal(yt.preview, false);
+    assert.equal('preview' in yt, false);
     assert.equal(yt.blob.size, 0);
     const audius = streamMetadataToAudioTrack({ id: 'audius:YmJWK', title: 'Lofi', artist: 'DJ', source: 'audius', streamUrl: FULL });
     assert.equal(audius.id, 'audius:YmJWK');
@@ -96,7 +94,7 @@ describe('streamed-track metadata survives a reload', () => {
     const track = streamMetadataToAudioTrack(meta, 'stream:audius:YmJWK');
     assert.equal(track.id, 'stream:audius:YmJWK');
     assert.equal(track.streamUrl, item.streamUrl);
-    assert.equal(track.preview, false);
+    assert.equal('preview' in track, false);
     // Same for a Subsonic track queued the same way.
     const sub: StreamTrackMetadata = { id: 'subsonic:abc123', title: 'Sub Song', artist: 'S', source: 'subsonic', streamUrl: FULL, duration: 200 };
     s.registerResolvedStream(sub, { streamUrl: FULL, mimeType: 'audio/mpeg', duration: 200 });
@@ -146,7 +144,7 @@ describe('streamed-track metadata survives a reload', () => {
   });
 });
 
-describe('step() skips preview-only tracks instead of stalling', () => {
+describe('skipTrackIds skips flagged tracks instead of looping', () => {
   const queue = ['a', 'b', 'c', 'd'];
   const isPreview = (id: string) => id === 'b' || id === 'c';
 
@@ -169,6 +167,16 @@ describe('step() skips preview-only tracks instead of stalling', () => {
   test('a queue of only previews terminates instead of looping', () => {
     assert.equal(skipTrackIds(['b', 'c'], 'b', 'all', true, isPreview, 1), undefined);
     assert.equal(skipTrackIds(['b', 'c'], 'b', 'off', false, () => true, 1), undefined);
+  });
+
+  test('a clip-only track id is skipped to the next full song, in either direction', () => {
+    // The predicate step() and nextPlayableId() use: a queue id is skipped
+    // exactly when the library track behind it is a clip-only track.
+    const queue = ['a', 'clip', 'b'];
+    const isClip = (id: string) => isClipOnlyTrack({ streamUrl: id === 'clip' ? 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview/v4/clip.m4a' : undefined });
+    assert.equal(skipTrackIds(queue, 'clip', 'off', false, isClip, 1), 'b');
+    assert.equal(skipTrackIds(queue, 'clip', 'off', false, isClip, -1), 'a');
+    assert.equal(skipTrackIds(['clip'], 'clip', 'off', false, isClip, 1), undefined);
   });
 });
 

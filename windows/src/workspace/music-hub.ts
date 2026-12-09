@@ -7,6 +7,7 @@ import {durationText} from './audio-data';
 import {
   nextTrack,
   previousTrack,
+  skipTrackIds,
   shuffled,
   reconcileQueue,
   streamRehydrateWanted,
@@ -14,7 +15,6 @@ import {
   playNextTrack,
   playPreviousTrack,
   removeTrack,
-  skipTrackIds,
   shouldPrefetchNext,
   PREFETCHED_URL_MAX_AGE_MS,
   PrefetchGuard,
@@ -151,9 +151,6 @@ export type PlaybackState = 'idle' | 'buffering' | 'ready' | 'playing' | 'paused
 export function trackBadge(t: AudioTrack | StreamTrackMetadata): { label: string; kind: 'youtube' | 'spotify' | 'audiobook' | 'local' | 'custom' | 'audius' | 'subsonic' } {
  const source = (t as StreamTrackMetadata).source;
  const id = t.id || '';
- if ((t as any).preview) {
-   return { label: '30s Clip', kind: 'custom' };
- }
  if ((source as unknown) === 'radio' || id.startsWith('radio:') || (t as AudioTrack).format === 'radio') {
    return { label: 'Live Radio', kind: 'custom' };
   }
@@ -215,6 +212,17 @@ export function playsDirectInElement(url: string): boolean {
 }
 
 /**
+ * True when a track can only ever be the 30 s catalogue clip: iTunes serves
+ * nothing but the preview from this host, so there is no full song behind
+ * such a URL. Both select() and searchAndPlay's local branch use it, so a
+ * clip-only track (old library row, imported M3U) is refused honestly in
+ * both places instead of "Playing…".
+ */
+export function isClipOnlyTrack(track: { streamUrl?: string }): boolean {
+  return !!track.streamUrl && hasHost(track.streamUrl, 'audio-ssl.itunes.apple.com');
+}
+
+/**
  * False only when the server provably answers this URL with a page or other
  * non-audio type. Anything inconclusive (network failure, a fetch the CSP
  * blocks, a 5xx with no usable answer) still plays, as before — the player's
@@ -267,15 +275,15 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  });
  let tracks:AudioTrack[]=[],playlists:AudioPlaylist[]=[],tab='music',feeds:PodcastFeed[]=loadFeeds(),selectedFeed:PodcastFeed|null=null,current:AudioTrack|undefined,queue:string[]=[],source='',cover='',pending=0,busy=false,lastSave=0,suspended=false,libraryLimit=80;
  /** The next track's resolved stream, warmed in the standby element. Consumed by select() only while fresh; a stale entry is dropped and the track is resolved again. */
- let prefetched:{id:string;streamUrl:string;duration?:number;preview:boolean;format?:string;at:number}|undefined;
+ let prefetched:{id:string;streamUrl:string;duration?:number;format?:string;at:number}|undefined;
  /** In-flight prefetch guard: the id currently resolving plus the track-change epoch (see PrefetchGuard). */
  const prefetchGuard=new PrefetchGuard();
  /** The live radio stream currently feeding the element through Media Source Extensions, if the current track is a station. Stopped on every track change and on stop(); kept running while paused, like a direct stream URL would keep buffering. */
  let radioStream:RadioStreamHandle|undefined;
  async function stopRadioStream(){if(!radioStream)return;const handle=radioStream;radioStream=undefined;await handle.stop().catch(()=>{});}
  let playbackState:PlaybackState='idle',playbackError:string|null=null;
- let streamingResults:StreamTrackMetadata[]=[],streamingQuery='',streamingBusy=false,streamingServiceTab:'all'|'audius'|'archive'|'youtube'|'spotify'|'audiobook'|'subsonic'|'cached'='all',directUrlInput='',fullSongsOnly=true;
- /** Why the last voice `searchAndPlay` failed: 'preview-only' when only a 30 s clip exists, 'not-found' when nothing resolved. The voice dispatcher reads it so Kevo can say the real reason instead of "Playing…". */
+ let streamingResults:StreamTrackMetadata[]=[],streamingQuery='',streamingBusy=false,streamingServiceTab:'all'|'audius'|'archive'|'youtube'|'spotify'|'audiobook'|'subsonic'|'cached'='all',directUrlInput='';
+ /** Why the last voice `searchAndPlay` failed: 'preview-only' when the catalogue hit has no full song — the only thing the catalogue offers is the 30 s clip, which is never played — 'not-found' when nothing resolved. The voice dispatcher reads it so Kevo can say the real reason instead of "Playing…". */
  let lastSearchFailure:string|null=null;
  let archiveResults:StreamTrackMetadata[]=[],archiveQuery='',archiveBusy=false;
  let subsonicResults:SubsonicTrack[]=[],subsonicQuery='',subsonicBusy=false;
@@ -1267,16 +1275,16 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   paint();
  }
 
- function playbackMark(track:AudioTrack){return track.preview?'30 s PREVIEW':(formatBadge(track)||'320kbps');}
+ function playbackMark(track:AudioTrack){return formatBadge(track)||'320kbps';}
 
  async function ensurePlayable(track:AudioTrack,commit=true):Promise<AudioTrack>{
   const id=track.id.startsWith('stream:')?track.id.slice('stream:'.length):track.id;
   const meta=await streamService.getTrack(id);
-  if(!shouldResolveCatalogueTrack({blobSize:track.blob?.size||0,streamUrl:track.streamUrl,preview:track.preview},meta?.previewUrl))return track;
+  if(!shouldResolveCatalogueTrack({blobSize:track.blob?.size||0,streamUrl:track.streamUrl}))return track;
   if(!meta||(meta.source!=='spotube'&&meta.source!=='spotify'&&meta.source!=='youtube'))return track;
   const resolved=await streamService.resolveStream(meta);
   if(!resolved?.streamUrl)return track;
-  const next:AudioTrack={...track,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,preview:!!resolved.preview,format:resolved.mimeType||track.format};
+  const next:AudioTrack={...track,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,format:resolved.mimeType||track.format};
   // Prefetch resolves on a trial basis only: the resolved URL must not land in tracks[] until select() consumes it while fresh, or a long pause after a prefetch could leave an expired URL in the queue.
   if(commit){
    const at=tracks.findIndex(t=>t.id===track.id);
@@ -1285,11 +1293,11 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   return next;
  }
 
- /** The id step(1) would play next, skipping 30 s preview clips under "Full songs only" — the same rule as the automatic advance, so prefetch warms the track that will actually play. */
+ /** The id step(1) would play next, skipping clip-only tracks — the same rule as the automatic advance, so prefetch warms the track that will actually play. */
  function nextPlayableId(automatic=false){
   if(!current)return undefined;
   const id=nextTrack(queue,current.id,prefs.repeat,automatic);
-  return id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>{const t=tracks.find(x=>x.id===candidate);return !!t?.preview&&fullSongsOnly;},1):undefined;
+  return id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>isClipOnlyTrack(tracks.find(x=>x.id===candidate)??{}),1):undefined;
  }
 
  /** Resolve the next track and warm it in the standby element while the current track still plays. Stale results are dropped after the await: the epoch check catches a track change (select() bumps it), and the nextPlayableId(true) re-check catches any other change to what plays next. */
@@ -1315,7 +1323,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    // here logged "Missing decoder: text/html" in the background while the
    // current track still played, and select() refuses it honestly instead.
    if(!(await isPlayableDirectStream(safe)))return;
-   prefetched={id,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,preview:!!resolved.preview,format:resolved.format||track.format,at:Date.now()};
+   prefetched={id,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,format:resolved.format||track.format,at:Date.now()};
    prefetchAudio.src=safe;
    prefetchAudio.load();
   }finally{
@@ -1358,13 +1366,16 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   const token=prefetchGuard.bumpEpoch();
   // A prefetched stream is trusted only while fresh; a stale one is dropped and the track resolves again below.
   if(prefetched&&prefetched.id===track.id&&Date.now()-prefetched.at<PREFETCHED_URL_MAX_AGE_MS){
-   track={...track,streamUrl:prefetched.streamUrl,duration:prefetched.duration??track.duration,preview:prefetched.preview,format:prefetched.format||track.format};
+   track={...track,streamUrl:prefetched.streamUrl,duration:prefetched.duration??track.duration,format:prefetched.format||track.format};
   }
   clearPrefetch();
   track=await ensurePlayable(track);
   if(prefetchGuard.isStale(token))return;
-  if(track.preview&&fullSongsOnly){
-   report('"'+track.title+'" is only a 30-second preview clip and was skipped ("Full songs only" is enabled).');
+  // A catalogue clip URL must never reach the element, by any path (an old
+  // library row, an imported M3U): iTunes serves nothing but the 30 s preview
+  // from this host, so there is no full song to fall back to here.
+  if(isClipOnlyTrack(track)){
+   report('"'+track.title+'" only has a 30-second preview clip, so it was not played.');
    return;
   }
   if(track.blob&&track.blob.size>0&&!isAudioContentType(track.blob.type)){
@@ -1510,12 +1521,12 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   stopFade();fadeOutArmed=false;
   if(!current)return;
   if(direction<0&&audio.currentTime>3){audio.currentTime=0;paint();save();return;}
-  const isPreviewSkipped=(candidate:string)=>{const t=tracks.find(x=>x.id===candidate);return !!t?.preview&&fullSongsOnly;};
-  // A preview-only track in the queue used to stall autoplay: select() refuses it and step() never advanced past it. Skip previews to the next full track instead.
+  const isClipSkipped=(candidate:string)=>isClipOnlyTrack(tracks.find(x=>x.id===candidate)??{});
+  // A clip-only track in the queue used to stall autoplay: select() refuses it and step() never advanced past it. Skip clips to the next full track instead.
   const id=direction>0
    ?nextPlayableId(automatic)
    :previousTrack(queue,current.id,prefs.repeat);
-  const playableId=id?(direction>0?id:skipTrackIds(queue,id,prefs.repeat,automatic,isPreviewSkipped,-1)):undefined;
+  const playableId=id?(direction>0?id:skipTrackIds(queue,id,prefs.repeat,automatic,isClipSkipped,-1)):undefined;
   const track=playableId?tracks.find(t=>t.id===playableId):undefined;
   if(track){
    if(track.id===current.id&&prefs.repeat==='track'){
@@ -1697,7 +1708,6 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  async function resolveStreamingTrack(item:StreamTrackMetadata):Promise<AudioTrack>{
   const resolved=item.streamUrl?{streamUrl:item.streamUrl,duration:item.duration,mimeType:'audio/mpeg'}:await streamService.resolveStream(item);
   if(!resolved?.streamUrl)throw unresolvedStreamError(item);
-  if(fullSongsOnly&&resolved.preview)throw Error(`"${item.title}" only has a 30-second preview clip. Full song stream was not found.`);
   const track:AudioTrack={
    id:'stream:'+item.id,
    title:item.title,
@@ -1711,7 +1721,6 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    duration:resolved.duration??item.duration,
    format:resolved.mimeType||'audio/mp4',
    created:Date.now(),
-   preview:!!resolved.preview,
    chapters:item.chapters?.map(c=>({title:c.title,start:c.start}))
   };
   // Remember the resolved stream so a queued or playlisted track survives a reload: refresh() rehydrates it from this cache.
@@ -1756,11 +1765,11 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   await select(seed,true);
  }
 
- function playAlbum(t:AudioTrack){if(!t.album)return;const albumTracks=tracks.filter(x=>x.album===t.album&&x.artist===t.artist).sort((a,b)=>(a.trackNo||0)-(b.trackNo||0));if(!albumTracks.length)return;prefs.originalQueue=albumTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(albumTracks[0]);report('Playing album '+t.album+'.');}
- function playArtist(t:AudioTrack){if(!t.artist)return;const artistTracks=tracks.filter(x=>x.artist===t.artist).sort((a,b)=>(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!artistTracks.length)return;prefs.originalQueue=artistTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(artistTracks[0]);report('Playing artist '+t.artist+'.');}
- function playGenre(t:AudioTrack){if(!t.genre)return;const genreTracks=tracks.filter(x=>x.genre===t.genre).sort((a,b)=>(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!genreTracks.length)return;prefs.originalQueue=genreTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(genreTracks[0]);report('Playing genre '+t.genre+'.');}
- function playYear(t:AudioTrack){if(!t.year)return;const yearTracks=tracks.filter(x=>x.year===t.year).sort((a,b)=>(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!yearTracks.length)return;prefs.originalQueue=yearTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(yearTracks[0]);report('Playing year '+t.year+'.');}
- function playDecade(t:AudioTrack){if(!t.year)return;const decade=Math.floor(t.year/10)*10;const decadeTracks=tracks.filter(x=>x.year&&Math.floor(x.year/10)*10===decade).sort((a,b)=>(a.year||0)-(b.year||0)||(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!decadeTracks.length)return;prefs.originalQueue=decadeTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(decadeTracks[0]);report('Playing '+decade+'s.');}
+ function playAlbum(t:AudioTrack){if(!t.album)return;const albumTracks=tracks.filter(x=>x.album===t.album&&x.artist===t.artist).sort((a,b)=>(a.trackNo||0)-(b.trackNo||0));if(!albumTracks.length)return;if(isClipOnlyTrack(albumTracks[0])){report('"'+albumTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=albumTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(albumTracks[0]);report('Playing album '+t.album+'.');}
+ function playArtist(t:AudioTrack){if(!t.artist)return;const artistTracks=tracks.filter(x=>x.artist===t.artist).sort((a,b)=>(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!artistTracks.length)return;if(isClipOnlyTrack(artistTracks[0])){report('"'+artistTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=artistTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(artistTracks[0]);report('Playing artist '+t.artist+'.');}
+ function playGenre(t:AudioTrack){if(!t.genre)return;const genreTracks=tracks.filter(x=>x.genre===t.genre).sort((a,b)=>(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!genreTracks.length)return;if(isClipOnlyTrack(genreTracks[0])){report('"'+genreTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=genreTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(genreTracks[0]);report('Playing genre '+t.genre+'.');}
+ function playYear(t:AudioTrack){if(!t.year)return;const yearTracks=tracks.filter(x=>x.year===t.year).sort((a,b)=>(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!yearTracks.length)return;if(isClipOnlyTrack(yearTracks[0])){report('"'+yearTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=yearTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(yearTracks[0]);report('Playing year '+t.year+'.');}
+ function playDecade(t:AudioTrack){if(!t.year)return;const decade=Math.floor(t.year/10)*10;const decadeTracks=tracks.filter(x=>x.year&&Math.floor(x.year/10)*10===decade).sort((a,b)=>(a.year||0)-(b.year||0)||(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!decadeTracks.length)return;if(isClipOnlyTrack(decadeTracks[0])){report('"'+decadeTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=decadeTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(decadeTracks[0]);report('Playing '+decade+'s.');}
 
  function card(t:AudioTrack,list:AudioTrack[]){
   const play=button('Play '+t.title,()=>playTrack(t,list));
@@ -2046,6 +2055,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       report('No tracks match the '+item.title+' mix yet. Add music to your library.');
       return;
      }
+     if(isClipOnlyTrack(fullMix.tracks[0])){report('"'+fullMix.tracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}
      playTrack(fullMix.tracks[0],fullMix.tracks);
      report('Playing '+item.title+' ('+fullMix.tracks.length+' tracks).');
     });
@@ -2675,6 +2685,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
        if(!tracks.some(x=>x.id===at.id))tracks.push(at);
        if(!queue.includes(at.id))queue.push(at.id);
       }
+      if(isClipOnlyTrack(audioTracks[0])){report('"'+audioTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}
       await select(audioTracks[0],true);
       report(`Playing ${batch.title} (${batch.tracks.length} tracks queued)`);
       return;
@@ -2697,6 +2708,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       format:res.stream.mimeType||'audio/mp4',
       created:Date.now()
      };
+     if(isClipOnlyTrack(track)){report('"'+track.title+'" only has a 30-second preview clip, so it was not played.');return;}
      await select(track,true);
      report('Playing: '+res.track.title);
     }catch(err){
@@ -2839,22 +2851,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     }
    };
 
-   const fullOnlyToggle=h('label',{class:'music-full-songs-chip'},
-    h('input',{
-     type:'checkbox',
-     checked:fullSongsOnly,
-     onchange:(e:Event)=>{
-      fullSongsOnly=(e.target as HTMLInputElement).checked;
-      render();
-     }
-    }),
-    ' Full songs only'
-   );
-
    const smartSearchBox=h('div',{class:'music-smart-search-container'},
     h('div',{class:'music-stream-controls-row'},
      switcher,
-     fullOnlyToggle,
      button('Search',()=>void run(isLink(streamingQuery)?playDirect:doSearch))
     ),
     urlActionBar
@@ -2870,26 +2869,12 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      resultsGrid.append(card(t,visibleCached));
     }
    }else{
-    const isFullSong=(item:StreamTrackMetadata):boolean=>{
-     if(item.source==='audius'||item.source==='subsonic'||item.source==='audiobook'||item.source==='youtube'||item.source==='archive')return true;
-     if(item.streamUrl&&!item.previewUrl)return true;
-     return false;
-    };
-    const itemsToDisplay=fullSongsOnly
-     ?streamingResults.filter(isFullSong)
-     :streamingResults;
-    if(itemsToDisplay.length===0&&streamingResults.length>0){
-     resultsGrid.append(h('p',{class:'music-notice',style:'grid-column: 1 / -1; padding: 12px; margin: 12px 0;',text:`Removed ${streamingResults.length} 30-second preview clips ("Full songs only" active). Switch to the Audius or Radio tab, or paste direct audio URLs for full songs.`}));
-    }
+    const itemsToDisplay=streamingResults;
     for(const item of itemsToDisplay){
      const playBtn=button('Stream '+item.title,async()=>{
       report('Resolving stream for '+item.title+'...');
       const resolved=await streamService.resolveStream(item);
       if(!resolved?.streamUrl)throw unresolvedStreamError(item);
-      if(fullSongsOnly&&resolved.preview){
-       report('Full song stream not found for "'+item.title+'". 30-second preview was skipped.');
-       return;
-      }
       const track:AudioTrack={
        id:'stream:'+item.id,
        title:item.title,
@@ -2903,7 +2888,6 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
        duration:resolved.duration??item.duration,
        format:resolved.mimeType||'audio/mp4',
        created:Date.now(),
-       preview:!!resolved.preview,
        chapters:item.chapters?.map(c=>({title:c.title,start:c.start}))
       };
       const follow=(resolved.parts??[]).slice(1).map((part,index):AudioTrack=>({
@@ -3457,16 +3441,12 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    lastSearchFailure = null;
    const local = tracks.find(t => t.title.toLowerCase().includes(q.toLowerCase()) || t.artist.toLowerCase().includes(q.toLowerCase()));
    if (local) {
-    if (local.preview && fullSongsOnly) {
-     // A catalogue preview can still resolve to the full recording (select() re-resolves it); only give up once re-resolution still leaves a preview.
-     const playable = await ensurePlayable(local);
-     if (!playable.preview) {
-      report(`Playing local track: "${playable.title}"`);
-      await select(playable, true);
-      return true;
-     }
+    // A clip-only local track (old library row, imported M3U) is refused by
+    // select() below, so say so here instead of "Playing…" and return false —
+    // the same honest answer the streaming branch gives.
+    if (isClipOnlyTrack(local)) {
      lastSearchFailure = 'preview-only';
-     report(`"${local.title}" is only a 30-second preview clip, so it was not played.`);
+     report(`"${local.title}" only has a 30-second preview clip, so it was not played.`);
      return false;
     }
     report(`Playing local track: "${local.title}"`);
@@ -3489,12 +3469,6 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      report(`Streaming top match: "${top.title}" by ${top.artist}`);
      const resolved = await streamService.resolveStream(top);
      if (resolved?.streamUrl) {
-      // A preview-only top hit must not be confirmed as playing: select() would refuse it under "Full songs only" and nothing would sound. Say so and return false instead.
-      if (resolved.preview && fullSongsOnly) {
-       lastSearchFailure = 'preview-only';
-       report(`"${top.title}" only has a 30-second preview clip, so it was not played.`);
-       return false;
-      }
       const track: AudioTrack = {
        id: 'stream:' + top.id,
        title: top.title,
@@ -3507,8 +3481,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
        coverUrl: top.coverUrl || top.artworkUrl,
        duration: resolved.duration ?? top.duration,
        format: resolved.mimeType || 'audio/mp4',
-       created: Date.now(),
-       preview: !!resolved.preview
+       created: Date.now()
       };
       registerResolvedStream(top, resolved);
       if (!tracks.some(t => t.id === track.id)) tracks.push(track);
@@ -3516,6 +3489,13 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       save();
       await select(track, true);
       return true;
+     }
+     // No full song could be resolved. A catalogue hit only ever offers the
+     // 30 s clip iTunes carries, so say that honestly instead of "Playing…".
+     if (top.source === 'spotube' || top.source === 'spotify') {
+      lastSearchFailure = 'preview-only';
+      report(`"${top.title}" only has a 30-second preview clip, so it was not played.`);
+      return false;
      }
     }
     lastSearchFailure = 'not-found';
@@ -3528,7 +3508,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    }
    return false;
   },
-  /** Why the last voice `searchAndPlay` failed ('preview-only' | 'not-found'), or null when it succeeded or never ran. */
+  /** Why the last voice `searchAndPlay` failed ('preview-only' when the catalogue hit has no full song, 'not-found' otherwise), or null when it succeeded or never ran. */
   getSearchMusicFailure: () => lastSearchFailure,
   /** Kevo's voice playlist builder: named playlists through the same IndexedDB store the Playlists tab uses, so a playlist built by voice comes back with its tracks after a reload (refresh() rehydrates streamed ids from the stream cache first). */
   listPlaylists: (): PlaylistSummary[] => playlists.map((p) => ({ id: p.id, name: p.name, count: p.order.length })),
@@ -3549,23 +3529,20 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    if (!clean || !trackQuery.trim()) return { ok: false, name: clean || playlistName, reason: 'invalid' };
    await refresh();
    let track = findTrackByQuery(trackQuery, tracks);
-   if (track?.preview && fullSongsOnly) {
-    // A catalogue preview can still resolve to the full recording; only give up once re-resolution still leaves a preview.
-    const playable = await ensurePlayable(track);
-    if (!playable.preview) track = playable;
-    else return { ok: false, name: clean, reason: 'preview-only' };
-   }
    if (!track) {
-    try {
-     const results = await searchMultiSource(trackQuery, { service: 'all', limit: 5 });
-     if (results.length) track = await resolveStreamingTrack(results[0]);
-    } catch (err) {
-     if (/preview/i.test(String(err))) return { ok: false, name: clean, reason: 'preview-only' };
-     track = undefined;
+    const results = await searchMultiSource(trackQuery, { service: 'all', limit: 5 }).catch(() => []);
+    if (results.length) {
+     try {
+      track = await resolveStreamingTrack(results[0]);
+     } catch {
+      // No full song could be resolved. A catalogue hit only ever offers the
+      // 30 s clip, so report that instead of a plain not-found.
+      const first = results[0];
+      return { ok: false, name: clean, reason: (first.source === 'spotube' || first.source === 'spotify') ? 'preview-only' : 'not-found' };
+     }
     }
    }
    if (!track) return { ok: false, name: clean, reason: 'not-found' };
-   if (track.preview && fullSongsOnly) return { ok: false, name: clean, reason: 'preview-only' };
    let playlist = findPlaylistByName(clean, playlists);
    if (!playlist) playlist = { id: crypto.randomUUID(), name: clean, order: [] };
    if (playlist.order.includes(track.id)) return { ok: false, name: playlist.name, track: track.title, reason: 'already-there' };
@@ -3581,6 +3558,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    if (!playlist) return { ok: false, name: normalizePlaylistName(name) || name, reason: 'not-found' };
    const list = playlist.order.map((id) => tracks.find((t) => t.id === id)).filter((t): t is AudioTrack => !!t);
    if (!list.length) return { ok: false, name: playlist.name, reason: 'empty' };
+   if (isClipOnlyTrack(list[0])) return { ok: false, name: playlist.name, count: list.length, track: list[0].title, reason: 'preview-only' };
    prefs.originalQueue = list.map((t) => t.id);
    queue = [...prefs.originalQueue];
    save();
@@ -3623,6 +3601,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      })
      .filter((t): t is AudioTrack => !!t && !seen.has(t.id) && (seen.add(t.id), true));
    if (!list.length) return { ok: false, count: 0 };
+   if (isClipOnlyTrack(list[0])) return { ok: false, count: 0 };
    await playTrack(list[0], list);
    return { ok: true, count: list.length };
   }
