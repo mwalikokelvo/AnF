@@ -269,7 +269,7 @@ describe('Kevo: internet radio search by voice', () => {
     await assert.rejects(() => searchRadioStationsVoice('jazz', failing), /HTTP 500/);
   });
 
-  it('formats station results for speech, with the honest no-playback note', () => {
+  it('formats station results for speech, pointing at the Radio tab to play one', () => {
     const stations = [
       { id: 'radio:uuid-1', stationuuid: 'uuid-1', name: 'Jazz FM', streamUrl: 'https://stream.jazzfm.example/live', country: 'United Kingdom', tags: ['jazz'], bitrate: 128 },
       { id: 'radio:uuid-2', stationuuid: 'uuid-2', name: 'Smooth Jazz 24', streamUrl: 'https://stream.smooth.example/jazz', country: 'United States', tags: ['jazz'], bitrate: 192 },
@@ -278,7 +278,7 @@ describe('Kevo: internet radio search by voice', () => {
     assert.ok(reply.includes('2 radio stations for jazz'));
     assert.ok(reply.includes('1. Jazz FM (United Kingdom), 128kbps'));
     assert.ok(reply.includes('2. Smooth Jazz 24 (United States), 192kbps'));
-    assert.ok(reply.includes('Phase 3 streaming fix'));
+    assert.ok(reply.includes('Radio tab'));
     assert.ok(!reply.toLowerCase().includes('now playing'));
     assert.equal(formatRadioSearchReply('jazz', []), "I couldn't find any radio stations for jazz, sir.");
   });
@@ -291,7 +291,7 @@ describe('Kevo: internet radio search by voice', () => {
       assert.equal(res.handled, true);
       assert.equal(res.actionName, 'radio_search');
       assert.ok(res.speechReply.includes('Jazz FM'));
-      assert.ok(res.speechReply.includes('Phase 3 streaming fix'));
+      assert.ok(res.speechReply.includes('Radio tab'));
     } finally {
       restore();
     }

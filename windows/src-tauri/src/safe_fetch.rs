@@ -5,3 +5,4 @@
 pub mod command;
 pub mod fetch;
 pub mod policy;
+pub mod stream;

@@ -1950,7 +1950,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'radio_search',
-    description: 'Searches real internet radio stations by tag, genre or name on Radio Browser and returns the top stations. Search only: live radio cannot play in the desktop app until the Phase 3 streaming fix, so this never claims playback.',
+    description: 'Searches real internet radio stations by tag, genre or name on Radio Browser and returns the top stations. Search only: the reply names stations and points at the Radio tab in the Music Hub to play one, so this never claims playback.',
     parameters: {
       type: 'object',
       properties: {
