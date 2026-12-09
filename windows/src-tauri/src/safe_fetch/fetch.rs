@@ -24,7 +24,7 @@ pub fn next_url(current: &Url, location: &str) -> Result<Url, String> {
 
 /// Resolve the host and require every address to be public. Returns the
 /// addresses so the connection can be pinned to exactly what was checked.
-async fn resolve_public(url: &Url) -> Result<Vec<SocketAddr>, String> {
+pub(crate) async fn resolve_public(url: &Url) -> Result<Vec<SocketAddr>, String> {
     let host = url.host_str().ok_or("The address has no host.")?;
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     let addrs: Vec<SocketAddr> = if let Ok(ip) = bare.parse::<IpAddr>() {
@@ -42,13 +42,20 @@ async fn resolve_public(url: &Url) -> Result<Vec<SocketAddr>, String> {
     Ok(addrs)
 }
 
-pub async fn fetch(url: &str, kind: Kind) -> Result<Fetched, String> {
-    tokio::time::timeout(Duration::from_secs(kind.timeout_secs()), fetch_inner(url, kind))
-        .await
-        .map_err(|_| "The download took too long and was stopped.".to_string())?
+/// The validated head of a fetch: the final URL after redirects, the
+/// content type the server sent, and the still-open response. The body has
+/// not been read yet; the caller decides whether to buffer it (`fetch`) or
+/// stream it chunk by chunk (`stream::open_audio_stream`).
+pub struct Opened {
+    pub final_url: String,
+    pub content_type: String,
+    pub response: reqwest::Response,
 }
 
-async fn fetch_inner(url: &str, kind: Kind) -> Result<Fetched, String> {
+/// Parse, validate, DNS-pin and GET the URL, following redirects (each
+/// re-validated) and checking the content type for `kind`. Returns before
+/// any body byte is read.
+pub async fn open_response(url: &str, kind: Kind) -> Result<Opened, String> {
     let mut current = Url::parse(url.trim()).map_err(|_| "Enter a complete https:// address.".to_string())?;
     let accept = match kind {
         Kind::Feed => "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, application/json;q=0.9",
@@ -71,7 +78,7 @@ async fn fetch_inner(url: &str, kind: Kind) -> Result<Fetched, String> {
         }
         // reqwest is built without its cookie feature, so no cookie jar exists to send or store anything.
         let client = builder.build().map_err(|_| "Could not start the download.".to_string())?;
-        let mut response = client
+        let response = client
             .get(current.clone())
             .header("Accept", accept)
             .header("Accept-Encoding", "identity")
@@ -107,20 +114,32 @@ async fn fetch_inner(url: &str, kind: Kind) -> Result<Fetched, String> {
                 Kind::Document => "That address did not return a document.".into(),
             });
         }
-        let cap = kind.cap();
-        if response.content_length().is_some_and(|n| n > cap as u64) {
-            return Err("The file is larger than the allowed size.".into());
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| "The download stopped early.".to_string())? {
-            if body.len() + chunk.len() > cap {
-                return Err("The file is larger than the allowed size.".into());
-            }
-            body.extend_from_slice(&chunk);
-        }
-        return Ok(Fetched { final_url: current.to_string(), content_type: content_type.unwrap_or_default(), body });
+        return Ok(Opened { final_url: current.to_string(), content_type: content_type.unwrap_or_default(), response });
     }
     Err(format!("Too many redirects (more than {MAX_REDIRECTS})."))
+}
+
+pub async fn fetch(url: &str, kind: Kind) -> Result<Fetched, String> {
+    tokio::time::timeout(Duration::from_secs(kind.timeout_secs()), fetch_inner(url, kind))
+        .await
+        .map_err(|_| "The download took too long and was stopped.".to_string())?
+}
+
+async fn fetch_inner(url: &str, kind: Kind) -> Result<Fetched, String> {
+    let opened = open_response(url, kind).await?;
+    let mut response = opened.response;
+    let cap = kind.cap();
+    if response.content_length().is_some_and(|n| n > cap as u64) {
+        return Err("The file is larger than the allowed size.".into());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "The download stopped early.".to_string())? {
+        if body.len() + chunk.len() > cap {
+            return Err("The file is larger than the allowed size.".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Fetched { final_url: opened.final_url, content_type: opened.content_type, body })
 }
 
 #[cfg(test)]

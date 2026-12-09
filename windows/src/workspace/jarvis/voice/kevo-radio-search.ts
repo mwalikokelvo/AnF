@@ -6,12 +6,11 @@
  * shaper and the shared `onlineGet` (8 s timeout). Returns up to 3 real stations
  * with name, country and bitrate.
  *
- * Scope is search only, on purpose: live radio is broken in the desktop app on
- * three grounds (Radio Browser hosts missing from `connect-src`, station hosts
- * missing from `media-src`, Rust `safe_fetch_audio` downloads the whole infinite
- * stream first) — the Phase 3 streaming fix is still owed. So the reply names the
- * station and says plainly that it cannot play yet, instead of claiming playback.
- * The `connect-src` entries for the Radio Browser mirrors are added here so the
+ * Scope is search only, on purpose: the voice reply names the station and
+ * points at the Radio tab in the Music Hub to play it, instead of claiming
+ * playback itself. Live radio plays from the Radio tab since the Phase 3
+ * streaming fix (Rust streams the station chunk by chunk into a MediaSource);
+ * the `connect-src` entries for the Radio Browser mirrors are added here so the
  * search itself works in the desktop webview. Canonical pick for audit row 9
  * (the `grok/kevo-radio-weather-briefing-2026` family, rebuilt on the repo's
  * `node:test` runner).
@@ -90,7 +89,7 @@ export async function searchRadioStationsVoice(query: string, fetchFn?: LookupFe
   return [];
 }
 
-/** Spoken answer: up to 3 stations with name, country and bitrate — and the honest note that live radio cannot play yet. */
+/** Spoken answer: up to 3 stations with name, country and bitrate — and where to play one. */
 export function formatRadioSearchReply(query: string, stations: RadioStation[]): string {
   if (!stations.length) {
     return query ? `I couldn't find any radio stations for ${query}, sir.` : `I couldn't find any radio stations right now, sir.`;
@@ -101,5 +100,5 @@ export function formatRadioSearchReply(query: string, stations: RadioStation[]):
     .join('. ');
   const count = stations.length === 1 ? '1 radio station' : `${stations.length} radio stations`;
   const what = query ? ` for ${query}` : '';
-  return `I found ${count}${what}, sir. ${list}. Live radio still needs the Phase 3 streaming fix before it can play in the desktop app, sir, so this is the search only.`;
+  return `I found ${count}${what}, sir. ${list}. This is the search only, sir — open the Radio tab in the Music Hub to play one.`;
 }

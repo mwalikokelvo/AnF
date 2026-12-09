@@ -21,6 +21,11 @@ test('mediaSrcAllows mirrors the CSP media-src hosts exactly', () => {
   assert.equal(mediaSrcAllows('https://rr1---sn-x.googlevideo.com/videoplayback'), true);
 });
 
+test('live radio station hosts are not in media-src, so they stream through Rust instead of playing directly', () => {
+  assert.equal(mediaSrcAllows('https://ice1.somafm.com/groovesalad-128-mp3'), false);
+  assert.equal(mediaSrcAllows('https://stream.example.fm/live'), false);
+});
+
 test('needsRustFetch: only inside the desktop app and only for hosts the CSP blocks', () => {
   assert.equal(needsRustFetch('https://cdn.example.com/a.mp3'), false, 'outside the desktop app the audio element is used as before');
   g.__TAURI_INTERNALS__ = { invoke: async () => null };

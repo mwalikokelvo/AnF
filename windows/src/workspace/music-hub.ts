@@ -91,6 +91,7 @@ import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RA
 import {searchAudius,trendingAudius,type AudiusTrack} from './audius';
 import {listAvailableMixes,generateSmartMix,exportMixToM3u} from './smart-mix';
 import {needsRustFetch,loadRemoteAudio} from './stream-source';
+import {startRadioStream,type RadioStreamHandle} from './radio-stream';
 import './music-hub.css';
 
 // Listening data helpers embedded for local offline tracking
@@ -269,6 +270,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  let prefetched:{id:string;streamUrl:string;duration?:number;preview:boolean;format?:string;at:number}|undefined;
  /** In-flight prefetch guard: the id currently resolving plus the track-change epoch (see PrefetchGuard). */
  const prefetchGuard=new PrefetchGuard();
+ /** The live radio stream currently feeding the element through Media Source Extensions, if the current track is a station. Stopped on every track change and on stop(); kept running while paused, like a direct stream URL would keep buffering. */
+ let radioStream:RadioStreamHandle|undefined;
+ async function stopRadioStream(){if(!radioStream)return;const handle=radioStream;radioStream=undefined;await handle.stop().catch(()=>{});}
  let playbackState:PlaybackState='idle',playbackError:string|null=null;
  let streamingResults:StreamTrackMetadata[]=[],streamingQuery='',streamingBusy=false,streamingServiceTab:'all'|'audius'|'archive'|'youtube'|'spotify'|'audiobook'|'subsonic'|'cached'='all',directUrlInput='',fullSongsOnly=true;
  /** Why the last voice `searchAndPlay` failed: 'preview-only' when only a 30 s clip exists, 'not-found' when nothing resolved. The voice dispatcher reads it so Kevo can say the real reason instead of "Playing…". */
@@ -1193,7 +1197,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    setPlaybackState('playing');
    if('mediaSession' in navigator)navigator.mediaSession.playbackState='playing';
   }catch(err){
-   if(audio.crossOrigin){
+   // The retry reloads the element, which would detach a live radio MediaSource; a radio track never retries this way.
+   if(audio.crossOrigin&&!radioStream){
     try{
      audio.removeAttribute('crossOrigin');
      audio.load();
@@ -1206,7 +1211,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
      return;
     }catch{}
    }
-   if(current.streamUrl&&!source.startsWith('blob:')){
+   if(current.streamUrl&&!source.startsWith('blob:')&&current.format!=='radio'){
     try{
      report('Connecting audio stream...');
      const fetchedBlob=await loadRemoteAudio(current.streamUrl,current.format||'audio/mp4');
@@ -1252,6 +1257,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   audio.pause();
   audio.currentTime=0;
   pending=0;
+  void stopRadioStream();
   const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
   if(ytFrame){ytFrame.src='';ytFrame.remove();}
   setPlaybackState('idle');
@@ -1303,7 +1309,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    if(prefetchGuard.isStale(token)||!current||nextPlayableId(true)!==id)return;
    if(!resolved.streamUrl)return;
    const safe=safeHttpsUrl(resolved.streamUrl)||'';
-   // select() plays these through the Rust whole-file fetch, so a standby <audio> element cannot warm them.
+   // select() plays these through Rust (the whole-file fetch, or the live radio stream), so a standby <audio> element cannot warm them.
    if(!safe||needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))return;
    // A page, not audio: do not warm the standby element with it. Feeding it
    // here logged "Missing decoder: text/html" in the background while the
@@ -1378,12 +1384,14 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   clearChapterSleep();
   if(sleep.value==='chapter')sleep.value='0';
   lastWall=0;
+  await stopRadioStream();
   if(source&&source.startsWith('blob:'))URL.revokeObjectURL(source);
   if(cover&&cover.startsWith('blob:'))URL.revokeObjectURL(cover);
   current=track;
   renderLyrics();
   lyricsAsked='';
 
+  let liveRadio=false;
   if(track.blob&&track.blob.size>0){
    source=URL.createObjectURL(track.blob);
   }else if(track.streamUrl){
@@ -1391,7 +1399,20 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    if(safe.includes('audius.co')&&safe.includes('/stream')){
     try{const probeRes=await fetch(safe,{method:'HEAD',redirect:'follow'});if(probeRes.ok&&probeRes.url&&probeRes.url!==safe){safe=probeRes.url;}}catch{}
    }
-   if(safe&&(needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))){
+   if(safe&&track.format==='radio'){
+    // A live station never ends, so the Rust whole-file download below can never play it: stream it chunk by chunk into a MediaSource instead.
+    try{
+     report('Connecting to live radio…');
+     const handle=await startRadioStream(safe,audio,{onError:message=>report(message)});
+     radioStream=handle;
+     source=handle.objectUrl;
+     liveRadio=true;
+     report('Playing '+track.title);
+    }catch(err){
+     report('Could not play this station live: '+describeStreamError(err));
+     source='';
+    }
+   }else if(safe&&(needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))){
     try{
      report('Loading audio stream...');
      const fetchedBlob=await loadRemoteAudio(safe,track.format||'audio/mp4');
@@ -1447,7 +1468,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }else{
    const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
    if(ytFrame){ytFrame.src='';ytFrame.remove();}
-   audio.src=source;
+   // The live radio stream already assigned the MediaSource URL itself; re-assigning it would restart the load.
+   if(!liveRadio)audio.src=source;
   }
   dockArt.replaceChildren(cover?h('img',{src:cover,alt:''}):svg(icons.music,28,{stroke:1.5}));
   fullPlayer.style.setProperty('--anf-art',cssUrl(cover));
@@ -1469,7 +1491,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }
 
   if(!isEmbed){
-   audio.load();
+   // A live radio MediaSource is already attached; load() would detach it.
+   if(!liveRadio)audio.load();
    audio.playbackRate=prefs.speed;
   }
   suspended=false;
@@ -2266,6 +2289,11 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    }
 
    async function playRadio(item:RadioStation){
+    // An http:// station can never play in the desktop webview: Rust refuses http and the element is blocked as mixed content. Say so instead of failing silently.
+    if(!/^https:\/\//i.test(item.streamUrl)){
+     report(item.name+' only offers an insecure (http) stream, which the desktop app cannot play.');
+     return;
+    }
     try{
      const track:AudioTrack={
       id:item.id,

@@ -1485,7 +1485,7 @@ export class JarvisVoiceAgent {
     }
 
     // Internet radio search by voice: "find a jazz radio station", "play a news radio station".
-    // Search only: live radio cannot play in the desktop app until the Phase 3 streaming fix, and the reply says so.
+    // Search only: the reply names stations and points at the Radio tab to play one.
     const radioReq = parseRadioSearchRequest(lower);
     if (radioReq) {
       return this.online('radio_search', 'search radio stations', () => searchRadioStationsVoice(radioReq.query), (stations) =>
