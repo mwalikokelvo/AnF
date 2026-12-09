@@ -15,6 +15,8 @@ import {
   playPreviousTrack,
   removeTrack,
   skipTrackIds,
+  shouldPrefetchNext,
+  PREFETCHED_URL_MAX_AGE_MS,
   type RepeatMode
 } from './audio-queue';
 import {kindFromFile,kindLabel} from './media-kinds';
@@ -197,6 +199,9 @@ export async function pauseOtherPlayers(beforePlay:()=>void|Promise<void>,waitMs
 export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Promise<void>;notify:(text:string)=>void;beforePlay:()=>void|Promise<void>}){
  const library=audioLibrary(),audio=new Audio();audio.preload='metadata';
  audio.crossOrigin='anonymous';
+ /** Standby element for next-track prefetch only: it is never played, it just warms the browser cache for the next stream URL so the track change does not pay full resolution latency in silence. A failed prefetch is silent — select() resolves again. Two-player crossfade stays a later step. */
+ const prefetchAudio=new Audio();prefetchAudio.preload='auto';prefetchAudio.crossOrigin='anonymous';
+ prefetchAudio.addEventListener('error',()=>{/* Prefetch is best effort; select() re-resolves on failure. */});
  audioDsp.attachAudioElement(audio);
  ensurePreservesPitch(audio, true);
  let fadeTimer:ReturnType<typeof setInterval>|undefined,fadeOutArmed=false;
@@ -227,6 +232,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }
  });
  let tracks:AudioTrack[]=[],playlists:AudioPlaylist[]=[],tab='music',feeds:PodcastFeed[]=loadFeeds(),selectedFeed:PodcastFeed|null=null,current:AudioTrack|undefined,queue:string[]=[],epoch=0,source='',cover='',pending=0,busy=false,lastSave=0,suspended=false,libraryLimit=80;
+ /** The next track's resolved stream, warmed in the standby element. Consumed by select() only while fresh; a stale entry is dropped and the track is resolved again. */
+ let prefetched:{id:string;streamUrl:string;duration?:number;preview:boolean;format?:string;at:number}|undefined;
  let playbackState:PlaybackState='idle',playbackError:string|null=null;
  let streamingResults:StreamTrackMetadata[]=[],streamingQuery='',streamingBusy=false,streamingServiceTab:'all'|'audius'|'archive'|'youtube'|'spotify'|'audiobook'|'subsonic'|'cached'='all',directUrlInput='',fullSongsOnly=true;
  /** Why the last voice `searchAndPlay` failed: 'preview-only' when only a 30 s clip exists, 'not-found' when nothing resolved. The voice dispatcher reads it so Kevo can say the real reason instead of "Playing…". */
@@ -1221,7 +1228,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
 
  function playbackMark(track:AudioTrack){return track.preview?'30 s PREVIEW':(formatBadge(track)||'320kbps');}
 
- async function ensurePlayable(track:AudioTrack):Promise<AudioTrack>{
+ async function ensurePlayable(track:AudioTrack,commit=true):Promise<AudioTrack>{
   const id=track.id.startsWith('stream:')?track.id.slice('stream:'.length):track.id;
   const meta=await streamService.getTrack(id);
   if(!shouldResolveCatalogueTrack({blobSize:track.blob?.size||0,streamUrl:track.streamUrl,preview:track.preview},meta?.previewUrl))return track;
@@ -1229,9 +1236,52 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   const resolved=await streamService.resolveStream(meta);
   if(!resolved?.streamUrl)return track;
   const next:AudioTrack={...track,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,preview:!!resolved.preview,format:resolved.mimeType||track.format};
-  const at=tracks.findIndex(t=>t.id===track.id);
-  if(at>=0)tracks[at]=next;
+  // Prefetch resolves on a trial basis only: the resolved URL must not land in tracks[] until select() consumes it while fresh, or a long pause after a prefetch could leave an expired URL in the queue.
+  if(commit){
+   const at=tracks.findIndex(t=>t.id===track.id);
+   if(at>=0)tracks[at]=next;
+  }
   return next;
+ }
+
+ /** The id step(1) would play next, skipping 30 s preview clips under "Full songs only" — the same rule as the automatic advance, so prefetch warms the track that will actually play. */
+ function nextPlayableId(automatic=false){
+  if(!current)return undefined;
+  const id=nextTrack(queue,current.id,prefs.repeat,automatic);
+  return id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>{const t=tracks.find(x=>x.id===candidate);return !!t?.preview&&fullSongsOnly;},1):undefined;
+ }
+
+ /** Resolve the next track and warm it in the standby element while the current track still plays. Guarded by epoch: a track change while resolving drops the stale result. */
+ async function prefetchNext(){
+  if(!current||audio.paused)return;
+  // A stale entry must not block a fresh prefetch after a long pause.
+  if(prefetched&&Date.now()-prefetched.at>=PREFETCHED_URL_MAX_AGE_MS)clearPrefetch();
+  const id=nextPlayableId(true);
+  if(!id||id===current.id||prefetched?.id===id)return;
+  const track=tracks.find(t=>t.id===id);
+  if(!track||(track.blob&&track.blob.size>0))return; // Local files play instantly; nothing to warm.
+  const token=epoch;
+  const resolved=await ensurePlayable(track,false);
+  if(token!==epoch||!current||nextPlayableId(true)!==id)return;
+  if(!resolved.streamUrl)return;
+  const safe=safeHttpsUrl(resolved.streamUrl)||'';
+  // select() plays these through the Rust whole-file fetch, so a standby <audio> element cannot warm them.
+  if(!safe||needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))return;
+  prefetched={id,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,preview:!!resolved.preview,format:resolved.format||track.format,at:Date.now()};
+  prefetchAudio.src=safe;
+  prefetchAudio.load();
+ }
+
+ /** Drop a stale prefetch and free the standby element. Called on every track change the prefetch does not belong to. */
+ function clearPrefetch(){
+  prefetched=undefined;
+  prefetchAudio.removeAttribute('src');
+  prefetchAudio.load();
+ }
+
+ function maybePrefetchNext(){
+  if(!current||audio.paused||playbackState==='ended'||playbackState==='error')return;
+  if(shouldPrefetchNext(duration()-audio.currentTime,duration()))void prefetchNext();
  }
 
  // Online lyrics for a track that has none, looked up once it starts playing, so restoring the last song at launch
@@ -1255,6 +1305,11 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
 
  async function select(track:AudioTrack,play=true,position?:number){
   const token=++epoch;
+  // A prefetched stream is trusted only while fresh; a stale one is dropped and the track resolves again below.
+  if(prefetched&&prefetched.id===track.id&&Date.now()-prefetched.at<PREFETCHED_URL_MAX_AGE_MS){
+   track={...track,streamUrl:prefetched.streamUrl,duration:prefetched.duration??track.duration,preview:prefetched.preview,format:prefetched.format||track.format};
+  }
+  clearPrefetch();
   track=await ensurePlayable(track);
   if(token!==epoch)return;
   if(track.preview&&fullSongsOnly){
@@ -1371,17 +1426,19 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   save();
   renderQueue();
   if(play&&token===epoch)await resume();
+  maybePrefetchNext();
  }
 
  async function step(direction:number,automatic=false){
   stopFade();fadeOutArmed=false;
   if(!current)return;
   if(direction<0&&audio.currentTime>3){audio.currentTime=0;paint();save();return;}
-  const id=direction>0
-   ?nextTrack(queue,current.id,prefs.repeat,automatic)
-   :previousTrack(queue,current.id,prefs.repeat);
+  const isPreviewSkipped=(candidate:string)=>{const t=tracks.find(x=>x.id===candidate);return !!t?.preview&&fullSongsOnly;};
   // A preview-only track in the queue used to stall autoplay: select() refuses it and step() never advanced past it. Skip previews to the next full track instead.
-  const playableId=id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>{const t=tracks.find(x=>x.id===candidate);return !!t?.preview&&fullSongsOnly;},direction>0?1:-1):undefined;
+  const id=direction>0
+   ?nextPlayableId(automatic)
+   :previousTrack(queue,current.id,prefs.repeat);
+  const playableId=id?(direction>0?id:skipTrackIds(queue,id,prefs.repeat,automatic,isPreviewSkipped,-1)):undefined;
   const track=playableId?tracks.find(t=>t.id===playableId):undefined;
   if(track){
    if(track.id===current.id&&prefs.repeat==='track'){
@@ -3239,6 +3296,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    const left=duration()-audio.currentTime;
    if(left>0&&left<=prefs.fade){fadeOutArmed=true;fadeVolume(0,left*1000,()=>{if(!audio.paused&&fadeOutArmed){fadeOutArmed=false;void step(1,true);}});}
   }
+  maybePrefetchNext();
   if(chapterStopAt!==null){
    const step=chapterSleepStep(chapterStopAt,current?.chapters,audio.currentTime||0,duration());
    chapterStopAt=step.at;

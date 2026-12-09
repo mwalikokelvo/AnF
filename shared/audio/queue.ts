@@ -61,3 +61,14 @@ export function skipTrackIds(ids:string[],start:string|undefined,repeat:RepeatMo
  return undefined;
 }
 
+/** Prefetch the next track once the current one is this close to ending. Resolving a stream track (worst case several Piped/Invidious instance tries) takes seconds, so the window is generous; a prefetched URL is only trusted while fresh (see PREFETCHED_URL_MAX_AGE_MS). */
+export const PREFETCH_WINDOW_SECONDS=30;
+/** A prefetched stream URL older than this is dropped and the track is resolved again at play time, so a long pause after a prefetch can never play a stale (expired) URL. */
+export const PREFETCHED_URL_MAX_AGE_MS=120_000;
+/** True when the next track should be prefetched now: the current track ends inside the prefetch window, or it is short enough (at most twice the window) that waiting for the window would leave no time to resolve the next stream. */
+export function shouldPrefetchNext(remainingSeconds:number,durationSeconds:number):boolean{
+ if(!Number.isFinite(remainingSeconds)||remainingSeconds<=0)return false;
+ if(remainingSeconds<=PREFETCH_WINDOW_SECONDS)return true;
+ return Number.isFinite(durationSeconds)&&durationSeconds>0&&durationSeconds<=PREFETCH_WINDOW_SECONDS*2;
+}
+
