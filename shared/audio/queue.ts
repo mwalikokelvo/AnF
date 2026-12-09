@@ -81,8 +81,8 @@ export class PrefetchGuard{
   this.inFlight=id;
   return true;
  }
- /** Free the claim once the in-flight prefetch settles, so a later prefetch for the same id can proceed. */
- release():void{this.inFlight=undefined;}
+ /** Free the claim once the in-flight prefetch settles, so a later prefetch for the same id can proceed. Only frees the claim when it still belongs to `id`: a stale `finally` from an earlier prefetch must not clear a newer claim (a different id replaces the in-flight one while it resolves). */
+ release(id:string):void{if(this.inFlight===id)this.inFlight=undefined;}
  /** The epoch at this moment; a token captured before the latest track change is stale. */
  capture():number{return this.epoch;}
  /** Bump the epoch on a track change and return the new token. */
