@@ -297,7 +297,21 @@ export class DeskCompanionView {
             this.setLevel(0);
           }
         };
+        // Without this, an utterance that errors or wedges leaves the companion on "Speaking…" forever.
+        u.onerror = () => {
+          if (this.state === 'speaking') {
+            this.setState('idle');
+            this.setLevel(0);
+          }
+        };
         window.speechSynthesis.speak(u);
+        // Same safety reset as the native branch: a voice that never reports back still returns to idle.
+        setTimeout(() => {
+          if (this.state === 'speaking') {
+            this.setState('idle');
+            this.setLevel(0);
+          }
+        }, Math.max(1200, text.length * 60));
       } catch {
         this.setState('idle');
         this.setLevel(0);

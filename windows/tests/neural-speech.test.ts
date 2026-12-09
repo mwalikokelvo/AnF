@@ -232,3 +232,36 @@ test('VoiceStudioTtsProvider synthesizes via localhost API and handles errors', 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('VoiceStudioTtsProvider times out a hung server and the player falls back', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    // A server that never answers at all, and a fetch that ignores the abort signal: the timeout must still win.
+    globalThis.fetch = (() => new Promise(() => {})) as any;
+
+    const provider = new VoiceStudioTtsProvider({ serverUrl: 'http://localhost:3900', timeoutMs: 50 });
+    await assert.rejects(
+      () =>
+        provider.synthesize({
+          providerId: 'voicestudio',
+          voiceId: 'alloy',
+          text: 'Hello world',
+          format: 'wav',
+          sampleRate: 22050,
+        }),
+      /timed out/i
+    );
+
+    const disk = createMemoryVoiceDisk();
+    const player = createNeuralUtterancePlayer({
+      disk,
+      provider,
+      config: { providerId: 'voicestudio', voiceId: 'alloy', format: 'wav', sampleRate: 22050 },
+    });
+    const started = Date.now();
+    assert.equal(await player.speak('Hello there.', 1, 1, () => 1), 'fallback');
+    assert.ok(Date.now() - started < 5000, 'the hung server falls back promptly instead of hanging the first sentence');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
