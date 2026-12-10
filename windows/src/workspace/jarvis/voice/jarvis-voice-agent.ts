@@ -86,6 +86,7 @@ import { advancedCalc } from './kevo-advanced-calc';
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
+import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from './kevo-routines';
 
 export type JarvisAskAiResult =
   | string
@@ -211,6 +212,8 @@ export interface JarvisActionContext {
   now?: () => number;
   /** Expiration time for follow-up questions/subjects in milliseconds. Defaults to 30,000 (30 s). */
   followUpExpiryMs?: number;
+  /** Resolves a named routine ("run my morning routine") to its steps. Defaults to the Rust `kevo_resolve_routine` plan. */
+  resolveRoutine?: (utterance: string) => Promise<KevoRoutinePlan | null>;
 }
 
 export interface PendingApproval {
@@ -352,13 +355,81 @@ export function stripLeadIn(text: string): string {
   return rest !== whole && COMMAND_START.test(rest) ? rest : whole;
 }
 
+/** A volume wish trailing a request ("play jazz radio, but not too loud", "set a timer, quietly"): split off as its own volume step, run after the rest. The comma or "but" keeps a song title ending in "loudly" intact ("play say it loudly" stays one request). */
+const VOLUME_MODIFIER_SEP = String.raw`(?:,\s*(?:but\s+)?|\s+but\s+)`;
+const VOLUME_MODIFIER_DOWN = new RegExp(`${VOLUME_MODIFIER_SEP}(?:not too loud(?:ly)?|quietly|softly|keep it (?:down|quiet)|at a low volume|on low volume|a (?:little|bit) quieter)[.!?]*$`, 'i');
+const VOLUME_MODIFIER_UP = new RegExp(`${VOLUME_MODIFIER_SEP}(?:loudly|nice and loud|a (?:little|bit) louder)[.!?]*$`, 'i');
+
 /** "open Brave and play YouTube" is two requests. Only split where a new command starts ("rock and roll" stays one). */
 export function splitRequests(text: string): string[] {
-  return text
+  const parts = text
     .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock|date|air quality|air(?= (?:in|for|at|near|today|now|tonight|like)|$))|weather (?:in|for|today|tomorrow|now)|weather (?:this|next|coming) week|will it rain|chance of rain|when (?:does|is) the sun (?:rise|set)|when (?:is|does)(?: the)? (?:sunrise|sunset)|sun(?:rise|set)(?: time)?|next (?:public )?holidays?|when is (?:the )?next (?:public )?holidays?|what(?:'s| is) (?:the )?next (?:public )?holidays?|(?:how many days until|days until)|what day (?:is it|will it be)|tell me (?:a|another) joke|joke|flip (?:a|the) coin|roll (?:a |the |some )?(?:dice|die)|roll \w*d\d+|dj (?:for|something)|artist radio|play (?:a |an )?radio|start (?:a |an )?radio|shuffle|turn shuffle (?:on|off)|turn (?:on|off) shuffle|repeat (?:this|the) (?:song|track)|repeat (?:all|off|on)|wake me|remind me|list (?:my |the )?(?:playlists|habits|to-do|todo|shopping|reminders|alarms|memories)|add .+ to (?:the |my )?(?:(?:shopping|to-do|todo) list|habits|playlist)|check off|(?:pomodoro|focus timer)(?: status)?|extend (?:the |my )?(?:pomodoro|focus)|cancel (?:the |my )?(?:pomodoro|focus timer|alarm|reminder)|stop (?:the )?stopwatch|stopwatch|(?:crypto|stock) price of|what(?:'s| is) the price of|(?:football|soccer|live) scores|what(?:'s| is) the score|what are the lyrics|lyrics(?: to| for)?|show(?: me)? the lyrics|sing along|find (?:a |some )?podcasts? (?:about|on)|podcasts? (?:about|on)|find (?:a |an |some )?(?:\w+ )?radio stations?|play (?:a |an )?(?:\w+ )?radio station|find .+ on spotify|spotify search|discover(?: new)? (?:music|songs?|tracks?)|find new music (?:like|about|on)|translate|define|convert|spell (?:the word )?|how (?:do you )?spell|remember\b|schedule (?:a |the )?(?:daily |morning )?briefing|create (?:a )?playlist|make a playlist|next (?:track|song)|previous (?:track|song)|(?:tell|give) me (?:the )?(?:latest )?(?:news|headlines)|(?:the )?(?:latest )?(?:news|headlines)|what(?:'s| is) (?:happening|the news|in the news)|hacker news|tech news|what(?:'s| is) new in tech|top stories (?:on|from) hacker news|trivia|quiz me|(?:ask|give|tell) me (?:a |another )?(?:trivia|quiz) question|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
     .map((part) => part.trim())
     .filter(Boolean)
     .slice(0, 3);
+  // A trailing volume modifier belongs to the request it trails, not to its search query ("play jazz radio,
+  // but not too loud" searched for "jazz radio, but not too loud" before). Strip it and run it as one
+  // volume step after the rest; when several requests carry one, the last word wins.
+  let modifier: 'up' | 'down' | null = null;
+  const cleaned = parts.map((part) => {
+    for (const [pattern, kind] of [[VOLUME_MODIFIER_DOWN, 'down'], [VOLUME_MODIFIER_UP, 'up']] as const) {
+      const rest = part.replace(pattern, '').trim();
+      if (rest && rest !== part) {
+        modifier = kind;
+        return rest;
+      }
+    }
+    return part;
+  });
+  if (modifier) cleaned.push(modifier === 'up' ? 'turn the volume up a bit' : 'turn the volume down a bit');
+  return cleaned;
+}
+
+/** A routine step as words the dispatcher already understands, or null when no voice action covers it (named plainly, never faked). */
+export function routineStepUtterance(step: KevoRoutineStep): string | null {
+  switch (step.action) {
+    case 'pause_music':
+      return 'pause the music';
+    case 'play_music':
+      return 'play music';
+    case 'focus_timer': {
+      const minutes = Number(/(\d+)/.exec(step.target)?.[1]);
+      return `start a focus timer for ${Number.isFinite(minutes) && minutes > 0 ? minutes : 25} minutes`;
+    }
+    case 'open_view':
+      return step.target ? `open ${step.target}` : null;
+    case 'list_reminders':
+      return 'list my reminders';
+    default:
+      return null;
+  }
+}
+
+/** The Rust presets are named "morning briefing", "study mode" and "wrap up session"; "run my morning routine" is the same routine in the owner's words. */
+export function routineResolveUtterance(text: string): string {
+  return text
+    .replace(/morning routine/i, 'morning briefing')
+    .replace(/study routine/i, 'study mode')
+    .replace(/(?:wrap[ -]?up|end of day) routine/i, 'wrap up session');
+}
+
+const ROUTINE_RUN = /^(?:(?:please\s+)?(?:run|start|do|begin|activate|trigger)\s+)?(?:my\s+|the\s+)?(.+?)\s+routine[.!?]*$/i;
+const ROUTINE_PRESET = /^(?:activate\s+)?(study mode|wrap up session|end session|morning briefing)[.!?]*$/i;
+/** A question about a routine ("what is my morning routine") is not a request to run it. */
+const ROUTINE_QUESTION = /^(?:what|which|how|why|when|where|who|is|are|do|does|can|could|tell|show|list|describe|explain)\b/i;
+
+/**
+ * The routine a request runs ("run my morning routine" gives "morning"), or null. Synchronous on purpose:
+ * `handle` calls this before any await, so a non-routine request still reaches the AI in the same tick —
+ * a caller that abandons or answers the AI call right after `processVoiceInput` depends on that.
+ */
+export function routineRequestName(text: string): string | null {
+  const trimmed = text.trim();
+  if (ROUTINE_QUESTION.test(trimmed)) return null;
+  const run = ROUTINE_RUN.exec(trimmed);
+  if (run) return run[1].trim();
+  const preset = ROUTINE_PRESET.exec(trimmed);
+  return preset ? preset[1].trim() : null;
 }
 
 export class JarvisVoiceAgent {
@@ -619,6 +690,36 @@ export class JarvisVoiceAgent {
     return result;
   }
 
+  /** Runs a named routine: resolves its plan, then runs the steps as one chained request. Steps with no voice action are named, never faked. */
+  private async runRoutine(text: string, name: string): Promise<ActionResult | null> {
+    const plan = this.context.resolveRoutine
+      ? await this.context.resolveRoutine(routineResolveUtterance(text.trim()))
+      : await resolveKevoRoutine(routineResolveUtterance(text.trim()));
+    if (!plan) {
+      return { handled: true, actionName: 'run_routine_unknown', speechReply: `I don't know a routine called ${name || 'that'}, sir.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
+    }
+    const utterances: string[] = [];
+    const undone: string[] = [];
+    for (const step of plan.steps) {
+      const said = routineStepUtterance(step);
+      if (said) utterances.push(said);
+      else undone.push(step.label);
+    }
+    if (utterances.length === 0) {
+      return { handled: true, actionName: 'run_routine', speechReply: `${plan.name} routine: I could not do ${undone.join(', ')}, sir — there is no voice action for ${undone.length === 1 ? 'it' : 'them'}.`, status: 'failure', verified: false };
+    }
+    const inner = await this.processVoiceInput(utterances.join(' and '));
+    if (inner.actionName === 'abandoned') return inner;
+    const reply = `${plan.name} routine: ${inner.speechReply}` + (undone.length ? ` Could not do: ${undone.join(', ')}.` : '');
+    return {
+      handled: true,
+      actionName: 'run_routine',
+      speechReply: reply,
+      status: inner.status === 'failure' || undone.length > 0 ? 'failure' : 'success',
+      verified: inner.status !== 'failure' && undone.length === 0,
+    };
+  }
+
   private async handleOne(text: string, onPart?: (text: string) => void): Promise<ActionResult> {
     this.pruneFollowUpState();
     const result = await this.handle(text, onPart);
@@ -793,6 +894,14 @@ export class JarvisVoiceAgent {
     // Answers that need no AI, so they come at once
     const quick = this.quickAnswer(text);
     if (quick) return quick;
+
+    // Named routines by voice ("run my morning routine", "activate study mode"): the Rust plan's steps run
+    // through the same chaining as a spoken "and", so each step is confirmed or named as failed.
+    const routineName = routineRequestName(text);
+    if (routineName !== null) {
+      const routine = await this.runRoutine(text, routineName);
+      if (routine) return routine;
+    }
 
     // "Tell me a joke": a fresh one from icanhazdadjoke.com, always on (the owner's choice, 22 Nov 2026), whatever the
     // online lookups switch says. When the service does not answer, the AI below tells one offline.

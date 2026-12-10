@@ -42,6 +42,10 @@ but never release until he lifts the pause.
   `jarvis-voice-agent.ts` splits on "and"/"then" before a known command and runs each step
   (`windows/tests/kevo-chaining.test.ts`, e.g. `pause_music+play_music`). Suggest dropping this
   proposal or narrowing it to what is missing (e.g. "but not too loud" style modifiers).
+  Dec 10 (PR #362, Kevo overnight, draft): the narrowed remainder is built — a trailing
+  volume modifier ("but not too loud", "quietly", "loudly") is now split off as its own
+  volume step in `splitRequests` instead of polluting the request's search query
+  (`kevo-chaining.test.ts`). Chaining itself verified in place. Drop from Proposed.
 
 - Audit and Cleanup follow-ups (Grok, Dec 9, 2026; details in `AUDIT-REPORT.md` on
   `integration/grok-kevo`). Each needs Kelvin's or Kevo's OK before anything is deleted:
@@ -79,10 +83,8 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- PR #354 — Remove 30-second preview-clip playback entirely
-  (branch `kevo/remove-preview-playback`, Kevo lane). Open Dec 9, 2026.
-- PR #356 — Speech no longer fails silently: watchdog + honest errors on all four speech paths
-  (branch `kevo/speech-silent-failures`, Kevo lane). Open Dec 9, 2026.
+- AnF staging PR #363 conflicted with main (CHANGELOG.md, COORDINATION.md) after #362 merged —
+  Grok (Bug Fix), Dec 10, 2026: merging main into `integration/grok-kevo`.
 
 ## Done recently
 
@@ -136,6 +138,8 @@ but never release until he lifts the pause.
 - #346 merged Dec 9 — DeepSeek first-run downloader card/surface.
 - #348 merged Dec 9 — Hacker News by voice.
 - #349 merged Dec 9 — local artist radio by voice.
+- #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
+- #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
 
 ## Needs attention (Grok Test Writer, Dec 10, 2026)
 
