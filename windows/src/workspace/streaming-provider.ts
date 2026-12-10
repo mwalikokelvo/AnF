@@ -1744,3 +1744,9 @@ export async function resolveSpotifyCollection(
 ): Promise<BatchResolvedCollection | null> {
   return streamService.resolveSpotifyCollection(type, id, limit);
 }
+
+/** True when a resolved stream URL is known to have expired. */
+export function isStreamExpired(resolved: ResolvedAudioStream | null | undefined, now = Date.now()): boolean {
+  return !!resolved?.expiresAt && resolved.expiresAt < now;
+}
+
