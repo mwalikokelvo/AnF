@@ -59,8 +59,15 @@ but never release until he lifts the pause.
   (branch `kevo/speech-silent-failures`, Kevo lane). Open Dec 9, 2026.
 
 - Music follow-ups from the Dec 7 diagnosis (persisted YouTube signed URLs can expire;
-  the stream cache can evict resolved tracks) — Grok (Test Writer), branch
-  `integration/grok-kevo`, Dec 9, 2026. In flight.
+  the stream cache can evict resolved tracks) — Grok (Test Writer), Dec 9, 2026. In flight,
+  fix ready but HELD, not pushed: staging fails 119 tests (see Needs attention), and the
+  Test Writer never pushes onto a failing suite. The fix: an expired signed URL (`expire=`)
+  is dropped on reload and never returned by `getCachedStreamTrack`; the 500-record cache
+  keeps the newest records and drops search-only results first. 7 new tests in
+  `windows/tests/music-stream-cache-expiry.test.ts` reproduce both bugs and pass with the fix
+  (full suite on main-based staging before the break: 1438 pass, 0 fail). Patch kept on the
+  Grok box at `/workspace/anf-tests/held/`; it will be pushed on the next run once staging is green.
+  UNVERIFIED: real desktop playback of a re-resolved YouTube track after expiry.
 
 ## Done recently
 
@@ -76,6 +83,22 @@ but never release until he lifts the pause.
 - #346 merged Dec 9 — DeepSeek first-run downloader card/surface.
 - #348 merged Dec 9 — Hacker News by voice.
 - #349 merged Dec 9 — local artist radio by voice.
+
+## Needs attention (Grok Test Writer, Dec 9, 2026)
+
+- `integration/grok-kevo` is broken at fa6a342f: `npm test` 1320 pass / 119 FAIL
+  (`ReferenceError: isPasswordRequest is not defined`, plus 4 assertion failures), and
+  `npm run typecheck` reports 10 errors (duplicate `rollDice` import, missing
+  `isPasswordRequest` / `parsePasswordLength` / `generatePassword` / `isIpRequest` /
+  `getPublicIp` in `jarvis-voice-agent.ts`) — from Grok commits 6e2e81d2, 501673ad, abe2ab8b.
+  Two older TS2339 errors (`err?.message`) in `kevo-actions.ts` tell_joke / ask_trivia come
+  from 731c8744. Staging was green (1431 pass) before those commits.
+- Queued items 1–3 (audible playback, DeepSeek download on Windows, cloud release workflow)
+  cannot be done by an agent on the Linux box: UNVERIFIED, need a real desktop with audio,
+  a Windows PC, and Kelvin's paste respectively.
+- Staging commit db2cf262 (unplugged-monitor window) only adds a comment to `island.rs` and
+  changes no behaviour, yet the dot's approved "keep the window reachable" task was taken off
+  Queued as done. It is not done; Kelvin/the dot should re-queue it.
 
 ## Human-only — never delegate
 
