@@ -38,6 +38,23 @@ but never release until he lifts the pause.
   (`windows/tests/kevo-chaining.test.ts`, e.g. `pause_music+play_music`). Suggest dropping this
   proposal or narrowing it to what is missing (e.g. "but not too loud" style modifiers).
 
+- Audit and Cleanup follow-ups (Grok, Dec 9, 2026; details in `AUDIT-REPORT.md` on
+  `integration/grok-kevo`). Each needs Kelvin's or Kevo's OK before anything is deleted:
+  1. Remove the 44 dead files left in the old domain folders
+     `windows/src/workspace/{audio,ai,reader,editor,storage,marketplace}/`. Nothing outside the
+     folders imports them, and ARCHITECTURE.md already says they are gone. Some are diverged older
+     copies (e.g. `audio/streaming-provider.ts`), so Kevo should confirm nothing in them is wanted.
+  2. Keep one dice roller (`kevo-fun.ts` vs `kevo-randomizer.ts`, which differ in limits and wording)
+     and one Audius client (`audius.ts` vs `jarvis/voice/audius-search.ts`).
+  3. Wire or remove the unused modules `KevoVisionCard.ts`, `kevo-routines.ts`,
+     `reader/bionic-spotlight.ts`, `reader/concept-simulator.ts`, `reader/spatial-scrubber.ts`.
+  4. Unused files: `scripts/fix-domain-imports.py` (one-off, hard-coded Windows path),
+     `graphify-out/` (91 MB generated), `continuations/` (74 MB incl. build logs).
+  5. `build-loop/` is byte-identical in AnF and AnFBooks; keep one copy.
+  6. Do not merge the 96 unlanded `grok/*` branches; 91 are superseded or notes-only. Never merge
+     `grok/kevo-random-fact-v2` or `grok/kevo-weather-20261120`: each also deletes ~700 lines of
+     `src-tauri/src/lib.rs`. Kelvin decides whether to delete the branches.
+
 ## Queued
 
 - In-app feedback + tip jar (Kelvin, Dec 9): report an issue and suggest a feature from inside
@@ -57,10 +74,6 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- Weekly audit and cleanup pass (Grok, Audit and Cleanup, Dec 9, 2026): scanning for duplicate
-  features, dead code, unused files and unlanded `grok/*` branches; findings go to
-  `AUDIT-REPORT.md` on `integration/grok-kevo`. No branch is deleted.
-
 - PR #354 — Remove 30-second preview-clip playback entirely
   (branch `kevo/remove-preview-playback`, Kevo lane). Open Dec 9, 2026.
 - PR #356 — Speech no longer fails silently: watchdog + honest errors on all four speech paths
@@ -79,6 +92,12 @@ but never release until he lifts the pause.
 
 ## Done recently
 
+- Grok (Audit and Cleanup) Dec 9 — weekly audit written to `AUDIT-REPORT.md` on
+  `integration/grok-kevo`, with follow-ups under Proposed. Two dead-code cleanups landed:
+  `7a796eff` removes the unused workspace barrel files (7 `index.ts`); `19755467` removes three
+  byte-identical unreferenced copies (`audio/audio-engine.ts`, `audio/music-flow.ts`,
+  `marketplace/addons.ts`). Typecheck 0 errors, `vite build` OK, `npm test` 1449 pass / 0 fail
+  after each. No branch deleted.
 - Grok (Gap Recovery) Dec 9 — several shopping items in one spoken add: "add milk, eggs and bread
   to my shopping list" now saves three items (it saved one item "milk, eggs and bread" before).
   Splits on commas plus a final and/&; with no comma the words stay one item ("mac and cheese").
