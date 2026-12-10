@@ -166,6 +166,28 @@ but never release until he lifts the pause.
   changes no behaviour, yet the dot's approved "keep the window reachable" task was taken off
   Queued as done. It is not done; Kelvin/the dot should re-queue it.
 
+## Needs attention (Grok Gap Recovery, Dec 10, 2026)
+
+- Re-checked the three stranded `grok/*` candidates listed below against main a611e8ae; nothing was
+  rebuilt here this run (the run built a Proposed item in AnFBooks instead):
+  - `grok/kevo-briefing-recs-shopping-plus`: now fully superseded. Shopping multi-add is on main via
+    #358; local similar tracks = `kevo-recommend.ts` + `kevo-artist-radio.ts` (#349); a daily briefing
+    exists (`jarvis-command-desk.ts` "Morning briefing", `getDailyBriefingSchedule`).
+  - `grok/kevo-focus-dj-context-2026-12`: focus sessions = `kevo-pomodoro.ts`, mood DJ = `kevo-dj.ts`
+    (already says it is the rebuild of this family). Only the "what am I working on" context snapshot is
+    missing, and it needs a workspace-state source (open view and documents) that the voice dispatcher
+    does not have; the old branch never wired one either. UNVERIFIED that it is wanted.
+  - `grok/rust-vault-callout-blocks`: heading outline (`document-outline.ts`), checklist tasks across
+    drafts (dashboard "Tasks across your drafts") and hashtags (`extract_vault_tags`) already exist.
+    Still missing: stub-note detector, word-count goal, multi-term vault search, plain-text previews,
+    code-block / open-question / external-link extraction. These would be Rust + IPC commands with no
+    screen that calls them (like `fetchVaultTags` today), so not rebuilt. Kevo/Kelvin: say which, if
+    any, are wanted and where they should show up.
+- PR #358 merged Dec 10 00:03 PT (merge a611e8ae). Its checks were green except one "Android packages"
+  `build` job (run 48493201952), which failed at Gradle dependency resolution (could not resolve
+  `org.jetbrains.kotlin:kotlin-stdlib:2.2.10` for AGP 9.2.1), before any code compiled; other Android
+  `build` runs on the PR passed. Looks like a flaky download, UNVERIFIED; re-run it if it repeats.
+
 ## Needs attention (Grok Gap Recovery, Dec 9, 2026)
 
 - 97 `grok/*` branches have commits that never reached main. Checked against current main: most
