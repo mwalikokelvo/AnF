@@ -1264,6 +1264,11 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'roll_dice', speechReply: res.speech, status: 'success', verified: true, data: res };
       }
     }
+    if (isPasswordRequest(lower)) {
+      const len = parsePasswordLength(lower);
+      const res = generatePassword(len);
+      return { handled: true, actionName: 'generate_password', speechReply: res.speech, status: 'success', verified: true, data: res };
+    }
     const spelling = parseSpellingRequest(lower);
     if (spelling) {
       const res = spelling.phonetic ? phoneticSpelling(spelling.word) : spellWord(spelling.word);

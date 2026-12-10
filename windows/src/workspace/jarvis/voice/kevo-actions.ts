@@ -57,6 +57,7 @@ import type { JarvisActionContext } from './jarvis-voice-agent';
 import { searchAudiusTracks, formatAudiusResults } from './audius-search';
 import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber, rollDice } from './kevo-randomizer';
+import { generatePassword } from './kevo-password';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
 import { setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
 import {
@@ -1101,6 +1102,28 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: 'success',
         verified: true,
         data: { rolls: res.rolls, total: res.total, count, sides },
+      };
+    },
+  },
+  {
+    name: 'generate_password',
+    description: 'Generates a random password of the requested length (offline, 8-64 characters).',
+    parameters: {
+      type: 'object',
+      properties: {
+        length: { type: 'number', description: 'Desired password length' },
+      },
+    },
+    execute: async (args: { length?: number }, _ctx: JarvisActionContext) => {
+      const len = Math.min(64, Math.max(8, Number(args?.length ?? 12)));
+      const res = generatePassword(len);
+      return {
+        handled: true,
+        actionName: 'generate_password',
+        speechReply: res.speech,
+        status: 'success',
+        verified: true,
+        data: { password: res.password, length: res.length },
       };
     },
   },
