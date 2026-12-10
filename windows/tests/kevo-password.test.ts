@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPasswordRequest, parsePasswordLength, generatePassword, secureRandom } from '../src/workspace/jarvis/voice/kevo-password';
+import { isPasswordRequest, parsePasswordLength, generatePassword, secureIndex } from '../src/workspace/jarvis/voice/kevo-password';
 
 describe('Kevo password generator', () => {
   it('detects password requests', () => {
@@ -35,6 +35,6 @@ describe('Kevo password generator', () => {
     } finally {
       Math.random = real;
     }
-    for (let i = 0; i < 1000; i++) { const r = secureRandom(); assert.ok(r >= 0 && r < 1); }
+    for (let i = 0; i < 1000; i++) { const r = secureIndex(65); assert.ok(Number.isInteger(r) && r >= 0 && r < 65); }
   });
 });

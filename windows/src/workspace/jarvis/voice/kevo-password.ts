@@ -26,16 +26,20 @@ export function parsePasswordLength(lower: string): number {
   return Math.min(64, Math.max(8, n));
 }
 
-/** Uniform float in [0, 1) from the platform CSPRNG; passwords must never come from Math.random. */
-export function secureRandom(): number {
-  return crypto.getRandomValues(new Uint32Array(1))[0] / 0x100000000;
+/** Unbiased index in [0, n) from the platform CSPRNG (rejection sampling); never Math.random. */
+export function secureIndex(n: number): number {
+  const limit = 0x100000000 - (0x100000000 % n);
+  const buf = new Uint32Array(1);
+  do crypto.getRandomValues(buf); while (buf[0] >= limit);
+  return buf[0] % n;
 }
 
-export function generatePassword(length = 12, random: () => number = secureRandom): PasswordResult {
+/** `random` is a test hook returning [0, 1); production uses `secureIndex`. */
+export function generatePassword(length = 12, random?: () => number): PasswordResult {
   const len = Math.min(64, Math.max(8, length));
   let password = '';
   for (let i = 0; i < len; i++) {
-    password += CHARS[Math.floor(random() * CHARS.length)];
+    password += CHARS[random ? Math.floor(random() * CHARS.length) : secureIndex(CHARS.length)];
   }
   return {
     password,

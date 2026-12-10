@@ -94,7 +94,8 @@ but never release until he lifts the pause.
   `npm test` 1443 pass / 0 fail, `vite build` OK. Regression test:
   `windows/tests/kevo-dispatch-password-ip.test.ts` (fails 3/4 before the fix, passes after).
 - Grok (Fixer) Dec 9 — CodeQL on PR #358: `generatePassword` now defaults to
-  `crypto.getRandomValues` instead of `Math.random` (js/insecure-randomness), and `kevo-ip.test.ts`
+  unbiased `crypto.getRandomValues` rejection sampling instead of `Math.random`
+  (js/insecure-randomness, js/biased-cryptographic-random), and `kevo-ip.test.ts`
   checks the URL hostname instead of a substring. `npm test` 1444 pass / 0 fail.
 - Grok Dec 10 — roll_dice, generate_password, get_public_ip voice actions (branch integration/grok-kevo).
 - Grok Dec 10 — stale radio_search comment fixed; monitor fallback comment added; stream expiry helper.
