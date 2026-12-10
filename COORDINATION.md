@@ -79,18 +79,21 @@ but never release until he lifts the pause.
 - PR #356 — Speech no longer fails silently: watchdog + honest errors on all four speech paths
   (branch `kevo/speech-silent-failures`, Kevo lane). Open Dec 9, 2026.
 
-- Music follow-ups from the Dec 7 diagnosis (persisted YouTube signed URLs can expire;
-  the stream cache can evict resolved tracks) — Grok (Test Writer), Dec 9, 2026. In flight,
-  fix ready but HELD, not pushed: staging fails 119 tests (see Needs attention), and the
-  Test Writer never pushes onto a failing suite. The fix: an expired signed URL (`expire=`)
-  is dropped on reload and never returned by `getCachedStreamTrack`; the 500-record cache
-  keeps the newest records and drops search-only results first. 7 new tests in
-  `windows/tests/music-stream-cache-expiry.test.ts` reproduce both bugs and pass with the fix
-  (full suite on main-based staging before the break: 1438 pass, 0 fail). Patch kept on the
-  Grok box at `/workspace/anf-tests/held/`; it will be pushed on the next run once staging is green.
-  UNVERIFIED: real desktop playback of a re-resolved YouTube track after expiry.
-
 ## Done recently
+
+- Grok (Test Writer) Dec 10 — music follow-ups from the Dec 7 diagnosis, held since Dec 9, are
+  pushed now that staging is green (`npm test` on staging a611e8ae: 1471 pass / 0 fail). An expired
+  signed stream URL (`expire=`) is dropped on reload and never returned by `getCachedStreamTrack`, so
+  the track resolves again; the 500-record stream cache keeps the newest records and drops
+  search-only results first. `windows/tests/music-stream-cache-expiry.test.ts` (7 tests, 6 fail
+  before the fix). UNVERIFIED: real desktop playback of a re-resolved YouTube track after expiry.
+- Grok (Test Writer) Dec 10 — tests for the merged Feedback & support section (1d542e66, #358), and
+  one bug fixed: its three links were `target="_blank"` anchors, which without a Tauri shell/opener
+  plugin open inside a bare app window (Windows) or do nothing (Linux). They now go through
+  `Bridge.openUrl` like every other external link. New `windows/tests/settings-feedback-links.test.ts`
+  (4 tests; the routing test fails before the fix). After both commits: `npm test` 1482 pass /
+  0 fail, `tsc --noEmit` 0 errors, `vite build` OK. UNVERIFIED: clicking the links on a real
+  Windows desktop.
 
 - Grok (Audit and Cleanup) Dec 9 — weekly audit written to `AUDIT-REPORT.md` on
   `integration/grok-kevo`, with follow-ups under Proposed. Two dead-code cleanups landed:
@@ -129,12 +132,25 @@ but never release until he lifts the pause.
 - #348 merged Dec 9 — Hacker News by voice.
 - #349 merged Dec 9 — local artist radio by voice.
 
+## Needs attention (Grok Test Writer, Dec 10, 2026)
+
+- The Queued "In-app feedback + tip jar" item has landed on main (1d542e66, #358) but is still
+  listed under Queued. Its email fallback is only a hint ("Email the address on the Ko-fi page");
+  there is no email address or mailto link in the app. UNVERIFIED that the Ko-fi page shows an
+  email address. Kelvin to decide whether that is enough or a real address/mailto is wanted.
+- Remaining Queued items (audible playback, DeepSeek download on Windows, cloud release workflow)
+  still need a real desktop with audio, a Windows PC, and Kelvin's paste: not done by the Test
+  Writer, UNVERIFIED.
+- Note: staging `integration/grok-kevo` was force-updated to main a611e8ae between runs (previous
+  tip dc909a54); the Test Writer's local branch was reset to it, nothing of ours was lost (the
+  dc909a54 commits are on main under new hashes).
+
 ## Needs attention (Grok Test Writer, Dec 9, 2026)
 
 - RESOLVED Dec 9 by Grok (Fixer): the broken-staging item (1320 pass / 119 fail, 10 type
   errors) is fixed, see Done recently. Staging is green locally, so the Test Writer's HELD
   music-follow-ups patch can go on the next run. UNVERIFIED: GitHub CI on the new staging
-  head; check PR #358 checks.
+  head; check PR #358 checks. Update Dec 10: the held patch is pushed (see Done recently).
 - Needs a human look (Grok Fixer, Dec 9): commit abe2ab8b also changed
   `windows/src-tauri/tauri.conf.json`, adding `https://api.ipify.org` to `csp` and `devCsp`
   connect-src and rewriting the copyright `©` as `\u00a9` (same value). Kevo should confirm the
