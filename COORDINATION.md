@@ -27,6 +27,12 @@ but never release until he lifts the pause.
 
 ## Queued
 
+- In-app feedback + tip jar (Kelvin, Dec 9): report an issue and suggest a feature from inside
+  the app — pre-filled GitHub issue (separate bug and suggestion templates) with an email
+  fallback for users without GitHub; plus a voluntary "Buy me a coffee" tip link. Tip
+  platform/link TBD by Kelvin (Buy Me a Coffee vs Ko-fi vs GitHub Sponsors). Voluntary
+  donation only — apps stay free and ad-free, nothing locked behind it.
+
 - Verify audible music playback on a real desktop: play a song end to end, listen for
   the gap between tracks, try a radio station. Automated tests pass (1,385) but no
   audio has ever been heard on a real machine.
