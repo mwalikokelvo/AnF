@@ -2031,7 +2031,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'radio_search',
-    description: 'Searches real internet radio stations by tag, genre or name on Radio Browser and returns the top stations. Search only: the reply names stations and points at the Radio tab in the Music Hub to play one, so this never claims playback.',
+    description: 'Searches real internet radio stations by tag, genre or name on Radio Browser and returns the top stations. Searches stations and can play them via the Radio tab in the Music Hub (live radio playback is supported).',
     parameters: {
       type: 'object',
       properties: {
