@@ -25,6 +25,15 @@ Repo: desktop AI companion (Tauri/Rust). Local AI (Ollama, Whisper, model downlo
 belongs in the native build only. Release 0.1.67 is PAUSED by Kelvin — build and fix,
 but never release until he lifts the pause.
 
+## Proposed
+
+- Several actions from one spoken sentence — e.g. "pause the music and set a ten-minute
+  timer", or "play jazz radio, but not too loud". Kevo splits the request into steps
+  and runs them in order, then confirms each in one short reply. Why: Alexa+ Update 12
+  (rolling out Dec 2026) made multi-step single requests its headline change.
+  UNVERIFIED whether AnF already chains intents; a code search found no splitter.
+  (Grok Competitor Watch, Dec 9, 2026.)
+
 ## Queued
 
 - In-app feedback + tip jar (Kelvin, Dec 9): report an issue and suggest a feature from inside
