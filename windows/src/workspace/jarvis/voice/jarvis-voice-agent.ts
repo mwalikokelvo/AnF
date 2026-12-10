@@ -161,6 +161,8 @@ export interface JarvisActionContext {
   listReminders?: (include_fired?: boolean) => Promise<unknown[]>;
   /** Cancels a scheduled reminder by ID or query keyword. */
   cancelReminder?: (idOrQuery: string) => Promise<boolean>;
+  /** Snoozes the next pending reminder by the given minutes. Returns ok and optional message. */
+  snoozeNextReminder?: (minutes: number) => Promise<{ ok: boolean; message?: string }>;
   /** Clears all reminders. */
   clearReminders?: () => Promise<boolean>;
   /** Schedules the recurring daily briefing. */
@@ -1647,6 +1649,26 @@ export class JarvisVoiceAgent {
     }
 
     // Voice playlist builder: "create a playlist called Chill", "make a playlist of Adele",
+    // Snooze the next reminder: "snooze ten minutes", "snooze 5 minutes".
+    const snoozeMatch = lower.match(/^snooze\s+(?:(ten|5|10|fifteen|15|thirty|30)\s+)?minutes?$/);
+    if (snoozeMatch) {
+      let minutes = 10;
+      const word = snoozeMatch[1];
+      if (word === 'five' || word === '5') minutes = 5;
+      else if (word === 'fifteen' || word === '15') minutes = 15;
+      else if (word === 'thirty' || word === '30') minutes = 30;
+      else if (word === 'ten' || word === '10') minutes = 10;
+      if (this.context.snoozeNextReminder) {
+        const result = await this.context.snoozeNextReminder(minutes);
+        if (result.ok) {
+          const msg = result.message ? ` for "${result.message}"` : '';
+          return { handled: true, actionName: 'snooze_reminder', speechReply: `Snoozed the next reminder${msg} for ${minutes} minutes, sir.`, status: 'success', verified: true };
+        }
+        return { handled: true, actionName: 'snooze_reminder', speechReply: 'No reminder to snooze right now, sir.', status: 'failure', verified: false };
+      }
+      return { handled: true, actionName: 'snooze_reminder', speechReply: 'Snoozing reminders is not available right now, sir.', status: 'failure', verified: false };
+    }
+
     // "Save this song" or "add this song to Chill" acts on whatever is playing now.
     const saveThis = text.trim().match(/^(?:save this (?:song|track)|add this (?:song|track) to (.+))$/i);
     if (saveThis) {
