@@ -3330,10 +3330,14 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     },
     execute: async (args: { latitude?: number; longitude?: number; location?: string }, ctx: JarvisActionContext) => {
       if (!ctx.onlineLookupsEnabled?.()) return onlineOff('get_weather');
+      const loc = (args?.location || '').trim();
+      const hasCoords = args?.latitude !== undefined && args?.longitude !== undefined;
+      if (!loc && !hasCoords) {
+        return { handled: true, actionName: 'get_weather', speechReply: 'Which city? Say, for example, weather in Nairobi.', status: 'success', verified: true };
+      }
       const lat = args?.latitude ?? 40.7;
       const lon = args?.longitude ?? -74.0;
-      const loc = args?.location || 'New York';
-      const result = await getWeather(lat, lon, loc);
+      const result = await getWeather(lat, lon, loc || 'your location');
       if ('error' in result) return lookupFailed('get_weather', result.error);
       const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;
       return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };
