@@ -904,7 +904,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'switch_view',
-    description: 'Switches the AnF workspace view (home, notes, music, chat, writing, documents, audio, jarvis, settings).',
+    description: 'Switches the AnF workspace view (home, notes, music, chat, writing, documents, audio, jarvis, settings). Use ONLY when the user explicitly asks to go to, open, or show a view. Do not use for remarks about media playing or anything the user is merely commenting on.',
     parameters: {
       type: 'object',
       properties: {
