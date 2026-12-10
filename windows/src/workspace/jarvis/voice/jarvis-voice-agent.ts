@@ -10,7 +10,7 @@ import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFet
 import { fetchJoke, isJokeRequest } from './kevo-joke';
 import { isFactRequest, parseDiceRequest, randomFact, rollDice } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
-import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber, isDiceRollRequest, parseDiceRollRequest, rollDice as rollDiceRoll } from './kevo-randomizer';
+import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
 import { isPasswordRequest, parsePasswordLength, generatePassword } from './kevo-password';
 import { isIpRequest, getPublicIp } from './kevo-ip';
 import { parseSpellingRequest, spellWord, phoneticSpelling } from './kevo-spelling';
@@ -1373,13 +1373,6 @@ export class JarvisVoiceAgent {
     if (numPick) {
       const res = pickNumber(numPick.min, numPick.max);
       return { handled: true, actionName: 'pick_number', speechReply: res.speech, status: 'success', verified: true, data: res };
-    }
-    if (isDiceRollRequest(lower)) {
-      const parsed = parseDiceRollRequest(lower);
-      if (parsed) {
-        const res = rollDiceRoll(parsed.count, parsed.sides);
-        return { handled: true, actionName: 'roll_dice', speechReply: res.speech, status: 'success', verified: true, data: res };
-      }
     }
     if (isPasswordRequest(lower)) {
       const len = parsePasswordLength(lower);

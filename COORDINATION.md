@@ -87,6 +87,17 @@ but never release until he lifts the pause.
 
 ## Done recently
 
+- Grok (Fixer) Dec 10 — dice dedupe Done (Kelvin approved). `kevo-fun.ts` is the one dice
+  implementation. Removed `DiceRollResult`, `isDiceRollRequest`, `parseDiceRollRequest` and the
+  second `rollDice` from `kevo-randomizer.ts`, and the later dispatcher branch in
+  `jarvis-voice-agent.ts` that used them. The `roll_dice` model tool in `kevo-actions.ts` now
+  calls `kevo-fun.rollDice` (same `data` shape; reply wording now "You rolled …").
+  `tests/kevo-dice.test.ts` now covers kevo-fun parsing and the production dispatcher.
+  Typecheck 0 errors, `npm test` 1507 pass / 0 fail, `vite build` OK.
+  Behaviour change, for Kelvin to confirm: "roll 11–20 dice", "roll 15d6" and "roll a d1"
+  were only answered by the removed branch (it clamped counts to 20 and sides to 2). They now
+  fall through to the AI ("unknown"). 1–10 dice and d2–d100 are unchanged. The model tool still
+  clamps to 20 dice.
 - Grok (Competitor Watch features) Dec 10 — three voice capabilities from Proposed, built on staging (not merged):
   1. Jump inside the playing track by voice ("skip ahead 30 seconds", "go back 10 seconds", "start this song over") — new seekRelative/seekToStart on context, tests in kevo-seek-track.test.ts.
   2. "Save this song" / "add this song to Chill" acts on the currently playing track (default playlist "Saved by Kevo") — tests in kevo-save-this-song.test.ts.
@@ -191,10 +202,7 @@ but never release until he lifts the pause.
   `windows/src-tauri/tauri.conf.json`, adding `https://api.ipify.org` to `csp` and `devCsp`
   connect-src and rewriting the copyright `©` as `\u00a9` (same value). Kevo should confirm the
   CSP widening is wanted before merge.
-- Duplicate dice code (Grok Fixer, Dec 9): 6e2e81d2 added a second `rollDice` in
-  `kevo-randomizer.ts` though `kevo-fun.ts` (#276) already handles dice earlier in the
-  dispatcher, so the new branch is mostly shadowed. It now works under the alias
-  `rollDiceRoll`. Proposed follow-up: keep one implementation.
+- RESOLVED Dec 10 by Grok (Fixer): duplicate dice code removed, see Done recently.
 - Queued items 1–3 (audible playback, DeepSeek download on Windows, cloud release workflow)
   cannot be done by an agent on the Linux box: UNVERIFIED, need a real desktop with audio,
   a Windows PC, and Kelvin's paste respectively.

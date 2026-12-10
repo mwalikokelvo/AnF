@@ -56,7 +56,8 @@
 import type { JarvisActionContext } from './jarvis-voice-agent';
 import { searchAudiusTracks, formatAudiusResults } from './audius-search';
 import { convertUnits } from './kevo-unit-convert';
-import { flipCoin, pickNumber, rollDice } from './kevo-randomizer';
+import { flipCoin, pickNumber } from './kevo-randomizer';
+import { rollDice } from './kevo-fun';
 import { generatePassword } from './kevo-password';
 import { getPublicIp } from './kevo-ip';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
@@ -1099,10 +1100,10 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       return {
         handled: true,
         actionName: 'roll_dice',
-        speechReply: res.speech,
+        speechReply: res.reply,
         status: 'success',
         verified: true,
-        data: { rolls: res.rolls, total: res.total, count, sides },
+        data: { rolls: res.rolls, total: res.rolls.reduce((a, b) => a + b, 0), count, sides },
       };
     },
   },
