@@ -26,7 +26,9 @@ test('bug and suggestion links open the repo issue templates that exist', () => 
 });
 
 test('tip jar is the voluntary Ko-fi link and nothing is locked behind it', () => {
-  assert.ok(hrefs.includes('https://ko-fi.com/alwaysnforever1'));
+  // Compare parsed host and path, not a raw string (CodeQL js/incomplete-url-substring-sanitization).
+  const tip = hrefs.map(u => new URL(u)).filter(u => u.hostname === 'ko-fi.com');
+  assert.deepEqual(tip.map(u => u.pathname), ['/alwaysnforever1']);
   assert.match(section, /nothing is locked/);
 });
 
