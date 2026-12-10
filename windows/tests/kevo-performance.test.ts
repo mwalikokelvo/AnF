@@ -85,7 +85,10 @@ const BENCHMARK_SUITE: BenchmarkCase[] = [
   {
     category: 'reasoning',
     query: 'Calculate a 15 percent tip on a 60 dollar restaurant bill step by step.',
-    expectedKeywords: ['9', ['dollar', '$']],
+    // The tip tool answers "A 15 percent tip on 60 is 9. The total is 69." — no
+    // "dollar" or "$" in it — and a direct prose answer may say "nine", so the
+    // keyword must accept either the numeral or the word form.
+    expectedKeywords: [['9', 'nine']],
     maxTtfsMs: 5000,
   },
 
@@ -149,7 +152,9 @@ function createBenchmarkAgent(memoryStore: Map<string, string>): {
   const viewHistory: string[] = [];
   const timers: number[] = [];
 
-  const agent = new JarvisVoiceAgent({
+  // Hoisted so the fake askAI below can run executeKevoToolCalls with the same
+  // context the agent itself uses (same pattern as kevo-phrases.test.ts).
+  const context = {
     switchView: (view: string) => { viewHistory.push(view); },
     playMusic: () => {},
     pauseMusic: () => {},
@@ -185,6 +190,9 @@ function createBenchmarkAgent(memoryStore: Map<string, string>): {
         let fullText = '';
         let firstSentenceEmitted = false;
         let toolCallName = '';
+        // Tool-call arguments arrive in streamed chunks; accumulate the whole
+        // call per index so it can be executed after the stream ends.
+        const toolCalls: { id?: string; function: { name: string; arguments: string } }[] = [];
         const reader = resp.body?.getReader();
         if (reader) {
           const decoder = new TextDecoder();
@@ -214,8 +222,19 @@ function createBenchmarkAgent(memoryStore: Map<string, string>): {
                     }
                   }
                 }
-                if (delta?.tool_calls?.[0]?.function?.name) {
-                  toolCallName = delta.tool_calls[0].function.name;
+                if (delta?.tool_calls) {
+                  for (const tc of delta.tool_calls) {
+                    const idx = tc.index ?? 0;
+                    let slot = toolCalls[idx];
+                    if (!slot) {
+                      slot = { function: { name: '', arguments: '' } };
+                      toolCalls[idx] = slot;
+                    }
+                    if (tc.id) slot.id = tc.id;
+                    if (tc.function?.name) slot.function.name = tc.function.name;
+                    if (tc.function?.arguments) slot.function.arguments += tc.function.arguments;
+                  }
+                  toolCallName = toolCalls[0]?.function.name ?? toolCallName;
                 }
               } catch {}
             }
@@ -224,8 +243,21 @@ function createBenchmarkAgent(memoryStore: Map<string, string>): {
         if (!firstSentenceEmitted && options?.onPart && fullText.trim()) {
           options.onPart(fullText.trim());
         }
-        if (toolCallName) {
-          return { text: fullText, actionName: toolCallName };
+        if (toolCalls.length > 0) {
+          // The model answered with a tool call, not prose: a tool-call reply
+          // carries no content, so without executing it the reply is empty and
+          // the keyword checks fail (PR #356: the tip query failed on exactly
+          // this once the model gained the advanced_calc tip tool). Execute it
+          // like kevo-phrases.test.ts does and like production does (main.ts),
+          // and return the spoken result.
+          const reply = parseKevoAskResponse({
+            choices: [{ message: { content: fullText, tool_calls: toolCalls } }],
+          });
+          if (reply.tool_calls && reply.tool_calls.length > 0 && !options?.answerOnly) {
+            const executed = await executeKevoToolCalls(reply.tool_calls, context, options?.onPart);
+            return { text: executed.speechReply || fullText, actionName: executed.actionName };
+          }
+          return { text: fullText, actionName: toolCallName || 'ai_conversation' };
         }
         return { text: fullText, actionName: 'ai_conversation' };
       }
@@ -256,7 +288,9 @@ function createBenchmarkAgent(memoryStore: Map<string, string>): {
       }
       return { text: simText, actionName: 'ai_conversation' };
     },
-  });
+  };
+
+  const agent = new JarvisVoiceAgent(context);
 
   return { agent, viewHistory, timers };
 }
@@ -330,13 +364,13 @@ describe('Kevo Performance Benchmarking & Reasoning Evaluation Suite (Phase 6 St
             const forms = Array.isArray(kw) ? kw : [kw];
             assert.ok(
               forms.some((form) => fullReply.includes(form.toLowerCase())),
-              `Query "${bCase.query}" reply did not contain required keyword "${forms.join('" or "')}". Reply: "${fullReply}"`
+              `Query "${bCase.query}" reply did not contain required keyword "${forms.join('" or "')}". actionName: "${result.actionName}". Reply: "${fullReply}"`
             );
           }
         }
 
         // 3. Grounding & Hygiene assertions: clean text, no raw tags
-        assert.ok(result.speechReply.length > 0, `Query "${bCase.query}" returned empty speechReply`);
+        assert.ok(result.speechReply.length > 0, `Query "${bCase.query}" returned empty speechReply (actionName: "${result.actionName}")`);
         assert.ok(
           !result.speechReply.includes('<tool_call>'),
           `Query "${bCase.query}" leaked raw <tool_call> tag`
