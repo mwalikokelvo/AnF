@@ -1269,6 +1269,15 @@ export class JarvisVoiceAgent {
       const res = generatePassword(len);
       return { handled: true, actionName: 'generate_password', speechReply: res.speech, status: 'success', verified: true, data: res };
     }
+    if (isIpRequest(lower)) {
+      if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: 'get_public_ip', speechReply: 'Online lookups are off.', status: 'failure', verified: false };
+      try {
+        const res = await getPublicIp();
+        return { handled: true, actionName: 'get_public_ip', speechReply: res.speech, status: 'success', verified: true, data: { ip: res.ip } };
+      } catch (err: any) {
+        return { handled: true, actionName: 'get_public_ip', speechReply: `IP lookup failed: ${err?.message || 'unknown error'}`, status: 'failure', verified: false };
+      }
+    }
     const spelling = parseSpellingRequest(lower);
     if (spelling) {
       const res = spelling.phonetic ? phoneticSpelling(spelling.word) : spellWord(spelling.word);

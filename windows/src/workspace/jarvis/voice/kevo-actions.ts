@@ -58,6 +58,7 @@ import { searchAudiusTracks, formatAudiusResults } from './audius-search';
 import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber, rollDice } from './kevo-randomizer';
 import { generatePassword } from './kevo-password';
+import { getPublicIp } from './kevo-ip';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
 import { setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
 import {
@@ -1125,6 +1126,30 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         verified: true,
         data: { password: res.password, length: res.length },
       };
+    },
+  },
+  {
+    name: 'get_public_ip',
+    description: 'Looks up the current public IP address (online, when online lookups are on).',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: Record<string, never>, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('get_public_ip');
+      try {
+        const res = await getPublicIp();
+        return {
+          handled: true,
+          actionName: 'get_public_ip',
+          speechReply: res.speech,
+          status: 'success',
+          verified: true,
+          data: { ip: res.ip },
+        };
+      } catch (err: any) {
+        return lookupFailed('get_public_ip', `IP lookup failed: ${err?.message || String(err)}`);
+      }
     },
   },
   {
