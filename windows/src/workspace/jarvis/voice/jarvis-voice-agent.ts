@@ -433,7 +433,9 @@ export function routineRequestName(text: string): string | null {
   const trimmed = text.trim();
   if (ROUTINE_QUESTION.test(trimmed)) return null;
   const run = ROUTINE_RUN.exec(trimmed);
-  if (run) return run[1].trim();
+  // A routine name is a few words and is not another command: "play Morning Routine" is a song, and "remind me
+  // about my evening routine" or "add stretching to my morning routine" only mention one.
+  if (run && run[1].trim().split(/\s+/).length <= 3 && !COMMAND_START.test(run[1].trim())) return run[1].trim();
   const preset = ROUTINE_PRESET.exec(trimmed);
   return preset ? preset[1].trim() : null;
 }
