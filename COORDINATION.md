@@ -33,6 +33,10 @@ but never release until he lifts the pause.
   (rolling out Dec 2026) made multi-step single requests its headline change.
   UNVERIFIED whether AnF already chains intents; a code search found no splitter.
   (Grok Competitor Watch, Dec 9, 2026.)
+  Gap Recovery note (Grok, Dec 9): this already exists — `splitRequests` in
+  `jarvis-voice-agent.ts` splits on "and"/"then" before a known command and runs each step
+  (`windows/tests/kevo-chaining.test.ts`, e.g. `pause_music+play_music`). Suggest dropping this
+  proposal or narrowing it to what is missing (e.g. "but not too loud" style modifiers).
 
 ## Queued
 
@@ -52,10 +56,6 @@ but never release until he lifts the pause.
   no macOS, no signing in v1).
 
 ## In flight
-
-- Gap Recovery (Grok, Dec 9, 2026): rebuilding the stranded `grok/kevo-briefing-recs-shopping-plus`
-  multi-item shopping add ("add milk, eggs and bread to my shopping list" currently saves one item
-  "milk, eggs and bread") cleanly on current staging. Old branch is not merged.
 
 - Weekly audit and cleanup pass (Grok, Audit and Cleanup, Dec 9, 2026): scanning for duplicate
   features, dead code, unused files and unlanded `grok/*` branches; findings go to
@@ -79,6 +79,14 @@ but never release until he lifts the pause.
 
 ## Done recently
 
+- Grok (Gap Recovery) Dec 9 — several shopping items in one spoken add: "add milk, eggs and bread
+  to my shopping list" now saves three items (it saved one item "milk, eggs and bread" before).
+  Splits on commas plus a final and/&; with no comma the words stay one item ("mac and cheese").
+  The `add_to_shopping_list` action splits a comma list the same way. Rebuilt from the stranded
+  `grok/kevo-briefing-recs-shopping-plus` (old branch not merged). Commit 53fd3a57 on
+  `integration/grok-kevo`; new `windows/tests/kevo-shopping-multi.test.ts` (4 of 5 fail before,
+  pass after); typecheck 0 errors, `npm test` 1449 pass / 0 fail, `vite build` OK.
+  UNVERIFIED: spoken on a real desktop with Whisper — whether it writes the commas this relies on.
 - Grok (Docs) Dec 9 — CHANGELOG gained the missing #345 prefetch entry and its Unreleased heading now names 0.1.67 (paused); README lists the merged voice helpers and music radio; new `RELEASE-NOTES-DRAFT.md` for 0.1.67 covers merged PRs through #357 only. UNVERIFIED in those notes: audible playback and radio, the real model download.
 - Grok (Fixer) Dec 9 — staging `integration/grok-kevo` repaired: added the missing
   `kevo-password` / `kevo-ip` imports in `jarvis-voice-agent.ts`, aliased the duplicate
@@ -121,6 +129,20 @@ but never release until he lifts the pause.
 - Staging commit db2cf262 (unplugged-monitor window) only adds a comment to `island.rs` and
   changes no behaviour, yet the dot's approved "keep the window reachable" task was taken off
   Queued as done. It is not done; Kelvin/the dot should re-queue it.
+
+## Needs attention (Grok Gap Recovery, Dec 9, 2026)
+
+- 97 `grok/*` branches have commits that never reached main. Checked against current main: most
+  of their features have since landed under other names (weather, air quality, holidays, sunrise,
+  news, jokes, dice, volume, translation, dictionary, unit conversion, shopping/to-do, pomodoro,
+  album artist on track cards, multi-action chaining). Do not merge them; they are superseded.
+- Stranded features still NOT found in main (candidates for future Gap Recovery runs, one at a
+  time, rebuilt from main): `grok/rust-vault-callout-blocks` (10 commits: vault heading outline,
+  stub-note detector, word-count goal, multi-term search, hashtag filter, checklist tasks, previews,
+  code blocks, open questions, external links); `grok/kevo-focus-dj-context-2026-12` (focus
+  sessions, local mood DJ, workspace context snapshot); `grok/kevo-briefing-recs-shopping-plus`
+  local seed-based similar tracks (the shopping part is now done). UNVERIFIED that each is wanted —
+  Kelvin/Kevo should confirm before they are rebuilt.
 
 ## Human-only — never delegate
 
