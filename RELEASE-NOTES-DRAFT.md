@@ -1,0 +1,40 @@
+# AnF 0.1.67 — release notes (DRAFT)
+
+**Status: draft. Release 0.1.67 is paused by Kelvin and nothing here has been published.**
+Source: pull requests merged to `main` up to #357 (Dec 10, 2026). Items on `integration/grok-kevo` that are not merged are left out.
+
+"Tested" below means automated tests passed (the suite stood at 1,385 passing when this was drafted). Nothing in the music or download items has been run on a real desktop yet; those are marked UNVERIFIED.
+
+## New: Kevo by voice
+
+- Productivity: Pomodoro, alarms, a to-do list, habits with streaks, a stopwatch, days-until date math (#333, #336).
+- Weather and time: seven-day forecast, rain chance, sunrise and sunset, air quality, next holiday (#332, #343).
+- Markets, scores and news: crypto prices, stock quotes, football scores, Hacker News top stories (#339, #348).
+- System: battery and system status, advanced calculator, clipboard read and write (#340).
+- One sentence can run two actions, for example "pause the music and tell me the time" (#343).
+- Online answers use no-key public services and say so when a service is unreachable instead of guessing.
+
+## New: Music
+
+- Voice playlist builder, shuffle and repeat, listening stats (#337); lyrics, podcast search, Spotify web search (#338).
+- Mood and DJ queue, internet radio search, online discovery (#344); local artist radio from the track now playing (#349).
+- Live internet radio streams chunk by chunk in the desktop app (#350). UNVERIFIED: no station has been listened to on a real machine.
+- The next stream track is warmed while the current one plays (#345). UNVERIFIED: audible track-to-track gap not checked on a real desktop.
+- Streamed tracks survive a reload (#331) and direct streams are checked to be audio before playback (#351).
+- 30-second preview clips are gone; only full songs play (#354).
+
+## New: First-run setup
+
+- A "Set up offline AI" card offers the one-time 5.78 GB model download with progress, Cancel and Resume (#346). UNVERIFIED: the real download has not been run on Windows.
+- Qwen3 0.6B and 1.7B can be downloaded in Settings > Offline models (see CHANGELOG).
+
+## Fixes
+
+- Music: prefetch guard release is scoped to its own id (#353).
+- Build: Tauri 2.13 with gtk 0.19 (#335); `prepare-linux` works as a non-root user (#334).
+- CI only (no user-facing change): phrase-gate and perf-gate harness fixes (#341, #342, #357).
+
+## Still open before release
+
+- Hear music and radio on a real desktop; run the model download on Windows (both in `COORDINATION.md` Queued).
+- Kelvin lifts the 0.1.67 pause.
