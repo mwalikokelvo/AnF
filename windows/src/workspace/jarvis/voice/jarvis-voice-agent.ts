@@ -108,6 +108,10 @@ export interface JarvisActionContext {
   previousTrack?: () => void;
   /** Returns the currently playing or loaded music track from Music Hub, or null if nothing is playing. */
   getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string } | null;
+  /** Seeks the current track by a relative number of seconds (positive forward, negative back). Returns true if a track was seeking. */
+  seekRelative?: (seconds: number) => boolean;
+  /** Seeks the current track to the start. Returns true if done. */
+  seekToStart?: () => boolean;
   /** The Music Hub library as plain track metadata, for "play something like this". Empty when the hub has no tracks. */
   getMusicLibrary?: () => TrackMeta[];
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
@@ -1735,6 +1739,32 @@ export class JarvisVoiceAgent {
         const summary = await this.context.searchVault(vaultQuery);
         return { handled: true, actionName: 'search_vault', speechReply: summary };
       }
+    }
+
+    // Jump inside the current track: "skip ahead 30 seconds", "go back 10 seconds", "start this song over".
+    const seekAhead = lower.match(/^(?:skip ahead|go forward|jump ahead|forward)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
+    const seekBack = lower.match(/^(?:go back|skip back|back)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
+    const seekStart = /^(?:start (?:this |the )?(?:song|track) over|restart (?:this |the )?(?:song|track)|start over)$/.test(lower);
+    if (seekAhead || seekBack || seekStart) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : { title: 'current' };
+      if (!track) {
+        return { handled: true, actionName: 'seek_track', speechReply: 'Nothing playing right now, sir.', status: 'failure', verified: false };
+      }
+      if (seekStart) {
+        if (this.context.seekToStart) {
+          this.context.seekToStart();
+          return { handled: true, actionName: 'seek_track', speechReply: 'Starting this song over, sir.', status: 'success', verified: true };
+        }
+      } else if (seekAhead && this.context.seekRelative) {
+        const secs = parseInt(seekAhead[1], 10);
+        this.context.seekRelative(secs);
+        return { handled: true, actionName: 'seek_track', speechReply: `Skipping ahead ${secs} seconds, sir.`, status: 'success', verified: true };
+      } else if (seekBack && this.context.seekRelative) {
+        const secs = parseInt(seekBack[1], 10);
+        this.context.seekRelative(-secs);
+        return { handled: true, actionName: 'seek_track', speechReply: `Going back ${secs} seconds, sir.`, status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'seek_track', speechReply: 'Seeking is not available right now, sir.', status: 'failure', verified: false };
     }
 
     // "Can you skip this song?" is a request; "should I skip this song?" and "please don't skip it" are not.
