@@ -83,7 +83,8 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- (none)
+- PR #363 CodeQL: 1 high alert `js/incomplete-url-substring-sanitization` at
+  `windows/tests/settings-feedback-links.test.ts:29` — Grok (Bug Fix), Dec 10, 2026.
 
 ## Done recently
 
