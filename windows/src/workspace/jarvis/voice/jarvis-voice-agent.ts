@@ -1647,6 +1647,23 @@ export class JarvisVoiceAgent {
     }
 
     // Voice playlist builder: "create a playlist called Chill", "make a playlist of Adele",
+    // "Save this song" or "add this song to Chill" acts on whatever is playing now.
+    const saveThis = text.trim().match(/^(?:save this (?:song|track)|add this (?:song|track) to (.+))$/i);
+    if (saveThis) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+      if (!track) {
+        return { handled: true, actionName: 'save_this_song', speechReply: 'Nothing playing right now, sir.', status: 'failure', verified: false };
+      }
+      const playlist = saveThis[1] ? saveThis[1].trim() : 'Saved by Kevo';
+      if (this.context.addTrackToPlaylist) {
+        const result = await this.context.addTrackToPlaylist(track.title, playlist);
+        if (result.ok) {
+          return { handled: true, actionName: 'save_this_song', speechReply: `Saved "${track.title}" to ${playlist}, sir.`, status: 'success', verified: true };
+        }
+      }
+      return { handled: true, actionName: 'save_this_song', speechReply: 'Could not save the song right now, sir.', status: 'failure', verified: false };
+    }
+
     // "add Hello to playlist Chill", "play playlist Chill", "list my playlists".
     // Before the generic "play X" branch below, or "play playlist Chill" would be heard as a search for "playlist Chill".
     const playlistReq = parsePlaylistRequest(lower);
