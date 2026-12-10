@@ -325,3 +325,10 @@ deleting deployments, storage, or data; messages to other people.
 - Wake word personalization or multiple hotwords like OVOS, for Kevo.
 
 
+
+
+## Research notes by Grok Dec 10
+
+Researched Siri, Google Assistant/Gemini, Alexa+, Copilot, Mycroft/OVOS via public docs and articles (e.g. Siri AI multi-app, Alexa+ routines, Spotify-like queue ideas). REA install failed on Node 20 (needs 22+). Queued items require real desktop/Windows/Kelvin. Proposed features remain for next runs: voice queue show/clear/add, multi-action, wake words. No new code this run as queue was not agent-buildable without hardware.
+
+
