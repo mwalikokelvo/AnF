@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPasswordRequest, parsePasswordLength, generatePassword } from '../src/workspace/jarvis/voice/kevo-password';
+import { isPasswordRequest, parsePasswordLength, generatePassword, secureRandom } from '../src/workspace/jarvis/voice/kevo-password';
 
 describe('Kevo password generator', () => {
   it('detects password requests', () => {
@@ -21,5 +21,20 @@ describe('Kevo password generator', () => {
     assert.equal(res.password.length, 10);
     assert.equal(res.length, 10);
     assert.ok(res.speech.includes('10-character'));
+  });
+
+  it('uses the platform CSPRNG by default, not Math.random', () => {
+    const real = Math.random;
+    let mathCalls = 0;
+    Math.random = () => { mathCalls++; return 0; };
+    try {
+      const res = generatePassword(32);
+      assert.equal(res.password.length, 32);
+      assert.equal(mathCalls, 0);
+      assert.notEqual(res.password, 'A'.repeat(32));
+    } finally {
+      Math.random = real;
+    }
+    for (let i = 0; i < 1000; i++) { const r = secureRandom(); assert.ok(r >= 0 && r < 1); }
   });
 });

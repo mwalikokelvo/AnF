@@ -17,7 +17,7 @@ describe('Kevo public IP', () => {
       return { ok: true, status: 200, json: async () => ({ ip: '203.0.113.42' }) };
     });
     assert.equal(ip, '203.0.113.42');
-    assert.ok(sent[0].includes('api.ipify.org'));
+    assert.equal(new URL(sent[0]).hostname, 'api.ipify.org');
     await assert.rejects(fetchPublicIp(async () => ({ ok: false, status: 500, json: async () => ({}) })), /answered 500/);
   });
 });

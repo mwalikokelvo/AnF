@@ -26,7 +26,12 @@ export function parsePasswordLength(lower: string): number {
   return Math.min(64, Math.max(8, n));
 }
 
-export function generatePassword(length = 12, random: () => number = Math.random): PasswordResult {
+/** Uniform float in [0, 1) from the platform CSPRNG; passwords must never come from Math.random. */
+export function secureRandom(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] / 0x100000000;
+}
+
+export function generatePassword(length = 12, random: () => number = secureRandom): PasswordResult {
   const len = Math.min(64, Math.max(8, length));
   let password = '';
   for (let i = 0; i < len; i++) {
