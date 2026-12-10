@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JarvisVoiceAgent, splitRequests } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
+import { parseRadioSearchRequest } from '../src/workspace/jarvis/voice/kevo-radio-search';
 
 describe('Kevo multi-action chaining: splitting', () => {
   it('splits two commands joined by "and" or "and then"', () => {
@@ -53,6 +54,41 @@ describe('Kevo multi-action chaining: splitting', () => {
       'tell me about the birds and the bees',
       'add milk and eggs to my shopping list',
     ]) assert.deepEqual(splitRequests(one), [one], one);
+  });
+
+  it('splits a trailing volume modifier off as its own volume step', () => {
+    const cases: [string, string[]][] = [
+      ['play jazz radio, but not too loud', ['play jazz radio', 'turn the volume down a bit']],
+      ['play jazz radio but not too loud', ['play jazz radio', 'turn the volume down a bit']],
+      ['play jazz radio, not too loud', ['play jazz radio', 'turn the volume down a bit']],
+      ['play jazz radio, but not too loudly', ['play jazz radio', 'turn the volume down a bit']],
+      ['set a timer for five minutes, quietly', ['set a timer for five minutes', 'turn the volume down a bit']],
+      ['pause the music and set a timer, quietly', ['pause the music', 'set a timer', 'turn the volume down a bit']],
+      ['play music, but not too loud and tell me the time', ['play music', 'tell me the time', 'turn the volume down a bit']],
+      ['play music, softly', ['play music', 'turn the volume down a bit']],
+      ['play music, keep it down', ['play music', 'turn the volume down a bit']],
+      ['play music, a bit quieter', ['play music', 'turn the volume down a bit']],
+      ['play music, at a low volume', ['play music', 'turn the volume down a bit']],
+      ['play music, loudly', ['play music', 'turn the volume up a bit']],
+      ['play jazz, nice and loud', ['play jazz', 'turn the volume up a bit']],
+      ['play music, a little louder', ['play music', 'turn the volume up a bit']],
+    ];
+    for (const [input, expected] of cases) assert.deepEqual(splitRequests(input), expected, input);
+  });
+
+  it('does not strip a modifier without a comma or "but", or a bare volume command', () => {
+    for (const one of [
+      'play say it loudly',
+      'play music loudly',
+      'turn it down a bit',
+      'turn the volume down',
+      'quietly',
+    ]) assert.deepEqual(splitRequests(one), [one], one);
+  });
+
+  it('leaves the radio search query clean once the modifier is split off', () => {
+    const [first] = splitRequests('play jazz radio, but not too loud');
+    assert.deepEqual(parseRadioSearchRequest(first), { query: 'jazz' });
   });
 });
 
@@ -143,5 +179,53 @@ describe('Kevo multi-action chaining: voice', () => {
     assert.equal(res.actionName, 'play_music+music_shuffle');
     assert.match(res.speechReply, /Shuffle on, sir\./);
     assert.equal(res.status, 'success');
+  });
+
+  it('runs a trailing "but not too loud" as a volume step after playing', async () => {
+    let played = false;
+    let level = 50;
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      playMusic: () => { played = true; },
+      setMusicVolume: (change: { kind: string }) => {
+        if (change.kind === 'down') level -= 10;
+        if (change.kind === 'up') level += 10;
+        return level;
+      },
+    } as any);
+    const res = await agent.processVoiceInput('play music, but not too loud');
+    assert.equal(played, true);
+    assert.equal(level, 40);
+    assert.equal(res.actionName, 'play_music+volume_down');
+    assert.match(res.speechReply, /Resuming your music, sir\./);
+    assert.match(res.speechReply, /Music volume 40 percent\./);
+    assert.equal(res.status, 'success');
+  });
+
+  it('runs a trailing "quietly" as a volume step after the timer', async () => {
+    let paused = false;
+    let level = 50;
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      pauseMusic: () => { paused = true; },
+      announce: () => {},
+      setMusicVolume: (change: { kind: string }) => {
+        if (change.kind === 'down') level -= 10;
+        if (change.kind === 'up') level += 10;
+        return level;
+      },
+    } as any);
+    try {
+      const res = await agent.processVoiceInput('pause the music and set a timer for five minutes, quietly');
+      assert.equal(paused, true);
+      assert.equal(level, 40);
+      assert.equal(res.actionName, 'pause_music+timer_set+volume_down');
+      assert.match(res.speechReply, /Music paused, sir\./);
+      assert.match(res.speechReply, /Timer set for 5 minutes\./);
+      assert.match(res.speechReply, /Music volume 40 percent\./);
+      assert.equal(res.status, 'success');
+    } finally {
+      agent.dispose();
+    }
   });
 });
