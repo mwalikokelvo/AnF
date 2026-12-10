@@ -58,7 +58,7 @@ import {
   cancelDailyBriefingSchedule,
 } from './jarvis-schedule';
 import {
-  addToShoppingList,
+  addItemsToShoppingList,
   listShoppingList,
   clearShoppingList,
   removeFromShoppingList,
@@ -933,7 +933,7 @@ export class JarvisVoiceAgent {
       if (this.context.dryRun) {
         return { handled: true, actionName: 'add_to_shopping_list', speechReply: `Added ${item} to your shopping list.`, status: 'success', verified: true };
       }
-      const reply = addToShoppingList(item);
+      const reply = addItemsToShoppingList(item);
       return { handled: true, actionName: 'add_to_shopping_list', speechReply: reply, status: 'success', verified: true };
     }
     const listShopMatch = /^(?:what(?:'s|\s+is)\s+on\s+(?:the\s+|my\s+)?(?:shopping|grocery)\s+list|(?:list|read|show|check)\s+(?:the\s+|my\s+)?(?:shopping|grocery)\s+list)$/i.exec(shopText);

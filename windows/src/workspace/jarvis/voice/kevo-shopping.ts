@@ -70,3 +70,38 @@ export function removeFromShoppingList(item: string): string {
   setStoredList(next);
   return `Removed ${clean} from your shopping list. ${next.length} ${next.length === 1 ? 'item' : 'items'} left, sir.`;
 }
+
+/**
+ * The items in one spoken add, split on commas: "milk, eggs and bread" gives milk, eggs, bread.
+ * Without a comma the words stay one item, so "mac and cheese" or "salt and pepper" is not split.
+ */
+export function splitShoppingItems(text: string): string[] {
+  const clean = String(text || '').trim();
+  if (!clean.includes(',')) return clean ? [clean] : [];
+  const parts = clean.split(/\s*,\s*/);
+  const last = parts.pop() || '';
+  parts.push(...last.replace(/^(?:and|&)\s+/i, '').split(/\s+(?:and|&)\s+/i));
+  return parts.map((p) => p.replace(/^(?:and|&)\s+/i, '').trim()).filter(Boolean);
+}
+
+function joinSpoken(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** Adds every item in one spoken add ("milk, eggs and bread") and answers in one line. */
+export function addItemsToShoppingList(text: string): string {
+  const items = splitShoppingItems(text);
+  if (items.length < 2) return addToShoppingList(items[0] || '');
+  const added: string[] = [];
+  const already: string[] = [];
+  for (const item of items) {
+    const before = getStoredList().length;
+    addToShoppingList(item);
+    (getStoredList().length > before ? added : already).push(item);
+  }
+  const count = getStoredList().length;
+  const total = `You now have ${count} ${count === 1 ? 'item' : 'items'}, sir.`;
+  if (!added.length) return `${joinSpoken(already)} ${already.length === 1 ? 'is' : 'are'} already on your shopping list, sir.`;
+  const skipped = already.length ? ` ${joinSpoken(already)} ${already.length === 1 ? 'was' : 'were'} already on it.` : '';
+  return `Added ${joinSpoken(added)} to your shopping list.${skipped} ${total}`;
+}

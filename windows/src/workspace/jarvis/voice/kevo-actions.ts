@@ -108,7 +108,7 @@ import {
   getDailyBriefingSchedule,
 } from './jarvis-schedule';
 import {
-  addToShoppingList,
+  addItemsToShoppingList,
   listShoppingList,
   clearShoppingList,
   removeFromShoppingList,
@@ -2709,7 +2709,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     parameters: {
       type: 'object',
       properties: {
-        item: { type: 'string', description: 'Item name to add (e.g. "milk", "eggs", "coffee")' },
+        item: { type: 'string', description: 'Item name to add (e.g. "milk", "coffee"); several items comma-separated (e.g. "milk, eggs, bread")' },
       },
       required: ['item'],
     },
@@ -2723,7 +2723,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           verified: true,
         };
       }
-      const reply = addToShoppingList(args?.item);
+      const reply = addItemsToShoppingList(args?.item);
       return {
         handled: true,
         actionName: 'add_to_shopping_list',
