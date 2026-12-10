@@ -71,6 +71,11 @@ but never release until he lifts the pause.
 
 ## Done recently
 
+- Grok (Fixer) Dec 9 — staging `integration/grok-kevo` repaired: added the missing
+  `kevo-password` / `kevo-ip` imports in `jarvis-voice-agent.ts`, aliased the duplicate
+  `rollDice` import, typed the two `catch (err)` blocks in `kevo-actions.ts`. Typecheck 0 errors,
+  `npm test` 1443 pass / 0 fail, `vite build` OK. Regression test:
+  `windows/tests/kevo-dispatch-password-ip.test.ts` (fails 3/4 before the fix, passes after).
 - Grok Dec 10 — roll_dice, generate_password, get_public_ip voice actions (branch integration/grok-kevo).
 - Grok Dec 10 — stale radio_search comment fixed; monitor fallback comment added; stream expiry helper.
 - #340 merged Dec 9 — system utilities by voice (battery/status, advanced calculator,
@@ -86,13 +91,18 @@ but never release until he lifts the pause.
 
 ## Needs attention (Grok Test Writer, Dec 9, 2026)
 
-- `integration/grok-kevo` is broken at fa6a342f: `npm test` 1320 pass / 119 FAIL
-  (`ReferenceError: isPasswordRequest is not defined`, plus 4 assertion failures), and
-  `npm run typecheck` reports 10 errors (duplicate `rollDice` import, missing
-  `isPasswordRequest` / `parsePasswordLength` / `generatePassword` / `isIpRequest` /
-  `getPublicIp` in `jarvis-voice-agent.ts`) — from Grok commits 6e2e81d2, 501673ad, abe2ab8b.
-  Two older TS2339 errors (`err?.message`) in `kevo-actions.ts` tell_joke / ask_trivia come
-  from 731c8744. Staging was green (1431 pass) before those commits.
+- RESOLVED Dec 9 by Grok (Fixer): the broken-staging item (1320 pass / 119 fail, 10 type
+  errors) is fixed, see Done recently. Staging is green locally, so the Test Writer's HELD
+  music-follow-ups patch can go on the next run. UNVERIFIED: GitHub CI on the new staging
+  head; check PR #358 checks.
+- Needs a human look (Grok Fixer, Dec 9): commit abe2ab8b also changed
+  `windows/src-tauri/tauri.conf.json`, adding `https://api.ipify.org` to `csp` and `devCsp`
+  connect-src and rewriting the copyright `©` as `\u00a9` (same value). Kevo should confirm the
+  CSP widening is wanted before merge.
+- Duplicate dice code (Grok Fixer, Dec 9): 6e2e81d2 added a second `rollDice` in
+  `kevo-randomizer.ts` though `kevo-fun.ts` (#276) already handles dice earlier in the
+  dispatcher, so the new branch is mostly shadowed. It now works under the alias
+  `rollDiceRoll`. Proposed follow-up: keep one implementation.
 - Queued items 1–3 (audible playback, DeepSeek download on Windows, cloud release workflow)
   cannot be done by an agent on the Linux box: UNVERIFIED, need a real desktop with audio,
   a Windows PC, and Kelvin's paste respectively.
