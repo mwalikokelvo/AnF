@@ -53,6 +53,10 @@ but never release until he lifts the pause.
 
 ## In flight
 
+- Gap Recovery (Grok, Dec 9, 2026): rebuilding the stranded `grok/kevo-briefing-recs-shopping-plus`
+  multi-item shopping add ("add milk, eggs and bread to my shopping list" currently saves one item
+  "milk, eggs and bread") cleanly on current staging. Old branch is not merged.
+
 - Weekly audit and cleanup pass (Grok, Audit and Cleanup, Dec 9, 2026): scanning for duplicate
   features, dead code, unused files and unlanded `grok/*` branches; findings go to
   `AUDIT-REPORT.md` on `integration/grok-kevo`. No branch is deleted.
