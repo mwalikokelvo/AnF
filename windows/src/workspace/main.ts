@@ -20,6 +20,7 @@ import {libraryCard,refreshLibrary,libraryControls} from './library';
 import {createDashboard,foldGuidance} from './dashboard';
 import {captureText,dayName} from './dashboard-data';
 import {createReader} from './reader';
+import {readAloudDraft} from './read-aloud';
 import {createVirtualList,debounce} from './virtual-list';
 import {createLazyViewRegistry} from './lazy-views';
 import {neuralSpeechEnabled,neuralSpeechToggleAvailable,setNeuralSpeechEnabled} from './neural-speech';
@@ -218,7 +219,7 @@ function renderSources(){reader.close();renderFollowups();sourceList.replaceChil
 function renderEvidence(items:Evidence[]){evidenceList.replaceChildren();if(!items.length)return;evidenceList.append(h('h3',{text:'Check the evidence used for this answer'}),h('p',{class:'hint',text:'These excerpts were sent to the local model. Citations in its reply can still be wrong. Open each excerpt to check the words and page.'}),...items.map(e=>h('details',{},h('summary',{text:`[${e.id}] ${e.sourceName}${e.page?' · page '+e.page:''}${e.ocr?' · OCR':''}`}),h('pre',{text:e.text}),...(e.sourceName.startsWith('https://')?[h('button',{text:'Open source website',onclick:()=>void invoke('open_url',{url:e.sourceName})})]:[]))));}
 function refreshSpeechVoices(){const synth=window.speechSynthesis;if(!synth)return;speechVoice.replaceChildren(h('option',{value:'',text:'System default voice'}),...synth.getVoices().map((v,i)=>h('option',{value:String(i),text:`${v.name}${v.lang?` · ${v.lang}`:''}`})));}
 if('speechSynthesis'in window){refreshSpeechVoices();window.speechSynthesis.addEventListener('voiceschanged',refreshSpeechVoices);}
-function readAloud(){const text=draft.value.trim();if(!text)throw Error('Write or generate text first.');if(!('speechSynthesis'in window))throw Error('Windows read-aloud voices are unavailable in this WebView.');const synth=window.speechSynthesis;synth.cancel();const voice=speechVoice.value? synth.getVoices()[Number(speechVoice.value)]:undefined;const utterance=new SpeechSynthesisUtterance(text);if(voice)utterance.voice=voice;utterance.rate=0.96;utterance.pitch=1;synth.speak(utterance);status.textContent='Reading aloud with the selected Windows voice. Punctuation is preserved.';}
+function readAloud(){readAloudDraft({text:draft.value,voiceIndex:speechVoice.value,synth:('speechSynthesis' in window)?window.speechSynthesis:null,onStatus:m=>{status.textContent=m;}});}
 function stopReading(){window.speechSynthesis?.cancel();status.textContent='Read-aloud stopped.';}
 function printDraftPdf(){
   if(!draft.value.trim())throw Error('Write or generate text first.');

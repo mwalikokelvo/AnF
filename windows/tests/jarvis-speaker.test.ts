@@ -17,7 +17,7 @@ describe('Kevo speech stream', () => {
     spoken = [];
     finishCurrent = null;
     saved = { window: g.window, SpeechSynthesisUtterance: g.SpeechSynthesisUtterance };
-    g.SpeechSynthesisUtterance = class { onend: (() => void) | null = null; onerror: (() => void) | null = null; constructor(public text: string) {} };
+    g.SpeechSynthesisUtterance = class { onstart: (() => void) | null = null; onend: (() => void) | null = null; onerror: (() => void) | null = null; constructor(public text: string) {} };
     g.window = {
       speechSynthesis: {
         getVoices: () => [{ name: 'Test', lang: 'en-US', localService: true }],
@@ -61,6 +61,54 @@ describe('Kevo speech stream', () => {
     await stream.end();
     assert.deepEqual(spoken, ['Only sentence.']);
     assert.deepEqual(events, ['start', 'end']);
+    assert.equal(speaker.getIsSpeaking(), false);
+  });
+
+  it('a voice that never starts resolves promptly and reports the failure', async () => {
+    const errors: string[] = [];
+    const events: string[] = [];
+    // The engine accepts the utterance but never fires onstart/onend/onerror: the old code waited forever.
+    g.window.speechSynthesis.speak = (u: any) => { spoken.push(u.text); };
+    const speaker = new JarvisSpeaker({
+      onStart: () => events.push('start'),
+      onEnd: () => events.push('end'),
+      onError: (m) => errors.push(m),
+      speakStartTimeoutMs: 30,
+    });
+    const stream = speaker.beginStream();
+    stream.push('Hello there.');
+    const started = Date.now();
+    await stream.end();
+    assert.ok(Date.now() - started < 2000, 'the wedged reply ends promptly instead of hanging');
+    assert.equal(errors.length, 1, 'the failure is surfaced once');
+    assert.match(errors[0], /couldn't speak/i);
+    assert.deepEqual(events, ['start', 'end']);
+    assert.equal(speaker.getIsSpeaking(), false);
+  });
+
+  it('a voice that always errors reports once instead of churning through every sentence', async () => {
+    const errors: string[] = [];
+    g.window.speechSynthesis.speak = (u: any) => { spoken.push(u.text); u.onerror?.(); };
+    const speaker = new JarvisSpeaker({ onError: (m) => errors.push(m), speakStartTimeoutMs: 1000 });
+    const stream = speaker.beginStream();
+    stream.push('First sentence. Second sentence.');
+    await stream.end();
+    assert.equal(spoken.length, 1, 'the stream stops after the first failed sentence');
+    assert.equal(errors.length, 1);
+    assert.equal(speaker.getIsSpeaking(), false);
+  });
+
+  it('no speech engine ends the stream with an error instead of discarding the reply', async () => {
+    const errors: string[] = [];
+    const { speechSynthesis, ...windowWithoutSpeech } = g.window;
+    void speechSynthesis;
+    g.window = windowWithoutSpeech;
+    const speaker = new JarvisSpeaker({ onError: (m) => errors.push(m) });
+    const stream = speaker.beginStream();
+    stream.push('Hello there.');
+    await stream.end();
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /unavailable/i);
     assert.equal(speaker.getIsSpeaking(), false);
   });
 });

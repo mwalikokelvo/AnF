@@ -303,6 +303,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     void speaker.speak(text).then(() => { if (pending.length && !thinking && !speaker.getIsSpeaking()) sayPending(); });
   }
   const reportState = kevoHudReporter(invoke);
+  /** Last speech failure to show in the pill line until Kevo speaks again. */
+  let speechError: string | null = null;
   /** Shows on the orb, and tells the float HUD, what Kevo is doing right now. */
   const refresh = () => {
     const state = kevoState({
@@ -312,11 +314,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     reportState(state);
     kevoLinkBus.setState({
       state: state === 'listening' ? 'listening' : state === 'thinking' ? 'thinking' : state === 'speaking' ? 'speaking' : state === 'off' ? 'off' : 'idle',
-      line: state === 'listening' ? 'Listening…' : state === 'thinking' ? 'Thinking…' : state === 'speaking' ? 'Speaking…' : 'Kevo Online',
+      line: state === 'listening' ? 'Listening…' : state === 'thinking' ? 'Thinking…' : state === 'speaking' ? 'Speaking…' : speechError ?? 'Kevo Online',
     });
   };
   const speaker = new JarvisSpeaker({
     onStart: () => {
+      speechError = null;
       markSpoken?.();
       refresh();
       clearTimeout(unmuteTimer);
@@ -331,6 +334,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         listener.setMuted(false);
         listener.keepAwake();
       }, 400);
+    },
+    onError: (message) => {
+      speechError = message;
+      hud.setReply(message);
+      refresh();
     },
   });
 

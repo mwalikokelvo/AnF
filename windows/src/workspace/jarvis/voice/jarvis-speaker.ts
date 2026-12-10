@@ -145,6 +145,10 @@ function cancelSpeech(): void {
 export interface JarvisSpeakerOptions {
   onStart?: () => void;
   onEnd?: () => void;
+  /** Called once per reply when Kevo cannot be heard: a sentence wedged, errored, or speech is unavailable. */
+  onError?: (message: string) => void;
+  /** ms to wait for a sentence to start sounding before the voice is treated as wedged. Default 5000. */
+  speakStartTimeoutMs?: number;
   duckAudio?: (duck: boolean) => void;
   /** Play ~1s identity cue before every reply. Default false: the cue plays on the wake word instead. */
   identityCue?: boolean;
@@ -159,6 +163,8 @@ export class JarvisSpeaker {
   private audioEl: HTMLAudioElement | null = null;
   private onStart?: () => void;
   private onEnd?: () => void;
+  private onError?: (message: string) => void;
+  private speakStartTimeoutMs: number;
   private duckAudio?: (duck: boolean) => void;
   private identityCue: boolean;
   private onPushReference?: (samples: number[]) => void | Promise<void>;
@@ -171,6 +177,8 @@ export class JarvisSpeaker {
   constructor(options?: JarvisSpeakerOptions) {
     this.onStart = options?.onStart;
     this.onEnd = options?.onEnd;
+    this.onError = options?.onError;
+    this.speakStartTimeoutMs = options?.speakStartTimeoutMs ?? 5000;
     this.duckAudio = options?.duckAudio;
     this.identityCue = options?.identityCue === true;
     this.onPushReference = options?.onPushReference;
@@ -266,8 +274,11 @@ export class JarvisSpeaker {
           await new Promise<void>((resolve) => { this.streamWake = resolve; }); // the next sentence, the end, or stop()
           continue;
         }
-        if (!canSpeak) continue;
-        await new Promise<void>((resolve) => {
+        if (!canSpeak) { this.onError?.("Kevo couldn't speak — speech is unavailable on this device."); break; }
+        const spoken = await new Promise<boolean>((resolve) => {
+          let settled = false;
+          let watchdog: ReturnType<typeof setTimeout> | undefined;
+          const finish = (ok: boolean) => { if (settled) return; settled = true; if (watchdog !== undefined) clearTimeout(watchdog); resolve(ok); };
           const utterance = new SpeechSynthesisUtterance(part);
           if (voice) {
             utterance.voice = voice;
@@ -275,11 +286,14 @@ export class JarvisSpeaker {
           }
           utterance.rate = tone.rate;
           utterance.pitch = tone.pitch;
-          utterance.onstart = () => { const waiting = this.soundStartWaiters; this.soundStartWaiters = []; for (const w of waiting) w(); };
-          utterance.onend = () => resolve();
-          utterance.onerror = () => resolve();
-          window.speechSynthesis.speak(utterance);
+          utterance.onstart = () => { if (settled) return; if (watchdog !== undefined) clearTimeout(watchdog); const waiting = this.soundStartWaiters; this.soundStartWaiters = []; for (const w of waiting) w(); };
+          utterance.onend = () => finish(true);
+          utterance.onerror = () => finish(false);
+          // A voice that never starts must not wedge the reply: cancel the stuck utterance and report it.
+          watchdog = setTimeout(() => { cancelSpeech(); finish(false); }, this.speakStartTimeoutMs);
+          try { window.speechSynthesis.speak(utterance); } catch { finish(false); }
         });
+        if (!spoken) { this.onError?.("Kevo couldn't speak — check installed voices."); break; }
       }
       if (token === this.utteranceToken) this.finishSpeaking();
     })();

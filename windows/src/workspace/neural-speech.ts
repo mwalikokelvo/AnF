@@ -36,6 +36,8 @@ export class NullTtsProvider implements TtsProvider {
 export interface VoiceStudioProviderOptions {
   serverUrl?: string;
   model?: string;
+  /** ms before a synthesis request is aborted. Default 30000. */
+  timeoutMs?: number;
 }
 
 /**
@@ -45,10 +47,12 @@ export interface VoiceStudioProviderOptions {
 export class VoiceStudioTtsProvider implements TtsProvider {
   private serverUrl: string;
   private model: string;
+  private timeoutMs: number;
 
   constructor(options: VoiceStudioProviderOptions = {}) {
     this.serverUrl = options.serverUrl || 'http://localhost:3900';
     this.model = options.model || 'tts-1';
+    this.timeoutMs = options.timeoutMs ?? 30000;
   }
 
   async isHealthy(): Promise<boolean> {
@@ -69,18 +73,35 @@ export class VoiceStudioTtsProvider implements TtsProvider {
       response_format: format,
     });
 
-    const res = await fetch(`${this.serverUrl}/v1/audio/speech`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
+    // A hung local server must become a throw (→ the caller's 'fallback' path), never a hang: abort the
+    // request and race the fetch, so even a fetch that ignores the signal cannot block forever.
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const res = await Promise.race([
+        fetch(`${this.serverUrl}/v1/audio/speech`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          signal: controller.signal,
+        }),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error(`VoiceStudio synthesis timed out after ${this.timeoutMs} ms`));
+          }, this.timeoutMs);
+        }),
+      ]);
 
-    if (!res.ok) {
-      throw new Error(`VoiceStudio synthesis failed: HTTP ${res.status}`);
+      if (!res.ok) {
+        throw new Error(`VoiceStudio synthesis failed: HTTP ${res.status}`);
+      }
+
+      const buffer = await res.arrayBuffer();
+      return new Uint8Array(buffer);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
-
-    const buffer = await res.arrayBuffer();
-    return new Uint8Array(buffer);
   }
   }
 

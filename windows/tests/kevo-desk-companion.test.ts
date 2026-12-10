@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test';
+import { describe, it, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 class FakeNode {
@@ -383,5 +383,68 @@ describe('Kevo Phase 8 Step 8.5: Automated Verification & Desk Companion Test Su
     assert.strictEqual(rendered.includes('18,740'), false);
     assert.strictEqual(rendered.includes('$475'), false);
     assert.strictEqual(rendered.includes('24,500'), false);
+  });
+});
+
+describe('Kevo Phase 8: desk companion local speech recovers from a failed voice', () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  let spoken: any[];
+  let fire: ((u: any) => void) | null;
+  let savedWindow: unknown;
+  let savedUtterance: unknown;
+
+  beforeEach(() => {
+    spoken = [];
+    fire = null;
+    savedWindow = g.window;
+    savedUtterance = g.SpeechSynthesisUtterance;
+    g.SpeechSynthesisUtterance = class {
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(public text: string) {}
+    };
+    g.window = {
+      speechSynthesis: {
+        getVoices: () => [],
+        cancel: () => {},
+        speak: (u: any) => { spoken.push(u); fire?.(u); },
+      },
+    };
+  });
+  afterEach(() => {
+    g.window = savedWindow;
+    g.SpeechSynthesisUtterance = savedUtterance;
+  });
+
+  it('an utterance error returns the companion to idle instead of sticking on Speaking…', async () => {
+    fire = (u) => { u.onerror?.(); };
+    const companion = createDeskCompanionView();
+    companion.speakLocal('Hello there.');
+    assert.strictEqual(companion.getState(), 'idle');
+    assert.strictEqual(companion.getLevel(), 0);
+    assert.equal(spoken.length, 1);
+  });
+
+  it('a voice that never reports back returns to idle on the safety timer', async () => {
+    const companion = createDeskCompanionView();
+    companion.speakLocal('Hi.');
+    assert.strictEqual(companion.getState(), 'speaking');
+    await sleep(1600);
+    assert.strictEqual(companion.getState(), 'idle');
+    assert.strictEqual(companion.getLevel(), 0);
+  });
+
+  it('a stale safety timer from an ended utterance cannot cut a new one short', async () => {
+    // Only the first utterance ends: the second one stays speaking so the first timer can be caught firing.
+    fire = (u) => { fire = null; u.onend?.(); };
+    const companion = createDeskCompanionView();
+    companion.speakLocal('Hi.');
+    assert.strictEqual(companion.getState(), 'idle', 'the first utterance ended');
+    companion.speakLocal('Hello there, this is a much longer second line.');
+    assert.strictEqual(companion.getState(), 'speaking');
+    await sleep(1600);
+    assert.strictEqual(companion.getState(), 'speaking', 'the first utterance timer must not end the second one');
+    await sleep(1800);
+    assert.strictEqual(companion.getState(), 'idle', 'the second utterance timer still returns to idle');
   });
 });
