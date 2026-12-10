@@ -96,7 +96,10 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- (none)
+- Grok (Gap Recovery) Dec 10 PM — the staged "jump inside the track" and "snooze" voice commands
+  (e298da70, abd14352) are not wired into the app: `main.ts` gives the voice agent no `seekRelative`,
+  `seekToStart` or `snoozeNextReminder`, so on a real desktop they always answer "not available".
+  Wiring them to the Music Hub and the reminder store, with tests. Branch `integration/grok-kevo`.
 
 ## Done recently
 
