@@ -312,3 +312,10 @@ but never release until he lifts the pause.
 Releases; merging to main (Kevo only); workflow files; secrets, keys, and accounts;
 money (subscriptions, trials, purchases); licensing, pricing, and monetizing;
 deleting deployments, storage, or data; messages to other people.
+## Proposed by Grok research Dec 10
+
+- Voice multi-action chaining for music and reminders inspired by Siri App Intents and Alexa skill connections: e.g. 'play my focus playlist then set a 25-minute timer'. Check if already partially done.
+- Local Spotify-like queue management by voice using existing player: add next, clear queue, show queue. Research Spotify Player API for ideas, implement with free local APIs.
+- Wake word personalization or multiple hotwords like OVOS, for Kevo.
+
+
