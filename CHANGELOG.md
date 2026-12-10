@@ -1,5 +1,10 @@
 ## Unreleased — 0.1.67 (release paused by Kelvin)
 
+- Voice jump inside the playing track: "skip ahead 30 seconds", "go back 10 seconds", "start this song over". Optional seekRelative / seekToStart on the voice context. Tests in kevo-seek-track.test.ts.
+- Voice save the currently playing song: "save this song" (to "Saved by Kevo") or "add this song to Chill". Tests in kevo-save-this-song.test.ts.
+- Voice snooze the next reminder: "snooze ten minutes", "snooze 5 minutes". New snoozeNextReminder on the voice context. Tests in kevo-snooze-reminder.test.ts.
+
+
 - Settings has a "Feedback & support" section: "Report a bug" and "Suggest a feature" open the repo's pre-filled GitHub issue templates, a hint points users without GitHub to email, and a voluntary "Buy me a coffee on Ko-fi" link (nothing is locked). The links open in the system browser through the app's own `open_url` command, like its other external links — a plain `target="_blank"` link would open inside a bare app window on Windows or do nothing on Linux, since AnF has no Tauri shell/opener plugin. UNVERIFIED: clicked on a real Windows desktop.
 
 - Chained requests now understand trailing volume modifiers: "play jazz radio, but not too loud" and "pause the music and set a timer, quietly" no longer glue the modifier onto the request — `splitRequests` strips a trailing ", but not too loud" / ", quietly" / ", loudly" (comma or "but" required, so a song title ending in "loudly" stays intact) and runs it as one volume step after the rest ("turn the volume down/up a bit"). Before, the radio search received "jazz radio, but not too loud" as its query. Covered by new split and voice tests in `windows/tests/kevo-chaining.test.ts`.
