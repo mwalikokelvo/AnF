@@ -83,11 +83,17 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- AnF staging PR #363 conflicted with main (CHANGELOG.md, COORDINATION.md) after #362 merged —
-  Grok (Bug Fix), Dec 10, 2026: merging main into `integration/grok-kevo`.
+- (none)
 
 ## Done recently
 
+- Grok (Bug Fix) Dec 10 — staging PR #363 was CONFLICTING with main after #362 merged (CHANGELOG.md
+  Unreleased entries and the In flight list in this file). Merged main into `integration/grok-kevo`
+  (af80d604, no force-push): CHANGELOG keeps both sides' entries; In flight drops the stale held
+  music item (Done below) and #354/#356 (merged). No code conflicts. On af80d604: `tsc --noEmit`
+  0 errors, `npm test` 1497 pass / 0 fail, `vite build` OK; GitHub then reported #363 MERGEABLE.
+  No new test: a conflict fix changes no behaviour; main's new `kevo-routines.test.ts` and
+  staging's `music-stream-cache-expiry.test.ts` both run and pass on the merged tree.
 - Grok (Test Writer) Dec 10 — music follow-ups from the Dec 7 diagnosis, held since Dec 9, are
   pushed now that staging is green (`npm test` on staging a611e8ae: 1471 pass / 0 fail). An expired
   signed stream URL (`expire=`) is dropped on reload and never returned by `getCachedStreamTrack`, so
