@@ -10,7 +10,7 @@ import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFet
 import { fetchJoke, isJokeRequest } from './kevo-joke';
 import { isFactRequest, parseDiceRequest, randomFact, rollDice } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
-import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
+import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber, isDiceRollRequest, parseDiceRollRequest, rollDice } from './kevo-randomizer';
 import { parseSpellingRequest, spellWord, phoneticSpelling } from './kevo-spelling';
 import { parseSleepTimerRequest, setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
 import {
@@ -1256,6 +1256,13 @@ export class JarvisVoiceAgent {
     if (numPick) {
       const res = pickNumber(numPick.min, numPick.max);
       return { handled: true, actionName: 'pick_number', speechReply: res.speech, status: 'success', verified: true, data: res };
+    }
+    if (isDiceRollRequest(lower)) {
+      const parsed = parseDiceRollRequest(lower);
+      if (parsed) {
+        const res = rollDice(parsed.count, parsed.sides);
+        return { handled: true, actionName: 'roll_dice', speechReply: res.speech, status: 'success', verified: true, data: res };
+      }
     }
     const spelling = parseSpellingRequest(lower);
     if (spelling) {

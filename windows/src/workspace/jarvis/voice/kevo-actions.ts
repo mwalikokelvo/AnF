@@ -56,7 +56,7 @@
 import type { JarvisActionContext } from './jarvis-voice-agent';
 import { searchAudiusTracks, formatAudiusResults } from './audius-search';
 import { convertUnits } from './kevo-unit-convert';
-import { flipCoin, pickNumber } from './kevo-randomizer';
+import { flipCoin, pickNumber, rollDice } from './kevo-randomizer';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
 import { setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
 import {
@@ -1077,6 +1077,30 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: 'success',
         verified: true,
         data: { value: res.value, min: res.min, max: res.max },
+      };
+    },
+  },
+  {
+    name: 'roll_dice',
+    description: 'Rolls one or more dice (offline). Supports d6, d20, NdS notation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        count: { type: 'number', description: 'Number of dice to roll' },
+        sides: { type: 'number', description: 'Number of sides on each die' },
+      },
+    },
+    execute: async (args: { count?: number; sides?: number }, _ctx: JarvisActionContext) => {
+      const count = Math.min(20, Math.max(1, Number(args?.count ?? 1)));
+      const sides = Math.min(100, Math.max(2, Number(args?.sides ?? 6)));
+      const res = rollDice(count, sides);
+      return {
+        handled: true,
+        actionName: 'roll_dice',
+        speechReply: res.speech,
+        status: 'success',
+        verified: true,
+        data: { rolls: res.rolls, total: res.total, count, sides },
       };
     },
   },
