@@ -43,8 +43,6 @@ but never release until he lifts the pause.
   no macOS, no signing in v1).
 - Fix stale comment in `kevo-actions.ts`: `radio_search` still says live radio cannot
   play in the desktop app yet — outdated since #350 merged radio playback.
-- Music follow-ups from the Dec 7 diagnosis: persisted YouTube signed URLs can expire;
-  the stream cache can evict resolved tracks.
 - Keep the desktop window reachable when a saved monitor is unplugged
   (Tauri window-state reference; dot's first batch, proposed Dec 9, 2026).
   Approved, not yet started — no Codex PR opened yet.
@@ -55,6 +53,10 @@ but never release until he lifts the pause.
   (branch `kevo/remove-preview-playback`, Kevo lane). Open Dec 9, 2026.
 - PR #356 — Speech no longer fails silently: watchdog + honest errors on all four speech paths
   (branch `kevo/speech-silent-failures`, Kevo lane). Open Dec 9, 2026.
+
+- Music follow-ups from the Dec 7 diagnosis (persisted YouTube signed URLs can expire;
+  the stream cache can evict resolved tracks) — Grok (Test Writer), branch
+  `integration/grok-kevo`, Dec 9, 2026. In flight.
 
 ## Done recently
 
