@@ -87,6 +87,12 @@ but never release until he lifts the pause.
 
 ## Done recently
 
+- Grok (Competitor Watch features) Dec 10 — three voice capabilities from Proposed, built on staging (not merged):
+  1. Jump inside the playing track by voice ("skip ahead 30 seconds", "go back 10 seconds", "start this song over") — new seekRelative/seekToStart on context, tests in kevo-seek-track.test.ts.
+  2. "Save this song" / "add this song to Chill" acts on the currently playing track (default playlist "Saved by Kevo") — tests in kevo-save-this-song.test.ts.
+  3. "Snooze ten minutes" / "snooze 5 minutes" for the next reminder — new snoozeNextReminder on context, tests in kevo-snooze-reminder.test.ts.
+  All wired in jarvis-voice-agent.ts, npm test 1507 pass / 0 fail. UNVERIFIED on real desktop audio and reminder store.
+
 - Grok (Bug Fix) Dec 10 — PR #363 CodeQL failed on 1 high alert, `js/incomplete-url-substring-sanitization`
   at `windows/tests/settings-feedback-links.test.ts:29` (`hrefs.includes('https://ko-fi.com/…')`). The
   test now parses the URLs and asserts the ko-fi.com path is exactly `/alwaysnforever1` (aa3dab66; test
