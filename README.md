@@ -25,6 +25,7 @@ AnF keeps your documents, notes, books and audio on your own devices. There is n
 Kevo is AnF's voice assistant, formerly called JARVIS. Say "Kevo" or "Hey Kevo", or type a request in its box.
 
 - **Instant commands:** the time and date, sums, timers and reminders ("remind me in 10 minutes to call Mum"), play music, what's playing, today in history, random advice, take a note, search your notes, open apps and places, search the web, "say that again", "stop".
+- **Everyday helpers by voice:** Pomodoro, alarms, a to-do list, habits with streaks, a stopwatch, days-until date math, weather for the week with rain chance, sunrise and sunset, air quality, holidays, crypto and stock prices, football scores, Hacker News top stories, battery and system status, an advanced calculator, and the clipboard. One sentence can chain two actions, for example "pause the music and tell me the time". Online answers use no-key public services and say so honestly when a service is unreachable.
 - **Questions:** anything else goes to the unified offline local model on your PC. The answer is shown and spoken sentence by sentence as it is written, and a Stop button ends it.
 - **Voice pack:** 13 voices ship with every build, including Kevo's own gentle bass voice. Pick one from the voice list in Kevo's panel and press "Hear this voice" to play its recording. Kevo's replies are spoken by the Windows voice that best matches the chosen voice's accent and gender; the recordings are not a speech engine. The first second of the chosen recording is the chime Kevo plays when it hears its name.
 - **Offline Hearing & Speech:** Kevo's hearing engine runs fully offline on your PC using sherpa-onnx streaming wake-word and speech-to-text models in native Rust, with zero audio sent over the network.
@@ -33,6 +34,7 @@ Kevo is AnF's voice assistant, formerly called JARVIS. Say "Kevo" or "Hey Kevo",
 
 - Your local music, audiobooks and RSS podcasts in one library, with playlists, favourites, listening history and a player that stays open while you work elsewhere in AnF.
 - Streams from open sources: Audius, Internet Archive and LibriVox, and your own Subsonic or Navidrome server. One search covers all of them.
+- Live internet radio streams chunk by chunk in the desktop app; the next queued stream track is warmed while the current one plays. Kevo can also build playlists, shuffle and repeat, show listening stats, find lyrics and podcasts, queue a mood mix, or start a local artist radio by voice. Playback is covered by automated tests but has not yet been heard on a real desktop. Streamed tracks stay full-length: 30-second preview clips are never played.
 - Crossfade (off to 12 s), an equaliser with presets, loudness levelling, playback speed and a sleep timer (minutes, end of track or end of chapter).
 - **Track cards** show what the file holds: artist, album, album artist, composer, track and disc, year, genre, format and source, duration and size, bitrate, sample rate, bit depth, channels, BPM, chapters, lyrics and cover art.
 - An embedded Spotube player is available as an opt-in review build only; standard builds don't include it.

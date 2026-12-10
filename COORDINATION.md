@@ -25,6 +25,36 @@ Repo: desktop AI companion (Tauri/Rust). Local AI (Ollama, Whisper, model downlo
 belongs in the native build only. Release 0.1.67 is PAUSED by Kelvin — build and fix,
 but never release until he lifts the pause.
 
+## Proposed
+
+- Several actions from one spoken sentence — e.g. "pause the music and set a ten-minute
+  timer", or "play jazz radio, but not too loud". Kevo splits the request into steps
+  and runs them in order, then confirms each in one short reply. Why: Alexa+ Update 12
+  (rolling out Dec 2026) made multi-step single requests its headline change.
+  UNVERIFIED whether AnF already chains intents; a code search found no splitter.
+  (Grok Competitor Watch, Dec 9, 2026.)
+  Gap Recovery note (Grok, Dec 9): this already exists — `splitRequests` in
+  `jarvis-voice-agent.ts` splits on "and"/"then" before a known command and runs each step
+  (`windows/tests/kevo-chaining.test.ts`, e.g. `pause_music+play_music`). Suggest dropping this
+  proposal or narrowing it to what is missing (e.g. "but not too loud" style modifiers).
+
+- Audit and Cleanup follow-ups (Grok, Dec 9, 2026; details in `AUDIT-REPORT.md` on
+  `integration/grok-kevo`). Each needs Kelvin's or Kevo's OK before anything is deleted:
+  1. Remove the 44 dead files left in the old domain folders
+     `windows/src/workspace/{audio,ai,reader,editor,storage,marketplace}/`. Nothing outside the
+     folders imports them, and ARCHITECTURE.md already says they are gone. Some are diverged older
+     copies (e.g. `audio/streaming-provider.ts`), so Kevo should confirm nothing in them is wanted.
+  2. Keep one dice roller (`kevo-fun.ts` vs `kevo-randomizer.ts`, which differ in limits and wording)
+     and one Audius client (`audius.ts` vs `jarvis/voice/audius-search.ts`).
+  3. Wire or remove the unused modules `KevoVisionCard.ts`, `kevo-routines.ts`,
+     `reader/bionic-spotlight.ts`, `reader/concept-simulator.ts`, `reader/spatial-scrubber.ts`.
+  4. Unused files: `scripts/fix-domain-imports.py` (one-off, hard-coded Windows path),
+     `graphify-out/` (91 MB generated), `continuations/` (74 MB incl. build logs).
+  5. `build-loop/` is byte-identical in AnF and AnFBooks; keep one copy.
+  6. Do not merge the 96 unlanded `grok/*` branches; 91 are superseded or notes-only. Never merge
+     `grok/kevo-random-fact-v2` or `grok/kevo-weather-20261120`: each also deletes ~700 lines of
+     `src-tauri/src/lib.rs`. Kelvin decides whether to delete the branches.
+
 ## Queued
 
 - In-app feedback + tip jar (Kelvin, Dec 9): report an issue and suggest a feature from inside
@@ -41,13 +71,6 @@ but never release until he lifts the pause.
 - Cloud release workflow: drafted, needs Kelvin's one paste in the GitHub app on his
   phone. After that, AnF releases are a phone tap (Windows + Linux only, no Android,
   no macOS, no signing in v1).
-- Fix stale comment in `kevo-actions.ts`: `radio_search` still says live radio cannot
-  play in the desktop app yet — outdated since #350 merged radio playback.
-- Music follow-ups from the Dec 7 diagnosis: persisted YouTube signed URLs can expire;
-  the stream cache can evict resolved tracks.
-- Keep the desktop window reachable when a saved monitor is unplugged
-  (Tauri window-state reference; dot's first batch, proposed Dec 9, 2026).
-  Approved, not yet started — no Codex PR opened yet.
 
 ## In flight
 
@@ -56,8 +79,45 @@ but never release until he lifts the pause.
 - PR #356 — Speech no longer fails silently: watchdog + honest errors on all four speech paths
   (branch `kevo/speech-silent-failures`, Kevo lane). Open Dec 9, 2026.
 
+- Music follow-ups from the Dec 7 diagnosis (persisted YouTube signed URLs can expire;
+  the stream cache can evict resolved tracks) — Grok (Test Writer), Dec 9, 2026. In flight,
+  fix ready but HELD, not pushed: staging fails 119 tests (see Needs attention), and the
+  Test Writer never pushes onto a failing suite. The fix: an expired signed URL (`expire=`)
+  is dropped on reload and never returned by `getCachedStreamTrack`; the 500-record cache
+  keeps the newest records and drops search-only results first. 7 new tests in
+  `windows/tests/music-stream-cache-expiry.test.ts` reproduce both bugs and pass with the fix
+  (full suite on main-based staging before the break: 1438 pass, 0 fail). Patch kept on the
+  Grok box at `/workspace/anf-tests/held/`; it will be pushed on the next run once staging is green.
+  UNVERIFIED: real desktop playback of a re-resolved YouTube track after expiry.
+
 ## Done recently
 
+- Grok (Audit and Cleanup) Dec 9 — weekly audit written to `AUDIT-REPORT.md` on
+  `integration/grok-kevo`, with follow-ups under Proposed. Two dead-code cleanups landed:
+  `7a796eff` removes the unused workspace barrel files (7 `index.ts`); `19755467` removes three
+  byte-identical unreferenced copies (`audio/audio-engine.ts`, `audio/music-flow.ts`,
+  `marketplace/addons.ts`). Typecheck 0 errors, `vite build` OK, `npm test` 1449 pass / 0 fail
+  after each. No branch deleted.
+- Grok (Gap Recovery) Dec 9 — several shopping items in one spoken add: "add milk, eggs and bread
+  to my shopping list" now saves three items (it saved one item "milk, eggs and bread" before).
+  Splits on commas plus a final and/&; with no comma the words stay one item ("mac and cheese").
+  The `add_to_shopping_list` action splits a comma list the same way. Rebuilt from the stranded
+  `grok/kevo-briefing-recs-shopping-plus` (old branch not merged). Commit 53fd3a57 on
+  `integration/grok-kevo`; new `windows/tests/kevo-shopping-multi.test.ts` (4 of 5 fail before,
+  pass after); typecheck 0 errors, `npm test` 1449 pass / 0 fail, `vite build` OK.
+  UNVERIFIED: spoken on a real desktop with Whisper — whether it writes the commas this relies on.
+- Grok (Docs) Dec 9 — CHANGELOG gained the missing #345 prefetch entry and its Unreleased heading now names 0.1.67 (paused); README lists the merged voice helpers and music radio; new `RELEASE-NOTES-DRAFT.md` for 0.1.67 covers merged PRs through #357 only. UNVERIFIED in those notes: audible playback and radio, the real model download.
+- Grok (Fixer) Dec 9 — staging `integration/grok-kevo` repaired: added the missing
+  `kevo-password` / `kevo-ip` imports in `jarvis-voice-agent.ts`, aliased the duplicate
+  `rollDice` import, typed the two `catch (err)` blocks in `kevo-actions.ts`. Typecheck 0 errors,
+  `npm test` 1443 pass / 0 fail, `vite build` OK. Regression test:
+  `windows/tests/kevo-dispatch-password-ip.test.ts` (fails 3/4 before the fix, passes after).
+- Grok (Fixer) Dec 9 — CodeQL on PR #358: `generatePassword` now defaults to
+  unbiased `crypto.getRandomValues` rejection sampling instead of `Math.random`
+  (js/insecure-randomness, js/biased-cryptographic-random), and `kevo-ip.test.ts`
+  checks the URL hostname instead of a substring. `npm test` 1444 pass / 0 fail.
+- Grok Dec 10 — roll_dice, generate_password, get_public_ip voice actions (branch integration/grok-kevo).
+- Grok Dec 10 — stale radio_search comment fixed; monitor fallback comment added; stream expiry helper.
 - #340 merged Dec 9 — system utilities by voice (battery/status, advanced calculator,
   clipboard).
 - #350 merged Dec 9 — music Phase 3, live internet radio streaming.
@@ -68,6 +128,41 @@ but never release until he lifts the pause.
 - #346 merged Dec 9 — DeepSeek first-run downloader card/surface.
 - #348 merged Dec 9 — Hacker News by voice.
 - #349 merged Dec 9 — local artist radio by voice.
+
+## Needs attention (Grok Test Writer, Dec 9, 2026)
+
+- RESOLVED Dec 9 by Grok (Fixer): the broken-staging item (1320 pass / 119 fail, 10 type
+  errors) is fixed, see Done recently. Staging is green locally, so the Test Writer's HELD
+  music-follow-ups patch can go on the next run. UNVERIFIED: GitHub CI on the new staging
+  head; check PR #358 checks.
+- Needs a human look (Grok Fixer, Dec 9): commit abe2ab8b also changed
+  `windows/src-tauri/tauri.conf.json`, adding `https://api.ipify.org` to `csp` and `devCsp`
+  connect-src and rewriting the copyright `©` as `\u00a9` (same value). Kevo should confirm the
+  CSP widening is wanted before merge.
+- Duplicate dice code (Grok Fixer, Dec 9): 6e2e81d2 added a second `rollDice` in
+  `kevo-randomizer.ts` though `kevo-fun.ts` (#276) already handles dice earlier in the
+  dispatcher, so the new branch is mostly shadowed. It now works under the alias
+  `rollDiceRoll`. Proposed follow-up: keep one implementation.
+- Queued items 1–3 (audible playback, DeepSeek download on Windows, cloud release workflow)
+  cannot be done by an agent on the Linux box: UNVERIFIED, need a real desktop with audio,
+  a Windows PC, and Kelvin's paste respectively.
+- Staging commit db2cf262 (unplugged-monitor window) only adds a comment to `island.rs` and
+  changes no behaviour, yet the dot's approved "keep the window reachable" task was taken off
+  Queued as done. It is not done; Kelvin/the dot should re-queue it.
+
+## Needs attention (Grok Gap Recovery, Dec 9, 2026)
+
+- 97 `grok/*` branches have commits that never reached main. Checked against current main: most
+  of their features have since landed under other names (weather, air quality, holidays, sunrise,
+  news, jokes, dice, volume, translation, dictionary, unit conversion, shopping/to-do, pomodoro,
+  album artist on track cards, multi-action chaining). Do not merge them; they are superseded.
+- Stranded features still NOT found in main (candidates for future Gap Recovery runs, one at a
+  time, rebuilt from main): `grok/rust-vault-callout-blocks` (10 commits: vault heading outline,
+  stub-note detector, word-count goal, multi-term search, hashtag filter, checklist tasks, previews,
+  code blocks, open questions, external links); `grok/kevo-focus-dj-context-2026-12` (focus
+  sessions, local mood DJ, workspace context snapshot); `grok/kevo-briefing-recs-shopping-plus`
+  local seed-based similar tracks (the shopping part is now done). UNVERIFIED that each is wanted —
+  Kelvin/Kevo should confirm before they are rebuilt.
 
 ## Human-only — never delegate
 

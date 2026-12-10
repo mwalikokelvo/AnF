@@ -556,6 +556,43 @@ function generalSection(): HTMLElement {
   );
 }
 
+// ── Feedback and tip jar ──────────────────────────────────────────────────────
+
+function feedbackSection(): HTMLElement {
+  const section = h("section", {});
+  section.append(
+    h("h2", { text: "Feedback & support" }),
+    h("p", { class: "hint", text: "AnF is free and ad-free. Report an issue or suggest a feature — voluntary tips welcome, nothing is locked." }),
+    h("div", { class: "row" },
+      h("a", {
+        class: "btn small",
+        href: "https://github.com/mwalikokelvo/AnF/issues/new?template=bug_report.md",
+        target: "_blank",
+        rel: "noopener",
+        text: "Report a bug",
+      }),
+      h("a", {
+        class: "btn small",
+        href: "https://github.com/mwalikokelvo/AnF/issues/new?template=feature_request.md",
+        target: "_blank",
+        rel: "noopener",
+        text: "Suggest a feature",
+      }),
+    ),
+    h("p", { class: "hint", text: "No GitHub? Email the address on the Ko-fi page." }),
+    h("div", { class: "row" },
+      h("a", {
+        class: "btn small",
+        href: "https://ko-fi.com/alwaysnforever1",
+        target: "_blank",
+        rel: "noopener",
+        text: "Buy me a coffee on Ko-fi",
+      }),
+    ),
+  );
+  return section;
+}
+
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -587,6 +624,7 @@ async function main() {
     h("details", {},h("summary",{text:"Advanced · optional AI accounts, integrations, and coding hooks"}),
       h("p",{class:"hint",text:"These optional connections are independent of the key-free workspace. Cloud services keep their own charges and limits."}),
       aiSection(),apiSection(hasKey),apiSection(hasOpenAI,"openai"),apiSection(hasGemini,"gemini"),integrationsSection(present),claudeSection(status)),
+    feedbackSection(),
     h("div", {
       class: "hint",
       text: "No telemetry. Network requests only go to the services you configure yourself.",

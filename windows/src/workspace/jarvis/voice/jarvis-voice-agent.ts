@@ -10,7 +10,9 @@ import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFet
 import { fetchJoke, isJokeRequest } from './kevo-joke';
 import { isFactRequest, parseDiceRequest, randomFact, rollDice } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
-import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
+import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber, isDiceRollRequest, parseDiceRollRequest, rollDice as rollDiceRoll } from './kevo-randomizer';
+import { isPasswordRequest, parsePasswordLength, generatePassword } from './kevo-password';
+import { isIpRequest, getPublicIp } from './kevo-ip';
 import { parseSpellingRequest, spellWord, phoneticSpelling } from './kevo-spelling';
 import { parseSleepTimerRequest, setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
 import {
@@ -36,7 +38,7 @@ import { fetchHackerNewsTop, isHackerNewsRequest } from './kevo-hacker-news';
 import { getCryptoPrice, isCryptoRequest } from './kevo-crypto';
 import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { getSportsScores, isSportsRequest } from './kevo-sports';
-import { aqiCategory, formatAQISpeech, formatHolidaySpeech, getNextHoliday, type AQIResult } from './kevo-weather';
+import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
@@ -56,7 +58,7 @@ import {
   cancelDailyBriefingSchedule,
 } from './jarvis-schedule';
 import {
-  addToShoppingList,
+  addItemsToShoppingList,
   listShoppingList,
   clearShoppingList,
   removeFromShoppingList,
@@ -931,7 +933,7 @@ export class JarvisVoiceAgent {
       if (this.context.dryRun) {
         return { handled: true, actionName: 'add_to_shopping_list', speechReply: `Added ${item} to your shopping list.`, status: 'success', verified: true };
       }
-      const reply = addToShoppingList(item);
+      const reply = addItemsToShoppingList(item);
       return { handled: true, actionName: 'add_to_shopping_list', speechReply: reply, status: 'success', verified: true };
     }
     const listShopMatch = /^(?:what(?:'s|\s+is)\s+on\s+(?:the\s+|my\s+)?(?:shopping|grocery)\s+list|(?:list|read|show|check)\s+(?:the\s+|my\s+)?(?:shopping|grocery)\s+list)$/i.exec(shopText);
@@ -1256,6 +1258,27 @@ export class JarvisVoiceAgent {
     if (numPick) {
       const res = pickNumber(numPick.min, numPick.max);
       return { handled: true, actionName: 'pick_number', speechReply: res.speech, status: 'success', verified: true, data: res };
+    }
+    if (isDiceRollRequest(lower)) {
+      const parsed = parseDiceRollRequest(lower);
+      if (parsed) {
+        const res = rollDiceRoll(parsed.count, parsed.sides);
+        return { handled: true, actionName: 'roll_dice', speechReply: res.speech, status: 'success', verified: true, data: res };
+      }
+    }
+    if (isPasswordRequest(lower)) {
+      const len = parsePasswordLength(lower);
+      const res = generatePassword(len);
+      return { handled: true, actionName: 'generate_password', speechReply: res.speech, status: 'success', verified: true, data: res };
+    }
+    if (isIpRequest(lower)) {
+      if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: 'get_public_ip', speechReply: 'Online lookups are off.', status: 'failure', verified: false };
+      try {
+        const res = await getPublicIp();
+        return { handled: true, actionName: 'get_public_ip', speechReply: res.speech, status: 'success', verified: true, data: { ip: res.ip } };
+      } catch (err: any) {
+        return { handled: true, actionName: 'get_public_ip', speechReply: `IP lookup failed: ${err?.message || 'unknown error'}`, status: 'failure', verified: false };
+      }
     }
     const spelling = parseSpellingRequest(lower);
     if (spelling) {
@@ -2043,21 +2066,6 @@ export function isAirQualityRequest(lower: string): boolean {
 export function isHolidayRequest(lower: string): boolean {
   const said = withoutPoliteWords(lower.replace(/[.!?]+$/, '').trim());
   return /^(?:(?:when is|when'?s|what'?s|what is|tell me|check)(?: the)? )?next (?:public )?holidays?$/.test(said);
-}
-
-/**
- * One place, as Open-Meteo's geocoder found it. The place-resolution path fetchWeather and fetchAirQuality share:
- * the same endpoint, the same "could not find a place" answer, the same 8 second limit.
- */
-async function geocodePlace(place: string, fetchFn?: LookupFetch, timeoutMs?: number): Promise<{ latitude: number; longitude: number; name: string }> {
-  const get = (url: string) => onlineGet(url, 'the weather service', fetchFn, undefined, timeoutMs);
-  const asked = place.trim();
-  if (!asked) throw new Error('say which city.');
-  const geo = await get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(asked)}&count=1&language=en&format=json`);
-  if (!geo.ok) throw new Error(`the weather service answered ${geo.status}.`);
-  const found = ((await geo.json()) as { results?: { latitude: number; longitude: number; name: string; country?: string }[] }).results?.[0];
-  if (!found) throw new Error(`I could not find a place called ${asked}.`);
-  return found;
 }
 
 /**

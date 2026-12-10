@@ -45,7 +45,7 @@
  * - listening_stats: most-played tracks/artists and total listening time from the Music Hub's heard-seconds record
  * - dj_mood_queue: DJ / mood queue from the Music Hub library by genre tags, deterministic shuffle when no tags match
  * - artist_radio: local radio queue seeded on the track now playing — same artist, then genre, then album, the rest a deterministic shuffle
- * - radio_search: internet radio search by tag or name on Radio Browser (search only — live radio cannot play in the desktop app yet)
+ * - radio_search: internet radio search by tag or name on Radio Browser (live radio playback is supported)
  * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
  * - battery_status / system_status: battery level and charging state (Web Battery API), plus storage free for AnF, approximate memory and session uptime — only what the platform exposes
  * - advanced_calc: BMI (with category), simple interest, square root and tip — pure local computation; basic arithmetic and percent-of stay in the dispatcher's solveArithmetic
@@ -56,7 +56,9 @@
 import type { JarvisActionContext } from './jarvis-voice-agent';
 import { searchAudiusTracks, formatAudiusResults } from './audius-search';
 import { convertUnits } from './kevo-unit-convert';
-import { flipCoin, pickNumber } from './kevo-randomizer';
+import { flipCoin, pickNumber, rollDice } from './kevo-randomizer';
+import { generatePassword } from './kevo-password';
+import { getPublicIp } from './kevo-ip';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
 import { setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
 import {
@@ -79,6 +81,9 @@ import { searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
 import { spotifySearchUrl, formatSpotifySearchReply, formatSpotifySearchReplyWithUrl } from './kevo-spotify-search';
 import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
+import { fetchJoke } from './kevo-joke';
+import { fetchTrivia } from './kevo-trivia';
+import { geocodePlace, getWeather } from './kevo-weather';
 import { fetchHeadlines } from './kevo-news';
 import { fetchHackerNewsTop } from './kevo-hacker-news';
 import { getCryptoPrice } from './kevo-crypto';
@@ -103,7 +108,7 @@ import {
   getDailyBriefingSchedule,
 } from './jarvis-schedule';
 import {
-  addToShoppingList,
+  addItemsToShoppingList,
   listShoppingList,
   clearShoppingList,
   removeFromShoppingList,
@@ -1078,6 +1083,76 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     },
   },
   {
+    name: 'roll_dice',
+    description: 'Rolls one or more dice (offline). Supports d6, d20, NdS notation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        count: { type: 'number', description: 'Number of dice to roll' },
+        sides: { type: 'number', description: 'Number of sides on each die' },
+      },
+    },
+    execute: async (args: { count?: number; sides?: number }, _ctx: JarvisActionContext) => {
+      const count = Math.min(20, Math.max(1, Number(args?.count ?? 1)));
+      const sides = Math.min(100, Math.max(2, Number(args?.sides ?? 6)));
+      const res = rollDice(count, sides);
+      return {
+        handled: true,
+        actionName: 'roll_dice',
+        speechReply: res.speech,
+        status: 'success',
+        verified: true,
+        data: { rolls: res.rolls, total: res.total, count, sides },
+      };
+    },
+  },
+  {
+    name: 'generate_password',
+    description: 'Generates a random password of the requested length (offline, 8-64 characters).',
+    parameters: {
+      type: 'object',
+      properties: {
+        length: { type: 'number', description: 'Desired password length' },
+      },
+    },
+    execute: async (args: { length?: number }, _ctx: JarvisActionContext) => {
+      const len = Math.min(64, Math.max(8, Number(args?.length ?? 12)));
+      const res = generatePassword(len);
+      return {
+        handled: true,
+        actionName: 'generate_password',
+        speechReply: res.speech,
+        status: 'success',
+        verified: true,
+        data: { password: res.password, length: res.length },
+      };
+    },
+  },
+  {
+    name: 'get_public_ip',
+    description: 'Looks up the current public IP address (online, when online lookups are on).',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: Record<string, never>, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('get_public_ip');
+      try {
+        const res = await getPublicIp();
+        return {
+          handled: true,
+          actionName: 'get_public_ip',
+          speechReply: res.speech,
+          status: 'success',
+          verified: true,
+          data: { ip: res.ip },
+        };
+      } catch (err: any) {
+        return lookupFailed('get_public_ip', `IP lookup failed: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
     name: 'spell_word',
     description: 'Spells a word letter by letter or gives its NATO phonetic alphabet translation (offline).',
     parameters: {
@@ -1956,7 +2031,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'radio_search',
-    description: 'Searches real internet radio stations by tag, genre or name on Radio Browser and returns the top stations. Search only: the reply names stations and points at the Radio tab in the Music Hub to play one, so this never claims playback.',
+    description: 'Searches real internet radio stations by tag, genre or name on Radio Browser and returns the top stations. Searches stations and can play them via the Radio tab in the Music Hub (live radio playback is supported).',
     parameters: {
       type: 'object',
       properties: {
@@ -2634,7 +2709,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     parameters: {
       type: 'object',
       properties: {
-        item: { type: 'string', description: 'Item name to add (e.g. "milk", "eggs", "coffee")' },
+        item: { type: 'string', description: 'Item name to add (e.g. "milk", "coffee"); several items comma-separated (e.g. "milk, eggs, bread")' },
       },
       required: ['item'],
     },
@@ -2648,7 +2723,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           verified: true,
         };
       }
-      const reply = addToShoppingList(args?.item);
+      const reply = addItemsToShoppingList(args?.item);
       return {
         handled: true,
         actionName: 'add_to_shopping_list',
@@ -3212,6 +3287,77 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       };
     },
   },
+  {
+    name: 'tell_joke',
+    description: 'Tells a short joke from icanhazdadjoke.com (online, when online lookups are on).',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('tell_joke');
+      try {
+        const joke = await fetchJoke();
+        return { handled: true, actionName: 'tell_joke', speechReply: joke, status: 'success', verified: true };
+      } catch (err: any) {
+        return lookupFailed('tell_joke', `I could not get a joke: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'ask_trivia',
+    description: 'Asks a multiple-choice trivia question from Open Trivia DB (online, when online lookups are on).',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('ask_trivia');
+      try {
+        const q = await fetchTrivia();
+        const choices = q.choices.map((c, i) => `${String.fromCharCode(65+i)}. ${c}`).join(' ');
+        const speech = `${q.question} ${choices}`;
+        return { handled: true, actionName: 'ask_trivia', speechReply: speech, status: 'success', verified: true, data: q };
+      } catch (err: any) {
+        return lookupFailed('ask_trivia', `I could not get a trivia question: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'get_weather',
+    description: 'Gets the current weather for a location using Open-Meteo (online, when online lookups are on).',
+    parameters: {
+      type: 'object',
+      properties: {
+        latitude: { type: 'number' },
+        longitude: { type: 'number' },
+        location: { type: 'string' },
+      },
+    },
+    execute: async (args: { latitude?: number; longitude?: number; location?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('get_weather');
+      const loc = (args?.location || '').trim();
+      const hasCoords = args?.latitude !== undefined && args?.longitude !== undefined;
+      if (!loc && !hasCoords) {
+        return { handled: true, actionName: 'get_weather', speechReply: 'Which city? Say, for example, weather in Nairobi.', status: 'success', verified: true };
+      }
+      // Coordinates, when given as a pair, win over the name. A named city with
+      // no coordinates is geocoded to its own coordinates — never answer another
+      // city's weather under the requested name.
+      let lat = args?.latitude;
+      let lon = args?.longitude;
+      let name = loc || 'your location';
+      if (!hasCoords) {
+        try {
+          const found = await geocodePlace(loc);
+          lat = found.latitude;
+          lon = found.longitude;
+          name = found.name;
+        } catch (err: any) {
+          return lookupFailed('get_weather', err?.message || `I could not find a place called ${loc}.`);
+        }
+      }
+      const result = await getWeather(lat as number, lon as number, name);
+      if ('error' in result) return lookupFailed('get_weather', result.error);
+      const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;
+      return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };
+    },
+  },
+
 ];
 
 /** Map of action name to definition for O(1) lookup. */
