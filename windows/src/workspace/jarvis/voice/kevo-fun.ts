@@ -3,7 +3,7 @@
  * branches, rebuilt here.
  */
 
-const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
 
 /** Strips "kevo", "please" and "can you" around a request. */
 export function bareRequest(lower: string): string {
@@ -18,8 +18,8 @@ export function bareRequest(lower: string): string {
 /** "roll a die", "roll the dice", "roll two dice", "roll 3 dice", "roll a d20", "roll 2d6". Null for anything else. */
 export function parseDiceRequest(lower: string): { count: number; sides: number } | null {
   const said = bareRequest(lower);
-  const short = /^(?:roll|throw)(?: me)? (\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)? ?d(\d+)$/.exec(said);
-  const long = /^(?:roll|throw)(?: me)? (?:(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|the|some) )?(?:dice|die)(?: with (\d+) sides)?$/.exec(said);
+  const short = /^(?:roll|throw)(?: me)? (\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)? ?d(\d+)$/.exec(said);
+  const long = /^(?:roll|throw)(?: me)? (?:(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|the|some) )?(?:dice|die)(?: with (\d+) sides)?$/.exec(said);
   const m = short ?? long;
   if (!m) return null;
   const word = m[1] ?? 'a';

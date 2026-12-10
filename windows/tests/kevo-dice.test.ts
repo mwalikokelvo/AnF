@@ -47,4 +47,22 @@ describe('Kevo dice roll', () => {
       assert.notEqual(res.actionName, 'roll_dice', said);
     }
   });
+
+  it('understands spelled-out counts eleven through twenty by voice', async () => {
+    for (const [said, count] of [['roll twenty dice', 20], ['roll fifteen dice', 15], ['throw twelve dice', 12], ['roll eleven d6', 11]] as const) {
+      assert.deepEqual(parseDiceRequest(said), { count, sides: 6 }, said);
+      const res = await new JarvisVoiceAgent({ switchView: () => {} }).processVoiceInput(said);
+      assert.equal(res.handled, true, said);
+      assert.equal(res.actionName, 'roll_dice', said);
+      assert.equal(res.verificationDetails?.split(', ').length, count, said);
+    }
+  });
+
+  it('does not parse spelled-out counts above twenty', async () => {
+    for (const said of ['roll twenty-one dice', 'roll twenty one dice', 'roll fifty dice']) {
+      assert.equal(parseDiceRequest(said), null, said);
+      const res = await new JarvisVoiceAgent({ switchView: () => {} }).processVoiceInput(said);
+      assert.notEqual(res.actionName, 'roll_dice', said);
+    }
+  });
 });
