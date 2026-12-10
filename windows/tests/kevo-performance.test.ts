@@ -89,7 +89,15 @@ const BENCHMARK_SUITE: BenchmarkCase[] = [
     // "dollar" or "$" in it — and a direct prose answer may say "nine", so the
     // keyword must accept either the numeral or the word form.
     expectedKeywords: [['9', 'nine']],
-    maxTtfsMs: 5000,
+    // The tip query is the only perf case answered by a model tool call, so
+    // its first spoken sentence only exists after the tool call is generated
+    // and executed: prompt prefill ~5 s + a ~31-token tool call at ~4 tok/s
+    // ≈ 12 s on a slow runner. Gate run 48438279722 measured TTFS 12,265 ms
+    // (prefill 4,779 ms, tool-call generation 7,410 ms); the same work took
+    // 6,231 ms on a faster runner (gate run 48397817822). 7,500 ms nominal
+    // (15,000 ms in CI) covers the measured slow-runner floor while still
+    // failing a genuinely slow or broken tool call.
+    maxTtfsMs: 7500,
   },
 
   // --- 3. Complex Instructions with Memory and Tools ---
