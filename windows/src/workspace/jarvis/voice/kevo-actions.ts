@@ -79,6 +79,9 @@ import { searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
 import { spotifySearchUrl, formatSpotifySearchReply, formatSpotifySearchReplyWithUrl } from './kevo-spotify-search';
 import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
+import { fetchJoke } from './kevo-joke';
+import { fetchTrivia } from './kevo-trivia';
+import { getWeather } from './kevo-weather';
 import { fetchHeadlines } from './kevo-news';
 import { fetchHackerNewsTop } from './kevo-hacker-news';
 import { getCryptoPrice } from './kevo-crypto';
@@ -3212,6 +3215,59 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       };
     },
   },
+  {
+    name: 'tell_joke',
+    description: 'Tells a short joke from icanhazdadjoke.com (online, when online lookups are on).',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('tell_joke');
+      try {
+        const joke = await fetchJoke();
+        return { handled: true, actionName: 'tell_joke', speechReply: joke, status: 'success', verified: true };
+      } catch (err) {
+        return lookupFailed('tell_joke', `I could not get a joke: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'ask_trivia',
+    description: 'Asks a multiple-choice trivia question from Open Trivia DB (online, when online lookups are on).',
+    parameters: { type: 'object', properties: {} },
+    execute: async (_args: unknown, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('ask_trivia');
+      try {
+        const q = await fetchTrivia();
+        const choices = q.choices.map((c, i) => `${String.fromCharCode(65+i)}. ${c}`).join(' ');
+        const speech = `${q.question} ${choices}`;
+        return { handled: true, actionName: 'ask_trivia', speechReply: speech, status: 'success', verified: true, data: q };
+      } catch (err) {
+        return lookupFailed('ask_trivia', `I could not get a trivia question: ${err?.message || String(err)}`);
+      }
+    },
+  },
+  {
+    name: 'get_weather',
+    description: 'Gets the current weather for a location using Open-Meteo (online, when online lookups are on).',
+    parameters: {
+      type: 'object',
+      properties: {
+        latitude: { type: 'number' },
+        longitude: { type: 'number' },
+        location: { type: 'string' },
+      },
+    },
+    execute: async (args: { latitude?: number; longitude?: number; location?: string }, ctx: JarvisActionContext) => {
+      if (!ctx.onlineLookupsEnabled?.()) return onlineOff('get_weather');
+      const lat = args?.latitude ?? 40.7;
+      const lon = args?.longitude ?? -74.0;
+      const loc = args?.location || 'New York';
+      const result = await getWeather(lat, lon, loc);
+      if ('error' in result) return lookupFailed('get_weather', result.error);
+      const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;
+      return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };
+    },
+  },
+
 ];
 
 /** Map of action name to definition for O(1) lookup. */
