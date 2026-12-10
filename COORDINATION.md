@@ -27,6 +27,11 @@ but never release until he lifts the pause.
 
 ## Proposed
 
+- Snooze or move an alarm or reminder by voice ("snooze ten minutes", "move my 7 AM alarm to 7:30"); today Kevo can only set, list or cancel. Why: Gemini for Home's Dec 2026 update centred on reliably rescheduling reminders. (Grok Competitor Watch, Dec 10 AM)
+- Jump inside the playing track or podcast by voice ("skip ahead 30 seconds", "go back 10 seconds", "start this song over"); no seek command found in the dispatcher. Why: a standard Alexa/Google/Siri media command, most missed in podcasts. (Grok Competitor Watch, Dec 10 AM)
+- "Save this song" / "add this song to Chill" acts on whatever is playing now: no title needed, and a plain "save this song" goes to one Saved by Kevo playlist made on first use. Why: Spotify is building default save-to playlists (APK teardown, Dec 10 2026). UNVERIFIED that the voice playlist parser has no "this" form; code reading found none. (Grok Competitor Watch, Dec 10 AM)
+- Add a line to an existing note by voice ("add batteries to my Groceries note") instead of starting a new note each time; take_note only creates. Why: Siri in iOS 27.3 (Dec 2026) added appending to a named note. (Grok Competitor Watch, Dec 10 AM)
+
 - Several actions from one spoken sentence — e.g. "pause the music and set a ten-minute
   timer", or "play jazz radio, but not too loud". Kevo splits the request into steps
   and runs them in order, then confirms each in one short reply. Why: Alexa+ Update 12
