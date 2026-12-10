@@ -559,35 +559,23 @@ function generalSection(): HTMLElement {
 // ── Feedback and tip jar ──────────────────────────────────────────────────────
 
 function feedbackSection(): HTMLElement {
+  // External pages open in the system browser via open_url, like the other links here.
+  const link = (href: string, text: string) => {
+    const a = h("a", { class: "btn small", href, text });
+    a.addEventListener("click", (e) => { e.preventDefault(); void Bridge.openUrl(href); });
+    return a;
+  };
   const section = h("section", {});
   section.append(
     h("h2", { text: "Feedback & support" }),
     h("p", { class: "hint", text: "AnF is free and ad-free. Report an issue or suggest a feature — voluntary tips welcome, nothing is locked." }),
     h("div", { class: "row" },
-      h("a", {
-        class: "btn small",
-        href: "https://github.com/mwalikokelvo/AnF/issues/new?template=bug_report.md",
-        target: "_blank",
-        rel: "noopener",
-        text: "Report a bug",
-      }),
-      h("a", {
-        class: "btn small",
-        href: "https://github.com/mwalikokelvo/AnF/issues/new?template=feature_request.md",
-        target: "_blank",
-        rel: "noopener",
-        text: "Suggest a feature",
-      }),
+      link("https://github.com/mwalikokelvo/AnF/issues/new?template=bug_report.md", "Report a bug"),
+      link("https://github.com/mwalikokelvo/AnF/issues/new?template=feature_request.md", "Suggest a feature"),
     ),
     h("p", { class: "hint", text: "No GitHub? Email the address on the Ko-fi page." }),
     h("div", { class: "row" },
-      h("a", {
-        class: "btn small",
-        href: "https://ko-fi.com/alwaysnforever1",
-        target: "_blank",
-        rel: "noopener",
-        text: "Buy me a coffee on Ko-fi",
-      }),
+      link("https://ko-fi.com/alwaysnforever1", "Buy me a coffee on Ko-fi"),
     ),
   );
   return section;
