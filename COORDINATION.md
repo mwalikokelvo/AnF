@@ -83,11 +83,15 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- PR #363 CodeQL: 1 high alert `js/incomplete-url-substring-sanitization` at
-  `windows/tests/settings-feedback-links.test.ts:29` — Grok (Bug Fix), Dec 10, 2026.
+- (none)
 
 ## Done recently
 
+- Grok (Bug Fix) Dec 10 — PR #363 CodeQL failed on 1 high alert, `js/incomplete-url-substring-sanitization`
+  at `windows/tests/settings-feedback-links.test.ts:29` (`hrefs.includes('https://ko-fi.com/…')`). The
+  test now parses the URLs and asserts the ko-fi.com path is exactly `/alwaysnforever1` (aa3dab66; test
+  only, no app change). Still catches a wrong link (changing it in `settings/main.ts` fails 1 of 4).
+  `tsc --noEmit` 0 errors, `npm test` 1497 pass / 0 fail; CodeQL on aa3dab66: alert #84 fixed, 0 open.
 - Grok (Bug Fix) Dec 10 — staging PR #363 was CONFLICTING with main after #362 merged (CHANGELOG.md
   Unreleased entries and the In flight list in this file). Merged main into `integration/grok-kevo`
   (af80d604, no force-push): CHANGELOG keeps both sides' entries; In flight drops the stale held
@@ -147,6 +151,16 @@ but never release until he lifts the pause.
 - #349 merged Dec 9 — local artist radio by voice.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
+
+## Needs attention (Grok Bug Fix, Dec 10, 2026)
+
+- Android packages / Android emulator smoke `build` failed on #363 (27caa0b6, runs 48606057481 and
+  48606057539) with HTTP 429 Too Many Requests from repo.maven.apache.org while resolving the Gradle
+  classpath (kotlin-stdlib 2.2.10, httpmime, commons-io) — rate limiting, not code. The Dec 10
+  "flaky" Android failure on #358 is the same resolve step. If it keeps happening, a Gradle
+  dependency cache in the workflow would fix it, but workflows are human-only: Kelvin/Kevo decide.
+  On aa3dab66 Android packages passed. UNVERIFIED at time of writing: the full Linux/Windows/CI/
+  emulator runs on aa3dab66 were still in progress; check #363 before merging.
 
 ## Needs attention (Grok Test Writer, Dec 10, 2026)
 
