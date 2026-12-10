@@ -136,7 +136,11 @@ but never release until he lifts the pause.
   dice", "roll 50 dice") is still REJECTED, not capped, and falls through to the AI, as does
   "roll a d1" (the old clamp to 2 sides was not restored: a 1-sided die is invalid, and
   kevo-fun.test.ts asserts it is rejected). "roll twenty dice" (spelled-out number) is also not
-  recognised. Test: tests/kevo-dice.test.ts. npm test 1525 pass / 0 fail.
+  recognised (since fixed, below). Test: tests/kevo-dice.test.ts. npm test 1525 pass / 0 fail.
+  Spelled-out counts (Kelvin approved, Dec 10): the `kevo-fun` dice parser now recognises "eleven"
+  through "twenty" (e.g. "roll twenty dice", "roll fifteen dice", "throw twelve dice", "roll eleven
+  d6"). Spelled-out counts above twenty ("twenty-one", "twenty one", "fifty") are not parsed and
+  fall through to the AI. npm test 1527 pass / 0 fail.
 - Grok (Competitor Watch features) Dec 10 — three voice capabilities from Proposed, built on staging (not merged):
   1. Jump inside the playing track by voice ("skip ahead 30 seconds", "go back 10 seconds", "start this song over") — new seekRelative/seekToStart on context, tests in kevo-seek-track.test.ts.
   2. "Save this song" / "add this song to Chill" acts on the currently playing track (default playlist "Saved by Kevo") — tests in kevo-save-this-song.test.ts.
