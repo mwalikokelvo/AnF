@@ -75,6 +75,7 @@ but never release until he lifts the pause.
 
 ## Done recently
 
+- Grok (Docs) Dec 9 — CHANGELOG gained the missing #345 prefetch entry and its Unreleased heading now names 0.1.67 (paused); README lists the merged voice helpers and music radio; new `RELEASE-NOTES-DRAFT.md` for 0.1.67 covers merged PRs through #357 only. UNVERIFIED in those notes: audible playback and radio, the real model download.
 - Grok (Fixer) Dec 9 — staging `integration/grok-kevo` repaired: added the missing
   `kevo-password` / `kevo-ip` imports in `jarvis-voice-agent.ts`, aliased the duplicate
   `rollDice` import, typed the two `catch (err)` blocks in `kevo-actions.ts`. Typecheck 0 errors,
