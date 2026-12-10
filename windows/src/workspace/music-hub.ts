@@ -115,6 +115,13 @@ export function listeningState(value:unknown):ListeningState{
  );
  return {positions:numbers(raw.positions,604800),seconds:numbers(raw.seconds,31622400),rate:[.75,1,1.25,1.5,1.75,2].includes(raw.rate!)?raw.rate!:1};
 }
+/** Where a relative seek lands: clamped at 0, null when it is not a number or would reach the end of a track of known length. */
+export function seekTarget(position: number, seconds: number, length: number): number | null {
+  if (!Number.isFinite(seconds) || !Number.isFinite(position)) return null;
+  const to = Math.max(0, position + seconds);
+  if (length > 0 && to >= length) return null;
+  return to;
+}
 export function heardSeconds(wall:number,media:number,rate:number):number{
  return wall>0&&wall<=3&&media>0&&Math.abs(media-wall*rate)<.5?Math.min(wall,media/rate):0;
 }
@@ -3433,6 +3440,19 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     current && playbackState !== 'idle' && playbackState !== 'ended' && playbackState !== 'error'
       ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre }
       : null,
+  /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
+  seekRelative: (seconds: number): boolean => {
+   const to = seekTarget(audio.currentTime || 0, seconds, duration());
+   if (!current || !audio.readyState || to === null) return false;
+   audio.currentTime = to; save(); paint();
+   return true;
+  },
+  /** Kevo's "start this song over". False when nothing is loaded. */
+  seekToStart: (): boolean => {
+   if (!current || !audio.readyState) return false;
+   audio.currentTime = 0; save(); paint();
+   return true;
+  },
   /** Kevo's "play something like this": the library as plain track metadata for similar-track recommendations. */
   getLibraryTracks: () => tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album, genre: t.genre })),
   searchAndPlay: async (query: string): Promise<boolean> => {

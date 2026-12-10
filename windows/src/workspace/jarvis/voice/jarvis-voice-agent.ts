@@ -1644,8 +1644,11 @@ export class JarvisVoiceAgent {
     }
 
     // Voice playlist builder: "create a playlist called Chill", "make a playlist of Adele",
-    // Snooze the next reminder: "snooze ten minutes", "snooze 5 minutes".
-    const snoozeMatch = lower.match(/^snooze\s+(?:(ten|5|10|fifteen|15|thirty|30)\s+)?minutes?$/);
+    // Snooze the reminder that just went off (or the next one): "snooze", "snooze it for five minutes", "snooze 5 minutes".
+    const snoozeMatch = lower
+      .replace(/[.!?]+$/, '')
+      .trim()
+      .match(/^snooze(?: (?:it|that|this|the reminder|my reminder))?(?: for)?(?: (five|5|ten|10|fifteen|15|thirty|30) minutes?)?$/);
     if (snoozeMatch) {
       let minutes = 10;
       const word = snoozeMatch[1];
@@ -1656,8 +1659,8 @@ export class JarvisVoiceAgent {
       if (this.context.snoozeNextReminder) {
         const result = await this.context.snoozeNextReminder(minutes);
         if (result.ok) {
-          const msg = result.message ? ` for "${result.message}"` : '';
-          return { handled: true, actionName: 'snooze_reminder', speechReply: `Snoozed the next reminder${msg} for ${minutes} minutes, sir.`, status: 'success', verified: true };
+          const what = result.message ? `"${result.message}"` : 'the reminder';
+          return { handled: true, actionName: 'snooze_reminder', speechReply: `Snoozed ${what} for ${minutes} minutes, sir.`, status: 'success', verified: true };
         }
         return { handled: true, actionName: 'snooze_reminder', speechReply: 'No reminder to snooze right now, sir.', status: 'failure', verified: false };
       }
@@ -1784,18 +1787,20 @@ export class JarvisVoiceAgent {
       if (!track) {
         return { handled: true, actionName: 'seek_track', speechReply: 'Nothing playing right now, sir.', status: 'failure', verified: false };
       }
+      // The hub answers false when nothing is loaded or the jump would pass the end; say so, never claim it moved.
+      const couldNot = { handled: true, actionName: 'seek_track', speechReply: "I couldn't move in this track: nothing is loaded, or that is past the end, sir.", status: 'failure' as const, verified: false };
       if (seekStart) {
         if (this.context.seekToStart) {
-          this.context.seekToStart();
+          if (this.context.seekToStart() === false) return couldNot;
           return { handled: true, actionName: 'seek_track', speechReply: 'Starting this song over, sir.', status: 'success', verified: true };
         }
       } else if (seekAhead && this.context.seekRelative) {
         const secs = parseInt(seekAhead[1], 10);
-        this.context.seekRelative(secs);
+        if (this.context.seekRelative(secs) === false) return couldNot;
         return { handled: true, actionName: 'seek_track', speechReply: `Skipping ahead ${secs} seconds, sir.`, status: 'success', verified: true };
       } else if (seekBack && this.context.seekRelative) {
         const secs = parseInt(seekBack[1], 10);
-        this.context.seekRelative(-secs);
+        if (this.context.seekRelative(-secs) === false) return couldNot;
         return { handled: true, actionName: 'seek_track', speechReply: `Going back ${secs} seconds, sir.`, status: 'success', verified: true };
       }
       return { handled: true, actionName: 'seek_track', speechReply: 'Seeking is not available right now, sir.', status: 'failure', verified: false };

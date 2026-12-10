@@ -53,6 +53,7 @@ import {
   listReminders,
   cancelReminder,
   clearReminders,
+  snoozeNextReminder,
   scheduleDailyBriefing,
   getDailyBriefingSchedule,
   cancelDailyBriefingSchedule,
@@ -308,6 +309,8 @@ const jarvisActionContext: JarvisActionContext = {
     nextTrack:()=>{void musicHub.step(1);},
     previousTrack:()=>{void musicHub.step(-1);},
     getCurrentTrack: () => musicHub.getCurrentTrack?.() ?? null,
+    seekRelative: seconds => musicHub.seekRelative(seconds),
+    seekToStart: () => musicHub.seekToStart(),
     getMusicLibrary: () => musicHub.getLibraryTracks?.() ?? [],
     setMusicVolume:change=>musicHub.changeVolume(change),
     // Weather (Open-Meteo, sent the city) and online lookups (Wikipedia, dictionary, currency rates and the rest) are on
@@ -414,6 +417,7 @@ const jarvisActionContext: JarvisActionContext = {
     createReminder:async(message,triggerAt,recurring)=>createReminder(message,triggerAt,recurring),
     listReminders:async includeFired=>listReminders(includeFired),
     cancelReminder:async id=>cancelReminder(id),
+    snoozeNextReminder:async minutes=>snoozeNextReminder(minutes),
     clearReminders:async()=>clearReminders(),
     getBriefing:async()=>{
       const {JarvisExecutive}=await import('./jarvis/jarvis-executive');

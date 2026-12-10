@@ -109,6 +109,11 @@ export const Bridge = {
     ),
   kevoScheduleCancelReminder: (id: string) =>
     call<boolean>("kevo_schedule_cancel_reminder", { id }),
+  kevoScheduleSnoozeReminder: (id_or_query: string, duration: string) =>
+    call<{ id: string; message: string; trigger_at: number; created_at: number; fired: boolean; recurring?: string } | null>(
+      "kevo_schedule_snooze_reminder",
+      { id_or_query, duration }
+    ),
   kevoScheduleClearReminders: () =>
     call<boolean>("kevo_schedule_clear_reminders"),
   kevoScheduleCheckDue: () =>
