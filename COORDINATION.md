@@ -53,6 +53,10 @@ but never release until he lifts the pause.
 
 ## In flight
 
+- Weekly audit and cleanup pass (Grok, Audit and Cleanup, Dec 9, 2026): scanning for duplicate
+  features, dead code, unused files and unlanded `grok/*` branches; findings go to
+  `AUDIT-REPORT.md` on `integration/grok-kevo`. No branch is deleted.
+
 - PR #354 — Remove 30-second preview-clip playback entirely
   (branch `kevo/remove-preview-playback`, Kevo lane). Open Dec 9, 2026.
 - PR #356 — Speech no longer fails silently: watchdog + honest errors on all four speech paths
