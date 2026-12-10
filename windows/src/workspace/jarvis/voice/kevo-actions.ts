@@ -3296,7 +3296,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       try {
         const joke = await fetchJoke();
         return { handled: true, actionName: 'tell_joke', speechReply: joke, status: 'success', verified: true };
-      } catch (err) {
+      } catch (err: any) {
         return lookupFailed('tell_joke', `I could not get a joke: ${err?.message || String(err)}`);
       }
     },
@@ -3312,7 +3312,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         const choices = q.choices.map((c, i) => `${String.fromCharCode(65+i)}. ${c}`).join(' ');
         const speech = `${q.question} ${choices}`;
         return { handled: true, actionName: 'ask_trivia', speechReply: speech, status: 'success', verified: true, data: q };
-      } catch (err) {
+      } catch (err: any) {
         return lookupFailed('ask_trivia', `I could not get a trivia question: ${err?.message || String(err)}`);
       }
     },
