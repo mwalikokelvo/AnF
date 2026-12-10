@@ -34,6 +34,23 @@ export interface HolidayResult {
 
 const ONLINE_LOOKUPS_OFF = 'Online lookups are off. Turn them on in Kevo settings to use weather, air quality or holiday features.';
 
+/**
+ * One place, as Open-Meteo's geocoder found it. The place-resolution path fetchWeather and fetchAirQuality share:
+ * the same endpoint, the same "could not find a place" answer, the same 8 second limit.
+ * Moved here from jarvis-voice-agent.ts so the get_weather tool can geocode a named
+ * city instead of reporting another city's weather under that name.
+ */
+export async function geocodePlace(place: string, fetchFn?: LookupFetch, timeoutMs?: number): Promise<{ latitude: number; longitude: number; name: string }> {
+  const get = (url: string) => onlineGet(url, 'the weather service', fetchFn, undefined, timeoutMs);
+  const asked = place.trim();
+  if (!asked) throw new Error('say which city.');
+  const geo = await get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(asked)}&count=1&language=en&format=json`);
+  if (!geo.ok) throw new Error(`the weather service answered ${geo.status}.`);
+  const found = ((await geo.json()) as { results?: { latitude: number; longitude: number; name: string; country?: string }[] }).results?.[0];
+  if (!found) throw new Error(`I could not find a place called ${asked}.`);
+  return found;
+}
+
 /** Simple cache for last successful lookup (in-memory for this session). */
 const cache = new Map<string, { data: unknown; at: number }>();
 const CACHE_MS = 15 * 60 * 1000; // 15 min

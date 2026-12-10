@@ -83,7 +83,7 @@ import { todayInHistory } from './kevo-history';
 import { randomAdvice } from './kevo-advice';
 import { fetchJoke } from './kevo-joke';
 import { fetchTrivia } from './kevo-trivia';
-import { getWeather } from './kevo-weather';
+import { geocodePlace, getWeather } from './kevo-weather';
 import { fetchHeadlines } from './kevo-news';
 import { fetchHackerNewsTop } from './kevo-hacker-news';
 import { getCryptoPrice } from './kevo-crypto';
@@ -3335,9 +3335,23 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       if (!loc && !hasCoords) {
         return { handled: true, actionName: 'get_weather', speechReply: 'Which city? Say, for example, weather in Nairobi.', status: 'success', verified: true };
       }
-      const lat = args?.latitude ?? 40.7;
-      const lon = args?.longitude ?? -74.0;
-      const result = await getWeather(lat, lon, loc || 'your location');
+      // Coordinates, when given as a pair, win over the name. A named city with
+      // no coordinates is geocoded to its own coordinates — never answer another
+      // city's weather under the requested name.
+      let lat = args?.latitude;
+      let lon = args?.longitude;
+      let name = loc || 'your location';
+      if (!hasCoords) {
+        try {
+          const found = await geocodePlace(loc);
+          lat = found.latitude;
+          lon = found.longitude;
+          name = found.name;
+        } catch (err: any) {
+          return lookupFailed('get_weather', err?.message || `I could not find a place called ${loc}.`);
+        }
+      }
+      const result = await getWeather(lat as number, lon as number, name);
       if ('error' in result) return lookupFailed('get_weather', result.error);
       const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;
       return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };

@@ -38,7 +38,7 @@ import { fetchHackerNewsTop, isHackerNewsRequest } from './kevo-hacker-news';
 import { getCryptoPrice, isCryptoRequest } from './kevo-crypto';
 import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { getSportsScores, isSportsRequest } from './kevo-sports';
-import { aqiCategory, formatAQISpeech, formatHolidaySpeech, getNextHoliday, type AQIResult } from './kevo-weather';
+import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
@@ -2066,21 +2066,6 @@ export function isAirQualityRequest(lower: string): boolean {
 export function isHolidayRequest(lower: string): boolean {
   const said = withoutPoliteWords(lower.replace(/[.!?]+$/, '').trim());
   return /^(?:(?:when is|when'?s|what'?s|what is|tell me|check)(?: the)? )?next (?:public )?holidays?$/.test(said);
-}
-
-/**
- * One place, as Open-Meteo's geocoder found it. The place-resolution path fetchWeather and fetchAirQuality share:
- * the same endpoint, the same "could not find a place" answer, the same 8 second limit.
- */
-async function geocodePlace(place: string, fetchFn?: LookupFetch, timeoutMs?: number): Promise<{ latitude: number; longitude: number; name: string }> {
-  const get = (url: string) => onlineGet(url, 'the weather service', fetchFn, undefined, timeoutMs);
-  const asked = place.trim();
-  if (!asked) throw new Error('say which city.');
-  const geo = await get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(asked)}&count=1&language=en&format=json`);
-  if (!geo.ok) throw new Error(`the weather service answered ${geo.status}.`);
-  const found = ((await geo.json()) as { results?: { latitude: number; longitude: number; name: string; country?: string }[] }).results?.[0];
-  if (!found) throw new Error(`I could not find a place called ${asked}.`);
-  return found;
 }
 
 /**
