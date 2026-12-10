@@ -25,7 +25,7 @@ export function parseDiceRequest(lower: string): { count: number; sides: number 
   const word = m[1] ?? 'a';
   const count = /^\d+$/.test(word) ? Number(word) : word === 'some' ? 2 : NUMBER_WORDS[word] ?? 1;
   const sides = Number(m[2] ?? 6);
-  if (count < 1 || count > 10 || sides < 2 || sides > 100) return null;
+  if (count < 1 || count > 20 || sides < 2 || sides > 100) return null;
   return { count, sides };
 }
 

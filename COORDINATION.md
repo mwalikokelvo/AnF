@@ -131,10 +131,12 @@ but never release until he lifts the pause.
   calls `kevo-fun.rollDice` (same `data` shape; reply wording now "You rolled …").
   `tests/kevo-dice.test.ts` now covers kevo-fun parsing and the production dispatcher.
   Typecheck 0 errors, `npm test` 1507 pass / 0 fail, `vite build` OK.
-  Behaviour change, for Kelvin to confirm: "roll 11–20 dice", "roll 15d6" and "roll a d1"
-  were only answered by the removed branch (it clamped counts to 20 and sides to 2). They now
-  fall through to the AI ("unknown"). 1–10 dice and d2–d100 are unchanged. The model tool still
-  clamps to 20 dice.
+  Kelvin confirmed the 20 limit (Dec 10): restored. `kevo-fun.parseDiceRequest` now accepts up to
+  20 dice, so "roll 15d6" and "roll 20 dice" roll by voice again. More than 20 dice (e.g. "roll 21
+  dice", "roll 50 dice") is still REJECTED, not capped, and falls through to the AI, as does
+  "roll a d1" (the old clamp to 2 sides was not restored: a 1-sided die is invalid, and
+  kevo-fun.test.ts asserts it is rejected). "roll twenty dice" (spelled-out number) is also not
+  recognised. Test: tests/kevo-dice.test.ts. npm test 1525 pass / 0 fail.
 - Grok (Competitor Watch features) Dec 10 — three voice capabilities from Proposed, built on staging (not merged):
   1. Jump inside the playing track by voice ("skip ahead 30 seconds", "go back 10 seconds", "start this song over") — new seekRelative/seekToStart on context, tests in kevo-seek-track.test.ts.
   2. "Save this song" / "add this song to Chill" acts on the currently playing track (default playlist "Saved by Kevo") — tests in kevo-save-this-song.test.ts.

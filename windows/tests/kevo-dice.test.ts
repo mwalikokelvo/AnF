@@ -28,4 +28,23 @@ describe('Kevo dice roll', () => {
       assert.match(res.speechReply, /^You rolled /, said);
     }
   });
+
+  it('rolls 11-20 dice by voice (limit restored to 20, confirmed by Kelvin)', async () => {
+    for (const [said, count] of [['roll 15d6', 15], ['roll 20 dice', 20], ['roll 11 dice', 11]] as const) {
+      assert.equal(parseDiceRequest(said)?.count, count, said);
+      const res = await new JarvisVoiceAgent({ switchView: () => {} }).processVoiceInput(said);
+      assert.equal(res.handled, true, said);
+      assert.equal(res.actionName, 'roll_dice', said);
+      assert.match(res.speechReply, /^You rolled .+, a total of \d+\.$/, said);
+      assert.equal(res.verificationDetails?.startsWith('Rolled ') && res.verificationDetails.split(', ').length, count, said);
+    }
+  });
+
+  it('rejects more than 20 dice, and a d1, so they fall through instead of being clamped', async () => {
+    for (const said of ['roll 21 dice', 'roll 21d6', 'roll 50 dice', 'roll a d1']) {
+      assert.equal(parseDiceRequest(said), null, said);
+      const res = await new JarvisVoiceAgent({ switchView: () => {} }).processVoiceInput(said);
+      assert.notEqual(res.actionName, 'roll_dice', said);
+    }
+  });
 });
