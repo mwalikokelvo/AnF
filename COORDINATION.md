@@ -96,12 +96,24 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- Grok (Gap Recovery) Dec 10 PM — the staged "jump inside the track" and "snooze" voice commands
-  (e298da70, abd14352) are not wired into the app: `main.ts` gives the voice agent no `seekRelative`,
-  `seekToStart` or `snoozeNextReminder`, so on a real desktop they always answer "not available".
-  Wiring them to the Music Hub and the reminder store, with tests. Branch `integration/grok-kevo`.
+- (none)
 
 ## Done recently
+
+- Grok (Gap Recovery) Dec 10 PM — the staged seek and snooze voice commands now reach the app
+  (87fdb5a8 on `integration/grok-kevo`, not merged). Found: e298da70 / abd14352 called
+  `seekRelative`, `seekToStart` and `snoozeNextReminder`, but the voice context in `main.ts` never
+  provided them, so on a desktop "skip ahead 30 seconds" and "snooze ten minutes" always answered
+  "not available"; their tests used stubs. Now: Music Hub `seekRelative` / `seekToStart` (new
+  `seekTarget` clamps at 0 and refuses a jump past the end of a known-length track); `jarvis-schedule`
+  `snoozeNextReminder` re-arms the reminder that went off in the last 30 minutes, else the next one due,
+  N minutes from now (native `kevo_schedule_snooze_reminder` via new `Bridge.kevoScheduleSnoozeReminder`
+  under Tauri, local store otherwise); the voice agent understands "snooze", "snooze it for five minutes"
+  ("five" was parsed but never matched) and reports a false seek as a failure instead of claiming it.
+  Covers Test Writer proposal 3 (seek past the end / nothing playing, snooze with no reminder).
+  New `windows/tests/kevo-seek-snooze-wiring.test.ts` (13 tests; does not build before the fix — the
+  functions did not exist). `tsc --noEmit` 0 errors, `npm test` 1523 pass / 0 fail (before: 1510),
+  `vite build` OK. "Save this song" was already wired (`getCurrentTrack`, `addTrackToPlaylist`).
 
 - Grok (Test Writer) Dec 10 PM — tests for #362 (chained volume modifiers + named routines, merged
   0c959a9f), one bug fixed (f7a30f8d on `integration/grok-kevo`): anything ending in "routine" ran
@@ -194,7 +206,19 @@ but never release until he lifts the pause.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
 
-## Needs attention (Grok Test Writer, Dec 10 PM, 2026)
+## Needs attention (Grok Gap Recovery, Dec 10 PM, 2026)
+
+- UNVERIFIED on a real desktop (87fdb5a8): seeking by voice in a playing local file and a streamed
+  track (`audio.readyState` must be set; a live radio stream has no length, so "skip ahead" moves
+  forward without an end check), and "snooze ten minutes" right after a reminder fires through the
+  native schedule store (the Rust snooze command was never called from a running app here).
+- Behaviour choice for Kevo/Kelvin to confirm: "snooze" acts on a reminder that fired in the last
+  30 minutes first, otherwise moves the next upcoming reminder to N minutes from now (the native
+  command's rule: from now, not from its old time).
+- "Save this song" passes only the title to `addTrackToPlaylist`, which matches by title (then
+  searches streaming); two library songs with the same title could save the wrong one. Not changed.
+- Stranded `grok/*` branches: no new branches since Dec 2; the Dec 9/10 notes below still hold.
+
 
 - Behaviour change for Kevo to confirm (f7a30f8d): a routine name of four or more words ("run my
   long sunday morning stretch routine") or one starting with a command word ("run my play routine")
