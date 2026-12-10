@@ -45,8 +45,8 @@ secrets were not touched.
   `ai/rope-kernels.ts` and `reader/offline-globe.ts`). They are not dead.
   **Proposed:** remove the 44-file dead island in one PR once Kevo confirms nothing in the diverged
   copies is wanted. The full list can be regenerated with the importer scan described in "Method".
-- **Same-family grok branches.** About 30 `grok/*` branches each add their own `kevo-weather.ts`, and
-  about 35 each add their own `kevo-news.ts`. That is the same capability built again and again. All
+- **Same-family grok branches.** 33 `grok/*` branches each add their own weather module (`kevo-weather.ts`, `weather.ts` or Rust `weather.rs`), and
+  40 each add their own `kevo-news.ts`. That is the same capability built again and again. All
   of them are superseded by main (see section 4).
 - **Cross-repo duplicates.**
   - `build-loop/` (14 MB) is byte-identical in AnF and AnFBooks.
