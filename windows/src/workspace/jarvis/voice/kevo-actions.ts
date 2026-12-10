@@ -45,7 +45,7 @@
  * - listening_stats: most-played tracks/artists and total listening time from the Music Hub's heard-seconds record
  * - dj_mood_queue: DJ / mood queue from the Music Hub library by genre tags, deterministic shuffle when no tags match
  * - artist_radio: local radio queue seeded on the track now playing — same artist, then genre, then album, the rest a deterministic shuffle
- * - radio_search: internet radio search by tag or name on Radio Browser (search only — live radio cannot play in the desktop app yet)
+ * - radio_search: internet radio search by tag or name on Radio Browser (live radio playback is supported)
  * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
  * - battery_status / system_status: battery level and charging state (Web Battery API), plus storage free for AnF, approximate memory and session uptime — only what the platform exposes
  * - advanced_calc: BMI (with category), simple interest, square root and tip — pure local computation; basic arithmetic and percent-of stay in the dispatcher's solveArithmetic
