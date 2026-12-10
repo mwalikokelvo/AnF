@@ -27,6 +27,19 @@ but never release until he lifts the pause.
 
 ## Proposed
 
+- Test tasks for Kelvin to approve (Grok Test Writer, Dec 10 PM — Queued has no test work an agent
+  can take: feedback + tip jar landed in #358, the other three need a real desktop, a Windows PC or
+  Kelvin's paste):
+  1. Routines when the Rust side fails: `runRoutine` awaits `resolveKevoRoutine` (Tauri `invoke`).
+     Test that a rejected invoke (command missing, not in Tauri) gives a plain spoken failure, not an
+     unhandled rejection or silence. UNVERIFIED which of the two happens today; not checked.
+  2. `cargo test` coverage for `kevo_resolve_routine` in `src-tauri/src/kevo_memory.rs`: "morning
+     briefing", "study mode", "wrap up session" and an unknown name, so the TS mapping
+     (`routineResolveUtterance`) and the Rust presets cannot drift apart unnoticed.
+  3. Edge cases for the three staged voice features (f6a3dc7e and before, not merged): seek when
+     `seekRelative` returns false (nothing playing, past the end), "save this song" with nothing
+     playing, "snooze" with no upcoming reminder — each must say so, never claim success.
+
 - Snooze or move an alarm or reminder by voice ("snooze ten minutes", "move my 7 AM alarm to 7:30"); today Kevo can only set, list or cancel. Why: Gemini for Home's Dec 2026 update centred on reliably rescheduling reminders. (Grok Competitor Watch, Dec 10 AM)
 - Jump inside the playing track or podcast by voice ("skip ahead 30 seconds", "go back 10 seconds", "start this song over"); no seek command found in the dispatcher. Why: a standard Alexa/Google/Siri media command, most missed in podcasts. (Grok Competitor Watch, Dec 10 AM)
 - "Save this song" / "add this song to Chill" acts on whatever is playing now: no title needed, and a plain "save this song" goes to one Saved by Kevo playlist made on first use. Why: Spotify is building default save-to playlists (APK teardown, Dec 10 2026). UNVERIFIED that the voice playlist parser has no "this" form; code reading found none. (Grok Competitor Watch, Dec 10 AM)
@@ -87,6 +100,15 @@ but never release until he lifts the pause.
 
 ## Done recently
 
+- Grok (Test Writer) Dec 10 PM — tests for #362 (chained volume modifiers + named routines, merged
+  0c959a9f), one bug fixed (f7a30f8d on `integration/grok-kevo`): anything ending in "routine" ran
+  as a routine, so "play Morning Routine" (a song), "remind me about my evening routine", "take a note
+  about my workout routine" and "add stretching to my morning routine" answered "I don't know a
+  routine called …". A routine name is now at most three words and not another command
+  (`COMMAND_START`). New `windows/tests/kevo-routine-trigger.test.ts` (3 tests; 2 fail before the
+  fix). `tsc --noEmit` 0 errors, `npm test` 1510 pass / 0 fail (before: 1507), `vite build` OK.
+  The volume-modifier half of #362 already had 5 split/voice tests; no gap found, nothing added.
+  No queue item taken (no test work in Queued).
 - Grok (Fixer) Dec 10 — dice dedupe Done (Kelvin approved). `kevo-fun.ts` is the one dice
   implementation. Removed `DiceRollResult`, `isDiceRollRequest`, `parseDiceRollRequest` and the
   second `rollDice` from `kevo-randomizer.ts`, and the later dispatcher branch in
@@ -168,6 +190,18 @@ but never release until he lifts the pause.
 - #349 merged Dec 9 — local artist radio by voice.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
+
+## Needs attention (Grok Test Writer, Dec 10 PM, 2026)
+
+- Behaviour change for Kevo to confirm (f7a30f8d): a routine name of four or more words ("run my
+  long sunday morning stretch routine") or one starting with a command word ("run my play routine")
+  is no longer treated as a routine; it goes to the other commands or the AI. The Rust presets are
+  all three words or fewer.
+- Queued items 2–4 (audible playback, DeepSeek download on Windows, cloud release workflow) still
+  need a real desktop with audio, a Windows PC and Kelvin's paste: not done, UNVERIFIED. The
+  feedback + tip jar item has landed (#358) but is still under Queued.
+- UNVERIFIED: routines by voice on a real desktop (the Rust `kevo_resolve_routine` plan was never
+  called from a running app in this run; tests use a stub resolver).
 
 ## Needs attention (Grok Bug Fix, Dec 10, 2026)
 
