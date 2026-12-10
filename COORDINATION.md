@@ -50,11 +50,6 @@ but never release until he lifts the pause.
 - Cloud release workflow: drafted, needs Kelvin's one paste in the GitHub app on his
   phone. After that, AnF releases are a phone tap (Windows + Linux only, no Android,
   no macOS, no signing in v1).
-- Fix stale comment in `kevo-actions.ts`: `radio_search` still says live radio cannot
-  play in the desktop app yet — outdated since #350 merged radio playback.
-- Keep the desktop window reachable when a saved monitor is unplugged
-  (Tauri window-state reference; dot's first batch, proposed Dec 9, 2026).
-  Approved, not yet started — no Codex PR opened yet.
 
 ## In flight
 
@@ -69,6 +64,8 @@ but never release until he lifts the pause.
 
 ## Done recently
 
+- Grok Dec 10 — roll_dice, generate_password, get_public_ip voice actions (branch integration/grok-kevo).
+- Grok Dec 10 — stale radio_search comment fixed; monitor fallback comment added; stream expiry helper.
 - #340 merged Dec 9 — system utilities by voice (battery/status, advanced calculator,
   clipboard).
 - #350 merged Dec 9 — music Phase 3, live internet radio streaming.
