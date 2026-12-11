@@ -95,6 +95,8 @@ import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemSta
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
 import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from './kevo-routines';
+import { isTimerLeftRequest, formatTimersLeft, type RunningTimer } from './kevo-timer-left';
+import { parseConversionRequest } from './kevo-unit-convert';
 
 export type JarvisAskAiResult =
   | string
@@ -474,7 +476,8 @@ export class JarvisVoiceAgent {
     this.context = context;
   }
 
-  private timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Running countdown timers, with when each ends, for "how much time is left on the timer". */
+  private timers = new Map<ReturnType<typeof setTimeout>, RunningTimer>();
   private lastSpoken = '';
   private generation = 0;
   /** What the previous request did, for follow-ups such as "open it" or naming the app after a miss. */
@@ -610,9 +613,10 @@ export class JarvisVoiceAgent {
       );
     }
 
+    if (isTimerLeftRequest(lower)) return done('timer_remaining', formatTimersLeft([...this.timers.values()], this.now()));
     if (/\b(cancel|stop|clear)\b.*\btimers?\b/.test(lower)) {
       const count = this.timers.size;
-      this.timers.forEach(clearTimeout);
+      this.timers.forEach((_, t) => clearTimeout(t));
       this.timers.clear();
       return done('timer_cancel', count ? `Cancelled ${count === 1 ? 'the timer' : `${count} timers`}.` : 'There is no timer running.');
     }
@@ -635,7 +639,7 @@ export class JarvisVoiceAgent {
         this.timers.delete(timer);
         this.context.announce?.(about ? `Reminder: ${about}.` : `Your ${duration.label} timer is done.`);
       }, duration.ms);
-      this.timers.add(timer);
+      this.timers.set(timer, { endsAt: this.now() + duration.ms, label: duration.label, ...(about ? { about } : {}) });
       return done('timer_set', about ? `I will remind you in ${duration.label}.` : `Timer set for ${duration.label}.`);
     }
 
@@ -652,6 +656,10 @@ export class JarvisVoiceAgent {
       return done(volume.kind === 'set' ? 'volume_set' : volume.kind === 'up' ? 'volume_up' : 'volume_down', `Music volume ${level} percent.`);
     }
 
+    // "convert 5 km to miles", "how many miles in 5 km": offline, only for units convert_units knows.
+    const conversion = parseConversionRequest(lower);
+    if (conversion) return done('convert_units', conversion.speech);
+
     const sum = solveArithmetic(lower);
     if (sum) return done('arithmetic', sum);
 
@@ -665,7 +673,7 @@ export class JarvisVoiceAgent {
 
   /** Stops timers when the view is closed. */
   dispose(): void {
-    this.timers.forEach(clearTimeout);
+    this.timers.forEach((_, t) => clearTimeout(t));
     this.timers.clear();
   }
 
@@ -1874,6 +1882,13 @@ export class JarvisVoiceAgent {
           speechReply: `Searching Music Hub for "${songQuery}", sir.`,
         };
       }
+    }
+
+    // "find my note about the meeting", "do I have a note on equalizer": the same vault search.
+    const noteQuery = /^(?:kevo[\s,]+)?(?:(?:can you |please )?find (?:my|the|a) notes? (?:about|on|for)|do i have (?:a|any) notes? (?:about|on)|is there a note (?:about|on)) (.+?)[.!?]*$/i.exec(text.trim())?.[1]?.trim();
+    if (noteQuery && this.context.searchVault) {
+      const summary = await this.context.searchVault(noteQuery);
+      return { handled: true, actionName: 'search_vault', speechReply: summary };
     }
 
     // Vault / notes BM25 search: "search notes for equalizer", "find in vault Spaces"

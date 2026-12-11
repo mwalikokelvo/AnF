@@ -133,3 +133,30 @@ export function convertUnits(value: number, fromRaw: string, toRaw: string): Con
 
   return { ok: false, speech: `I do not know how to convert ${fromRaw} to ${toRaw} yet. Try metres, feet, kilograms, pounds, or Celsius and Fahrenheit.` };
 }
+
+const NUMBER = '(-?\\d+(?:\\.\\d+)?|minus \\d+(?:\\.\\d+)?)';
+const UNIT = "((?:degrees? )?[a-z]+)";
+
+/**
+ * A spoken conversion, or null: "convert 5 km to miles", "change 10 pounds into kilograms",
+ * "what is 100 fahrenheit in celsius", "5 km in miles", "how many miles in 5 km",
+ * "how many feet are in 3 metres". Only units convertUnits knows are taken, so
+ * "convert 100 dollars to euros" and "how many people live in 5 cities" are left for the rest of Kevo.
+ */
+export function parseConversionRequest(lower: string): ConversionResult | null {
+  const said = lower
+    .replace(/[.!?]+$/, '')
+    .trim()
+    .replace(/^kevo[\s,]+/, '')
+    .replace(/^(?:(?:can|could|would|will) you(?: please)?|please)[\s,]+/, '')
+    .replace(/[\s,]+(?:please|kevo|for me)$/, '');
+  const num = (raw: string) => Number(raw.replace(/^minus /, '-'));
+  const forward = new RegExp(`^(?:(?:convert|change)|(?:what is|what's|how much is))? ?${NUMBER} ?${UNIT} (?:to|into|in|in to) ${UNIT}$`).exec(said);
+  const backward = new RegExp(`^how many ${UNIT} (?:are |is )?(?:in|there in|are there in|is there in) ${NUMBER} ?${UNIT}$`).exec(said);
+  let value: number, from: string, to: string;
+  if (forward) [value, from, to] = [num(forward[1]), forward[2], forward[3]];
+  else if (backward) [value, from, to] = [num(backward[2]), backward[3], backward[1]];
+  else return null;
+  const result = convertUnits(value, from, to);
+  return result.ok ? result : null;
+}
