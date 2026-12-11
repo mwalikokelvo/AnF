@@ -432,6 +432,8 @@ pub fn show_workspace_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("workspace") {
         let _ = win.unminimize();
         let _ = win.show();
+        #[cfg(windows)]
+        platform::recover_workspace_placement(&win);
         let _ = win.set_focus();
     }
 }
