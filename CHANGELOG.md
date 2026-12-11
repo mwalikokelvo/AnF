@@ -1,5 +1,6 @@
 ## Unreleased — 0.1.67 (release paused by Kelvin)
 
+- Voice play queue for the Music Hub: "add Hello to the queue", "queue up Hello", "play Hello next", "what's next", "what's in the queue", "clear the queue". "add … to the queue" no longer creates a playlist called "queue", and "play Hello next" no longer searches for "Hello next". Tests in kevo-voice-queue.test.ts.
 - Snoozing a daily reminder right after it goes off no longer leaves two daily reminders the next day (local store), and seek commands work with the full stop speech-to-text adds ("Go back 10 seconds."). Tests in kevo-snooze-recurring.test.ts and kevo-voice-punctuation.test.ts.
 - Named routines no longer catch requests that only mention a routine: "play Morning Routine" plays the song, and "remind me about my evening routine" or "add stretching to my morning routine" reach their own commands instead of "I don't know a routine called …". A routine name is at most three words and not another command. Tests in kevo-routine-trigger.test.ts.
 - Voice jump inside the playing track: "skip ahead 30 seconds", "go back 10 seconds", "start this song over". Optional seekRelative / seekToStart on the voice context. Tests in kevo-seek-track.test.ts.

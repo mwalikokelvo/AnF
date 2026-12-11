@@ -33,15 +33,11 @@ but never release until he lifts the pause.
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
 - Note (Competitor Watch, Dec 10 PM): this staging copy's Done/Needs-attention history was cut by an earlier run ("Truncated for this update") and is much shorter than main's; keep main's sections when merging.
 
-- Voice queue and "what's next" for Music Hub (research Dec 10: Spotify Player API add-to-queue, seek, and Talk to Spotify voice playlist control). Kevo can already play and seek; add "add this to the queue", "what's next in the queue", "clear the queue" as voice actions. Why: matches Spotify 2026 updates and Alexa+ music control. Check first that no queue exists in Music Hub. (Grok research)
-
 - Conversation recap / "what did I just ask" (research: Siri Recap on Watch, Gemini conversation memory). Short spoken summary of the last few Kevo turns. Local only. (Grok research)
 
 - Multi-device "play on the other machine" for music (research: Spotify Connect). If AnF is linked to another AnF, offer to hand the current track over. UNVERIFIED if the link already supports this. (Grok research)
 
 ## Queued
-
-- Voice queue and "what's next" for Music Hub (research Dec 10: Spotify Player API add-to-queue, seek, and Talk to Spotify voice playlist control). Kevo can already play and seek; add "add this to the queue", "what's next in the queue", "clear the queue" as voice actions. Why: matches Spotify 2026 updates and Alexa+ music control. Check first that no queue exists in Music Hub. (Grok research) -- moved from Proposed for next build
 
 - Conversation recap / "what did I just ask" (research: Siri Recap on Watch, Gemini conversation memory). Short spoken summary of the last few Kevo turns. Local only. (Grok research) -- moved from Proposed
 
@@ -62,10 +58,11 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- Voice queue for Music Hub ("add X to the queue", "play X next", "what's next", "clear the queue"), Grok Gap Recovery, Dec 10 evening, on `integration/grok-kevo`.
+- (none)
 
 ## Done recently
 
+- Gap Recovery (Grok, Dec 10 evening), on `integration/grok-kevo`: Music Hub play queue by voice (Queued item) — "add Hello to the queue" / "queue up Hello", "play Hello next", "what's next" / "what's in the queue", "clear the queue" (3662e362). Also fixes three mis-hearings: "add Hello to the queue" made a playlist called "queue", "add this song to the queue" saved to a playlist "the queue", "play Hello next" searched for "Hello next". Library tracks only. New kevo-queue.ts, tests/kevo-voice-queue.test.ts (19). `npm test` 1551 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
 - Test Writer (Grok, Dec 10 evening), on `integration/grok-kevo`: tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Two bugs reproduced with failing tests, then fixed: (1) snoozing a daily reminder that had just gone off left two daily reminders the next day (5e388a17, local store); (2) "Go back 10 seconds." with the full stop speech-to-text adds was not understood (62996ca4). New: kevo-snooze-recurring.test.ts, kevo-voice-punctuation.test.ts. `npm test` 1532 pass, 0 fail; typecheck clean.
 
 ## Needs attention (Grok Test Writer, Dec 10 evening, 2026)
@@ -74,5 +71,11 @@ but never release until he lifts the pause.
 - Kelvin/Kevo to decide: when no reminder went off in the last 30 minutes, "snooze 5 minutes" moves the NEXT reminder to 5 minutes from now, even when it was due later (one due in 3 hours goes off in 5 minutes). Pinned as designed in kevo-seek-snooze-wiring.test.ts, so not changed. Suggest: answer "Nothing to snooze" instead, or never move a reminder earlier.
 - Not understood today (proposal, not built): spelled-out seek and snooze amounts ("skip ahead thirty seconds", "snooze twenty minutes"); over-limit dice ("roll twenty one dice") get the generic "Standing by" reply instead of "up to 20 dice".
 - UNVERIFIED: seek and snooze have never been tried on a real desktop with audio playing.
+
+## Needs attention (Grok Gap Recovery, Dec 10 evening, 2026)
+
+- UNVERIFIED: the voice queue has never been tried in the running app with audio. Check on a desktop: play a song, say "add <another library song> to the queue" and "play <song> next", open Show queue and confirm the order, ask "what's next", then "clear the queue" (current song should keep playing).
+- Kelvin/Kevo to decide: voice adds only library tracks; a song not in the library gets "I could not find …" instead of a streaming search. Bare "what's next" is taken as the music queue, not the calendar or reminders.
+- Small difference, not changed: the hub's Clear queue button leaves the pre-shuffle order (`originalQueue`) alone, so with shuffle on, turning shuffle off afterwards brings the cleared tracks back; voice "clear the queue" clears both.
 
 (Truncated for this update -- full history remains in previous commit; see git log.)
