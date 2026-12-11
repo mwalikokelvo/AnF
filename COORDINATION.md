@@ -27,6 +27,9 @@ but never release until he lifts the pause.
 
 
 ## Proposed
+- Voice-activated unit conversion beyond basics (e.g. “how many miles in 5 km”, “convert 100 fahrenheit to celsius”) — if not fully covered by convert_units. Why: Siri and Google Assistant handle natural unit asks. UNVERIFIED if current convert_units covers all common pairs.
+- Simple countdown timer with voice cancel and remaining time query (“how much time left on the timer”). Builds on existing timer_set. Why: Alexa and Siri support this fluidly.
+- Local note search by keyword with voice (“find my note about the meeting”). Builds on search_notes. Why: common in modern assistants.
 
 - Step-by-step walkthrough: Kevo answers a how-to or maths question one step at a time and waits for "next", "repeat" or "go back" (seen in Alexa+ Update 12, Dec 2026). (Competitor Watch, Dec 10 PM)
 - Timed mixes: "play 30 minutes of chill music" fills the mood queue to the asked length instead of the fixed 8 tracks in kevo-dj (seen in Spotify's session-length workout playlists, Dec 2026). UNVERIFIED: track durations may not be in the library metadata. (Competitor Watch, Dec 10 PM)
