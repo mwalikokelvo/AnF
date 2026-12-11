@@ -34,6 +34,7 @@ import { parseSpotifySearchRequest, spotifySearchUrl, formatSpotifySearchReply }
 import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isRecapRequest, formatRecap } from './kevo-recap';
 import { isRepeatRequest, lastAssistantReply } from './kevo-repeat';
+import { isStatusRequest, statusReply } from './kevo-status';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { fetchHackerNewsTop, isHackerNewsRequest } from './kevo-hacker-news';
@@ -1312,6 +1313,10 @@ export class JarvisVoiceAgent {
     }
     if (isFactRequest(lower)) return { handled: true, actionName: 'random_fact', speechReply: randomFact(this.lastSpoken), status: 'success', verified: true };
     if (isQuoteRequest(lower)) return { handled: true, actionName: 'quote', speechReply: quoteOfTheDay(), status: 'success', verified: true };
+    if (isStatusRequest(lower)) {
+      return { handled: true, actionName: 'status_check', speechReply: statusReply(), status: 'success', verified: true };
+    }
+
     if (isRepeatRequest(lower)) {
       return { handled: true, actionName: 'repeat_last', speechReply: lastAssistantReply(), status: 'success', verified: true };
     }
