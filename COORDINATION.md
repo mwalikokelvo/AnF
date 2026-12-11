@@ -27,6 +27,9 @@ but never release until he lifts the pause.
 
 
 ## Proposed
+- Playback speed by voice: "play at 1.5x", "slow down", "normal speed" change the Music Hub's existing speed setting (0.75x to 2x chips today), handy for podcasts and audiobooks. No voice speed command found in the dispatcher. (Competitor Watch, Dec 11 AM)
+- "Play my liked songs" by voice starts the Music Hub's existing Liked mix; voice has shuffle, playlists and mood queues but no liked-songs command. (Competitor Watch, Dec 11 AM)
+- "What song was that?" / "what was the last song?" answers with the track played just before the current one, from the Music Hub's recently played list; the dispatcher notes this is a question, not a skip, but no voice answer was found. (Competitor Watch, Dec 11 AM)
 - Voice stopwatch start/stop/lap (“start stopwatch”, “lap”). Builds on existing. Why: common in Alexa/Siri. Sources: public docs, OVOS.
 - Local dictionary lookup by voice (“define serendipity”). Builds on existing define. Why: standard in assistants. Sources: public docs.
 - Voice-activated volume relative control extension (“louder by 20%”, “half volume”). Builds on existing volume. Why: finer control like Siri. Sources: assistant docs.
