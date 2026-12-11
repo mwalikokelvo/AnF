@@ -3,7 +3,8 @@
 #![cfg(windows)]
 
 use std::{
-    process::Command,
+    io,
+    process::{Child, Command},
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -25,6 +26,25 @@ fn wait_for(description: &str, mut ready: impl FnMut() -> bool) {
         );
         sleep(Duration::from_millis(50));
     }
+}
+
+fn wait_for_second_launch(mut child: Child, timeout: Duration) -> io::Result<()> {
+    let deadline = Instant::now() + timeout;
+    let error = loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) if Instant::now() < deadline => sleep(Duration::from_millis(50)),
+            Ok(None) => {
+                break io::Error::new(io::ErrorKind::TimedOut, "second launch did not exit")
+            }
+            Err(error) => break error,
+        }
+    };
+    // This handle belongs only to the second launch, even if the workspace
+    // process is still running. Wait only after termination was requested.
+    child.kill()?;
+    child.wait()?;
+    Err(error)
 }
 
 #[test]
@@ -52,12 +72,8 @@ fn second_launch_recovers_the_hidden_workspace() {
             });
         };
         let reopen = || {
-            let mut child = Command::new(env!("CARGO_BIN_EXE_coucou")).spawn().unwrap();
-            // The second launch hands off to the single instance and exits;
-            // reap it (bounded) so it never becomes a zombie.
-            wait_for("second launch to exit", || {
-                child.try_wait().unwrap().is_some()
-            });
+            let child = Command::new(env!("CARGO_BIN_EXE_coucou")).spawn().unwrap();
+            wait_for_second_launch(child, Duration::from_secs(10)).unwrap();
             wait_for("second launch to show the same workspace", || {
                 IsWindowVisible(hwnd).as_bool()
             });
