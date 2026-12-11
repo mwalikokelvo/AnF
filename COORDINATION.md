@@ -27,6 +27,9 @@ but never release until he lifts the pause.
 
 
 ## Proposed
+- Voice stopwatch start/stop/lap (“start stopwatch”, “lap”). Builds on existing. Why: common in Alexa/Siri. Sources: public docs, OVOS.
+- Local dictionary lookup by voice (“define serendipity”). Builds on existing define. Why: standard in assistants. Sources: public docs.
+- Voice-activated volume relative control extension (“louder by 20%”, “half volume”). Builds on existing volume. Why: finer control like Siri. Sources: assistant docs.
 - Voice-activated unit conversion beyond basics (e.g. “how many miles in 5 km”, “convert 100 fahrenheit to celsius”) — if not fully covered by convert_units. Why: Siri and Google Assistant handle natural unit asks. UNVERIFIED if current convert_units covers all common pairs.
 - Simple countdown timer with voice cancel and remaining time query (“how much time left on the timer”). Builds on existing timer_set. Why: Alexa and Siri support this fluidly.
 - Local note search by keyword with voice (“find my note about the meeting”). Builds on search_notes. Why: common in modern assistants.
