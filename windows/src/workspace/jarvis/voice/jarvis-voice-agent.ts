@@ -48,6 +48,7 @@ import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClea
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
 import { parseLikedRequest } from "./kevo-liked";
+import { parseLastSongRequest } from "./kevo-last-song";
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
 import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
@@ -139,6 +140,9 @@ export interface JarvisActionContext {
   setPlaybackSpeed?: (change: { speed: number } | { step: 1 | -1 }) => { before: number; after: number };
   /** Starts the Music Hub's Liked mix (favorites) and returns how many tracks it has. */
   playLikedMix?: () => Promise<number>;
+  /** The track played just before the current one, or null. */
+  getPreviousTrack?: () => { title: string; artist?: string } | null;
+
 
   getPlaybackSpeed?: () => number;
   setShuffle?: (on?: boolean) => boolean;
@@ -1781,6 +1785,17 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'playlist_' + playlistReq.kind, speechReply: formatPlaylistResult(playlistReq, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
     }
 
+
+
+    // What was the last song? Answers with the track played just before the current one.
+    // Not a request to skip; "previous song" still skips.
+    if (parseLastSongRequest(lower)) {
+      if (!this.context.getPreviousTrack) return { handled: true, actionName: 'last_song', speechReply: 'Previous track lookup needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const prev = this.context.getPreviousTrack();
+      if (!prev || !prev.title) return { handled: true, actionName: 'last_song', speechReply: 'There is no previous track, sir.', status: 'failure', verified: false };
+      const by = prev.artist ? ` by ${prev.artist}` : '';
+      return { handled: true, actionName: 'last_song', speechReply: `The last song was ${prev.title}${by}, sir.`, status: 'success', verified: true, data: prev };
+    }
 
     // Play the Music Hub's Liked mix by voice: "play my liked songs", "play my favorites".
     // Before the general "play ..." search, so it does not search for a song called "my liked songs".
