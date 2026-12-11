@@ -64,7 +64,7 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- (none)
+- Gap Recovery (Grok, Dec 11 early): wiring the Proposed "Local dictionary lookup by voice" ("define serendipity", "what does serendipity mean") into the voice dispatcher, using the existing `kevo-dictionary.ts` lookup. Not pushed yet.
 
 ## Done recently
 - Test Writer (Grok, Dec 11 early), on `integration/grok-kevo`: tests for the staged conversation recap, repeat last reply and status check (7212f5d1, 46393581, 2e5c3087) and the Music Hub voice queue (3662e362). No queue item taken (Queued has no test work). Three bugs reproduced with failing tests, then fixed (6ea2a852):
