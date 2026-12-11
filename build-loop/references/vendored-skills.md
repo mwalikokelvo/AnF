@@ -1,6 +1,6 @@
 # Bundled third-party skills — when the loop uses them
 
-`vendor/` holds 80 skills from eleven sources, unchanged, one Markdown bundle per source (full list: `vendor/CATALOG.md`; licences: `vendor/LICENSES.md`). They are tools the loop picks up at a phase, not separate workflows that replace it.
+`vendor/` holds 81 skills from twelve sources, unchanged, one Markdown bundle per source (full list: `vendor/CATALOG.md`; licences: `vendor/LICENSES.md`). They are tools the loop picks up at a phase, not separate workflows that replace it.
 
 ## How to use one
 
@@ -31,6 +31,7 @@ Installing a tool a bundled skill needs (`uv tool install`, `pipx install`, `npx
 | §5 build | `superpowers test-driven-development`, `systematic-debugging`, `using-git-worktrees`, `dispatching-parallel-agents` | failing test first; reproduce-isolate-fix-verify; isolate work in worktrees; run independent work in parallel subagents |
 | §5 build | `rust-skills unsafe_rust_review` | `# Safety` proof discipline for `unsafe` Rust (AnF core, AnFBooks `core/`) — triggers only on unsafe work |
 | §5 build | `vercel-agent-skills web-design-guidelines` | review UI code against 100+ web interface guidelines (accessibility, performance, UX) |
+| §5 build | `ui-ux-pro-max` | design intelligence when building or reviewing an interface — searchable UI styles, color palettes, font pairings, chart types and UX guidelines, plus a design-system generator |
 | §5 build | `reverse-api-engineer`, `rea` | client for a private API, analysis of a binary/package → `references/reverse-engineering.md` |
 | §6 review / §7 verify | `anthropic-skills webapp-testing` | drive a local web app with Playwright, screenshots, console logs |
 | §6 review / §7 verify | `strix` (9 skills) | security testing of code, API or running app → `references/security.md` (Strix section) |
