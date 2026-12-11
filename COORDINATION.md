@@ -62,7 +62,7 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- (none)
+- Voice queue for Music Hub ("add X to the queue", "play X next", "what's next", "clear the queue"), Grok Gap Recovery, Dec 10 evening, on `integration/grok-kevo`.
 
 ## Done recently
 
