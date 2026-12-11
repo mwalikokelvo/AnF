@@ -1779,9 +1779,10 @@ export class JarvisVoiceAgent {
     }
 
     // Jump inside the current track: "skip ahead 30 seconds", "go back 10 seconds", "start this song over".
-    const seekAhead = lower.match(/^(?:skip ahead|go forward|jump ahead|forward)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
-    const seekBack = lower.match(/^(?:go back|skip back|back)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
-    const seekStart = /^(?:start (?:this |the )?(?:song|track) over|restart (?:this |the )?(?:song|track)|start over)$/.test(lower);
+    const seekSaid = lower.replace(/[.!?]+$/, '').trim();
+    const seekAhead = seekSaid.match(/^(?:skip ahead|go forward|jump ahead|forward)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
+    const seekBack = seekSaid.match(/^(?:go back|skip back|back)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
+    const seekStart = /^(?:start (?:this |the )?(?:song|track) over|restart (?:this |the )?(?:song|track)|start over)$/.test(seekSaid);
     if (seekAhead || seekBack || seekStart) {
       const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : { title: 'current' };
       if (!track) {
