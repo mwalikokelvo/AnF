@@ -82,6 +82,7 @@ but never release until he lifts the pause.
 - Kevo daily digest: overnight summary of email + tasks + what needs the user, actionable by voice. (Ultron/Darwin video study, Dec 11, 2026.)
 - Companion theme + layout customization: accent color and compact/expanded layout (cosmetic only, not a feature switch). (Ultron/Darwin video study, Dec 11, 2026.)
 - Skills/plugins panel in the companion: list installed skills and what each does (in-app face of the skill bundle). (Ultron/Darwin video study, Dec 11, 2026.)
+- Local plugin/API server for Kevo: a local HTTP + websocket server (endpoints such as /api/plugins, /api/agents, /api/brain, /api/history, /api/models) so external tools can talk to Kevo — list/manage plugins and agents, inspect brain state and history. Local only, no cloud, no cost. The in-app skills/plugins panel (already queued) is the user-facing half of this; this is the deeper machine-facing half. (Ultron/Darwin video study, Dec 11, 2026.)
 
 ## In flight
 
