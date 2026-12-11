@@ -313,6 +313,17 @@ pub fn recover_workspace_placement(win: &WebviewWindow) {
             }) {
                 return;
             }
+            // The maximized frame is already reachable. Give Restore a valid
+            // normal position on that same monitor before reapplying its state.
+            let Ok(Some(current)) = workspace.current_monitor() else { return };
+            let origin = current.position();
+            let normal = &mut placement.rcNormalPosition;
+            let width = normal.right.saturating_sub(normal.left);
+            let height = normal.bottom.saturating_sub(normal.top);
+            normal.left = origin.x;
+            normal.top = origin.y;
+            normal.right = origin.x.saturating_add(width);
+            normal.bottom = origin.y.saturating_add(height);
         }
         let _ = unsafe { SetWindowPlacement(hwnd, &placement) };
     });

@@ -70,16 +70,19 @@ fn second_launch_recovers_the_hidden_workspace() {
         close();
         // Model a removed monitor by moving the hidden HWND left of every display.
         let left = GetSystemMetrics(SM_XVIRTUALSCREEN) - (visible.right - visible.left) - 200;
-        SetWindowPos(
-            hwnd,
-            None,
-            left,
-            visible.top,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        )
-        .unwrap();
+        let move_offscreen = || {
+            SetWindowPos(
+                hwnd,
+                None,
+                left,
+                visible.top,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+            .unwrap();
+        };
+        move_offscreen();
         assert!(!reachable(), "fixture must start entirely off screen");
         reopen();
         wait_for("recovered workspace", reachable);
@@ -97,5 +100,18 @@ fn second_launch_recovers_the_hidden_workspace() {
             !IsZoomed(hwnd).as_bool() && reachable()
         });
         assert_eq!(bounds(), restored);
+
+        move_offscreen();
+        assert!(!reachable());
+        let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+        close();
+        reopen();
+        wait_for("reopened maximized workspace", || {
+            IsZoomed(hwnd).as_bool() && reachable()
+        });
+        let _ = ShowWindow(hwnd, SW_RESTORE);
+        wait_for("Restore after the original monitor disappeared", || {
+            !IsZoomed(hwnd).as_bool() && reachable()
+        });
     }
 }
