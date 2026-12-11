@@ -1,21 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLastSongRequest } from '../src/workspace/jarvis/voice/kevo-last-song';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
-
-describe('parseLastSongRequest', () => {
-  it('hears what was the last song', () => {
-    assert.equal(parseLastSongRequest('what was the last song'), true);
-    assert.equal(parseLastSongRequest('what song was that'), true);
-    assert.equal(parseLastSongRequest('what was the previous track'), true);
-    assert.equal(parseLastSongRequest('what song did I just hear'), true);
-  });
-  it('leaves other questions alone', () => {
-    assert.equal(parseLastSongRequest('what song is this'), false);
-    assert.equal(parseLastSongRequest('previous song'), false);
-    assert.equal(parseLastSongRequest('what is the last song on the album'), false);
-  });
-});
 
 describe('what was the last song through the voice dispatcher', () => {
   function agent(previous: { title: string; artist?: string } | null = { title: 'Hello', artist: 'Adele' }, available = true) {

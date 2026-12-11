@@ -6,5 +6,5 @@
 /** True when the whole request is to play the liked songs / favorites. */
 export function parseLikedRequest(lower: string): boolean {
   const said = lower.replace(/[.!?]+$/, '').trim();
-  return /^(?:(?:play|start|put on) (?:my |the )?(?:liked (?:songs|tracks|music)|favorites|favourite songs)|play liked)$/.test(said);
+  return /^(?:(?:play|start|put on) (?:my |the )?(?:liked (?:songs|tracks|music|mix)|favorites|favourite songs)|play liked)$/.test(said);
 }

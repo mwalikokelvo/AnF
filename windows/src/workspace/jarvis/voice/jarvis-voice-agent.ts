@@ -647,8 +647,8 @@ export class JarvisVoiceAgent {
       const level = this.context.setMusicVolume(volume);
       if (volume.kind === 'mute') return done('volume_mute', 'Music muted.');
       if (volume.kind === 'unmute') return done('volume_unmute', `Music unmuted, at ${level} percent.`);
-      if (volume.kind === 'relative') return done('volume_relative', `Music volume ${level} percent.`);
-      if (volume.kind === 'half') return done('volume_half', `Music volume ${level} percent.`);
+      if (volume.kind === 'relative') return done('volume', `Music volume ${level} percent.`);
+      if (volume.kind === 'half') return done('volume', `Music volume ${level} percent.`);
       return done(volume.kind === 'set' ? 'volume_set' : volume.kind === 'up' ? 'volume_up' : 'volume_down', `Music volume ${level} percent.`);
     }
 
