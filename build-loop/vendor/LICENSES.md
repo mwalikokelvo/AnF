@@ -15,6 +15,7 @@ The files in `vendor/` are third-party skills, bundled unchanged. Each keeps its
 | `sentry-skills.md` | github.com/getsentry/skills | Apache-2.0 | 2025 Functional Software, Inc. dba Sentry |
 | `vercel-agent-skills.md` | github.com/vercel-labs/agent-skills | MIT | Vercel |
 | `rust-skills.md` | github.com/google/rust-skills | Apache-2.0 | Google |
+| `ui-ux-pro-max.md` | github.com/nextlevelbuilder/ui-ux-pro-max-skill | MIT | 2024 Next Level Builder |
 
 Not bundled: the `docx`, `pdf`, `pptx` and `xlsx` skills from anthropics/skills, whose licence reserves all rights (they are already built into Claude), and binary files (fonts, a sample PDF, a .gz archive) listed in each bundle's header. From `rea`, only the agent skill folder is bundled; REA's own code and its third-party components are not, so its THIRD_PARTY_NOTICES do not apply here.
 
@@ -776,4 +777,30 @@ MIT per the repo README License section; no LICENSE file in the repo. The web-de
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+```
+
+## MIT — ui-ux-pro-max
+
+```text
+MIT License
+
+Copyright (c) 2024 Next Level Builder
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
