@@ -1,5 +1,6 @@
 ## Unreleased — 0.1.67 (release paused by Kelvin)
 
+- Playback speed by voice for the Music Hub: "play at 1.5x", "set the speed to 1.25", "slow down", "speed up", "normal speed" and "what speed is this playing at?" change or read the hub's own speed (0.75x to 2x), the same setting as its Speed select and chips. Before, "play at 1.5x" was searched for as a song and "slow down" got "Standing by". A speed the hub does not have ("play at 3x") is refused with the list of speeds. Tests in kevo-speed-voice.test.ts. UNVERIFIED on a real desktop.
 - Dictionary by voice: "what's the definition of serendipity?" now reads the definition, like "what is the definition of serendipity"; before, it went to the AI. Tests in kevo-define-voice-contraction.test.ts.
 - Dictionary by voice: "define serendipity", "what does serendipity mean?", "definition of serendipity" read the word's definition (online lookups switch applies). Tests in kevo-define-voice.test.ts.
 - Recap, repeat and status fixes: the staging build typechecks again (a duplicated `formatRecap` import and a duplicated `conversation_recap` action are removed); "say it again" and "again" repeat the last thing Kevo said, including local replies, like "say that again"; the conversation recap no longer doubles full stops. Tests in kevo-recap-repeat-status-wiring.test.ts.

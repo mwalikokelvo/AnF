@@ -3586,6 +3586,17 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    await select(list[0]);
    return { ok: true, name: playlist.name, count: list.length };
   },
+  /** Kevo's playback speed by voice: the same change as the hub's Speed select and chips (pitch kept, saved), so voice and UI never disagree. Returns the speed before and after. */
+  setPlaybackSpeed: (change: { speed: number } | { step: 1 | -1 }): { before: number; after: number } => {
+   const before=prefs.speed;
+   const steps=[.75,1,1.25,1.5,1.75,2];
+   let next=before;
+   if('speed' in change){if(!steps.includes(change.speed))return {before,after:before};next=change.speed;}
+   else{const i=steps.indexOf(before);const at=i<0?steps.indexOf(1):i;next=steps[Math.min(steps.length-1,Math.max(0,at+change.step))];}
+   if(next!==before){sample();audio.playbackRate=prefs.speed=next;ensurePreservesPitch(audio, true);speed.value=String(next);resetClock();save();updateChips();paint();}
+   return {before,after:prefs.speed};
+  },
+  getPlaybackSpeed: (): number => prefs.speed,
   /** Kevo's voice shuffle / repeat: the same state changes as the hub's Shuffle and Repeat buttons, so voice and UI never disagree. */
   setShuffle: (on?: boolean): boolean => {
    const next = typeof on === 'boolean' ? on : !prefs.shuffle;

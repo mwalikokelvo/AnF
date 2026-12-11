@@ -46,6 +46,7 @@ import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNex
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, type QueueVoiceResult } from './kevo-queue';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
+import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
 import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
@@ -133,6 +134,9 @@ export interface JarvisActionContext {
   /** Plays a named playlist from the Music Hub; streamed tracks rehydrate first, so it comes back with tracks. */
   playPlaylist?: (name: string) => Promise<PlaylistVoiceResult>;
   /** Turns Music Hub shuffle on or off (no argument toggles it); returns the new state. */
+  /** Changes the Music Hub playback speed (a hub speed, or one step up/down); returns the speed before and after. */
+  setPlaybackSpeed?: (change: { speed: number } | { step: 1 | -1 }) => { before: number; after: number };
+  getPlaybackSpeed?: () => number;
   setShuffle?: (on?: boolean) => boolean;
   /** Sets the Music Hub repeat mode ('cycle' steps off → all → track → off, like the Repeat button); returns the new mode. */
   setRepeat?: (mode?: RepeatRequest) => RepeatMode;
@@ -1771,6 +1775,25 @@ export class JarvisVoiceAgent {
           ? await this.context.addTrackToPlaylist!(playlistReq.trackQuery, playlistReq.playlistName)
           : await this.context.playPlaylist!(playlistReq.name);
       return { handled: true, actionName: 'playlist_' + playlistReq.kind, speechReply: formatPlaylistResult(playlistReq, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
+    }
+
+    // Playback speed by voice: "play at 1.5x", "slow down", "speed up", "normal speed", "what speed is this".
+    // Before the "play ..." search, or "play at 1.5x" would be searched for as a song.
+    const speedReq = parseSpeedRequest(lower);
+    if (speedReq) {
+      if (speedReq.kind === 'status') {
+        if (!this.context.getPlaybackSpeed) return { handled: true, actionName: 'music_speed', speechReply: 'Playback speed needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+        const now = this.context.getPlaybackSpeed();
+        return { handled: true, actionName: 'music_speed', speechReply: formatSpeedReply(speedReq, now, now), status: 'success', verified: true };
+      }
+      if (speedReq.kind === 'unsupported') {
+        return { handled: true, actionName: 'music_speed', speechReply: formatSpeedReply(speedReq, 1, 1), status: 'failure', verified: false, reason: 'UNSUPPORTED_SPEED' };
+      }
+      if (!this.context.setPlaybackSpeed) return { handled: true, actionName: 'music_speed', speechReply: 'Playback speed needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const change = speedReq.kind === 'step' ? { step: speedReq.direction } : { speed: speedReq.kind === 'normal' ? 1 : speedReq.speed };
+      if (this.context.dryRun) return { handled: true, actionName: 'music_speed', speechReply: 'Would change the playback speed, sir.', status: 'success', verified: false };
+      const res = this.context.setPlaybackSpeed(change);
+      return { handled: true, actionName: 'music_speed', speechReply: formatSpeedReply(speedReq, res.before, res.after), status: 'success', verified: true, data: res };
     }
 
     // 2. Music & Media Commands
