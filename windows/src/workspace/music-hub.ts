@@ -50,6 +50,7 @@ function hasHost(rawUrl: string, domain: string): boolean {
 }
 import {resolveCoverSrc} from './cover-src';
 import {matchTracksByQuery,findTrackByQuery,findPlaylistByName,normalizePlaylistName,type PlaylistSummary,type PlaylistVoiceResult} from './jarvis/voice/kevo-playlist';
+import {addToQueue,upcomingIds,clearQueue,findQueueTrack,type QueueVoiceResult} from './jarvis/voice/kevo-queue';
 import {computeListeningStats,type ListeningStats} from './jarvis/voice/kevo-listening-stats';
 import {echoDna} from './echo-music-dna';
 import {handOffLockScreen,lockScreenPlan,nativeBridgeId} from './lock-screen';
@@ -3608,6 +3609,34 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   getPlaybackModes: (): { shuffle: boolean; repeat: RepeatMode } => ({ shuffle: prefs.shuffle, repeat: prefs.repeat }),
   /** Kevo's listening stats: most-played tracks/artists and total listening time from the hub's real heard-seconds record and library metadata — never invented. */
   getListeningStats: (): ListeningStats => computeListeningStats(listening.seconds, tracks),
+  /** Kevo's "add Hello to the queue" / "play Hello next": a library track into the same queue the Queue and Play next buttons change. */
+  queueTrack: async (query: string, next: boolean): Promise<QueueVoiceResult> => {
+   await refresh();
+   const track = findQueueTrack(query, tracks);
+   if (!track) return { ok: false, reason: 'not-found' };
+   if (isClipOnlyTrack(track)) return { ok: false, reason: 'preview-only', track: track.title };
+   const res = addToQueue(queue, current?.id, track.id, next);
+   queue = res.ids;
+   save();
+   renderQueue();
+   paint();
+   return { ok: true, track: track.title, outcome: res.outcome, playing: !!current };
+  },
+  /** Kevo's "what's next": the tracks still to play after the current one, first `limit` of them, plus how many there are. */
+  getUpcoming: (limit = 3): { tracks: { title: string; artist?: string }[]; total: number } => {
+   const list = upcomingIds(queue, current?.id).map((id) => tracks.find((t) => t.id === id)).filter((t): t is AudioTrack => !!t && !isClipOnlyTrack(t));
+   return { tracks: list.slice(0, Math.max(0, limit)).map((t) => ({ title: t.title, artist: t.artist })), total: list.length };
+  },
+  /** Kevo's "clear the queue": keeps only the current track (like the Clear queue button); returns how many were removed. */
+  clearQueue: (): number => {
+   const res = clearQueue(queue, current?.id);
+   queue = res.ids;
+   prefs.originalQueue = [...res.ids];
+   save();
+   renderQueue();
+   paint();
+   return res.removed;
+  },
   /** Kevo's DJ / mood queue: plays the given library tracks (matched by title and artist) as one queue, starting with the first. */
   playTracks: async (metas: { title: string; artist?: string }[]): Promise<{ ok: boolean; count: number }> => {
    await refresh();

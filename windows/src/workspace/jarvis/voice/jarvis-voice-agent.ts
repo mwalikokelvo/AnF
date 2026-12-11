@@ -40,6 +40,7 @@ import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { getSportsScores, isSportsRequest } from './kevo-sports';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
+import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, type QueueVoiceResult } from './kevo-queue';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
 import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
@@ -135,6 +136,12 @@ export interface JarvisActionContext {
   getPlaybackModes?: () => { shuffle: boolean; repeat: RepeatMode };
   /** Listening stats from the Music Hub's real heard-seconds record: most-played tracks/artists and total listening time. */
   getListeningStats?: () => ListeningStats;
+  /** Adds a library track to the Music Hub play queue (after the current track when `next`). */
+  queueTrack?: (query: string, next: boolean) => Promise<QueueVoiceResult>;
+  /** The Music Hub tracks still to play after the current one (first `limit`) and how many there are. */
+  getUpcoming?: (limit?: number) => { tracks: { title: string; artist?: string }[]; total: number };
+  /** Clears the Music Hub queue except the current track; returns how many were removed. */
+  clearQueue?: () => number;
   /** Plays the given library tracks (matched by title and artist) as a queue, starting with the first; returns how many queued. */
   playTracks?: (tracks: TrackMeta[]) => Promise<{ ok: boolean; count: number }>;
   /** Fetches lyrics text for a track from LRCLIB (the Music Hub provider), or null when none exist. Never invents lyrics. */
@@ -1665,6 +1672,31 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'snooze_reminder', speechReply: 'No reminder to snooze right now, sir.', status: 'failure', verified: false };
       }
       return { handled: true, actionName: 'snooze_reminder', speechReply: 'Snoozing reminders is not available right now, sir.', status: 'failure', verified: false };
+    }
+
+    // The play queue: "add Hello to the queue", "play Hello next", "what's next", "clear the queue".
+    // Before "add this song to …" and the playlist builder, which would otherwise save to a playlist named "queue".
+    const queueReq = parseQueueRequest(lower);
+    if (queueReq) {
+      const unavailable = { handled: true, actionName: 'music_queue', speechReply: 'The play queue needs the Music Hub, which is not available right now, sir.', status: 'failure' as const, verified: false };
+      if (queueReq.kind === 'add-current') {
+        const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+        return track
+          ? { handled: true, actionName: 'music_queue_add', speechReply: `"${track.title}" is playing now, sir.`, status: 'success', verified: true }
+          : { handled: true, actionName: 'music_queue_add', speechReply: 'Nothing is playing right now, sir. Name a song to queue.', status: 'failure', verified: false };
+      }
+      if (queueReq.kind === 'add') {
+        if (!this.context.queueTrack) return { ...unavailable, actionName: 'music_queue_add' };
+        const res = await this.context.queueTrack(queueReq.query, queueReq.next);
+        return { handled: true, actionName: 'music_queue_add', speechReply: formatQueueAddReply(queueReq.query, queueReq.next, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
+      }
+      if (queueReq.kind === 'upcoming') {
+        if (!this.context.getUpcoming) return { ...unavailable, actionName: 'music_queue_next' };
+        const up = this.context.getUpcoming(3);
+        return { handled: true, actionName: 'music_queue_next', speechReply: formatUpcomingReply(up.tracks, up.total, queueReq.list), status: 'success', verified: true };
+      }
+      if (!this.context.clearQueue) return { ...unavailable, actionName: 'music_queue_clear' };
+      return { handled: true, actionName: 'music_queue_clear', speechReply: formatClearReply(this.context.clearQueue()), status: 'success', verified: true };
     }
 
     // "Save this song" or "add this song to Chill" acts on whatever is playing now.
