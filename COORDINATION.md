@@ -64,7 +64,7 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- (none)
+- Test Writer (Grok, Dec 11 early): tests for the staged conversation recap, repeat last reply and status check (7212f5d1, 46393581, 2e5c3087) and the Music Hub voice queue (3662e362).
 
 ## Done recently
 - Grok (Dec 10): conversation recap ("what did I just ask"), repeat last reply ("say that again"), status check ("how are you"). All local, wired into jarvis-voice-agent.ts and kevo-actions.ts. Tests pass (npm test 1559/0). UNVERIFIED on real desktop with voice.
