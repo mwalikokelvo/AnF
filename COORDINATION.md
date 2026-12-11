@@ -67,7 +67,7 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- (none)
+- Playback speed by voice (Proposed, Competitor Watch Dec 11 AM) — Gap Recovery (Grok, Dec 11 AM) is rebuilding it on `integration/grok-kevo`.
 
 ## Done recently
 - Test Writer (Grok, Dec 11 AM), on `integration/grok-kevo`: tests for the staged dictionary lookup by voice (5a048003, Gap Recovery). No queue item taken (Queued has no test work: feedback/tip jar already landed in #358, the rest needs a real desktop, Windows or Kelvin). One bug reproduced with a failing test, then fixed (addf6d75): "what's the definition of serendipity?" was not recognised as a dictionary question and went to the AI, although "what's the meaning of serendipity" and "what is the definition of serendipity" were. `parseDefineRequest` now accepts "what's" beside "what is" for "the definition of"; "what's the definition of this/that" and longer questions still go to the AI. New `windows/tests/kevo-define-voice-contraction.test.ts` (3 tests; 2 failed before the fix). `npm test` 1578 pass, 0 fail (before: 1575); `tsc --noEmit` clean; `vite build` OK.
