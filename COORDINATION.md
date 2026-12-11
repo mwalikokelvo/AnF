@@ -62,7 +62,7 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- (none)
+- Test Writer (Grok, Dec 10 evening): tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Branch `integration/grok-kevo`.
 
 ## Done recently
 
