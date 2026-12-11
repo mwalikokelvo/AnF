@@ -20,9 +20,9 @@ export function formatRecap(turns: JarvisTurn[] = getJarvisHistory(8)): string {
   const recent = turns.slice(-6);
   const lines = recent.map((t) => {
     const who = t.role === 'user' ? 'You' : 'I';
-    const text = t.text.replace(/\s+/g, ' ').trim();
+    const text = t.text.replace(/\s+/g, ' ').trim().replace(/[.]+$/, '');
     const short = text.length > 120 ? text.slice(0, 110).replace(/\s+\S*$/, '') + '…' : text;
     return `${who}: ${short}`;
   });
-  return `Here is the recent conversation: ${lines.join('. ')}.`;
+  return `Here is the recent conversation: ${lines.map((l, i) => (i < lines.length - 1 && !/[.!?…]$/.test(l) ? l + '.' : l)).join(' ')}.`;
 }

@@ -1317,8 +1317,9 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'status_check', speechReply: statusReply(), status: 'success', verified: true };
     }
 
+    // Same as "say that again": the last thing Kevo said (local replies included), not only the last AI answer.
     if (isRepeatRequest(lower)) {
-      return { handled: true, actionName: 'repeat_last', speechReply: lastAssistantReply(), status: 'success', verified: true };
+      return { handled: true, actionName: 'repeat', speechReply: this.lastSpoken || lastAssistantReply(), status: 'success', verified: true };
     }
 
     if (isRecapRequest(lower)) {

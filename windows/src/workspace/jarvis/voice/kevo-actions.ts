@@ -61,7 +61,6 @@ import { rollDice } from './kevo-fun';
 import { formatRecap } from './kevo-recap';
 import { lastAssistantReply } from './kevo-repeat';
 import { statusReply } from './kevo-status';
-import { formatRecap } from './kevo-recap';
 import { generatePassword } from './kevo-password';
 import { getPublicIp } from './kevo-ip';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
@@ -3362,20 +3361,6 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };
     },
   },
-  {
-    name: 'conversation_recap',
-    description: 'Gives a short spoken summary of the last few turns in the conversation with Kevo. Local only.',
-    parameters: { type: 'object', properties: {} },
-    execute: async () => ({
-      handled: true,
-      actionName: 'conversation_recap',
-      speechReply: formatRecap(),
-      status: 'success',
-      verified: true,
-    }),
-  },
-
-
   {
     name: 'conversation_recap',
     description: 'Gives a short spoken summary of the last few turns in the conversation with Kevo. Local only.',
