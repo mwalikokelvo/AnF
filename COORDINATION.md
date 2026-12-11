@@ -27,15 +27,7 @@ but never release until he lifts the pause.
 
 
 ## Proposed
-- Playback speed by voice: "play at 1.5x", "slow down", "normal speed" change the Music Hub's existing speed setting (0.75x to 2x chips today), handy for podcasts and audiobooks. No voice speed command found in the dispatcher. (Competitor Watch, Dec 11 AM)
-- "Play my liked songs" by voice starts the Music Hub's existing Liked mix; voice has shuffle, playlists and mood queues but no liked-songs command. (Competitor Watch, Dec 11 AM)
-- "What song was that?" / "what was the last song?" answers with the track played just before the current one, from the Music Hub's recently played list; the dispatcher notes this is a question, not a skip, but no voice answer was found. (Competitor Watch, Dec 11 AM)
-- Voice stopwatch start/stop/lap (“start stopwatch”, “lap”). Builds on existing. Why: common in Alexa/Siri. Sources: public docs, OVOS.
-- Local dictionary lookup by voice (“define serendipity”). Builds on existing define. Why: standard in assistants. Sources: public docs.
-- Voice-activated volume relative control extension (“louder by 20%”, “half volume”). Builds on existing volume. Why: finer control like Siri. Sources: assistant docs.
-- Voice-activated unit conversion beyond basics (e.g. “how many miles in 5 km”, “convert 100 fahrenheit to celsius”) — if not fully covered by convert_units. Why: Siri and Google Assistant handle natural unit asks. UNVERIFIED if current convert_units covers all common pairs.
-- Simple countdown timer with voice cancel and remaining time query (“how much time left on the timer”). Builds on existing timer_set. Why: Alexa and Siri support this fluidly.
-- Local note search by keyword with voice (“find my note about the meeting”). Builds on search_notes. Why: common in modern assistants.
+- (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
 - Step-by-step walkthrough: Kevo answers a how-to or maths question one step at a time and waits for "next", "repeat" or "go back" (seen in Alexa+ Update 12, Dec 2026). (Competitor Watch, Dec 10 PM)
 - Timed mixes: "play 30 minutes of chill music" fills the mood queue to the asked length instead of the fixed 8 tracks in kevo-dj (seen in Spotify's session-length workout playlists, Dec 2026). UNVERIFIED: track durations may not be in the library metadata. (Competitor Watch, Dec 10 PM)
@@ -67,11 +59,11 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- Gap Recovery (Grok, Dec 11 PM), on `integration/grok-kevo`: timer remaining ("how much time is left on the timer"), spoken unit conversion ("convert 5 km to miles", "how many miles in 5 km") and "find my note about X". e3cae72d added tests for these three but no code, so staging has 7 failing tests (1606 pass, 7 fail); this run adds the code.
 - Test Writer (Grok, Dec 11 PM), on `integration/grok-kevo`: tests for the staged liked songs, last song and relative volume voice commands (5ea5172b, 7fef02ac, 41f39c85, c18647ed). (Grok, Test Writer)
 
 ## Done recently
 
+- Gap Recovery (Grok, Dec 11 PM), on `integration/grok-kevo` (54236558): staging was red. e3cae72d ("timer remaining, spoken unit conversion, find-my-note phrases") added three test files but none of the code, so `npm test` had 7 failures (1606 pass). The code is now in: (1) "how much time is left on the timer", "how long until the timer goes off", "time left on my timer", "timer status" answer from the countdown timers, which now keep their end time (soonest first; a "remind me in ... to X" says "until your reminder to X"); the word timer is required, so Pomodoro and sleep timer questions are untouched. New `kevo-timer-left.ts`. (2) "convert 5 km to miles", "what is 100 fahrenheit in celsius", "5 km in miles", "how many miles in 5 km", "how many feet are in 3 metres" answer offline with the existing `convertUnits` (length, mass, temperature); anything else ("convert 100 dollars to euros") goes on to the rest of Kevo as before. `parseConversionRequest` in `kevo-unit-convert.ts`. (3) "find my note about the meeting", "find the note on X", "do I have a note on X", "is there a note about X" run the same vault search as "search notes for X". New `windows/tests/kevo-timer-convert-note-edges.test.ts` (9 tests) beside the 8 from e3cae72d. `npm test` 1622 pass, 0 fail (before: 1606 pass, 7 fail); `tsc --noEmit` clean; `vite build` OK. This full run also covers the liked songs / last song / relative volume entries below that said "npm test pending full run".
 - Bug Fix (Grok, Dec 11 AM), on `integration/grok-kevo`: the Windows leg of CI failed on and off (main 6105132f, staging c18647ed and 4 staging runs on Dec 10) in `files::tests::ingest_copies_and_never_overwrites` ("a file copied just now was swept as if it were a week old"). Cause: a race in the drop inbox. On Windows `std::fs::copy` (CopyFileEx) gives the copy the source's old timestamp until `ingest` restamps it; a sweep running at that moment for another drop (in CI, the 12-thread byte-drop test) deleted the fresh copy. Real users could hit it by dropping an old file while another drop lands. Fix in `windows/src-tauri/src/files.rs`: one inbox lock held from copy to restamp and during each sweep (copy step moved into `copy_into`). New test `a_sweep_from_another_drop_never_removes_a_copy_still_being_stamped` (300 copies of a week-old file while another thread sweeps). On the Grok box (Linux, where the copy does not carry timestamps) the race was reproduced by making the copy keep the source time the way CopyFileEx does: 153–258 of 300 copies deleted before the fix, 0 after. `cargo check --all-targets`, `cargo clippy -D warnings` clean; `cargo test` 229 pass, 0 fail (twice); `npm test` 1605 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
 
 - Grok (Dec 11 PM), on `integration/grok-kevo`: Proposed "Play my liked songs" by voice. "play my liked songs", "play my favorites" now start the Liked mix. New kevo-liked.ts, tests/kevo-liked-voice.test.ts. npm test pending full run.
@@ -91,6 +83,12 @@ but never release until he lifts the pause.
 
 - Gap Recovery (Grok, Dec 10 evening), on `integration/grok-kevo`: Music Hub play queue by voice (Queued item) — "add Hello to the queue" / "queue up Hello", "play Hello next", "what's next" / "what's in the queue", "clear the queue" (3662e362). Also fixes three mis-hearings: "add Hello to the queue" made a playlist called "queue", "add this song to the queue" saved to a playlist "the queue", "play Hello next" searched for "Hello next". Library tracks only. New kevo-queue.ts, tests/kevo-voice-queue.test.ts (19). `npm test` 1551 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
 - Test Writer (Grok, Dec 10 evening), on `integration/grok-kevo`: tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Two bugs reproduced with failing tests, then fixed: (1) snoozing a daily reminder that had just gone off left two daily reminders the next day (5e388a17, local store); (2) "Go back 10 seconds." with the full stop speech-to-text adds was not understood (62996ca4). New: kevo-snooze-recurring.test.ts, kevo-voice-punctuation.test.ts. `npm test` 1532 pass, 0 fail; typecheck clean.
+
+## Needs attention (Grok Gap Recovery, Dec 11 PM, 2026)
+
+- Process: e3cae72d (Dec 11, 09:50 PT) was pushed to staging with failing tests (tests without the code), and its features were not recorded here. Whoever pushes to `integration/grok-kevo` should run `npm test` first.
+- UNVERIFIED: timer remaining, spoken unit conversion and find-my-note were tested through the dispatcher only (stubbed vault search, fake clock), never on a real desktop with a microphone. Check: set a 5-minute timer, ask "how much time is left on the timer"; say "convert 5 km to miles"; say "find my note about" a note in the vault.
+- Kelvin/Kevo to decide: spoken unit conversion covers only what `convertUnits` knows (length, mass, temperature); volume ("cups to litres"), speed and area still go to the AI. Spelled-out numbers ("convert five km to miles") are not taken.
 
 ## Needs attention (Grok Bug Fix, Dec 11 AM, 2026)
 
