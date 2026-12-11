@@ -1,6 +1,7 @@
 import {h,svg} from '../views/dom';
 import {createVirtualList,debounce} from './virtual-list';
 import {AbLoopEngine} from './ab-loop';
+import {SponsorBlockEngine,fetchSponsorBlockSegments,sponsorBlockVideoId} from './media/sponsorblock';
 import {audioLibrary,type AudioTrack,type AudioPlaylist} from './audio-library';
 import {readAudioMetadata,formatBadge} from './audio-metadata';
 import {durationText} from './audio-data';
@@ -278,6 +279,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  let prefetched:{id:string;streamUrl:string;duration?:number;format?:string;at:number}|undefined;
  /** In-flight prefetch guard: the id currently resolving plus the track-change epoch (see PrefetchGuard). */
  const prefetchGuard=new PrefetchGuard();
+ /** SponsorBlock segments for the current YouTube track, if any: fetched when a track starts, cleared on every track change, checked on every timeupdate. Best effort — a failed or empty lookup simply means no skipping. */
+ let sponsorBlock:SponsorBlockEngine|null=null;
  /** The live radio stream currently feeding the element through Media Source Extensions, if the current track is a station. Stopped on every track change and on stop(); kept running while paused, like a direct stream URL would keep buffering. */
  let radioStream:RadioStreamHandle|undefined;
  async function stopRadioStream(){if(!radioStream)return;const handle=radioStream;radioStream=undefined;await handle.stop().catch(()=>{});}
@@ -1362,6 +1365,17 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }).catch(()=>{});
  }
 
+ /** Fetches the SponsorBlock segments for a YouTube track and arms the skip engine. Fire-and-forget from select(): playback never waits on it, a lookup for a track that has already changed is discarded, and any failure leaves the engine off. Only runs while "Online lookups" is on. */
+ async function loadSponsorBlockFor(track:AudioTrack):Promise<void>{
+  sponsorBlock=null;
+  const videoId=sponsorBlockVideoId(track);
+  if(!videoId||!onlineLookupsEnabled())return;
+  try{
+   const segments=await fetchSponsorBlockSegments(videoId);
+   if(current?.id!==track.id)return;
+   if(segments.length)sponsorBlock=new SponsorBlockEngine(segments);
+  }catch{/* SponsorBlock is best effort: no segments, no skipping, playback continues. */}
+ }
  async function select(track:AudioTrack,play=true,position?:number){
   const token=prefetchGuard.bumpEpoch();
   // A prefetched stream is trusted only while fresh; a stale one is dropped and the track resolves again below.
@@ -1399,6 +1413,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   if(source&&source.startsWith('blob:'))URL.revokeObjectURL(source);
   if(cover&&cover.startsWith('blob:'))URL.revokeObjectURL(cover);
   current=track;
+  void loadSponsorBlockFor(track);
   renderLyrics();
   lyricsAsked='';
 
@@ -3356,6 +3371,11 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   const loopSeek=abLoop.checkLoop(audio.currentTime);
   if(loopSeek!==null){
    audio.currentTime=loopSeek;
+   return;
+  }
+  const sbSeek=sponsorBlock?.checkTimestamp(audio.currentTime);
+  if(sbSeek?.shouldSkip&&sbSeek.jumpToSec!==undefined){
+   audio.currentTime=sbSeek.jumpToSec;
    return;
   }
   if(prefs.fade>0&&!fadeOutArmed&&!audio.paused){
