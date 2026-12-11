@@ -14,6 +14,7 @@ import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from 
 import { isPasswordRequest, parsePasswordLength, generatePassword } from './kevo-password';
 import { isIpRequest, getPublicIp } from './kevo-ip';
 import { parseSpellingRequest, spellWord, phoneticSpelling } from './kevo-spelling';
+import { parseDefineRequest, lookupWord, formatDefinition } from './kevo-dictionary';
 import { parseSleepTimerRequest, setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
 import {
   parsePomodoroRequest,
@@ -1413,6 +1414,21 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'get_public_ip', speechReply: `IP lookup failed: ${err?.message || 'unknown error'}`, status: 'failure', verified: false };
       }
     }
+    // Dictionary by voice: "define serendipity", "what does serendipity mean". Online, behind the online lookups switch.
+    const defineWord = parseDefineRequest(lower);
+    if (defineWord) {
+      if (!(this.context.onlineLookupsEnabled?.() ?? true)) {
+        return { handled: true, actionName: 'define_word', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      }
+      try {
+        const entry = await lookupWord(defineWord);
+        if (!entry) return { handled: true, actionName: 'define_word', speechReply: `The dictionary has no entry for ${defineWord}, sir.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
+        return { handled: true, actionName: 'define_word', speechReply: formatDefinition(entry), status: 'success', verified: true, data: entry };
+      } catch (err: any) {
+        return { handled: true, actionName: 'define_word', speechReply: `I could not look that word up: ${err?.message || String(err)}`, status: 'failure', verified: false, reason: 'EXECUTION_FAILED' };
+      }
+    }
+
     const spelling = parseSpellingRequest(lower);
     if (spelling) {
       const res = spelling.phonetic ? phoneticSpelling(spelling.word) : spellWord(spelling.word);

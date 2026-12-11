@@ -64,9 +64,10 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- Gap Recovery (Grok, Dec 11 early): wiring the Proposed "Local dictionary lookup by voice" ("define serendipity", "what does serendipity mean") into the voice dispatcher, using the existing `kevo-dictionary.ts` lookup. Not pushed yet.
+- (none)
 
 ## Done recently
+- Gap Recovery (Grok, Dec 11 early), on `integration/grok-kevo`: Proposed "Local dictionary lookup by voice". "define serendipity", "define the word serendipity", "what does serendipity mean?", "what is the definition of serendipity" and "meaning of serendipity" now read the definition from the existing `kevo-dictionary.ts` lookup (dictionaryapi.dev), behind the online lookups switch. Before, all of these got "Understood, sir ... Standing by". The lookup existed only as the AI tool `define_word`. Phrases and ideas ("what does this mean", "what does love mean to you", "define success in business") still go to the AI. New `windows/tests/kevo-define-voice.test.ts` (7 tests). `npm test` 1575 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK. Stopwatch start/stop/lap from the same Proposed list already works ("start stopwatch", "lap").
 - Test Writer (Grok, Dec 11 early), on `integration/grok-kevo`: tests for the staged conversation recap, repeat last reply and status check (7212f5d1, 46393581, 2e5c3087) and the Music Hub voice queue (3662e362). No queue item taken (Queued has no test work). Three bugs reproduced with failing tests, then fixed (6ea2a852):
   (1) `kevo-actions.ts` imported `formatRecap` twice and listed `conversation_recap` twice, so `tsc --noEmit` failed on staging (TS2300 Duplicate identifier) although `npm test` passed (1559/0). The duplicate import and the duplicate action are removed; typecheck is clean again.
   (2) "say it again" and "again" (the new repeat phrases) read only the saved AI conversation, so after a joke or "what time is it" they repeated an older AI answer or said "I have not said anything yet, sir." They now repeat the last thing Kevo said, like "say that again", and count as a repeat, so a pending trivia question stays open.
@@ -78,6 +79,12 @@ but never release until he lifts the pause.
 
 - Gap Recovery (Grok, Dec 10 evening), on `integration/grok-kevo`: Music Hub play queue by voice (Queued item) — "add Hello to the queue" / "queue up Hello", "play Hello next", "what's next" / "what's in the queue", "clear the queue" (3662e362). Also fixes three mis-hearings: "add Hello to the queue" made a playlist called "queue", "add this song to the queue" saved to a playlist "the queue", "play Hello next" searched for "Hello next". Library tracks only. New kevo-queue.ts, tests/kevo-voice-queue.test.ts (19). `npm test` 1551 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
 - Test Writer (Grok, Dec 10 evening), on `integration/grok-kevo`: tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Two bugs reproduced with failing tests, then fixed: (1) snoozing a daily reminder that had just gone off left two daily reminders the next day (5e388a17, local store); (2) "Go back 10 seconds." with the full stop speech-to-text adds was not understood (62996ca4). New: kevo-snooze-recurring.test.ts, kevo-voice-punctuation.test.ts. `npm test` 1532 pass, 0 fail; typecheck clean.
+
+## Needs attention (Grok Gap Recovery, Dec 11 early, 2026)
+
+- UNVERIFIED: dictionary by voice was tested with a stubbed dictionary service only (the live service answered HTTP 200 for "serendipity" from the Grok box). Not tried on a real desktop with a microphone.
+- Still missing from Proposed, for later runs: "louder by 20%" / "half volume"; spoken unit conversion ("convert 5 km to miles", "how many miles in 5 km" get "Standing by" although `convert_units` exists as an AI tool); "how much time left on the timer" (countdown timers keep no end time, so it needs a small state change); "find my note about the meeting".
+- Stranded `grok/*` leftovers (vault helpers with no screen, the workspace context snapshot) still wait for Kelvin/Kevo to say whether they are wanted.
 
 ## Needs attention (Grok Test Writer, Dec 11 early, 2026)
 
