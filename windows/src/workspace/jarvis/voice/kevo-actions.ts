@@ -3357,12 +3357,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       }
       const result = await getWeather(lat as number, lon as number, name);
       if ('error' in result) return lookupFailed('get_weather', result.error);
-      const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;
-  {
-    name: 'status_check',
-    description: 'Reports that Kevo is ready. Local only.',
-    parameters: { type: 'object', properties: {} },
-    execute: async () => ({
+      const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;execute: async () => ({
       handled: true,
       actionName: 'status_check',
       speechReply: statusReply(),
@@ -3371,12 +3366,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     }),
   },
 
-      return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };
-  {
-    name: 'repeat_last',
-    description: 'Repeats the last thing Kevo said. Local only.',
-    parameters: { type: 'object', properties: {} },
-    execute: async () => ({
+      return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };execute: async () => ({
       handled: true,
       actionName: 'repeat_last',
       speechReply: lastAssistantReply(),
@@ -3401,6 +3391,30 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
 
 
+  {
+    name: 'repeat_last',
+    description: 'Repeats the last thing Kevo said. Local only.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'repeat_last',
+      speechReply: lastAssistantReply(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'status_check',
+    description: 'Reports that Kevo is ready. Local only.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'status_check',
+      speechReply: statusReply(),
+      status: 'success',
+      verified: true,
+    }),
+  },
 ];
 
 /** Map of action name to definition for O(1) lookup. */
