@@ -52,7 +52,12 @@ fn second_launch_recovers_the_hidden_workspace() {
             });
         };
         let reopen = || {
-            Command::new(env!("CARGO_BIN_EXE_coucou")).spawn().unwrap();
+            let mut child = Command::new(env!("CARGO_BIN_EXE_coucou")).spawn().unwrap();
+            // The second launch hands off to the single instance and exits;
+            // reap it (bounded) so it never becomes a zombie.
+            wait_for("second launch to exit", || {
+                child.try_wait().unwrap().is_some()
+            });
             wait_for("second launch to show the same workspace", || {
                 IsWindowVisible(hwnd).as_bool()
             });
