@@ -76,6 +76,13 @@ but never release until he lifts the pause.
   phone. After that, AnF releases are a phone tap (Windows + Linux only, no Android,
   no macOS, no signing in v1).
 
+- Kevo long-term memory: remember what the user worked on, retrieve it later, and act on it (vault-backed, local only, no cloud). (Ultron/Darwin video study, Dec 11, 2026.)
+- Feed the brain: ingest a file or note into Kevo's memory from inside the app, searchable later. (Ultron/Darwin video study, Dec 11, 2026.)
+- Parallel agent task cards in the desk companion: live status cards for in-flight Kevo actions. (Ultron/Darwin video study, Dec 11, 2026.)
+- Kevo daily digest: overnight summary of email + tasks + what needs the user, actionable by voice. (Ultron/Darwin video study, Dec 11, 2026.)
+- Companion theme + layout customization: accent color and compact/expanded layout (cosmetic only, not a feature switch). (Ultron/Darwin video study, Dec 11, 2026.)
+- Skills/plugins panel in the companion: list installed skills and what each does (in-app face of the skill bundle). (Ultron/Darwin video study, Dec 11, 2026.)
+
 ## In flight
 
 - Music follow-ups from the Dec 7 diagnosis (persisted YouTube signed URLs can expire;
