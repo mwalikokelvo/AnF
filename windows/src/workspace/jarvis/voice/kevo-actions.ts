@@ -61,6 +61,7 @@ import { rollDice } from './kevo-fun';
 import { formatRecap } from './kevo-recap';
 import { lastAssistantReply } from './kevo-repeat';
 import { statusReply } from './kevo-status';
+import { formatRecap } from './kevo-recap';
 import { generatePassword } from './kevo-password';
 import { getPublicIp } from './kevo-ip';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
@@ -3357,24 +3358,8 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       }
       const result = await getWeather(lat as number, lon as number, name);
       if ('error' in result) return lookupFailed('get_weather', result.error);
-      const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;execute: async () => ({
-      handled: true,
-      actionName: 'status_check',
-      speechReply: statusReply(),
-      status: 'success',
-      verified: true,
-    }),
-  },
-
-      return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };execute: async () => ({
-      handled: true,
-      actionName: 'repeat_last',
-      speechReply: lastAssistantReply(),
-      status: 'success',
-      verified: true,
-    }),
-  },
-
+      const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;
+      return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };
     },
   },
   {
@@ -3391,6 +3376,18 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
 
 
+  {
+    name: 'conversation_recap',
+    description: 'Gives a short spoken summary of the last few turns in the conversation with Kevo. Local only.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'conversation_recap',
+      speechReply: formatRecap(),
+      status: 'success',
+      verified: true,
+    }),
+  },
   {
     name: 'repeat_last',
     description: 'Repeats the last thing Kevo said. Local only.',
@@ -3415,6 +3412,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       verified: true,
     }),
   },
+
 ];
 
 /** Map of action name to definition for O(1) lookup. */
