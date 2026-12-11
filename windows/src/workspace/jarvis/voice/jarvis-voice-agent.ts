@@ -32,6 +32,7 @@ import { parseLyricsRequest, formatLyricsReply, trackLabel } from './kevo-lyrics
 import { parsePodcastSearchRequest, searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
 import { parseSpotifySearchRequest, spotifySearchUrl, formatSpotifySearchReply } from './kevo-spotify-search';
 import { isHistoryRequest, todayInHistory } from './kevo-history';
+import { isRecapRequest, formatRecap } from './kevo-recap';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { fetchHackerNewsTop, isHackerNewsRequest } from './kevo-hacker-news';
@@ -1310,6 +1311,10 @@ export class JarvisVoiceAgent {
     }
     if (isFactRequest(lower)) return { handled: true, actionName: 'random_fact', speechReply: randomFact(this.lastSpoken), status: 'success', verified: true };
     if (isQuoteRequest(lower)) return { handled: true, actionName: 'quote', speechReply: quoteOfTheDay(), status: 'success', verified: true };
+    if (isRecapRequest(lower)) {
+      return { handled: true, actionName: 'conversation_recap', speechReply: formatRecap(), status: 'success', verified: true };
+    }
+
     if (isAdviceRequest(lower)) {
       const asked = this.generation;
       const advice = await randomAdvice(this.context.onlineLookupsEnabled?.() ?? true);
