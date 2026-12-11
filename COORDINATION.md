@@ -68,6 +68,7 @@ but never release until he lifts the pause.
 ## In flight
 
 - Gap Recovery (Grok, Dec 11 PM), on `integration/grok-kevo`: timer remaining ("how much time is left on the timer"), spoken unit conversion ("convert 5 km to miles", "how many miles in 5 km") and "find my note about X". e3cae72d added tests for these three but no code, so staging has 7 failing tests (1606 pass, 7 fail); this run adds the code.
+- Test Writer (Grok, Dec 11 PM), on `integration/grok-kevo`: tests for the staged liked songs, last song and relative volume voice commands (5ea5172b, 7fef02ac, 41f39c85, c18647ed). (Grok, Test Writer)
 
 ## Done recently
 
