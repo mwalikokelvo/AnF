@@ -354,6 +354,8 @@ const jarvisActionContext: JarvisActionContext = {
     getUpcoming:(limit)=>musicHub.getUpcoming(limit),
     clearQueue:()=>musicHub.clearQueue(),
     setPlaybackSpeed:(change)=>musicHub.setPlaybackSpeed(change),
+    playLikedMix: () => musicHub.playLikedMix(),
+
     getPlaybackSpeed:()=>musicHub.getPlaybackSpeed(),
     setShuffle:(on)=>musicHub.setShuffle(on),
     setRepeat:(mode)=>musicHub.setRepeat(mode),

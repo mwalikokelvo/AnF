@@ -3421,6 +3421,19 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   refresh,
   ready,
   /** Kevo's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
+
+  /** Kevo's "play my liked songs": starts the Liked mix (favorites) if there are any, returns the count. */
+  playLikedMix: async (): Promise<number> => {
+    await refresh();
+    const liked = tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t));
+    if (liked.length === 0) return 0;
+    queue = liked.map(t => t.id);
+    prefs.originalQueue = [...queue];
+    save();
+    if (liked[0]) await select(liked[0], true);
+    render();
+    return liked.length;
+  },
   changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}):number=>{
    if(change.kind==='mute'||change.kind==='unmute'){
     audio.muted=change.kind==='mute';

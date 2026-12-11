@@ -47,6 +47,7 @@ import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-rec
 import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, type QueueVoiceResult } from './kevo-queue';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
+import { parseLikedRequest } from "./kevo-liked";
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
 import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
@@ -136,6 +137,9 @@ export interface JarvisActionContext {
   /** Turns Music Hub shuffle on or off (no argument toggles it); returns the new state. */
   /** Changes the Music Hub playback speed (a hub speed, or one step up/down); returns the speed before and after. */
   setPlaybackSpeed?: (change: { speed: number } | { step: 1 | -1 }) => { before: number; after: number };
+  /** Starts the Music Hub's Liked mix (favorites) and returns how many tracks it has. */
+  playLikedMix?: () => Promise<number>;
+
   getPlaybackSpeed?: () => number;
   setShuffle?: (on?: boolean) => boolean;
   /** Sets the Music Hub repeat mode ('cycle' steps off → all → track → off, like the Repeat button); returns the new mode. */
@@ -1775,6 +1779,17 @@ export class JarvisVoiceAgent {
           ? await this.context.addTrackToPlaylist!(playlistReq.trackQuery, playlistReq.playlistName)
           : await this.context.playPlaylist!(playlistReq.name);
       return { handled: true, actionName: 'playlist_' + playlistReq.kind, speechReply: formatPlaylistResult(playlistReq, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
+    }
+
+
+    // Play the Music Hub's Liked mix by voice: "play my liked songs", "play my favorites".
+    // Before the general "play ..." search, so it does not search for a song called "my liked songs".
+    if (parseLikedRequest(lower)) {
+      if (!this.context.playLikedMix) return { handled: true, actionName: 'play_liked', speechReply: 'Playing liked songs needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      if (this.context.dryRun) return { handled: true, actionName: 'play_liked', speechReply: 'Would play your liked songs, sir.', status: 'success', verified: false };
+      const count = await this.context.playLikedMix();
+      if (count === 0) return { handled: true, actionName: 'play_liked', speechReply: 'You have no liked songs yet, sir.', status: 'failure', verified: false };
+      return { handled: true, actionName: 'play_liked', speechReply: `Playing your ${count} liked song${count === 1 ? '' : 's'}, sir.`, status: 'success', verified: true, data: { count } };
     }
 
     // Playback speed by voice: "play at 1.5x", "slow down", "speed up", "normal speed", "what speed is this".
