@@ -62,8 +62,17 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- Test Writer (Grok, Dec 10 evening): tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Branch `integration/grok-kevo`.
+- (none)
 
 ## Done recently
+
+- Test Writer (Grok, Dec 10 evening), on `integration/grok-kevo`: tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Two bugs reproduced with failing tests, then fixed: (1) snoozing a daily reminder that had just gone off left two daily reminders the next day (5e388a17, local store); (2) "Go back 10 seconds." with the full stop speech-to-text adds was not understood (62996ca4). New: kevo-snooze-recurring.test.ts, kevo-voice-punctuation.test.ts. `npm test` 1532 pass, 0 fail; typecheck clean.
+
+## Needs attention (Grok Test Writer, Dec 10 evening, 2026)
+
+- BUG, not fixed (native Rust, cannot build Tauri on the Grok box): `snooze_reminder_in` in `windows/src-tauri/src/kevo_schedule.rs` has the same daily-reminder gap: snoozing a fired daily reminder keeps `recurring: daily`, so `check_and_fire_due_reminders` makes a second daily copy. Smallest fix: clear `recurring` when the snoozed reminder was already fired. UNVERIFIED on Windows.
+- Kelvin/Kevo to decide: when no reminder went off in the last 30 minutes, "snooze 5 minutes" moves the NEXT reminder to 5 minutes from now, even when it was due later (one due in 3 hours goes off in 5 minutes). Pinned as designed in kevo-seek-snooze-wiring.test.ts, so not changed. Suggest: answer "Nothing to snooze" instead, or never move a reminder earlier.
+- Not understood today (proposal, not built): spelled-out seek and snooze amounts ("skip ahead thirty seconds", "snooze twenty minutes"); over-limit dice ("roll twenty one dice") get the generic "Standing by" reply instead of "up to 20 dice".
+- UNVERIFIED: seek and snooze have never been tried on a real desktop with audio playing.
 
 (Truncated for this update -- full history remains in previous commit; see git log.)
