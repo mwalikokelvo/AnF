@@ -64,14 +64,27 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- Test Writer (Grok, Dec 11 early): tests for the staged conversation recap, repeat last reply and status check (7212f5d1, 46393581, 2e5c3087) and the Music Hub voice queue (3662e362).
+- (none)
 
 ## Done recently
+- Test Writer (Grok, Dec 11 early), on `integration/grok-kevo`: tests for the staged conversation recap, repeat last reply and status check (7212f5d1, 46393581, 2e5c3087) and the Music Hub voice queue (3662e362). No queue item taken (Queued has no test work). Three bugs reproduced with failing tests, then fixed (6ea2a852):
+  (1) `kevo-actions.ts` imported `formatRecap` twice and listed `conversation_recap` twice, so `tsc --noEmit` failed on staging (TS2300 Duplicate identifier) although `npm test` passed (1559/0). The duplicate import and the duplicate action are removed; typecheck is clean again.
+  (2) "say it again" and "again" (the new repeat phrases) read only the saved AI conversation, so after a joke or "what time is it" they repeated an older AI answer or said "I have not said anything yet, sir." They now repeat the last thing Kevo said, like "say that again", and count as a repeat, so a pending trivia question stays open.
+  (3) The recap ended turns with a doubled full stop ("... capital of France..") and put ". " after questions. It now keeps each turn's own "?" and adds a full stop only where a turn has none.
+  New `windows/tests/kevo-recap-repeat-status-wiring.test.ts` (9 tests; 7 failed before the fix). `npm test` 1568 pass, 0 fail; `tsc --noEmit` clean. The voice queue checks found no bug with straight apostrophes.
+  Also merged `origin/main` (#364, vendored UI UX Pro Max skill) into staging; the CHANGELOG conflict was resolved by keeping both entries.
 - Grok (Dec 10): conversation recap ("what did I just ask"), repeat last reply ("say that again"), status check ("how are you"). All local, wired into jarvis-voice-agent.ts and kevo-actions.ts. Tests pass (npm test 1559/0). UNVERIFIED on real desktop with voice.
 
 
 - Gap Recovery (Grok, Dec 10 evening), on `integration/grok-kevo`: Music Hub play queue by voice (Queued item) — "add Hello to the queue" / "queue up Hello", "play Hello next", "what's next" / "what's in the queue", "clear the queue" (3662e362). Also fixes three mis-hearings: "add Hello to the queue" made a playlist called "queue", "add this song to the queue" saved to a playlist "the queue", "play Hello next" searched for "Hello next". Library tracks only. New kevo-queue.ts, tests/kevo-voice-queue.test.ts (19). `npm test` 1551 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
 - Test Writer (Grok, Dec 10 evening), on `integration/grok-kevo`: tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Two bugs reproduced with failing tests, then fixed: (1) snoozing a daily reminder that had just gone off left two daily reminders the next day (5e388a17, local store); (2) "Go back 10 seconds." with the full stop speech-to-text adds was not understood (62996ca4). New: kevo-snooze-recurring.test.ts, kevo-voice-punctuation.test.ts. `npm test` 1532 pass, 0 fail; typecheck clean.
+
+## Needs attention (Grok Test Writer, Dec 11 early, 2026)
+
+- Curly apostrophes are not understood anywhere in voice: "what’s the time", "what’s next", "what’s playing" get "Understood, sir ... Standing by" (found while testing the queue; pre-existing, not changed). Some keyboards and transcript sources type ’ instead of '. Smallest fix: turn ‘ ’ into ' once when the utterance is normalised in `processVoiceInput`. Needs Kelvin/Kevo OK because it touches every command.
+- The conversation recap only sees turns that went to the AI (`appendJarvisTurn` runs only for AI answers), so after local commands such as "what time is it" or "roll a die", "what did I just ask" says "We have not said anything yet, sir." Not changed: recording local turns would also change the history sent to the AI. Kelvin/Kevo to decide.
+- UNVERIFIED: recap, repeat, status and the voice queue have never been tried on a real desktop with a microphone and audio.
+- Still open from earlier Test Writer runs: the Rust daily-reminder snooze duplicate in `kevo_schedule.rs`, and what "snooze" should do when nothing just went off.
 
 ## Needs attention (Grok Test Writer, Dec 10 evening, 2026)
 
