@@ -2313,8 +2313,12 @@ export function parseVolumeRequest(lower: string): VolumeRequest | null {
   if (VOLUME_UNMUTE.test(said)) return { kind: 'unmute' };
   const set = VOLUME_SET.exec(said);
   if (set) return { kind: 'set', level: Math.min(100, Number(set[1])) };
-  const rel = said.match(/^(?:(?:make it |turn it )?(?:louder|up) by |increase (?:the )?volume by |volume up by )(\d{1,3})(?: ?(?:percent|%))?$/);
-  if (rel) return { kind: 'relative', percent: Math.max(1, Math.min(100, parseInt(rel[1], 10))) };
+  // "louder by 20%", "turn the volume down by 20 percent", "decrease the volume by 10": down is a negative percent.
+  const rel = said.match(/^(?:(?:make it |turn it |turn (?:the )?volume )?(louder|up|quieter|softer|down) by |(increase|raise|decrease|lower) (?:the )?volume by |volume (up|down) by )(\d{1,3})(?: ?(?:percent|%))?$/);
+  if (rel) {
+    const down = /^(?:quieter|softer|down|decrease|lower)$/.test(rel[1] ?? rel[2] ?? rel[3]);
+    return { kind: 'relative', percent: (down ? -1 : 1) * Math.max(1, Math.min(100, parseInt(rel[4], 10))) };
+  }
   if (/^(?:(?:set |make )?(?:the )?)?(?:volume|sound|music)(?: to)? half$/.test(said) || said === 'half volume') return { kind: 'half' };
   return null;
 }

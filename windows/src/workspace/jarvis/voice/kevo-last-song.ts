@@ -7,5 +7,5 @@
 /** True when the whole request is asking for the previous track. */
 export function parseLastSongRequest(lower: string): boolean {
   const said = lower.replace(/[.!?]+$/, '').trim();
-  return /^(?:what (?:was|is) (?:the )?(?:last|previous) (?:song|track)|what song was that|what song did i just hear|what was that song)$/.test(said);
+  return /^(?:what(?: was| is|'s) (?:the )?(?:last|previous) (?:song|track)|what song was that|what song did i just hear|what was that song)$/.test(said);
 }
