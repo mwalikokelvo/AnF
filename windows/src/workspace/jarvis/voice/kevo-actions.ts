@@ -59,6 +59,7 @@ import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber } from './kevo-randomizer';
 import { rollDice } from './kevo-fun';
 import { formatRecap } from './kevo-recap';
+import { lastAssistantReply } from './kevo-repeat';
 import { generatePassword } from './kevo-password';
 import { getPublicIp } from './kevo-ip';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
@@ -3357,6 +3358,19 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       if ('error' in result) return lookupFailed('get_weather', result.error);
       const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;
       return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };
+  {
+    name: 'repeat_last',
+    description: 'Repeats the last thing Kevo said. Local only.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'repeat_last',
+      speechReply: lastAssistantReply(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+
     },
   },
   {
