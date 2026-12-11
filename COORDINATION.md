@@ -25,7 +25,15 @@ Repo: desktop AI companion (Tauri/Rust). Local AI (Ollama, Whisper, model downlo
 belongs in the native build only. Release 0.1.67 is PAUSED by Kelvin — build and fix,
 but never release until he lifts the pause.
 
+
 ## Proposed
+
+- Voice queue and "what's next" for Music Hub (research Dec 10: Spotify Player API add-to-queue, seek, and Talk to Spotify voice playlist control). Kevo can already play and seek; add "add this to the queue", "what's next in the queue", "clear the queue" as voice actions. Why: matches Spotify 2026 updates and Alexa+ music control. Check first that no queue exists in Music Hub. (Grok research)
+
+- Conversation recap / "what did I just ask" (research: Siri Recap on Watch, Gemini conversation memory). Short spoken summary of the last few Kevo turns. Local only. (Grok research)
+
+- Multi-device "play on the other machine" for music (research: Spotify Connect). If AnF is linked to another AnF, offer to hand the current track over. UNVERIFIED if the link already supports this. (Grok research)
+
 
 - Test tasks for Kelvin to approve (Grok Test Writer, Dec 10 PM — Queued has no test work an agent
   can take: feedback + tip jar landed in #358, the other three need a real desktop, a Windows PC or
