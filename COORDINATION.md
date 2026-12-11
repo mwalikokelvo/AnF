@@ -86,6 +86,12 @@ but never release until he lifts the pause.
 
 ## In flight
 
+- Windows workspace recovery on reopen — Codex, [PR #366](https://github.com/mwalikokelvo/AnF/pull/366), awaiting Kevo review.
+  Reproduced with a hidden workspace on a removed display. Five modeled reopen cases pass.
+  Physical Windows monitor disconnect/reconnect remains unverified.
+  Sources: [Tauri maximized restore fix](https://v2.tauri.app/release/window-state/#251)
+  and [macOS scale-factor caveat](https://github.com/tauri-apps/plugins-workspace/issues/3521).
+
 - Music follow-ups from the Dec 7 diagnosis (persisted YouTube signed URLs can expire;
   the stream cache can evict resolved tracks) — Grok (Test Writer), Dec 9, 2026. In flight,
   fix ready but HELD, not pushed: staging fails 119 tests (see Needs attention), and the

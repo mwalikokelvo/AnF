@@ -270,3 +270,61 @@ pub fn set_activating(win: &WebviewWindow, activating: bool) {
 
 /// Click-through here is the poll's WS_EX_TRANSPARENT toggle, not a region.
 pub fn set_input_region(_win: &WebviewWindow, _rect: Option<(f64, f64, f64, f64)>) {}
+
+/// Reapply the workspace's native placement on its owner thread. Windows adjusts
+/// completely off-screen placement for the current monitor configuration. The
+/// paired APIs use the same workspace coordinates and retain the normal bounds
+/// separately from the maximized bounds, including across DPI boundaries.
+pub fn recover_workspace_placement(win: &WebviewWindow) {
+    use ::windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONULL};
+    use ::windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowPlacement, IsZoomed, SetWindowPlacement, WINDOWPLACEMENT,
+    };
+
+    let workspace = win.clone();
+    let _ = win.run_on_main_thread(move || {
+        let Ok(handle) = workspace.hwnd() else { return };
+        let hwnd = HWND(handle.0);
+        // A reachable normal window (including a snapped one) needs no mutation.
+        let on_screen = unsafe { !MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).0.is_null() };
+        if on_screen && !unsafe { IsZoomed(hwnd).as_bool() } {
+            return;
+        }
+        let mut placement = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        if unsafe { GetWindowPlacement(hwnd, &mut placement) }.is_err() {
+            return;
+        }
+        if on_screen {
+            let Ok(monitors) = workspace.available_monitors() else { return };
+            let rect = placement.rcNormalPosition;
+            // For a normal top-level HWND, rcNormalPosition uses workspace
+            // coordinates. Each work area begins at its monitor's origin in
+            // that space. All inputs are physical pixels, even at mixed DPI.
+            if monitors.is_empty() || monitors.iter().any(|monitor| {
+                let origin = monitor.position();
+                let size = monitor.work_area().size;
+                i64::from(rect.left) < i64::from(origin.x) + i64::from(size.width)
+                    && rect.right > origin.x
+                    && i64::from(rect.top) < i64::from(origin.y) + i64::from(size.height)
+                    && rect.bottom > origin.y
+            }) {
+                return;
+            }
+            // The maximized frame is already reachable. Give Restore a valid
+            // normal position on that same monitor before reapplying its state.
+            let Ok(Some(current)) = workspace.current_monitor() else { return };
+            let origin = current.position();
+            let normal = &mut placement.rcNormalPosition;
+            let width = normal.right.saturating_sub(normal.left);
+            let height = normal.bottom.saturating_sub(normal.top);
+            normal.left = origin.x;
+            normal.top = origin.y;
+            normal.right = origin.x.saturating_add(width);
+            normal.bottom = origin.y.saturating_add(height);
+        }
+        let _ = unsafe { SetWindowPlacement(hwnd, &placement) };
+    });
+}
