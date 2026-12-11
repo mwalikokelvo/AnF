@@ -1,5 +1,6 @@
 ## Unreleased — 0.1.67 (release paused by Kelvin)
 
+- Dictionary by voice: "what's the definition of serendipity?" now reads the definition, like "what is the definition of serendipity"; before, it went to the AI. Tests in kevo-define-voice-contraction.test.ts.
 - Dictionary by voice: "define serendipity", "what does serendipity mean?", "definition of serendipity" read the word's definition (online lookups switch applies). Tests in kevo-define-voice.test.ts.
 - Recap, repeat and status fixes: the staging build typechecks again (a duplicated `formatRecap` import and a duplicated `conversation_recap` action are removed); "say it again" and "again" repeat the last thing Kevo said, including local replies, like "say that again"; the conversation recap no longer doubles full stops. Tests in kevo-recap-repeat-status-wiring.test.ts.
 - Voice play queue for the Music Hub: "add Hello to the queue", "queue up Hello", "play Hello next", "what's next", "what's in the queue", "clear the queue". "add … to the queue" no longer creates a playlist called "queue", and "play Hello next" no longer searches for "Hello next". Tests in kevo-voice-queue.test.ts.

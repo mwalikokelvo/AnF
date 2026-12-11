@@ -69,7 +69,7 @@ export function parseDefineRequest(lower: string): string | null {
   const patterns = [
     new RegExp(`^(?:define|definition of|meaning of|what is the meaning of|what's the meaning of)(?: the word)? (${word})$`),
     new RegExp(`^what does (?:the word )?(${word}) mean$`),
-    new RegExp(`^what is the definition of (?:the word )?(${word})$`),
+    new RegExp(`^what(?: is|'s) the definition of (?:the word )?(${word})$`),
   ];
   for (const re of patterns) {
     const m = re.exec(said);
