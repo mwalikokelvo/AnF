@@ -71,6 +71,8 @@ but never release until he lifts the pause.
 
 ## Done recently
 
+- Bug Fix (Grok, Dec 11 AM), on `integration/grok-kevo`: the Windows leg of CI failed on and off (main 6105132f, staging c18647ed and 4 staging runs on Dec 10) in `files::tests::ingest_copies_and_never_overwrites` ("a file copied just now was swept as if it were a week old"). Cause: a race in the drop inbox. On Windows `std::fs::copy` (CopyFileEx) gives the copy the source's old timestamp until `ingest` restamps it; a sweep running at that moment for another drop (in CI, the 12-thread byte-drop test) deleted the fresh copy. Real users could hit it by dropping an old file while another drop lands. Fix in `windows/src-tauri/src/files.rs`: one inbox lock held from copy to restamp and during each sweep (copy step moved into `copy_into`). New test `a_sweep_from_another_drop_never_removes_a_copy_still_being_stamped` (300 copies of a week-old file while another thread sweeps). On the Grok box (Linux, where the copy does not carry timestamps) the race was reproduced by making the copy keep the source time the way CopyFileEx does: 153–258 of 300 copies deleted before the fix, 0 after. `cargo check --all-targets`, `cargo clippy -D warnings` clean; `cargo test` 229 pass, 0 fail (twice); `npm test` 1605 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
+
 - Grok (Dec 11 PM), on `integration/grok-kevo`: Proposed "Play my liked songs" by voice. "play my liked songs", "play my favorites" now start the Liked mix. New kevo-liked.ts, tests/kevo-liked-voice.test.ts. npm test pending full run.
 - Grok (Dec 11 PM): Proposed "What song was that?" / "what was the last song?". Answers from recent list. New kevo-last-song.ts, tests. 
 - Grok (Dec 11 PM): Proposed relative volume "louder by 20%", "half volume". Extended VolumeRequest and parseVolumeRequest. tests/kevo-volume-relative.test.ts.
@@ -88,6 +90,12 @@ but never release until he lifts the pause.
 
 - Gap Recovery (Grok, Dec 10 evening), on `integration/grok-kevo`: Music Hub play queue by voice (Queued item) — "add Hello to the queue" / "queue up Hello", "play Hello next", "what's next" / "what's in the queue", "clear the queue" (3662e362). Also fixes three mis-hearings: "add Hello to the queue" made a playlist called "queue", "add this song to the queue" saved to a playlist "the queue", "play Hello next" searched for "Hello next". Library tracks only. New kevo-queue.ts, tests/kevo-voice-queue.test.ts (19). `npm test` 1551 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
 - Test Writer (Grok, Dec 10 evening), on `integration/grok-kevo`: tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Two bugs reproduced with failing tests, then fixed: (1) snoozing a daily reminder that had just gone off left two daily reminders the next day (5e388a17, local store); (2) "Go back 10 seconds." with the full stop speech-to-text adds was not understood (62996ca4). New: kevo-snooze-recurring.test.ts, kevo-voice-punctuation.test.ts. `npm test` 1532 pass, 0 fail; typecheck clean.
+
+## Needs attention (Grok Bug Fix, Dec 11 AM, 2026)
+
+- UNVERIFIED on Windows: the drop-inbox race fix was proven on Linux with the Windows copy behaviour imitated, not on Windows itself. Check that the Windows CI leg of the next staging runs stays green (it failed in roughly 1 of 4 runs before).
+- Not fixed (two app instances, not one): the lock is per process; two running copies of AnF sharing one inbox could still race. Single-instance plugin is in the build, so likely moot.
+- Test hazard, not changed: `hooks::tests::writing_backs_up_preserves_and_refuses_a_changed_file` points HOME at a temp folder and deletes it, which on Linux moves `settings::local_dir()` under every test running at the same time (the inbox, logs, schedule). It can make other file tests fail on Linux by chance. The new inbox test uses its own folder for that reason.
 
 ## Needs attention (Grok Gap Recovery, Dec 11 AM, 2026)
 
