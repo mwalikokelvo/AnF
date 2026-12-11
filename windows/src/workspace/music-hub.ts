@@ -16,6 +16,7 @@ import {
   playPreviousTrack,
   removeTrack,
   shouldPrefetchNext,
+  shouldCrossfadeNext,
   PREFETCHED_URL_MAX_AGE_MS,
   PrefetchGuard,
   type RepeatMode
@@ -241,9 +242,11 @@ export async function isPlayableDirectStream(url: string, fetchImpl: typeof fetc
 export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Promise<void>;notify:(text:string)=>void;beforePlay:()=>void|Promise<void>}){
  const library=audioLibrary(),audio=new Audio();audio.preload='metadata';
  audio.crossOrigin='anonymous';
- /** Standby element for next-track prefetch only: it is never played, it just warms the browser cache for the next stream URL so the track change does not pay full resolution latency in silence. A failed prefetch is silent — select() resolves again. Two-player crossfade stays a later step. */
+ /** Crossfade state: true while the next track is already playing on the standby element, fading in under the current track's fade-out; skipNextFadeIn is consumed once by resume() at the handoff so the incoming track does not fade in a second time. */
+ let crossfadeArmed=false,skipNextFadeIn=false;
+ /** Standby element for next-track prefetch and crossfade: it warms the browser cache for the next stream URL so the track change does not pay full resolution latency in silence, and — when a crossfade starts — it plays the next track while the current one fades out. A failed prefetch is silent — select() resolves again. */
  const prefetchAudio=new Audio();prefetchAudio.preload='auto';prefetchAudio.crossOrigin='anonymous';
- prefetchAudio.addEventListener('error',()=>{/* Prefetch is best effort; select() re-resolves on failure. */});
+ prefetchAudio.addEventListener('error',()=>{/* Prefetch is best effort; select() re-resolves on failure. */ if(crossfadeArmed)abortCrossfade();});
  audioDsp.attachAudioElement(audio);
  ensurePreservesPitch(audio, true);
  let fadeTimer:ReturnType<typeof setInterval>|undefined,fadeOutArmed=false;
@@ -257,6 +260,55 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    audio.volume=Math.max(0,Math.min(1,from+(target-from)*k));
    if(k>=1){stopFade();done?.();}
   },40);
+ }
+ /** The standby element's own fade ramp: the outgoing fade (fadeVolume, on `audio`) and the incoming fade run at the same time, so they need separate timers. */
+ let crossfadeTimer:ReturnType<typeof setInterval>|undefined;
+ function stopCrossfadeFade(){if(crossfadeTimer!==undefined){clearInterval(crossfadeTimer);crossfadeTimer=undefined;}}
+ function fadeStandbyVolume(target:number,ms:number,done?:()=>void){
+  stopCrossfadeFade();
+  if(ms<=0||!Number.isFinite(ms)){prefetchAudio.volume=target;done?.();return;}
+  const from=prefetchAudio.volume,started=performance.now();
+  crossfadeTimer=setInterval(()=>{
+   const k=Math.min(1,(performance.now()-started)/ms);
+   prefetchAudio.volume=Math.max(0,Math.min(1,from+(target-from)*k));
+   if(k>=1){stopCrossfadeFade();done?.();}
+  },40);
+ }
+ /** True while the prefetched next track is still the track that plays next and its URL is still fresh — the only case the standby element can be trusted to play. */
+ function isPrefetchFresh():boolean{
+  return !!prefetched&&prefetched.id===nextPlayableId(true)&&Date.now()-prefetched.at<PREFETCHED_URL_MAX_AGE_MS;
+ }
+ /** Stop an armed crossfade and silence the standby element; the outgoing fade-out still completes and advances normally. Used whenever playback is paused, stopped, stepped, or the standby element errors mid-crossfade. */
+ function abortCrossfade(){
+  if(!crossfadeArmed)return;
+  crossfadeArmed=false;
+  stopCrossfadeFade();
+  prefetchAudio.pause();
+  prefetchAudio.volume=0;
+ }
+ /** Start the overlap: the next track (already warmed in the standby element) plays from silence up to full volume over the remaining fade window, while the current track fades out. Returns false when there is nothing fresh to start, so the caller keeps the old fade-out-then-start behaviour. */
+ function startCrossfade(seconds:number):boolean{
+  if(crossfadeArmed||!isPrefetchFresh())return false;
+  prefetchAudio.volume=0;
+  prefetchAudio.playbackRate=prefs.speed;
+  ensurePreservesPitch(prefetchAudio,true);
+  crossfadeArmed=true;
+  void prefetchAudio.play().then(()=>{if(crossfadeArmed)fadeStandbyVolume(prefs.volume,seconds*1000);}).catch(()=>{abortCrossfade();});
+  return true;
+ }
+ /** Hand the next track over from the standby element to the main element at the position it has already reached, so the overlap becomes a continuous track change instead of a restart. The incoming track starts at full volume — it already faded in on the standby element — so resume() skips its fade-in once. */
+ async function completeCrossfade(){
+  if(!crossfadeArmed||!prefetched)return;
+  const id=prefetched.id;
+  const next=tracks.find(t=>t.id===id);
+  crossfadeArmed=false;
+  stopCrossfadeFade();
+  const pos=prefetchAudio.currentTime||0;
+  prefetchAudio.pause();
+  prefetchAudio.volume=0;
+  if(!next||nextPlayableId(true)!==id){void step(1,true);return;}
+  skipNextFadeIn=true;
+  await select(next,true,Math.max(0,pos));
  }
  const root=h('div',{class:'music-hub'}),content=h('div',{class:'music-content'}),notice=h('p',{class:'music-notice',role:'status'});
  const ambient=h('div',{class:'music-hub-ambient','aria-hidden':'true'});
@@ -1178,6 +1230,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
 
  async function resume(){
   stopFade();fadeOutArmed=false;
+  const skipFadeIn=skipNextFadeIn;skipNextFadeIn=false;
   if(!current)return;
   fetchMissingLyrics(current);
   suspended=false;
@@ -1199,9 +1252,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }
   try{
    fadeOutArmed=false;
-   audio.volume=prefs.fade>0?0:prefs.volume;
+   audio.volume=!skipFadeIn&&prefs.fade>0?0:prefs.volume;
    await audio.play();
-   if(prefs.fade>0)fadeVolume(prefs.volume,prefs.fade*1000);
+   if(!skipFadeIn&&prefs.fade>0)fadeVolume(prefs.volume,prefs.fade*1000);
    setPlaybackState('playing');
    if('mediaSession' in navigator)navigator.mediaSession.playbackState='playing';
   }catch(err){
@@ -1250,6 +1303,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  function pause(){
   sample();
   stopFade();
+  abortCrossfade();
   fadeOutArmed=false;
   audio.volume=prefs.volume;
   audio.pause();
@@ -1262,6 +1316,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
 
  function stop(){
   sample();
+  abortCrossfade();
   audio.pause();
   audio.currentTime=0;
   pending=0;
@@ -1518,7 +1573,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  async function step(direction:number,automatic=false){
-  stopFade();fadeOutArmed=false;
+  stopFade();abortCrossfade();fadeOutArmed=false;
   if(!current)return;
   if(direction<0&&audio.currentTime>3){audio.currentTime=0;paint();save();return;}
   const isClipSkipped=(candidate:string)=>isClipOnlyTrack(tracks.find(x=>x.id===candidate)??{});
@@ -3318,7 +3373,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    pause();
    return;
   }
-  void step(1,true);
+  if(crossfadeArmed){void completeCrossfade();}else{void step(1,true);}
  });
  audio.addEventListener('error',()=>{
   const err=audio.error;
@@ -3360,7 +3415,12 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   }
   if(prefs.fade>0&&!fadeOutArmed&&!audio.paused){
    const left=duration()-audio.currentTime;
-   if(left>0&&left<=prefs.fade){fadeOutArmed=true;fadeVolume(0,left*1000,()=>{if(!audio.paused&&fadeOutArmed){fadeOutArmed=false;void step(1,true);}});}
+   if(left>0&&left<=prefs.fade){
+    fadeOutArmed=true;
+    // Crossfade when the next track is already warmed: it starts on the standby element now, fading in under this fade-out, and the fade's end hands it over instead of starting the next track from silence.
+    if(shouldCrossfadeNext(left,prefs.fade,isPrefetchFresh()))startCrossfade(left);
+    fadeVolume(0,left*1000,()=>{if(!audio.paused&&fadeOutArmed){fadeOutArmed=false;if(crossfadeArmed){void completeCrossfade();}else{void step(1,true);}}});
+   }
   }
   maybePrefetchNext();
   if(chapterStopAt!==null){
