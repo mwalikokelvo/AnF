@@ -173,6 +173,8 @@ export async function snoozeNextReminder(
 
   const local = localReminders.find((r) => r.id === target.id);
   if (!local) return { ok: false };
+  // A daily reminder that already went off has made tomorrow's copy; the snoozed one is a one-off.
+  if (local.fired) local.recurring = undefined;
   local.trigger_at = nowMs + Math.round(minutes) * 60_000;
   local.fired = false;
   persistLocalStore();
