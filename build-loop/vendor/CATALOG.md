@@ -137,3 +137,9 @@ Every third-party skill bundled into build-loop, unchanged. Print one with `pyth
 |---|---|---|
 | `unsafe_rust_review` | `vendor.py rust-skills unsafe_rust_review/SKILL.md` | Write and review unsafe Rust `# Safety` documentation and safety comments (e.g., `// safety:` or `/// safety:` in any capitalization) as proof obligations grounded in… |
 
+## ui-ux-pro-max — 1 skills (MIT)
+
+| skill | read | what it does |
+|---|---|---|
+| `SKILL.md` | `vendor.py ui-ux-pro-max SKILL.md` | UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages,… |
+
