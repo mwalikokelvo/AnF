@@ -33,13 +33,13 @@ but never release until he lifts the pause.
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
 - Note (Competitor Watch, Dec 10 PM): this staging copy's Done/Needs-attention history was cut by an earlier run ("Truncated for this update") and is much shorter than main's; keep main's sections when merging.
 
-- Conversation recap / "what did I just ask" (research: Siri Recap on Watch, Gemini conversation memory). Short spoken summary of the last few Kevo turns. Local only. (Grok research)
+
 
 - Multi-device "play on the other machine" for music (research: Spotify Connect). If AnF is linked to another AnF, offer to hand the current track over. UNVERIFIED if the link already supports this. (Grok research)
 
 ## Queued
 
-- Conversation recap / "what did I just ask" (research: Siri Recap on Watch, Gemini conversation memory). Short spoken summary of the last few Kevo turns. Local only. (Grok research) -- moved from Proposed
+
 
 - In-app feedback + tip jar (Kelvin, Dec 9): report an issue and suggest a feature from inside
   the app — pre-filled GitHub issue (separate bug and suggestion templates) with an email
