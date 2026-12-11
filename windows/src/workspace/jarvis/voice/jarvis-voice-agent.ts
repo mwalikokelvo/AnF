@@ -647,6 +647,8 @@ export class JarvisVoiceAgent {
       const level = this.context.setMusicVolume(volume);
       if (volume.kind === 'mute') return done('volume_mute', 'Music muted.');
       if (volume.kind === 'unmute') return done('volume_unmute', `Music unmuted, at ${level} percent.`);
+      if (volume.kind === 'relative') return done('volume_relative', `Music volume ${level} percent.`);
+      if (volume.kind === 'half') return done('volume_half', `Music volume ${level} percent.`);
       return done(volume.kind === 'set' ? 'volume_set' : volume.kind === 'up' ? 'volume_up' : 'volume_down', `Music volume ${level} percent.`);
     }
 
@@ -2269,7 +2271,7 @@ const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, thre
 // Longest names first, so "forty five" is not read as "five".
 const DURATION = new RegExp(`\\b(\\d+(?:\\.\\d+)?|${Object.keys(NUMBER_WORDS).sort((x, y) => y.length - x.length).join('|')})\\s*(second|sec|minute|min|hour|hr)s?\\b`);
 
-export type VolumeRequest = { kind: 'up' | 'down' | 'mute' | 'unmute' } | { kind: 'set'; level: number };
+export type VolumeRequest = { kind: 'up' | 'down' | 'mute' | 'unmute' } | { kind: 'set'; level: number } | { kind: 'relative'; percent: number } | { kind: 'half' };
 
 const VOLUME_THING = '(?:the )?(?:music|sound|volume|audio|song)';
 const A_BIT = '(?: (?:a (?:little )?bit|a little|some|more|a notch))?';
@@ -2296,6 +2298,9 @@ export function parseVolumeRequest(lower: string): VolumeRequest | null {
   if (VOLUME_UNMUTE.test(said)) return { kind: 'unmute' };
   const set = VOLUME_SET.exec(said);
   if (set) return { kind: 'set', level: Math.min(100, Number(set[1])) };
+  const rel = said.match(/^(?:(?:make it |turn it )?(?:louder|up) by |increase (?:the )?volume by |volume up by )(\d{1,3})(?: ?(?:percent|%))?$/);
+  if (rel) return { kind: 'relative', percent: Math.max(1, Math.min(100, parseInt(rel[1], 10))) };
+  if (/^(?:(?:set |make )?(?:the )?)?(?:volume|sound|music)(?: to)? half$/.test(said) || said === 'half volume') return { kind: 'half' };
   return null;
 }
 

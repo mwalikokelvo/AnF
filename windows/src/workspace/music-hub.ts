@@ -3443,14 +3443,19 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     render();
     return liked.length;
   },
-  changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}):number=>{
+  changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}|{kind:'relative';percent:number}|{kind:'half'}):number=>{
    if(change.kind==='mute'||change.kind==='unmute'){
     audio.muted=change.kind==='mute';
     mute.setAttribute('aria-pressed',String(audio.muted));mute.textContent=audio.muted?'Unmute':'Mute';
     volumeLabel.textContent=audio.muted?'Muted':Math.round(prefs.volume*100)+'%';
     return Math.round(prefs.volume*100);
    }
-   const v=change.kind==='set'?change.level/100:prefs.volume+(change.kind==='up'?.1:-.1);
+   let v = prefs.volume;
+   if(change.kind==='set') v = change.level/100;
+   else if(change.kind==='up') v += 0.1;
+   else if(change.kind==='down') v -= 0.1;
+   else if(change.kind==='relative') v += change.percent/100;
+   else if(change.kind==='half') v /= 2;
    const level=Math.max(0,Math.min(1,Math.round(v*100)/100));
    stopFade();audio.muted=false;audio.volume=prefs.volume=level;volume.value=String(level);
    mute.setAttribute('aria-pressed','false');mute.textContent='Mute';volumeLabel.textContent=Math.round(level*100)+'%';save();
