@@ -71,6 +71,13 @@ export function shouldPrefetchNext(remainingSeconds:number,durationSeconds:numbe
  if(remainingSeconds<=PREFETCH_WINDOW_SECONDS)return true;
  return Number.isFinite(durationSeconds)&&durationSeconds>0&&durationSeconds<=PREFETCH_WINDOW_SECONDS*2;
 }
+/** True when the next track should start playing on the standby element now, overlapping the current track's fade-out, instead of waiting for the fade-out to finish: the user asked for a fade, the current track ends inside it, and the next track is already warmed in the standby element and still fresh. When any of those is false the player keeps the old behaviour — fade out to silence, then start the next track. */
+export function shouldCrossfadeNext(remainingSeconds:number,fadeSeconds:number,prefetchedFresh:boolean):boolean{
+ if(!prefetchedFresh)return false;
+ if(!Number.isFinite(fadeSeconds)||fadeSeconds<=0)return false;
+ if(!Number.isFinite(remainingSeconds)||remainingSeconds<=0)return false;
+ return remainingSeconds<=fadeSeconds;
+}
 /** The in-flight guard for the next-track prefetch, extracted from the Music Hub so it can be tested without the player: one in-flight id plus the track-change epoch. `claim` is the `prefetching===id` early return, `release` is the `finally` clear, and the epoch is the token `select()` bumps on every track change so a prefetch that resolves after the change is dropped. */
 export class PrefetchGuard{
  private inFlight:string|undefined;

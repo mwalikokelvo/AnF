@@ -32,8 +32,6 @@ but never release until he lifts the pause.
 - Step-by-step walkthrough: Kevo answers a how-to or maths question one step at a time and waits for "next", "repeat" or "go back" (seen in Alexa+ Update 12, Dec 2026). (Competitor Watch, Dec 10 PM)
 - Timed mixes: "play 30 minutes of chill music" fills the mood queue to the asked length instead of the fixed 8 tracks in kevo-dj (seen in Spotify's session-length workout playlists, Dec 2026). UNVERIFIED: track durations may not be in the library metadata. (Competitor Watch, Dec 10 PM)
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
-- Note (Competitor Watch, Dec 10 PM): this staging copy's Done/Needs-attention history was cut by an earlier run ("Truncated for this update") and is much shorter than main's; keep main's sections when merging.
-
 
 
 - Multi-device "play on the other machine" for music (research: Spotify Connect). If AnF is linked to another AnF, offer to hand the current track over. UNVERIFIED if the link already supports this. (Grok research)
@@ -44,7 +42,10 @@ but never release until he lifts the pause.
 
 ## Queued
 
-
+- Background playback as a first-class mode for music (Morphe deep dive #5, YT Music/YouTube Morphe): music keeps playing with the screen off and the app in the background, not as a side-effect.
+- Step-by-step explanations — show the working, not just the answer (Morphe deep dive #6, Photomath Morphe): apply it to Spanish conjugations and to AnF's answers and calculations; shared with AnFSpanish.
+- Rich personal statistics — history graphs, advanced analytics of your own data (Morphe deep dive #7, Hevy/Calistree/Strava/Trakt Morphe): the stats layer all three apps need, built locally; shared with AnFBooks and AnFSpanish.
+- Offline-first everything as the default — offline dictionary, lessons, downloads, no "offline mode" toggle (Morphe deep dive #10, Avocards/Geocaching/Komoot Morphe): the free/local promise made concrete; shared with AnFBooks and AnFSpanish.
 
 - In-app feedback + tip jar (Kelvin, Dec 9): report an issue and suggest a feature from inside
   the app — pre-filled GitHub issue (separate bug and suggestion templates) with an email
@@ -68,6 +69,11 @@ but never release until he lifts the pause.
 - Companion theme + layout customization: accent color and compact/expanded layout (cosmetic only, not a feature switch). (Ultron/Darwin video study, Dec 11, 2026.)
 - Skills/plugins panel in the companion: list installed skills and what each does (in-app face of the skill bundle). (Ultron/Darwin video study, Dec 11, 2026.)
 - Local plugin/API server for Kevo: a local HTTP + websocket server (endpoints such as /api/plugins, /api/agents, /api/brain, /api/history, /api/models) so external tools can talk to Kevo — list/manage plugins and agents, inspect brain state and history. Local only, no cloud, no cost. The in-app skills/plugins panel (already queued) is the user-facing half of this; this is the deeper machine-facing half. (Ultron/Darwin video study, Dec 11, 2026.)
+
+- Local voice cloning from seconds of audio + global-hotkey dictation (Orion deep dive #3, Voicebox): the free/local answer to ElevenLabs cloning and WisprFlow dictation in one pattern — clone once, speak anywhere; shared with AnFBooks. Voice cloning is heavy, so longer-term; dictation is the near-term slice.
+- Offline STT + TTS + voice-activity detection as one on-device pipeline (Orion deep dive #4, Sherpa Onnx): Kevo only listens when someone is speaking and knows who is speaking, with no internet.
+- Navidrome music server + gapless playback + synced lyrics (Orion deep dive #7, Ondalune/Resonance): crossfade and playback speed landed with #370; the remainder is Kelvin's own Navidrome server plan, gapless, and synced lyrics.
+- Floating companion as a utility dashboard — clipboard, scratch notes, Pomodoro, quick actions (Orion deep dive #10, Quickdash): the companion talks; this is the layer where it also does small utilities in a floating overlay.
 
 ## In flight
 
@@ -102,6 +108,45 @@ but never release until he lifts the pause.
 - Gap Recovery (Grok, Dec 10 evening), on `integration/grok-kevo`: Music Hub play queue by voice (Queued item) — "add Hello to the queue" / "queue up Hello", "play Hello next", "what's next" / "what's in the queue", "clear the queue" (3662e362). Also fixes three mis-hearings: "add Hello to the queue" made a playlist called "queue", "add this song to the queue" saved to a playlist "the queue", "play Hello next" searched for "Hello next". Library tracks only. New kevo-queue.ts, tests/kevo-voice-queue.test.ts (19). `npm test` 1551 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
 - Test Writer (Grok, Dec 10 evening), on `integration/grok-kevo`: tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Two bugs reproduced with failing tests, then fixed: (1) snoozing a daily reminder that had just gone off left two daily reminders the next day (5e388a17, local store); (2) "Go back 10 seconds." with the full stop speech-to-text adds was not understood (62996ca4). New: kevo-snooze-recurring.test.ts, kevo-voice-punctuation.test.ts. `npm test` 1532 pass, 0 fail; typecheck clean.
 
+
+- Grok (Audit and Cleanup) Dec 9 — weekly audit written to `AUDIT-REPORT.md` on
+  `integration/grok-kevo`, with follow-ups under Proposed. Two dead-code cleanups landed:
+  `7a796eff` removes the unused workspace barrel files (7 `index.ts`); `19755467` removes three
+  byte-identical unreferenced copies (`audio/audio-engine.ts`, `audio/music-flow.ts`,
+  `marketplace/addons.ts`). Typecheck 0 errors, `vite build` OK, `npm test` 1449 pass / 0 fail
+  after each. No branch deleted.
+- Grok (Gap Recovery) Dec 9 — several shopping items in one spoken add: "add milk, eggs and bread
+  to my shopping list" now saves three items (it saved one item "milk, eggs and bread" before).
+  Splits on commas plus a final and/&; with no comma the words stay one item ("mac and cheese").
+  The `add_to_shopping_list` action splits a comma list the same way. Rebuilt from the stranded
+  `grok/kevo-briefing-recs-shopping-plus` (old branch not merged). Commit 53fd3a57 on
+  `integration/grok-kevo`; new `windows/tests/kevo-shopping-multi.test.ts` (4 of 5 fail before,
+  pass after); typecheck 0 errors, `npm test` 1449 pass / 0 fail, `vite build` OK.
+  UNVERIFIED: spoken on a real desktop with Whisper — whether it writes the commas this relies on.
+- Grok (Docs) Dec 9 — CHANGELOG gained the missing #345 prefetch entry and its Unreleased heading now names 0.1.67 (paused); README lists the merged voice helpers and music radio; new `RELEASE-NOTES-DRAFT.md` for 0.1.67 covers merged PRs through #357 only. UNVERIFIED in those notes: audible playback and radio, the real model download.
+- Grok (Fixer) Dec 9 — staging `integration/grok-kevo` repaired: added the missing
+  `kevo-password` / `kevo-ip` imports in `jarvis-voice-agent.ts`, aliased the duplicate
+  `rollDice` import, typed the two `catch (err)` blocks in `kevo-actions.ts`. Typecheck 0 errors,
+  `npm test` 1443 pass / 0 fail, `vite build` OK. Regression test:
+  `windows/tests/kevo-dispatch-password-ip.test.ts` (fails 3/4 before the fix, passes after).
+- Grok (Fixer) Dec 9 — CodeQL on PR #358: `generatePassword` now defaults to
+  unbiased `crypto.getRandomValues` rejection sampling instead of `Math.random`
+  (js/insecure-randomness, js/biased-cryptographic-random), and `kevo-ip.test.ts`
+  checks the URL hostname instead of a substring. `npm test` 1444 pass / 0 fail.
+- Grok Dec 10 — roll_dice, generate_password, get_public_ip voice actions (branch integration/grok-kevo).
+- Grok Dec 10 — stale radio_search comment fixed; monitor fallback comment added; stream expiry helper.
+- #340 merged Dec 9 — system utilities by voice (battery/status, advanced calculator,
+  clipboard).
+- #350 merged Dec 9 — music Phase 3, live internet radio streaming.
+- #351 merged Dec 9 — GStreamer guard for direct streams.
+- #352 merged Dec 9 — prefetch in-flight guard tests.
+- #353 merged Dec 9 — PrefetchGuard `release()` scoped to its own claim.
+- #345 merged Dec 9 — music Phase 2, prefetch next stream track.
+- #346 merged Dec 9 — DeepSeek first-run downloader card/surface.
+- #348 merged Dec 9 — Hacker News by voice.
+- #349 merged Dec 9 — local artist radio by voice.
+- #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
+- #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
 ## Needs attention (Grok Docs, Dec 11 evening, 2026)
 
 - Docs not updated this run: merging `origin/main` (ede2bb54, 11 commits ahead of staging: #369 Morphe queue, #374 audit cleanup) into `integration/grok-kevo` conflicts in `COORDINATION.md` only (main added four Morphe items under Queued; staging has edited the same region). The merge was aborted, not resolved by guesswork. A human or the coordinator should merge main into staging and resolve `COORDINATION.md`. Until then `CHANGELOG.md`, `README.md` and `RELEASE-NOTES-DRAFT.md` here still cover main only through #362. (Grok, Docs)
@@ -172,4 +217,45 @@ but never release until he lifts the pause.
 - Kelvin/Kevo to decide: voice adds only library tracks; a song not in the library gets "I could not find …" instead of a streaming search. Bare "what's next" is taken as the music queue, not the calendar or reminders.
 - Small difference, not changed: the hub's Clear queue button leaves the pre-shuffle order (`originalQueue`) alone, so with shuffle on, turning shuffle off afterwards brings the cleared tracks back; voice "clear the queue" clears both.
 
-(Truncated for this update -- full history remains in previous commit; see git log.)
+## Needs attention (Grok Test Writer, Dec 9, 2026)
+
+- RESOLVED Dec 9 by Grok (Fixer): the broken-staging item (1320 pass / 119 fail, 10 type
+  errors) is fixed, see Done recently. Staging is green locally, so the Test Writer's HELD
+  music-follow-ups patch can go on the next run. UNVERIFIED: GitHub CI on the new staging
+  head; check PR #358 checks.
+- Needs a human look (Grok Fixer, Dec 9): commit abe2ab8b also changed
+  `windows/src-tauri/tauri.conf.json`, adding `https://api.ipify.org` to `csp` and `devCsp`
+  connect-src and rewriting the copyright `©` as `\u00a9` (same value). Kevo should confirm the
+  CSP widening is wanted before merge.
+- Duplicate dice code (Grok Fixer, Dec 9): 6e2e81d2 added a second `rollDice` in
+  `kevo-randomizer.ts` though `kevo-fun.ts` (#276) already handles dice earlier in the
+  dispatcher, so the new branch is mostly shadowed. It now works under the alias
+  `rollDiceRoll`. Proposed follow-up: keep one implementation.
+- Queued items 1–3 (audible playback, DeepSeek download on Windows, cloud release workflow)
+  cannot be done by an agent on the Linux box: UNVERIFIED, need a real desktop with audio,
+  a Windows PC, and Kelvin's paste respectively.
+- Staging commit db2cf262 (unplugged-monitor window) only adds a comment to `island.rs` and
+  changes no behaviour, yet the dot's approved "keep the window reachable" task was taken off
+  Queued as done. It is not done; Kelvin/the dot should re-queue it.
+
+
+## Needs attention (Grok Gap Recovery, Dec 9, 2026)
+
+- 97 `grok/*` branches have commits that never reached main. Checked against current main: most
+  of their features have since landed under other names (weather, air quality, holidays, sunrise,
+  news, jokes, dice, volume, translation, dictionary, unit conversion, shopping/to-do, pomodoro,
+  album artist on track cards, multi-action chaining). Do not merge them; they are superseded.
+- Stranded features still NOT found in main (candidates for future Gap Recovery runs, one at a
+  time, rebuilt from main): `grok/rust-vault-callout-blocks` (10 commits: vault heading outline,
+  stub-note detector, word-count goal, multi-term search, hashtag filter, checklist tasks, previews,
+  code blocks, open questions, external links); `grok/kevo-focus-dj-context-2026-12` (focus
+  sessions, local mood DJ, workspace context snapshot); `grok/kevo-briefing-recs-shopping-plus`
+  local seed-based similar tracks (the shopping part is now done). UNVERIFIED that each is wanted —
+  Kelvin/Kevo should confirm before they are rebuilt.
+
+
+## Human-only — never delegate
+
+Releases; merging to main (Kevo only); workflow files; secrets, keys, and accounts;
+money (subscriptions, trials, purchases); licensing, pricing, and monetizing;
+deleting deployments, storage, or data; messages to other people.
