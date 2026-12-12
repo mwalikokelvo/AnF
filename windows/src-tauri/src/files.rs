@@ -12,6 +12,10 @@ use crate::settings;
 
 const KEEP_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
+/// Held while a fresh copy still carries the source's timestamp and while
+/// sweeping, so a sweep for another drop never takes that copy for a week old.
+static INBOX_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DroppedFile {
@@ -37,9 +41,22 @@ pub fn ingest(source: &str) -> Result<DroppedFile, String> {
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "file".into());
-    let (dest, file) = reserve_dest(&dir, &name)?;
+    let dest = copy_into(&dir, src, &name)?;
+    sweep(&dir);
+
+    Ok(DroppedFile {
+        name,
+        path: dest.to_string_lossy().to_string(),
+        size: meta.len(),
+    })
+}
+
+/// Copies `src` into `dir` under a fresh name and stamps the copy with now.
+fn copy_into(dir: &Path, src: &Path, name: &str) -> Result<PathBuf, String> {
+    let (dest, file) = reserve_dest(dir, name)?;
     drop(file);
 
+    let _stamping = INBOX_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Err(err) = std::fs::copy(src, &dest) {
         let _ = std::fs::remove_file(&dest);
         return Err(format!("cannot copy: {err}"));
@@ -50,13 +67,7 @@ pub fn ingest(source: &str) -> Result<DroppedFile, String> {
     if let Ok(file) = std::fs::File::options().write(true).open(&dest) {
         let _ = file.set_modified(SystemTime::now());
     }
-    sweep(&dir);
-
-    Ok(DroppedFile {
-        name,
-        path: dest.to_string_lossy().to_string(),
-        size: meta.len(),
-    })
+    Ok(dest)
 }
 
 /// A file handed over by its contents rather than its path — what WebView2 gives
@@ -142,6 +153,7 @@ pub fn percent_decode(s: &str) -> String {
 /// with the time it landed, so this really is the age of the copy and not the
 /// age of whatever the user happened to drag in.
 fn sweep(dir: &Path) {
+    let _sweeping = INBOX_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let now = SystemTime::now();
     for entry in entries.flatten() {
@@ -223,5 +235,44 @@ mod tests {
         let _ = std::fs::remove_file(&first.path);
         let _ = std::fs::remove_file(&second.path);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_sweep_from_another_drop_never_removes_a_copy_still_being_stamped() {
+        // CopyFileEx gives the copy the source's old timestamp until `ingest`
+        // restamps it. A sweep running for another drop in that gap used to
+        // delete the fresh copy (Windows CI flake, files.rs:217).
+        let tmp = std::env::temp_dir().join(format!("coucou-sweep-race-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let old_source = tmp.join("ancient-race.txt");
+        std::fs::write(&old_source, b"old").unwrap();
+        let long_ago = SystemTime::now() - KEEP_FOR - Duration::from_secs(60 * 60);
+        std::fs::File::options().write(true).open(&old_source).unwrap().set_modified(long_ago).unwrap();
+
+        // A private inbox: other tests point HOME elsewhere mid-run.
+        let dir = tmp.join("inbox");
+        std::fs::create_dir_all(&dir).unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let sweeper = {
+            let (stop, dir) = (stop.clone(), dir.clone());
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    sweep(&dir);
+                    std::thread::yield_now();
+                }
+            })
+        };
+        let mut lost = 0;
+        for _ in 0..300 {
+            let copy = copy_into(&dir, &old_source, "ancient-race.txt").unwrap();
+            if !copy.exists() {
+                lost += 1;
+            }
+            let _ = std::fs::remove_file(&copy);
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        sweeper.join().unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(lost, 0, "a concurrent sweep deleted {lost} of 300 fresh copies");
     }
 }

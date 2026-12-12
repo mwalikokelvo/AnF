@@ -239,6 +239,11 @@ pub fn snooze_reminder_in(
         return Ok(None);
     };
     let new_trigger = now_ms.saturating_add(delay_ms.max(1_000));
+    // A daily reminder that already fired has made tomorrow's copy; the
+    // snoozed one is a one-off, or firing it would spawn a second daily.
+    if store.reminders[i].fired {
+        store.reminders[i].recurring = None;
+    }
     store.reminders[i].trigger_at = new_trigger;
     store.reminders[i].fired = false;
     let updated = store.reminders[i].clone();
@@ -515,6 +520,33 @@ mod tests {
         let active = list_reminders_in(&path, None).unwrap();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].trigger_at, 603_000);
+
+        cleanup(&path);
+    }
+
+    #[test]
+    fn snoozing_a_fired_daily_reminder_keeps_one_daily_copy() {
+        let path = test_file("snooze_daily");
+        cleanup(&path);
+
+        let r = create_reminder_in(&path, "Stretch".to_string(), 2_000, Some("daily".to_string())).unwrap();
+        let fired = check_and_fire_due_reminders(&path, 5_000).unwrap();
+        assert_eq!(fired.len(), 1);
+
+        // Snooze the fired reminder by id, as the voice path does.
+        let snoozed = snooze_reminder_in(&path, &r.id, 600_000, 6_000)
+            .unwrap()
+            .expect("reminder should be found");
+        assert_eq!(snoozed.trigger_at, 606_000);
+        assert_eq!(snoozed.recurring, None);
+
+        // It goes off again at the snoozed time and spawns no second daily.
+        let again = check_and_fire_due_reminders(&path, 606_000).unwrap();
+        assert_eq!(again.len(), 1);
+        let active = list_reminders_in(&path, None).unwrap();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].trigger_at, 2_000 + 86_400_000);
+        assert_eq!(active[0].recurring, Some("daily".to_string()));
 
         cleanup(&path);
     }

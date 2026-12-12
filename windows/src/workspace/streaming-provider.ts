@@ -578,6 +578,8 @@ function getTimeoutSignal(ms = 5000): AbortSignal {
 export class SpotubeStreamService implements StreamingMetadataProvider, StreamResolver {
   private cache = new Map<string, StreamTrackMetadata>();
   private cacheKey = 'anf-spotube-cached-tracks';
+  /** Ids an Audius/Subsonic search cached this session that were never registered: the first to go when storage is capped, so a search never pushes out a resolved track a queue or playlist needs after a reload. */
+  private searchOnly = new Set<string>();
 
   constructor() {
     this.hydrateFromStorage();
@@ -607,6 +609,8 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
         if ((t.source === 'spotube' || t.source === 'spotify') && clipHost && new URL(clipHost).hostname === 'audio-ssl.itunes.apple.com') {
           delete t.streamUrl;
         }
+        // A signed URL (YouTube `expire=`) that has expired would fail on play: drop it so the track resolves again.
+        if (t.streamUrl && isStreamExpired({ streamUrl: t.streamUrl })) delete t.streamUrl;
         this.cache.set(t.id, t);
       }
     } catch {
@@ -617,7 +621,9 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
   private persistToStorage(): void {
     try {
       if (typeof localStorage === 'undefined') return;
-      const list = Array.from(this.cache.values()).slice(0, 500);
+      // Keep the newest 500, search-only records first in line to be dropped.
+      const all = Array.from(this.cache.values());
+      const list = [...all.filter(t => this.searchOnly.has(t.id)), ...all.filter(t => !this.searchOnly.has(t.id))].slice(-500);
       localStorage.setItem(this.cacheKey, JSON.stringify(list));
     } catch {
       // Storage quota or error
@@ -1442,6 +1448,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
         bitrate: 320,
       }));
       for (const track of mapped) {
+        if (!this.cache.has(track.id)) this.searchOnly.add(track.id);
         this.cache.set(track.id, track);
       }
       return mapped;
@@ -1466,6 +1473,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
         bitrate: 320,
       }));
       for (const track of mapped) {
+        if (!this.cache.has(track.id)) this.searchOnly.add(track.id);
         this.cache.set(track.id, track);
       }
       return mapped;
@@ -1617,12 +1625,20 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
 
   /** Cached metadata for one hub track id: the id as stored, or the id with the hub's `stream:` prefix removed (Audius ids are stored with their `audius:` prefix). */
   getCachedStreamTrack(audioTrackId: string): StreamTrackMetadata | null {
-    return this.cache.get(audioTrackId) ?? this.cache.get(audioTrackId.replace(/^stream:/, '')) ?? null;
+    const meta = this.cache.get(audioTrackId) ?? this.cache.get(audioTrackId.replace(/^stream:/, '')) ?? null;
+    if (meta?.streamUrl && isStreamExpired({ streamUrl: meta.streamUrl })) {
+      const { streamUrl: _expired, ...rest } = meta;
+      return rest;
+    }
+    return meta;
   }
 
   registerMetadata(track: StreamTrackMetadata): void {
+    const wasSearchOnly = this.searchOnly.delete(track.id);
     const prev = this.cache.get(track.id);
-    if (prev && JSON.stringify(prev) === JSON.stringify(track)) return;
+    if (prev && !wasSearchOnly && JSON.stringify(prev) === JSON.stringify(track)) return;
+    // Delete first so the record moves to the newest end: the storage cap drops the oldest.
+    this.cache.delete(track.id);
     this.cache.set(track.id, track);
     this.persistToStorage();
   }
@@ -1745,8 +1761,18 @@ export async function resolveSpotifyCollection(
   return streamService.resolveSpotifyCollection(type, id, limit);
 }
 
-/** True when a resolved stream URL is known to have expired. */
-export function isStreamExpired(resolved: ResolvedAudioStream | null | undefined, now = Date.now()): boolean {
-  return !!resolved?.expiresAt && resolved.expiresAt < now;
+/** True when a resolved stream URL is known to have expired: its `expiresAt`, or the `expire` (Unix seconds) parameter of a signed URL such as YouTube's. */
+export function isStreamExpired(resolved: Pick<ResolvedAudioStream, 'streamUrl' | 'expiresAt'> | null | undefined, now = Date.now()): boolean {
+  if (!resolved) return false;
+  let expiresAt = resolved.expiresAt;
+  if (!expiresAt && resolved.streamUrl) {
+    try {
+      const sec = Number(new URL(resolved.streamUrl).searchParams.get('expire'));
+      if (Number.isFinite(sec) && sec > 0) expiresAt = sec * 1000;
+    } catch {
+      // Not a URL: nothing to read.
+    }
+  }
+  return !!expiresAt && expiresAt < now;
 }
 

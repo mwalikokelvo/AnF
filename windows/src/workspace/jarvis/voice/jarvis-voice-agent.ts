@@ -10,10 +10,11 @@ import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFet
 import { fetchJoke, isJokeRequest } from './kevo-joke';
 import { isFactRequest, parseDiceRequest, randomFact, rollDice } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
-import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber, isDiceRollRequest, parseDiceRollRequest, rollDice as rollDiceRoll } from './kevo-randomizer';
+import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
 import { isPasswordRequest, parsePasswordLength, generatePassword } from './kevo-password';
 import { isIpRequest, getPublicIp } from './kevo-ip';
 import { parseSpellingRequest, spellWord, phoneticSpelling } from './kevo-spelling';
+import { parseDefineRequest, lookupWord, formatDefinition } from './kevo-dictionary';
 import { parseSleepTimerRequest, setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
 import {
   parsePomodoroRequest,
@@ -32,6 +33,9 @@ import { parseLyricsRequest, formatLyricsReply, trackLabel } from './kevo-lyrics
 import { parsePodcastSearchRequest, searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
 import { parseSpotifySearchRequest, spotifySearchUrl, formatSpotifySearchReply } from './kevo-spotify-search';
 import { isHistoryRequest, todayInHistory } from './kevo-history';
+import { isRecapRequest, formatRecap } from './kevo-recap';
+import { isRepeatRequest, lastAssistantReply } from './kevo-repeat';
+import { isStatusRequest, statusReply } from './kevo-status';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { fetchHackerNewsTop, isHackerNewsRequest } from './kevo-hacker-news';
@@ -40,7 +44,11 @@ import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { getSportsScores, isSportsRequest } from './kevo-sports';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
+import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, type QueueVoiceResult } from './kevo-queue';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
+import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
+import { parseLikedRequest } from "./kevo-liked";
+import { parseLastSongRequest } from "./kevo-last-song";
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
 import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
 import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
@@ -87,6 +95,8 @@ import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemSta
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
 import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from './kevo-routines';
+import { isTimerLeftRequest, formatTimersLeft, type RunningTimer } from './kevo-timer-left';
+import { parseConversionRequest } from './kevo-unit-convert';
 
 export type JarvisAskAiResult =
   | string
@@ -108,6 +118,10 @@ export interface JarvisActionContext {
   previousTrack?: () => void;
   /** Returns the currently playing or loaded music track from Music Hub, or null if nothing is playing. */
   getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string } | null;
+  /** Seeks the current track by a relative number of seconds (positive forward, negative back). Returns true if a track was seeking. */
+  seekRelative?: (seconds: number) => boolean;
+  /** Seeks the current track to the start. Returns true if done. */
+  seekToStart?: () => boolean;
   /** The Music Hub library as plain track metadata, for "play something like this". Empty when the hub has no tracks. */
   getMusicLibrary?: () => TrackMeta[];
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
@@ -124,6 +138,15 @@ export interface JarvisActionContext {
   /** Plays a named playlist from the Music Hub; streamed tracks rehydrate first, so it comes back with tracks. */
   playPlaylist?: (name: string) => Promise<PlaylistVoiceResult>;
   /** Turns Music Hub shuffle on or off (no argument toggles it); returns the new state. */
+  /** Changes the Music Hub playback speed (a hub speed, or one step up/down); returns the speed before and after. */
+  setPlaybackSpeed?: (change: { speed: number } | { step: 1 | -1 }) => { before: number; after: number };
+  /** Starts the Music Hub's Liked mix (favorites) and returns how many tracks it has. */
+  playLikedMix?: () => Promise<number>;
+  /** The track played just before the current one, or null. */
+  getPreviousTrack?: () => { title: string; artist?: string } | null;
+
+
+  getPlaybackSpeed?: () => number;
   setShuffle?: (on?: boolean) => boolean;
   /** Sets the Music Hub repeat mode ('cycle' steps off → all → track → off, like the Repeat button); returns the new mode. */
   setRepeat?: (mode?: RepeatRequest) => RepeatMode;
@@ -131,6 +154,12 @@ export interface JarvisActionContext {
   getPlaybackModes?: () => { shuffle: boolean; repeat: RepeatMode };
   /** Listening stats from the Music Hub's real heard-seconds record: most-played tracks/artists and total listening time. */
   getListeningStats?: () => ListeningStats;
+  /** Adds a library track to the Music Hub play queue (after the current track when `next`). */
+  queueTrack?: (query: string, next: boolean) => Promise<QueueVoiceResult>;
+  /** The Music Hub tracks still to play after the current one (first `limit`) and how many there are. */
+  getUpcoming?: (limit?: number) => { tracks: { title: string; artist?: string }[]; total: number };
+  /** Clears the Music Hub queue except the current track; returns how many were removed. */
+  clearQueue?: () => number;
   /** Plays the given library tracks (matched by title and artist) as a queue, starting with the first; returns how many queued. */
   playTracks?: (tracks: TrackMeta[]) => Promise<{ ok: boolean; count: number }>;
   /** Fetches lyrics text for a track from LRCLIB (the Music Hub provider), or null when none exist. Never invents lyrics. */
@@ -157,6 +186,8 @@ export interface JarvisActionContext {
   listReminders?: (include_fired?: boolean) => Promise<unknown[]>;
   /** Cancels a scheduled reminder by ID or query keyword. */
   cancelReminder?: (idOrQuery: string) => Promise<boolean>;
+  /** Snoozes the next pending reminder by the given minutes. Returns ok and optional message. */
+  snoozeNextReminder?: (minutes: number) => Promise<{ ok: boolean; message?: string }>;
   /** Clears all reminders. */
   clearReminders?: () => Promise<boolean>;
   /** Schedules the recurring daily briefing. */
@@ -427,7 +458,9 @@ export function routineRequestName(text: string): string | null {
   const trimmed = text.trim();
   if (ROUTINE_QUESTION.test(trimmed)) return null;
   const run = ROUTINE_RUN.exec(trimmed);
-  if (run) return run[1].trim();
+  // A routine name is a few words and is not another command: "play Morning Routine" is a song, and "remind me
+  // about my evening routine" or "add stretching to my morning routine" only mention one.
+  if (run && run[1].trim().split(/\s+/).length <= 3 && !COMMAND_START.test(run[1].trim())) return run[1].trim();
   const preset = ROUTINE_PRESET.exec(trimmed);
   return preset ? preset[1].trim() : null;
 }
@@ -443,7 +476,8 @@ export class JarvisVoiceAgent {
     this.context = context;
   }
 
-  private timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Running countdown timers, with when each ends, for "how much time is left on the timer". */
+  private timers = new Map<ReturnType<typeof setTimeout>, RunningTimer>();
   private lastSpoken = '';
   private generation = 0;
   /** What the previous request did, for follow-ups such as "open it" or naming the app after a miss. */
@@ -579,9 +613,10 @@ export class JarvisVoiceAgent {
       );
     }
 
+    if (isTimerLeftRequest(lower)) return done('timer_remaining', formatTimersLeft([...this.timers.values()], this.now()));
     if (/\b(cancel|stop|clear)\b.*\btimers?\b/.test(lower)) {
       const count = this.timers.size;
-      this.timers.forEach(clearTimeout);
+      this.timers.forEach((_, t) => clearTimeout(t));
       this.timers.clear();
       return done('timer_cancel', count ? `Cancelled ${count === 1 ? 'the timer' : `${count} timers`}.` : 'There is no timer running.');
     }
@@ -604,7 +639,7 @@ export class JarvisVoiceAgent {
         this.timers.delete(timer);
         this.context.announce?.(about ? `Reminder: ${about}.` : `Your ${duration.label} timer is done.`);
       }, duration.ms);
-      this.timers.add(timer);
+      this.timers.set(timer, { endsAt: this.now() + duration.ms, label: duration.label, ...(about ? { about } : {}) });
       return done('timer_set', about ? `I will remind you in ${duration.label}.` : `Timer set for ${duration.label}.`);
     }
 
@@ -616,8 +651,14 @@ export class JarvisVoiceAgent {
       const level = this.context.setMusicVolume(volume);
       if (volume.kind === 'mute') return done('volume_mute', 'Music muted.');
       if (volume.kind === 'unmute') return done('volume_unmute', `Music unmuted, at ${level} percent.`);
+      if (volume.kind === 'relative') return done('volume', `Music volume ${level} percent.`);
+      if (volume.kind === 'half') return done('volume', `Music volume ${level} percent.`);
       return done(volume.kind === 'set' ? 'volume_set' : volume.kind === 'up' ? 'volume_up' : 'volume_down', `Music volume ${level} percent.`);
     }
+
+    // "convert 5 km to miles", "how many miles in 5 km": offline, only for units convert_units knows.
+    const conversion = parseConversionRequest(lower);
+    if (conversion) return done('convert_units', conversion.speech);
 
     const sum = solveArithmetic(lower);
     if (sum) return done('arithmetic', sum);
@@ -632,7 +673,7 @@ export class JarvisVoiceAgent {
 
   /** Stops timers when the view is closed. */
   dispose(): void {
-    this.timers.forEach(clearTimeout);
+    this.timers.forEach((_, t) => clearTimeout(t));
     this.timers.clear();
   }
 
@@ -1295,6 +1336,19 @@ export class JarvisVoiceAgent {
     }
     if (isFactRequest(lower)) return { handled: true, actionName: 'random_fact', speechReply: randomFact(this.lastSpoken), status: 'success', verified: true };
     if (isQuoteRequest(lower)) return { handled: true, actionName: 'quote', speechReply: quoteOfTheDay(), status: 'success', verified: true };
+    if (isStatusRequest(lower)) {
+      return { handled: true, actionName: 'status_check', speechReply: statusReply(), status: 'success', verified: true };
+    }
+
+    // Same as "say that again": the last thing Kevo said (local replies included), not only the last AI answer.
+    if (isRepeatRequest(lower)) {
+      return { handled: true, actionName: 'repeat', speechReply: this.lastSpoken || lastAssistantReply(), status: 'success', verified: true };
+    }
+
+    if (isRecapRequest(lower)) {
+      return { handled: true, actionName: 'conversation_recap', speechReply: formatRecap(), status: 'success', verified: true };
+    }
+
     if (isAdviceRequest(lower)) {
       const asked = this.generation;
       const advice = await randomAdvice(this.context.onlineLookupsEnabled?.() ?? true);
@@ -1368,13 +1422,6 @@ export class JarvisVoiceAgent {
       const res = pickNumber(numPick.min, numPick.max);
       return { handled: true, actionName: 'pick_number', speechReply: res.speech, status: 'success', verified: true, data: res };
     }
-    if (isDiceRollRequest(lower)) {
-      const parsed = parseDiceRollRequest(lower);
-      if (parsed) {
-        const res = rollDiceRoll(parsed.count, parsed.sides);
-        return { handled: true, actionName: 'roll_dice', speechReply: res.speech, status: 'success', verified: true, data: res };
-      }
-    }
     if (isPasswordRequest(lower)) {
       const len = parsePasswordLength(lower);
       const res = generatePassword(len);
@@ -1389,6 +1436,21 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'get_public_ip', speechReply: `IP lookup failed: ${err?.message || 'unknown error'}`, status: 'failure', verified: false };
       }
     }
+    // Dictionary by voice: "define serendipity", "what does serendipity mean". Online, behind the online lookups switch.
+    const defineWord = parseDefineRequest(lower);
+    if (defineWord) {
+      if (!(this.context.onlineLookupsEnabled?.() ?? true)) {
+        return { handled: true, actionName: 'define_word', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      }
+      try {
+        const entry = await lookupWord(defineWord);
+        if (!entry) return { handled: true, actionName: 'define_word', speechReply: `The dictionary has no entry for ${defineWord}, sir.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
+        return { handled: true, actionName: 'define_word', speechReply: formatDefinition(entry), status: 'success', verified: true, data: entry };
+      } catch (err: any) {
+        return { handled: true, actionName: 'define_word', speechReply: `I could not look that word up: ${err?.message || String(err)}`, status: 'failure', verified: false, reason: 'EXECUTION_FAILED' };
+      }
+    }
+
     const spelling = parseSpellingRequest(lower);
     if (spelling) {
       const res = spelling.phonetic ? phoneticSpelling(spelling.word) : spellWord(spelling.word);
@@ -1643,6 +1705,71 @@ export class JarvisVoiceAgent {
     }
 
     // Voice playlist builder: "create a playlist called Chill", "make a playlist of Adele",
+    // Snooze the reminder that just went off (or the next one): "snooze", "snooze it for five minutes", "snooze 5 minutes".
+    const snoozeMatch = lower
+      .replace(/[.!?]+$/, '')
+      .trim()
+      .match(/^snooze(?: (?:it|that|this|the reminder|my reminder))?(?: for)?(?: (five|5|ten|10|fifteen|15|thirty|30) minutes?)?$/);
+    if (snoozeMatch) {
+      let minutes = 10;
+      const word = snoozeMatch[1];
+      if (word === 'five' || word === '5') minutes = 5;
+      else if (word === 'fifteen' || word === '15') minutes = 15;
+      else if (word === 'thirty' || word === '30') minutes = 30;
+      else if (word === 'ten' || word === '10') minutes = 10;
+      if (this.context.snoozeNextReminder) {
+        const result = await this.context.snoozeNextReminder(minutes);
+        if (result.ok) {
+          const what = result.message ? `"${result.message}"` : 'the reminder';
+          return { handled: true, actionName: 'snooze_reminder', speechReply: `Snoozed ${what} for ${minutes} minutes, sir.`, status: 'success', verified: true };
+        }
+        return { handled: true, actionName: 'snooze_reminder', speechReply: 'No reminder to snooze right now, sir.', status: 'failure', verified: false };
+      }
+      return { handled: true, actionName: 'snooze_reminder', speechReply: 'Snoozing reminders is not available right now, sir.', status: 'failure', verified: false };
+    }
+
+    // The play queue: "add Hello to the queue", "play Hello next", "what's next", "clear the queue".
+    // Before "add this song to …" and the playlist builder, which would otherwise save to a playlist named "queue".
+    const queueReq = parseQueueRequest(lower);
+    if (queueReq) {
+      const unavailable = { handled: true, actionName: 'music_queue', speechReply: 'The play queue needs the Music Hub, which is not available right now, sir.', status: 'failure' as const, verified: false };
+      if (queueReq.kind === 'add-current') {
+        const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+        return track
+          ? { handled: true, actionName: 'music_queue_add', speechReply: `"${track.title}" is playing now, sir.`, status: 'success', verified: true }
+          : { handled: true, actionName: 'music_queue_add', speechReply: 'Nothing is playing right now, sir. Name a song to queue.', status: 'failure', verified: false };
+      }
+      if (queueReq.kind === 'add') {
+        if (!this.context.queueTrack) return { ...unavailable, actionName: 'music_queue_add' };
+        const res = await this.context.queueTrack(queueReq.query, queueReq.next);
+        return { handled: true, actionName: 'music_queue_add', speechReply: formatQueueAddReply(queueReq.query, queueReq.next, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
+      }
+      if (queueReq.kind === 'upcoming') {
+        if (!this.context.getUpcoming) return { ...unavailable, actionName: 'music_queue_next' };
+        const up = this.context.getUpcoming(3);
+        return { handled: true, actionName: 'music_queue_next', speechReply: formatUpcomingReply(up.tracks, up.total, queueReq.list), status: 'success', verified: true };
+      }
+      if (!this.context.clearQueue) return { ...unavailable, actionName: 'music_queue_clear' };
+      return { handled: true, actionName: 'music_queue_clear', speechReply: formatClearReply(this.context.clearQueue()), status: 'success', verified: true };
+    }
+
+    // "Save this song" or "add this song to Chill" acts on whatever is playing now.
+    const saveThis = text.trim().match(/^(?:save this (?:song|track)|add this (?:song|track) to (.+))$/i);
+    if (saveThis) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+      if (!track) {
+        return { handled: true, actionName: 'save_this_song', speechReply: 'Nothing playing right now, sir.', status: 'failure', verified: false };
+      }
+      const playlist = saveThis[1] ? saveThis[1].trim() : 'Saved by Kevo';
+      if (this.context.addTrackToPlaylist) {
+        const result = await this.context.addTrackToPlaylist(track.title, playlist);
+        if (result.ok) {
+          return { handled: true, actionName: 'save_this_song', speechReply: `Saved "${track.title}" to ${playlist}, sir.`, status: 'success', verified: true };
+        }
+      }
+      return { handled: true, actionName: 'save_this_song', speechReply: 'Could not save the song right now, sir.', status: 'failure', verified: false };
+    }
+
     // "add Hello to playlist Chill", "play playlist Chill", "list my playlists".
     // Before the generic "play X" branch below, or "play playlist Chill" would be heard as a search for "playlist Chill".
     const playlistReq = parsePlaylistRequest(lower);
@@ -1666,6 +1793,47 @@ export class JarvisVoiceAgent {
           ? await this.context.addTrackToPlaylist!(playlistReq.trackQuery, playlistReq.playlistName)
           : await this.context.playPlaylist!(playlistReq.name);
       return { handled: true, actionName: 'playlist_' + playlistReq.kind, speechReply: formatPlaylistResult(playlistReq, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
+    }
+
+
+
+    // What was the last song? Answers with the track played just before the current one.
+    // Not a request to skip; "previous song" still skips.
+    if (parseLastSongRequest(lower)) {
+      if (!this.context.getPreviousTrack) return { handled: true, actionName: 'last_song', speechReply: 'Previous track lookup needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const prev = this.context.getPreviousTrack();
+      if (!prev || !prev.title) return { handled: true, actionName: 'last_song', speechReply: 'There is no previous track, sir.', status: 'failure', verified: false };
+      const by = prev.artist ? ` by ${prev.artist}` : '';
+      return { handled: true, actionName: 'last_song', speechReply: `The last song was ${prev.title}${by}, sir.`, status: 'success', verified: true, data: prev };
+    }
+
+    // Play the Music Hub's Liked mix by voice: "play my liked songs", "play my favorites".
+    // Before the general "play ..." search, so it does not search for a song called "my liked songs".
+    if (parseLikedRequest(lower)) {
+      if (!this.context.playLikedMix) return { handled: true, actionName: 'play_liked', speechReply: 'Playing liked songs needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      if (this.context.dryRun) return { handled: true, actionName: 'play_liked', speechReply: 'Would play your liked songs, sir.', status: 'success', verified: false };
+      const count = await this.context.playLikedMix();
+      if (count === 0) return { handled: true, actionName: 'play_liked', speechReply: 'You have no liked songs yet, sir.', status: 'failure', verified: false };
+      return { handled: true, actionName: 'play_liked', speechReply: `Playing your ${count} liked song${count === 1 ? '' : 's'}, sir.`, status: 'success', verified: true, data: { count } };
+    }
+
+    // Playback speed by voice: "play at 1.5x", "slow down", "speed up", "normal speed", "what speed is this".
+    // Before the "play ..." search, or "play at 1.5x" would be searched for as a song.
+    const speedReq = parseSpeedRequest(lower);
+    if (speedReq) {
+      if (speedReq.kind === 'status') {
+        if (!this.context.getPlaybackSpeed) return { handled: true, actionName: 'music_speed', speechReply: 'Playback speed needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+        const now = this.context.getPlaybackSpeed();
+        return { handled: true, actionName: 'music_speed', speechReply: formatSpeedReply(speedReq, now, now), status: 'success', verified: true };
+      }
+      if (speedReq.kind === 'unsupported') {
+        return { handled: true, actionName: 'music_speed', speechReply: formatSpeedReply(speedReq, 1, 1), status: 'failure', verified: false, reason: 'UNSUPPORTED_SPEED' };
+      }
+      if (!this.context.setPlaybackSpeed) return { handled: true, actionName: 'music_speed', speechReply: 'Playback speed needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const change = speedReq.kind === 'step' ? { step: speedReq.direction } : { speed: speedReq.kind === 'normal' ? 1 : speedReq.speed };
+      if (this.context.dryRun) return { handled: true, actionName: 'music_speed', speechReply: 'Would change the playback speed, sir.', status: 'success', verified: false };
+      const res = this.context.setPlaybackSpeed(change);
+      return { handled: true, actionName: 'music_speed', speechReply: formatSpeedReply(speedReq, res.before, res.after), status: 'success', verified: true, data: res };
     }
 
     // 2. Music & Media Commands
@@ -1716,6 +1884,13 @@ export class JarvisVoiceAgent {
       }
     }
 
+    // "find my note about the meeting", "do I have a note on equalizer": the same vault search.
+    const noteQuery = /^(?:kevo[\s,]+)?(?:(?:can you |please )?find (?:my|the|a) notes? (?:about|on|for)|do i have (?:a|any) notes? (?:about|on)|is there a note (?:about|on)) (.+?)[.!?]*$/i.exec(text.trim())?.[1]?.trim();
+    if (noteQuery && this.context.searchVault) {
+      const summary = await this.context.searchVault(noteQuery);
+      return { handled: true, actionName: 'search_vault', speechReply: summary };
+    }
+
     // Vault / notes BM25 search: "search notes for equalizer", "find in vault Spaces"
     if (
       lower.startsWith('search notes ') ||
@@ -1735,6 +1910,35 @@ export class JarvisVoiceAgent {
         const summary = await this.context.searchVault(vaultQuery);
         return { handled: true, actionName: 'search_vault', speechReply: summary };
       }
+    }
+
+    // Jump inside the current track: "skip ahead 30 seconds", "go back 10 seconds", "start this song over".
+    const seekSaid = lower.replace(/[.!?]+$/, '').trim();
+    const seekAhead = seekSaid.match(/^(?:skip ahead|go forward|jump ahead|forward)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
+    const seekBack = seekSaid.match(/^(?:go back|skip back|back)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
+    const seekStart = /^(?:start (?:this |the )?(?:song|track) over|restart (?:this |the )?(?:song|track)|start over)$/.test(seekSaid);
+    if (seekAhead || seekBack || seekStart) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : { title: 'current' };
+      if (!track) {
+        return { handled: true, actionName: 'seek_track', speechReply: 'Nothing playing right now, sir.', status: 'failure', verified: false };
+      }
+      // The hub answers false when nothing is loaded or the jump would pass the end; say so, never claim it moved.
+      const couldNot = { handled: true, actionName: 'seek_track', speechReply: "I couldn't move in this track: nothing is loaded, or that is past the end, sir.", status: 'failure' as const, verified: false };
+      if (seekStart) {
+        if (this.context.seekToStart) {
+          if (this.context.seekToStart() === false) return couldNot;
+          return { handled: true, actionName: 'seek_track', speechReply: 'Starting this song over, sir.', status: 'success', verified: true };
+        }
+      } else if (seekAhead && this.context.seekRelative) {
+        const secs = parseInt(seekAhead[1], 10);
+        if (this.context.seekRelative(secs) === false) return couldNot;
+        return { handled: true, actionName: 'seek_track', speechReply: `Skipping ahead ${secs} seconds, sir.`, status: 'success', verified: true };
+      } else if (seekBack && this.context.seekRelative) {
+        const secs = parseInt(seekBack[1], 10);
+        if (this.context.seekRelative(-secs) === false) return couldNot;
+        return { handled: true, actionName: 'seek_track', speechReply: `Going back ${secs} seconds, sir.`, status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'seek_track', speechReply: 'Seeking is not available right now, sir.', status: 'failure', verified: false };
     }
 
     // "Can you skip this song?" is a request; "should I skip this song?" and "please don't skip it" are not.
@@ -2082,7 +2286,7 @@ const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, thre
 // Longest names first, so "forty five" is not read as "five".
 const DURATION = new RegExp(`\\b(\\d+(?:\\.\\d+)?|${Object.keys(NUMBER_WORDS).sort((x, y) => y.length - x.length).join('|')})\\s*(second|sec|minute|min|hour|hr)s?\\b`);
 
-export type VolumeRequest = { kind: 'up' | 'down' | 'mute' | 'unmute' } | { kind: 'set'; level: number };
+export type VolumeRequest = { kind: 'up' | 'down' | 'mute' | 'unmute' } | { kind: 'set'; level: number } | { kind: 'relative'; percent: number } | { kind: 'half' };
 
 const VOLUME_THING = '(?:the )?(?:music|sound|volume|audio|song)';
 const A_BIT = '(?: (?:a (?:little )?bit|a little|some|more|a notch))?';
@@ -2109,6 +2313,13 @@ export function parseVolumeRequest(lower: string): VolumeRequest | null {
   if (VOLUME_UNMUTE.test(said)) return { kind: 'unmute' };
   const set = VOLUME_SET.exec(said);
   if (set) return { kind: 'set', level: Math.min(100, Number(set[1])) };
+  // "louder by 20%", "turn the volume down by 20 percent", "decrease the volume by 10": down is a negative percent.
+  const rel = said.match(/^(?:(?:make it |turn it |turn (?:the )?volume )?(louder|up|quieter|softer|down) by |(increase|raise|decrease|lower) (?:the )?volume by |volume (up|down) by )(\d{1,3})(?: ?(?:percent|%))?$/);
+  if (rel) {
+    const down = /^(?:quieter|softer|down|decrease|lower)$/.test(rel[1] ?? rel[2] ?? rel[3]);
+    return { kind: 'relative', percent: (down ? -1 : 1) * Math.min(100, parseInt(rel[4], 10)) || 0 }; // by 0 = no change
+  }
+  if (/^(?:(?:set |make )?(?:the )?)?(?:volume|sound|music)(?: to)? half$/.test(said) || said === 'half volume') return { kind: 'half' };
   return null;
 }
 

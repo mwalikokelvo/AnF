@@ -6,6 +6,7 @@
  */
 
 import { onlineGet, type LookupFetch } from './kevo-online';
+import { bareRequest } from './kevo-fun';
 
 export interface DictionaryMeaning {
   partOfSpeech?: string;
@@ -54,3 +55,27 @@ export function formatDefinition(entry: DictionaryEntry): string {
   }
   return parts.join(' ').trim();
 }
+
+/**
+ * A spoken dictionary question, as the word asked about, or null for anything else.
+ * "define serendipity", "define the word serendipity", "what does serendipity mean",
+ * "what is the definition of serendipity", "meaning of serendipity".
+ * Questions about a phrase or an idea ("what does this mean", "what does love mean to you",
+ * "define success in business") are left for the AI.
+ */
+export function parseDefineRequest(lower: string): string | null {
+  const said = bareRequest(lower.toLowerCase().replace(/[‘’]/g, "'"));
+  const word = "[a-z][a-z'-]*";
+  const patterns = [
+    new RegExp(`^(?:define|definition of|meaning of|what is the meaning of|what's the meaning of)(?: the word)? (${word})$`),
+    new RegExp(`^what does (?:the word )?(${word}) mean$`),
+    new RegExp(`^what(?: is|'s) the definition of (?:the word )?(${word})$`),
+  ];
+  for (const re of patterns) {
+    const m = re.exec(said);
+    if (m && !NOT_A_WORD.has(m[1])) return m[1];
+  }
+  return null;
+}
+
+const NOT_A_WORD = new Set(['this', 'that', 'it', 'these', 'those']);
