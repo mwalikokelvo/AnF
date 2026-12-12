@@ -305,7 +305,7 @@ fn kill_orphan_servers(exe: &std::path::Path) {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    crate::log::line("orphan llama-server still present after sweep; starting anyway".into());
+    crate::log::line("orphan llama-server still present after sweep; starting anyway");
 }
 #[derive(Default)]
 pub struct Engine {
