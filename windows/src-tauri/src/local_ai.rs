@@ -232,6 +232,30 @@ pub fn has_vulkan_device() -> bool {
     }
 }
 
+/// Health-check polls while llama-server loads: 600 x 500 ms = 5 minutes.
+/// A cold load of the 5.78 GB model on an 8 GB Windows laptop was still
+/// paging after 2 minutes (Dec 11, 2026), so the old 60 s wait gave up on
+/// machines that would have loaded fine; 5 minutes is bounded, not forever.
+const STARTUP_ATTEMPTS: usize = 600;
+
+/// Device arguments for one llama-server launch. The CPU path must also pass
+/// `--device none --no-op-offload`: with `--n-gpu-layers 0` alone, llama.cpp
+/// still allocates Vulkan compute buffers, which fails with
+/// ErrorOutOfDeviceMemory on integrated GPUs sharing system RAM.
+fn device_args(use_vulkan: bool) -> &'static [&'static str] {
+    if use_vulkan {
+        &["--n-gpu-layers", "99"]
+    } else {
+        &["--n-gpu-layers", "0", "--device", "none", "--no-op-offload"]
+    }
+}
+
+/// Launch order: try Vulkan when present, then fall back to CPU if that
+/// process exits during startup. No Vulkan device means CPU only.
+fn startup_attempts(has_vulkan: bool) -> &'static [bool] {
+    if has_vulkan { &[true, false] } else { &[false] }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -313,15 +337,46 @@ impl Engine {
         if !model.is_file() {
             return Err("The local model is not downloaded yet. Download it in Settings → Conversations and AI → Offline models, then ask again.".into());
         }
-        let use_vulkan = has_vulkan_device();
+        let mut last_error = String::new();
+        for &use_vulkan in startup_attempts(has_vulkan_device()) {
+            match self
+                .try_start(&directory, &exe, &model, profile, context, use_vulkan)
+                .await
+            {
+                Ok(started) => return Ok(started),
+                Err((message, exited_during_startup)) => {
+                    last_error = message;
+                    // A Vulkan launch that dies while loading (integrated GPU
+                    // out of device memory) falls through to the CPU attempt;
+                    // any other failure, or a CPU failure, is reported as-is.
+                    if !(use_vulkan && exited_during_startup) {
+                        return Err(last_error);
+                    }
+                }
+            }
+        }
+        Err(last_error)
+    }
+
+    /// One llama-server launch. The error flag is true only when the process
+    /// exited during startup, which is what makes a CPU fallback worthwhile.
+    async fn try_start(
+        &self,
+        directory: &std::path::Path,
+        exe: &std::path::Path,
+        model: &std::path::Path,
+        profile: &str,
+        context: usize,
+        use_vulkan: bool,
+    ) -> Result<(String, String), (String, bool)> {
         *self.device.lock().unwrap() = Some(if use_vulkan { "GPU (Vulkan)".into() } else { "CPU".into() });
-        let key = random_key()?;
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let key = random_key().map_err(|e| (e, false))?;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| (e.to_string(), false))?;
+        let port = listener.local_addr().map_err(|e| (e.to_string(), false))?.port();
         drop(listener);
         let mut command = Command::new(exe);
         command
-            .current_dir(&directory)
+            .current_dir(directory)
             .args(["-m"])
             .arg(model)
             .args([
@@ -337,8 +392,9 @@ impl Engine {
                 &context.to_string(),
                 "--parallel",
                 "1",
-                "--n-gpu-layers",
-                if use_vulkan { "99" } else { "0" },
+            ])
+            .args(device_args(use_vulkan))
+            .args([
                 "--threads",
                 "4",
                 "--no-webui",
@@ -356,7 +412,7 @@ impl Engine {
             .stderr(Stdio::null());
         let child = platform::no_console(&mut command)
             .spawn()
-            .map_err(|e| format!("Could not start the offline model: {e}"))?;
+            .map_err(|e| (format!("Could not start the offline model: {e}"), false))?;
         let url = format!("http://127.0.0.1:{port}");
         *self.process.lock().unwrap() = Some(Running {
             child,
@@ -370,8 +426,8 @@ impl Engine {
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(|e| e.to_string())?;
-        for _ in 0..120 {
+            .map_err(|e| (e.to_string(), false))?;
+        for _ in 0..STARTUP_ATTEMPTS {
             let alive = self
                 .process
                 .lock()
@@ -381,7 +437,10 @@ impl Engine {
                 .is_some_and(|status| status.is_none());
             if !alive {
                 self.shutdown();
-                return Err("The offline runtime stopped during startup. Check that this is a Windows x64 computer with enough free memory.".into());
+                return Err((
+                    "The offline runtime stopped during startup. Check that this is a Windows x64 computer with enough free memory.".into(),
+                    true,
+                ));
             }
             if let Ok(response) = client
                 .get(format!("{url}/v1/models"))
@@ -403,7 +462,10 @@ impl Engine {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
         self.shutdown();
-        Err("The offline model could not finish loading. Free some memory and try again.".into())
+        Err((
+            "The offline model could not finish loading. Free some memory and try again.".into(),
+            false,
+        ))
     }
 
     pub async fn reply(&self, messages: &[Value]) -> Result<(String, bool), String> {
@@ -997,6 +1059,28 @@ pub fn history_reply(text: &str) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cpu_launch_never_touches_vulkan() {
+        // --n-gpu-layers 0 alone still allocates Vulkan compute buffers and
+        // dies on integrated GPUs; the CPU path must disable the device.
+        assert_eq!(
+            device_args(false),
+            ["--n-gpu-layers", "0", "--device", "none", "--no-op-offload"]
+        );
+        assert_eq!(device_args(true), ["--n-gpu-layers", "99"]);
+    }
+    #[test]
+    fn vulkan_launch_falls_back_to_cpu() {
+        assert_eq!(startup_attempts(true), [true, false]);
+        assert_eq!(startup_attempts(false), [false]);
+    }
+    #[test]
+    fn startup_wait_covers_slow_cold_loads() {
+        // 500 ms per attempt: at least 4 minutes for paging 8 GB machines,
+        // at most 10 so a hung load still fails honestly.
+        let wait_ms = STARTUP_ATTEMPTS * 500;
+        assert!((240_000..=600_000).contains(&wait_ms), "{wait_ms}");
+    }
     #[test]
     fn repaired_pack_is_detected_without_restarting() {
         let root = std::env::temp_dir().join(format!("coucou-pack-repair-{}", std::process::id()));
