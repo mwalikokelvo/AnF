@@ -69,6 +69,8 @@
 
 - Fix `windows/scripts/prepare-linux.mjs` failing as a non-root user: both tar extractions (llama runtime and Vulkan runtime) now pass `--no-same-owner`, so tar no longer tries to restore the archive's uid/gid (`Cannot change ownership to uid 1001, gid 1001`).
 
+- Music crossfade (Orion first sweep #7, Navidrome gapless + crossfade): when a fade length is set and the next track is already prefetched, the next track starts on the standby element while the current track fades out, then the player hands it over at the position it has already reached — no more fade-out, silence, fade-in valley between tracks. Falls back to the old behaviour when there is no fresh prefetch (local files, Rust-fetched streams, radio, embeds, or a slow resolve). Covered by `windows/tests/music-crossfade.test.ts` and the `shouldCrossfadeNext` decision helper in `shared/audio/queue.ts`. UNVERIFIED: not heard on a real desktop; the handoff timing and the one-time fade-in skip need a live listen.
+
 ## 0.1.21 — Music Hub
 
 - Add a responsive charcoal/mint Music Hub with artwork, search, local imports, listening history, playlists and a persistent player.
