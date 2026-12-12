@@ -127,6 +127,60 @@ export async function cancelReminder(idOrQuery: string): Promise<boolean> {
   return changed;
 }
 
+/** A reminder that went off this long ago or less is the one "snooze" means. */
+const SNOOZE_RECENT_MS = 30 * 60_000;
+
+/**
+ * Which reminder "snooze ten minutes" acts on: the one that went off most recently (within the last
+ * half hour), otherwise the next one still to come. Null when there is neither.
+ */
+export function pickReminderToSnooze(reminders: KevoReminder[], nowMs = Date.now()): KevoReminder | null {
+  let recent: KevoReminder | null = null;
+  let next: KevoReminder | null = null;
+  for (const r of reminders) {
+    if (r.fired) {
+      if (r.trigger_at <= nowMs && nowMs - r.trigger_at <= SNOOZE_RECENT_MS && (!recent || r.trigger_at > recent.trigger_at)) recent = r;
+    } else if (!next || r.trigger_at < next.trigger_at) {
+      next = r;
+    }
+  }
+  return recent ?? next;
+}
+
+/**
+ * Snoozes the reminder picked by `pickReminderToSnooze`: it goes off again `minutes` from now
+ * (the same rule as the native `kevo_schedule_snooze_reminder`). `ok: false` when there is none.
+ */
+export async function snoozeNextReminder(
+  minutes: number,
+  nowMs = Date.now()
+): Promise<{ ok: boolean; message?: string }> {
+  if (!Number.isFinite(minutes) || minutes <= 0) return { ok: false };
+  const target = pickReminderToSnooze(await listReminders(true), nowMs);
+  if (!target) return { ok: false };
+
+  try {
+    if (hasTauri() && typeof Bridge.kevoScheduleSnoozeReminder === 'function') {
+      const res = await Bridge.kevoScheduleSnoozeReminder(target.id, `${Math.round(minutes)} minutes`);
+      if (!res) return { ok: false };
+      localReminders = localReminders.map((r) => (r.id === res.id ? res : r));
+      persistLocalStore();
+      return { ok: true, message: res.message };
+    }
+  } catch {
+    /* fallback to localReminders */
+  }
+
+  const local = localReminders.find((r) => r.id === target.id);
+  if (!local) return { ok: false };
+  // A daily reminder that already went off has made tomorrow's copy; the snoozed one is a one-off.
+  if (local.fired) local.recurring = undefined;
+  local.trigger_at = nowMs + Math.round(minutes) * 60_000;
+  local.fired = false;
+  persistLocalStore();
+  return { ok: true, message: local.message };
+}
+
 export async function clearReminders(): Promise<boolean> {
   try {
     if (hasTauri() && typeof Bridge.kevoScheduleClearReminders === 'function') {

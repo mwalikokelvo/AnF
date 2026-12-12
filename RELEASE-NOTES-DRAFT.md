@@ -1,7 +1,7 @@
 # AnF 0.1.67 — release notes (DRAFT)
 
 **Status: draft. Release 0.1.67 is paused by Kelvin and nothing here has been published.**
-Source: pull requests merged to `main` up to #357 (Dec 10, 2026). Items on `integration/grok-kevo` that are not merged are left out.
+Source: pull requests merged to `main` up to #362 (Dec 10, 2026). Items on `integration/grok-kevo` that are not merged are left out.
 
 "Tested" below means automated tests passed (the suite stood at 1,385 passing when this was drafted). Nothing in the music or download items has been run on a real desktop yet; those are marked UNVERIFIED.
 
@@ -11,7 +11,9 @@ Source: pull requests merged to `main` up to #357 (Dec 10, 2026). Items on `inte
 - Weather and time: seven-day forecast, rain chance, sunrise and sunset, air quality, next holiday (#332, #343).
 - Markets, scores and news: crypto prices, stock quotes, football scores, Hacker News top stories (#339, #348).
 - System: battery and system status, advanced calculator, clipboard read and write (#340).
-- One sentence can run two actions, for example "pause the music and tell me the time" (#343).
+- One sentence can run two actions, for example "pause the music and tell me the time" (#343). A trailing volume wish such as ", but not too loud" now runs as a volume step instead of being glued onto the request (#362).
+- Named routines by voice ("run my morning routine", "activate study mode") run their steps in order and name any step that failed (#362). Test-covered; not tried by voice on a real desktop.
+- Tell-a-joke is wired into the live voice path (#358).
 - Online answers use no-key public services and say so when a service is unreachable instead of guessing.
 
 ## New: Music
@@ -30,9 +32,10 @@ Source: pull requests merged to `main` up to #357 (Dec 10, 2026). Items on `inte
 
 ## Fixes
 
+- Speech no longer fails silently: if a voice never starts, Kevo says so after 5 seconds instead of sticking on "Speaking…" (#356). UNVERIFIED: not heard on a real machine with missing voices.
 - Music: prefetch guard release is scoped to its own id (#353).
 - Build: Tauri 2.13 with gtk 0.19 (#335); `prepare-linux` works as a non-root user (#334).
-- CI only (no user-facing change): phrase-gate and perf-gate harness fixes (#341, #342, #357).
+- CI only (no user-facing change): phrase-gate and perf-gate harness fixes (#341, #342, #357). #361 narrows the model's switch_view tool description so a remark like "that was a movie playing" is not treated as a view change (gate-driven; not re-checked outside CI).
 
 ## Still open before release
 

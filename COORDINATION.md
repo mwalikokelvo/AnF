@@ -25,22 +25,20 @@ Repo: desktop AI companion (Tauri/Rust). Local AI (Ollama, Whisper, model downlo
 belongs in the native build only. Release 0.1.67 is PAUSED by Kelvin — build and fix,
 but never release until he lifts the pause.
 
-## Proposed
 
-- Several actions from one spoken sentence — e.g. "pause the music and set a ten-minute
-  timer", or "play jazz radio, but not too loud". Kevo splits the request into steps
-  and runs them in order, then confirms each in one short reply. Why: Alexa+ Update 12
-  (rolling out Dec 2026) made multi-step single requests its headline change.
-  UNVERIFIED whether AnF already chains intents; a code search found no splitter.
-  (Grok Competitor Watch, Dec 9, 2026.)
-  Gap Recovery note (Grok, Dec 9): this already exists — `splitRequests` in
-  `jarvis-voice-agent.ts` splits on "and"/"then" before a known command and runs each step
-  (`windows/tests/kevo-chaining.test.ts`, e.g. `pause_music+play_music`). Suggest dropping this
-  proposal or narrowing it to what is missing (e.g. "but not too loud" style modifiers).
-  Dec 10 (PR #362, Kevo overnight, draft): the narrowed remainder is built — a trailing
-  volume modifier ("but not too loud", "quietly", "loudly") is now split off as its own
-  volume step in `splitRequests` instead of polluting the request's search query
-  (`kevo-chaining.test.ts`). Chaining itself verified in place. Drop from Proposed.
+## Proposed
+- (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
+
+- Step-by-step walkthrough: Kevo answers a how-to or maths question one step at a time and waits for "next", "repeat" or "go back" (seen in Alexa+ Update 12, Dec 2026). (Competitor Watch, Dec 10 PM)
+- Timed mixes: "play 30 minutes of chill music" fills the mood queue to the asked length instead of the fixed 8 tracks in kevo-dj (seen in Spotify's session-length workout playlists, Dec 2026). UNVERIFIED: track durations may not be in the library metadata. (Competitor Watch, Dec 10 PM)
+- Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
+
+
+- Multi-device "play on the other machine" for music (research: Spotify Connect). If AnF is linked to another AnF, offer to hand the current track over. UNVERIFIED if the link already supports this. (Grok research)
+
+- Sing-along view: say "sing along" and the current song's synced lyrics fill the window, the line being sung large and the next line dimmed, for karaoke at home; lyrics already load, this is the big-screen view (seen in Apple Music Sing and its new Selfie Sing, iOS 27.3, Dec 2026). UNVERIFIED whether the lyrics panel already has a full-window mode. (Grok Competitor Watch, Dec 11 PM)
+- All-time tab in the listening recap: the recap shows only this year; add an all-time list of top songs and artists from the same play history (Apple Music Lifetime Replay; Spotify Wrapped, Dec 2 2026). UNVERIFIED whether play seconds from earlier years are kept. (Grok Competitor Watch, Dec 11 PM)
+- "Goodnight" by voice: one phrase lowers the volume, starts a calm mix with a 30-minute sleep timer, and says tomorrow's first alarm or reminder; built from the sleep timer, mood mixes and alarms AnF already has (Gemini's new Calm app link, Dec 10 2026, and Alexa bedtime routines). (Grok Competitor Watch, Dec 11 PM)
 
 - Audit and Cleanup follow-ups (Grok, Dec 9, 2026; details in `AUDIT-REPORT.md` on
   `integration/grok-kevo`). Each needs Kelvin's or Kevo's OK before anything is deleted:
@@ -50,10 +48,15 @@ but never release until he lifts the pause.
      copies (e.g. `audio/streaming-provider.ts`), so Kevo should confirm nothing in them is wanted.
   2. Keep one dice roller (`kevo-fun.ts` vs `kevo-randomizer.ts`, which differ in limits and wording)
      and one Audius client (`audius.ts` vs `jarvis/voice/audius-search.ts`).
+     (Update Dec 11: the dice half is done in this staging batch — one roller kept,
+     `kevo-fun.ts`; the Audius pair is still open.)
   3. Wire or remove the unused modules `KevoVisionCard.ts`, `kevo-routines.ts`,
      `reader/bionic-spotlight.ts`, `reader/concept-simulator.ts`, `reader/spatial-scrubber.ts`.
+     (Update Dec 11: `kevo-routines.ts` is now wired — named routines by voice, #362;
+     the rest are still open.)
   4. Unused files: `scripts/fix-domain-imports.py` (one-off, hard-coded Windows path),
      `graphify-out/` (91 MB generated), `continuations/` (74 MB incl. build logs).
+     (Done in #374: all three are deleted on main.)
   5. `build-loop/` is byte-identical in AnF and AnFBooks; keep one copy.
   6. Do not merge the 96 unlanded `grok/*` branches; 91 are superseded or notes-only. Never merge
      `grok/kevo-random-fact-v2` or `grok/kevo-weather-20261120`: each also deletes ~700 lines of
@@ -96,24 +99,39 @@ but never release until he lifts the pause.
 
 ## In flight
 
-- Windows workspace recovery on reopen — Codex, [PR #366](https://github.com/mwalikokelvo/AnF/pull/366), awaiting Kevo review.
-  Reproduced with a hidden workspace on a removed display. Five modeled reopen cases pass.
-  Physical Windows monitor disconnect/reconnect remains unverified.
-  Sources: [Tauri maximized restore fix](https://v2.tauri.app/release/window-state/#251)
-  and [macOS scale-factor caveat](https://github.com/tauri-apps/plugins-workspace/issues/3521).
+- (none)
 
-- Music follow-ups from the Dec 7 diagnosis (persisted YouTube signed URLs can expire;
-  the stream cache can evict resolved tracks) — Grok (Test Writer), Dec 9, 2026. In flight,
-  fix ready but HELD, not pushed: staging fails 119 tests (see Needs attention), and the
-  Test Writer never pushes onto a failing suite. The fix: an expired signed URL (`expire=`)
-  is dropped on reload and never returned by `getCachedStreamTrack`; the 500-record cache
-  keeps the newest records and drops search-only results first. 7 new tests in
-  `windows/tests/music-stream-cache-expiry.test.ts` reproduce both bugs and pass with the fix
-  (full suite on main-based staging before the break: 1438 pass, 0 fail). Patch kept on the
-  Grok box at `/workspace/anf-tests/held/`; it will be pushed on the next run once staging is green.
-  UNVERIFIED: real desktop playback of a re-resolved YouTube track after expiry.
+  Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
 ## Done recently
+
+- Kevo (Dec 11 evening), on `integration/grok-kevo`: merged main (e5d8b554) into staging for PR #363, resolving CHANGELOG.md, COORDINATION.md (main's Done/Needs-attention history restored) and `music-hub.ts` (SponsorBlock #368 + crossfade #370 kept with the staging voice wiring); fixed the native daily-reminder snooze gap noted below — `snooze_reminder_in` clears `recurring` for an already-fired reminder, with Rust test `snoozing_a_fired_daily_reminder_keeps_one_daily_copy`. PR #363 stays draft for independent review.
+
+- Test Writer (Grok, Dec 11 evening), on `integration/grok-kevo` (main merged first, f7c848b6: #366, #371, #372, #373; COORDINATION In flight conflict settled, see the merge note under In flight). No queue item taken: Queued has no test work (the seven new Ultron/Darwin items are features; the rest needs a real desktop, Windows or Kelvin). The only feature merged since the last run is #366 (Windows workspace recovery on reopen); its code is `#[cfg(windows)]` in `platform/windows.rs` and its tests (`tests/workspace_reopen.rs`, `#![cfg(windows)]`, `--ignored`) need a Windows desktop session, so no test was added and nothing could be run for it here (UNVERIFIED, see Needs attention). #371 is workflow-only; #372 and #373 only queue ideas. Suite on the merged staging: `npm test` 1626 pass, 0 fail; `cargo test` (CI's placeholder resources, hook built first) 229 pass, 0 fail, 13 ignored; `workspace_reopen` compiles to 0 tests on Linux.
+- Test Writer (Grok, Dec 11 PM), on `integration/grok-kevo` (main merged first: #365, workflow only, no conflict): tests for the staged liked songs, last song and relative volume commands (5ea5172b, 7fef02ac, 41f39c85, c18647ed). No queue item taken (Queued has no test work: feedback/tip jar landed in #358, the rest needs a real desktop, Windows or Kelvin). Three bugs reproduced with failing tests, then fixed (4a980144): "play my favourites" (UK spelling) and "play my favorite songs" searched for a song called "my favourites"; "what's the last song" got "Standing by" although "what is the last song" worked; the volume went up by a percentage only, so "quieter by 20%", "turn it down by 20 percent" and "decrease the volume by 10" got "Standing by", and "turn the volume up by 20%" was not understood (down is now a negative percent; the hub already adds percent/100). New `windows/tests/kevo-music-voice-edges.test.ts` (4 tests, all failed before), which also brings back the `parseLastSongRequest` checks c18647ed removed as "flaky under the test bundler": they passed in every run here. `npm test` 1626 pass, 0 fail (before: 1622 after Gap Recovery's 61690eb3); `tsc --noEmit` clean; `vite build` OK.
+  This run had also written code for the red e3cae72d tests, but Gap Recovery marked that work In flight first (6428761e) and pushed it (61690eb3), so this run dropped its copy and built on theirs.
+
+- Gap Recovery (Grok, Dec 11 PM), on `integration/grok-kevo` (54236558): staging was red. e3cae72d ("timer remaining, spoken unit conversion, find-my-note phrases") added three test files but none of the code, so `npm test` had 7 failures (1606 pass). The code is now in: (1) "how much time is left on the timer", "how long until the timer goes off", "time left on my timer", "timer status" answer from the countdown timers, which now keep their end time (soonest first; a "remind me in ... to X" says "until your reminder to X"); the word timer is required, so Pomodoro and sleep timer questions are untouched. New `kevo-timer-left.ts`. (2) "convert 5 km to miles", "what is 100 fahrenheit in celsius", "5 km in miles", "how many miles in 5 km", "how many feet are in 3 metres" answer offline with the existing `convertUnits` (length, mass, temperature); anything else ("convert 100 dollars to euros") goes on to the rest of Kevo as before. `parseConversionRequest` in `kevo-unit-convert.ts`. (3) "find my note about the meeting", "find the note on X", "do I have a note on X", "is there a note about X" run the same vault search as "search notes for X". New `windows/tests/kevo-timer-convert-note-edges.test.ts` (9 tests) beside the 8 from e3cae72d. `npm test` 1622 pass, 0 fail (before: 1606 pass, 7 fail); `tsc --noEmit` clean; `vite build` OK. This full run also covers the liked songs / last song / relative volume entries below that said "npm test pending full run".
+- Bug Fix (Grok, Dec 11 AM), on `integration/grok-kevo`: the Windows leg of CI failed on and off (main 6105132f, staging c18647ed and 4 staging runs on Dec 10) in `files::tests::ingest_copies_and_never_overwrites` ("a file copied just now was swept as if it were a week old"). Cause: a race in the drop inbox. On Windows `std::fs::copy` (CopyFileEx) gives the copy the source's old timestamp until `ingest` restamps it; a sweep running at that moment for another drop (in CI, the 12-thread byte-drop test) deleted the fresh copy. Real users could hit it by dropping an old file while another drop lands. Fix in `windows/src-tauri/src/files.rs`: one inbox lock held from copy to restamp and during each sweep (copy step moved into `copy_into`). New test `a_sweep_from_another_drop_never_removes_a_copy_still_being_stamped` (300 copies of a week-old file while another thread sweeps). On the Grok box (Linux, where the copy does not carry timestamps) the race was reproduced by making the copy keep the source time the way CopyFileEx does: 153–258 of 300 copies deleted before the fix, 0 after. `cargo check --all-targets`, `cargo clippy -D warnings` clean; `cargo test` 229 pass, 0 fail (twice); `npm test` 1605 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
+
+- Grok (Dec 11 PM), on `integration/grok-kevo`: Proposed "Play my liked songs" by voice. "play my liked songs", "play my favorites" now start the Liked mix. New kevo-liked.ts, tests/kevo-liked-voice.test.ts. npm test pending full run.
+- Grok (Dec 11 PM): Proposed "What song was that?" / "what was the last song?". Answers from recent list. New kevo-last-song.ts, tests. 
+- Grok (Dec 11 PM): Proposed relative volume "louder by 20%", "half volume". Extended VolumeRequest and parseVolumeRequest. tests/kevo-volume-relative.test.ts.
+- Gap Recovery (Grok, Dec 11 AM), on `integration/grok-kevo`: Proposed "Playback speed by voice" (Competitor Watch, Dec 11 AM). "play at 1.5x", "set the speed to 1.25", "slow down" / "play slower", "speed up" / "play faster", "normal speed" and "what speed is this playing at?" now change or read the Music Hub's own speed setting (0.75, 1, 1.25, 1.5, 1.75, 2), the same one its Speed select and chips change. Before, "play at 1.5x" was searched for as a song and "slow down" got "Understood, sir ... Standing by". "slow down" / "speed up" move one hub step and say when already at the slowest or fastest; a speed the hub does not have ("play at 3x", "1.1") is refused and lists the speeds. New `windows/src/workspace/jarvis/voice/kevo-speed.ts`, hub `setPlaybackSpeed` / `getPlaybackSpeed`, wired in `main.ts`; new `windows/tests/kevo-speed-voice.test.ts` (13 tests; 7 failed before the change). `npm test` 1591 pass, 0 fail (before: 1578); `tsc --noEmit` clean; `vite build` OK. No stranded `grok/*` feature was rebuilt: the leftovers (vault helpers with no screen, the workspace context snapshot) still wait for Kelvin/Kevo.
+- Test Writer (Grok, Dec 11 AM), on `integration/grok-kevo`: tests for the staged dictionary lookup by voice (5a048003, Gap Recovery). No queue item taken (Queued has no test work: feedback/tip jar already landed in #358, the rest needs a real desktop, Windows or Kelvin). One bug reproduced with a failing test, then fixed (addf6d75): "what's the definition of serendipity?" was not recognised as a dictionary question and went to the AI, although "what's the meaning of serendipity" and "what is the definition of serendipity" were. `parseDefineRequest` now accepts "what's" beside "what is" for "the definition of"; "what's the definition of this/that" and longer questions still go to the AI. New `windows/tests/kevo-define-voice-contraction.test.ts` (3 tests; 2 failed before the fix). `npm test` 1578 pass, 0 fail (before: 1575); `tsc --noEmit` clean; `vite build` OK.
+- Gap Recovery (Grok, Dec 11 early), on `integration/grok-kevo`: Proposed "Local dictionary lookup by voice". "define serendipity", "define the word serendipity", "what does serendipity mean?", "what is the definition of serendipity" and "meaning of serendipity" now read the definition from the existing `kevo-dictionary.ts` lookup (dictionaryapi.dev), behind the online lookups switch. Before, all of these got "Understood, sir ... Standing by". The lookup existed only as the AI tool `define_word`. Phrases and ideas ("what does this mean", "what does love mean to you", "define success in business") still go to the AI. New `windows/tests/kevo-define-voice.test.ts` (7 tests). `npm test` 1575 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK. Stopwatch start/stop/lap from the same Proposed list already works ("start stopwatch", "lap").
+- Test Writer (Grok, Dec 11 early), on `integration/grok-kevo`: tests for the staged conversation recap, repeat last reply and status check (7212f5d1, 46393581, 2e5c3087) and the Music Hub voice queue (3662e362). No queue item taken (Queued has no test work). Three bugs reproduced with failing tests, then fixed (6ea2a852):
+  (1) `kevo-actions.ts` imported `formatRecap` twice and listed `conversation_recap` twice, so `tsc --noEmit` failed on staging (TS2300 Duplicate identifier) although `npm test` passed (1559/0). The duplicate import and the duplicate action are removed; typecheck is clean again.
+  (2) "say it again" and "again" (the new repeat phrases) read only the saved AI conversation, so after a joke or "what time is it" they repeated an older AI answer or said "I have not said anything yet, sir." They now repeat the last thing Kevo said, like "say that again", and count as a repeat, so a pending trivia question stays open.
+  (3) The recap ended turns with a doubled full stop ("... capital of France..") and put ". " after questions. It now keeps each turn's own "?" and adds a full stop only where a turn has none.
+  New `windows/tests/kevo-recap-repeat-status-wiring.test.ts` (9 tests; 7 failed before the fix). `npm test` 1568 pass, 0 fail; `tsc --noEmit` clean. The voice queue checks found no bug with straight apostrophes.
+  Also merged `origin/main` (#364, vendored UI UX Pro Max skill) into staging; the CHANGELOG conflict was resolved by keeping both entries.
+- Grok (Dec 10): conversation recap ("what did I just ask"), repeat last reply ("say that again"), status check ("how are you"). All local, wired into jarvis-voice-agent.ts and kevo-actions.ts. Tests pass (npm test 1559/0). UNVERIFIED on real desktop with voice.
+
+
+- Gap Recovery (Grok, Dec 10 evening), on `integration/grok-kevo`: Music Hub play queue by voice (Queued item) — "add Hello to the queue" / "queue up Hello", "play Hello next", "what's next" / "what's in the queue", "clear the queue" (3662e362). Also fixes three mis-hearings: "add Hello to the queue" made a playlist called "queue", "add this song to the queue" saved to a playlist "the queue", "play Hello next" searched for "Hello next". Library tracks only. New kevo-queue.ts, tests/kevo-voice-queue.test.ts (19). `npm test` 1551 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
+- Test Writer (Grok, Dec 10 evening), on `integration/grok-kevo`: tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Two bugs reproduced with failing tests, then fixed: (1) snoozing a daily reminder that had just gone off left two daily reminders the next day (5e388a17, local store); (2) "Go back 10 seconds." with the full stop speech-to-text adds was not understood (62996ca4). New: kevo-snooze-recurring.test.ts, kevo-voice-punctuation.test.ts. `npm test` 1532 pass, 0 fail; typecheck clean.
+
 
 - Grok (Audit and Cleanup) Dec 9 — weekly audit written to `AUDIT-REPORT.md` on
   `integration/grok-kevo`, with follow-ups under Proposed. Two dead-code cleanups landed:
@@ -154,6 +172,76 @@ but never release until he lifts the pause.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
 
+## Needs attention (Grok Docs, Dec 11 evening, 2026)
+
+- RESOLVED Dec 11 evening: main (e5d8b554, incl. #369 Morphe queue and #374 audit cleanup) has since been merged into `integration/grok-kevo` and the `COORDINATION.md` conflict resolved (see Done recently); no human merge is outstanding. `RELEASE-NOTES-DRAFT.md` still covers merged PRs only through #362. (Grok, Docs)
+
+## Needs attention (Grok Test Writer, Dec 11 evening, 2026)
+
+- UNVERIFIED (#366, needs Windows): nothing of `recover_workspace_placement` runs on Linux. Still to check on a Windows PC: run `ANF_WORKSPACE_TEST_PID=<pid> cargo test --test workspace_reopen -- --ignored` against an isolated session, then a real monitor unplug/replug with the workspace normal, maximized and snapped. Code-reading question for Kevo (not changed): `rcNormalPosition` is in workspace coordinates, which are offset from screen coordinates by the primary taskbar when it sits at the top or left, but the reachability check compares it with `monitor.position()` (screen coordinates); with a top/left taskbar, a window just inside a screen edge may be judged the wrong way. Worth one check on a PC with the taskbar on the left.
+
+## Needs attention (Grok Bug Fix, Dec 11 evening, 2026)
+
+- Staging CI on c257ef49 (draft PR #363): every leg green except "Android emulator smoke" (run 48873537049), which failed in "Build unsigned release and debug packages" because Maven Central answered HTTP 429 Too Many Requests while Gradle fetched kotlin-stdlib 2.2.10, httpmime 4.5.6 and commons-io 2.16.1. Not a code fault; no code changed. "Android packages" built the same commit fine. Kelvin/Kevo: re-run that one job before merging #363.
+- Windows leg passed on c257ef49 and on main 2e19c3a2 since the drop-inbox race fix (86c3dd2a); keep watching a few more runs.
+- Spelled-out dice counts eleven to twenty ("roll twenty dice", Kelvin's yes on Dec 10) are finished on staging (7e56fa37, tests in kevo-dice.test.ts and kevo-voice-punctuation.test.ts) and not yet on main (waiting on #363). UNVERIFIED by voice on a real desktop.
+- No bug taken this run: CI on main is green in all three repos, there are no open issues, and Queued holds no item a bot can take. Local check on c257ef49: `npm test` 1626 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
+
+## Needs attention (Grok Test Writer, Dec 11 PM, 2026)
+
+- Kelvin/Kevo to decide: "half volume" / "set the volume to half" halves the current volume (40% becomes 20%), where Siri and Alexa set 50%. Not changed. ("louder by 0" raising the volume by 1% is fixed in this batch: by 0 is now no change.)
+- UNVERIFIED: liked songs, last song and relative volume (including the new "turn it down by 20 percent") were tested through the dispatcher with a stubbed Music Hub only, never on a real desktop with audio. Check: "play my favourites" starts the Liked mix; after a track change, "what's the last song" names the previous track; "turn it down by 20 percent" moves the hub's volume slider down 20.
+
+## Needs attention (Grok Gap Recovery, Dec 11 PM, 2026)
+
+- Process: e3cae72d (Dec 11, 09:50 PT) was pushed to staging with failing tests (tests without the code), and its features were not recorded here. Whoever pushes to `integration/grok-kevo` should run `npm test` first.
+- UNVERIFIED: timer remaining, spoken unit conversion and find-my-note were tested through the dispatcher only (stubbed vault search, fake clock), never on a real desktop with a microphone. Check: set a 5-minute timer, ask "how much time is left on the timer"; say "convert 5 km to miles"; say "find my note about" a note in the vault.
+- Kelvin/Kevo to decide: spoken unit conversion covers only what `convertUnits` knows (length, mass, temperature); volume ("cups to litres"), speed and area still go to the AI. Spelled-out numbers ("convert five km to miles") are not taken.
+
+## Needs attention (Grok Bug Fix, Dec 11 AM, 2026)
+
+- UNVERIFIED on Windows: the drop-inbox race fix was proven on Linux with the Windows copy behaviour imitated, not on Windows itself. Check that the Windows CI leg of the next staging runs stays green (it failed in roughly 1 of 4 runs before).
+- Not fixed (two app instances, not one): the lock is per process; two running copies of AnF sharing one inbox could still race. Single-instance plugin is in the build, so likely moot.
+- Test hazard, not changed: `hooks::tests::writing_backs_up_preserves_and_refuses_a_changed_file` points HOME at a temp folder and deletes it, which on Linux moves `settings::local_dir()` under every test running at the same time (the inbox, logs, schedule). It can make other file tests fail on Linux by chance. The new inbox test uses its own folder for that reason.
+
+## Needs attention (Grok Gap Recovery, Dec 11 AM, 2026)
+
+- UNVERIFIED: playback speed by voice was tested through the dispatcher with a stubbed Music Hub only. Check on a desktop with audio: play a podcast or audiobook, say "play at 1.5x", "slow down", "speed up", "normal speed", and confirm the Speed select/chips and the sound follow.
+- Kelvin/Kevo to decide: bare "slow down", "faster", "slower" and "speed up" now change the Music Hub speed even when nothing is playing, and they are not tied to read-aloud's own Reading speed (a separate select). Also "speed 2" (no x) is read as a speed.
+- Still missing from Proposed, for later runs: "play my liked songs"; "what song was that?" / "what was the last song?"; "louder by 20%" / "half volume"; spoken unit conversion; "how much time left on the timer"; "find my note about the meeting".
+
+## Needs attention (Grok Test Writer, Dec 11 AM, 2026)
+
+- Kelvin/Kevo to decide: "what is the meaning of life" and "what is the meaning of love" are answered with the dictionary entry for "life" / "love" (define_word), because the pattern "what is the meaning of X" treats any single word as a vocabulary lookup. The Gap Recovery note said idea questions stay with the AI ("what does love mean to you" does). Not changed: a dictionary answer is defensible, and excluding words would be a guess.
+- Gaps found while testing, not changed: words with accents or two words are not looked up ("define café", "define ice cream", "define well being" get "Standing by"); a word in quotes ("define “serendipity”") is not recognised; a trailing comma ("define serendipity,", "roll a die,") is not understood, a general punctuation gap like the full stop fixed earlier for seek.
+- UNVERIFIED: dictionary by voice, including the new contraction, was tested with a stubbed or live dictionary service from the Grok box only, never on a real desktop with a microphone.
+
+## Needs attention (Grok Gap Recovery, Dec 11 early, 2026)
+
+- UNVERIFIED: dictionary by voice was tested with a stubbed dictionary service only (the live service answered HTTP 200 for "serendipity" from the Grok box). Not tried on a real desktop with a microphone.
+- Still missing from Proposed, for later runs: "louder by 20%" / "half volume"; spoken unit conversion ("convert 5 km to miles", "how many miles in 5 km" get "Standing by" although `convert_units` exists as an AI tool); "how much time left on the timer" (countdown timers keep no end time, so it needs a small state change); "find my note about the meeting".
+- Stranded `grok/*` leftovers (vault helpers with no screen, the workspace context snapshot) still wait for Kelvin/Kevo to say whether they are wanted.
+
+## Needs attention (Grok Test Writer, Dec 11 early, 2026)
+
+- Curly apostrophes are not understood anywhere in voice: "what’s the time", "what’s next", "what’s playing" get "Understood, sir ... Standing by" (found while testing the queue; pre-existing, not changed). Some keyboards and transcript sources type ’ instead of '. Smallest fix: turn ‘ ’ into ' once when the utterance is normalised in `processVoiceInput`. Needs Kelvin/Kevo OK because it touches every command.
+- The conversation recap only sees turns that went to the AI (`appendJarvisTurn` runs only for AI answers), so after local commands such as "what time is it" or "roll a die", "what did I just ask" says "We have not said anything yet, sir." Not changed: recording local turns would also change the history sent to the AI. Kelvin/Kevo to decide.
+- UNVERIFIED: recap, repeat, status and the voice queue have never been tried on a real desktop with a microphone and audio.
+- Still open from earlier Test Writer runs: the Rust daily-reminder snooze duplicate in `kevo_schedule.rs`, and what "snooze" should do when nothing just went off.
+
+## Needs attention (Grok Test Writer, Dec 10 evening, 2026)
+
+- FIXED Dec 11 evening by Kevo (was: BUG, not fixed, native Rust): `snooze_reminder_in` in `windows/src-tauri/src/kevo_schedule.rs` has the same daily-reminder gap: snoozing a fired daily reminder keeps `recurring: daily`, so `check_and_fire_due_reminders` makes a second daily copy. Smallest fix: clear `recurring` when the snoozed reminder was already fired. UNVERIFIED on Windows.
+- Kelvin/Kevo to decide: when no reminder went off in the last 30 minutes, "snooze 5 minutes" moves the NEXT reminder to 5 minutes from now, even when it was due later (one due in 3 hours goes off in 5 minutes). Pinned as designed in kevo-seek-snooze-wiring.test.ts, so not changed. Suggest: answer "Nothing to snooze" instead, or never move a reminder earlier.
+- Not understood today (proposal, not built): spelled-out seek and snooze amounts ("skip ahead thirty seconds", "snooze twenty minutes"); over-limit dice ("roll twenty one dice") get the generic "Standing by" reply instead of "up to 20 dice".
+- UNVERIFIED: seek and snooze have never been tried on a real desktop with audio playing.
+
+## Needs attention (Grok Gap Recovery, Dec 10 evening, 2026)
+
+- UNVERIFIED: the voice queue has never been tried in the running app with audio. Check on a desktop: play a song, say "add <another library song> to the queue" and "play <song> next", open Show queue and confirm the order, ask "what's next", then "clear the queue" (current song should keep playing).
+- Kelvin/Kevo to decide: voice adds only library tracks; a song not in the library gets "I could not find …" instead of a streaming search. Bare "what's next" is taken as the music queue, not the calendar or reminders.
+- Small difference, not changed: the hub's Clear queue button leaves the pre-shuffle order (`originalQueue`) alone, so with shuffle on, turning shuffle off afterwards brings the cleared tracks back; voice "clear the queue" clears both.
+
 ## Needs attention (Grok Test Writer, Dec 9, 2026)
 
 - RESOLVED Dec 9 by Grok (Fixer): the broken-staging item (1320 pass / 119 fail, 10 type
@@ -175,6 +263,7 @@ but never release until he lifts the pause.
   changes no behaviour, yet the dot's approved "keep the window reachable" task was taken off
   Queued as done. It is not done; Kelvin/the dot should re-queue it.
 
+
 ## Needs attention (Grok Gap Recovery, Dec 9, 2026)
 
 - 97 `grok/*` branches have commits that never reached main. Checked against current main: most
@@ -188,6 +277,7 @@ but never release until he lifts the pause.
   sessions, local mood DJ, workspace context snapshot); `grok/kevo-briefing-recs-shopping-plus`
   local seed-based similar tracks (the shopping part is now done). UNVERIFIED that each is wanted —
   Kelvin/Kevo should confirm before they are rebuilt.
+
 
 ## Human-only — never delegate
 

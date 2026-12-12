@@ -56,7 +56,11 @@
 import type { JarvisActionContext } from './jarvis-voice-agent';
 import { searchAudiusTracks, formatAudiusResults } from './audius-search';
 import { convertUnits } from './kevo-unit-convert';
-import { flipCoin, pickNumber, rollDice } from './kevo-randomizer';
+import { flipCoin, pickNumber } from './kevo-randomizer';
+import { rollDice } from './kevo-fun';
+import { formatRecap } from './kevo-recap';
+import { lastAssistantReply } from './kevo-repeat';
+import { statusReply } from './kevo-status';
 import { generatePassword } from './kevo-password';
 import { getPublicIp } from './kevo-ip';
 import { spellWord, phoneticSpelling } from './kevo-spelling';
@@ -1099,10 +1103,10 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       return {
         handled: true,
         actionName: 'roll_dice',
-        speechReply: res.speech,
+        speechReply: res.reply,
         status: 'success',
         verified: true,
-        data: { rolls: res.rolls, total: res.total, count, sides },
+        data: { rolls: res.rolls, total: res.rolls.reduce((a, b) => a + b, 0), count, sides },
       };
     },
   },
@@ -3356,6 +3360,42 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       const speech = `It is ${result.temperature} degrees and ${result.condition} in ${result.location}.`;
       return { handled: true, actionName: 'get_weather', speechReply: speech, status: 'success', verified: true, data: result };
     },
+  },
+  {
+    name: 'conversation_recap',
+    description: 'Gives a short spoken summary of the last few turns in the conversation with Kevo. Local only.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'conversation_recap',
+      speechReply: formatRecap(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'repeat_last',
+    description: 'Repeats the last thing Kevo said. Local only.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'repeat_last',
+      speechReply: lastAssistantReply(),
+      status: 'success',
+      verified: true,
+    }),
+  },
+  {
+    name: 'status_check',
+    description: 'Reports that Kevo is ready. Local only.',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({
+      handled: true,
+      actionName: 'status_check',
+      speechReply: statusReply(),
+      status: 'success',
+      verified: true,
+    }),
   },
 
 ];

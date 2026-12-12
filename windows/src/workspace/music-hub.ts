@@ -52,6 +52,7 @@ function hasHost(rawUrl: string, domain: string): boolean {
 }
 import {resolveCoverSrc} from './cover-src';
 import {matchTracksByQuery,findTrackByQuery,findPlaylistByName,normalizePlaylistName,type PlaylistSummary,type PlaylistVoiceResult} from './jarvis/voice/kevo-playlist';
+import {addToQueue,upcomingIds,clearQueue,findQueueTrack,type QueueVoiceResult} from './jarvis/voice/kevo-queue';
 import {computeListeningStats,type ListeningStats} from './jarvis/voice/kevo-listening-stats';
 import {echoDna} from './echo-music-dna';
 import {handOffLockScreen,lockScreenPlan,nativeBridgeId} from './lock-screen';
@@ -116,6 +117,13 @@ export function listeningState(value:unknown):ListeningState{
    :[]
  );
  return {positions:numbers(raw.positions,604800),seconds:numbers(raw.seconds,31622400),rate:[.75,1,1.25,1.5,1.75,2].includes(raw.rate!)?raw.rate!:1};
+}
+/** Where a relative seek lands: clamped at 0, null when it is not a number or would reach the end of a track of known length. */
+export function seekTarget(position: number, seconds: number, length: number): number | null {
+  if (!Number.isFinite(seconds) || !Number.isFinite(position)) return null;
+  const to = Math.max(0, position + seconds);
+  if (length > 0 && to >= length) return null;
+  return to;
 }
 export function heardSeconds(wall:number,media:number,rate:number):number{
  return wall>0&&wall<=3&&media>0&&Math.abs(media-wall*rate)<.5?Math.min(wall,media/rate):0;
@@ -3504,15 +3512,40 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   refresh,
   ready,
+  /** Kevo's "what was the last song": the track played just before the current one, from the recent list. */
+  getPreviousTrack: (): { title: string; artist?: string } | null => {
+    const recent = prefs.recent.filter(id => id !== current?.id);
+    const prevId = recent[0];
+    if (!prevId) return null;
+    const t = tracks.find(tr => tr.id === prevId);
+    return t ? { title: t.title, artist: t.artist } : null;
+  },
+  /** Kevo's "play my liked songs": starts the Liked mix (favorites) if there are any, returns the count. */
+  playLikedMix: async (): Promise<number> => {
+    await refresh();
+    const liked = tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t));
+    if (liked.length === 0) return 0;
+    queue = liked.map(t => t.id);
+    prefs.originalQueue = [...queue];
+    save();
+    if (liked[0]) await select(liked[0], true);
+    render();
+    return liked.length;
+  },
   /** Kevo's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
-  changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}):number=>{
+  changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}|{kind:'relative';percent:number}|{kind:'half'}):number=>{
    if(change.kind==='mute'||change.kind==='unmute'){
     audio.muted=change.kind==='mute';
     mute.setAttribute('aria-pressed',String(audio.muted));mute.textContent=audio.muted?'Unmute':'Mute';
     volumeLabel.textContent=audio.muted?'Muted':Math.round(prefs.volume*100)+'%';
     return Math.round(prefs.volume*100);
    }
-   const v=change.kind==='set'?change.level/100:prefs.volume+(change.kind==='up'?.1:-.1);
+   let v = prefs.volume;
+   if(change.kind==='set') v = change.level/100;
+   else if(change.kind==='up') v += 0.1;
+   else if(change.kind==='down') v -= 0.1;
+   else if(change.kind==='relative') v += change.percent/100;
+   else if(change.kind==='half') v /= 2;
    const level=Math.max(0,Math.min(1,Math.round(v*100)/100));
    stopFade();audio.muted=false;audio.volume=prefs.volume=level;volume.value=String(level);
    mute.setAttribute('aria-pressed','false');mute.textContent='Mute';volumeLabel.textContent=Math.round(level*100)+'%';save();
@@ -3525,6 +3558,19 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     current && playbackState !== 'idle' && playbackState !== 'ended' && playbackState !== 'error'
       ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre }
       : null,
+  /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
+  seekRelative: (seconds: number): boolean => {
+   const to = seekTarget(audio.currentTime || 0, seconds, duration());
+   if (!current || !audio.readyState || to === null) return false;
+   audio.currentTime = to; save(); paint();
+   return true;
+  },
+  /** Kevo's "start this song over". False when nothing is loaded. */
+  seekToStart: (): boolean => {
+   if (!current || !audio.readyState) return false;
+   audio.currentTime = 0; save(); paint();
+   return true;
+  },
   /** Kevo's "play something like this": the library as plain track metadata for similar-track recommendations. */
   getLibraryTracks: () => tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album, genre: t.genre })),
   searchAndPlay: async (query: string): Promise<boolean> => {
@@ -3657,6 +3703,17 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    await select(list[0]);
    return { ok: true, name: playlist.name, count: list.length };
   },
+  /** Kevo's playback speed by voice: the same change as the hub's Speed select and chips (pitch kept, saved), so voice and UI never disagree. Returns the speed before and after. */
+  setPlaybackSpeed: (change: { speed: number } | { step: 1 | -1 }): { before: number; after: number } => {
+   const before=prefs.speed;
+   const steps=[.75,1,1.25,1.5,1.75,2];
+   let next=before;
+   if('speed' in change){if(!steps.includes(change.speed))return {before,after:before};next=change.speed;}
+   else{const i=steps.indexOf(before);const at=i<0?steps.indexOf(1):i;next=steps[Math.min(steps.length-1,Math.max(0,at+change.step))];}
+   if(next!==before){sample();audio.playbackRate=prefs.speed=next;ensurePreservesPitch(audio, true);speed.value=String(next);resetClock();save();updateChips();paint();}
+   return {before,after:prefs.speed};
+  },
+  getPlaybackSpeed: (): number => prefs.speed,
   /** Kevo's voice shuffle / repeat: the same state changes as the hub's Shuffle and Repeat buttons, so voice and UI never disagree. */
   setShuffle: (on?: boolean): boolean => {
    const next = typeof on === 'boolean' ? on : !prefs.shuffle;
@@ -3680,6 +3737,34 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   getPlaybackModes: (): { shuffle: boolean; repeat: RepeatMode } => ({ shuffle: prefs.shuffle, repeat: prefs.repeat }),
   /** Kevo's listening stats: most-played tracks/artists and total listening time from the hub's real heard-seconds record and library metadata — never invented. */
   getListeningStats: (): ListeningStats => computeListeningStats(listening.seconds, tracks),
+  /** Kevo's "add Hello to the queue" / "play Hello next": a library track into the same queue the Queue and Play next buttons change. */
+  queueTrack: async (query: string, next: boolean): Promise<QueueVoiceResult> => {
+   await refresh();
+   const track = findQueueTrack(query, tracks);
+   if (!track) return { ok: false, reason: 'not-found' };
+   if (isClipOnlyTrack(track)) return { ok: false, reason: 'preview-only', track: track.title };
+   const res = addToQueue(queue, current?.id, track.id, next);
+   queue = res.ids;
+   save();
+   renderQueue();
+   paint();
+   return { ok: true, track: track.title, outcome: res.outcome, playing: !!current };
+  },
+  /** Kevo's "what's next": the tracks still to play after the current one, first `limit` of them, plus how many there are. */
+  getUpcoming: (limit = 3): { tracks: { title: string; artist?: string }[]; total: number } => {
+   const list = upcomingIds(queue, current?.id).map((id) => tracks.find((t) => t.id === id)).filter((t): t is AudioTrack => !!t && !isClipOnlyTrack(t));
+   return { tracks: list.slice(0, Math.max(0, limit)).map((t) => ({ title: t.title, artist: t.artist })), total: list.length };
+  },
+  /** Kevo's "clear the queue": keeps only the current track (like the Clear queue button); returns how many were removed. */
+  clearQueue: (): number => {
+   const res = clearQueue(queue, current?.id);
+   queue = res.ids;
+   prefs.originalQueue = [...res.ids];
+   save();
+   renderQueue();
+   paint();
+   return res.removed;
+  },
   /** Kevo's DJ / mood queue: plays the given library tracks (matched by title and artist) as one queue, starting with the first. */
   playTracks: async (metas: { title: string; artist?: string }[]): Promise<{ ok: boolean; count: number }> => {
    await refresh();
