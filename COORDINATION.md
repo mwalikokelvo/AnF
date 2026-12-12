@@ -190,45 +190,9 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 
 
-- Mini-app modules from the 99-projects list (slides study, Dec 11, 2026;
-  after the 0.1.67 gate; modules for the personal mini-app launcher above,
-  not separate apps; original code, learn the shape only, no clone branding,
-  no cloud, no payments): (1) Money module — expense + budget tracker,
-  categories, monthly view, CSV import/export, all local; explicitly not
-  banking, no account linking, no payments. (2) Body module — first-party
-  workout/fitness logger (sets, reps, rest timer, history graphs) so it
-  does not depend on the AI-customizable-module path to exist. (3) Kitchen
-  module — recipes + meal planner + grocery list from the week's plan,
-  stored in the vault. (4) Kanban board view for the tasks module
-  (columns, drag, due dates) — the board remainder of the tasks already in
-  the launcher. (5) Code snippet manager module — save, tag, search and
-  copy snippets from the vault. Each module reads/writes the same local
-  vault/graph, starts empty per install, and works offline.
-- Publish from the vault (99-projects list: blog/newsletter/wiki/docs
-  shapes, Dec 11, 2026; after the 0.1.67 gate): turn selected vault notes
-  into a static blog/newsletter/docs site export (HTML + RSS) the user can
-  host anywhere or send as files — no server, no account, nothing published
-  without explicit per-note selection; private notes are never included by
-  default. Distinct from the second-brain compile loop (draft #375, that
-  compiles for Kevo; this publishes for people) and the graph view above.
-- Places map module (99-projects list: map visualisation shape, Dec 11,
-  2026; after the 0.1.67 gate): pins for places tied to vault records
-  (people, day log, trips), filter by type/time, offline-friendly — cached
-  or bundled tiles only, no location tracking, no cloud map account; GPS
-  only on explicit user action where the platform allows.
-- API tester for Kevo's plugin API (99-projects list: API-testing-tool
-  shape, Dec 11, 2026; after the 0.1.67 gate): a small in-app request
-  builder/history for the local plugin/API server queued above, so module
-  and plugin authors can try endpoints without leaving AnF; local-only by
-  default, saved requests live in the vault, secrets never stored in plain
-  text or exported.
-- Local recommendations + day-log mood trends (99-projects list:
-  recommendation-system and sentiment shapes, Dec 11, 2026; after the
-  0.1.67 gate): on-device suggestions (next book, song, Spanish review)
-  from the user's own history with the reason shown, and mood/sentiment
-  trends over the day log drawn locally. No cloud profiling, no engagement
-  optimisation; builds on the rich personal statistics entry above, does
-  not duplicate it (that draws history, this suggests and trends).
+- Kevo Reel Studio mini-app ("$0 reel engine" video study, Dec 11, 2026; queue after the 0.1.67 release gate, does not block it; builds on the personal mini-app launcher above): one prompt with a topic and/or voiceover audio -> storyboard -> live preview with font/colour/sound tweaks -> render/export a vertical reel, no timeline or manual editing. Local engine only: FFmpeg for cuts/render, Whisper/Sherpa for word-timed captions, Piper for voiceovers — explicitly NOT Edge TTS or any cloud voice (the video's stack used Edge TTS; ours stays offline/free). Motion-graphics templates are original code; HyperFrames (heygen-com/hyperframes, verified Apache-2.0, HTML/CSS/JS -> deterministic MP4 via headless Chrome + FFmpeg) may be evaluated as the render layer with attribution, or an original template engine built instead — decide with a small prototype, never copy template assets.
+- Style-reference master sheet ("$0 reel engine" video study, Dec 11, 2026; after the 0.1.67 gate): analyse 2-3 of the user's own reference reels locally — cut rhythm, transitions, caption style/placement, fonts, colours, sound cues — and save the result as an editable master style sheet (a rule file in the vault) that every Reel Studio generation follows until the user edits it. Learn the style only; never copy footage, audio, or assets from reference reels. Analysis stays on-device; reference files are the user's own and are never bundled or shipped.
+- Reel Studio workspace folders with install approval ("$0 reel engine" video study, Dec 11, 2026; after the 0.1.67 gate): a plain workspace the user can see — Raw Footage / Style Reference / Export — created on first use, empty per install. Any tool install or shell command the studio needs (FFmpeg, Whisper model, render engine) is proposed with what it is and why, and runs only after the user's approval; nothing installs silently. Exports land in Export with the style sheet + storyboard saved beside them for reproducibility.
 
 ## In flight
 
