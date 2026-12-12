@@ -22,8 +22,8 @@ Before building anything: pull latest main, search the repo, read this file. If 
 feature already exists or is already in flight, pick something else.
 
 Repo: desktop AI companion (Tauri/Rust). Local AI (Ollama, Whisper, model downloads)
-belongs in the native build only. Release 0.1.67 is PAUSED by Kelvin — build and fix,
-but never release until he lifts the pause.
+belongs in the native build only. Release 0.1.67 goes only when it functions properly
+and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 
 ## Proposed
@@ -64,6 +64,28 @@ but never release until he lifts the pause.
 
 ## Queued
 
+- **First-run readiness — 0.1.67 RELEASE GATE (Kelvin, Dec 11, 2026).**
+  Downloading AnF must result in a fully functioning app: hardware profile
+  (RAM/disk/Vulkan/runtime/OCR), hardware-aware brain choice (<=12 GB RAM ->
+  always-on Qwen3.5 4B, more -> 9B; 9B stays escalation, status stated
+  honestly), one setup flow (verified download, resume, repair only the
+  missing/corrupt piece), self-test before Ready (runtime, verified model,
+  real structured reply, OCR; Piper/Kokoro voice honest not-required until
+  bundled), fresh-profile proof. Spec + laptop retest:
+  `docs/FIRST-RUN-READINESS.md`. Evidence: Kelvin's 8.3 GB integrated-Vulkan
+  laptop — 9B download+SHA passed, startup OOM'd as launched; CPU fallback
+  fix is its own PR and this gate's self-test proves it on hardware.
+  **Phones (queued, does not block desktop gate):** Android native checks
+  RAM/storage/chip and downloads a right-sized model on Wi-Fi (12 GB+ phones
+  4B class; 8 GB smaller tool-model class to be benchmarked, exact model not
+  chosen yet; under that core app + instant commands fully work, AI limits
+  stated honestly, optional pairing to desktop brain on same Wi-Fi). iPhone
+  web-first: core fully works, no unreliable browser model download;
+  AltStore native later uses the same tier logic. Same self-test before
+  Ready on each platform. AnFBooks/AnFSpanish phone setup = voice/OCR/
+  content packs.
+
+
 - Background playback as a first-class mode for music (Morphe deep dive #5, YT Music/YouTube Morphe): music keeps playing with the screen off and the app in the background, not as a side-effect.
 - Step-by-step explanations — show the working, not just the answer (Morphe deep dive #6, Photomath Morphe): apply it to Spanish conjugations and to AnF's answers and calculations; shared with AnFSpanish.
 - Rich personal statistics — history graphs, advanced analytics of your own data (Morphe deep dive #7, Hevy/Calistree/Strava/Trakt Morphe): the stats layer all three apps need, built locally; shared with AnFBooks and AnFSpanish.
@@ -78,8 +100,10 @@ but never release until he lifts the pause.
 - Verify audible music playback on a real desktop: play a song end to end, listen for
   the gap between tracks, try a radio station. Automated tests pass (1,385) but no
   audio has ever been heard on a real machine.
-- Check the real 5.78 GB DeepSeek first-run download on Windows. The first-run
-  downloader surface merged in #346; the download itself has never run.
+- ~~Check the real 5.78 GB DeepSeek first-run download on Windows.~~ Done
+  Dec 11, 2026 on Kelvin's laptop: download + SHA-256 passed; startup failed
+  on integrated Vulkan — that failure is what the first-run readiness gate
+  above now covers.
 - Cloud release workflow: drafted, needs Kelvin's one paste in the GitHub app on his
   phone. After that, AnF releases are a phone tap (Windows + Linux only, no Android,
   no macOS, no signing in v1).

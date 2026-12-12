@@ -89,10 +89,10 @@ describe('Orion Addon Store & AddonHost Verification', () => {
 });
 
 describe('Local AI Model Manager & Hugging Face Bucket Integration', () => {
-  it('listAvailableProfiles returns single official DeepSeek V4 Pro profile', () => {
+  it('listAvailableProfiles returns both brains: 9B escalation and 4B always-on', () => {
     const manager = createLocalAiManager({ systemRamGb: 16 });
     const profiles = manager.listAvailableProfiles();
-    assert.equal(profiles.length, 1);
+    assert.equal(profiles.length, 2);
 
     const model = profiles[0];
     assert.equal(model.id, 'deepseek-v4-pro-qwen3.5-9b');
@@ -102,11 +102,15 @@ describe('Local AI Model Manager & Hugging Face Bucket Integration', () => {
     assert.ok(model.bucketUrl.startsWith('https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF/'));
   });
 
-  it('maps legacy profile IDs gracefully to the single unified model', () => {
+  it('maps routine aliases to the 4B and escalation aliases to the 9B', () => {
     const manager = createLocalAiManager({ systemRamGb: 16 });
-    for (const legacy of ['fast', 'balanced', 'deepseek-v4.1-flash', 'kimi-k3-thinking', 'qwen3-0.6b-fast']) {
+    for (const routine of ['fast', 'balanced', 'qwen3.5-4b']) {
+      manager.setActiveProfile(routine);
+      assert.equal(manager.getActiveProfile().id, 'qwen3.5-4b', routine);
+    }
+    for (const legacy of ['deepseek-v4.1-flash', 'kimi-k3-thinking']) {
       manager.setActiveProfile(legacy);
-      assert.equal(manager.getActiveProfile().id, 'deepseek-v4-pro-qwen3.5-9b');
+      assert.equal(manager.getActiveProfile().id, 'deepseek-v4-pro-qwen3.5-9b', legacy);
     }
   });
 

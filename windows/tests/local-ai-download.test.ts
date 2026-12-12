@@ -53,7 +53,7 @@ function fakeRuntime(opts: { fail?: string } = {}) {
 describe('verified local-AI download: catalog honesty', () => {
   it('TS catalog matches the Rust manifest exactly (id, url, sha256, size)', () => {
     const manifest = rustManifest();
-    assert.equal(manifest.length, 1, 'the single model is parsed from policy.rs');
+    assert.equal(manifest.length, 2, 'both brains are parsed from policy.rs');
     for (const m of manifest) {
       const p = OFFICIAL_PROFILES.find(x => x.id === m.id);
       assert.ok(p, m.id);

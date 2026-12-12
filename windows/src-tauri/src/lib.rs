@@ -604,6 +604,7 @@ pub fn run() {
             workspace_preview_action,
             workspace_apply_action,
             workspace_diagnostics,
+            workspace_self_test,
             start_ocr_service,
             ocr_status,
             ocr_request,

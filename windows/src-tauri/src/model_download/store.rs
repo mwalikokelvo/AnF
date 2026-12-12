@@ -3,7 +3,7 @@
 //! file name is only ever created by renaming a `.part` file whose SHA-256 has
 //! just been checked, and a sidecar records that check. A partial file is
 //! never at the final name, so it can never be mistaken for an install.
-use super::policy::{digest_matches, hex, is_installed, plan_resume, ModelSpec, ResumePlan};
+use super::policy::{digest_matches, hex, is_installed, plan_resume, ModelSpec, ResumePlan, MODELS};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -128,8 +128,11 @@ pub fn cleanup_old_models(models_dirs: &[PathBuf]) -> u64 {
                     continue;
                 }
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                // Never delete the new model or its sidecar
-                if name.starts_with("DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic") {
+                // Never delete a manifest model, its sidecar, or its resumable
+                // .part: verifying one brain must not destroy the other brain
+                // or a half-finished download of it (repair downloads only the
+                // missing/corrupt piece).
+                if MODELS.iter().any(|m| name.starts_with(m.file)) {
                     continue;
                 }
                 let is_old_qwen = name.starts_with("Qwen3-") && (name.ends_with(".gguf") || name.ends_with(".sha256") || name.contains(".part"));
@@ -293,6 +296,8 @@ mod tests {
         let old_sidecar = d.join("Qwen3-1.7B-Q8_0.gguf.sha256");
         let old_bundle = d.join("model.gguf");
         let leftover_part = d.join("random_old.gguf.part");
+        // The other brain and its resumable partial survive verifying this one.
+        let other_brain_part = d.join("Qwen3.5-4B-UD-Q4_K_XL.gguf.part");
 
         fs::write(&new_model, b"new-model-bytes").unwrap();
         fs::write(&new_sidecar, b"new-hash").unwrap();
@@ -300,11 +305,13 @@ mod tests {
         fs::write(&old_sidecar, b"old-hash").unwrap();
         fs::write(&old_bundle, b"bundle").unwrap();
         fs::write(&leftover_part, b"part").unwrap();
+        fs::write(&other_brain_part, b"resume-me").unwrap();
 
         let freed = cleanup_old_models(std::slice::from_ref(&d));
         assert_eq!(freed, 5 + 8 + 6 + 4);
         assert!(new_model.is_file(), "new model must never be deleted");
         assert!(new_sidecar.is_file(), "new sidecar must never be deleted");
+        assert!(other_brain_part.is_file(), "other brain's partial must survive for resume");
         assert!(!old_qwen.is_file(), "old qwen model deleted");
         assert!(!old_sidecar.is_file(), "old qwen sidecar deleted");
         assert!(!old_bundle.is_file(), "old bundle deleted");
