@@ -9,6 +9,8 @@ describe('parseVolumeRequest relative', () => {
     assert.deepEqual(parseVolumeRequest('louder by 20 percent'), { kind: 'relative', percent: 20 });
     assert.deepEqual(parseVolumeRequest('turn it up by 15%'), { kind: 'relative', percent: 15 });
     assert.deepEqual(parseVolumeRequest('half volume'), { kind: 'half' });
+    assert.deepEqual(parseVolumeRequest('louder by 0'), { kind: 'relative', percent: 0 });
+    assert.deepEqual(parseVolumeRequest('quieter by 0%'), { kind: 'relative', percent: 0 });
     assert.deepEqual(parseVolumeRequest('set volume to half'), { kind: 'half' });
   });
   it('still hears the old absolute and step commands', () => {

@@ -2317,7 +2317,7 @@ export function parseVolumeRequest(lower: string): VolumeRequest | null {
   const rel = said.match(/^(?:(?:make it |turn it |turn (?:the )?volume )?(louder|up|quieter|softer|down) by |(increase|raise|decrease|lower) (?:the )?volume by |volume (up|down) by )(\d{1,3})(?: ?(?:percent|%))?$/);
   if (rel) {
     const down = /^(?:quieter|softer|down|decrease|lower)$/.test(rel[1] ?? rel[2] ?? rel[3]);
-    return { kind: 'relative', percent: (down ? -1 : 1) * Math.max(1, Math.min(100, parseInt(rel[4], 10))) };
+    return { kind: 'relative', percent: (down ? -1 : 1) * Math.min(100, parseInt(rel[4], 10)) || 0 }; // by 0 = no change
   }
   if (/^(?:(?:set |make )?(?:the )?)?(?:volume|sound|music)(?: to)? half$/.test(said) || said === 'half volume') return { kind: 'half' };
   return null;

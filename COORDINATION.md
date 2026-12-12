@@ -40,6 +40,28 @@ but never release until he lifts the pause.
 - All-time tab in the listening recap: the recap shows only this year; add an all-time list of top songs and artists from the same play history (Apple Music Lifetime Replay; Spotify Wrapped, Dec 2 2026). UNVERIFIED whether play seconds from earlier years are kept. (Grok Competitor Watch, Dec 11 PM)
 - "Goodnight" by voice: one phrase lowers the volume, starts a calm mix with a 30-minute sleep timer, and says tomorrow's first alarm or reminder; built from the sleep timer, mood mixes and alarms AnF already has (Gemini's new Calm app link, Dec 10 2026, and Alexa bedtime routines). (Grok Competitor Watch, Dec 11 PM)
 
+- Audit and Cleanup follow-ups (Grok, Dec 9, 2026; details in `AUDIT-REPORT.md` on
+  `integration/grok-kevo`). Each needs Kelvin's or Kevo's OK before anything is deleted:
+  1. Remove the 44 dead files left in the old domain folders
+     `windows/src/workspace/{audio,ai,reader,editor,storage,marketplace}/`. Nothing outside the
+     folders imports them, and ARCHITECTURE.md already says they are gone. Some are diverged older
+     copies (e.g. `audio/streaming-provider.ts`), so Kevo should confirm nothing in them is wanted.
+  2. Keep one dice roller (`kevo-fun.ts` vs `kevo-randomizer.ts`, which differ in limits and wording)
+     and one Audius client (`audius.ts` vs `jarvis/voice/audius-search.ts`).
+     (Update Dec 11: the dice half is done in this staging batch — one roller kept,
+     `kevo-fun.ts`; the Audius pair is still open.)
+  3. Wire or remove the unused modules `KevoVisionCard.ts`, `kevo-routines.ts`,
+     `reader/bionic-spotlight.ts`, `reader/concept-simulator.ts`, `reader/spatial-scrubber.ts`.
+     (Update Dec 11: `kevo-routines.ts` is now wired — named routines by voice, #362;
+     the rest are still open.)
+  4. Unused files: `scripts/fix-domain-imports.py` (one-off, hard-coded Windows path),
+     `graphify-out/` (91 MB generated), `continuations/` (74 MB incl. build logs).
+     (Done in #374: all three are deleted on main.)
+  5. `build-loop/` is byte-identical in AnF and AnFBooks; keep one copy.
+  6. Do not merge the 96 unlanded `grok/*` branches; 91 are superseded or notes-only. Never merge
+     `grok/kevo-random-fact-v2` or `grok/kevo-weather-20261120`: each also deletes ~700 lines of
+     `src-tauri/src/lib.rs`. Kelvin decides whether to delete the branches.
+
 ## Queued
 
 - Background playback as a first-class mode for music (Morphe deep dive #5, YT Music/YouTube Morphe): music keeps playing with the screen off and the app in the background, not as a side-effect.
@@ -149,9 +171,10 @@ but never release until he lifts the pause.
 - #349 merged Dec 9 — local artist radio by voice.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
+
 ## Needs attention (Grok Docs, Dec 11 evening, 2026)
 
-- Docs not updated this run: merging `origin/main` (ede2bb54, 11 commits ahead of staging: #369 Morphe queue, #374 audit cleanup) into `integration/grok-kevo` conflicts in `COORDINATION.md` only (main added four Morphe items under Queued; staging has edited the same region). The merge was aborted, not resolved by guesswork. A human or the coordinator should merge main into staging and resolve `COORDINATION.md`. Until then `CHANGELOG.md`, `README.md` and `RELEASE-NOTES-DRAFT.md` here still cover main only through #362. (Grok, Docs)
+- RESOLVED Dec 11 evening: main (e5d8b554, incl. #369 Morphe queue and #374 audit cleanup) has since been merged into `integration/grok-kevo` and the `COORDINATION.md` conflict resolved (see Done recently); no human merge is outstanding. `RELEASE-NOTES-DRAFT.md` still covers merged PRs only through #362. (Grok, Docs)
 
 ## Needs attention (Grok Test Writer, Dec 11 evening, 2026)
 
@@ -166,7 +189,7 @@ but never release until he lifts the pause.
 
 ## Needs attention (Grok Test Writer, Dec 11 PM, 2026)
 
-- Kelvin/Kevo to decide: "half volume" / "set the volume to half" halves the current volume (40% becomes 20%), where Siri and Alexa set 50%. Not changed. "louder by 0" raises the volume by 1%.
+- Kelvin/Kevo to decide: "half volume" / "set the volume to half" halves the current volume (40% becomes 20%), where Siri and Alexa set 50%. Not changed. ("louder by 0" raising the volume by 1% is fixed in this batch: by 0 is now no change.)
 - UNVERIFIED: liked songs, last song and relative volume (including the new "turn it down by 20 percent") were tested through the dispatcher with a stubbed Music Hub only, never on a real desktop with audio. Check: "play my favourites" starts the Liked mix; after a track change, "what's the last song" names the previous track; "turn it down by 20 percent" moves the hub's volume slider down 20.
 
 ## Needs attention (Grok Gap Recovery, Dec 11 PM, 2026)

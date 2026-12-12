@@ -33,7 +33,6 @@ Source: pull requests merged to `main` up to #362 (Dec 10, 2026). Items on `inte
 ## Fixes
 
 - Speech no longer fails silently: if a voice never starts, Kevo says so after 5 seconds instead of sticking on "Speaking…" (#356). UNVERIFIED: not heard on a real machine with missing voices.
-- Music: expired signed stream URLs are dropped instead of failing on play (#358).
 - Music: prefetch guard release is scoped to its own id (#353).
 - Build: Tauri 2.13 with gtk 0.19 (#335); `prepare-linux` works as a non-root user (#334).
 - CI only (no user-facing change): phrase-gate and perf-gate harness fixes (#341, #342, #357). #361 narrows the model's switch_view tool description so a remark like "that was a movie playing" is not treated as a view change (gate-driven; not re-checked outside CI).

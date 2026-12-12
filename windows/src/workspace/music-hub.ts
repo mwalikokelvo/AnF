@@ -3512,10 +3512,6 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   refresh,
   ready,
-  /** Kevo's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
-
-  /** Kevo's "play my liked songs": starts the Liked mix (favorites) if there are any, returns the count. */
-
   /** Kevo's "what was the last song": the track played just before the current one, from the recent list. */
   getPreviousTrack: (): { title: string; artist?: string } | null => {
     const recent = prefs.recent.filter(id => id !== current?.id);
@@ -3524,6 +3520,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     const t = tracks.find(tr => tr.id === prevId);
     return t ? { title: t.title, artist: t.artist } : null;
   },
+  /** Kevo's "play my liked songs": starts the Liked mix (favorites) if there are any, returns the count. */
   playLikedMix: async (): Promise<number> => {
     await refresh();
     const liked = tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t));
@@ -3535,6 +3532,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     render();
     return liked.length;
   },
+  /** Kevo's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
   changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}|{kind:'relative';percent:number}|{kind:'half'}):number=>{
    if(change.kind==='mute'||change.kind==='unmute'){
     audio.muted=change.kind==='mute';
