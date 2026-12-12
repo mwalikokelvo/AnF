@@ -282,7 +282,7 @@ fn kill_orphan_servers(exe: &std::path::Path) {
     let own_pid = std::process::id();
     for _ in 0..20 {
         let mut system = sysinfo::System::new();
-        system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        system.refresh_processes(sysinfo::ProcessesToUpdate::All);
         let mut found = false;
         for process in system.processes().values() {
             // Filename prefilter: only canonicalize plausible matches.
