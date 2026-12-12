@@ -18,6 +18,26 @@ When a Figma file, screenshot, or reference site exists, start from it instead o
 - **Bundled design skills**: `impeccable` for critique/audit/polish vocabulary (spacing, hierarchy, typography, motion, interaction), `emilkowalski-skills` for motion decisions, `ui-ux-pro-max` for styles/palettes/font pairings. Load one at the phase that needs it (`references/vendored-skills.md`), not all of them at once.
 - **Anti-generic rules** (condensed from Taste Skill, MIT — adapted, not vendored; see `sources.json`): plain copy in a voice of its own, no filler marketing words; one design system per page, tokens dealt once and reused; one idea per screen/section with equal left and right edges; real photographs and real product UI, never fake screenshots or lorem ipsum; a hero entrance plus one or two deliberate moments, quiet micro-interactions elsewhere; shader/scroll scenes only where the subject earns them (tech, gaming, software), never on a service or place page; verify in a real browser before handing over, not by reading the markup.
 
+### UI UX Pro Max: design-system generator and theme migration
+
+The bundled `ui-ux-pro-max` skill is more than style/palette lookup. For a new project, page, or system-wide visual direction, run its **design-system generator** first:
+
+```bash
+python scripts/search.py "<product_type> <industry> <keywords>" --design-system -p "Project Name"
+```
+
+It aggregates product/style/color/landing/typography matches with reasoning rules and returns pattern, style, colors, typography, effects, and anti-patterns. Add `--persist --output-dir <project-root>` to save `design-system/<slug>/MASTER.md` plus per-page overrides, and `--tokens dtcg|css` to export machine-readable **semantic tokens** (`color.primary`, `color.on-primary`, `color.background`, `font.heading`, …) instead of copying hex values by hand. Optional dials `--variance`, `--motion`, `--density` (1–10) tune the output. If a `MASTER.md` already exists, read it before regenerating and never use `--force` without explicit authorization — it holds prior decisions.
+
+**Applying a generated theme to an existing app — migration checklist:**
+
+1. Inventory what ships: current tokens/theme variables, shared components, and the screens in scope. Existing views stay as they are unless the user asked to change them (see above); IDs, keys, and names storage or integrations depend on never change.
+2. Map the generated palette/type onto **semantic tokens first** (`--color-primary`, `--color-background`, `--font-heading`, …), never raw hex literals in components. One token set, dealt once, reused everywhere.
+3. Migrate in order: tokens → shared components → screens. Keep each step buildable and screenshot before/after at phone and desktop widths.
+4. Verify the floor after the swap: contrast ≥ 4.5:1 (light and dark), visible focus, touch targets ≥ 44px, reduced-motion respected, every screen state (loading/empty/error/populated) still handled.
+5. Record the decision: persist or update `MASTER.md` (page overrides where a screen deliberately differs) so the next session inherits the theme instead of re-inventing it.
+
+Upstream also ships sibling **subskills** — `brand`, `design`, `design-system`, `slides`, `ui-styling`, and `banner-design` — which are **not** in this bundle: `sources.json` vendors only the `ui-ux-pro-max` skill itself. If a task genuinely needs one (brand guidelines, slide decks, banner sizes), install it natively for that project from upstream rather than widening the bundle, and check the bundle limits (files/bytes/description) before ever vendoring another.
+
 ## Structure
 
 - Split data/logic (fetching, state) from presentation (rendering). Presentational components take props and are easy to test.
