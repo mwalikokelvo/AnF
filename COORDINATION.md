@@ -155,20 +155,32 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
   launch. Guardrails: warn before a setting the fit badge says won't fit,
   one-tap reset to the gate's known-good defaults, and the self-test must
   still pass before Ready after any loader change.
-- Evaluate Magnitude-style expert streaming as an optional escalation backend
-  (Magnitude video study, Dec 11, 2026; after the 0.1.67 gate; evaluation
-  first, no commitment): Magnitude (magnitudedev/magnitude, Apache-2.0,
-  verified from its repo Dec 11 — spreads sparse-MoE experts across GPU
-  VRAM / RAM / NVMe SSD, ~5% of experts active per token, predicts and
-  prefetches upcoming experts, profiles the machine and recommends models,
-  OpenAI-compatible API for coding harnesses) suggests a bigger MoE brain
-  could run on Kelvin's 8.3 GB laptop by streaming experts from SSD.
-  Benchmark it (or the technique in original code) against the proven
-  llama.cpp mmap path on that laptop: cold/warm tok/s, prefill with the full
-  tool set, RAM, SSD read volume, answer quality on the brain-benchmark
-  traces. Do not replace the proven path without numbers; if it wins, it
-  lands as an optional escalation backend behind the same verified manifest
-  and self-test, never as a silent swap. Licence check before any reuse.
+- Evaluate Magnitude/Extensa-style expert streaming as an optional
+  escalation backend (Magnitude + Extensa video studies, Dec 11, 2026;
+  after the 0.1.67 gate; evaluation first, no commitment): Magnitude
+  (magnitudedev/magnitude, Apache-2.0, verified from its repo Dec 11 —
+  spreads sparse-MoE experts across GPU VRAM / RAM / NVMe SSD, ~5% of
+  experts active per token, predicts and prefetches upcoming experts,
+  profiles the machine and recommends models, OpenAI-compatible API for
+  coding harnesses) suggests a bigger MoE brain could run on Kelvin's
+  8.3 GB laptop by streaming experts from SSD. Evaluate Extensa alongside
+  it (dialectmaterial/extensa, Apache-2.0, verified from its repo
+  Dec 11 — C++20/CUDA engine splitting Qwen4-35B-A3B NVFP4, ~36 GB of
+  weights, across VRAM / pinned RAM / NVMe, claiming 133-166 tok/s
+  decode and 128K context on an RTX 5060 Laptop with 8 GB VRAM + 32 GB
+  RAM vs ~10-15 tok/s naive llama.cpp, OpenAI/Anthropic-compatible
+  server). Caveat: Extensa requires an NVIDIA CUDA GPU with >= 8 GB
+  VRAM and recommends 32 GB system RAM; Kelvin's laptop is 8.3 GB total
+  with integrated Vulkan and no discrete GPU, so the RTX numbers do not
+  transfer and it may not run there at all — first check is whether it
+  runs (incl. its opt-in Vulkan iGPU path), not its headline speed.
+  Benchmark both (or the technique in original code) against the proven
+  llama.cpp mmap path on that laptop: cold/warm tok/s, prefill with the
+  full tool set, RAM, SSD read volume, answer quality on the
+  brain-benchmark traces. Do not replace the proven path without
+  numbers; if one wins, it lands as an optional escalation backend
+  behind the same verified manifest and self-test, never as a silent
+  swap. Licence check before any reuse.
 - Local model endpoint for coding harnesses (same Magnitude study, Dec 11,
   2026; after the 0.1.67 gate): expose Kevo's local brain as an
   OpenAI-compatible endpoint so Codex / Cline / Claude Code can run on the
