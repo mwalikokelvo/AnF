@@ -669,26 +669,21 @@ export class JarvisVoiceAgent {
     const advanced = advancedCalc(lower);
     if (advanced) return done('advanced_calc', advanced);
 
-    // Step-by-step: "explain step by step", "show the working for", "steps for 2 plus 2"
+    // Step-by-step: "explain step by step 2 + 3 * 4", "show the working for 12 divided by 4 times 3".
+    // Only when the working can really be shown; anything else goes on to the AI as before.
     if (/\b(step by step|show the working|explain the steps|steps for)\b/.test(lower)) {
-      const query = lower.replace(/.*?(step by step|show the working|explain the steps|steps for)\s*/i, '').trim() || lower;
-      const steps = explainMath(query);
-      clearSession();
-      startStepByStep(query, steps);
-      const first = currentStep() || 'Here is the working, sir.';
-      return done('step_by_step', first);
+      const steps = explainMath(lower);
+      if (steps.length) {
+        clearSession();
+        startStepByStep(lower, steps);
+        return done('step_by_step', currentStep() || 'Here is the working, sir.');
+      }
     }
-    if (/\b(next step|next)\b/.test(lower) && getSession()) {
-      const text = nextStep();
-      return done('step_by_step', text || 'That was the last step, sir.');
-    }
-    if (/\b(go back|previous step)\b/.test(lower) && getSession()) {
-      const text = previousStep();
-      return done('step_by_step', text || 'Already at the first step, sir.');
-    }
-    if (/\brepeat\b/.test(lower) && getSession()) {
-      const text = currentStep();
-      return done('step_by_step', text || 'No active explanation, sir.');
+    // While an explanation is open: only the bare words, so "next song", "go back 10 seconds" and "repeat this song" still reach music.
+    if (getSession()) {
+      if (/^(?:next|next step|go on|continue)$/.test(lower)) return done('step_by_step', nextStep() || 'That was the last step, sir.');
+      if (/^(?:go back|back|previous step|step back)$/.test(lower)) return done('step_by_step', previousStep() || 'Already at the first step, sir.');
+      if (/^(?:repeat|repeat (?:that|the|this) step)$/.test(lower)) return done('step_by_step', currentStep() || 'No active explanation, sir.');
     }
 
     return null;
@@ -1693,16 +1688,18 @@ export class JarvisVoiceAgent {
     // Before the generic "play X" branch below, or "play something upbeat" would be heard as a search for that phrase.
     // After recommendations, or "play something like this" would be heard as a mood request.
     // Goodnight routine: lowers volume, calm mix, sleep timer, mentions next alarm.
-    if (/\b(good ?night|goodnight)\b/.test(lower)) {
+    if (/^good ?night(?:,? (?:kevo|sir))?$/.test(lower.trim().replace(/[.!]+$/, ''))) {
       if (this.context.setMusicVolume) {
-        this.context.setMusicVolume({ kind: 'set', percent: 20 });
+        this.context.setMusicVolume({ kind: 'set', level: 20 });
       }
       if (this.context.playTracks && this.context.getMusicLibrary) {
         const library = this.context.getMusicLibrary();
         const built = buildMoodQueue('sleep', library, 5);
         if (built.queue.length) await this.context.playTracks(built.queue);
       }
-      setSleepTimer(30, () => {});
+      setSleepTimer(30, () => {
+        if (this.context.pauseMusic) this.context.pauseMusic();
+      });
       const alarms = await listAlarms();
       const reply = `Good night, sir. Volume lowered, calm mix started with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
       return { handled: true, actionName: 'goodnight', speechReply: reply, status: 'success', verified: true };

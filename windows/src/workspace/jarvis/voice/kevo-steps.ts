@@ -49,14 +49,67 @@ function formatCurrentStep(s: StepByStepSession): string {
   return `${pos}: ${step.explanation}${step.result ? ` → ${step.result}` : ''}. Say next, repeat, or go back.`;
 }
 
+const OPERATOR_WORDS: Array<[RegExp, string]> = [
+  [/\bmultiplied by\b|\btimes\b|\bx\b|×/g, ' * '],
+  [/\bdivided by\b|\bover\b|÷/g, ' / '],
+  [/\bplus\b/g, ' + '],
+  [/\bminus\b/g, ' - '],
+];
+const OPERATION_NAMES: Record<string, [string, string]> = {
+  '*': ['Multiply', 'by'],
+  '/': ['Divide', 'by'],
+  '+': ['Add', 'and'],
+  '-': ['From', 'take away'],
+};
+
+function say(n: number): string {
+  return String(Number(n.toFixed(6)));
+}
+
+/**
+ * The working for plain arithmetic ("2 + 3 * 4", "12 divided by 4 times 3"): one step per operation,
+ * multiplication and division first, then addition and subtraction, each left to right.
+ * Anything else (words, percentages, how-tos, division by zero) gives no steps, so the caller can pass it on.
+ */
 export function explainMath(expression: string): Step[] {
-  // Simple original step generator for basic arithmetic. Not a full parser.
-  // For demo: break into operations.
+  let t = expression
+    .toLowerCase()
+    .replace(/[?,]|\.$/g, '')
+    .replace(/\b(?:explain|show(?: me)? the working(?: for| of)?|step by step|explain the steps(?: for| of)?|steps for|the steps)\b/g, ' ')
+    .trim()
+    .replace(/^(?:what is|what's|whats|calculate|work out|how much is|for)\s+/, '');
+  for (const [re, op] of OPERATOR_WORDS) t = t.replace(re, op);
+  const tokens = t.match(/\d+(?:\.\d+)?|[-+*/]|\S+/g) ?? [];
+  if (tokens.length < 3 || tokens.length % 2 === 0) return [];
+  const nums: number[] = [];
+  const ops: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (i % 2 === 0) {
+      if (!/^\d+(?:\.\d+)?$/.test(tokens[i])) return [];
+      nums.push(Number(tokens[i]));
+    } else {
+      if (!/^[-+*/]$/.test(tokens[i])) return [];
+      ops.push(tokens[i]);
+    }
+  }
   const steps: Step[] = [];
-  // Placeholder: real implementation would parse and sequence ops.
-  steps.push({ explanation: `Starting with ${expression}`, result: 'parsed' });
-  steps.push({ explanation: 'Applying operations left to right with precedence', result: 'computed' });
-  steps.push({ explanation: 'Final result', result: 'answer' });
+  const apply = (i: number): boolean => {
+    const [a, b, op] = [nums[i], nums[i + 1], ops[i]];
+    if (op === '/' && b === 0) return false;
+    const value = op === '*' ? a * b : op === '/' ? a / b : op === '+' ? a + b : a - b;
+    const [verb, joiner] = OPERATION_NAMES[op];
+    steps.push({ explanation: `${verb} ${say(a)} ${joiner} ${say(b)}`, result: say(value) });
+    nums.splice(i, 2, value);
+    ops.splice(i, 1);
+    return true;
+  };
+  for (const first of [['*', '/'], ['+', '-']]) {
+    let i = ops.findIndex((op) => first.includes(op));
+    while (i >= 0) {
+      if (!apply(i)) return [];
+      i = ops.findIndex((op) => first.includes(op));
+    }
+  }
   return steps;
 }
 

@@ -2227,11 +2227,11 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'step_by_step',
-    description: 'Explains a maths expression or simple how-to one step at a time. Says the first step and waits for next, repeat or go back.',
+    description: 'Shows the working for plain arithmetic (add, subtract, multiply, divide) one step at a time. Says the first step and waits for next, repeat or go back.',
     parameters: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'The maths expression or question to explain step by step' },
+        query: { type: 'string', description: 'The arithmetic to explain step by step, such as 2 + 3 * 4' },
         command: { type: 'string', description: 'Optional: next, previous, repeat, or start' },
       },
       required: ['query'],
@@ -2253,7 +2253,10 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       // start
       clearSession();
       const steps = explainMath(args.query || '');
-      const session = startStepByStep(args.query || '', steps);
+      if (!steps.length) {
+        return { handled: true, actionName: 'step_by_step', speechReply: 'I can show the working step by step for plain arithmetic only, sir.', status: 'failure', verified: false };
+      }
+      startStepByStep(args.query || '', steps);
       const first = currentStep() || 'Here is the working, sir.';
       return { handled: true, actionName: 'step_by_step', speechReply: first, status: 'success', verified: true, data: { steps: steps.length } };
     },

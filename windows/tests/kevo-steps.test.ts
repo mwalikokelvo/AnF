@@ -5,13 +5,14 @@ import { explainMath, startStepByStep, currentStep, nextStep, previousStep, clea
 test('explainMath produces steps', () => {
   const steps = explainMath('2 + 2 * 3');
   assert.ok(steps.length >= 2);
-  assert.ok(steps[0].explanation.includes('2 + 2 * 3') || steps[0].explanation.includes('Starting'));
+  assert.equal(steps[0].explanation, 'Multiply 2 by 3');
+  assert.equal(steps.at(-1)?.result, '8');
 });
 
 test('step session advances and goes back', () => {
   clearSession();
-  const steps = explainMath('10 / 2');
-  startStepByStep('10 / 2', steps);
+  const steps = explainMath('10 / 2 + 3');
+  startStepByStep('10 / 2 + 3', steps);
   const first = currentStep();
   assert.ok(first && first.includes('Step 1'));
   const second = nextStep();
