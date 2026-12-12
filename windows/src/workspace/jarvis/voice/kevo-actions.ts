@@ -2224,6 +2224,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         verified: true,
       };
     },
+  },
   {
     name: 'step_by_step',
     description: 'Explains a maths expression or simple how-to one step at a time. Says the first step and waits for next, repeat or go back.',
