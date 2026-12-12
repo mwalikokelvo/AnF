@@ -91,7 +91,7 @@ import {
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
-import { startStepByStep, currentStep, nextStep, previousStep, explainMath, clearSession, getSession } from "./kevo-steps";
+import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
@@ -677,6 +677,14 @@ export class JarvisVoiceAgent {
         clearSession();
         startStepByStep(lower, steps);
         return done('step_by_step', currentStep() || 'Here is the working, sir.');
+      }
+      // A percentage of an amount ("calculate a 15 percent tip on a 60 dollar bill step by step"): say the whole
+      // working, ending with the result, so the answer is heard without asking for each step.
+      const percentSteps = explainPercent(lower);
+      if (percentSteps.length) {
+        clearSession();
+        startStepByStep(lower, percentSteps);
+        return done('step_by_step', allSteps(percentSteps));
       }
     }
     // While an explanation is open: only the bare words, so "next song", "go back 10 seconds" and "repeat this song" still reach music.

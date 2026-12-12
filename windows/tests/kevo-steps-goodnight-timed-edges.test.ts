@@ -69,10 +69,21 @@ describe('step-by-step explanations', () => {
     clearSession();
   });
 
-  it('does not take a maths question it cannot work out away from the other handlers', async () => {
+  it('answers a percentage tip asked step by step with the working, not a refusal', async () => {
+    // Was: step-by-step could not work out percentages, so this had to reach another handler.
+    // Now explainPercent works it out (Linux Kevo CI gate failure on d2821ab1).
     clearSession();
     const agent = agentWith([]);
     const r = await agent.processVoiceInput('Calculate a 15 percent tip on a 60 dollar restaurant bill step by step.');
+    assert.doesNotMatch(r.speechReply ?? '', /plain arithmetic only/, r.speechReply);
+    assert.match(r.speechReply ?? '', /\b9\b/, r.speechReply);
+    clearSession();
+  });
+
+  it('does not take a question it cannot work out away from the other handlers', async () => {
+    clearSession();
+    const agent = agentWith([]);
+    const r = await agent.processVoiceInput('Explain step by step how to tie a tie.');
     assert.notEqual(r.actionName, 'step_by_step', r.speechReply);
     clearSession();
   });

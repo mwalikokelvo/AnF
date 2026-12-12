@@ -134,7 +134,7 @@ import {
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
-import { startStepByStep, currentStep, nextStep, previousStep, explainMath, clearSession } from "./kevo-steps";
+import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession } from "./kevo-steps";
 import { getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 
@@ -2254,6 +2254,12 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       clearSession();
       const steps = explainMath(args.query || '');
       if (!steps.length) {
+        // A percentage of an amount: say the whole working, ending with the result.
+        const percentSteps = explainPercent(args.query || '');
+        if (percentSteps.length) {
+          startStepByStep(args.query || '', percentSteps);
+          return { handled: true, actionName: 'step_by_step', speechReply: allSteps(percentSteps), status: 'success', verified: true, data: { steps: percentSteps.length } };
+        }
         return { handled: true, actionName: 'step_by_step', speechReply: 'I can show the working step by step for plain arithmetic only, sir.', status: 'failure', verified: false };
       }
       startStepByStep(args.query || '', steps);

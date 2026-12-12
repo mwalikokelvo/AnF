@@ -113,6 +113,33 @@ export function explainMath(expression: string): Step[] {
   return steps;
 }
 
+/**
+ * The working for "N percent (tip) of/on M" ("calculate a 15 percent tip on a 60 dollar restaurant bill step by step",
+ * "what is 20% of 80"): turn the percent into a decimal, multiply by the amount, and for a tip add it to the bill.
+ * Empty when the sentence is not a percentage of an amount.
+ */
+export function explainPercent(query: string): Step[] {
+  const t = query.toLowerCase().replace(/,/g, '');
+  const m = /\b(\d+(?:\.\d+)?)\s*(?:percent|%)\s*(tip\s+)?(?:of|on)\s+(?:a\s+|the\s+)?\$?(\d+(?:\.\d+)?)/.exec(t);
+  if (!m) return [];
+  const [percent, amount] = [Number(m[1]), Number(m[3])];
+  const fraction = percent / 100;
+  const part = fraction * amount;
+  const steps: Step[] = [
+    { explanation: `Turn ${say(percent)} percent into a decimal: ${say(percent)} divided by 100`, result: say(fraction) },
+    { explanation: `Multiply ${say(amount)} by ${say(fraction)}`, result: say(part) },
+  ];
+  if (m[2]) steps.push({ explanation: `Add the tip ${say(part)} to the bill ${say(amount)}`, result: say(amount + part) });
+  return steps;
+}
+
+/** The whole working in one reply, for when every step is said at once. */
+export function allSteps(steps: Step[]): string {
+  return steps
+    .map((step, i) => `Step ${i + 1} of ${steps.length}: ${step.explanation}${step.result ? ` → ${step.result}` : ''}.`)
+    .join(' ');
+}
+
 export function getSession(): StepByStepSession | undefined {
   return sessions.get('current');
 }

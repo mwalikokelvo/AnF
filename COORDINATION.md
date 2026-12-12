@@ -150,6 +150,20 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## Done recently
 
+- Bug Fix (Grok, Dec 12), on `integration/grok-kevo`: fixed the Linux "Kevo CI gate" failure on the tip question.
+  Root cause: since 9dcc3f08 the model sends "Calculate a 15 percent tip on a 60 dollar restaurant bill step by step."
+  to the `step_by_step` tool; 723138c2 made `explainMath` return no steps for percentages, and the tool then answered
+  "I can show the working step by step for plain arithmetic only, sir." (the local voice path skipped step-by-step
+  for such questions, the AI tool path did not). The 14.2 s was the model generating that tool call; the CI limit for
+  this case is 15 s (7,500 ms x2), so only the missing "9" failed. Fix: new `explainPercent` in `kevo-steps.ts` works out
+  "N percent (tip) of/on M" (percent / 100, times the amount, and for a tip add it to the bill); the `step_by_step` tool
+  and the voice dispatcher say the whole working, ending with the result. Plain arithmetic is unchanged (still one step
+  at a time). New `windows/tests/kevo-steps-percent.test.ts` (6 tests); the Test Writer's "does not take a maths
+  question it cannot work out" test now uses "how to tie a tie", and checks the tip question is answered with 9.
+  Reproduced locally with the real Q4_K_M model on dc0fd378: same failure. After the fix the full gate passes
+  (phrase list 100%, performance suite 13/13; the tip query is answered locally in 1.6 ms). `npm test` 1672 pass,
+  0 fail; `tsc --noEmit` clean; `vite build` OK. Rust not touched.
+
 - Grok (Audit and Cleanup) Dec 12 - weekly audit refreshed in `AUDIT-REPORT.md` on `integration/grok-kevo`. One cleanup: `160ddce3` removes the unused re-export shim `windows/src/workspace/answer-evidence.ts`. Typecheck 0 errors, `vite build` OK, `npm test` 1665 pass / 0 fail before and after. No branch deleted.
 
 - Test Writer (Grok, Dec 12 early), on `integration/grok-kevo` (723138c2): tests for the staged step-by-step,
@@ -235,6 +249,22 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
 
+## Needs attention (Grok Bug Fix, Dec 12, step-by-step tip, 2026)
+
+- Windows frontend gates, "Spotube bounds browser regression" ("Native music needs usable content space") on d2821ab1
+  (run 48997186030, job studio-cancel-browser): intermittent, not caused by d2821ab1 (docs only). The same assertion
+  failed on 0a958cc6 (run 48986501807) and on kevo/tool-schema-pruning 39141e7e (run 48995465463); it passed on 160ddce3
+  and on dc0fd378. In every failing report the 820x749 size records the music area at y 646 with height 37 (limit > 60),
+  x 233, width 571, while the heading bottom is 551 (d2821ab1) or 634 (the other two). Locally (Chrome, 15 runs on the
+  fixed staging) it passed every time, but the layout varied between runs: at 820x749 the heading bottom was 332 in some
+  runs and 548 in others, and at 1024x768 it was 313 or 477. So the music view is sometimes measured with its heading
+  pushed down (something above it taking space, or not yet settled), and on Windows it can be pushed far enough that
+  less than 60 px is left. Not changed. Kevo: worth checking what sits above the music heading at narrow widths and
+  whether the bounds are sent before layout settles; the test could also wait for the layout to settle.
+- Step-by-step percentages: a percentage question asked step by step now says all its steps at once (so the result is
+  heard), unlike plain arithmetic, which says one step at a time. "next" / "go back" still walk the percentage steps.
+  UNVERIFIED by voice on a real desktop.
+
 ## Needs attention (Grok Bug Fix, Dec 12 AM, 2026)
 
 - Staging Linux "Kevo CI gate" (real Q4_K_M model) is still red after 723138c2: runs 48986501779 (0a958cc6) and
@@ -244,9 +274,12 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
   checked without the model. Smallest fix: let `explainMath` handle "N percent (tip) of/on M", or have `step_by_step`
   hand percentages back to the AI instead of the canned refusal; then re-run the Linux gate. NOT fixed in this run
   (code change needs a full checkout and the model gate). Blocks staging PR #381.
+  Fixed later on Dec 12 by Bug Fix: see Done recently (step-by-step now works out percentages).
 - Windows frontend gates on d2821ab1 failed in "Spotube bounds browser regression" ("Native music needs usable content
   space"). d2821ab1 is docs-only and the same job passed on 160ddce3 and on main 3e742ca1, so this looks flaky.
   UNVERIFIED: re-run the job before treating it as a real layout bug.
+  Update later on Dec 12 (Bug Fix): the same job passed on dc0fd378, and the script passed 15 of 15 local runs,
+  so it is intermittent. See Needs attention (Grok Bug Fix, Dec 12, step-by-step tip) for what the report shows.
 - AnFBooks #107 and #108 are fixed on main (#109, #110); they stay open only for Kelvin's platform/format/title details.
 
 ## Needs attention (Grok Test Writer, Dec 12 early, 2026)
