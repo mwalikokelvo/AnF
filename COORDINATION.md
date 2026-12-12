@@ -89,6 +89,11 @@ but never release until he lifts the pause.
 - Skills/plugins panel in the companion: list installed skills and what each does (in-app face of the skill bundle). (Ultron/Darwin video study, Dec 11, 2026.)
 - Local plugin/API server for Kevo: a local HTTP + websocket server (endpoints such as /api/plugins, /api/agents, /api/brain, /api/history, /api/models) so external tools can talk to Kevo — list/manage plugins and agents, inspect brain state and history. Local only, no cloud, no cost. The in-app skills/plugins panel (already queued) is the user-facing half of this; this is the deeper machine-facing half. (Ultron/Darwin video study, Dec 11, 2026.)
 
+- Local voice cloning from seconds of audio + global-hotkey dictation (Orion deep dive #3, Voicebox): the free/local answer to ElevenLabs cloning and WisprFlow dictation in one pattern — clone once, speak anywhere; shared with AnFBooks. Voice cloning is heavy, so longer-term; dictation is the near-term slice.
+- Offline STT + TTS + voice-activity detection as one on-device pipeline (Orion deep dive #4, Sherpa Onnx): Kevo only listens when someone is speaking and knows who is speaking, with no internet.
+- Navidrome music server + gapless playback + synced lyrics (Orion deep dive #7, Ondalune/Resonance): crossfade and playback speed landed with #370; the remainder is Kelvin's own Navidrome server plan, gapless, and synced lyrics.
+- Floating companion as a utility dashboard — clipboard, scratch notes, Pomodoro, quick actions (Orion deep dive #10, Quickdash): the companion talks; this is the layer where it also does small utilities in a floating overlay.
+
 ## In flight
 
 - Windows workspace recovery on reopen — Codex, [PR #366](https://github.com/mwalikokelvo/AnF/pull/366), awaiting Kevo review.
