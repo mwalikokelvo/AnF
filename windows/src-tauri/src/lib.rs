@@ -174,7 +174,13 @@ fn reposition(app: AppHandle, shared: State<Shared>) {
 
 #[tauri::command]
 fn open_url(url: String) {
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
+    // Web links, plus the dedicated apps email fallback from Settings
+    // (alwaysnforeverapps@gmail.com) — no other mailto or scheme.
+    if !(url.starts_with("http://")
+        || url.starts_with("https://")
+        || url == "mailto:alwaysnforeverapps@gmail.com"
+        || url.starts_with("mailto:alwaysnforeverapps@gmail.com?"))
+    {
         return;
     }
     platform::open_url(&url);

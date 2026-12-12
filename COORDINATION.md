@@ -93,7 +93,9 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 - In-app feedback + tip jar (Kelvin, Dec 9): report an issue and suggest a feature from inside
   the app — pre-filled GitHub issue (separate bug and suggestion templates) with an email
-  fallback for users without GitHub; plus a voluntary "Buy me a coffee" tip link. Tip
+  fallback for users without GitHub (alwaysnforeverapps@gmail.com, created Dec 12, 2026;
+  wired into Settings Dec 12 — never Kelvin's personal Gmail); plus a voluntary
+  "Buy me a coffee" tip link. Tip
   jar links to Kelvin's Ko-fi page: https://ko-fi.com/alwaysnforever1. Voluntary
   donation only — apps stay free and ad-free, nothing locked behind it.
 
