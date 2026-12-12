@@ -121,6 +121,10 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - Navidrome music server + gapless playback + synced lyrics (Orion deep dive #7, Ondalune/Resonance): crossfade and playback speed landed with #370; the remainder is Kelvin's own Navidrome server plan, gapless, and synced lyrics.
 - Floating companion as a utility dashboard — clipboard, scratch notes, Pomodoro, quick actions (Orion deep dive #10, Quickdash): the companion talks; this is the layer where it also does small utilities in a floating overlay.
 
+- Push-to-talk dictation into any app (local voice-app video study, Dec 11, 2026; refinement of the Voicebox global-hotkey dictation entry above, not a duplicate): hold a hotkey, a floating "Listening, release to send" pill shows, release and the cleaned text (punctuation, filler removed) is inserted at the cursor in whatever app has focus — Notepad, browser, editor. Local Whisper/Sherpa STT only (see Sherpa entry above); no cloud transcription. Queue after the 0.1.67 release gate; does not block it.
+- Screen-aware pointing guide overlay (local voice-app video study, Dec 11, 2026): ask "how do I click Don't save?" and Kevo screenshots the screen, finds the exact control (local vision model or OCR + accessibility/UI tree), and draws an arrow + label on an overlay pointing at it ("Click Don't save, middle button"), then walks step by step ("next") for multi-step tasks. Privacy hard rule: screenshots stay on-device, processed locally, never bundled, synced, or uploaded; each install's screen is its own. Queue after the 0.1.67 release gate; does not block it.
+- Voice app-control commands with destructive-action confirmation (local voice-app video study, Dec 11, 2026): "open a new tab", "close tab", "close Notepad", "open Chrome and search YouTube lo-fi" act on the focused app/browser. Anything destructive or irreversible (Don't save, delete, close with unsaved work) always asks for spoken confirmation first and never guesses; ambiguous targets clarify instead of acting. Queue after the 0.1.67 release gate; does not block it.
+
 ## In flight
 
 - (none)
