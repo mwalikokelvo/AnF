@@ -61,6 +61,11 @@ but never release until he lifts the pause.
 
 ## Queued
 
+- Background playback as a first-class mode for music (Morphe deep dive #5, YT Music/YouTube Morphe): music keeps playing with the screen off and the app in the background, not as a side-effect.
+- Step-by-step explanations — show the working, not just the answer (Morphe deep dive #6, Photomath Morphe): apply it to Spanish conjugations and to AnF's answers and calculations; shared with AnFSpanish.
+- Rich personal statistics — history graphs, advanced analytics of your own data (Morphe deep dive #7, Hevy/Calistree/Strava/Trakt Morphe): the stats layer all three apps need, built locally; shared with AnFBooks and AnFSpanish.
+- Offline-first everything as the default — offline dictionary, lessons, downloads, no "offline mode" toggle (Morphe deep dive #10, Avocards/Geocaching/Komoot Morphe): the free/local promise made concrete; shared with AnFBooks and AnFSpanish.
+
 - In-app feedback + tip jar (Kelvin, Dec 9): report an issue and suggest a feature from inside
   the app — pre-filled GitHub issue (separate bug and suggestion templates) with an email
   fallback for users without GitHub; plus a voluntary "Buy me a coffee" tip link. Tip
