@@ -10,7 +10,7 @@ import {backupTools} from './backup-tools';
 import {marketplacePanel,restoreTheme} from './addons';
 import {updatesPanel} from './updates';
 import {offlineModelsPanel} from './offline-models';
-import {createFirstRunSetup} from './first-run-setup';
+import {createFirstRunSetup, engineResidencyNote, type EngineResidency} from './first-run-setup';
 import {chooseBrainProfileId,engineProfileId,ESCALATION_PROFILE_ID} from './local-ai-manager';
 import {createStudio} from './studio';
 import {appendDraft} from './knowledge-data';
@@ -562,8 +562,13 @@ async function kevoPrompt(query='',history:{role:string;text:string}[]=[],limit=
 }
 
 // Loads the model and reads the prompt once, so the first question only reads itself (48 s less in CI).
+let keepAliveTimer:ReturnType<typeof setInterval>|undefined;
 function preloadKevoModel(){
- void kevoPrompt().then(p=>invoke('kevo_preload_model',{model:model.value,tools:p.tools,system:p.system,memory:p.memory})).catch(()=>{});
+ const warm=()=>void kevoPrompt().then(p=>invoke('kevo_preload_model',{model:model.value,tools:p.tools,system:p.system,memory:p.memory})).catch(()=>{});
+ warm();
+ // Keep-alive: re-touch the brain every 4 minutes while listening, so its
+ // pages and prompt cache stay resident instead of paging out between asks.
+ keepAliveTimer??=setInterval(()=>{if(jarvisDesk?.listener.getListeningState())warm();},240000);
 }
 
 kevoPill.addEventListener('click',()=>{
@@ -824,7 +829,7 @@ try {
 console.log(`[anf-perf] Workspace initial synchronous bootstrap: ${startupDuration.toFixed(2)}ms`);
 (window as unknown as {__anfLazyRegistry?:typeof lazyRegistry;__anfStartupTime?:number}).__anfLazyRegistry = lazyRegistry;
 (window as unknown as {__anfLazyRegistry?:typeof lazyRegistry;__anfStartupTime?:number}).__anfStartupTime = startupDuration;
-async function diagnostics(){try{if(!linkAddress.value)linkAddress.value=await invoke<string>('link_address')||'';if(await invoke<boolean>('link_status'))linkNotice.textContent='Sharing is currently on. Stop sharing to revoke the existing code, or start again to display a new pairing code.';}catch{}const d=await invoke<{runtime:boolean;model:boolean;ocr:boolean;totalRam:number;freeRam:number;diskFree?:number;vulkan?:boolean;documents:string;log:string;version:string}>('workspace_diagnostics');if(!folder.value)folder.value=d.documents;diagnosticDetails.textContent=`AnF ${d.version} · Runtime ${d.runtime?'ready':'missing'} · Model ${d.model?'ready':'not downloaded'} · OCR ${d.ocr?'ready':'missing'}${d.totalRam?` · ${(d.totalRam/1073741824).toFixed(1)} GB RAM`:''}${d.freeRam?` (${(d.freeRam/1073741824).toFixed(1)} GB free)`:''}${d.diskFree?` · ${(d.diskFree/1073741824).toFixed(1)} GB disk free`:''} · Graphics ${d.vulkan?'Vulkan (CPU fallback if GPU startup fails)':'CPU'}\nStartup log: ${d.log}`;status.textContent=!d.runtime?'Some offline files are missing. Open Settings → Check installation for details.':d.model?'Offline AI is installed. The setup card above confirms Ready with a self-test.':'Set up offline AI above: one download, sized for this machine, then a self-test.';workingEngineProfile=engineProfileId(chooseBrainProfileId(d.totalRam/1073741824));model.value=workingEngineProfile;await firstRunSetup.refresh({runtimeMissing:!d.runtime,totalRam:d.totalRam,freeRam:d.freeRam,diskFree:d.diskFree,vulkan:d.vulkan,ocr:d.ocr});if(readyConfirmed)status.textContent='Ready · Offline AI passed its self-test on this machine.';}
+async function diagnostics(){try{if(!linkAddress.value)linkAddress.value=await invoke<string>('link_address')||'';if(await invoke<boolean>('link_status'))linkNotice.textContent='Sharing is currently on. Stop sharing to revoke the existing code, or start again to display a new pairing code.';}catch{}const d=await invoke<{runtime:boolean;model:boolean;ocr:boolean;totalRam:number;freeRam:number;diskFree?:number;vulkan?:boolean;engine?:EngineResidency;documents:string;log:string;version:string}>('workspace_diagnostics');if(!folder.value)folder.value=d.documents;diagnosticDetails.textContent=`AnF ${d.version} · Runtime ${d.runtime?'ready':'missing'} · Model ${d.model?'ready':'not downloaded'} · OCR ${d.ocr?'ready':'missing'}${d.totalRam?` · ${(d.totalRam/1073741824).toFixed(1)} GB RAM`:''}${d.freeRam?` (${(d.freeRam/1073741824).toFixed(1)} GB free)`:''}${d.diskFree?` · ${(d.diskFree/1073741824).toFixed(1)} GB disk free`:''} · ${engineResidencyNote(d.engine,d.freeRam)}\nStartup log: ${d.log}`;status.textContent=!d.runtime?'Some offline files are missing. Open Settings → Check installation for details.':d.model?'Offline AI is installed. The setup card above confirms Ready with a self-test.':'Set up offline AI above: one download, sized for this machine, then a self-test.';workingEngineProfile=engineProfileId(chooseBrainProfileId(d.totalRam/1073741824));model.value=workingEngineProfile;await firstRunSetup.refresh({runtimeMissing:!d.runtime,totalRam:d.totalRam,freeRam:d.freeRam,diskFree:d.diskFree,vulkan:d.vulkan,ocr:d.ocr});if(readyConfirmed)status.textContent='Ready · Offline AI passed its self-test on this machine.';}
 void (async()=>{try{await refreshProjects();await diagnostics();const entries=await invoke<Entry[]>('workspace_list_projects');if(entries.length){const p=await invoke<Project>('workspace_load_project',{id:entries[0].id});projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value=workingEngineProfile;lastSavedSignature=JSON.stringify(snapshot());selector.value=p.id;renderHistory();renderSources();saved.textContent='Reopened your most recent project.';}else await saveProject();await invoke('log_line',{message:'workspace ready'});}catch(e){status.textContent=`Workspace initialization failed: ${String(e)}. Check installation and the startup log.`;}finally{setBusy(false);void dashboard.refresh();}})();
 
 writing?.setNoteProvider(()=>invoke<Entry[]>('workspace_list_projects',{query:''}));
