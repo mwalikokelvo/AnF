@@ -189,6 +189,47 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
   chat attach — extend that, do not rebuild it.
 
 
+
+- Mini-app modules from the 99-projects list (slides study, Dec 11, 2026;
+  after the 0.1.67 gate; modules for the personal mini-app launcher above,
+  not separate apps; original code, learn the shape only, no clone branding,
+  no cloud, no payments): (1) Money module — expense + budget tracker,
+  categories, monthly view, CSV import/export, all local; explicitly not
+  banking, no account linking, no payments. (2) Body module — first-party
+  workout/fitness logger (sets, reps, rest timer, history graphs) so it
+  does not depend on the AI-customizable-module path to exist. (3) Kitchen
+  module — recipes + meal planner + grocery list from the week's plan,
+  stored in the vault. (4) Kanban board view for the tasks module
+  (columns, drag, due dates) — the board remainder of the tasks already in
+  the launcher. (5) Code snippet manager module — save, tag, search and
+  copy snippets from the vault. Each module reads/writes the same local
+  vault/graph, starts empty per install, and works offline.
+- Publish from the vault (99-projects list: blog/newsletter/wiki/docs
+  shapes, Dec 11, 2026; after the 0.1.67 gate): turn selected vault notes
+  into a static blog/newsletter/docs site export (HTML + RSS) the user can
+  host anywhere or send as files — no server, no account, nothing published
+  without explicit per-note selection; private notes are never included by
+  default. Distinct from the second-brain compile loop (draft #375, that
+  compiles for Kevo; this publishes for people) and the graph view above.
+- Places map module (99-projects list: map visualisation shape, Dec 11,
+  2026; after the 0.1.67 gate): pins for places tied to vault records
+  (people, day log, trips), filter by type/time, offline-friendly — cached
+  or bundled tiles only, no location tracking, no cloud map account; GPS
+  only on explicit user action where the platform allows.
+- API tester for Kevo's plugin API (99-projects list: API-testing-tool
+  shape, Dec 11, 2026; after the 0.1.67 gate): a small in-app request
+  builder/history for the local plugin/API server queued above, so module
+  and plugin authors can try endpoints without leaving AnF; local-only by
+  default, saved requests live in the vault, secrets never stored in plain
+  text or exported.
+- Local recommendations + day-log mood trends (99-projects list:
+  recommendation-system and sentiment shapes, Dec 11, 2026; after the
+  0.1.67 gate): on-device suggestions (next book, song, Spanish review)
+  from the user's own history with the reason shown, and mood/sentiment
+  trends over the day log drawn locally. No cloud profiling, no engagement
+  optimisation; builds on the rich personal statistics entry above, does
+  not duplicate it (that draws history, this suggests and trends).
+
 ## In flight
 
 - (none)
