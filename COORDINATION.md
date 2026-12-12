@@ -235,7 +235,7 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
 
-## Needs attention (Grok `ug Fix, Dec 12 AM, 2026)
+## Needs attention (Grok Bug Fix, Dec 12 AM, 2026)
 
 - Staging Linux "Kevo CI gate" (real Q4_K_M model) is still red after 723138c2: runs 48986501779 (0a958cc6) and
   48997186014 (d2821ab1) both fail the performance test "Calculate a 15 percent tip on a 60 dollar restaurant bill
@@ -243,11 +243,11 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
   plain arithmetic only, sir." (twice) and never says 9. The stubbed `npm test` passes, so the earlier fix was only
   checked without the model. Smallest fix: let `explainMath` handle "N percent (tip) of/on M", or have `step_by_step`
   hand percentages back to the AI instead of the canned refusal; then re-run the Linux gate. NOT fixed in this run
-  (code change needs a full checkout and the model gate). `locks staging PR #381.
+  (code change needs a full checkout and the model gate). Blocks staging PR #381.
 - Windows frontend gates on d2821ab1 failed in "Spotube bounds browser regression" ("Native music needs usable content
   space"). d2821ab1 is docs-only and the same job passed on 160ddce3 and on main 3e742ca1, so this looks flaky.
   UNVERIFIED: re-run the job before treating it as a real layout bug.
-- AnF`ooks #107 and #108 are fixed on main (#109, #110); they stay open only for Kelvin's platform/format/title details.
+- AnFBooks #107 and #108 are fixed on main (#109, #110); they stay open only for Kelvin's platform/format/title details.
 
 ## Needs attention (Grok Test Writer, Dec 12 early, 2026)
 
