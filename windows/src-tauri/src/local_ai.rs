@@ -16,6 +16,9 @@ struct Running {
     key: String,
     profile: String,
     context: usize,
+    /// Actual model file served (a fallback brain must be named honestly).
+    model_file: String,
+    load_mode: &'static str,
 }
 /// The offline pack is the engine (and OCR files); the model is downloaded separately, so it is not part of the check.
 fn pack_available(path: &std::path::Path) -> bool {
@@ -252,10 +255,103 @@ fn device_args(use_vulkan: bool) -> &'static [&'static str] {
     }
 }
 
-/// Launch order: try Vulkan when present, then fall back to CPU if that
-/// process exits during startup. No Vulkan device means CPU only.
-fn startup_attempts(has_vulkan: bool) -> &'static [bool] {
-    if has_vulkan { &[true, false] } else { &[false] }
+/// Launch order as (use_vulkan, residency_args): Vulkan first when present,
+/// then CPU, then CPU with the legacy argument set. The last step means an
+/// older bundled llama-server that does not know the residency flags (or a
+/// load mode this machine rejects) can never break startup — it just runs
+/// the way it did before. Only a process that exits during startup retries.
+fn startup_attempts(has_vulkan: bool) -> &'static [(bool, bool)] {
+    if has_vulkan {
+        &[(true, true), (false, true), (false, false)]
+    } else {
+        &[(false, true), (false, false)]
+    }
+}
+
+/// Routine profiles run the always-on 4B; everything else is escalation.
+fn is_routine_profile(profile: &str) -> bool {
+    matches!(
+        profile,
+        "fast" | "balanced" | "qwen3.5-4b" | "qwen3-0.6b-fast" | "qwen3-1.7b-balanced"
+    )
+}
+
+/// Context for a tool/voice turn. The pruned prompt is ~1-1.5k tokens and
+/// history is capped, so the routine brain gets 4096 (half the KV cache of
+/// 8192); an oversized prompt or the escalation brain keeps 8192. Chat and
+/// the Ready self-test keep their existing sizes via `reply_sized`.
+pub fn tools_context_for(profile: &str, messages: &[Value], tools: Option<&[Value]>) -> usize {
+    let bytes: usize = messages
+        .iter()
+        .filter_map(|m| m["content"].as_str())
+        .map(str::len)
+        .sum::<usize>()
+        + tools.map_or(0, |t| {
+            t.iter().map(|v| v.to_string().len()).sum::<usize>()
+        });
+    if is_routine_profile(profile) && bytes <= 9000 {
+        4096
+    } else {
+        8192
+    }
+}
+
+/// Memory footprint choices for one launch, from measured facts only.
+/// Dec 12, 2026 on Kelvin's 8 GB laptop the 4B working set collapsed to
+/// 1-108 MB under normal load and a routine call paged for >900 s, so the
+/// routine brain is pinned resident when it fits with room to spare.
+struct LaunchPlan {
+    load_mode: &'static str,
+    cache_ram_mib: u32,
+    batch: u32,
+    ubatch: u32,
+    threads: usize,
+}
+
+fn launch_plan(
+    profile: &str,
+    use_vulkan: bool,
+    total_ram: u64,
+    model_bytes: u64,
+    physical_cores: Option<usize>,
+) -> LaunchPlan {
+    let routine = is_routine_profile(profile);
+    // mmap+mlock (llama.cpp b11380 --load-mode; the old --mlock/--no-mmap
+    // flags no longer exist there) keeps the weights in RAM instead of
+    // swapping/compressing. Pin only on CPU (on Vulkan the device copy is
+    // resident and pinning the host mapping would double the footprint)
+    // and only when the model is at most half of RAM minus 1 GiB headroom:
+    // the 4B pins on 8 GB, the 9B never pins there. A failed lock is a
+    // warning inside llama.cpp, not a startup failure.
+    let pin = !use_vulkan
+        && total_ram > 0
+        && model_bytes > 0
+        && model_bytes.saturating_mul(2).saturating_add(1 << 30) <= total_ram;
+    LaunchPlan {
+        load_mode: if pin { "mmap+mlock" } else { "mmap" },
+        // llama-server's prompt-cache default is 8192 MiB — a whole 8 GB
+        // machine. The cached system+tools prefix is ~1.5k tokens, so a
+        // few hundred MiB keeps the reuse without the footprint.
+        cache_ram_mib: if routine { 256 } else { 512 },
+        // Smaller physical batch = smaller compute buffers; the routine
+        // prompt is ~1.5k tokens, so 512/256 still prefills in a few passes.
+        batch: if routine { 512 } else { 1024 },
+        ubatch: if routine { 256 } else { 512 },
+        // Generation is memory-bound: physical cores, not hyperthreads,
+        // capped so Kevo leaves the machine usable.
+        threads: physical_cores.unwrap_or(4).clamp(1, 8),
+    }
+}
+
+/// Honest tier name from the file actually served, never the requested slot.
+fn tier_label(model_file: &str) -> &'static str {
+    if model_file.contains("4B") {
+        "4B routine"
+    } else if model_file.contains("9B") {
+        "9B escalation"
+    } else {
+        "local model"
+    }
 }
 
 impl Drop for Running {
@@ -348,6 +444,34 @@ impl Engine {
         })
     }
 
+    /// Measured residency for diagnostics: what is actually running, on
+    /// which device (plain "CPU" after fallback), and how much of it is
+    /// resident right now. Zero bytes means "could not measure".
+    pub fn residency(&self) -> Value {
+        let mut process = self.process.lock().unwrap();
+        let Some(running) = process.as_mut() else {
+            return json!({"running": false, "device": self.device()});
+        };
+        let pid = sysinfo::Pid::from_u32(running.child.id());
+        let mut system = sysinfo::System::new();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]));
+        let (resident, virtual_bytes) = system
+            .process(pid)
+            .map(|p| (p.memory(), p.virtual_memory()))
+            .unwrap_or((0, 0));
+        json!({
+            "running": true,
+            "device": self.device(),
+            "profile": running.profile,
+            "tier": tier_label(&running.model_file),
+            "model": running.model_file,
+            "context": running.context,
+            "loadMode": running.load_mode,
+            "residentBytes": resident,
+            "virtualBytes": virtual_bytes,
+        })
+    }
+
     pub async fn start(&self, profile: &str, context:usize) -> Result<(String, String), String> {
         let starting = std::sync::Arc::new(self.start_lock.clone().lock_owned().await);
         {
@@ -399,18 +523,28 @@ impl Engine {
         })
         .await;
         let mut last_error = String::new();
-        for &use_vulkan in startup_attempts(has_vulkan_device()) {
+        let attempts = startup_attempts(has_vulkan_device());
+        for (index, &(use_vulkan, residency_args)) in attempts.iter().enumerate() {
             match self
-                .try_start(&directory, &exe, &model, profile, context, use_vulkan)
+                .try_start(
+                    &directory,
+                    &exe,
+                    &model,
+                    profile,
+                    context,
+                    use_vulkan,
+                    residency_args,
+                )
                 .await
             {
                 Ok(started) => return Ok(started),
                 Err((message, exited_during_startup)) => {
                     last_error = message;
-                    // A Vulkan launch that dies while loading (integrated GPU
-                    // out of device memory) falls through to the CPU attempt;
-                    // any other failure, or a CPU failure, is reported as-is.
-                    if !(use_vulkan && exited_during_startup) {
+                    // A launch that dies while loading (integrated GPU out
+                    // of device memory, or an older runtime rejecting the
+                    // residency flags) falls through to the next attempt;
+                    // a timeout or the last attempt is reported as-is.
+                    if !exited_during_startup || index + 1 == attempts.len() {
                         return Err(last_error);
                     }
                 }
@@ -429,6 +563,7 @@ impl Engine {
         profile: &str,
         context: usize,
         use_vulkan: bool,
+        residency_args: bool,
     ) -> Result<(String, String), (String, bool)> {
         *self.device.lock().unwrap() = Some(if use_vulkan { "GPU (Vulkan)".into() } else { "CPU".into() });
         let key = random_key().map_err(|e| (e, false))?;
@@ -454,15 +589,49 @@ impl Engine {
                 "--parallel",
                 "1",
             ])
-            .args(device_args(use_vulkan))
-            .args([
-                "--threads",
-                "4",
-                "--no-webui",
-                "--offline",
-                "--log-disable",
-                "--jinja",
-            ]);
+            .args(device_args(use_vulkan));
+        let plan = if residency_args {
+            let mut system = sysinfo::System::new();
+            system.refresh_memory();
+            Some(launch_plan(
+                profile,
+                use_vulkan,
+                system.total_memory(),
+                std::fs::metadata(model).map(|m| m.len()).unwrap_or(0),
+                sysinfo::System::physical_core_count(),
+            ))
+        } else {
+            None
+        };
+        let load_mode = match &plan {
+            Some(plan) => {
+                command.args([
+                    "--load-mode",
+                    plan.load_mode,
+                    "--cache-ram",
+                    &plan.cache_ram_mib.to_string(),
+                    "--batch-size",
+                    &plan.batch.to_string(),
+                    "--ubatch-size",
+                    &plan.ubatch.to_string(),
+                    "--threads",
+                    &plan.threads.to_string(),
+                    "--threads-batch",
+                    &plan.threads.to_string(),
+                ]);
+                plan.load_mode
+            }
+            // Legacy argument set, exactly as before residency tuning.
+            None => {
+                command.args(["--threads", "4"]);
+                "legacy"
+            }
+        };
+        crate::log::line(format!(
+            "llama-server launch profile={profile} ctx={context} device={} load={load_mode}",
+            if use_vulkan { "GPU (Vulkan)" } else { "CPU" }
+        ));
+        command.args(["--no-webui", "--offline", "--log-disable", "--jinja"]);
         let template = directory.join("chat-template.jinja");
         if template.is_file() {
             command.arg("--chat-template-file").arg(template);
@@ -483,6 +652,11 @@ impl Engine {
             key: key.clone(),
             profile: profile.into(),
             context,
+            model_file: model
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            load_mode,
         });
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(2))
@@ -595,7 +769,8 @@ impl Engine {
     ) -> Result<KevoAskReply, String> {
         supported_profile(profile)?;
         let _turn = self.reply_lock.lock().await;
-        let (url, key) = self.start(profile, 8192).await?;
+        let context = tools_context_for(profile, messages, tools);
+        let (url, key) = self.start(profile, context).await?;
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(180))
             .no_proxy()
@@ -1134,8 +1309,51 @@ mod tests {
     }
     #[test]
     fn vulkan_launch_falls_back_to_cpu() {
-        assert_eq!(startup_attempts(true), [true, false]);
-        assert_eq!(startup_attempts(false), [false]);
+        // Vulkan, then CPU, then CPU with legacy args: an older bundled
+        // runtime that rejects the residency flags still starts.
+        assert_eq!(
+            startup_attempts(true),
+            [(true, true), (false, true), (false, false)]
+        );
+        assert_eq!(startup_attempts(false), [(false, true), (false, false)]);
+    }
+    #[test]
+    fn residency_plan_pins_only_what_fits() {
+        const GIB: u64 = 1 << 30;
+        let four_b = 2_912_109_728u64;
+        let nine_b = 5_780_092_768u64;
+        // Kelvin's laptop: 7.8 GB RAM, CPU fallback — the 4B pins, the 9B
+        // (also when it is only serving as the routine fallback) never does.
+        assert_eq!(launch_plan("balanced", false, 78 * GIB / 10, four_b, Some(4)).load_mode, "mmap+mlock");
+        assert_eq!(launch_plan("deepseek-v4-pro-qwen3.5-9b", false, 78 * GIB / 10, nine_b, Some(4)).load_mode, "mmap");
+        assert_eq!(launch_plan("balanced", false, 78 * GIB / 10, nine_b, Some(4)).load_mode, "mmap");
+        // A 16 GB machine can pin the escalation brain; Vulkan never pins
+        // the host mapping, and unmeasured RAM never pins.
+        assert_eq!(launch_plan("default", false, 16 * GIB, nine_b, Some(8)).load_mode, "mmap+mlock");
+        assert_eq!(launch_plan("balanced", true, 16 * GIB, four_b, Some(8)).load_mode, "mmap");
+        assert_eq!(launch_plan("balanced", false, 0, four_b, None).load_mode, "mmap");
+    }
+    #[test]
+    fn residency_plan_caps_footprint_and_threads() {
+        let routine = launch_plan("fast", false, 8 << 30, 2_912_109_728, Some(4));
+        assert_eq!((routine.cache_ram_mib, routine.batch, routine.ubatch, routine.threads), (256, 512, 256, 4));
+        let escalation = launch_plan("default", false, 16 << 30, 5_780_092_768, Some(16));
+        assert_eq!((escalation.cache_ram_mib, escalation.batch, escalation.ubatch, escalation.threads), (512, 1024, 512, 8));
+        assert_eq!(launch_plan("fast", false, 8 << 30, 1, None).threads, 4);
+    }
+    #[test]
+    fn routine_tools_get_smaller_context() {
+        let small = vec![json!({"role":"user","content":"open wikipedia"})];
+        assert_eq!(tools_context_for("balanced", &small, None), 4096);
+        assert_eq!(tools_context_for("deepseek-v4-pro-qwen3.5-9b", &small, None), 8192);
+        let huge = vec![json!({"role":"system","content":"x".repeat(9500)})];
+        assert_eq!(tools_context_for("balanced", &huge, None), 8192, "oversized prompt keeps room");
+    }
+    #[test]
+    fn tier_names_the_file_actually_served() {
+        assert_eq!(tier_label("Qwen3.5-4B-UD-Q4_K_XL.gguf"), "4B routine");
+        assert_eq!(tier_label("DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf"), "9B escalation");
+        assert_eq!(tier_label("model.gguf"), "local model");
     }
     #[test]
     fn orphan_sweep_only_kills_our_bundled_server() {
