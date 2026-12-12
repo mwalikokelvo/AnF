@@ -62,6 +62,11 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
      `grok/kevo-random-fact-v2` or `grok/kevo-weather-20261120`: each also deletes ~700 lines of
      `src-tauri/src/lib.rs`. Kelvin decides whether to delete the branches.
 
+- Translated lyrics: for a song in another language, show a small translation under each synced lyric line, reusing AnF's existing translation (seen in Apple Music's lyrics translation; YouTube Music's Dec 11, 2026 split lyrics view shows lyrics are a focus). UNVERIFIED: whether the current translation path handles a whole lyric sheet offline. (Grok Competitor Watch, Dec 12 AM)
+- "Tidy my Downloads" by voice: Kevo names the biggest files and the ones not opened in a year in the Downloads folder, and moves only the ones you confirm to the Recycle Bin or Trash (seen in Siri's new Files actions, iOS 27.3, Dec 2026). UNVERIFIED: Tauri file-access scope on Windows, macOS and Linux. (Grok Competitor Watch, Dec 12 AM)
+- Add to a note at a spot: "in my packing note, add sunscreen after towels" puts the text right after the named line instead of at the end (seen in Siri's new Notes action, iOS 27.3). UNVERIFIED: how today's voice note commands store and find notes. (Grok Competitor Watch, Dec 12 AM)
+- Playlist stats: plays and hours for each of your playlists over 7 days, 28 days and all time, from AnF's own play history, on the playlist and by voice ("how much have I played Chill?") (seen in Spotify's playlist stats test, Dec 10, 2026 teardown). (Grok Competitor Watch, Dec 12 AM)
+
 ## Queued
 
 - **First-run readiness — 0.1.67 RELEASE GATE (Kelvin, Dec 11, 2026).**
