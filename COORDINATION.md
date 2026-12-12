@@ -130,6 +130,65 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - Personal data graph view ("ULTIMATE Second Brain" video study, Dec 11, 2026; after the 0.1.67 gate): an Obsidian-like graph of relationships across the user's own data — music, journal/day log, people, goals, books, notes, calendar — every node and edge traceable to a real vault record (provenance first, per draft #375 where graph view was secondary; this queues the view itself). Honest graph of actual links, never decorative fake neurons. Local only; tap a node to open the underlying note/record; filter by type and time. Empty for a fresh install.
 - Brain-to-brain API federation, opt-in only ("ULTIMATE Second Brain" video study, Dec 11, 2026; after the 0.1.67 gate; needs a privacy/security design before any code): permission-scoped, revocable, per-topic sharing between different people's Kevo brains over the local plugin/API server above — e.g. share a reading list or a family calendar slice, never the whole vault. Nothing shared by default; Kelvin approves each connection and each topic; either side can revoke instantly and see an audit log of what was shared and when. No cloud relay holding plaintext memory; if a relay is ever needed it carries end-to-end encrypted payloads only. Design doc + threat model first, Kelvin's explicit go-ahead before building.
 
+- In-app model catalog with hardware-fit badges ("AI with 0 restrictions" /
+  LM Studio + Magnitude video studies, Dec 11, 2026; queue after the 0.1.67
+  release gate, does not block it): a curated staff-picks list inside
+  Settings > Offline models — each entry shows params, quant, download size,
+  and capabilities (vision / tool-calling / embedding), plus a fit badge for
+  THIS machine (fits in memory / tight / streams from SSD / won't fit,
+  computed from the #378 hardware profile: RAM, disk, Vulkan; integrated
+  graphics VRAM stated honestly as shared memory) so nobody downloads a 27B
+  model onto an 8 GB laptop. Rank the catalog for this machine by measured
+  tok/s (benchmarked locally after download, never vendor numbers), then
+  intelligence (tool-calling score where known), then memory. Verified-
+  manifest entries only: every catalog model carries a pinned revision,
+  exact size and SHA-256 like the 4B/9B brains, verified on download with
+  resume + repair; no arbitrary search-and-download of random models, no
+  silent swaps — the hardware-aware default brain from the gate stays the
+  recommendation and the catalog is the informed override. Original code;
+  learn the catalog shape, copy nothing.
+- Model loader controls with live memory estimate (same video studies, Dec
+  11, 2026; after the 0.1.67 gate): per-model context length and GPU offload
+  layers with an estimated-memory readout that updates as you drag, honest
+  CPU-fallback labelling when Vulkan dies (the #376/#378 behaviour surfaced,
+  never hidden), settings remembered per model, and "reload last model" on
+  launch. Guardrails: warn before a setting the fit badge says won't fit,
+  one-tap reset to the gate's known-good defaults, and the self-test must
+  still pass before Ready after any loader change.
+- Evaluate Magnitude-style expert streaming as an optional escalation backend
+  (Magnitude video study, Dec 11, 2026; after the 0.1.67 gate; evaluation
+  first, no commitment): Magnitude (magnitudedev/magnitude, Apache-2.0,
+  verified from its repo Dec 11 — spreads sparse-MoE experts across GPU
+  VRAM / RAM / NVMe SSD, ~5% of experts active per token, predicts and
+  prefetches upcoming experts, profiles the machine and recommends models,
+  OpenAI-compatible API for coding harnesses) suggests a bigger MoE brain
+  could run on Kelvin's 8.3 GB laptop by streaming experts from SSD.
+  Benchmark it (or the technique in original code) against the proven
+  llama.cpp mmap path on that laptop: cold/warm tok/s, prefill with the full
+  tool set, RAM, SSD read volume, answer quality on the brain-benchmark
+  traces. Do not replace the proven path without numbers; if it wins, it
+  lands as an optional escalation backend behind the same verified manifest
+  and self-test, never as a silent swap. Licence check before any reuse.
+- Local model endpoint for coding harnesses (same Magnitude study, Dec 11,
+  2026; after the 0.1.67 gate): expose Kevo's local brain as an
+  OpenAI-compatible endpoint so Codex / Cline / Claude Code can run on the
+  on-device model — this is a named use case of the local plugin/API server
+  already queued above (#373), not a second server: same local-only bind,
+  same auth, model named honestly in responses, tool-calling capability
+  stated per brain. No cloud relay.
+- Chat with files, locally ("AI with 0 restrictions" video study, Dec 11,
+  2026; after the 0.1.67 gate): attach files or a folder to a Kevo
+  conversation and ask questions over them — local embeddings/retrieval
+  returning small relevant slices with provenance (file + location) instead
+  of stuffing whole documents into context (the context-budget rule from
+  the second-brain queue, draft #375). Nothing leaves the device: indexing,
+  embeddings and answers are local; attached folders are read-only unless
+  the user says otherwise; removing an attachment removes its index.
+  Distinct from "Feed the brain" above (that ingests into long-term memory;
+  this is scoped, temporary, per-chat) and from the existing single-file
+  chat attach — extend that, do not rebuild it.
+
+
 ## In flight
 
 - (none)
