@@ -285,10 +285,19 @@ fn kill_orphan_servers(exe: &std::path::Path) {
         system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
         let mut found = false;
         for process in system.processes().values() {
-            let proc_exe = process.exe().map(|p| p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
-            if is_orphan_server(proc_exe.as_deref(), process.pid().as_u32(), own_pid, &target) {
+            // Filename prefilter: only canonicalize plausible matches.
+            let Some(proc_exe) = process.exe().filter(|p| p.file_name() == target.file_name()) else {
+                continue;
+            };
+            let proc_exe = proc_exe.canonicalize().unwrap_or_else(|_| proc_exe.to_path_buf());
+            if is_orphan_server(Some(&proc_exe), process.pid().as_u32(), own_pid, &target) {
                 found = true;
-                process.kill();
+                if !process.kill() {
+                    crate::log::line(format!(
+                        "orphan llama-server pid {} would not die; starting anyway",
+                        process.pid()
+                    ));
+                }
             }
         }
         if !found {
@@ -296,12 +305,16 @@ fn kill_orphan_servers(exe: &std::path::Path) {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    crate::log::line("orphan llama-server still present after sweep; starting anyway".into());
 }
 #[derive(Default)]
 pub struct Engine {
     directory: Mutex<Option<PathBuf>>,
     process: Mutex<Option<Running>>,
     reply_lock: tokio::sync::Mutex<()>,
+    /// Serializes start(): preload and a question racing must not sweep
+    /// each other's freshly spawned server.
+    start_lock: tokio::sync::Mutex<()>,
     device: Mutex<Option<String>>,
 }
 impl Engine {
@@ -336,6 +349,7 @@ impl Engine {
     }
 
     pub async fn start(&self, profile: &str, context:usize) -> Result<(String, String), String> {
+        let _starting = self.start_lock.lock().await;
         {
             let mut current = self.process.lock().unwrap();
             if let Some(p) = current.as_mut() {
@@ -374,7 +388,8 @@ impl Engine {
         }
         // Clear any orphan from a previous AnF that died ungracefully, or its
         // resident model starves this load on small-RAM machines.
-        kill_orphan_servers(&exe);
+        let sweep_exe = exe.clone();
+        let _ = tokio::task::spawn_blocking(move || kill_orphan_servers(&sweep_exe)).await;
         let mut last_error = String::new();
         for &use_vulkan in startup_attempts(has_vulkan_device()) {
             match self
