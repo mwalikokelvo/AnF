@@ -3476,11 +3476,11 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   back: ['previous'], wake: ['alarm'], task: ['todo'], chore: ['todo'],
   headline: ['news'], die: ['dice'], coin: ['flip'],
   mean: ['define', 'word'], meaning: ['define', 'word'], definition: ['define', 'word'],
-  lookup: ['search', 'summary'], save: ['note', 'remember'], write: ['note'],
+  lookup: ['search', 'summary'], save: ['note', 'remember'], write: ['note'], jot: ['note'],
   remember: ['fact', 'recall'], forget: ['fact'],
   stop: ['pause', 'cancel'], halt: ['pause', 'cancel'], quiet: ['pause'], silence: ['pause'],
   resume: ['play'], continue: ['play', 'resume'], again: ['repeat', 'previous'],
-  buy: ['shopping'], groceries: ['shopping'], grocery: ['shopping'],
+  buy: ['shopping'], grocery: ['shopping'],
   empty: ['clear'], wipe: ['clear'], erase: ['clear', 'forget', 'remove'],
   delete: ['remove', 'clear', 'cancel'], remove: ['cancel'],
   done: ['complete'], finish: ['complete'], finished: ['complete'],
@@ -3488,7 +3488,7 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   longer: ['extend'], focus: ['pomodoro'], concentrate: ['pomodoro'], break: ['pomodoro'],
   bed: ['sleep', 'alarm'], morning: ['briefing', 'alarm'], daily: ['briefing', 'habit'],
   agenda: ['briefing'], summary: ['briefing', 'wikipedia'],
-  capable: ['help', 'capabilities'], abilities: ['help'], speak: ['voice', 'tell'],
+  capable: ['help', 'capability'], ability: ['help'], speak: ['voice', 'tell'],
   launch: ['open', 'app'], start: ['open', 'play'],
   website: ['site', 'web'], browser: ['web', 'site'], internet: ['web'], online: ['web'],
   video: ['youtube'], watch: ['youtube', 'video'],
@@ -3509,14 +3509,14 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   generate: ['password'], address: ['ip', 'site'], tip: ['advice'],
   football: ['sports', 'scores'], score: ['sports'], premier: ['sports'], ticker: ['stock'],
   transcript: ['transcribe'], screen: ['view'], remind: ['reminder'],
-  countdown: ['timer'], lap: ['stopwatch'], elapsed: ['stopwatch', 'time'],
+  countdown: ['timer'], count: ['timer', 'stopwatch'], lap: ['stopwatch'], elapsed: ['stopwatch', 'time'],
   clock: ['time', 'alarm'], whole: ['all', 'clear'], everything: ['all', 'clear', 'forget'],
-  read: ['list', 'read'], playing: ['play', 'music'], paused: ['pause'],
+  read: ['list', 'read'], paus: ['pause'],
   artist: ['music', 'track'], genre: ['music'], mix: ['music'], queue: ['music', 'dj'],
   mood: ['dj', 'mood'], workout: ['dj', 'mood'], chill: ['dj', 'mood'],
   party: ['dj', 'mood', 'playlist'], stats: ['listening', 'stats'],
-  listening: ['listening', 'stats'], most: ['listening'], find: ['search'],
-  capabilities: ['help'],
+  listen: ['listening', 'stats'], most: ['listening'], find: ['search'],
+  capability: ['help'],
 };
 const STOP_WORDS = new Set(
   ('a an the and or to of for me my i you it is are was were be been what whats how do does did ' +
@@ -3540,7 +3540,8 @@ function toolTokens(text: string): string[] {
   return (text.toLowerCase().replace(/to[- ]do/g, 'todo').match(/[a-z0-9]+/g) ?? []).map(stemToolWord);
 }
 function contentToolTokens(text: string): string[] {
-  return toolTokens(text).filter((t) => t.length > 1 && !STOP_WORDS.has(t));
+  const raw = text.toLowerCase().replace(/to[- ]do/g, 'todo').match(/[a-z0-9]+/g) ?? [];
+  return raw.filter((t) => t.length > 1 && !STOP_WORDS.has(t)).map(stemToolWord);
 }
 
 interface ToolIndexEntry {
@@ -3599,7 +3600,12 @@ export function selectKevoTools(
       weights.set(t, prev === undefined ? w : Math.min(1, Math.max(prev, w) + (w < 1 ? 0.1 : 0)));
     }
   };
-  for (const turn of history.slice(-8)) addTurn(turn.text, turn.role === 'user' ? 0.45 : 0.3);
+  const recent = history.slice(-8);
+  recent.forEach((turn, i) => {
+    const age = recent.length - i; // 1 = newest history turn
+    const base = turn.role === 'user' ? 0.45 : 0.3;
+    addTurn(turn.text, base * Math.pow(0.8, age - 1));
+  });
   addTurn(query, 1);
   for (const [tok, w] of [...weights]) {
     for (const syn of TOOL_SYNONYMS[tok] ?? []) {
@@ -3661,8 +3667,13 @@ export function needsBroaderTools(reply: { text?: string; tool_calls?: { name: s
   const calls = reply.tool_calls ?? [];
   if (calls.some((c) => !ACTION_MAP.has(c.name))) return true;
   if (calls.length > 0) return false;
-  return /\b(i (?:can(?:not|'t)|am unable|don't have|do not have)|not able to|no tool|unable to (?:do|help|perform))\b/i.test(
-    reply.text ?? '',
+  const text = (reply.text ?? '').trim();
+  if (!text) return true; // silence may mean the needed tool was pruned away
+  return (
+    /\b(?:i )?(?:can(?:not|'t)|am not able to|am unable to|not able to|unable to) (?:do|help|perform|access|open|play|set|create|control|use)\b/i.test(text) ||
+    /\b(?:that's|that is) not something i can do\b/i.test(text) ||
+    /\bi (?:don't|do not) (?:know how to|have (?:a |the )?(?:tool|ability|access|function))\b/i.test(text) ||
+    /\bno tool\b/i.test(text)
   );
 }
 

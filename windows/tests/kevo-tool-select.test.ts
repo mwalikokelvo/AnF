@@ -1,6 +1,7 @@
 /**
- * Tool-schema pruning: recall against the brain-benchmark traces (90 cases,
- * 73 with expected tool calls), prompt size, and fallback behaviour.
+ * Tool-schema pruning: recall against the 73 brain-benchmark traces with
+ * expected tool calls (of 90; the rest expect plain answers), prompt size,
+ * fallback behaviour, and held-out paraphrases the ranking was not tuned on.
  * Full registry prompt measured ~7,800 tokens on the laptop; a pruned
  * routine prompt must stay well under ~1,500 tokens total.
  */
@@ -1030,6 +1031,8 @@ describe('Kevo tool-schema pruning', () => {
     const q = 'play some Amapiano, then turn shuffle on and set a sleep timer for 45 minutes';
     const broad = selectKevoTools(q, [], KEVO_TOOL_LIMIT_BROAD);
     assert.equal(broad.names.length, KEVO_TOOL_LIMIT_BROAD);
+    const narrow = selectKevoTools(q);
+    for (const n of narrow.names) assert.ok(broad.names.includes(n), `broad missing ${n}`);
     for (const n of ['music_play', 'music_shuffle', 'set_sleep_timer']) assert.ok(broad.names.includes(n));
     assert.equal(getOpenAITools().length, KEVO_ACTIONS.length);
   });
@@ -1039,5 +1042,29 @@ describe('Kevo tool-schema pruning', () => {
     assert.equal(needsBroaderTools({ text: "I can't do that." }), true);
     assert.equal(needsBroaderTools({ text: '', tool_calls: [{ name: 'launch_rocket' }] }), true);
     assert.equal(needsBroaderTools({ text: '', tool_calls: [{ name: 'timer_set' }] }), false);
+    assert.equal(needsBroaderTools({ text: '' }), true);
+    assert.equal(needsBroaderTools({ text: "Can't do that." }), true);
+    assert.equal(needsBroaderTools({ text: "I'm not able to open apps." }), true);
+    assert.equal(needsBroaderTools({ text: "That's not something I can do." }), true);
+    assert.equal(needsBroaderTools({ text: "I don't know how to do that." }), true);
+    // False positives must not burn a broader/full generation.
+    assert.equal(needsBroaderTools({ text: "I can't believe how warm it is." }), false);
+    assert.equal(needsBroaderTools({ text: "I don't have a favourite, but try the blue one." }), false);
+  });
+
+  it('held-out paraphrases keep their tools', () => {
+    const heldOut: [string, string][] = [
+      ['wake me at six tomorrow', 'set_alarm'],
+      ['put milk and eggs on the grocery list', 'add_to_shopping_list'],
+      ['how much charge is left', 'battery_status'],
+      ['skip this song', 'next_track'],
+      ['jot down that the meeting moved', 'take_note'],
+      ['count down twenty minutes for the pasta', 'timer_set'],
+      ['what is playing right now', 'whats_playing'],
+      ['remind me to stretch soon', 'create_reminder'],
+    ];
+    for (const [q, name] of heldOut) {
+      assert.ok(selectKevoTools(q).names.includes(name), `${q} -> ${name}`);
+    }
   });
 });

@@ -399,22 +399,35 @@ const jarvisActionContext: JarvisActionContext = {
     // so it is quick and never interrupts (or is interrupted by) work in the other views.
     askAI:async(query,options)=>{
       const id=++kevoTurn;
-      const off=await listen<{id:number;text:string}>('kevo-reply-part',e=>{if(e.payload.id===id)options?.onPart?.(e.payload.text);});
+      // Parts are buffered per attempt and flushed only for the accepted
+      // attempt, so a discarded "I can't" is never spoken before a retry.
+      let parts:string[]=[];
+      const off=await listen<{id:number;text:string}>('kevo-reply-part',e=>{if(e.payload.id===id)parts.push(e.payload.text);});
       try{
         // Pruned tools first (~800 tokens, not the full ~7,800): only a reply
         // that cannot act, or names a tool that does not exist, retries with
         // a broader set and finally the full list, so nothing is unreachable.
+        // A request matching almost nothing starts broad instead of guessing.
         let res:KevoAskReply|string='';
-        for(const limit of [KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY]){
+        const first=await kevoPrompt(query,options?.history??[],KEVO_TOOL_LIMIT);
+        const limits=first.topScore<12
+          ?[KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY]
+          :[KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY];
+        for(const limit of limits){
+          if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
+          parts=[];
+          const prompt=limit===KEVO_TOOL_LIMIT?first:await kevoPrompt(query,options?.history??[],limit);
           res = await invoke<KevoAskReply | string>('kevo_ask',{
             id,
             query:options?.answerOnly?query+ANSWER_ONLY_NOTE:query,
             history:options?.history??[],
             model:model.value,
-            ...await kevoPrompt(query,options?.history??[],limit),
+            tools:prompt.tools,system:prompt.system,memory:prompt.memory,
           });
           if(typeof res==='string'||options?.answerOnly||!needsBroaderTools(res))break;
         }
+        if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
+        for(const part of parts)options?.onPart?.(part);
         if (typeof res === 'string') return res;
         if (res.tool_calls && res.tool_calls.length > 0 && !options?.answerOnly) {
           const executed = await executeKevoToolCalls(res.tool_calls, jarvisActionContext, options?.onPart);
@@ -432,7 +445,7 @@ const jarvisActionContext: JarvisActionContext = {
       }
       finally{off();}
     },
-    cancelAI:()=>{void invoke('kevo_cancel');},
+    cancelAI:()=>{kevoTurn++;void invoke('kevo_cancel');},
     rememberFact:async(fact,category)=>rememberFact(fact,category),
     listFacts:async query=>listFacts(query),
     deleteFact:async id=>deleteFact(id),
@@ -535,13 +548,13 @@ void listen<{state:string}>('kevo://state',event=>{const state=event.payload?.st
 // measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop.
 async function kevoPrompt(query='',history:{role:string;text:string}[]=[],limit=KEVO_TOOL_LIMIT){
  const facts=await listFacts().catch(()=>[]);
- const tools=Number.isFinite(limit)?selectKevoTools(query,history,limit).tools:getOpenAITools();
- return {tools,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
+ const selection=Number.isFinite(limit)?selectKevoTools(query,history,limit):null;
+ return {tools:selection?selection.tools:getOpenAITools(),topScore:selection?selection.topScore:Number.POSITIVE_INFINITY,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
 }
 
 // Loads the model and reads the prompt once, so the first question only reads itself (48 s less in CI).
 function preloadKevoModel(){
- void kevoPrompt().then(p=>invoke('kevo_preload_model',{model:model.value,...p})).catch(()=>{});
+ void kevoPrompt().then(p=>invoke('kevo_preload_model',{model:model.value,tools:p.tools,system:p.system,memory:p.memory})).catch(()=>{});
 }
 
 kevoPill.addEventListener('click',()=>{
