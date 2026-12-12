@@ -466,7 +466,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  theme.addEventListener('change',applyTheme);
  const onlineBox=h('input',{type:'checkbox','aria-label':'Online lookups'}) as HTMLInputElement;
  onlineBox.checked=onlineLookupsEnabled();
- onlineBox.addEventListener('change',()=>{setOnlineLookups(onlineBox.checked);report(onlineBox.checked?'Online lookups on: lyrics, metadata and streaming sources may be contacted.':'Online lookups off. Nothing is sent to third-party services.');});
+ onlineBox.addEventListener('change',()=>{setOnlineLookups(onlineBox.checked);if(!onlineBox.checked)sponsorBlock=null;report(onlineBox.checked?'Online lookups on: lyrics, metadata and streaming sources may be contacted.':'Online lookups off. Nothing is sent to third-party services.');});
  const onlineToggle=h('label',{class:'music-label',title:'Allow lyrics, metadata and streaming lookups on third-party services (on by default)'},onlineBox,' Online lookups');
  const flowBtn=button('Music Flow',()=>openMusicFlow());
  flowBtn.className='nothing-pill';
@@ -1372,7 +1372,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   if(!videoId||!onlineLookupsEnabled())return;
   try{
    const segments=await fetchSponsorBlockSegments(videoId);
-   if(current?.id!==track.id)return;
+   if(current?.id!==track.id||!onlineLookupsEnabled())return;
    if(segments.length)sponsorBlock=new SponsorBlockEngine(segments);
   }catch{/* SponsorBlock is best effort: no segments, no skipping, playback continues. */}
  }
@@ -3373,7 +3373,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    audio.currentTime=loopSeek;
    return;
   }
-  const sbSeek=sponsorBlock?.checkTimestamp(audio.currentTime);
+  const sbSeek=abLoop.getState().enabled?undefined:sponsorBlock?.checkTimestamp(audio.currentTime);
   if(sbSeek?.shouldSkip&&sbSeek.jumpToSec!==undefined){
    audio.currentTime=sbSeek.jumpToSec;
    return;

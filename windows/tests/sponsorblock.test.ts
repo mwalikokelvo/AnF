@@ -49,6 +49,17 @@ test('parseSponsorBlockSegments keeps valid segments and drops malformed entries
   assert.deepEqual(parseSponsorBlockSegments({}), []);
 });
 
+test('parseSponsorBlockSegments drops categories outside sponsor/intro', () => {
+  const segments = parseSponsorBlockSegments([
+    { segment: [10, 20], category: 'music_offtopic', actionType: 'skip' },
+    { segment: [30, 31], category: 'poi_highlight', actionType: 'skip' },
+    { segment: [40, 50], category: 'sponsor', actionType: 'skip' },
+  ]);
+  assert.deepEqual(segments, [
+    { category: 'sponsor', startSec: 40, endSec: 50, actionType: 'skip' },
+  ]);
+});
+
 test('fetchSponsorBlockSegments asks for sponsor and intro segments and parses the answer', async () => {
   const { fetchImpl, seen } = stubFetch([
     { segment: [0, 15], category: 'intro', actionType: 'skip' },

@@ -77,7 +77,7 @@ export function parseSponsorBlockSegments(value: unknown): SponsorBlockSegment[]
     if (!Array.isArray(range) || range.length !== 2) continue;
     const [startSec, endSec] = range as unknown[];
     if (typeof startSec !== 'number' || typeof endSec !== 'number' || !Number.isFinite(startSec) || !Number.isFinite(endSec) || startSec < 0 || endSec <= startSec) continue;
-    if (typeof raw.category !== 'string' || !raw.category || typeof raw.actionType !== 'string' || !raw.actionType) continue;
+    if (typeof raw.category !== 'string' || !(SPONSORBLOCK_CATEGORIES as readonly string[]).includes(raw.category) || typeof raw.actionType !== 'string' || !raw.actionType) continue;
     segments.push({ category: raw.category, startSec, endSec, actionType: raw.actionType });
   }
   return segments;
