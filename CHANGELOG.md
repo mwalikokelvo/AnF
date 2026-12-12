@@ -152,6 +152,7 @@
 - Gemini CLI and Antigravity (agy) hook support on macOS: install from Settings and their sessions show up in the island — thanks @corefusiion
 
 ## Unreleased — Kevo weather, news and local recommendations
+- Tool-schema pruning: each companion request now carries 12 ranked tools (~800 tokens) instead of the full ~7,800-token registry that made routine calls take minutes on 8 GB laptops; a reply that cannot act retries broader, then with the full list, so every function stays reachable. Orphaned llama-server processes from an ungraceful AnF exit are swept at startup and prevented with a Windows job object.
 - Weather reuses the existing Open-Meteo implementation (place names, tomorrow, on/off switch); no duplicate weather module.
 - BBC RSS headlines, wired into the voice dispatcher and the action list behind the online lookups switch; the BBC feed host is in the Tauri CSP.
 - Local library similar-track recommendations ("play something like this"), from the Music Hub library by artist, genre and album.

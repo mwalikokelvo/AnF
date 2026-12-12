@@ -75,6 +75,46 @@ pub fn no_console(cmd: &mut Command) -> &mut Command {
     cmd.creation_flags(CREATE_NO_WINDOW)
 }
 
+/// Ties a child's life to ours with a job object: if AnF dies for any reason
+/// (End Task, crash), the OS closes the job handle and kills the child, so
+/// llama-server never orphans with a model resident. Returns the job handle
+/// as isize (0 = guard unavailable; the startup orphan sweep still applies).
+pub fn guard_child_lifetime(child: &std::process::Child) -> isize {
+    use std::os::windows::io::AsRawHandle;
+    use ::windows::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    unsafe {
+        let Ok(job) = CreateJobObjectW(None, None) else { return 0 };
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let set = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const std::ffi::c_void,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        let assigned = set.is_ok()
+            && AssignProcessToJobObject(job, HANDLE(child.as_raw_handle())).is_ok();
+        if assigned {
+            job.0 as isize
+        } else {
+            let _ = CloseHandle(job);
+            0
+        }
+    }
+}
+
+pub fn release_child_guard(guard: isize) {
+    if guard != 0 {
+        unsafe {
+            let _ = CloseHandle(HANDLE(guard as *mut std::ffi::c_void));
+        }
+    }
+}
+
 pub fn open_url(url: &str) {
     let _ = no_console(Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]))
         .spawn();

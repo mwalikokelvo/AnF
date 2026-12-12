@@ -10,6 +10,8 @@ use std::{
 
 struct Running {
     child: Child,
+    /// OS handle tying the child's life to ours (Windows job object); 0 = none.
+    guard: isize,
     url: String,
     key: String,
     profile: String,
@@ -260,6 +262,39 @@ impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        platform::release_child_guard(self.guard);
+    }
+}
+
+/// A llama-server from a previous AnF that died without its exit handler
+/// (End Task, crash, installer force-close) keeps a whole model resident;
+/// the next load then pages/OOMs on an 8 GB machine (Dec 11, 2026). Only
+/// our own bundled exe path counts — never a user's own llama-server.
+fn is_orphan_server(exe: Option<&std::path::Path>, pid: u32, own_pid: u32, target: &std::path::Path) -> bool {
+    pid != own_pid && exe.is_some_and(|p| p == target)
+}
+
+/// Kills orphaned copies of our bundled llama-server before spawning a new
+/// one. Our own child is already gone when this runs (start() takes it), and
+/// the orphan's port/key are unknowable, so reuse is not an option.
+fn kill_orphan_servers(exe: &std::path::Path) {
+    let target = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
+    let own_pid = std::process::id();
+    for _ in 0..20 {
+        let mut system = sysinfo::System::new();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        let mut found = false;
+        for process in system.processes().values() {
+            let proc_exe = process.exe().map(|p| p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
+            if is_orphan_server(proc_exe.as_deref(), process.pid().as_u32(), own_pid, &target) {
+                found = true;
+                process.kill();
+            }
+        }
+        if !found {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 #[derive(Default)]
@@ -337,6 +372,9 @@ impl Engine {
         if !model.is_file() {
             return Err("The local model is not downloaded yet. Download it in Settings → Conversations and AI → Offline models, then ask again.".into());
         }
+        // Clear any orphan from a previous AnF that died ungracefully, or its
+        // resident model starves this load on small-RAM machines.
+        kill_orphan_servers(&exe);
         let mut last_error = String::new();
         for &use_vulkan in startup_attempts(has_vulkan_device()) {
             match self
@@ -413,9 +451,11 @@ impl Engine {
         let child = platform::no_console(&mut command)
             .spawn()
             .map_err(|e| (format!("Could not start the offline model: {e}"), false))?;
+        let guard = platform::guard_child_lifetime(&child);
         let url = format!("http://127.0.0.1:{port}");
         *self.process.lock().unwrap() = Some(Running {
             child,
+            guard,
             url: url.clone(),
             key: key.clone(),
             profile: profile.into(),
@@ -1073,6 +1113,20 @@ mod tests {
     fn vulkan_launch_falls_back_to_cpu() {
         assert_eq!(startup_attempts(true), [true, false]);
         assert_eq!(startup_attempts(false), [false]);
+    }
+    #[test]
+    fn orphan_sweep_only_kills_our_bundled_server() {
+        let target = std::path::Path::new("/app/local-ai/llama-server");
+        assert!(is_orphan_server(Some(target), 42, 7, target));
+        // Never ourselves, never a user's own llama-server elsewhere.
+        assert!(!is_orphan_server(Some(target), 7, 7, target));
+        assert!(!is_orphan_server(
+            Some(std::path::Path::new("/usr/bin/llama-server")),
+            42,
+            7,
+            target
+        ));
+        assert!(!is_orphan_server(None, 42, 7, target));
     }
     #[test]
     fn startup_wait_covers_slow_cold_loads() {
