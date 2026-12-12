@@ -97,16 +97,19 @@ export function phoneticSpelling(word: string): PhoneticResult {
  * or "phonetic spelling of bravo", "spell target in nato".
  */
 export function parseSpellingRequest(lower: string): { word: string; phonetic: boolean } | null {
-  const said = bareRequest(lower).toLowerCase();
-  const phoneticMatch = /^(?:what is the )?phonetic (?:spelling|alphabet) (?:of|for) ([a-z0-9]+)$/.exec(said)
-    || /^(?:spell|say) ([a-z0-9]+) in (?:nato|phonetic)(?: alphabet)?$/.exec(said);
-  if (phoneticMatch) {
+  // A quoted word is still the word: "spell 'Mwaliko' in the NATO phonetic alphabet".
+  const said = bareRequest(lower).toLowerCase().replace(/(['"])([a-z0-9]+)\1/g, '$2');
+  // A pronoun names no word to spell: "spell it" is for the AI, which knows what "it" was.
+  const pronoun = new Set(['it', 'that', 'this', 'them', 'those', 'these']);
+  const phoneticMatch = /^(?:what is the )?phonetic (?:spelling|alphabet) (?:of|for)(?: the word)? ([a-z0-9]+)$/.exec(said)
+    || /^(?:spell|say)(?: the word)? ([a-z0-9]+) in (?:the )?(?:nato|phonetic)(?: phonetic)?(?: alphabet)?$/.exec(said);
+  if (phoneticMatch && !pronoun.has(phoneticMatch[1])) {
     return { word: phoneticMatch[1].trim(), phonetic: true };
   }
 
-  const spellMatch = /^(?:how do you |how to )?spell ([a-z0-9]+)$/.exec(said)
-    || /^spelling of ([a-z0-9]+)$/.exec(said);
-  if (spellMatch) {
+  const spellMatch = /^(?:how do you |how to )?spell(?: the word)? ([a-z0-9]+)$/.exec(said)
+    || /^spelling of(?: the word)? ([a-z0-9]+)$/.exec(said);
+  if (spellMatch && !pronoun.has(spellMatch[1])) {
     return { word: spellMatch[1].trim(), phonetic: false };
   }
 

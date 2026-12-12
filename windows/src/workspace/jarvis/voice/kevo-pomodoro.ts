@@ -91,15 +91,25 @@ export function parsePomodoroRequest(lower: string): PomodoroVoiceRequest | null
     return { action: 'start', minutes, mode };
   }
 
+  // "start a 25 minute Pomodoro for reading" names the length first and the
+  // label after "for"; "start a pomodoro for 25 minutes for reading" does
+  // both with "for". Either way the label is what the focus is on.
+  const amount = String.raw`(\d+|five|ten|fifteen|twenty|twenty five|thirty|forty five|fifty|sixty)`;
   const startMatch =
-    /^(?:start|begin|set)(?: a| an)? (?:pomodoro|focus(?: timer)?)(?: for (\d+) (?:minutes?|mins?))?(?: to (.+))?$/.exec(said)
-    || /^(?:start|begin)(?: a)? (\d+)[ -]?minute (?:pomodoro|focus(?: timer)?)$/.exec(said)
-    || /^focus for (\d+) (?:minutes?|mins?)$/.exec(said)
-    || /^pomodoro(?: for (\d+) (?:minutes?|mins?))?$/.exec(said);
+    new RegExp(String.raw`^(?:start|begin|set)(?: a| an)? (?:pomodoro|focus(?: timer)?)(?: for ${amount} (?:minutes?|mins?))?(?: (?:to|for) (.+))?$`).exec(said)
+    || new RegExp(String.raw`^(?:start|begin)(?: a)? ${amount}[ -]?minute (?:pomodoro|focus(?: timer)?)(?: (?:to|for) (.+))?$`).exec(said)
+    || new RegExp(String.raw`^focus for ${amount} (?:minutes?|mins?)(?: (?:to|for) (.+))?$`).exec(said)
+    || new RegExp(String.raw`^pomodoro(?: for ${amount} (?:minutes?|mins?))?(?: (?:to|for) (.+))?$`).exec(said);
   if (startMatch) {
-    const minutes = startMatch[1] ? parseInt(startMatch[1], 10) : DEFAULT_POMODORO_MINUTES;
+    const words: Record<string, number> = {
+      five: 5, ten: 10, fifteen: 15, twenty: 20, 'twenty five': 25,
+      thirty: 30, 'forty five': 45, fifty: 50, sixty: 60,
+    };
+    const minutes = startMatch[1]
+      ? /^\d+$/.test(startMatch[1]) ? parseInt(startMatch[1], 10) : words[startMatch[1]]
+      : DEFAULT_POMODORO_MINUTES;
     const label = startMatch[2]?.trim() || undefined;
-    if (!Number.isFinite(minutes) || minutes <= 0) return null;
+    if (!Number.isFinite(minutes) || minutes <= 0 || minutes > MAX_POMODORO_MINUTES) return null;
     return { action: 'start', minutes, label, mode: 'focus' };
   }
 

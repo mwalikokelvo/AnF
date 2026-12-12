@@ -37,6 +37,25 @@ export async function searchAudiusTracks(query: string, limit = 5): Promise<Audi
   }
 }
 
+/**
+ * A spoken Audius search, as its query, or null: "find me some free tracks
+ * by Sauti Sol on Audius", "search Audius for Sauti Sol", "find Sauti Sol on
+ * Audius". Naming Audius is what makes it this and not music discovery
+ * ("discover new music like Burna Boy") or a plain play request.
+ */
+export function parseAudiusRequest(lower: string): { query: string } | null {
+  const said = lower
+    .replace(/[.!?]+$/, '')
+    .trim()
+    .replace(/^(?:(?:can|could|would|will) you(?: please)?|please)[\s,]+/, '')
+    .replace(/[\s,]+(?:please|for me)$/, '');
+  const m = /^(?:search|look up) audius for (.+)$/.exec(said)
+    || /^(?:find|search for|show me|get me)(?: me)?(?: some)?(?: free)? (?:tracks|songs|music) by (.+?) on audius$/.exec(said)
+    || /^(?:find|search for|show me)(?: me)? (.+?) on audius$/.exec(said);
+  const query = m?.[1]?.trim().replace(/^(?:some|free)\s+/, '');
+  return query ? { query } : null;
+}
+
 /** Format results for speech. */
 export function formatAudiusResults(tracks: AudiusTrack[]): string {
   if (!tracks.length) return 'No tracks found on Audius.';
