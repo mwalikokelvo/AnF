@@ -555,6 +555,7 @@ impl Engine {
 
     /// One llama-server launch. The error flag is true only when the process
     /// exited during startup, which is what makes a CPU fallback worthwhile.
+    #[allow(clippy::too_many_arguments)]
     async fn try_start(
         &self,
         directory: &std::path::Path,
