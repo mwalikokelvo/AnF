@@ -38,6 +38,10 @@ but never release until he lifts the pause.
 
 - Multi-device "play on the other machine" for music (research: Spotify Connect). If AnF is linked to another AnF, offer to hand the current track over. UNVERIFIED if the link already supports this. (Grok research)
 
+- Sing-along view: say "sing along" and the current song's synced lyrics fill the window, the line being sung large and the next line dimmed, for karaoke at home; lyrics already load, this is the big-screen view (seen in Apple Music Sing and its new Selfie Sing, iOS 27.3, Dec 2026). UNVERIFIED whether the lyrics panel already has a full-window mode. (Grok Competitor Watch, Dec 11 PM)
+- All-time tab in the listening recap: the recap shows only this year; add an all-time list of top songs and artists from the same play history (Apple Music Lifetime Replay; Spotify Wrapped, Dec 2 2026). UNVERIFIED whether play seconds from earlier years are kept. (Grok Competitor Watch, Dec 11 PM)
+- "Goodnight" by voice: one phrase lowers the volume, starts a calm mix with a 30-minute sleep timer, and says tomorrow's first alarm or reminder; built from the sleep timer, mood mixes and alarms AnF already has (Gemini's new Calm app link, Dec 10 2026, and Alexa bedtime routines). (Grok Competitor Watch, Dec 11 PM)
+
 ## Queued
 
 
