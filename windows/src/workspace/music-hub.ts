@@ -278,18 +278,21 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  function isPrefetchFresh():boolean{
   return !!prefetched&&prefetched.id===nextPlayableId(true)&&Date.now()-prefetched.at<PREFETCHED_URL_MAX_AGE_MS;
  }
- /** Stop an armed crossfade and silence the standby element; the outgoing fade-out still completes and advances normally. Used whenever playback is paused, stopped, stepped, or the standby element errors mid-crossfade. */
+ /** Stop an armed crossfade and silence the standby element; the outgoing fade-out still completes and advances normally. Used whenever playback is paused, stopped, stepped, or the standby element errors mid-crossfade. The standby element is rewound too, so a later crossfade (or a resume after pausing mid-overlap) never restarts the next track part-way into its intro, and the one-time fade-in skip is dropped with the handoff it belonged to. */
  function abortCrossfade(){
   if(!crossfadeArmed)return;
   crossfadeArmed=false;
+  skipNextFadeIn=false;
   stopCrossfadeFade();
   prefetchAudio.pause();
   prefetchAudio.volume=0;
+  try{prefetchAudio.currentTime=0;}catch{/* No metadata yet; startCrossfade seeks again before playing. */}
  }
  /** Start the overlap: the next track (already warmed in the standby element) plays from silence up to full volume over the remaining fade window, while the current track fades out. Returns false when there is nothing fresh to start, so the caller keeps the old fade-out-then-start behaviour. */
  function startCrossfade(seconds:number):boolean{
   if(crossfadeArmed||!isPrefetchFresh())return false;
   prefetchAudio.volume=0;
+  try{prefetchAudio.currentTime=0;}catch{/* No metadata yet; the element starts from its loaded position. */}
   prefetchAudio.playbackRate=prefs.speed;
   ensurePreservesPitch(prefetchAudio,true);
   crossfadeArmed=true;
@@ -298,7 +301,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
  /** Hand the next track over from the standby element to the main element at the position it has already reached, so the overlap becomes a continuous track change instead of a restart. The incoming track starts at full volume — it already faded in on the standby element — so resume() skips its fade-in once. */
  async function completeCrossfade(){
-  if(!crossfadeArmed||!prefetched)return;
+  if(!crossfadeArmed)return;
+  // The prefetch can vanish mid-overlap (dropped as stale, or cleared by a track change): advance normally instead of stalling silently at the end of the track, since the fade-end and ended handlers route here instead of step() while a crossfade is armed.
+  if(!prefetched){abortCrossfade();void step(1,true);return;}
   const id=prefetched.id;
   const next=tracks.find(t=>t.id===id);
   crossfadeArmed=false;
@@ -1357,7 +1362,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
 
  /** Resolve the next track and warm it in the standby element while the current track still plays. Stale results are dropped after the await: the epoch check catches a track change (select() bumps it), and the nextPlayableId(true) re-check catches any other change to what plays next. */
  async function prefetchNext(){
-  if(!current||audio.paused)return;
+  if(crossfadeArmed||!current||audio.paused)return;
   // A stale entry must not block a fresh prefetch after a long pause.
   if(prefetched&&Date.now()-prefetched.at>=PREFETCHED_URL_MAX_AGE_MS)clearPrefetch();
   const id=nextPlayableId(true);
@@ -1386,15 +1391,17 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }
  }
 
- /** Drop a stale prefetch and free the standby element. Called on every track change the prefetch does not belong to. */
+ /** Drop a stale prefetch and free the standby element. Called on every track change the prefetch does not belong to. Dropping the prefetch mid-overlap aborts the crossfade too, or the standby element would keep playing a track nothing will hand over; the handoff itself clears crossfadeArmed before select() reaches here, so it is never cut off. */
  function clearPrefetch(){
+  abortCrossfade();
   prefetched=undefined;
   prefetchAudio.removeAttribute('src');
   prefetchAudio.load();
  }
 
  function maybePrefetchNext(){
-  if(!current||audio.paused||playbackState==='ended'||playbackState==='error')return;
+  // While the overlap plays the standby element is busy; a prefetch tick must not clear or replace it.
+  if(crossfadeArmed||!current||audio.paused||playbackState==='ended'||playbackState==='error')return;
   if(shouldPrefetchNext(duration()-audio.currentTime,duration()))void prefetchNext();
  }
 
@@ -1418,6 +1425,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  async function select(track:AudioTrack,play=true,position?:number){
+  // A direct track change silences an armed crossfade up front: ensurePlayable() below can take a while, and the standby element must not keep playing the wrong track meanwhile. The crossfade handoff clears crossfadeArmed before calling select(), so this never cuts the handoff off (and never clears its fade-in skip).
+  abortCrossfade();
   const token=prefetchGuard.bumpEpoch();
   // A prefetched stream is trusted only while fresh; a stale one is dropped and the track resolves again below.
   if(prefetched&&prefetched.id===track.id&&Date.now()-prefetched.at<PREFETCHED_URL_MAX_AGE_MS){
@@ -1425,16 +1434,18 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }
   clearPrefetch();
   track=await ensurePlayable(track);
-  if(prefetchGuard.isStale(token))return;
+  if(prefetchGuard.isStale(token)){skipNextFadeIn=false;return;}
   // A catalogue clip URL must never reach the element, by any path (an old
   // library row, an imported M3U): iTunes serves nothing but the 30 s preview
   // from this host, so there is no full song to fall back to here.
   if(isClipOnlyTrack(track)){
    report('"'+track.title+'" only has a 30-second preview clip, so it was not played.');
+   skipNextFadeIn=false;
    return;
   }
   if(track.blob&&track.blob.size>0&&!isAudioContentType(track.blob.type)){
    report('"'+track.title+'" is stored as '+(track.blob.type||'unknown data')+', not audio, so it cannot be played. Remove it from your library.');
+   skipNextFadeIn=false;
    return;
   }
   // A remote stream that goes straight to the <audio> element must be audio
@@ -1444,6 +1455,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   // pasted-link flow already uses. Inconclusive answers still play, as before.
   if(track.streamUrl&&!(track.blob&&track.blob.size>0)&&playsDirectInElement(track.streamUrl)&&!(await isPlayableDirectStream(track.streamUrl))){
    report(NOT_AUDIO_MESSAGE);
+   skipNextFadeIn=false;
    return;
   }
   pause();
@@ -1568,7 +1580,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   paint();
   save();
   renderQueue();
-  if(play&&!prefetchGuard.isStale(token))await resume();
+  if(play&&!prefetchGuard.isStale(token))await resume();else skipNextFadeIn=false;
   maybePrefetchNext();
  }
 
