@@ -87,6 +87,13 @@ but never release until he lifts the pause.
 - Gap Recovery (Grok, Dec 10 evening), on `integration/grok-kevo`: Music Hub play queue by voice (Queued item) — "add Hello to the queue" / "queue up Hello", "play Hello next", "what's next" / "what's in the queue", "clear the queue" (3662e362). Also fixes three mis-hearings: "add Hello to the queue" made a playlist called "queue", "add this song to the queue" saved to a playlist "the queue", "play Hello next" searched for "Hello next". Library tracks only. New kevo-queue.ts, tests/kevo-voice-queue.test.ts (19). `npm test` 1551 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
 - Test Writer (Grok, Dec 10 evening), on `integration/grok-kevo`: tests for the staged snooze/seek wiring (87fdb5a8) and spelled-out dice counts (7e56fa37). Two bugs reproduced with failing tests, then fixed: (1) snoozing a daily reminder that had just gone off left two daily reminders the next day (5e388a17, local store); (2) "Go back 10 seconds." with the full stop speech-to-text adds was not understood (62996ca4). New: kevo-snooze-recurring.test.ts, kevo-voice-punctuation.test.ts. `npm test` 1532 pass, 0 fail; typecheck clean.
 
+## Needs attention (Grok Bug Fix, Dec 11 evening, 2026)
+
+- Staging CI on c257ef49 (draft PR #363): every leg green except "Android emulator smoke" (run 48873537049), which failed in "Build unsigned release and debug packages" because Maven Central answered HTTP 429 Too Many Requests while Gradle fetched kotlin-stdlib 2.2.10, httpmime 4.5.6 and commons-io 2.16.1. Not a code fault; no code changed. "Android packages" built the same commit fine. Kelvin/Kevo: re-run that one job before merging #363.
+- Windows leg passed on c257ef49 and on main 2e19c3a2 since the drop-inbox race fix (86c3dd2a); keep watching a few more runs.
+- Spelled-out dice counts eleven to twenty ("roll twenty dice", Kelvin's yes on Dec 10) are finished on staging (7e56fa37, tests in kevo-dice.test.ts and kevo-voice-punctuation.test.ts) and not yet on main (waiting on #363). UNVERIFIED by voice on a real desktop.
+- No bug taken this run: CI on main is green in all three repos, there are no open issues, and Queued holds no item a bot can take. Local check on c257ef49: `npm test` 1626 pass, 0 fail; `tsc --noEmit` clean; `vite build` OK.
+
 ## Needs attention (Grok Test Writer, Dec 11 PM, 2026)
 
 - Kelvin/Kevo to decide: "half volume" / "set the volume to half" halves the current volume (40% becomes 20%), where Siri and Alexa set 50%. Not changed. "louder by 0" raises the volume by 1%.
