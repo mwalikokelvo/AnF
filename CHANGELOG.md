@@ -1,4 +1,4 @@
-## Unreleased — 0.1.67 (release paused by Kelvin)
+## 0.1.67 — 2026-12-11
 
 - SponsorBlock skips in YouTube music: when a YouTube track starts, the player looks up its sponsor/intro segments from the SponsorBlock community database and jumps past them during playback; a missing or failed lookup simply means no skipping, and the lookup only runs while "Online lookups" is on. Covered by `windows/tests/sponsorblock.test.ts`; `https://sponsorblock.info` added to the CSP connect-src in `tauri.conf.json`. Not heard on a real desktop.
 - Vendor the UI UX Pro Max skill (`nextlevelbuilder/ui-ux-pro-max-skill`, MIT, commit `95b29e8`) into `build-loop/` as `vendor/ui-ux-pro-max.md`: a searchable design-intelligence database (UI styles, color palettes, font pairings, chart types, UX guidelines) with a prompt → reasoning → design-search → code → checklist workflow and a design-system generator, for use when designing, building, reviewing, or fixing interfaces. Bundle now 81 skills from twelve sources, 86/200 files, ~17 MB / 30 MB, description 1005/1024. Only the main `ui-ux-pro-max` skill is vendored, not the repo's other six sub-skills.
