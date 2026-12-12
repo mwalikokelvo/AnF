@@ -123,6 +123,9 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
+- Grok (Dec 12): three voice features on integration/grok-kevo — step-by-step explanations, timed music mixes, goodnight routine. Tests: npm test 1653 pass / 1 fail (pre-existing or env). UNVERIFIED on real desktop with voice and Music Hub.
+
+
 - (none)
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
