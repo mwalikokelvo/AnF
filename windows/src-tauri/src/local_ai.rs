@@ -593,12 +593,13 @@ impl Engine {
         let plan = if residency_args {
             let mut system = sysinfo::System::new();
             system.refresh_memory();
+            system.refresh_cpu_all();
             Some(launch_plan(
                 profile,
                 use_vulkan,
                 system.total_memory(),
                 std::fs::metadata(model).map(|m| m.len()).unwrap_or(0),
-                sysinfo::System::physical_core_count(),
+                system.physical_core_count(),
             ))
         } else {
             None
