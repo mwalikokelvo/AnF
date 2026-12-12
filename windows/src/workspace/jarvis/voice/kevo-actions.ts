@@ -3485,8 +3485,8 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   delete: ['remove', 'clear', 'cancel'], remove: ['cancel'],
   done: ['complete'], finish: ['complete'], finished: ['complete'],
   check: ['status', 'list'], more: ['extend', 'add'], extra: ['extend', 'add'],
-  longer: ['extend'], focus: ['pomodoro'], concentrate: ['pomodoro'], break: ['pomodoro'],
-  bed: ['sleep', 'alarm'], morning: ['briefing', 'alarm'], daily: ['briefing', 'habit'],
+  longer: ['extend'], focu: ['pomodoro'], concentrate: ['pomodoro'], break: ['pomodoro'],
+  bed: ['sleep', 'alarm'], morn: ['briefing', 'alarm'], daily: ['briefing', 'habit'],
   agenda: ['briefing'], summary: ['briefing', 'wikipedia'],
   capable: ['help', 'capability'], ability: ['help'], speak: ['voice', 'tell'],
   launch: ['open', 'app'], start: ['open', 'play'],
@@ -3494,12 +3494,12 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   video: ['youtube'], watch: ['youtube', 'video'],
   price: ['quote', 'crypto', 'stock'], cost: ['price'],
   bitcoin: ['crypto'], ethereum: ['crypto'], btc: ['crypto'],
-  dollar: ['currency', 'convert'], euro: ['currency', 'convert'], shilling: ['currency', 'convert'],
+  dollar: ['currency', 'convert'], euro: ['currency', 'convert'], shill: ['currency', 'convert'],
   exchange: ['currency'], mile: ['units'], kilometre: ['units'], kilometer: ['units'],
   rain: ['weather'], temperature: ['weather'], charge: ['battery', 'charging'],
   storage: ['system', 'status'], memory: ['system', 'status', 'fact'],
   uptime: ['system', 'status'], overall: ['system', 'status'],
-  christmas: ['holiday', 'days'], easter: ['holiday', 'days'], holiday: ['days'],
+  christma: ['holiday', 'days'], easter: ['holiday', 'days'], holiday: ['days'],
   random: ['pick', 'number'], phonetic: ['spell', 'nato'], alphabet: ['spell'],
   lyric: ['lyrics'], words: ['lyrics', 'word'], new: ['discover'],
   similar: ['recommend', 'similar'], recommend: ['similar'], free: ['audius'],
@@ -3509,12 +3509,12 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   generate: ['password'], address: ['ip', 'site'], tip: ['advice'],
   football: ['sports', 'scores'], score: ['sports'], premier: ['sports'], ticker: ['stock'],
   transcript: ['transcribe'], screen: ['view'], remind: ['reminder'],
-  countdown: ['timer'], count: ['timer', 'stopwatch'], lap: ['stopwatch'], elapsed: ['stopwatch', 'time'],
-  clock: ['time', 'alarm'], whole: ['all', 'clear'], everything: ['all', 'clear', 'forget'],
+  countdown: ['timer'], count: ['timer', 'stopwatch'], lap: ['stopwatch'], elaps: ['stopwatch', 'time'],
+  clock: ['time', 'alarm'], whole: ['all', 'clear'], everyth: ['all', 'clear', 'forget'],
   read: ['list', 'read'], paus: ['pause'],
   artist: ['music', 'track'], genre: ['music'], mix: ['music'], queue: ['music', 'dj'],
   mood: ['dj', 'mood'], workout: ['dj', 'mood'], chill: ['dj', 'mood'],
-  party: ['dj', 'mood', 'playlist'], stats: ['listening', 'stats'],
+  party: ['dj', 'mood', 'playlist'], stat: ['listening', 'stats'],
   listen: ['listening', 'stats'], most: ['listening'], find: ['search'],
   capability: ['help'],
 };
@@ -3667,13 +3667,15 @@ export function needsBroaderTools(reply: { text?: string; tool_calls?: { name: s
   const calls = reply.tool_calls ?? [];
   if (calls.some((c) => !ACTION_MAP.has(c.name))) return true;
   if (calls.length > 0) return false;
-  const text = (reply.text ?? '').trim();
+  const text = (reply.text ?? '').trim().replace(/\u2019/g, "'");
   if (!text) return true; // silence may mean the needed tool was pruned away
+  if (/can't help but\b/i.test(text)) return false; // idiom, not a refusal
   return (
     /\b(?:i )?(?:can(?:not|'t)|am not able to|am unable to|not able to|unable to) (?:do|help|perform|access|open|play|set|create|control|use)\b/i.test(text) ||
+    /^sorry,? i can(?:not|'t)\.?$/i.test(text) ||
     /\b(?:that's|that is) not something i can do\b/i.test(text) ||
-    /\bi (?:don't|do not) (?:know how to|have (?:a |the )?(?:tool|ability|access|function))\b/i.test(text) ||
-    /\bno tool\b/i.test(text)
+    /\bi (?:don't|do not) (?:know how to (?!thank)|have (?:a |the )?(?:tool|ability|access|function))\b/i.test(text) ||
+    /\bno tool (?:is )?(?:available|exists|for that)\b/i.test(text)
   );
 }
 

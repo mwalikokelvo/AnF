@@ -402,7 +402,11 @@ const jarvisActionContext: JarvisActionContext = {
       // Parts are buffered per attempt and flushed only for the accepted
       // attempt, so a discarded "I can't" is never spoken before a retry.
       let parts:string[]=[];
-      const off=await listen<{id:number;text:string}>('kevo-reply-part',e=>{if(e.payload.id===id)parts.push(e.payload.text);});
+      let streaming=false;
+      const off=await listen<{id:number;text:string}>('kevo-reply-part',e=>{
+        if(e.payload.id!==id)return;
+        if(streaming)options?.onPart?.(e.payload.text);else parts.push(e.payload.text);
+      });
       try{
         // Pruned tools first (~800 tokens, not the full ~7,800): only a reply
         // that cannot act, or names a tool that does not exist, retries with
@@ -410,13 +414,18 @@ const jarvisActionContext: JarvisActionContext = {
         // A request matching almost nothing starts broad instead of guessing.
         let res:KevoAskReply|string='';
         const first=await kevoPrompt(query,options?.history??[],KEVO_TOOL_LIMIT);
-        const limits=first.topScore<12
-          ?[KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY]
-          :[KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY];
-        for(const limit of limits){
+        const limits=options?.answerOnly
+          ?[KEVO_TOOL_LIMIT]
+          :first.topScore<12
+            ?[KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY]
+            :[KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY];
+        for(const [attempt,limit] of limits.entries()){
           if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
           parts=[];
+          // Last attempt (or answer-only) cannot retry, so stream it live.
+          streaming=attempt===limits.length-1;
           const prompt=limit===KEVO_TOOL_LIMIT?first:await kevoPrompt(query,options?.history??[],limit);
+          if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
           res = await invoke<KevoAskReply | string>('kevo_ask',{
             id,
             query:options?.answerOnly?query+ANSWER_ONLY_NOTE:query,

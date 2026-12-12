@@ -314,7 +314,7 @@ pub struct Engine {
     reply_lock: tokio::sync::Mutex<()>,
     /// Serializes start(): preload and a question racing must not sweep
     /// each other's freshly spawned server.
-    start_lock: tokio::sync::Mutex<()>,
+    start_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
     device: Mutex<Option<String>>,
 }
 impl Engine {
@@ -349,7 +349,7 @@ impl Engine {
     }
 
     pub async fn start(&self, profile: &str, context:usize) -> Result<(String, String), String> {
-        let _starting = self.start_lock.lock().await;
+        let starting = std::sync::Arc::new(self.start_lock.clone().lock_owned().await);
         {
             let mut current = self.process.lock().unwrap();
             if let Some(p) = current.as_mut() {
@@ -389,7 +389,15 @@ impl Engine {
         // Clear any orphan from a previous AnF that died ungracefully, or its
         // resident model starves this load on small-RAM machines.
         let sweep_exe = exe.clone();
-        let _ = tokio::task::spawn_blocking(move || kill_orphan_servers(&sweep_exe)).await;
+        // The blocking sweep shares the start guard: if this start future is
+        // cancelled mid-sweep, the lock stays held until the sweep ends, so
+        // it can never kill the next start's freshly spawned server.
+        let sweep_guard = starting.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _held = sweep_guard;
+            kill_orphan_servers(&sweep_exe)
+        })
+        .await;
         let mut last_error = String::new();
         for &use_vulkan in startup_attempts(has_vulkan_device()) {
             match self

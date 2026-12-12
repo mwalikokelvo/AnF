@@ -1050,6 +1050,11 @@ describe('Kevo tool-schema pruning', () => {
     // False positives must not burn a broader/full generation.
     assert.equal(needsBroaderTools({ text: "I can't believe how warm it is." }), false);
     assert.equal(needsBroaderTools({ text: "I don't have a favourite, but try the blue one." }), false);
+    assert.equal(needsBroaderTools({ text: "I can't help but notice how warm it is." }), false);
+    assert.equal(needsBroaderTools({ text: 'No tool is needed for that; the answer is four.' }), false);
+    assert.equal(needsBroaderTools({ text: "I don't know how to thank you enough." }), false);
+    assert.equal(needsBroaderTools({ text: "Sorry, I can't." }), true);
+    assert.equal(needsBroaderTools({ text: 'I can\u2019t do that.' }), true);
   });
 
   it('held-out paraphrases keep their tools', () => {
