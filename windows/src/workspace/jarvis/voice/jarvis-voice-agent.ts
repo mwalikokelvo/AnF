@@ -51,7 +51,7 @@ import { parseLikedRequest } from "./kevo-liked";
 import { parseLastSongRequest } from "./kevo-last-song";
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
 import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
-import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
+import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, parseTimedMoodRequest, timedQueueLimit, type Mood } from './kevo-dj';
 import { buildArtistRadioQueue, formatArtistRadioReply, isArtistRadioRequest } from './kevo-artist-radio';
 import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
 import { parseDiscoveryRequest, discoverMusic, formatDiscoveryReply } from './kevo-discovery';
@@ -91,6 +91,7 @@ import {
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
+import { startStepByStep, currentStep, nextStep, previousStep, explainMath, clearSession, getSession } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
@@ -667,6 +668,23 @@ export class JarvisVoiceAgent {
     // arithmetic, whose percent-of and four operations this does not repeat.
     const advanced = advancedCalc(lower);
     if (advanced) return done('advanced_calc', advanced);
+
+    // Step-by-step: "explain step by step 2 + 3 * 4", "show the working for 12 divided by 4 times 3".
+    // Only when the working can really be shown; anything else goes on to the AI as before.
+    if (/\b(step by step|show the working|explain the steps|steps for)\b/.test(lower)) {
+      const steps = explainMath(lower);
+      if (steps.length) {
+        clearSession();
+        startStepByStep(lower, steps);
+        return done('step_by_step', currentStep() || 'Here is the working, sir.');
+      }
+    }
+    // While an explanation is open: only the bare words, so "next song", "go back 10 seconds" and "repeat this song" still reach music.
+    if (getSession()) {
+      if (/^(?:next|next step|go on|continue)$/.test(lower)) return done('step_by_step', nextStep() || 'That was the last step, sir.');
+      if (/^(?:go back|back|previous step|step back)$/.test(lower)) return done('step_by_step', previousStep() || 'Already at the first step, sir.');
+      if (/^(?:repeat|repeat (?:that|the|this) step)$/.test(lower)) return done('step_by_step', currentStep() || 'No active explanation, sir.');
+    }
 
     return null;
   }
@@ -1669,6 +1687,43 @@ export class JarvisVoiceAgent {
     // DJ / mood queue: "play something upbeat", "play a chill mix", "DJ for my workout".
     // Before the generic "play X" branch below, or "play something upbeat" would be heard as a search for that phrase.
     // After recommendations, or "play something like this" would be heard as a mood request.
+    // Goodnight routine: lowers volume, calm mix, sleep timer, mentions next alarm.
+    if (/^good ?night(?:,? (?:kevo|sir))?$/.test(lower.trim().replace(/[.!]+$/, ''))) {
+      if (this.context.setMusicVolume) {
+        this.context.setMusicVolume({ kind: 'set', level: 20 });
+      }
+      if (this.context.playTracks && this.context.getMusicLibrary) {
+        const library = this.context.getMusicLibrary();
+        const built = buildMoodQueue('sleep', library, 5);
+        if (built.queue.length) await this.context.playTracks(built.queue);
+      }
+      setSleepTimer(30, () => {
+        if (this.context.pauseMusic) this.context.pauseMusic();
+      });
+      const alarms = await listAlarms();
+      const reply = `Good night, sir. Volume lowered, calm mix started with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
+      return { handled: true, actionName: 'goodnight', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Timed mixes: "play 30 minutes of chill music"
+    const timed = parseTimedMoodRequest(lower);
+    if (timed) {
+      if (!this.context.playTracks) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: 'A timed mix needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const library = this.context.getMusicLibrary ? this.context.getMusicLibrary() : [];
+      const limit = timedQueueLimit(timed.minutes);
+      const built = buildMoodQueue(timed.mood, library, limit);
+      if (!built.queue.length) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: formatMoodQueueReply(timed.mood, built) + ` for about ${timed.minutes} minutes.`, status: 'failure', verified: false };
+      }
+      const played = await this.context.playTracks(built.queue);
+      if (!played.ok) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: 'I built a timed mix, sir, but the Music Hub could not queue it.', status: 'failure', verified: false };
+      }
+      return { handled: true, actionName: 'dj_mood_queue', speechReply: formatMoodQueueReply(timed.mood, built) + ` Aimed at about ${timed.minutes} minutes.`, status: 'success', verified: true, data: { mood: timed.mood, minutes: timed.minutes, count: played.count } };
+    }
+
     const moodReq: Mood | null = parseMoodRequest(lower);
     if (moodReq) {
       if (!this.context.playTracks) {
