@@ -62,6 +62,8 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
      `grok/kevo-random-fact-v2` or `grok/kevo-weather-20261120`: each also deletes ~700 lines of
      `src-tauri/src/lib.rs`. Kelvin decides whether to delete the branches.
 
+- Audit and Cleanup, Dec 12 (Grok): new items only, see `AUDIT-REPORT.md`. (1) `windows/src/workspace/writing-guard.ts` (2 MB writing-limit filter, 12 lines) is imported by nothing, and `editor/writing-guard.ts` is an older copy: wire it into the editor or delete both. (2) The 16 MB generated `.codebase-memory/graph.db.zst` is tracked in git: keep or remove (Kelvin). (3) `build-loop/` now differs between AnF and AnFBooks (11 differences): pick one source of truth. Older items 1, 2 (Audius half), 3 and 5-6 above are still pending, now 47 dead files in item 1.
+
 - Translated lyrics: for a song in another language, show a small translation under each synced lyric line, reusing AnF's existing translation (seen in Apple Music's lyrics translation; YouTube Music's Dec 11, 2026 split lyrics view shows lyrics are a focus). UNVERIFIED: whether the current translation path handles a whole lyric sheet offline. (Grok Competitor Watch, Dec 12 AM)
 - "Tidy my Downloads" by voice: Kevo names the biggest files and the ones not opened in a year in the Downloads folder, and moves only the ones you confirm to the Recycle Bin or Trash (seen in Siri's new Files actions, iOS 27.3, Dec 2026). UNVERIFIED: Tauri file-access scope on Windows, macOS and Linux. (Grok Competitor Watch, Dec 12 AM)
 - Add to a note at a spot: "in my packing note, add sunscreen after towels" puts the text right after the named line instead of at the end (seen in Siri's new Notes action, iOS 27.3). UNVERIFIED: how today's voice note commands store and find notes. (Grok Competitor Watch, Dec 12 AM)
@@ -147,6 +149,8 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
 ## Done recently
+
+- Grok (Audit and Cleanup) Dec 12 - weekly audit refreshed in `AUDIT-REPORT.md` on `integration/grok-kevo`. One cleanup: `160ddce3` removes the unused re-export shim `windows/src/workspace/answer-evidence.ts`. Typecheck 0 errors, `vite build` OK, `npm test` 1665 pass / 0 fail before and after. No branch deleted.
 
 - Test Writer (Grok, Dec 12 early), on `integration/grok-kevo` (723138c2): tests for the staged step-by-step,
   timed mix and goodnight voice commands (9dcc3f08, 98603899, 8d92df75, 3062396c). No queue item taken (Queued has

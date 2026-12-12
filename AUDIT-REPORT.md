@@ -1,5 +1,48 @@
 # AUDIT-REPORT.md — AnF (weekly audit and cleanup)
 
+## Week of Dec 12, 2026 (Grok, Audit and Cleanup)
+
+Run: Saturday Dec 12, 2026 (America/Los_Angeles). Branch `integration/grok-kevo`. Audited staging at `0a958cc6`
+and `main` at `9b94f8e6`. Nothing was deleted except the one file in "Cleanup landed". No branch was deleted.
+Workflows, licences, prices, paywalls and secrets were not touched.
+
+**Staging vs main drift:** staging is 20 commits behind main (build-loop design skills, queue-only docs #375-#388,
+first-run readiness gate #378) and 11 commits ahead (Grok voice batches, PR #381). Main was not merged into staging
+(COORDINATION does not ask for it); all tests below are on staging as is.
+
+### Tests (cd windows)
+- Before: `tsc --noEmit` 0 errors, `npm test` 1665 pass / 0 fail.
+- After the cleanup: `tsc --noEmit` 0 errors, `vite build` OK, `npm test` 1665 pass / 0 fail.
+- Not run: `cargo test`, `npm run test:e2e`.
+
+### Cleanup landed
+| Commit | Cleanup | Tests |
+|---|---|---|
+| `160ddce3` | Removed `windows/src/workspace/answer-evidence.ts`, a 2-line re-export of `shared/domain/answer-evidence` that nothing imports (the tests import the shared file directly). | tsc 0, vite OK, 1665/0 |
+
+### New since Dec 9
+- Decided and done on main: `scripts/fix-domain-imports.py`, `graphify-out/` and `continuations/` were deleted (#374).
+  Dice duplicate consolidated on staging (`kevo-fun.ts` kept). `kevo-routines.ts` is now wired (#362), so it is no longer dead.
+- Dead island in the old domain folders: **47 files** now (was 44), regenerated with a path-resolving importer scan
+  (includes `audio/music-hub.ts`, `audio-studio.ts`, `reader/reader.ts`, `library.ts`, `storage/vault-panel.ts` and others;
+  three exact copies `audio-library.ts`, `lyrics.ts`, `encrypted-pack.ts` remain). Count grew because of the stricter scan, not new files.
+- `grok/*` branches: 104 (unchanged), 96 with commits not in main. No new `grok/*` branch since Dec 9.
+- Open PRs: #381 (staging batch), #389 (tool-schema pruning), #375 (queue). None touched.
+- `build-loop/` is no longer byte-identical between AnF and AnFBooks (11 differences found with `diff -rq`, for example `NOTICE.md`, `scripts/install.py`). AnF main also adopted new design skills (#383, #388), so the two copies will drift further. Dedup now means picking one source of truth.
+- New unreferenced file: `windows/src/workspace/writing-guard.ts` is 12 lines of live-looking code (2 MB writing limit filter) that nothing imports; an older copy sits in `editor/writing-guard.ts`. Not removed: it may be an unwired safeguard. **Proposed:** wire it into the editor or delete both.
+- Generated 16 MB `.codebase-memory/graph.db.zst` is tracked (since Nov 9). Not removed: Kelvin decides.
+
+### Still pending (not re-proposed; Kelvin has not decided)
+1. Remove the 47-file dead island in the old domain folders (and the 3 exact copies in it).
+2. Audius: one client (`audius.ts` vs `jarvis/voice/audius-search.ts`, each with its own `AudiusTrack`).
+3. `KevoVisionCard.ts`, `reader/bionic-spotlight.ts`, `reader/concept-simulator.ts`, `reader/spatial-scrubber.ts`, `audio/audius-provider.ts`: wire or remove.
+4. `build-loop/` duplicated across AnF and AnFBooks.
+5. The 96 unlanded `grok/*` branches (delete the superseded ones?); stranded `grok/rust-vault-callout-blocks` and `grok/kevo-focus-dj-context-2026-12`; never merge `grok/kevo-random-fact-v2` or `grok/kevo-weather-20261120`.
+
+---
+
+# Previous report: Dec 9, 2026 (kept for history; statuses above are current)
+
 Run: Grok (Audit and Cleanup), Dec 9, 2026 (America/Los_Angeles). Branch: `integration/grok-kevo`.
 Audited: `main` at `52c46803` and staging `integration/grok-kevo`. Nothing was deleted except the
 files in "Cleanups landed". No branch was deleted. Workflows, licences, prices, paywalls and
