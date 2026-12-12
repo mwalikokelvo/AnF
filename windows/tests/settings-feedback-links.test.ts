@@ -32,6 +32,12 @@ test('tip jar is the voluntary Ko-fi link and nothing is locked behind it', () =
   assert.match(section, /nothing is locked/);
 });
 
+test('no-GitHub fallback is the dedicated apps email, never a personal address', () => {
+  assert.match(section, /alwaysnforeverapps@gmail\.com/);
+  assert.match(section, /mailto:alwaysnforeverapps@gmail\.com/);
+  assert.doesNotMatch(section, /address on the Ko-fi page/);
+});
+
 test('external links open in the system browser through Bridge.openUrl', () => {
   // Without the Tauri shell/opener plugin a target="_blank" anchor opens inside a bare app
   // window (Windows) or does nothing (Linux), so every other external link in the app goes
