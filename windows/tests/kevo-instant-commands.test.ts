@@ -35,16 +35,16 @@ const realFetch = globalThis.fetch;
 
 before(() => {
   globalThis.fetch = (async (url: string) => {
-    const u = String(url);
+    const host = new URL(String(url)).hostname;
     const json = async () => {
-      if (u.includes('dictionaryapi.dev')) {
+      if (host === 'api.dictionaryapi.dev') {
         return [{ word: 'acedia', meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'Spiritual sloth.' }] }] }];
       }
-      if (u.includes('frankfurter')) return { rate: 129.5, base: 'USD', quote: 'KES', date: '2026-12-12' };
-      if (u.includes('audius')) {
+      if (host === 'api.frankfurter.dev') return { rate: 129.5, base: 'USD', quote: 'KES', date: '2026-12-12' };
+      if (host === 'api.audius.co') {
         return { data: [{ id: 't1', title: 'Suzanna', user: { name: 'Sauti Sol' } }] };
       }
-      if (u.includes('itunes.apple.com')) return { results: [] };
+      if (host === 'itunes.apple.com') return { results: [] };
       return {};
     };
     return { ok: true, status: 200, json, text: async () => '' };
