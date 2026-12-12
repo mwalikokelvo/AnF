@@ -110,7 +110,42 @@ const PROFILE_CATALOG: Array<Omit<ModelWeightProfile, 'downloadStatus'>> = [
     description: 'Single unified local model: DeepSeek V4 Pro Qwen3.5 9B Uncensored (5.78 GB, Q4_K_M). Verified SHA-256.',
     recommendedRole: 'chat',
   },
+  {
+    id: 'qwen3.5-4b',
+    name: 'Qwen3.5 4B (Unsloth UD-Q4_K_XL)',
+    family: 'qwen',
+    architecture: 'Qwen3.5 4B',
+    quant: 'UD-Q4_K_XL',
+    sizeBytes: 2_912_109_728,
+    sha256: 'b252c5610a42ca82d20fe2a12813e9d069eed89292907e26c783eeb0bc961bc7',
+    minRamGb: 6,
+    bucketUrl: 'https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-UD-Q4_K_XL.gguf',
+    huggingFaceRepo: 'unsloth/Qwen3.5-4B-GGUF',
+    description: 'Always-on brain for machines up to 12 GB RAM or integrated graphics (2.91 GB, UD-Q4_K_XL). Routine tool choice; hard questions escalate to the 9B when it is downloaded. Verified SHA-256.',
+    recommendedRole: 'fast',
+  },
 ];
+
+/** Profile ids, named once so the tier rule and first-run setup agree. */
+export const ESCALATION_PROFILE_ID = 'deepseek-v4-pro-qwen3.5-9b';
+export const ALWAYS_ON_PROFILE_ID = 'qwen3.5-4b';
+/** At or below this much RAM the 4B is the default brain (Kelvin's 8.3 GB laptop OOMs the 9B on integrated Vulkan). */
+export const ALWAYS_ON_MAX_RAM_GB = 12;
+
+/**
+ * Deterministic hardware-aware brain choice (first-run readiness gate):
+ * unknown RAM or <=12 GB -> always-on 4B; more RAM -> 9B. The 9B stays
+ * available as escalation on every machine; it is never silently swapped in
+ * or out — the setup card states which brain was chosen and why.
+ */
+export function chooseBrainProfileId(totalRamGb: number): string {
+  return totalRamGb > ALWAYS_ON_MAX_RAM_GB ? ESCALATION_PROFILE_ID : ALWAYS_ON_PROFILE_ID;
+}
+
+/** Engine profile name Rust accepts for a catalog profile (routine work runs as 'balanced'). */
+export function engineProfileId(profileId: string): string {
+  return profileId === ALWAYS_ON_PROFILE_ID ? 'balanced' : ESCALATION_PROFILE_ID;
+}
 
 export function validateHuggingFaceUrl(url: string): boolean {
   try {
@@ -167,26 +202,28 @@ export function evaluateHardwareTier(info: {
   const cores = info.cpuCores ?? 4;
   const recommendedThreads = Math.max(1, Math.min(cores, 8));
 
+  const modelId = chooseBrainProfileId(ram);
   return {
     totalRamGb: ram,
     availableRamGb: info.availableRamGb ?? Math.max(1, Math.round(ram * 0.6)),
     cpuCores: cores,
-    recommendedTier: 'quality',
-    recommendedModelId: 'deepseek-v4-pro-qwen3.5-9b',
+    recommendedTier: modelId === ESCALATION_PROFILE_ID ? 'quality' : 'balanced',
+    recommendedModelId: modelId,
     recommendedThreads,
     avx2Supported: avx2,
   };
 }
 
 /** Returns the official recommended profile corresponding to a chosen tier. */
-export function getRecommendedProfileForTier(_tier: ModelTier): ModelWeightProfile {
-  return OFFICIAL_PROFILES[0];
+export function getRecommendedProfileForTier(tier: ModelTier): ModelWeightProfile {
+  const id = tier === 'quality' ? ESCALATION_PROFILE_ID : ALWAYS_ON_PROFILE_ID;
+  return OFFICIAL_PROFILES.find(p => p.id === id) || OFFICIAL_PROFILES[0];
 }
 
 const resolveProfileId = (id?: string): string => {
-  if (!id || id === 'deepseek-v4-pro-qwen3.5-9b') return 'deepseek-v4-pro-qwen3.5-9b';
-  // Map any old alias profile to the new model without error
-  return 'deepseek-v4-pro-qwen3.5-9b';
+  if (id === ALWAYS_ON_PROFILE_ID || id === 'fast' || id === 'balanced' || id === 'qwen3-0.6b-fast' || id === 'qwen3-1.7b-balanced') return ALWAYS_ON_PROFILE_ID;
+  // The 9B and every legacy escalation alias resolve to the escalation brain.
+  return ESCALATION_PROFILE_ID;
 };
 
 /**
@@ -273,8 +310,8 @@ export function createLocalAiManager(options?: {
       return OFFICIAL_PROFILES;
     },
 
-    getProfilesByFamily(_family: 'deepseek' | 'kimi' | 'qwen'): ModelWeightProfile[] {
-      return OFFICIAL_PROFILES;
+    getProfilesByFamily(family: 'deepseek' | 'kimi' | 'qwen'): ModelWeightProfile[] {
+      return OFFICIAL_PROFILES.filter(p => p.family === family);
     },
 
     getActiveProfile(): ModelWeightProfile {
@@ -289,8 +326,8 @@ export function createLocalAiManager(options?: {
       return evaluateHardwareTier({ totalRamGb: systemRamGb });
     },
 
-    selectTier(_tier: ModelTier): void {
-      activeProfileId = OFFICIAL_PROFILES[0].id;
+    selectTier(tier: ModelTier): void {
+      activeProfileId = getRecommendedProfileForTier(tier).id;
     },
 
     checkSystemMemory() {
@@ -358,23 +395,23 @@ export function createLocalAiManager(options?: {
       if (!options?.invokeFn) {
         throw new Error('The offline model runtime is not connected, so no answer was generated.');
       }
-      const active = OFFICIAL_PROFILES[0];
+      const active = this.getActiveProfile();
       const res = await options.invokeFn('workspace_ask', {
         query: request.messages.at(-1)?.content || '',
         history: request.messages.slice(0, -1),
-        model: active.id,
+        model: engineProfileId(active.id),
       });
       const text = (res as { text?: unknown } | null)?.text;
       if (typeof text !== 'string' || !text.trim()) {
         throw new Error('The offline model returned no text.');
       }
       const verified = await this.getInstallStatus()
-        .then(list => list.find(m => m.state === 'installed'))
+        .then(list => list.find(m => m.id === active.id && m.state === 'installed') || list.find(m => m.state === 'installed'))
         .catch(() => undefined);
       if (verified) {
-        return { text, slot: 'default', modelFile: verified.file, label: `Offline model · ${verified.file} (SHA-256 verified)` };
+        return { text, slot: verified.slot, modelFile: verified.file, label: `Offline model · ${verified.file} (SHA-256 verified)` };
       }
-      return { text, slot: 'default', modelFile: active.name, label: `Offline model · ${active.name}` };
+      return { text, slot: active.id === ALWAYS_ON_PROFILE_ID ? 'fast' : 'default', modelFile: active.name, label: `Offline model · ${active.name}` };
     },
 
     async chatCompletion(request: { messages: Array<{ role: string; content: string }> }): Promise<string> {

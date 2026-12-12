@@ -295,7 +295,13 @@ pub async fn ask_local(chat:&Chat,query:String,sources:Vec<Source>,history:Vec<V
     let (messages, trimmed) = local_ai::bounded_messages(&history, &prompt);
     let result = chat.local.reply_sized(&messages,&model,long_response.unwrap_or(false)).await;
     let (text, incomplete) = result?;
-    let mut notice = "Answered locally with DeepSeek V4 Pro (Qwen3.5 9B Uncensored). Check facts and any source citations.".to_string();
+    // Name the brain that actually served, never the requested profile: on a
+    // machine with only the 4B downloaded, a 9B request is served by the 4B
+    // file and the notice must say so.
+    let served = crate::model_download::verified_model(&model)
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "the offline model".to_string());
+    let mut notice = format!("Answered locally with {served}. Check facts and any source citations.");
     let web_count=evidence.iter().filter(|e|e.source_name.starts_with("https://")).count();
     notice.push_str(&format!(" Basis: {}.",if evidence.is_empty(){"general model knowledge; no source excerpts used".to_string()}else{format!("{} document excerpts and {} saved web excerpts",evidence.len()-web_count,web_count)}));
     if trimmed {
@@ -358,32 +364,95 @@ pub fn workspace_preview_action(
 pub fn workspace_apply_action(plans: State<actions::Plans>, id: String) -> Result<String, String> {
     plans.apply(&id)
 }
+/// Hardware profile for the first-run readiness gate: total/free RAM, free
+/// disk on the volume holding AnF's data, and Vulkan presence. Zero means
+/// "could not measure", never a guess.
+fn hardware_profile() -> (u64, u64, u64) {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    let (total, free) = (system.total_memory(), system.available_memory());
+    let data = crate::model_download::download_dir();
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    // The volume whose mount point is the longest prefix of the data dir.
+    let disk_free = disks
+        .iter()
+        .filter(|d| data.starts_with(d.mount_point()))
+        .max_by_key(|d| d.mount_point().as_os_str().len())
+        .map(|d| d.available_space())
+        .unwrap_or(0);
+    (total, free, disk_free)
+}
+
 #[tauri::command]
 pub fn workspace_diagnostics(chat: State<Chat>) -> Value {
     let dir = chat.local.directory();
-    let ready = |name: &str| dir.as_ref().is_some_and(|d| d.join(name).is_file());
-    let (total, free) = {
-        #[cfg(windows)]
-        {
-            use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-            let mut m = MEMORYSTATUSEX {
-                dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-                ..Default::default()
-            };
-            if unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() {
-                (m.ullTotalPhys, m.ullAvailPhys)
-            } else {
-                (0, 0)
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            (0u64, 0u64)
-        }
+    let ready = |name: &str| {
+        dir.as_ref().is_some_and(|d| {
+            std::fs::metadata(d.join(name)).is_ok_and(|m| m.is_file() && m.len() > 0)
+        })
     };
+    let (total, free, disk_free) = hardware_profile();
     let documents = settings::local_dir().join("documents");
     let _ = crate::platform::ensure_private_dir(&documents);
-    json!({"version":env!("CARGO_PKG_VERSION"),"runtime":ready("llama-server.exe"),"model":dir.as_deref().is_some_and(local_ai::model_available),"ocr":ready("ocr-detection.rten")&&ready("ocr-recognition.rten"),"ocr_service":target_port().map(|(p,_)|is_port_open(p)).unwrap_or(false),"totalRam":total,"freeRam":free,"documents":documents.to_string_lossy(),"log":settings::local_dir().join("coucou.log").to_string_lossy()})
+    let runtime_exe = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
+    json!({"version":env!("CARGO_PKG_VERSION"),"runtime":ready(runtime_exe),"model":dir.as_deref().is_some_and(local_ai::model_available),"ocr":ready("ocr-detection.rten")&&ready("ocr-recognition.rten"),"ocr_service":target_port().map(|(p,_)|is_port_open(p)).unwrap_or(false),"totalRam":total,"freeRam":free,"diskFree":disk_free,"vulkan":local_ai::has_vulkan_device(),"documents":documents.to_string_lossy(),"log":settings::local_dir().join("coucou.log").to_string_lossy()})
+}
+
+/// First-run self-test (0.1.67 readiness gate): the app may only call itself
+/// Ready when every required check passes on this machine. The model check is
+/// a real structured reply through the same engine path a question uses, so a
+/// model that downloads but cannot start (the 8 GB integrated-Vulkan failure)
+/// fails here instead of failing the user's first question. Voice is reported
+/// honestly: no Piper/Kokoro provider is bundled yet, so it is not required.
+#[tauri::command]
+pub async fn workspace_self_test(chat: State<'_, Chat>, model: String) -> Result<Value, String> {
+    let dir = chat.local.directory();
+    let present = |name: &str| {
+        dir.as_ref().is_some_and(|d| {
+            std::fs::metadata(d.join(name)).is_ok_and(|m| m.is_file() && m.len() > 0)
+        })
+    };
+    let runtime_exe = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
+    let runtime = present(runtime_exe);
+    let served_path = crate::model_download::verified_for(&model);
+    let model_installed = served_path.is_some();
+    let served_name = served_path
+        .as_ref()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    let ocr = present("ocr-detection.rten") && present("ocr-recognition.rten");
+    let (reply_pass, reply_detail) = if runtime && model_installed {
+        let messages = vec![
+            json!({"role":"system","content":"You are a setup self-test. Follow the instruction exactly. /no_think"}),
+            json!({"role":"user","content":"Reply with exactly this word and nothing else: READY"}),
+        ];
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(360),
+            chat.local.reply_profile(&messages, &model),
+        )
+        .await
+        {
+            Ok(Ok((text, _))) if text.trim().trim_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case("READY") => {
+                (true, format!("{served_name} started and answered the structured check."))
+            }
+            Ok(Ok((text, _))) => (false, format!("Model answered, but not as instructed: {}", short(&text, 80))),
+            Ok(Err(e)) => (false, e),
+            Err(_) => (false, "Model did not finish starting within 6 minutes.".to_string()),
+        }
+    } else {
+        (false, "Not run: runtime or verified model is missing.".to_string())
+    };
+    let checks = json!([
+        {"id":"runtime","label":"Offline runtime installed","required":true,"pass":runtime,"detail":if runtime {"llama-server present."} else {"llama-server missing; run the full installer again to repair."}},
+        {"id":"model","label":"Chosen brain downloaded and SHA-256 verified","required":true,"pass":model_installed,"detail":if model_installed {format!("{served_name} verified present.")} else {"The chosen brain is not downloaded yet.".to_string()}},
+        {"id":"reply","label":"Model starts and answers","required":true,"pass":reply_pass,"detail":reply_detail},
+        {"id":"ocr","label":"OCR models installed","required":true,"pass":ocr,"detail":if ocr {"Detection and recognition models present."} else {"OCR .rten models missing from the offline pack."}},
+        {"id":"voice","label":"Offline neural voice (Piper/Kokoro)","required":false,"pass":false,"detail":"Not bundled yet; the system voice is used. Not required for Ready."},
+    ]);
+    let ready = checks
+        .as_array()
+        .is_some_and(|list| list.iter().all(|c| c["required"] != true || c["pass"] == true));
+    Ok(json!({"ready": ready, "checks": checks}))
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeSetupStep } from '../src/workspace/first-run-setup.js';
+import { brainChoiceNote, describeReadiness, describeSetupStep, type SelfTestCheck } from '../src/workspace/first-run-setup.js';
+import { chooseBrainProfileId } from '../src/workspace/local-ai-manager.js';
 import { OFFICIAL_PROFILES, type DownloadEvent, type ModelStatus } from '../src/workspace/local-ai-manager.js';
 
 const profile = OFFICIAL_PROFILES[0];
@@ -22,7 +23,7 @@ describe('first-run setup card', () => {
     assert.equal(step.buttonLabel, 'Download the model (5.78 GB)');
     assert.equal(step.buttonDisabled, false);
     assert.equal(step.showCancel, false);
-    assert.match(step.note, /one-time 5\.78 GB model download from huggingface\.co/);
+    assert.match(step.note, /one-time 5\.78 GB download of DeepSeek V4 Pro \(Qwen3\.5 9B Uncensored\) from huggingface\.co/);
     assert.match(step.note, /pinned SHA-256/);
     assert.doesNotMatch(step.note, /runtime/);
   });
@@ -53,5 +54,50 @@ describe('first-run setup card', () => {
     const failed = describeSetupStep(profile, status(), live({ phase: 'failed', error: 'x' }), false);
     assert.equal(failed.buttonDisabled, false);
     assert.equal(failed.showCancel, false);
+  });
+});
+
+describe('first-run readiness gate: fresh profile to Ready', () => {
+  const check = (over: Partial<SelfTestCheck> = {}): SelfTestCheck => ({
+    id: 'reply', label: 'Model starts and answers', required: true, pass: true, detail: 'ok', ...over,
+  });
+
+  it('chooses the 4B on an 8.3 GB machine and the 9B above 12 GB, and says why', () => {
+    assert.equal(chooseBrainProfileId(8.3), 'qwen3.5-4b');
+    assert.equal(chooseBrainProfileId(16), 'deepseek-v4-pro-qwen3.5-9b');
+    assert.match(brainChoiceNote(8_325_648_384, 'qwen3.5-4b'), /7\.8 GB RAM/);
+    assert.match(brainChoiceNote(8_325_648_384, 'qwen3.5-4b'), /escalate to the 9B/);
+  });
+
+  it('clean profile walks setup -> partial -> installed, never Ready early', () => {
+    const fourB = OFFICIAL_PROFILES.find(p => p.id === 'qwen3.5-4b')!;
+    const st = (state: ModelStatus['state']) => status({ id: fourB.id, file: 'Qwen3.5-4B-UD-Q4_K_XL.gguf', size: fourB.sizeBytes, state });
+    const hw = { totalRam: 8_325_648_384, diskFree: 160e9, vulkan: true, ocr: true };
+    const absent = describeSetupStep(fourB, st('absent'), undefined, false, hw);
+    assert.equal(absent.visible, true);
+    assert.equal(absent.buttonLabel, 'Download the model (2.91 GB)');
+    assert.match(absent.note, /always-on 4B brain/);
+    assert.match(absent.note, /falls back to CPU/);
+    assert.equal(describeSetupStep(fourB, st('partial'), undefined, false, hw).buttonLabel, 'Resume download');
+    assert.equal(describeSetupStep(fourB, st('unverified'), undefined, false, hw).buttonLabel, 'Verify / repair model');
+    assert.equal(describeSetupStep(fourB, st('installed'), undefined, false, hw).visible, false, 'card hands over to the self-test');
+  });
+
+  it('blocks the download honestly when the disk cannot hold the model', () => {
+    const fourB = OFFICIAL_PROFILES.find(p => p.id === 'qwen3.5-4b')!;
+    const step = describeSetupStep(fourB, status({ id: fourB.id }), undefined, false, { totalRam: 8e9, diskFree: 1e9 });
+    assert.equal(step.buttonDisabled, true);
+    assert.equal(step.buttonLabel, 'Not enough disk space');
+    assert.match(step.note, /free some space/);
+  });
+
+  it('Ready only when every required self-test check passes; voice is honest, not required', () => {
+    const voice = check({ id: 'voice', label: 'Offline neural voice (Piper/Kokoro)', required: false, pass: false, detail: 'Not bundled yet' });
+    assert.equal(describeReadiness([check(), voice]).ready, true);
+    const failed = describeReadiness([check({ pass: false, detail: 'Vulkan out of memory' }), voice]);
+    assert.equal(failed.ready, false);
+    assert.match(failed.lines[0], /^✗ Model starts and answers — Vulkan/);
+    assert.match(failed.lines[1], /not required/);
+    assert.equal(describeReadiness([]).ready, false, 'no checks is never Ready');
   });
 });

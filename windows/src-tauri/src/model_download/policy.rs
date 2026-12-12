@@ -21,7 +21,7 @@ pub struct ModelSpec {
 // Pinned model: DeepSeek V4 Pro Qwen3.5 9B Uncensored (heretic), Q4_K_M quant.
 // Exact size and SHA-256 read from Hugging Face LFS raw pointer:
 // https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF
-pub const MODELS: [ModelSpec; 1] = [
+pub const MODELS: [ModelSpec; 2] = [
     ModelSpec {
         id: "deepseek-v4-pro-qwen3.5-9b",
         file: "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf",
@@ -29,15 +29,28 @@ pub const MODELS: [ModelSpec; 1] = [
         sha256: "b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65",
         size: 5_780_092_768,
     },
+    // Always-on brain for <=12 GB / integrated-graphics machines (first-run
+    // readiness gate). Exact size and SHA-256 corroborated byte-for-byte from
+    // the Hub file at the pinned revision below; the URL pins that revision so
+    // the file can never drift under the hash.
+    ModelSpec {
+        id: "qwen3.5-4b",
+        file: "Qwen3.5-4B-UD-Q4_K_XL.gguf",
+        url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-UD-Q4_K_XL.gguf",
+        sha256: "b252c5610a42ca82d20fe2a12813e9d069eed89292907e26c783eeb0bc961bc7",
+        size: 2_912_109_728,
+    },
 ];
 
 pub fn spec(id: &str) -> Option<&'static ModelSpec> {
+    // Routine/fast profiles run the always-on 4B; the 9B is the escalation brain.
+    if id == MODELS[1].id || matches!(id, "fast" | "balanced" | "qwen3-0.6b-fast" | "qwen3-1.7b-balanced") {
+        return Some(&MODELS[1]);
+    }
     if id == MODELS[0].id
         || matches!(
             id,
-            "fast"
-                | "balanced"
-                | "local"
+            "local"
                 | "default"
                 | "deepseek-v4.1-flash"
                 | "deepseek-v3.2-reasoning"
@@ -48,8 +61,6 @@ pub fn spec(id: &str) -> Option<&'static ModelSpec> {
                 | "kimi-k3"
                 | "kimi-linear-a3b"
                 | "kimi-linear"
-                | "qwen3-0.6b-fast"
-                | "qwen3-1.7b-balanced"
         )
     {
         Some(&MODELS[0])
@@ -58,9 +69,9 @@ pub fn spec(id: &str) -> Option<&'static ModelSpec> {
     }
 }
 
-/// Runtime slot a model serves, unified to single model.
-pub fn slot_of(_spec: &ModelSpec) -> &'static str {
-    "default"
+/// Runtime slot a model serves: 4B is the fast/always-on slot, 9B the default escalation slot.
+pub fn slot_of(spec: &ModelSpec) -> &'static str {
+    if spec.id == MODELS[1].id { "fast" } else { "default" }
 }
 
 pub const MAX_REDIRECTS: usize = 5;
@@ -226,13 +237,20 @@ mod tests {
             assert!(is_sha256_hex(m.sha256), "{}", m.id);
             assert!(m.size > 0 && m.file.ends_with(".gguf") && !m.file.contains('/') && !m.file.contains('\\'));
             assert!(check_url_parts("https", "", false, Some("huggingface.co"), None, true).is_ok());
-            assert!(m.url.starts_with("https://huggingface.co/mradermacher/"));
+            assert!(m.url.starts_with("https://huggingface.co/"));
         }
-        assert_eq!(MODELS.len(), 1);
-        assert!(spec("deepseek-v4-pro-qwen3.5-9b").is_some());
-        assert!(spec("qwen3-0.6b-fast").is_some(), "legacy profile maps to single model");
+        assert_eq!(MODELS.len(), 2);
+        assert_eq!(spec("deepseek-v4-pro-qwen3.5-9b").unwrap().id, MODELS[0].id);
+        assert_eq!(spec("default").unwrap().id, MODELS[0].id, "escalation stays the 9B");
+        assert_eq!(spec("qwen3.5-4b").unwrap().id, MODELS[1].id);
+        assert_eq!(spec("fast").unwrap().id, MODELS[1].id, "routine profile is the always-on 4B");
+        assert_eq!(spec("balanced").unwrap().id, MODELS[1].id);
+        assert_eq!(spec("qwen3-0.6b-fast").unwrap().id, MODELS[1].id, "legacy fast profile maps to the 4B");
         assert!(spec("unknown-model-xyz").is_none());
         assert_eq!(slot_of(&MODELS[0]), "default");
+        assert_eq!(slot_of(&MODELS[1]), "fast");
+        assert_ne!(MODELS[0].id, MODELS[1].id);
+        assert_ne!(MODELS[0].file, MODELS[1].file);
     }
 
     #[test]

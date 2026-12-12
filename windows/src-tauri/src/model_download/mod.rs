@@ -56,17 +56,45 @@ fn dir() -> PathBuf {
     }
 }
 
-/// Path of the single verified model, if installed. Accepts any legacy slot name for compatibility.
-pub fn verified_model(_slot: &str) -> Option<PathBuf> {
+/// Path of the verified model for a profile, if installed. The profile's own
+/// model wins (routine profiles get the 4B, escalation the 9B); if only the
+/// other brain is downloaded, that one serves so the app still functions, and
+/// the first-run card states the escalation status honestly.
+pub fn verified_model(slot: &str) -> Option<PathBuf> {
     let d = dir();
-    if let Some(m) = MODELS.iter().find(|m| store::installed(&d, m)).map(|m| store::final_path(&d, m)) {
-        return Some(m);
+    let default_dir = store::models_dir(&crate::settings::local_dir());
+    let dirs: Vec<&Path> = if default_dir != d { vec![&d, &default_dir] } else { vec![&d] };
+    if let Some(want) = spec(slot) {
+        for dir in &dirs {
+            if store::installed(dir, want) {
+                return Some(store::final_path(dir, want));
+            }
+        }
+    }
+    for dir in &dirs {
+        if let Some(m) = MODELS.iter().find(|m| store::installed(dir, m)) {
+            return Some(store::final_path(dir, m));
+        }
+    }
+    None
+}
+
+/// The models folder downloads actually land in (custom folder honoured).
+pub fn download_dir() -> PathBuf {
+    dir()
+}
+
+/// Strictly the profile's own verified model — no fallback to the other
+/// brain. The self-test uses this so Ready proves the chosen brain.
+pub fn verified_for(slot: &str) -> Option<PathBuf> {
+    let want = spec(slot)?;
+    let d = dir();
+    if store::installed(&d, want) {
+        return Some(store::final_path(&d, want));
     }
     let default_dir = store::models_dir(&crate::settings::local_dir());
-    if default_dir != d {
-        if let Some(m) = MODELS.iter().find(|m| store::installed(&default_dir, m)).map(|m| store::final_path(&default_dir, m)) {
-            return Some(m);
-        }
+    if default_dir != d && store::installed(&default_dir, want) {
+        return Some(store::final_path(&default_dir, want));
     }
     None
 }
@@ -210,7 +238,11 @@ async fn verify(dir: &Path, spec: &'static ModelSpec, source: store::Source, can
 pub async fn download<F: FnMut(&'static str, u64) + Send>(spec: &'static ModelSpec, dir: &Path, cancel: &Arc<AtomicBool>, emit: &mut F) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create the model folder: {e}"))?;
     if store::installed(dir, spec) {
-        return Ok(());
+        // Explicit download/repair of an installed model re-hashes the file:
+        // a same-size corrupt file is deleted by finalize, and the caller can
+        // then download it again. Repair must be real, not a no-op.
+        emit("verifying", spec.size);
+        return verify(dir, spec, store::Source::Existing, cancel).await;
     }
     if store::needs_adoption(dir, spec) {
         emit("verifying", spec.size);

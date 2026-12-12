@@ -11,6 +11,7 @@ import {marketplacePanel,restoreTheme} from './addons';
 import {updatesPanel} from './updates';
 import {offlineModelsPanel} from './offline-models';
 import {createFirstRunSetup} from './first-run-setup';
+import {chooseBrainProfileId,engineProfileId,ESCALATION_PROFILE_ID} from './local-ai-manager';
 import {createStudio} from './studio';
 import {appendDraft} from './knowledge-data';
 import {fetchRelatedNotes,renderRelatedNotes} from './related-notes';
@@ -120,9 +121,15 @@ const replyDraft=createReplyToDraft({draft:()=>draft.value,setDraft:text=>{draft
 const name=h('input',{value:'My project','aria-label':'Project name',maxlength:160}) as HTMLInputElement;
 const selector=h('select',{'aria-label':'Saved project'}) as HTMLSelectElement;
 const model=h('select',{'aria-label':'Local model'},
+  h('option',{value:'balanced',text:'Qwen3.5 4B · always-on brain (2.9 GB)'}),
   h('option',{value:'deepseek-v4-pro-qwen3.5-9b',text:'DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB)'}),
 ) as HTMLSelectElement;
-model.value='deepseek-v4-pro-qwen3.5-9b';
+// Working brain for routine work, set from the hardware profile in
+// diagnostics(). Safe default is the always-on 4B until RAM is measured:
+// routine questions must never load the 9B on a small machine.
+let workingEngineProfile='balanced';
+let readyConfirmed=false;
+model.value=workingEngineProfile;
 const contextScope=h('select',{'aria-label':'AI context'},...[["loaded","Loaded documents"],["document","First document"],["draft","Active draft"],["none","General - no saved context"]].map(([value,text])=>h('option',{value,text})));
 const replyLength=h('select',{'aria-label':'Response length'},h('option',{value:'standard',text:'Standard response'}),h('option',{value:'long',text:'Long response · aim for 1,700 words'})) as HTMLSelectElement;
 const question=h('textarea',{rows:3,placeholder:'Ask a question, request a draft, or ask about loaded sources…','aria-label':'Your question'}) as HTMLTextAreaElement;
@@ -232,7 +239,7 @@ function printDraftPdf(){
   status.textContent='Choose Microsoft Print to PDF in the print dialog to save a PDF copy.';
 }
 function compact(text:string,max=1900){const encoded=new TextEncoder();let result='';let n=0;for(const char of Array.from(text).reverse()){const size=encoded.encode(char).length;if(n+size>max)break;result=char+result;n+=size;}return result;}
-async function ask(active:number,continuePart=false){const query=question.value.trim();if(!query){status.textContent='Enter a question first.';return;}updateQuestionCount();if(new TextEncoder().encode(query).length>10000)throw Error('This question exceeds 10,000 bytes. Attach longer background material as a document.');if(needsClarification(query)){status.textContent='What would you like to do with this material: summarize it, explain a section, compare sources, or draft something? Please include your audience or purpose.';return;}if(!history.length&&['My project','New project'].includes(name.value))name.value=Array.from(query).slice(0,35).join('');await saveProject();const recent=history.slice(-10).map(t=>({role:t.role,content:[{text:compact(t.content[0].text)}]}));const askModel='deepseek-v4-pro-qwen3.5-9b';let reply:{text:string;notice:string;evidence:Evidence[]};try{reply=await invoke<{text:string;notice:string;evidence:Evidence[]}>('workspace_ask',{job,query,sources:contextScope.value==='none'?[]:contextScope.value==='draft'?[{name:title.value||'Active draft',text:draft.value,pages:[],path:null}]:contextScope.value==='document'?sources.slice(0,1):sources,history:contextScope.value==='none'?[]:recent,memory:contextScope.value==='none'?'':memory.value,model:askModel,longResponse:replyLength.value==='long'});}catch(err){reply=await invoke<{text:string;notice:string;evidence:Evidence[]}>('workspace_ask',{job,query,sources:contextScope.value==='none'?[]:contextScope.value==='draft'?[{name:title.value||'Active draft',text:draft.value,pages:[],path:null}]:contextScope.value==='document'?sources.slice(0,1):sources,history:contextScope.value==='none'?[]:recent,memory:contextScope.value==='none'?'':memory.value,model:'deepseek-v4-pro-qwen3.5-9b',longResponse:replyLength.value==='long'});}if(active!==operation)return;const combined=continuePart?draft.value+'\n\n## Part '+(history.filter(t=>t.role==='assistant').length+1)+'\n\n'+reply.text:reply.text;const draftFull=new TextEncoder().encode(combined).length>200000;
+async function ask(active:number,continuePart=false){const query=question.value.trim();if(!query){status.textContent='Enter a question first.';return;}updateQuestionCount();if(new TextEncoder().encode(query).length>10000)throw Error('This question exceeds 10,000 bytes. Attach longer background material as a document.');if(needsClarification(query)){status.textContent='What would you like to do with this material: summarize it, explain a section, compare sources, or draft something? Please include your audience or purpose.';return;}if(!history.length&&['My project','New project'].includes(name.value))name.value=Array.from(query).slice(0,35).join('');await saveProject();const recent=history.slice(-10).map(t=>({role:t.role,content:[{text:compact(t.content[0].text)}]}));const askModel=replyLength.value==='long'?ESCALATION_PROFILE_ID:workingEngineProfile;let reply:{text:string;notice:string;evidence:Evidence[]};try{reply=await invoke<{text:string;notice:string;evidence:Evidence[]}>('workspace_ask',{job,query,sources:contextScope.value==='none'?[]:contextScope.value==='draft'?[{name:title.value||'Active draft',text:draft.value,pages:[],path:null}]:contextScope.value==='document'?sources.slice(0,1):sources,history:contextScope.value==='none'?[]:recent,memory:contextScope.value==='none'?'':memory.value,model:askModel,longResponse:replyLength.value==='long'});}catch(err){reply=await invoke<{text:string;notice:string;evidence:Evidence[]}>('workspace_ask',{job,query,sources:contextScope.value==='none'?[]:contextScope.value==='draft'?[{name:title.value||'Active draft',text:draft.value,pages:[],path:null}]:contextScope.value==='document'?sources.slice(0,1):sources,history:contextScope.value==='none'?[]:recent,memory:contextScope.value==='none'?'':memory.value,model:askModel,longResponse:replyLength.value==='long'});}if(active!==operation)return;const combined=continuePart?draft.value+'\n\n## Part '+(history.filter(t=>t.role==='assistant').length+1)+'\n\n'+reply.text:reply.text;const draftFull=new TextEncoder().encode(combined).length>200000;
   // An answer fills an empty draft, or continues a long answer; it never overwrites writing the person already has.
   const intoDraft=!draftFull&&(continuePart||!draft.value.trim());if(intoDraft){draft.value=combined;writing?.refresh(projectId);}history.push({role:'user',content:[{text:query}]},{role:'assistant',content:[{text:reply.text}]});renderHistory();renderEvidence(reply.evidence);status.textContent=reply.notice+(draftFull?" This part is saved in conversation history; the writing draft has reached its size limit.":intoDraft?"":" Your draft was left as it is; use Add to draft under the answer to include it.");await saveProject();
   if(contextScope.value!=='none'&&history.length>=10&&history.length%10===0){
@@ -279,7 +286,7 @@ const captureDaily=async (text:string)=>{let failure:unknown;await run(async()=>
 const quickNote=quickCapture(captureDaily,()=>!busy);
 const dashboard=createDashboard({current:()=>({id:projectId,name:name.value,draft:draft.value,sources}),allowed:()=>!busy,notify:t=>status.textContent=t,
  list:()=>invoke<Entry[]>('workspace_list_projects',{query:''}),load:id=>invoke<Project>('workspace_load_project',{id}),read:source=>reader.open(source),write:()=>showView('writing'),
- open:async(id,line)=>{await run(async()=>{await saveProject();const p=await invoke<Project>('workspace_load_project',{id});projectGeneration++;replyDraft.reset();projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value='deepseek-v4-pro-qwen3.5-9b';lastSavedSignature=JSON.stringify(snapshot());renderSources();renderHistory();writing?.refresh(projectId);showView('writing');if(line!==undefined)writing?.reveal(draft.value.split('\n').slice(0,line).join('\n').length+(line?1:0));},'Opening draft');},
+ open:async(id,line)=>{await run(async()=>{await saveProject();const p=await invoke<Project>('workspace_load_project',{id});projectGeneration++;replyDraft.reset();projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value=workingEngineProfile;lastSavedSignature=JSON.stringify(snapshot());renderSources();renderHistory();writing?.refresh(projectId);showView('writing');if(line!==undefined)writing?.reveal(draft.value.split('\n').slice(0,line).join('\n').length+(line?1:0));},'Opening draft');},
  capture:captureDaily
 });
 section('home','Home',dashboard.root);
@@ -457,7 +464,7 @@ const jarvisActionContext: JarvisActionContext = {
     scheduleDailyBriefing:async(timeStr:string)=>scheduleDailyBriefing(timeStr),
     getDailyBriefingSchedule:async()=>getDailyBriefingSchedule(),
     cancelDailyBriefing:async()=>cancelDailyBriefingSchedule(),
-    getActiveModel: () => 'DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB)',
+    getActiveModel: () => workingEngineProfile==='balanced'?'Qwen3.5 4B · always-on brain (2.9 GB)':'DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB)',
     setFloatBadge: (badge: string) => { void invoke('kevo_hud_set_badge', { badge }).catch(() => {}); },
     searchWeb:async query=>{await invoke('open_url',{url:'https://www.google.com/search?q='+encodeURIComponent(query)});},
     openUrl:async url=>{await invoke('open_url',{url});}
@@ -470,7 +477,7 @@ function getJarvisCommandDesk():ReturnType<typeof createJarvisCommandDesk>{
       // Kevo's log: a file in AnF's data folder on this PC, never sent anywhere.
       log:{append:entry=>invoke('kevo_log_append',{entry}),save:()=>invoke<string>('kevo_log_save'),openFolder:()=>invoke('kevo_log_open_folder')},
       voiceActionContext:jarvisActionContext,
-      activeModel: () => 'DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB)',
+      activeModel: () => workingEngineProfile==='balanced'?'Qwen3.5 4B · always-on brain (2.9 GB)':'DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB)',
     });
     jarvisDesk.listener.addStateListener((listening:boolean)=>{
       if(listening) preloadKevoModel();
@@ -608,7 +615,7 @@ lazySection('settings','Settings',panel=>{
       selector,
       button('Save project',async()=>{await saveProject();status.textContent='Conversation saved.';}),
       model,
-      h('p',{class:'hint',text:'Answers come from the offline model files installed on this computer. Single unified local model: DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB).' }),
+      h('p',{class:'hint',text:'Answers come from the offline model files installed on this computer. Two local brains: Qwen3.5 4B always-on for routine work on machines up to 12 GB RAM, DeepSeek V4 Pro Qwen3.5 9B as escalation where the machine can carry it. Setup chooses for this machine and proves Ready with a self-test.' }),
       offlineModelsPanel(),
       h('details',{},
         h('summary',{text:'Conversation memory'}),
@@ -747,7 +754,7 @@ lazySection('settings','Settings',panel=>{
   panel.append(settingsHub);
 });
 const studio=createStudio({list:()=>invoke<Entry[]>('workspace_list_projects',{query:''}),load:id=>invoke<Project>('workspace_load_project',{id}),current:()=>snapshot(),allowed:()=>!busy,view:showView,
- open:async id=>{await run(async()=>{await saveProject();const p=await invoke<Project>('workspace_load_project',{id});projectGeneration++;replyDraft.reset();projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value='deepseek-v4-pro-qwen3.5-9b';lastSavedSignature=JSON.stringify(snapshot());renderSources();renderHistory();writing?.refresh(projectId);showView('writing');},'Opening note');},
+ open:async id=>{await run(async()=>{await saveProject();const p=await invoke<Project>('workspace_load_project',{id});projectGeneration++;replyDraft.reset();projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value=workingEngineProfile;lastSavedSignature=JSON.stringify(snapshot());renderSources();renderHistory();writing?.refresh(projectId);showView('writing');},'Opening note');},
  append:text=>{draft.value=appendDraft(draft.value,text);writing?.refresh(projectId);autosave();},commands:()=>{const open=(name:string)=>()=>document.dispatchEvent(new Event(name));return [
  {label:'Quick note',run:()=>quickNote.open()},
  {label:'Integrations · companion apps',run:()=>{openIntegrationsDrawer(url=>invoke('open_url',{url}));}},
@@ -767,7 +774,7 @@ const navSection=(text:string)=>h('p',{class:'nav-section',text});
 navigation.querySelector('[data-view=home]')?.before(navSection('Workspace'));
 navigation.querySelector('[data-view=music]')?.before(navSection('Studio'));
 navigation.querySelector('[data-view=settings]')?.before(navSection('System'));
-const firstRunSetup=createFirstRunSetup({onReady:()=>{void diagnostics();}});
+const firstRunSetup=createFirstRunSetup({onReady:()=>{readyConfirmed=true;void diagnostics();}});
 main.replaceChildren(h('header',{class:'workspace-header anf-topbar'},viewTitle,h('div',{class:'project-title'},name,saved),h('div',{class:'topbar-center'},searchPill,kevoPill),quickNoteButton),firstRunSetup.root,panelHost,h('footer',{class:'activity-bar'},h('div',{},status,progress,saveAlert.root,replyDraft.bar),cancel));
 window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){const active=document.activeElement as HTMLElement|null;if(!active?.closest('input,textarea,select')&&!active?.isContentEditable){event.preventDefault();void studio.open();return;}}if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();if(!busy)void run(ask,'Thinking locally');}if(event.ctrlKey&&event.key.toLowerCase()==='s'){event.preventDefault();if(!busy)void saveProject().catch(()=>{});}if(event.ctrlKey&&event.key.toLowerCase()==='f'){event.preventDefault();searchHistory.focus();}
   if((event.key==='?'&&!((event.target as HTMLElement)?.closest('input,textarea,select')||(event.target as HTMLElement)?.isContentEditable))||(event.ctrlKey&&event.key==='/')){
@@ -786,7 +793,7 @@ try {
 console.log(`[anf-perf] Workspace initial synchronous bootstrap: ${startupDuration.toFixed(2)}ms`);
 (window as unknown as {__anfLazyRegistry?:typeof lazyRegistry;__anfStartupTime?:number}).__anfLazyRegistry = lazyRegistry;
 (window as unknown as {__anfLazyRegistry?:typeof lazyRegistry;__anfStartupTime?:number}).__anfStartupTime = startupDuration;
-async function diagnostics(){try{if(!linkAddress.value)linkAddress.value=await invoke<string>('link_address')||'';if(await invoke<boolean>('link_status'))linkNotice.textContent='Sharing is currently on. Stop sharing to revoke the existing code, or start again to display a new pairing code.';}catch{}const d=await invoke<{runtime:boolean;model:boolean;ocr:boolean;totalRam:number;freeRam:number;documents:string;log:string;version:string}>('workspace_diagnostics');if(!folder.value)folder.value=d.documents;diagnosticDetails.textContent=`AnF ${d.version} · Runtime ${d.runtime?'ready':'missing'} · Model ${d.model?'ready':'not downloaded'} · OCR ${d.ocr?'ready':'missing'}${d.freeRam?` · ${(d.freeRam/1073741824).toFixed(1)} GB free RAM`:''}\nStartup log: ${d.log}`;status.textContent=!d.runtime?'Some offline files are missing. Open Settings → Check installation for details.':d.model?'Ready · Offline AI is available.':'Set up offline AI above to download the model (5.8 GB, one time).';await firstRunSetup.refresh(!d.runtime);}
-void (async()=>{try{await refreshProjects();await diagnostics();const entries=await invoke<Entry[]>('workspace_list_projects');if(entries.length){const p=await invoke<Project>('workspace_load_project',{id:entries[0].id});projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value='deepseek-v4-pro-qwen3.5-9b';lastSavedSignature=JSON.stringify(snapshot());selector.value=p.id;renderHistory();renderSources();saved.textContent='Reopened your most recent project.';}else await saveProject();await invoke('log_line',{message:'workspace ready'});}catch(e){status.textContent=`Workspace initialization failed: ${String(e)}. Check installation and the startup log.`;}finally{setBusy(false);void dashboard.refresh();}})();
+async function diagnostics(){try{if(!linkAddress.value)linkAddress.value=await invoke<string>('link_address')||'';if(await invoke<boolean>('link_status'))linkNotice.textContent='Sharing is currently on. Stop sharing to revoke the existing code, or start again to display a new pairing code.';}catch{}const d=await invoke<{runtime:boolean;model:boolean;ocr:boolean;totalRam:number;freeRam:number;diskFree?:number;vulkan?:boolean;documents:string;log:string;version:string}>('workspace_diagnostics');if(!folder.value)folder.value=d.documents;diagnosticDetails.textContent=`AnF ${d.version} · Runtime ${d.runtime?'ready':'missing'} · Model ${d.model?'ready':'not downloaded'} · OCR ${d.ocr?'ready':'missing'}${d.totalRam?` · ${(d.totalRam/1073741824).toFixed(1)} GB RAM`:''}${d.freeRam?` (${(d.freeRam/1073741824).toFixed(1)} GB free)`:''}${d.diskFree?` · ${(d.diskFree/1073741824).toFixed(1)} GB disk free`:''} · Graphics ${d.vulkan?'Vulkan (CPU fallback if GPU startup fails)':'CPU'}\nStartup log: ${d.log}`;status.textContent=!d.runtime?'Some offline files are missing. Open Settings → Check installation for details.':d.model?'Offline AI is installed. The setup card above confirms Ready with a self-test.':'Set up offline AI above: one download, sized for this machine, then a self-test.';workingEngineProfile=engineProfileId(chooseBrainProfileId(d.totalRam/1073741824));model.value=workingEngineProfile;await firstRunSetup.refresh({runtimeMissing:!d.runtime,totalRam:d.totalRam,freeRam:d.freeRam,diskFree:d.diskFree,vulkan:d.vulkan,ocr:d.ocr});if(readyConfirmed)status.textContent='Ready · Offline AI passed its self-test on this machine.';}
+void (async()=>{try{await refreshProjects();await diagnostics();const entries=await invoke<Entry[]>('workspace_list_projects');if(entries.length){const p=await invoke<Project>('workspace_load_project',{id:entries[0].id});projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value=workingEngineProfile;lastSavedSignature=JSON.stringify(snapshot());selector.value=p.id;renderHistory();renderSources();saved.textContent='Reopened your most recent project.';}else await saveProject();await invoke('log_line',{message:'workspace ready'});}catch(e){status.textContent=`Workspace initialization failed: ${String(e)}. Check installation and the startup log.`;}finally{setBusy(false);void dashboard.refresh();}})();
 
 writing?.setNoteProvider(()=>invoke<Entry[]>('workspace_list_projects',{query:''}));
