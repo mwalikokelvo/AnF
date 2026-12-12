@@ -51,7 +51,7 @@ import { parseLikedRequest } from "./kevo-liked";
 import { parseLastSongRequest } from "./kevo-last-song";
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
 import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
-import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, type Mood } from './kevo-dj';
+import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, parseTimedMoodRequest, timedQueueLimit, type Mood } from './kevo-dj';
 import { buildArtistRadioQueue, formatArtistRadioReply, isArtistRadioRequest } from './kevo-artist-radio';
 import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
 import { parseDiscoveryRequest, discoverMusic, formatDiscoveryReply } from './kevo-discovery';
@@ -1692,6 +1692,25 @@ export class JarvisVoiceAgent {
     // DJ / mood queue: "play something upbeat", "play a chill mix", "DJ for my workout".
     // Before the generic "play X" branch below, or "play something upbeat" would be heard as a search for that phrase.
     // After recommendations, or "play something like this" would be heard as a mood request.
+    // Timed mixes: "play 30 minutes of chill music"
+    const timed = parseTimedMoodRequest(lower);
+    if (timed) {
+      if (!this.context.playTracks) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: 'A timed mix needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const library = this.context.getMusicLibrary ? this.context.getMusicLibrary() : [];
+      const limit = timedQueueLimit(timed.minutes);
+      const built = buildMoodQueue(timed.mood, library, limit);
+      if (!built.queue.length) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: formatMoodQueueReply(timed.mood, built) + ` for about ${timed.minutes} minutes.`, status: 'failure', verified: false };
+      }
+      const played = await this.context.playTracks(built.queue);
+      if (!played.ok) {
+        return { handled: true, actionName: 'dj_mood_queue', speechReply: 'I built a timed mix, sir, but the Music Hub could not queue it.', status: 'failure', verified: false };
+      }
+      return { handled: true, actionName: 'dj_mood_queue', speechReply: formatMoodQueueReply(timed.mood, built) + ` Aimed at about ${timed.minutes} minutes.`, status: 'success', verified: true, data: { mood: timed.mood, minutes: timed.minutes, count: played.count } };
+    }
+
     const moodReq: Mood | null = parseMoodRequest(lower);
     if (moodReq) {
       if (!this.context.playTracks) {

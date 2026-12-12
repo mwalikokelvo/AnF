@@ -164,3 +164,23 @@ export function formatMoodQueueReply(mood: Mood, result: MoodQueueResult): strin
   const base = `Here's a ${mood} mix, sir: ${list}.`;
   return result.fromMetadata ? base : `${base} Your library has no genre tags for ${mood}, so I shuffled your library instead.`;
 }
+
+/**
+ * Timed mixes: "play 30 minutes of chill music".
+ * Since track durations are not always in metadata, we queue a larger set
+ * and note the requested length. Original addition for session-length mixes.
+ */
+export function parseTimedMoodRequest(lower: string): { mood: Mood; minutes: number } | null {
+  const m = lower.match(/(\d+)\s*(minute|min|minutes)\s+of\s+(\w+)/i);
+  if (!m) return null;
+  const minutes = parseInt(m[1], 10);
+  const moodWord = m[3].toLowerCase();
+  const mood = MOOD_WORDS[moodWord] || (Object.values(MOOD_WORDS).includes(moodWord as Mood) ? moodWord as Mood : null);
+  if (!mood || minutes < 1 || minutes > 180) return null;
+  return { mood, minutes };
+}
+
+export function timedQueueLimit(minutes: number): number {
+  // Approximate 3 min per track; cap reasonably.
+  return Math.min(40, Math.max(MOOD_QUEUE_LIMIT, Math.ceil(minutes / 3)));
+}
