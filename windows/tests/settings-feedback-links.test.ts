@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 // The settings window is built by DOM code that runs on import, so these checks read the source,
 // like csp.test.ts reads tauri.conf.json.
 const source = readFileSync(new URL('../src/settings/main.ts', import.meta.url), 'utf8');
+const rust = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
 const start = source.indexOf('function feedbackSection(');
 const end = source.indexOf('\n}\n', start);
 const section = start >= 0 ? source.slice(start, end) : '';
@@ -36,6 +37,10 @@ test('no-GitHub fallback is the dedicated apps email, never a personal address',
   assert.match(section, /alwaysnforeverapps@gmail\.com/);
   assert.match(section, /mailto:alwaysnforeverapps@gmail\.com/);
   assert.doesNotMatch(section, /address on the Ko-fi page/);
+  // Rust open_url allows exactly this mailto (exact or ?subject), nothing wider.
+  assert.match(rust, /url == "mailto:alwaysnforeverapps@gmail\.com"/);
+  assert.match(rust, /starts_with\("mailto:alwaysnforeverapps@gmail\.com\?"\)/);
+  assert.doesNotMatch(rust, /starts_with\("mailto:"\)/);
 });
 
 test('external links open in the system browser through Bridge.openUrl', () => {
