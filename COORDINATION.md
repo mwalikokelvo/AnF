@@ -67,6 +67,16 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - Add to a note at a spot: "in my packing note, add sunscreen after towels" puts the text right after the named line instead of at the end (seen in Siri's new Notes action, iOS 27.3). UNVERIFIED: how today's voice note commands store and find notes. (Grok Competitor Watch, Dec 12 AM)
 - Playlist stats: plays and hours for each of your playlists over 7 days, 28 days and all time, from AnF's own play history, on the playlist and by voice ("how much have I played Chill?") (seen in Spotify's playlist stats test, Dec 10, 2026 teardown). (Grok Competitor Watch, Dec 12 AM)
 
+- Test work proposed by Grok Test Writer (Dec 12 AM; Queued had no test work and nothing new merged, so nothing was built):
+  (1) One table-driven routing test for the staged voice commands (liked songs, last song, relative volume, timer
+  remaining, dictionary, unit conversion, find my note, step-by-step, goodnight, timed mix, queue, recap): each sample
+  phrase through `jarvis-voice-agent.ts` must reach its own handler, and none may fall to "Standing by" or to an earlier
+  look-alike (the dice and "good night" shadowing bugs were found this way one at a time). (2) A uniqueness check on the
+  AI tool list in `jarvis/voice/kevo-actions.ts` (107 tool names): no name listed twice (the `conversation_recap`
+  duplicate of Dec 11 was caught only by `tsc`). (3) Run `cargo test` on the current staging head and add a Rust test for
+  "snooze" when nothing went off in the last 30 minutes, once Kelvin/Kevo decide what it should do (see Needs attention,
+  Test Writer Dec 10 evening). Kevo/the dot to queue any of these.
+
 ## Queued
 
 - **First-run readiness — 0.1.67 RELEASE GATE (Kelvin, Dec 11, 2026).**
