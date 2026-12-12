@@ -134,6 +134,7 @@ import {
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
+import { startStepByStep, currentStep, nextStep, previousStep, explainMath, clearSession } from "./kevo-steps";
 import { getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 
@@ -2222,6 +2223,38 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         status: 'success',
         verified: true,
       };
+    },
+  {
+    name: 'step_by_step',
+    description: 'Explains a maths expression or simple how-to one step at a time. Says the first step and waits for next, repeat or go back.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'The maths expression or question to explain step by step' },
+        command: { type: 'string', description: 'Optional: next, previous, repeat, or start' },
+      },
+      required: ['query'],
+    },
+    execute: async (args: { query: string; command?: string }, _ctx: JarvisActionContext) => {
+      const cmd = (args?.command || 'start').toLowerCase();
+      if (cmd === 'next') {
+        const text = nextStep();
+        return { handled: true, actionName: 'step_by_step', speechReply: text || 'That was the last step, sir.', status: 'success', verified: true };
+      }
+      if (cmd === 'previous' || cmd === 'go back') {
+        const text = previousStep();
+        return { handled: true, actionName: 'step_by_step', speechReply: text || 'Already at the first step, sir.', status: 'success', verified: true };
+      }
+      if (cmd === 'repeat') {
+        const text = currentStep();
+        return { handled: true, actionName: 'step_by_step', speechReply: text || 'No active explanation, sir.', status: 'success', verified: true };
+      }
+      // start
+      clearSession();
+      const steps = explainMath(args.query || '');
+      const session = startStepByStep(args.query || '', steps);
+      const first = currentStep() || 'Here is the working, sir.';
+      return { handled: true, actionName: 'step_by_step', speechReply: first, status: 'success', verified: true, data: { steps: steps.length } };
     },
   },
   {

@@ -91,6 +91,7 @@ import {
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
+import { startStepByStep, currentStep, nextStep, previousStep, explainMath, clearSession, getSession } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
@@ -667,6 +668,28 @@ export class JarvisVoiceAgent {
     // arithmetic, whose percent-of and four operations this does not repeat.
     const advanced = advancedCalc(lower);
     if (advanced) return done('advanced_calc', advanced);
+
+    // Step-by-step: "explain step by step", "show the working for", "steps for 2 plus 2"
+    if (/\b(step by step|show the working|explain the steps|steps for)\b/.test(lower)) {
+      const query = lower.replace(/.*?(step by step|show the working|explain the steps|steps for)\s*/i, '').trim() || lower;
+      const steps = explainMath(query);
+      clearSession();
+      startStepByStep(query, steps);
+      const first = currentStep() || 'Here is the working, sir.';
+      return done('step_by_step', first);
+    }
+    if (/\b(next step|next)\b/.test(lower) && getSession()) {
+      const text = nextStep();
+      return done('step_by_step', text || 'That was the last step, sir.');
+    }
+    if (/\b(go back|previous step)\b/.test(lower) && getSession()) {
+      const text = previousStep();
+      return done('step_by_step', text || 'Already at the first step, sir.');
+    }
+    if (/\brepeat\b/.test(lower) && getSession()) {
+      const text = currentStep();
+      return done('step_by_step', text || 'No active explanation, sir.');
+    }
 
     return null;
   }
