@@ -139,8 +139,9 @@ pub fn kevo_cancel(turn: State<KevoTurn>) {
     turn.0.send_replace(0);
 }
 /// Preloads the local AI model so that model-routed commands start with zero cold start.
-/// Given Kevo's prompt, it also writes one token after it, which leaves the instructions and tool list
-/// (about 2,000 tokens, 48 s to read on a 4-core CI runner) in llama-server's prompt cache.
+/// Given Kevo's prompt, it also writes one token after it, which leaves the instructions and the
+/// pruned tool selection in llama-server's prompt cache. (The full tool list measured ~7,800
+/// tokens on the laptop; requests carry a pruned selection instead.)
 #[tauri::command]
 pub async fn kevo_preload_model(
     chat: State<'_, Chat>,

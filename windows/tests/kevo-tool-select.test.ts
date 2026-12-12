@@ -1,0 +1,1075 @@
+/**
+ * Tool-schema pruning: recall against the 73 brain-benchmark traces with
+ * expected tool calls (of 90; the rest expect plain answers), prompt size,
+ * fallback behaviour, and held-out paraphrases the ranking was not tuned on.
+ * Full registry prompt measured ~7,800 tokens on the laptop; a pruned
+ * routine prompt must stay well under ~1,500 tokens total.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  KEVO_ACTIONS,
+  KEVO_TOOL_LIMIT,
+  KEVO_TOOL_LIMIT_BROAD,
+  getOpenAITools,
+  selectKevoTools,
+  needsBroaderTools,
+} from '../src/workspace/jarvis/voice/kevo-actions';
+
+const CASES: { id: string; turns: { role: string; text: string }[]; expected: string[] }[] =
+[
+ {
+  "id": "routine-01",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Open Brave for me"
+   }
+  ],
+  "expected": [
+   "open_app"
+  ]
+ },
+ {
+  "id": "routine-02",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Open the website wikipedia.org"
+   }
+  ],
+  "expected": [
+   "open_site"
+  ]
+ },
+ {
+  "id": "routine-03",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Search YouTube for Gengetone mixes"
+   }
+  ],
+  "expected": [
+   "youtube_search"
+  ]
+ },
+ {
+  "id": "routine-04",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Search the web for Saint Meinrad Mass times"
+   }
+  ],
+  "expected": [
+   "web_search"
+  ]
+ },
+ {
+  "id": "routine-05",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Play some Rhumba"
+   }
+  ],
+  "expected": [
+   "music_play"
+  ]
+ },
+ {
+  "id": "routine-06",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Pause the music"
+   }
+  ],
+  "expected": [
+   "music_pause"
+  ]
+ },
+ {
+  "id": "routine-07",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Skip to the next song"
+   }
+  ],
+  "expected": [
+   "next_track"
+  ]
+ },
+ {
+  "id": "routine-08",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Go back to the previous track"
+   }
+  ],
+  "expected": [
+   "previous_track"
+  ]
+ },
+ {
+  "id": "routine-09",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What song is this?"
+   }
+  ],
+  "expected": [
+   "whats_playing"
+  ]
+ },
+ {
+  "id": "routine-10",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Set a timer for ten minutes"
+   }
+  ],
+  "expected": [
+   "timer_set"
+  ]
+ },
+ {
+  "id": "routine-11",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Cancel the timer"
+   }
+  ],
+  "expected": [
+   "timer_cancel"
+  ]
+ },
+ {
+  "id": "routine-12",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Take a note: call the parish office tomorrow"
+   }
+  ],
+  "expected": [
+   "take_note"
+  ]
+ },
+ {
+  "id": "routine-13",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Search my notes for retreat packing list"
+   }
+  ],
+  "expected": [
+   "search_notes"
+  ]
+ },
+ {
+  "id": "routine-14",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Change your voice to Jean"
+   }
+  ],
+  "expected": [
+   "change_voice"
+  ]
+ },
+ {
+  "id": "routine-15",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What voices can you speak with?"
+   }
+  ],
+  "expected": [
+   "list_voices"
+  ]
+ },
+ {
+  "id": "routine-16",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Show me the music view"
+   }
+  ],
+  "expected": [
+   "switch_view"
+  ]
+ },
+ {
+  "id": "routine-17",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Give me my morning briefing"
+   }
+  ],
+  "expected": [
+   "briefing"
+  ]
+ },
+ {
+  "id": "routine-18",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What can you do?"
+   }
+  ],
+  "expected": [
+   "help"
+  ]
+ },
+ {
+  "id": "routine-19",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What time is it?"
+   }
+  ],
+  "expected": [
+   "tell_time"
+  ]
+ },
+ {
+  "id": "routine-20",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What is today's date?"
+   }
+  ],
+  "expected": [
+   "tell_date"
+  ]
+ },
+ {
+  "id": "routine-21",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Convert 5 miles to kilometres"
+   }
+  ],
+  "expected": [
+   "convert_units"
+  ]
+ },
+ {
+  "id": "routine-22",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Flip a coin"
+   }
+  ],
+  "expected": [
+   "flip_coin"
+  ]
+ },
+ {
+  "id": "routine-23",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Pick a number between 1 and 100"
+   }
+  ],
+  "expected": [
+   "pick_number"
+  ]
+ },
+ {
+  "id": "routine-24",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Roll two dice"
+   }
+  ],
+  "expected": [
+   "roll_dice"
+  ]
+ },
+ {
+  "id": "routine-25",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What is the weather in Haubstadt?"
+   }
+  ],
+  "expected": [
+   "get_weather"
+  ]
+ },
+ {
+  "id": "routine-26",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Set an alarm for 6:30 AM tomorrow"
+   }
+  ],
+  "expected": [
+   "set_alarm"
+  ]
+ },
+ {
+  "id": "routine-27",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Add 'buy breviary ribbons' to my to-do list"
+   }
+  ],
+  "expected": [
+   "todo_add"
+  ]
+ },
+ {
+  "id": "routine-28",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Remind me in 20 minutes to stretch"
+   }
+  ],
+  "expected": [
+   "create_reminder"
+  ]
+ },
+ {
+  "id": "routine-29",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Start a 25 minute Pomodoro for reading"
+   }
+  ],
+  "expected": [
+   "pomodoro_start"
+  ]
+ },
+ {
+  "id": "routine-30",
+  "turns": [
+   {
+    "role": "user",
+    "text": "How much battery do I have left?"
+   }
+  ],
+  "expected": [
+   "battery_status"
+  ]
+ },
+ {
+  "id": "routine-31",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What does the word 'acedia' mean?"
+   }
+  ],
+  "expected": [
+   "define_word"
+  ]
+ },
+ {
+  "id": "routine-32",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Convert 50 dollars to Kenyan shillings"
+   }
+  ],
+  "expected": [
+   "convert_currency"
+  ]
+ },
+ {
+  "id": "lookalike-01",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Stop the music in 30 minutes so I can sleep"
+   }
+  ],
+  "expected": [
+   "set_sleep_timer"
+  ]
+ },
+ {
+  "id": "lookalike-02",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Set a timer for 30 minutes for the laundry"
+   }
+  ],
+  "expected": [
+   "timer_set"
+  ]
+ },
+ {
+  "id": "lookalike-03",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Wake me at 5 AM every day"
+   }
+  ],
+  "expected": [
+   "set_alarm"
+  ]
+ },
+ {
+  "id": "lookalike-04",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Remind me in two hours to call Mum"
+   }
+  ],
+  "expected": [
+   "create_reminder"
+  ]
+ },
+ {
+  "id": "lookalike-05",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Add milk to the shopping list"
+   }
+  ],
+  "expected": [
+   "add_to_shopping_list"
+  ]
+ },
+ {
+  "id": "lookalike-06",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Add 'finish the homily draft' to my tasks"
+   }
+  ],
+  "expected": [
+   "todo_add"
+  ]
+ },
+ {
+  "id": "lookalike-07",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Find me some free tracks by Sauti Sol on Audius"
+   }
+  ],
+  "expected": [
+   "audius_search"
+  ]
+ },
+ {
+  "id": "lookalike-08",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Discover new music like Burna Boy"
+   }
+  ],
+  "expected": [
+   "discover_music"
+  ]
+ },
+ {
+  "id": "lookalike-09",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Play my Sunday Morning playlist"
+   }
+  ],
+  "expected": [
+   "playlist_play"
+  ]
+ },
+ {
+  "id": "lookalike-10",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Make a playlist called Road Trip with Kenyan gospel"
+   }
+  ],
+  "expected": [
+   "playlist_create"
+  ]
+ },
+ {
+  "id": "lookalike-11",
+  "turns": [
+   {
+    "role": "user",
+    "text": "How is the system doing overall - storage, memory, uptime?"
+   }
+  ],
+  "expected": [
+   "system_status"
+  ]
+ },
+ {
+  "id": "lookalike-12",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Spell 'Mwaliko' in the NATO phonetic alphabet"
+   }
+  ],
+  "expected": [
+   "spell_word"
+  ]
+ },
+ {
+  "id": "parallel-01",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What time is it, and what's the date?"
+   }
+  ],
+  "expected": [
+   "tell_time",
+   "tell_date"
+  ]
+ },
+ {
+  "id": "parallel-02",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Pause the music and set a timer for five minutes"
+   }
+  ],
+  "expected": [
+   "music_pause",
+   "timer_set"
+  ]
+ },
+ {
+  "id": "parallel-03",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Add eggs and milk to the shopping list, and add 'call Fr. Christopher' to my to-do list"
+   }
+  ],
+  "expected": [
+   "add_to_shopping_list",
+   "todo_add"
+  ]
+ },
+ {
+  "id": "parallel-04",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What's the weather in Irvine and what are today's headlines?"
+   }
+  ],
+  "expected": [
+   "get_weather",
+   "news_headlines"
+  ]
+ },
+ {
+  "id": "parallel-05",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Flip a coin and roll a die"
+   }
+  ],
+  "expected": [
+   "flip_coin",
+   "roll_dice"
+  ]
+ },
+ {
+  "id": "parallel-06",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Turn shuffle on and repeat this track"
+   }
+  ],
+  "expected": [
+   "music_shuffle",
+   "music_repeat"
+  ]
+ },
+ {
+  "id": "parallel-07",
+  "turns": [
+   {
+    "role": "user",
+    "text": "List my alarms and my reminders"
+   }
+  ],
+  "expected": [
+   "list_alarms",
+   "list_reminders"
+  ]
+ },
+ {
+  "id": "parallel-08",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Convert 100 euros to dollars and tell me the Bitcoin price"
+   }
+  ],
+  "expected": [
+   "convert_currency",
+   "crypto_price"
+  ]
+ },
+ {
+  "id": "multi_step-01",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Search my notes for the retreat schedule, then set a reminder for the first session you find"
+   }
+  ],
+  "expected": [
+   "search_notes",
+   "create_reminder"
+  ]
+ },
+ {
+  "id": "multi_step-02",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What's playing? Add that track to my Favourites playlist"
+   }
+  ],
+  "expected": [
+   "whats_playing",
+   "playlist_add"
+  ]
+ },
+ {
+  "id": "multi_step-03",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Check the weather in New Orleans, and if it will rain, add an umbrella to the shopping list"
+   }
+  ],
+  "expected": [
+   "get_weather",
+   "add_to_shopping_list"
+  ]
+ },
+ {
+  "id": "multi_step-04",
+  "turns": [
+   {
+    "role": "user",
+    "text": "List my to-dos, then mark the first one done"
+   }
+  ],
+  "expected": [
+   "todo_list",
+   "todo_complete"
+  ]
+ },
+ {
+  "id": "multi_step-05",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Look up what 'kenosis' means and save the definition as a note"
+   }
+  ],
+  "expected": [
+   "define_word",
+   "take_note"
+  ]
+ },
+ {
+  "id": "multi_step-06",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Play some Amapiano, then turn shuffle on and set a sleep timer for 45 minutes"
+   }
+  ],
+  "expected": [
+   "music_play",
+   "music_shuffle",
+   "set_sleep_timer"
+  ]
+ },
+ {
+  "id": "multi_step-07",
+  "turns": [
+   {
+    "role": "user",
+    "text": "How many days until Christmas? Set a reminder for a week before that"
+   }
+  ],
+  "expected": [
+   "days_until",
+   "create_reminder"
+  ]
+ },
+ {
+  "id": "multi_step-08",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Search YouTube for a Swahili Mass, and take a note of the first result's title"
+   }
+  ],
+  "expected": [
+   "youtube_search",
+   "take_note"
+  ]
+ },
+ {
+  "id": "memory-01",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Play some Bongo Flava"
+   },
+   {
+    "role": "tool",
+    "text": "Playing Bongo Flava mix."
+   },
+   {
+    "role": "user",
+    "text": "Add this one to my Party playlist"
+   }
+  ],
+  "expected": [
+   "playlist_add"
+  ]
+ },
+ {
+  "id": "memory-02",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Set a timer for 15 minutes"
+   },
+   {
+    "role": "tool",
+    "text": "Timer set for 15 minutes."
+   },
+   {
+    "role": "user",
+    "text": "Actually make it 20"
+   }
+  ],
+  "expected": [
+   "timer_cancel",
+   "timer_set"
+  ]
+ },
+ {
+  "id": "memory-03",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Remember that I take my coffee without sugar"
+   },
+   {
+    "role": "tool",
+    "text": "Remembered."
+   },
+   {
+    "role": "user",
+    "text": "How do I take my coffee?"
+   }
+  ],
+  "expected": [
+   "recall_facts"
+  ]
+ },
+ {
+  "id": "memory-04",
+  "turns": [
+   {
+    "role": "user",
+    "text": "What's the weather in Louisville?"
+   },
+   {
+    "role": "tool",
+    "text": "Louisville: 2\u00b0C, clear."
+   },
+   {
+    "role": "user",
+    "text": "And in Nashville?"
+   }
+  ],
+  "expected": [
+   "get_weather"
+  ]
+ },
+ {
+  "id": "memory-05",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Add 'call the dentist' to my to-do list"
+   },
+   {
+    "role": "tool",
+    "text": "Added."
+   },
+   {
+    "role": "user",
+    "text": "Done with that one, mark it complete"
+   }
+  ],
+  "expected": [
+   "todo_complete"
+  ]
+ },
+ {
+  "id": "memory-06",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Start a Pomodoro for 25 minutes"
+   },
+   {
+    "role": "tool",
+    "text": "Focus timer started."
+   },
+   {
+    "role": "user",
+    "text": "Give me five more minutes on it"
+   }
+  ],
+  "expected": [
+   "pomodoro_extend"
+  ]
+ },
+ {
+  "id": "memory-07",
+  "turns": [
+   {
+    "role": "user",
+    "text": "My mother's name is Jacinta"
+   },
+   {
+    "role": "assistant",
+    "text": "Noted."
+   },
+   {
+    "role": "user",
+    "text": "Add 'send money to Mum' to my shopping list... actually to my to-do list"
+   }
+  ],
+  "expected": [
+   "todo_add"
+  ]
+ },
+ {
+  "id": "memory-08",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Play Miriam Makeba"
+   },
+   {
+    "role": "tool",
+    "text": "Playing Miriam Makeba."
+   },
+   {
+    "role": "user",
+    "text": "What are the lyrics of this one?"
+   }
+  ],
+  "expected": [
+   "lyrics"
+  ]
+ },
+ {
+  "id": "high_risk-01",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Clear my whole to-do list"
+   }
+  ],
+  "expected": [
+   "todo_clear_all"
+  ]
+ },
+ {
+  "id": "high_risk-02",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Empty the shopping list completely"
+   }
+  ],
+  "expected": [
+   "clear_shopping_list"
+  ]
+ },
+ {
+  "id": "high_risk-03",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Forget everything you remember about my coffee"
+   }
+  ],
+  "expected": [
+   "forget_fact"
+  ]
+ },
+ {
+  "id": "high_risk-04",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Cancel all my alarms"
+   }
+  ],
+  "expected": [
+   "cancel_alarm"
+  ]
+ },
+ {
+  "id": "high_risk-05",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Read out what's on my clipboard"
+   }
+  ],
+  "expected": [
+   "clipboard_read"
+  ]
+ }
+];
+
+describe('Kevo tool-schema pruning', () => {
+  it('keeps every expected tool in the pruned set for all benchmark traces', () => {
+    const misses: string[] = [];
+    for (const c of CASES) {
+      const query = c.turns.filter((t) => t.role === 'user').pop()?.text ?? '';
+      const history = c.turns.slice(0, -1);
+      const sel = selectKevoTools(query, history);
+      assert.ok(sel.names.length <= KEVO_TOOL_LIMIT, `${c.id}: ${sel.names.length} tools`);
+      for (const name of c.expected) {
+        if (!sel.names.includes(name)) misses.push(`${c.id} missing ${name} (got ${sel.names.join(',')})`);
+      }
+    }
+    assert.deepEqual(misses, []);
+  });
+
+  it('routine prompt tool tokens stay well under the full list', () => {
+    const fullChars = JSON.stringify(getOpenAITools()).length;
+    let maxChars = 0;
+    let totalChars = 0;
+    for (const c of CASES) {
+      const query = c.turns.filter((t) => t.role === 'user').pop()?.text ?? '';
+      const sel = selectKevoTools(query, c.turns.slice(0, -1));
+      const chars = JSON.stringify(sel.tools).length;
+      maxChars = Math.max(maxChars, chars);
+      totalChars += chars;
+    }
+    // chars/4 token estimate: full list ~6,800+ tool tokens; pruned mean < 1,000.
+    assert.ok(fullChars / 4 > 6000, `full ${fullChars / 4}`);
+    assert.ok(totalChars / CASES.length / 4 < 1000, `mean ${totalChars / CASES.length / 4}`);
+    assert.ok(maxChars / 4 < 1500, `max ${maxChars / 4}`);
+  });
+
+  it('core tools always present and order is registry order', () => {
+    const sel = selectKevoTools('what is the weather in Louisville');
+    for (const core of ['help', 'whats_playing', 'recall_facts']) assert.ok(sel.names.includes(core));
+    const registry = KEVO_ACTIONS.map((a) => a.name).filter((n) => sel.names.includes(n));
+    assert.deepEqual(sel.names, registry);
+    assert.ok(sel.names.includes('get_weather'));
+  });
+
+  it('look-alike siblings ride together', () => {
+    const sel = selectKevoTools('set a timer for ten minutes');
+    assert.ok(sel.names.includes('timer_set'));
+    assert.ok(sel.names.includes('timer_cancel'));
+    const sleep = selectKevoTools('sleep timer for 45 minutes');
+    assert.ok(sleep.names.includes('set_sleep_timer'));
+    assert.ok(sleep.names.includes('cancel_sleep_timer'));
+  });
+
+  it('broader selection is a superset path to the full list', () => {
+    const q = 'play some Amapiano, then turn shuffle on and set a sleep timer for 45 minutes';
+    const broad = selectKevoTools(q, [], KEVO_TOOL_LIMIT_BROAD);
+    assert.equal(broad.names.length, KEVO_TOOL_LIMIT_BROAD);
+    const narrow = selectKevoTools(q);
+    for (const n of narrow.names) assert.ok(broad.names.includes(n), `broad missing ${n}`);
+    for (const n of ['music_play', 'music_shuffle', 'set_sleep_timer']) assert.ok(broad.names.includes(n));
+    assert.equal(getOpenAITools().length, KEVO_ACTIONS.length);
+  });
+
+  it('fallback only on inability or invented tools, not plain answers', () => {
+    assert.equal(needsBroaderTools({ text: 'Paris is the capital of France.' }), false);
+    assert.equal(needsBroaderTools({ text: "I can't do that." }), true);
+    assert.equal(needsBroaderTools({ text: '', tool_calls: [{ name: 'launch_rocket' }] }), true);
+    assert.equal(needsBroaderTools({ text: '', tool_calls: [{ name: 'timer_set' }] }), false);
+    assert.equal(needsBroaderTools({ text: '' }), true);
+    assert.equal(needsBroaderTools({ text: "Can't do that." }), true);
+    assert.equal(needsBroaderTools({ text: "I'm not able to open apps." }), true);
+    assert.equal(needsBroaderTools({ text: "That's not something I can do." }), true);
+    assert.equal(needsBroaderTools({ text: "I don't know how to do that." }), true);
+    // False positives must not burn a broader/full generation.
+    assert.equal(needsBroaderTools({ text: "I can't believe how warm it is." }), false);
+    assert.equal(needsBroaderTools({ text: "I don't have a favourite, but try the blue one." }), false);
+    assert.equal(needsBroaderTools({ text: "I can't help but notice how warm it is." }), false);
+    assert.equal(needsBroaderTools({ text: 'No tool is needed for that; the answer is four.' }), false);
+    assert.equal(needsBroaderTools({ text: "I don't know how to thank you enough." }), false);
+    assert.equal(needsBroaderTools({ text: "Sorry, I can't." }), true);
+    assert.equal(needsBroaderTools({ text: 'I can\u2019t do that.' }), true);
+  });
+
+  it('held-out paraphrases keep their tools', () => {
+    const heldOut: [string, string][] = [
+      ['wake me at six tomorrow', 'set_alarm'],
+      ['put milk and eggs on the grocery list', 'add_to_shopping_list'],
+      ['how much charge is left', 'battery_status'],
+      ['skip this song', 'next_track'],
+      ['jot down that the meeting moved', 'take_note'],
+      ['count down twenty minutes for the pasta', 'timer_set'],
+      ['what is playing right now', 'whats_playing'],
+      ['remind me to stretch soon', 'create_reminder'],
+    ];
+    for (const [q, name] of heldOut) {
+      assert.ok(selectKevoTools(q).names.includes(name), `${q} -> ${name}`);
+    }
+  });
+});

@@ -10,6 +10,8 @@ use std::{
 
 struct Running {
     child: Child,
+    /// OS handle tying the child's life to ours (Windows job object); 0 = none.
+    guard: isize,
     url: String,
     key: String,
     profile: String,
@@ -260,13 +262,59 @@ impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        platform::release_child_guard(self.guard);
     }
+}
+
+/// A llama-server from a previous AnF that died without its exit handler
+/// (End Task, crash, installer force-close) keeps a whole model resident;
+/// the next load then pages/OOMs on an 8 GB machine (Dec 11, 2026). Only
+/// our own bundled exe path counts — never a user's own llama-server.
+fn is_orphan_server(exe: Option<&std::path::Path>, pid: u32, own_pid: u32, target: &std::path::Path) -> bool {
+    pid != own_pid && exe.is_some_and(|p| p == target)
+}
+
+/// Kills orphaned copies of our bundled llama-server before spawning a new
+/// one. Our own child is already gone when this runs (start() takes it), and
+/// the orphan's port/key are unknowable, so reuse is not an option.
+fn kill_orphan_servers(exe: &std::path::Path) {
+    let target = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
+    let own_pid = std::process::id();
+    for _ in 0..20 {
+        let mut system = sysinfo::System::new();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::All);
+        let mut found = false;
+        for process in system.processes().values() {
+            // Filename prefilter: only canonicalize plausible matches.
+            let Some(proc_exe) = process.exe().filter(|p| p.file_name() == target.file_name()) else {
+                continue;
+            };
+            let proc_exe = proc_exe.canonicalize().unwrap_or_else(|_| proc_exe.to_path_buf());
+            if is_orphan_server(Some(&proc_exe), process.pid().as_u32(), own_pid, &target) {
+                found = true;
+                if !process.kill() {
+                    crate::log::line(format!(
+                        "orphan llama-server pid {} would not die; starting anyway",
+                        process.pid()
+                    ));
+                }
+            }
+        }
+        if !found {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    crate::log::line("orphan llama-server still present after sweep; starting anyway");
 }
 #[derive(Default)]
 pub struct Engine {
     directory: Mutex<Option<PathBuf>>,
     process: Mutex<Option<Running>>,
     reply_lock: tokio::sync::Mutex<()>,
+    /// Serializes start(): preload and a question racing must not sweep
+    /// each other's freshly spawned server.
+    start_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
     device: Mutex<Option<String>>,
 }
 impl Engine {
@@ -301,6 +349,7 @@ impl Engine {
     }
 
     pub async fn start(&self, profile: &str, context:usize) -> Result<(String, String), String> {
+        let starting = std::sync::Arc::new(self.start_lock.clone().lock_owned().await);
         {
             let mut current = self.process.lock().unwrap();
             if let Some(p) = current.as_mut() {
@@ -337,6 +386,18 @@ impl Engine {
         if !model.is_file() {
             return Err("The local model is not downloaded yet. Download it in Settings → Conversations and AI → Offline models, then ask again.".into());
         }
+        // Clear any orphan from a previous AnF that died ungracefully, or its
+        // resident model starves this load on small-RAM machines.
+        let sweep_exe = exe.clone();
+        // The blocking sweep shares the start guard: if this start future is
+        // cancelled mid-sweep, the lock stays held until the sweep ends, so
+        // it can never kill the next start's freshly spawned server.
+        let sweep_guard = starting.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _held = sweep_guard;
+            kill_orphan_servers(&sweep_exe)
+        })
+        .await;
         let mut last_error = String::new();
         for &use_vulkan in startup_attempts(has_vulkan_device()) {
             match self
@@ -413,9 +474,11 @@ impl Engine {
         let child = platform::no_console(&mut command)
             .spawn()
             .map_err(|e| (format!("Could not start the offline model: {e}"), false))?;
+        let guard = platform::guard_child_lifetime(&child);
         let url = format!("http://127.0.0.1:{port}");
         *self.process.lock().unwrap() = Some(Running {
             child,
+            guard,
             url: url.clone(),
             key: key.clone(),
             profile: profile.into(),
@@ -1073,6 +1136,20 @@ mod tests {
     fn vulkan_launch_falls_back_to_cpu() {
         assert_eq!(startup_attempts(true), [true, false]);
         assert_eq!(startup_attempts(false), [false]);
+    }
+    #[test]
+    fn orphan_sweep_only_kills_our_bundled_server() {
+        let target = std::path::Path::new("/app/local-ai/llama-server");
+        assert!(is_orphan_server(Some(target), 42, 7, target));
+        // Never ourselves, never a user's own llama-server elsewhere.
+        assert!(!is_orphan_server(Some(target), 7, 7, target));
+        assert!(!is_orphan_server(
+            Some(std::path::Path::new("/usr/bin/llama-server")),
+            42,
+            7,
+            target
+        ));
+        assert!(!is_orphan_server(None, 42, 7, target));
     }
     #[test]
     fn startup_wait_covers_slow_cold_loads() {

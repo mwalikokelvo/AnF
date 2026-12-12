@@ -126,6 +126,13 @@ pub fn no_console(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
+/// No parent-death guard on Linux; the startup orphan sweep covers it.
+pub fn guard_child_lifetime(_child: &std::process::Child) -> isize {
+    0
+}
+
+pub fn release_child_guard(_guard: isize) {}
+
 pub fn open_url(url: &str) {
     let _ = Command::new("xdg-open").arg(url).spawn();
 }
