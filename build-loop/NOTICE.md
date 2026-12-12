@@ -45,5 +45,10 @@ The skills in `vendor/` are bundled unchanged, one Markdown file per source (`sc
 - **Strix skills** — https://github.com/usestrix/strix — Apache License 2.0, Copyright 2025 OmniSecure Inc.
 - **claude-mem skills** — https://github.com/thedotmack/claude-mem — Apache License 2.0, Copyright 2026 Alex Newman
 - **Anthropic skills** — https://github.com/anthropics/skills — Apache License 2.0 (each skill's LICENSE.txt is bundled with it); the `docx`, `pdf`, `pptx` and `xlsx` skills are not included.
+- **Emil Kowalski skills** — https://github.com/emilkowalski/skills — MIT, Copyright (c) 2026 Emil Kowalski (`ask-emil`, `ask-sonner`, `animate-expo`, `write-swift` excluded).
+- **Impeccable** — https://github.com/pbakaus/impeccable — Apache License 2.0; platform references distilled from ehmo/platform-design-skills (MIT, see upstream NOTICE.md).
+- **Playwright CLI skill** — https://github.com/microsoft/playwright-cli — Apache License 2.0, Microsoft.
+
+The anti-generic rules in `references/frontend-ui.md` condense material from **Taste Skill** by Leonxlnx (https://github.com/Leonxlnx/taste-skill), used under the MIT License (Copyright (c) 2026 Leonxlnx); the skill itself is not bundled (see `sources.json`).
 
 `scripts/vendor.py`, `vendor/CATALOG.md`, and `references/vendored-skills.md`, `reverse-engineering.md`, `voice.md` and `ai-providers.md` are new. FreeLLMAPI (https://github.com/tashfeenahmed/freellmapi, MIT) is described in `references/ai-providers.md` but no code from it is included.

@@ -16,7 +16,10 @@
     { "name": "sentry-skills", "url": "https://github.com/getsentry/skills", "root": "skills", "prefix": "", "exclude": ["blog-writing-guide", "brand-guidelines", "browse-local-sentry", "claude-settings-audit", "code-simplifier", "commit", "create-branch", "django-access-review", "django-perf-review", "doc-coauthoring", "document-api-endpoint", "gh-review-requests", "gha-security-review", "iterate-pr", "pr-link-issue", "pr-screenshots", "pr-writer", "presentation-creator", "prompt-optimizer", "secret-serialization", "security-model", "security-review", "skill-scanner", "skill-writer", "sred-project-organizer", "sred-work-summary", "triage-frontend-issues", "typing-exclusion-worker"], "licence": "Apache-2.0", "copyright": "2025 Functional Software, Inc. dba Sentry", "licence_file": "getsentry-skills/LICENSE", "commit": "a582c51ee29d0f35e6ac321340796f77d43da733" },
     { "name": "vercel-agent-skills", "url": "https://github.com/vercel-labs/agent-skills", "root": "skills", "prefix": "", "exclude": ["composition-patterns", "deploy-to-vercel", "react-best-practices", "react-native-skills", "react-view-transitions", "vercel-cli-with-tokens", "vercel-optimize", "writing-guidelines"], "licence": "MIT", "copyright": "Vercel", "licence_note": "MIT per the repo README License section; no LICENSE file in the repo. The web-design-guidelines rules snapshot is pinned to vercel-labs/web-interface-guidelines commit 434b7f91 (SHA-256 recorded in the skill).", "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb" },
     { "name": "rust-skills", "url": "https://github.com/google/rust-skills", "root": "", "prefix": "", "exclude": [".git", "unsafe_rust_review_experimental"], "licence": "Apache-2.0", "copyright": "Google", "licence_file": "google-rust-skills/LICENSE.md", "commit": "293fef82c67b1e72039e04f77bda956933aa660c" },
-    { "name": "ui-ux-pro-max", "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill", "root": ".claude/skills/ui-ux-pro-max", "prefix": "", "exclude": [], "licence": "MIT", "copyright": "2024 Next Level Builder", "licence_file": "nextlevelbuilder-ui-ux-pro-max-skill/LICENSE", "commit": "95b29e8302d486bb41278b3e0d3602637d7e059a" }
+    { "name": "ui-ux-pro-max", "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill", "root": ".claude/skills/ui-ux-pro-max", "prefix": "", "exclude": [], "licence": "MIT", "copyright": "2024 Next Level Builder", "licence_file": "nextlevelbuilder-ui-ux-pro-max-skill/LICENSE", "commit": "95b29e8302d486bb41278b3e0d3602637d7e059a" },
+    { "name": "emilkowalski-skills", "url": "https://github.com/emilkowalski/skills", "root": "skills", "prefix": "", "exclude": ["ask-emil", "ask-sonner", "animate-expo", "write-swift"], "licence": "MIT", "copyright": "2026 Emil Kowalski", "licence_file": "emilkowalski-skills/LICENSE", "commit": "8191efe18fc813cc77854c0b7dc10960d18130fa" },
+    { "name": "impeccable", "url": "https://github.com/pbakaus/impeccable", "root": ".agents/skills", "prefix": "", "exclude": [], "licence": "Apache-2.0", "copyright": "Paul Bakaus (pbakaus); platform references distilled from ehmo/platform-design-skills (MIT, see upstream NOTICE.md)", "licence_file": "pbakaus-impeccable/LICENSE", "commit": "576d05a77ec2ef4751301f5d1d557880b3234391" },
+    { "name": "playwright-cli", "url": "https://github.com/microsoft/playwright-cli", "root": "skills", "prefix": "", "exclude": [], "licence": "Apache-2.0", "copyright": "Microsoft", "licence_file": "microsoft-playwright-cli/LICENSE", "commit": "9d4d8e9a9070b2cb3438e64477b2f2674f52bce0" }
   ],
   "personas": {
     "name": "agency-agents", "url": "https://github.com/msitarzewski/agency-agents", "licence": "MIT", "copyright": "2025 AgentLand Contributors", "commit": "dca2ec4dfad654e7e0b355786aa79566ecdeb7d1"
@@ -24,6 +27,8 @@
   "adapted": [
     { "name": "agent-skills", "url": "https://github.com/addyosmani/agent-skills", "licence": "MIT", "commit": null, "note": "Condensed into references/ and the loop structure — NOT regenerable by a packer. update.py only FLAGS it on upstream change (recorded commit is left unchanged until a human re-condenses), so the reminder persists each run until done." },
     { "name": "replica-skill", "url": "https://github.com/Jakeschincariol/replica-skill", "licence": "MIT", "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51", "note": "Condensed into references/replica.md, scripts/ and assets/replica/ — flag-only on upstream change; recorded commit left unchanged until a human re-condenses." }
+,
+    { "name": "taste-skill", "url": "https://github.com/Leonxlnx/taste-skill", "licence": "MIT", "commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0", "note": "Condensed into references/frontend-ui.md (anti-generic rules) — NOT vendored: the single design-taste-frontend skill is 1,631 files / 36.6 MB upstream (9.46 MB of text alone), which would push the bundle from ~17.2 MB to ~29 MB against the 30 MB limit. Flag-only on upstream change; recorded commit left unchanged until a human re-condenses. Install natively per project if a marketing site needs the full checker/assets (inspect first; its Stop hook runs scripts/gate.mjs): npx skills add https://github.com/Leonxlnx/taste-skill --skill design-taste-frontend" }
   ],
   "plugins": [
     { "name": "chrome-devtools-mcp", "marketplace": "ChromeDevTools/chrome-devtools-mcp", "install": "/plugin install chrome-devtools-mcp@chrome-devtools-plugins" },
@@ -41,7 +46,8 @@
     { "name": "context7", "command": "cmd.exe", "args": ["/c", "npx", "-y", "@upstash/context7-mcp"] },
     { "name": "sequential-thinking", "command": "cmd.exe", "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-sequential-thinking"] },
     { "name": "playwright", "command": "cmd.exe", "args": ["/c", "npx", "-y", "@playwright/mcp"] },
-    { "name": "fetch", "command": "cmd.exe", "args": ["/c", "uvx", "mcp-server-fetch"], "note": "official fetch MCP (Python via uvx) — fetches a URL and converts it to markdown" }
+    { "name": "fetch", "command": "cmd.exe", "args": ["/c", "uvx", "mcp-server-fetch"], "note": "official fetch MCP (Python via uvx) — fetches a URL and converts it to markdown" },
+    { "name": "figma", "url": "https://mcp.figma.com/mcp", "transport": "http", "note": "Official Figma remote MCP server (OAuth on first connect). Work from actual designs: get_design_context, get_variable_defs, get_code_connect_map, get_screenshot. See references/frontend-ui.md. Kevo already has a connected Figma connector — this entry is for coding agents on the dev machine, not a duplicate connector." }
   ],
   "editor_extensions": [
     { "name": "Rust Analyzer", "id": "rust-lang.rust-analyzer" },
@@ -52,6 +58,7 @@
     { "name": "Thunder Client", "id": "rangav.vscode-thunder-client" }
   ],
   "packages": [
-    { "name": "@fishaudio/agent-client", "registry": "npm", "use": "Fish Audio TTS / voice client; add to whichever project needs speech (see references/voice.md)" }
+    { "name": "@fishaudio/agent-client", "registry": "npm", "use": "Fish Audio TTS / voice client; add to whichever project needs speech (see references/voice.md)" },
+    { "name": "@playwright/cli", "registry": "npm", "use": "Playwright CLI for coding agents — token-efficient browser automation (snapshots/screenshots to disk, concise commands) for the visual inspect/test/fix loop; skill bundled as vendor/playwright-cli.md. Prefer over Playwright MCP for high-throughput coding work; MCP stays for persistent exploratory sessions." }
   ]
 }

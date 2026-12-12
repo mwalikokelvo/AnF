@@ -1,6 +1,6 @@
 # Bundled third-party skills — when the loop uses them
 
-`vendor/` holds 81 skills from twelve sources, unchanged, one Markdown bundle per source (full list: `vendor/CATALOG.md`; licences: `vendor/LICENSES.md`). They are tools the loop picks up at a phase, not separate workflows that replace it.
+`vendor/` holds 101 skills from fifteen sources, unchanged, one Markdown bundle per source (full list: `vendor/CATALOG.md`; licences: `vendor/LICENSES.md`). They are tools the loop picks up at a phase, not separate workflows that replace it.
 
 ## How to use one
 
@@ -32,6 +32,9 @@ Installing a tool a bundled skill needs (`uv tool install`, `pipx install`, `npx
 | §5 build | `rust-skills unsafe_rust_review` | `# Safety` proof discipline for `unsafe` Rust (AnF core, AnFBooks `core/`) — triggers only on unsafe work |
 | §5 build | `vercel-agent-skills web-design-guidelines` | review UI code against 100+ web interface guidelines (accessibility, performance, UX) |
 | §5 build | `ui-ux-pro-max` | design intelligence when building or reviewing an interface — searchable UI styles, color palettes, font pairings, chart types and UX guidelines, plus a design-system generator |
+| §5 build | `emilkowalski-skills emil-design-eng`, `animate`, `review-animations`, `animation-performance` | design-engineering and motion decisions — whether to animate, easing, duration, interruptibility, frame budget (18 skills; `ask-emil`/`ask-sonner`/`animate-expo`/`write-swift` excluded as author-product or off-stack) |
+| §5 build / §6 review | `impeccable` | design vocabulary and anti-slop pass — `critique`, `audit`, `polish`, `bolder`/`quieter`, hierarchy/typography/spacing/motion references. Its launcher downloads a checksum-verified engine binary from GitHub releases on first run (see `scripts/engine-checksums.txt`); in a sandbox that is a listed command, on the user's machine it is their call |
+| §6 review / §7 verify | `playwright-cli` | token-efficient browser automation for coding agents — snapshots/screenshots to disk, concise commands; the visual inspect/test/fix loop in `references/frontend-ui.md`. Prefer over Playwright MCP for high-throughput coding work |
 | §5 build | `reverse-api-engineer`, `rea` | client for a private API, analysis of a binary/package → `references/reverse-engineering.md` |
 | §6 review / §7 verify | `anthropic-skills webapp-testing` | drive a local web app with Playwright, screenshots, console logs |
 | §6 review / §7 verify | `strix` (9 skills) | security testing of code, API or running app → `references/security.md` (Strix section) |
@@ -53,6 +56,7 @@ Installing a tool a bundled skill needs (`uv tool install`, `pipx install`, `npx
 - `docx`, `pdf`, `pptx`, `xlsx` from anthropics/skills: all rights reserved, and already built into Claude.
 - Binary files: 54 fonts used by `canvas-design`, a sample PDF and a `.gz` archive (each bundle's header lists them). `canvas-design` expects them in `./canvas-fonts`; use installed or freely licensed fonts instead.
 - From the four agenticskills.io sources, only the vetted picks are bundled — the rest are excluded in `sources.json` (see `references/agenticskills-install.md` for the pick/reject list). `vercel-agent-skills` zips are binary and skipped by the packer.
+- Taste Skill (`Leonxlnx/taste-skill`, MIT) is adapted, not vendored: its one skill is 1,631 files / 36.6 MB upstream (9.46 MB of text), which would push the bundle to ~29 MB of the 30 MB limit. Its anti-generic rules are condensed in `references/frontend-ui.md`; `sources.json` flags upstream changes for re-condensing. For a marketing site that needs the full checker and asset library, install it natively per project after inspecting it (its Stop hook runs `scripts/gate.mjs`): `npx skills add https://github.com/Leonxlnx/taste-skill --skill design-taste-frontend`.
 - FreeLLMAPI is an app, not a skill → `references/ai-providers.md`.
 - The Fish Audio connector itself (`https://api.fish.audio/mcp`) and plugin manifests: connect the connector in the app.
 
