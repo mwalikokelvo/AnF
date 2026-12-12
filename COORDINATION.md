@@ -123,6 +123,8 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
+- Test Writer (Grok, Dec 12 early): tests for the staged step-by-step, timed mix and goodnight voice commands (9dcc3f08, 8d92df75, 3062396c); staging is red (1 failing test after 9dcc3f08), fixing that first.
+
 - Grok (Dec 12): three voice features on integration/grok-kevo — step-by-step explanations, timed music mixes, goodnight routine. Tests: npm test 1653 pass / 1 fail (pre-existing or env). UNVERIFIED on real desktop with voice and Music Hub.
 
 
