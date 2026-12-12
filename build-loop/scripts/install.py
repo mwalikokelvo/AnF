@@ -51,12 +51,18 @@ def main(argv=None):
     servers = m.get("mcp_servers", [])
     if have("claude"):
         for s in servers:
-            run(["claude", "mcp", "add", "-s", "user", s["name"], "--", s["command"],
-                 *resolve(s.get("args", []), a.repo_dir)], dry)
+            if s.get("transport") == "http" and s.get("url"):
+                run(["claude", "mcp", "add", "-s", "user", "--transport", "http",
+                     s["name"], s["url"]], dry)
+            else:
+                run(["claude", "mcp", "add", "-s", "user", s["name"], "--", s["command"],
+                     *resolve(s.get("args", []), a.repo_dir)], dry)
     else:
         print("  `claude` CLI not on PATH — paste this into ~/.claude/mcp_servers.json instead:")
-        print(json.dumps({"mcpServers": {s["name"]: {"command": s["command"],
-              "args": resolve(s.get("args", []), a.repo_dir)} for s in servers}}, indent=2))
+        print(json.dumps({"mcpServers": {s["name"]: ({"type": "http", "url": s["url"]}
+              if s.get("transport") == "http" and s.get("url") else
+              {"command": s["command"], "args": resolve(s.get("args", []), a.repo_dir)})
+              for s in servers}}, indent=2))
 
     print("== Editor extensions ==")
     editors = [e for e in ("code", "cursor") if have(e)]
