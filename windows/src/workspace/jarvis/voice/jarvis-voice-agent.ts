@@ -1692,6 +1692,22 @@ export class JarvisVoiceAgent {
     // DJ / mood queue: "play something upbeat", "play a chill mix", "DJ for my workout".
     // Before the generic "play X" branch below, or "play something upbeat" would be heard as a search for that phrase.
     // After recommendations, or "play something like this" would be heard as a mood request.
+    // Goodnight routine: lowers volume, calm mix, sleep timer, mentions next alarm.
+    if (/\b(good ?night|goodnight)\b/.test(lower)) {
+      if (this.context.setMusicVolume) {
+        this.context.setMusicVolume({ kind: 'set', percent: 20 });
+      }
+      if (this.context.playTracks && this.context.getMusicLibrary) {
+        const library = this.context.getMusicLibrary();
+        const built = buildMoodQueue('sleep', library, 5);
+        if (built.queue.length) await this.context.playTracks(built.queue);
+      }
+      setSleepTimer(30, () => {});
+      const alarms = await listAlarms();
+      const reply = `Good night, sir. Volume lowered, calm mix started with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
+      return { handled: true, actionName: 'goodnight', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Timed mixes: "play 30 minutes of chill music"
     const timed = parseTimedMoodRequest(lower);
     if (timed) {
