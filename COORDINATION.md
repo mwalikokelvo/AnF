@@ -271,7 +271,7 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
-- (none)
+- Test Writer (Grok, Dec 13 AM, started 6:40 AM PT), on `integration/grok-kevo`: edge tests for #394 (goodnight says what actually happened) and the TypeScript parts of #396 (honest engine label: `jarvis-command-desk.ts`, `first-run-setup.ts`, `kevo-selftest.ts`). origin/main merged into staging first (COORDINATION conflict kept both sides).
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
