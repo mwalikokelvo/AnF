@@ -25,27 +25,63 @@ import {
 import { bareRequest } from './kevo-fun';
 
 export type AlarmRequest =
-  | { action: 'set'; time: string; label?: string; daily: boolean }
+  | { action: 'set'; time: string; label?: string; daily: boolean; tomorrow?: boolean }
   | { action: 'list' }
   | { action: 'cancel'; query: string };
 
 export const ALARM_PREFIX = 'Alarm: ';
+
+// A clock time in digits or words: "6:30 AM", "six thirty", "seven o'clock".
+const CLOCK_TIME = String.raw`(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+(?:oh\s+)?(?:five|ten|fifteen|twenty|thirty|forty|fifty)(?:\s+five)?|\s+o'clock)?(?:\s*(?:am|pm))?)`;
 
 /** Splits "wake me at 7 AM" / "7 AM to call Mom" into a time and a label. */
 function extractTimeAndLabel(rest: string): { time: string; label?: string } | null {
   const text = rest.trim();
   if (!text) return null;
   if (parseTimeOfDay(text)) return { time: text };
-  const trailingTime = /^(.+?)\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight)$/i.exec(text);
+  const trailingTime = new RegExp(String.raw`^(.+?)\s+(?:at\s+)?(${CLOCK_TIME})$`, 'i').exec(text);
   if (trailingTime && parseTimeOfDay(trailingTime[2])) {
     const label = trailingTime[1].replace(/^(?:to|for)\s+/i, '').trim();
     return { time: trailingTime[2], label: label || undefined };
   }
-  const leadingTime = /^(\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight)(?:\s+to\s+(.+))?$/i.exec(text);
+  const leadingTime = new RegExp(String.raw`^(${CLOCK_TIME})(?:\s+to\s+(.+))?$`, 'i').exec(text);
   if (leadingTime && parseTimeOfDay(leadingTime[1])) {
     return { time: leadingTime[1], label: leadingTime[2]?.trim() || undefined };
   }
   return null;
+}
+
+/**
+ * "… every day" / "… every morning" is a daily alarm and "… tomorrow" is
+ * tomorrow's, wherever they sit: "wake me at 5 AM every day", "set an alarm
+ * for 6:30 AM tomorrow", "wake me tomorrow at 5". Without this the words were
+ * read as part of the time, the parse failed, and the request fell to the
+ * model — or worse, a same-day alarm was set for a tomorrow request.
+ */
+function stripWhen(rest: string): { rest: string; daily: boolean; tomorrow: boolean } {
+  let text = rest.trim();
+  let daily = false;
+  let tomorrow = false;
+  if (/\s+(?:every day|every morning|daily)$/i.test(text)) {
+    daily = true;
+    text = text.replace(/\s+(?:every day|every morning|daily)$/i, '');
+  }
+  if (/\s+tomorrow(?: morning)?$/i.test(text)) {
+    tomorrow = true;
+    text = text.replace(/\s+tomorrow(?: morning)?$/i, '');
+  }
+  if (/^tomorrow(?: morning)?\s+(?:at\s+)?/i.test(text)) {
+    tomorrow = true;
+    text = text.replace(/^tomorrow(?: morning)?\s+(?:at\s+)?/i, '');
+  }
+  // Leading daily words too: "wake me every day at 5", "set an alarm every
+  // day for 6". Left in, "every day" became the alarm's label and the alarm
+  // was one-off instead of daily.
+  if (/^(?:every day|every morning|daily)\s+(?:at\s+|for\s+)?/i.test(text)) {
+    daily = true;
+    text = text.replace(/^(?:every day|every morning|daily)\s+(?:at\s+|for\s+)?/i, '');
+  }
+  return { rest: text.trim(), daily, tomorrow };
 }
 
 export function parseAlarmRequest(lower: string): AlarmRequest | null {
@@ -70,24 +106,32 @@ export function parseAlarmRequest(lower: string): AlarmRequest | null {
 
   const wakeMatch = /^wake me(?: up)?(?: at)? (.+)$/.exec(said);
   if (wakeMatch) {
-    const parts = extractTimeAndLabel(wakeMatch[1]);
+    const when = stripWhen(wakeMatch[1]);
+    const parts = extractTimeAndLabel(when.rest);
     if (!parts) return null;
-    return { action: 'set', time: parts.time, label: parts.label || 'Wake up', daily: false };
+    return {
+      action: 'set',
+      time: parts.time,
+      label: parts.label || 'Wake up',
+      daily: when.daily,
+      ...(when.tomorrow && !when.daily ? { tomorrow: true } : {}),
+    };
   }
 
   const alarmMatch =
     /^(?:set|create|add)(?: an?)? alarm(?: for)? (.+)$/.exec(said)
     || /^alarm (?:at|for) (.+)$/.exec(said);
   if (alarmMatch) {
-    let rest = alarmMatch[1].trim();
-    let daily = false;
-    if (/\s+(?:every day|daily)$/i.test(rest)) {
-      daily = true;
-      rest = rest.replace(/\s+(?:every day|daily)$/i, '');
-    }
-    const parts = extractTimeAndLabel(rest);
+    const when = stripWhen(alarmMatch[1]);
+    const parts = extractTimeAndLabel(when.rest);
     if (!parts) return null;
-    return { action: 'set', time: parts.time, label: parts.label, daily };
+    return {
+      action: 'set',
+      time: parts.time,
+      label: parts.label,
+      daily: when.daily,
+      ...(when.tomorrow && !when.daily ? { tomorrow: true } : {}),
+    };
   }
 
   return null;
@@ -126,18 +170,23 @@ export async function setAlarm(
   label?: string,
   daily = false,
   fromDate = new Date(),
+  tomorrow = false,
 ): Promise<{ ok: boolean; speech: string; reminder?: KevoReminder }> {
   const parsed = parseTimeOfDay(timeStr);
   if (!parsed) {
     return { ok: false, speech: `I could not understand the time "${timeStr}", sir. Try something like "wake me at 7 AM".` };
   }
-  const triggerAt = calculateNextDailyOccurrence(parsed.hours, parsed.minutes, fromDate);
+  // "tomorrow" means tomorrow's date even when the time is still ahead today;
+  // the next-occurrence rule alone would ring today.
+  const base = tomorrow ? new Date(fromDate.getTime() + 24 * 60 * 60 * 1000) : fromDate;
+  if (tomorrow) base.setHours(0, 0, 0, 0);
+  const triggerAt = calculateNextDailyOccurrence(parsed.hours, parsed.minutes, base);
   const timeLabel = formatTimeOfDay(parsed.hours, parsed.minutes);
   const message = `${ALARM_PREFIX}${timeLabel}${label ? ` — ${label}` : ''}`;
   const reminder = await createReminder(message, triggerAt, daily ? 'daily' : undefined);
   return {
     ok: true,
-    speech: `Alarm set for ${timeLabel}${label ? ` (${label})` : ''}${daily ? ', every day' : ''}, sir.`,
+    speech: `Alarm set for ${timeLabel}${tomorrow && !daily ? ' tomorrow' : ''}${label ? ` (${label})` : ''}${daily ? ', every day' : ''}, sir.`,
     reminder,
   };
 }

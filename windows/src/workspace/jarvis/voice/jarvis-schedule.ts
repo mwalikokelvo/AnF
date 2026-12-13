@@ -285,12 +285,30 @@ export async function triggerReminderAlert(title: string, message: string): Prom
 // Daily Briefing Scheduler (Phase 4 Step 4.3)
 // ─────────────────────────────────────────────────────────────
 
+const HOUR_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+  seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+};
+const MINUTE_WORDS: Record<string, number> = {
+  five: 5, ten: 10, fifteen: 15, twenty: 20, 'twenty five': 25, thirty: 30,
+  'thirty five': 35, forty: 40, 'forty five': 45, fifty: 50, 'fifty five': 55,
+};
+
 export function parseTimeOfDay(timeStr: string): { hours: number; minutes: number } | null {
-  const clean = timeStr.trim().toLowerCase();
+  const clean = timeStr.trim().toLowerCase().replace(/-/g, ' ');
   if (clean === 'noon') return { hours: 12, minutes: 0 };
   if (clean === 'midnight') return { hours: 0, minutes: 0 };
 
-  const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(clean);
+  // Spoken clock times: "six thirty", "six oh five", "seven o'clock", "six pm".
+  const wordMatch = /^(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+(?:oh\s+(five)|o'clock|(twenty|thirty|forty|fifty)(?:\s+(five))?|(five|ten|fifteen)))?\s*(am|pm)?$/.exec(clean);
+  const match = wordMatch
+    ? [
+        wordMatch[0],
+        String(HOUR_WORDS[wordMatch[1]]),
+        String(wordMatch[2] ? 5 : wordMatch[3] ? MINUTE_WORDS[wordMatch[4] ? `${wordMatch[3]} five` : wordMatch[3]] : wordMatch[5] ? MINUTE_WORDS[wordMatch[5]] : 0).padStart(2, '0'),
+        wordMatch[6],
+      ]
+    : /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(clean);
   if (!match) return null;
 
   let hours = parseInt(match[1], 10);

@@ -64,7 +64,8 @@ export function formatDefinition(entry: DictionaryEntry): string {
  * "define success in business") are left for the AI.
  */
 export function parseDefineRequest(lower: string): string | null {
-  const said = bareRequest(lower.toLowerCase().replace(/[‘’]/g, "'"));
+  // A quoted word is still the word: "what does 'acedia' mean?"
+  const said = bareRequest(lower.toLowerCase().replace(/[‘’]/g, "'")).replace(/(['"])([a-z][a-z'-]*)\1/g, '$2');
   const word = "[a-z][a-z'-]*";
   const patterns = [
     new RegExp(`^(?:define|definition of|meaning of|what is the meaning of|what's the meaning of)(?: the word)? (${word})$`),
