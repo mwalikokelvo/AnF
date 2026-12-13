@@ -209,6 +209,40 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - Style-reference master sheet ("$0 reel engine" video study, Dec 11, 2026; after the 0.1.67 gate): analyse 2-3 of the user's own reference reels locally — cut rhythm, transitions, caption style/placement, fonts, colours, sound cues — and save the result as an editable master style sheet (a rule file in the vault) that every Reel Studio generation follows until the user edits it. Learn the style only; never copy footage, audio, or assets from reference reels. Analysis stays on-device; reference files are the user's own and are never bundled or shipped.
 - Reel Studio workspace folders with install approval ("$0 reel engine" video study, Dec 11, 2026; after the 0.1.67 gate): a plain workspace the user can see — Raw Footage / Style Reference / Export — created on first use, empty per install. Any tool install or shell command the studio needs (FFmpeg, Whisper model, render engine) is proposed with what it is and why, and runs only after the user's approval; nothing installs silently. Exports land in Export with the style sheet + storyboard saved beside them for reproducibility.
 
+- Folder-as-agent alignment for the second brain ("Stop Building AI
+  Agents. One Folder Helped Me Make $753,000 in 3 Months", Clief Notes /
+  Skool, ICM Architect video study, Dec 12, 2026; queue after the 0.1.67
+  release gate, does not block it; ideas only, original code, no ICM
+  code/templates copied). The folder is the workspace, the human stays
+  the author (Engelbart augmentation, not replacement): align the
+  second-brain compile loop already queued in draft #375 with a plain,
+  portable folder layout the user can see and move — `AGENTS.md`
+  (deterministic instructions, injected the same way every run, with a
+  small navigation map/index the model follows instead of brittle
+  hard-coded pipelines), `context/`, `skills/`, `memory/`, `outputs/`,
+  and a permissions manifest — so the same folder works across partners
+  and models with no lock-in. Retrieval pulls small relevant slices
+  with provenance (file + location) via the navigation map, never the
+  whole folder stuffed into context (same context-budget rule as draft
+  #375 and Chat with files above; extend those, do not build a second
+  retrieval path). Compile writes back into the folder as plain files
+  the user can read, diff and export as a zip; optional sync is via the
+  user's own Drive/OneDrive permissions, never a Kevo cloud holding
+  plaintext memory. Encode opinion/voice as an editable profile file
+  (stance, taste, how the user writes, what they refuse) that drafts
+  and answers follow; the user edits it, Kevo only proposes changes.
+  Human-in-loop by default: email/action drafts are prepared from
+  folder context (Gmail MCP style) and shown with the context files
+  used; nothing sends or acts without the user's approval. Folder
+  health/lint: flag stale context with its age, broken navigation-map
+  links, oversized context files, a missing permissions manifest, and
+  secrets accidentally present — report first, fix only with approval.
+  Boundaries: private/sideloaded only, no public stores, no spending,
+  no paywall/premium upsell, no copied ICM/Clief code or templates, no
+  secrets in folders (excluded from export/sync by default), each
+  install starts empty and Kelvin's own memory/notes/vault are never
+  bundled, committed, synced or shipped.
+
 ## In flight
 
 - (none)
