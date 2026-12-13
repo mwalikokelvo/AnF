@@ -1791,3 +1791,10 @@ body:has(#app) .music-player:not(.music-full-player) .music-controls>.music-expa
 @media(max-width:900px){.music-player:not(.music-full-player) .music-now>.music-island-clear{display:grid!important}}
 @media(max-width:767px){.music-player:not(.music-full-player){width:calc(100vw - 32px)!important}.music-player.music-island-mini:not(.music-full-player){right:10px!important;bottom:calc(var(--mobile-player-bottom,88px) + 6px)!important;width:min(300px,calc(100vw - 20px))!important}}
 @media(prefers-reduced-motion:reduce){.music-player:not(.music-full-player){transition:none!important}}
+/* YouTube embed lane: visible player, never below 200x200, no background play. */
+.music-drawer-art:has(iframe.music-drawer-yt){aspect-ratio:16/9;min-height:200px;min-width:200px}
+iframe.music-drawer-yt{min-width:200px;min-height:200px}
+.music-yt-lane{margin:12px 0;padding:12px;border:1px solid rgba(255,255,255,.1);border-radius:14px}
+.music-yt-shelves{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.music-yt-pick{display:flex;align-items:center;gap:10px;padding:6px 0}
+.music-yt-pick .music-muted{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
