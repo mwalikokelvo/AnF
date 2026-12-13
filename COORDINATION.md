@@ -271,6 +271,10 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
+- (Grok, Test Writer, Dec 13) Edge tests for #392 instant commands (look-alike phrases that must not act, each instant command reaching its own handler) and #391 residency diagnostics, on `integration/grok-kevo`.
+  Outcome: a phrase that only mentions a command never runs it, and each routine command runs its own handler. Pass/fail: new tests green and full `npm test` + `tsc --noEmit` green before push; a test that finds a bug stays and gets the smallest fix.
+  Research: `windows/tests/kevo-instant-commands.test.ts` (91 tests from #392), `first-run-setup.test.ts`, `local_ai.rs` tests (#391), probed live through the dispatcher. Interview: none — test work inside the PRs' own stated behaviour. Examples: none — mechanical.
+
 - Grok (Dec 12): three voice features on integration/grok-kevo — step-by-step explanations, timed music mixes, goodnight routine. Tests: npm test 1653 pass / 1 fail (pre-existing or env). UNVERIFIED on real desktop with voice and Music Hub.
   Test Writer note (Dec 12 early): the 1 failure was not pre-existing or env — 9dcc3f08's placeholder steps broke the performance test for "Calculate a 15 percent tip … step by step"; fixed with tests in 723138c2 (see Done recently). Left here for its owner to move to Done.
 
