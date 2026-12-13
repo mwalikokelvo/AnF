@@ -1119,10 +1119,11 @@ describe('Kevo tool-schema pruning', () => {
       ['give me a joke', 'tell_joke'],
       ['weather tomorrow in Evansville', 'get_weather'],
       ['play some Amapiano', 'music_play'],
+      ['begin playback', 'music_play'],
     ];
     // Tool-choice accuracy, the part we control: the expected tool must be
-    // in the narrow set (30/30 measured Dec 13, 2026) and usually near the
-    // top of the ranking (25/30 in the top 3). Whether the 4B model then
+    // in the narrow set (31/31 measured Dec 13, 2026) and usually near the
+    // top of the ranking (25/31 in the top 3). Whether the 4B model then
     // picks it is measured on the laptop, not here.
     let top3 = 0;
     for (const [q, name] of heldOut) {

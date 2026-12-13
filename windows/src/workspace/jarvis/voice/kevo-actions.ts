@@ -3547,6 +3547,7 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   remember: ['fact', 'recall'], forget: ['fact'],
   stop: ['pause', 'cancel'], halt: ['pause', 'cancel'], quiet: ['pause'], silence: ['pause'],
   resume: ['play'], continue: ['play', 'resume'], again: ['repeat', 'previous'],
+  playback: ['music', 'play'], begin: ['play', 'start'],
   buy: ['shopping'], grocery: ['shopping'],
   empty: ['clear'], wipe: ['clear'], erase: ['clear', 'forget', 'remove'],
   delete: ['remove', 'clear', 'cancel'], remove: ['cancel'],
