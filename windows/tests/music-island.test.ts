@@ -27,3 +27,13 @@ test('island wiring: clear, auto-mini, hover expand, reduced motion', () => {
   assert.match(css, /prefers-reduced-motion:reduce/);
   assert.match(css, /--island-ambience/);
 });
+
+test('cascade: island rules beat the legacy !important pill, mobile included', () => {
+  const css = readFileSync(new URL('../src/workspace/music-hub.css', import.meta.url), 'utf8');
+  const island = css.slice(css.indexOf('Music island (Kelvin'));
+  assert.match(island, /music-player-art\{width:44px!important/);
+  assert.match(island, /@media\(max-width:767px\)\{[^}]*width:calc\(100vw - 32px\)!important/);
+  assert.match(island, /music-island-mini:not\(\.music-full-player\)\{[^}]*bottom:calc\(var\(--mobile-player-bottom/);
+  assert.match(island, /@media\(max-width:900px\)\{[^}]*music-island-clear\{display:grid!important/);
+  assert.match(island, /\.music-player\.music-full-player \.music-now>\.music-island-clear\{display:none!important\}/);
+});

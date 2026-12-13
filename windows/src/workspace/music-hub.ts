@@ -1064,11 +1064,11 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   queuePanel,
   lyricsPanel
  );
- const clearIsland=button('Clear player',()=>{stop();suspended=true;dock.hidden=true;dock.classList.remove('music-island-mini','music-island-pinned');document.body.classList.remove('has-music-player');report('Player cleared.');});
+ const clearIsland=button('Clear player',()=>{stop();suspended=true;dock.hidden=true;dock.classList.remove('music-island-pinned');document.body.classList.remove('has-music-player');report('Player cleared.');});
  like.classList.add('music-island-like');clearIsland.className='music-island-clear';clearIsland.textContent='×';clearIsland.title='Clear player';
  dock.querySelector('.music-now')?.append(clearIsland);
- dock.addEventListener('click',e=>{if(dock.classList.contains('music-island-mini')&&!(e.target as HTMLElement).closest('button,input,select,a'))dock.classList.toggle('music-island-pinned');});
- const syncIsland=()=>{const mini=islandMiniForView(document.body.classList.contains('music-view'));dock.classList.toggle('music-island-mini',mini);if(!mini)dock.classList.remove('music-island-pinned');dock.setAttribute('aria-label',mini?'Music player, minimized. Hover or click to expand.':'Music player');};
+ dock.addEventListener('click',e=>{if(!dock.classList.contains('music-island-mini'))return;const t=e.target as HTMLElement;if(t.closest('.music-now-info')){e.preventDefault();e.stopPropagation();dock.classList.toggle('music-island-pinned');dock.setAttribute('aria-expanded',String(dock.classList.contains('music-island-pinned')));}else if(!t.closest('button,input,select,a')){dock.classList.toggle('music-island-pinned');dock.setAttribute('aria-expanded',String(dock.classList.contains('music-island-pinned')));}},true);
+ const syncIsland=()=>{const mini=islandMiniForView(document.body.classList.contains('music-view'));dock.classList.toggle('music-island-mini',mini);if(!mini)dock.classList.remove('music-island-pinned');dock.setAttribute('aria-label',mini?'Music player, minimized. Hover or click to expand.':'Music player');dock.setAttribute('aria-expanded',String(!mini||dock.classList.contains('music-island-pinned')));};
  document.addEventListener('anf-view-changed',syncIsland);syncIsland();
  document.body.append(dock);
 
@@ -1273,7 +1273,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   if(!current)return;
   fetchMissingLyrics(current);
   suspended=false;
-  dock.hidden=false;
+  dock.hidden=false;syncIsland();
   document.body.classList.add('has-music-player');
   await pauseOtherPlayers(options.beforePlay);
   metadata();
@@ -1623,7 +1623,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    audio.playbackRate=prefs.speed;
   }
   suspended=false;
-  dock.hidden=false;
+  dock.hidden=false;syncIsland();
   document.body.classList.add('has-music-player');
   if(localStorage.getItem('anf_music_drawer_collapsed')!=='1')studioLayout.classList.remove('drawer-collapsed');
   paint();
