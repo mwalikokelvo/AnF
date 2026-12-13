@@ -239,7 +239,7 @@ pub async fn download<F: FnMut(&'static str, u64) + Send>(spec: &'static ModelSp
     // Data-only weights (.gguf/.safetensors, plus the ears' .onnx); a pickle,
     // executable or archive in the manifest is refused before any byte moves.
     if !model_format_allowed(spec.file, spec.url) {
-        return Err("That model format is not allowed. Only verified .gguf/.safetensors weights are downloaded.".into());
+        return Err("That model format is not allowed. Only verified data-only weights (.gguf/.safetensors, ears .onnx) are downloaded.".into());
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create the model folder: {e}"))?;
     if store::installed(dir, spec) {
