@@ -58,6 +58,11 @@ export function formatModelDisplayName(modelId?: string): string {
   return modelId;
 }
 
+/** Inference label from the engine device actually serving, never assumed. */
+export function inferenceLabel(device?: string | null): string {
+  return device && device !== 'Local' ? `Local ${device}` : 'Local';
+}
+
 export function formatTtfsBadge(elapsedMs: number, modelName: string): string {
   const sec = (elapsedMs / 1000).toFixed(1);
   return `First sentence: ${sec} s (Model: ${modelName})`;
@@ -121,9 +126,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   agentRow.className = 'jarvis-agent-row';
 
   async function refreshTeamCards(): Promise<void> {
-    const [allReminders, telemetry] = await Promise.all([
+    const [allReminders, telemetry, device] = await Promise.all([
       listReminders().catch(() => []),
       fetchSystemTelemetry().catch(() => null),
+      Bridge.kevoModelDevice().catch(() => null),
     ]);
     let pendingReading = 0;
     try { pendingReading = loadReadingQueue().length; } catch {}
@@ -167,7 +173,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         badge: '✓ Verified Local Data',
         metrics: [
           { label: 'Engine', value: sysStatus },
-          { label: 'Inference', value: 'Local CPU' },
+          { label: 'Inference', value: inferenceLabel(device) },
         ],
       }),
     ];

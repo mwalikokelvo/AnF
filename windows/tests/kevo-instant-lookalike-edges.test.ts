@@ -252,7 +252,7 @@ describe('#391 engine residency note: edges the PR test does not cover', () => {
 
   it('a running engine with nothing measured says so plainly and invents no context or load mode', () => {
     const note = engineResidencyNote({ running: true, residentBytes: 0, context: 0, loadMode: '' }, 8 * GIB);
-    assert.equal(note, 'Engine CPU · local model · resident not measured');
+    assert.equal(note, 'Engine local · local model · resident not measured');
   });
 
   it('a GPU engine names the device and tier it reports', () => {

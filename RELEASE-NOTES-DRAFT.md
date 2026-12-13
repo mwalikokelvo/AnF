@@ -1,9 +1,9 @@
 # AnF 0.1.67 — release notes (DRAFT)
 
 **Status: draft. Release 0.1.67 is paused by Kelvin and nothing here has been published.**
-Source: pull requests merged to `main` up to #362 (Dec 10, 2026). Items on `integration/grok-kevo` that are not merged are left out.
+Source: pull requests merged to `main` up to #393 plus staging batch #381 (Dec 12, 2026).
 
-"Tested" below means automated tests passed (the suite stood at 1,385 passing when this was drafted). Nothing in the music or download items has been run on a real desktop yet; those are marked UNVERIFIED.
+"Tested" below means automated tests passed in CI on the merged heads. Nothing in the music or download items has been run on a real desktop yet; those are marked UNVERIFIED.
 
 ## New: Kevo by voice
 

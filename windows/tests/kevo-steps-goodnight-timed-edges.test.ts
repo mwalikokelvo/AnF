@@ -152,6 +152,18 @@ describe('goodnight routine', () => {
     }
   });
 
+  it('does not claim a calm mix started when the library is empty', async () => {
+    try {
+      const r = await agentWith([], { getMusicLibrary: () => [] }).processVoiceInput('goodnight');
+      assert.equal(r.actionName, 'goodnight');
+      assert.match(r.speechReply ?? '', /no calm mix could start/);
+      assert.doesNotMatch(r.speechReply ?? '', /calm mix started/);
+      assert.match(r.speechReply ?? '', /30-minute sleep timer/);
+    } finally {
+      cancelSleepTimer();
+    }
+  });
+
   it('is said as "good night" or "goodnight kevo", but not inside other requests', async () => {
     try {
       for (const said of ['good night', 'goodnight kevo', 'good night, kevo', 'Good night.']) {

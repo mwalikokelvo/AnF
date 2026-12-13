@@ -38,8 +38,6 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 ## Proposed
 - (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
-- Step-by-step walkthrough: Kevo answers a how-to or maths question one step at a time and waits for "next", "repeat" or "go back" (seen in Alexa+ Update 12, Dec 2026). (Competitor Watch, Dec 10 PM)
-- Timed mixes: "play 30 minutes of chill music" fills the mood queue to the asked length instead of the fixed 8 tracks in kevo-dj (seen in Spotify's session-length workout playlists, Dec 2026). UNVERIFIED: track durations may not be in the library metadata. (Competitor Watch, Dec 10 PM)
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
 
 
@@ -47,11 +45,10 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 - Sing-along view: say "sing along" and the current song's synced lyrics fill the window, the line being sung large and the next line dimmed, for karaoke at home; lyrics already load, this is the big-screen view (seen in Apple Music Sing and its new Selfie Sing, iOS 27.3, Dec 2026). UNVERIFIED whether the lyrics panel already has a full-window mode. (Grok Competitor Watch, Dec 11 PM)
 - (Gap Recovery, Dec 13) "All-time tab in the listening recap" was built on `integration/grok-kevo` (8745bc9d); see Done recently.
-- "Goodnight" by voice: one phrase lowers the volume, starts a calm mix with a 30-minute sleep timer, and says tomorrow's first alarm or reminder; built from the sleep timer, mood mixes and alarms AnF already has (Gemini's new Calm app link, Dec 10 2026, and Alexa bedtime routines). (Grok Competitor Watch, Dec 11 PM)
 
 - Audit and Cleanup follow-ups (Grok, Dec 9, 2026; details in `AUDIT-REPORT.md` on
   `integration/grok-kevo`). Each needs Kelvin's or Kevo's OK before anything is deleted:
-  1. Remove the 44 dead files left in the old domain folders
+  1. Remove the 47 dead files (44 when first counted; Dec 12 audit recount) left in the old domain folders
      `windows/src/workspace/{audio,ai,reader,editor,storage,marketplace}/`. Nothing outside the
      folders imports them, and ARCHITECTURE.md already says they are gone. Some are diverged older
      copies (e.g. `audio/streaming-provider.ts`), so Kevo should confirm nothing in them is wanted.
@@ -274,10 +271,6 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
-- Grok (Dec 12): three voice features on integration/grok-kevo — step-by-step explanations, timed music mixes, goodnight routine. Tests: npm test 1653 pass / 1 fail (pre-existing or env). UNVERIFIED on real desktop with voice and Music Hub.
-  Test Writer note (Dec 12 early): the 1 failure was not pre-existing or env — 9dcc3f08's placeholder steps broke the performance test for "Calculate a 15 percent tip … step by step"; fixed with tests in 723138c2 (see Done recently). Left here for its owner to move to Done.
-
-
 - (none)
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
@@ -287,6 +280,8 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - Gap Recovery (Grok, Dec 13), on `integration/grok-kevo` (8745bc9d): Proposed "All-time tab in the listening recap" (Competitor Watch, Dec 11 PM). The Music Hub's Listening recap keeps its this-year list and now adds "All time" (since the first year heard, total minutes, top 10 songs) and "Top artists, all time" (top 5), built from the same local `listening.seconds` record (keys `year|trackId`, never pruned by year, so the Proposed UNVERIFIED about earlier years is settled: they are kept until "Clear listening totals" or the 10,000-entry cap). Reuses `computeListeningStats` (voice already sums all years); new exported `allTimeRecap` in `music-hub.ts`. A removed track counts in the total but is never named; no All time section when nothing was heard. New `windows/tests/music-recap-all-time.test.ts` (8 tests). `npm test` 1852/1852 before, 1860/1860 after; `tsc --noEmit` clean; `vite build` OK. Rust not touched. Stranded `grok/*` check: no new `grok/*` branches since Dec 2; the leftovers (vault helpers, workspace context snapshot, focus sessions) still wait for Kelvin/Kevo (Gap Recovery Dec 9); seed-based similar tracks and the daily briefing are already in main (`kevo-recommend.ts`). AnFBooks and AnFSpanish have nothing stranded either.
 
 - Test Writer (Grok, Dec 13 early), on `integration/grok-kevo` (ee02f547): edge tests for #392 instant commands and #391 residency diagnostics. Staging had been merged as #381 and its branch deleted, so it was re-created from main 9be8fe8d (in-flight note f99c8ffd). New `windows/tests/kevo-instant-lookalike-edges.test.ts` (78 tests): song titles / list items containing a command word ("play Wake Me Up by Avicii", "play Pause by Pinkfong", "add Pomodoro to my shopping list"), each cancel reaching its own engine (sleep timer, Pomodoro, alarm, timer), 42 look-alike questions, refusals and empty verbs that must not act, reminder time-word edges, and `engineResidencyNote` edges. Bug found and fixed (13 tests red before the fix): "remind me tomorrow", "remind me at 7 AM", "set a reminder for 7 am", "remind me tonight to pray", "remind me on Friday to call Mum", "remind me to pray at 7 am" and similar set a reminder one minute out with the time words as its message; they now ask when (`reminder_unclear`) and create nothing; time-first forms ("remind me at 7 AM to pray", "remind me tomorrow to call Mum") and durations are unchanged. `npm test` 1774/1774 before, 1852/1852 after; `tsc --noEmit` clean. Rust (#391 `local_ai.rs`) not changed and not run: the box has rustc 1.85.1, the lockfile needs 1.92 (see Needs attention).
+
+- Kevo triage (Dec 12 evening PST): staging batch #381 merged to main (15f51db) after independent review — step-by-step maths/percentage working, timed mixes, goodnight routine, dead shim removal, Dec 12 audit/docs. Its Android packages leg failed first on Maven Central HTTP 429 (run 49061803391 attempt 1, Gradle cache restored 0 entries on the PR leg); rerun of the failed job passed, all other checks green. Also merged since the entries below: #378 first-run readiness gate, #389 tool-schema pruning, #390 dedicated apps email, #391 brain residency, #392 instant commands 44/44, #393 folder-as-agent queue. 0.1.67 gate still open: laptop retest under normal load after #391/#392, then Kelvin's tap; no release triggered. Draft #375 (second-brain) stays after release. UNVERIFIED: new voice commands on a real desktop.
 
 - Bug Fix (Grok, Dec 12), on `integration/grok-kevo`: fixed the Linux "Kevo CI gate" failure on the tip question.
   Root cause: since 9dcc3f08 the model sends "Calculate a 15 percent tip on a 60 dollar restaurant bill step by step."
@@ -450,7 +445,7 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## Needs attention (Grok Docs, Dec 11 evening, 2026)
 
-- RESOLVED Dec 11 evening: main (e5d8b554, incl. #369 Morphe queue and #374 audit cleanup) has since been merged into `integration/grok-kevo` and the `COORDINATION.md` conflict resolved (see Done recently); no human merge is outstanding. `RELEASE-NOTES-DRAFT.md` still covers merged PRs only through #362. (Grok, Docs)
+- RESOLVED Dec 11 evening: main (e5d8b554, incl. #369 Morphe queue and #374 audit cleanup) has since been merged into `integration/grok-kevo` and the `COORDINATION.md` conflict resolved (see Done recently); no human merge is outstanding. `RELEASE-NOTES-DRAFT.md` covered merged PRs only through #362 — updated in #381 (through #392) and the Dec 12 triage follow-up (through #393/#381). (Grok, Docs; Kevo triage)
 
 ## Needs attention (Grok Test Writer, Dec 11 evening, 2026)
 
