@@ -158,6 +158,23 @@ export function matchPlaylist<T extends {id:string;title:string;artist:string;na
 
 export type PlaybackState = 'idle' | 'buffering' | 'ready' | 'playing' | 'paused' | 'ended' | 'error';
 
+/** Average the saturated pixels of cover art into a calm ambience colour. Pure, for tests. */
+export function coverAmbience(pixels:ArrayLike<number>):string|null{
+ let r=0,g=0,b=0,w=0;
+ for(let i=0;i+2<pixels.length;i+=4){
+  const R=pixels[i],G=pixels[i+1],B=pixels[i+2],a=pixels.length>i+3?pixels[i+3]:255;
+  if(a<200)continue;
+  const mx=Math.max(R,G,B),mn=Math.min(R,G,B),sat=mx? (mx-mn)/mx:0;
+  if(mx<24||mx>245)continue;
+  const weight=.25+sat; r+=R*weight;g+=G*weight;b+=B*weight;w+=weight;
+ }
+ if(!w)return null;
+ const mix=(v:number)=>Math.round((v/w)*.55+18); // deepen toward the dark shell, keep hue
+ return `rgb(${mix(r)},${mix(g)},${mix(b)})`;
+}
+/** The island is full-size only on the Music tab; elsewhere it rests as a mini pill. */
+export function islandMiniForView(isMusicView:boolean):boolean{return !isMusicView;}
+
 export function trackBadge(t: AudioTrack | StreamTrackMetadata): { label: string; kind: 'youtube' | 'spotify' | 'audiobook' | 'local' | 'custom' | 'audius' | 'subsonic' } {
  const source = (t as StreamTrackMetadata).source;
  const id = t.id || '';
@@ -609,7 +626,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  applyTheme();
 
  const fullPlayer=h('dialog',{class:'music-player music-full-player','aria-label':'Now playing'});
- const dock=h('aside',{class:'music-player',hidden:true,'aria-label':'Music player'}),dockArt=h('div',{class:'music-player-art'}),dockTitle=h('strong'),dockArtist=h('span'),dockLyric=h('span',{class:'music-now-lyric'}),dockBadge=h('span',{class:'music-badge-pill',hidden:true});
+ const dock=h('aside',{class:'music-player',hidden:true,'aria-label':'Music player'}),dockArt=h('div',{class:'music-player-art'}),dockTitle=h('strong'),dockArtist=h('span',{class:'music-now-artist'}),dockLyric=h('span',{class:'music-now-lyric'}),dockBadge=h('span',{class:'music-badge-pill',hidden:true});
  const miniVis=createVisualizer(8,'music-visualizer-mini');
  const fullVis=createVisualizer(24,'music-visualizer-full');
  let visMode:'spectrum'|'waveform'='spectrum';
@@ -1047,6 +1064,12 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   queuePanel,
   lyricsPanel
  );
+ const clearIsland=button('Clear player',()=>{stop();suspended=true;dock.hidden=true;dock.classList.remove('music-island-mini','music-island-pinned');document.body.classList.remove('has-music-player');report('Player cleared.');});
+ like.classList.add('music-island-like');clearIsland.className='music-island-clear';clearIsland.textContent='×';clearIsland.title='Clear player';
+ dock.querySelector('.music-now')?.append(clearIsland);
+ dock.addEventListener('click',e=>{if(dock.classList.contains('music-island-mini')&&!(e.target as HTMLElement).closest('button,input,select,a'))dock.classList.toggle('music-island-pinned');});
+ const syncIsland=()=>{const mini=islandMiniForView(document.body.classList.contains('music-view'));dock.classList.toggle('music-island-mini',mini);if(!mini)dock.classList.remove('music-island-pinned');dock.setAttribute('aria-label',mini?'Music player, minimized. Hover or click to expand.':'Music player');};
+ document.addEventListener('anf-view-changed',syncIsland);syncIsland();
  document.body.append(dock);
 
  const playerParts=Array.from(dock.children);
@@ -1535,6 +1558,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    cover=await resolveHubCover(track.coverUrl);
   }
   const domColor = extractDominantColor(track);
+  const paintAmbience=(color:string)=>{for(const el of [dock,fullPlayer]){el.style.setProperty('--island-ambience',color);}root.style.setProperty('--ambient-glow-color',color);};
+  paintAmbience(domColor);
+  if(cover){const img=new Image();img.onload=()=>{if(current!==track)return;try{const c=document.createElement('canvas');c.width=c.height=24;const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)return;ctx.drawImage(img,0,0,24,24);const amb=coverAmbience(ctx.getImageData(0,0,24,24).data);if(amb){paintAmbience(amb);ambient.style.backgroundImage=`radial-gradient(circle 900px at 50% 0%, ${amb}, transparent 70%), ${cssUrl(cover)}`;}}catch{/* Cross-origin cover: keep the calm fallback hue. */}};img.src=cover;}
   root.style.setProperty('--ambient-glow-color', domColor);
   root.style.setProperty('--music-accent-glow', domColor.replace('hsl', 'hsla').replace(')', ', 0.4)'));
   try{document.documentElement.style.setProperty('--ambient-glow-color', domColor);}catch{}

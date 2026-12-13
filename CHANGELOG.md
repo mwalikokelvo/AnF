@@ -1,3 +1,7 @@
+## Unreleased
+
+- Music island (Kelvin, Dec 13): the floating player is smaller (920px max, 44px art), has a × Clear button that stops playback and removes it, auto-minimizes to a bottom-right pill when you move to another tab (hover, keyboard focus, or click expands it in place; returning to Music restores it), and its ambience now comes from the song's actual cover-art colours (canvas-sampled, deepened for the dark shell; calm fallback hue when a cover cannot be read). Reduced-motion respected. Tests in `windows/tests/music-island.test.ts`; screenshot proof desktop+mobile. UNVERIFIED on Kelvin's laptop.
+
 ## 0.1.67 — 2026-12-11
 
 - Low-RAM residency follow-up to PR #391: on machines with 12 GB RAM or less the routine 4B brain now skips Vulkan and launches pinned CPU (`mmap+mlock`) first, because the Dec 12, 2026 real-load retest on Kelvin's 8.3 GB integrated-GPU laptop showed the Vulkan plain-mmap launch paging to a 0-1 MB working set (cold routine call, no token in over 273 s). Escalation keeps Vulkan-first. Small routine chat turns now use context 4096, matching the preloaded brain, instead of restarting it at 8192. The command desk, self-test and diagnostics name the engine device actually serving instead of assuming Local CPU. Covered by Rust launch-tier tests and a TypeScript label test. UNVERIFIED: laptop real-load retest pending.
