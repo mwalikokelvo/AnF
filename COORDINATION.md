@@ -21,6 +21,15 @@ price, or a paywall. Learn ideas across platforms; adapt in original code, never
 Before building anything: pull latest main, search the repo, read this file. If the
 feature already exists or is already in flight, pick something else.
 
+Prompt Pyramid (forever, Kelvin Dec 13, 2026 — full text AGENTS.md §16): every
+task/study/build/queue item/PR starts from outcome + observable pass/fail,
+research evidence first (cite it, mark UNVERIFIED), an interview when anything
+material is unclear, and real examples/taste where judgement matters (`none —
+reason` for mechanical work). Massive prompts, ALL-CAPS/IMPORTANT pressure,
+"think hard" / "don't be lazy" never substitute for a layer; a brief missing
+one is rewritten before building, and its PR shows the five lines. Prospective
+only: it does not add to or block the 0.1.67 gate/release.
+
 Repo: desktop AI companion (Tauri/Rust). Local AI (Ollama, Whisper, model downloads)
 belongs in the native build only. Release 0.1.67 goes only when it functions properly
 and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
