@@ -87,6 +87,9 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
   duplicate of Dec 11 was caught only by `tsc`). (3) Run `cargo test` on the current staging head and add a Rust test for
   "snooze" when nothing went off in the last 30 minutes, once Kelvin/Kevo decide what it should do (see Needs attention,
   Test Writer Dec 10 evening). Kevo/the dot to queue any of these.
+- Change Kevo's voice by asking: "use a different voice" moves to the next voice the computer already has, says a line in it, and keeps the choice, no trip to settings (seen in Alexa+, which since Dec 2026 lets you swap its voice with one sentence; UNVERIFIED whether a voice picker already exists in settings, since `jarvis-speaker.ts` already lists system voices). (Competitor Watch, Dec 13 AM)
+- Smarter song transitions: start the crossfade where the outgoing song actually goes quiet (skipping trailing silence and long fade-outs) instead of after a fixed number of seconds (seen in Apple Music AutoMix, Dec 2026 coverage of iOS 27.3; builds on the crossfade from #370; UNVERIFIED for Audius streams, needs a check that a song's tail can be measured before it plays). (Competitor Watch, Dec 13 AM)
+- "A year ago today" in the listening recap: ask "what was I listening to a year ago?" and hear the top songs from that week last year (seen in Spotify Wrapped 2026's Time Machine, Dec 2; UNVERIFIED: the local `listening.seconds` record is keyed by year, so it needs a per-week count first). (Competitor Watch, Dec 13 AM)
 
 ## Queued
 
