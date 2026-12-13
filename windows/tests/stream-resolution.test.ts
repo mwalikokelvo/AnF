@@ -89,12 +89,11 @@ describe('YouTube resolution across public instances', () => {
     assert.equal(hostOf(calls[0]), first);
   });
 
-  test('a search result that cannot be resolved reports the real cause too', async () => {
+  test('a YouTube search result resolves to the embed, never extraction', async () => {
     stub(() => json({ message: 'This video is unavailable' }, 500));
     const s = new SpotubeStreamService();
-    assert.equal(await s.resolveStream({ id: `yt:${ID}`, title: 'x', artist: 'y', source: 'youtube' }), null);
-    const { unresolvedStreamError } = await import('../src/workspace/streaming-provider.js');
-    assert.equal((unresolvedStreamError({ id: `yt:${ID}`, title: 'x', source: 'youtube' }) as StreamResolutionError).code, 'youtube-unavailable');
+    const r = await s.resolveStream({ id: `yt:${ID}`, title: 'x', artist: 'y', source: 'youtube' });
+    assert.ok(r?.streamUrl.startsWith('https://www.youtube-nocookie.com/embed/'));
   });
 });
 

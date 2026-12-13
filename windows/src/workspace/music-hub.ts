@@ -577,7 +577,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  const drawerHeader=h('div',{class:'music-drawer-header'},
   h('span',{class:'music-drawer-heading-text',text:'Now Playing'}),
   h('button',{type:'button',class:'music-drawer-toggle','aria-label':'Toggle Now Playing drawer',title:'Toggle Now Playing drawer',onclick:()=>{
-   studioLayout.classList.toggle('drawer-collapsed');
+   studioLayout.classList.toggle('drawer-collapsed'); if(studioLayout.classList.contains('drawer-collapsed')&&isYouTubeEmbedUrl(source))pause();
    const collapsed=studioLayout.classList.contains('drawer-collapsed');
    try{localStorage.setItem('anf_music_drawer_collapsed',collapsed?'1':'0');}catch{}
   }},svg(icons.chevronRight,16,{stroke:2}))
@@ -1281,7 +1281,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   const isEmbed=typeof source==='string'&&(source.includes('youtube-nocookie.com/embed')||source.includes('youtube.com/embed'));
   if(isEmbed){
    const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-   if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}','*');
+   if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}','https://www.youtube-nocookie.com');
    setPlaybackState('playing');
    if('mediaSession' in navigator)navigator.mediaSession.playbackState='playing';
    prefs.recent=[current.id,...prefs.recent.filter(id=>id!==current!.id)].slice(0,40);
@@ -1341,6 +1341,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&isYouTubeEmbedUrl(source))pause();});
+ window.addEventListener('message',e=>{if(e.origin!=='https://www.youtube-nocookie.com'||!isYouTubeEmbedUrl(source))return;try{const d=typeof e.data==='string'?JSON.parse(e.data):e.data;if(d?.event==='onStateChange'&&d?.info===0)void run(()=>step(1,true));}catch{}});
+ new IntersectionObserver(es=>{for(const en of es)if(!en.isIntersecting&&isYouTubeEmbedUrl(source)&&playbackState==='playing')pause();}).observe(drawerArt);
  function pause(){
   sample();
   stopFade();
@@ -1349,7 +1351,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   audio.volume=prefs.volume;
   audio.pause();
   const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-  if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}','*');
+  if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}','https://www.youtube-nocookie.com');
   setPlaybackState('paused');
   if('mediaSession' in navigator)navigator.mediaSession.playbackState='paused';
   save();
@@ -1376,9 +1378,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  async function ensurePlayable(track:AudioTrack,commit=true):Promise<AudioTrack>{
   const id=track.id.startsWith('stream:')?track.id.slice('stream:'.length):track.id;
   const meta=await streamService.getTrack(id);
-  if(!shouldResolveCatalogueTrack({blobSize:track.blob?.size||0,streamUrl:track.streamUrl}))return track;
   const ytId=youTubeVideoIdOf({id:track.id,source:meta?.source,streamUrl:track.streamUrl});
-  if(ytId)return {...track,streamUrl:youTubeEmbedUrl(ytId),format:'youtube-embed'};
+  if(ytId)return {...track,blob:new Blob(),streamUrl:youTubeEmbedUrl(ytId),format:'youtube-embed'};
+  if(!shouldResolveCatalogueTrack({blobSize:track.blob?.size||0,streamUrl:track.streamUrl}))return track;
   if(!meta||(meta.source!=='spotube'&&meta.source!=='spotify'))return track;
   const resolved=await streamService.resolveStream(meta);
   if(!resolved?.streamUrl)return track;
@@ -2850,6 +2852,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
 
    const queueAllDirect=async()=>{
     const raw=directUrlInput.trim();
+    if(parseYouTubeLaneId(raw)||parseYouTubePlaylistId(raw)){await playDirect();return;}
     if(!raw){report('Please paste a playlist or stream link first.');return;}
     report('Resolving tracks for queue...');
     try{
@@ -3108,7 +3111,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     h('h3',{text:'YouTube in AnF'}),
     h('p',{class:'hint',text:'Plays here, visible player, ads intact. Paste a YouTube link above, search, or pick a shelf. No downloading, no background play.'}),
     h('div',{class:'music-yt-shelves'},...KENYAN_SHELVES.map(shelf=>button(shelf.label,()=>void run(async()=>{
-      streamingServiceTab='youtube'; streamingQuery=shelf.query; streamingBusy=true; render();
+      if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;} streamingServiceTab='youtube'; streamingQuery=shelf.query; streamingBusy=true; render();
       try{streamingResults=await searchMultiSource(shelf.query,{service:'youtube',limit:30});}finally{streamingBusy=false;render();}
     })))),
     ytPicks.length?h('div',{class:'music-yt-picks'},

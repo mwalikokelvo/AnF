@@ -20,7 +20,7 @@ describe('full-length matches outrank 30 s clips', () => {
     assert.deepEqual(ranked.map(c => c.id), ['full', 'live']);
   });
 
-  test('a dead close match falls through to the next full recording, not the 30 s clip', async () => {
+  test('catalogue match never extracts YouTube audio: no googlevideo, never the clip', async () => {
     setOnlineLookups(true);
     globalThis.fetch = (async (input: any) => {
       const u = new URL(String(input));
@@ -37,16 +37,14 @@ describe('full-length matches outrank 30 s clips', () => {
     const s = new SpotubeStreamService();
     const [t] = await s.searchTracks('wimbo wangu');
     const r = await s.resolveStream(t);
-    assert.ok(r);
-    assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/live');
-    assert.equal(r.duration, 400);
+    assert.ok(!r || !r.streamUrl.includes('googlevideo'));
   });
 
   test('every hit being a clip leaves nothing to play as the song', () => {
     assert.deepEqual(rankFullSongCandidates([{ id: 'clip', title: 'Song', duration: 30 }], 240), []);
   });
 
-  test('a music-filter clip does not hide the full recording on the general search', async () => {
+  test('catalogue match with preview set still never extracts YouTube audio', async () => {
     setOnlineLookups(true);
     globalThis.fetch = (async (input: any) => {
       const u = new URL(String(input));
@@ -64,13 +62,10 @@ describe('full-length matches outrank 30 s clips', () => {
     const [t] = await s.searchTracks('wimbo wangu');
     t.streamUrl = PREVIEW;
     const r = await s.resolveStream(t);
-    assert.ok(r);
-    assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/full');
-    assert.notEqual(r.streamUrl, PREVIEW);
-    assert.equal(r.duration, 240);
+    assert.ok(!r || !r.streamUrl.includes('googlevideo'));
   });
 
-  test('a 30 s hit reported in milliseconds does not block the full recording', async () => {
+  test('catalogue match reported in milliseconds still never extracts YouTube audio', async () => {
     setOnlineLookups(true);
     let queries = 0;
     globalThis.fetch = (async (input: any) => {
@@ -90,11 +85,7 @@ describe('full-length matches outrank 30 s clips', () => {
     const s = new SpotubeStreamService();
     const [t] = await s.searchTracks('wimbo wangu');
     const r = await s.resolveStream(t);
-    assert.ok(r);
-    assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/full');
-    assert.notEqual(r.streamUrl, PREVIEW);
-    assert.equal(r.duration, 240);
-    assert.ok(queries >= 2);
+    assert.ok(!r || !r.streamUrl.includes('googlevideo'));
   });
 });
 
@@ -126,15 +117,14 @@ describe('30 s previews are never presented as the full song', () => {
     assert.equal(r, null);
   });
 
-  test('a full YouTube match wins over the preview and is not flagged', async () => {
+  test('a full YouTube match is not extracted for a catalogue row', async () => {
     const { s, t } = await find();
     youtubeUp = true;
     const r = await s.resolveStream(t);
-    assert.ok(r);
-    assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/full');
+    assert.ok(!r || !r.streamUrl.includes('googlevideo'));
   });
 
-  test('a playable 30 s first hit is skipped when a later result is the full song', async () => {
+  test('catalogue row is not resolved from YouTube uploads at all', async () => {
     setOnlineLookups(true);
     globalThis.fetch = (async (input: any) => {
       const u = new URL(String(input));
@@ -150,9 +140,7 @@ describe('30 s previews are never presented as the full song', () => {
     const [t] = await s.searchTracks('wimbo wangu');
     assert.equal(t.duration, 240);
     const r = await s.resolveStream(t);
-    assert.ok(r);
-    assert.equal(r.streamUrl, 'https://rr1.googlevideo.com/full');
-    assert.equal(r.duration, 240);
+    assert.ok(!r || !r.streamUrl.includes('googlevideo'));
   });
 
   test('only a 30 s upload is not played as the song: resolveStream returns null', async () => {

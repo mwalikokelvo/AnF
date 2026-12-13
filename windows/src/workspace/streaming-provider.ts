@@ -8,6 +8,7 @@ import type { AudioTrack } from './audio-library';
 
 import { gatedFetch, ONLINE_LOOKUPS_OFF, onlineLookupsEnabled, safeHttpsUrl } from './online-lookups';
 import { loadRemoteAudio, needsRustFetch } from './stream-source';
+import { isYouTubeEmbedUrl, parseYouTubeLaneId, youTubeEmbedUrl } from './youtube-lane';
 
 export type StreamErrorCode = 'lookups-off' | 'youtube-unresolved' | 'not-audio' | 'unsupported-url' | 'invalid-url' | 'youtube-unavailable' | 'youtube-no-audio';
 
@@ -787,37 +788,14 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
 
   /** Resolve direct YouTube stream URL using multi-instance fallback */
   async resolveYouTubeStream(videoId: string): Promise<ResolvedAudioStream | null> {
-    return (await this.lookupYouTube(videoId))?.stream ?? null;
+    // Embed lane only: never extract YouTube audio (Dec 13, Kelvin).
+    try { return { streamUrl: youTubeEmbedUrl(videoId), mimeType: 'youtube-embed', cached: false }; }
+    catch { return null; }
   }
 
   /** Spotube Resolver: matches Spotify/iTunes track with a full-length YouTube audio stream. */
   async resolveSpotubeStream(track: StreamTrackMetadata): Promise<ResolvedAudioStream | null> {
-    try {
-      const queries = [`${track.artist} - ${track.title}`, `${track.title} ${track.artist} audio`];
-      const gathered: StreamTrackMetadata[] = [];
-      const seen = new Set<string>();
-      for (const q of queries) {
-        for (const candidate of await this.searchYouTube(q, 8, track.duration)) {
-          if (seen.has(candidate.id)) continue;
-          seen.add(candidate.id);
-          gathered.push(candidate);
-        }
-        if (rankFullSongCandidates(gathered, track.duration).length) break;
-      }
-      for (const candidate of rankFullSongCandidates(gathered, track.duration)) {
-        const video = await this.lookupYouTube(candidate.id);
-        if (!video) continue;
-        const seconds = durationSeconds(video.duration ?? candidate.duration, track.duration);
-        if (!rankFullSongCandidates([{ duration: seconds, title: video.title || candidate.title }], track.duration).length) continue;
-        track.bitrate = video.stream.bitrate;
-        if (seconds) track.duration = seconds;
-        this.registerMetadata(track);
-        return { ...video.stream, duration: seconds };
-      }
-    } catch {
-      // YouTube fallback failed
-    }
-
+    // No YouTube extraction for catalogue matches; Audius/Archive only.
     // Try finding the full-length song on Audius or Internet Archive before giving up: there is no preview fallback any more.
     try {
       const cTitle = cleanTitle(track.title);
@@ -996,20 +974,20 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
       if (!onlineLookupsEnabled()) throw new StreamResolutionError('lookups-off', YOUTUBE_LOOKUPS_OFF_MESSAGE);
       const video = await this.lookupYouTubeDetailed(videoId);
       if (!video.ok) throw youtubeFailureError(video.why);
+      const embed = { streamUrl: youTubeEmbedUrl(videoId), mimeType: 'youtube-embed', cached: false };
       const track: StreamTrackMetadata = {
         id: `yt:${videoId}`,
-        title: video.title || 'YouTube Stream',
+        title: video.title || 'YouTube',
         artist: video.uploader || 'YouTube',
-        album: 'YouTube Audio',
+        album: 'YouTube',
         duration: video.duration,
         artworkUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
         coverUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-        streamUrl: video.stream.streamUrl,
-        bitrate: video.stream.bitrate,
+        streamUrl: embed.streamUrl,
         source: 'youtube',
       };
       this.registerMetadata(track);
-      return { track, stream: video.stream };
+      return { track, stream: embed };
     }
     if (isYouTubeUrl(raw)) {
       throw new StreamResolutionError('unsupported-url', 'That YouTube link does not point to a single video. Paste a watch, youtu.be or shorts link.');
@@ -1577,6 +1555,9 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
     track: StreamTrackMetadata,
     streamBlobOrUrl: Blob | string
   ): Promise<AudioTrack> {
+    if (track.source === 'youtube' || track.id.startsWith('yt:') || isYouTubeEmbedUrl(track.streamUrl) || (typeof streamBlobOrUrl === 'string' && (isYouTubeEmbedUrl(streamBlobOrUrl) || parseYouTubeLaneId(streamBlobOrUrl)))) {
+      throw Error('YouTube plays in AnF only — no downloading.');
+    }
     let blob: Blob;
     if (typeof streamBlobOrUrl === 'string') {
       const safe = safeHttpsUrl(streamBlobOrUrl);
