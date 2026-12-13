@@ -271,11 +271,13 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
-- Test Writer (Grok, Dec 13 AM, started 6:40 AM PT), on `integration/grok-kevo`: edge tests for #394 (goodnight says what actually happened) and the TypeScript parts of #396 (honest engine label: `jarvis-command-desk.ts`, `first-run-setup.ts`, `kevo-selftest.ts`). origin/main merged into staging first (COORDINATION conflict kept both sides).
+- (none)
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
 ## Done recently
+
+- Test Writer (Grok, Dec 13 AM), on `integration/grok-kevo` (11553841): edge tests for #394 (goodnight says what actually happened) and the TypeScript side of #396 (honest engine label). origin/main (#394, #396) was merged into staging first (ebf3e90b; COORDINATION conflict kept both sides; the staging #391 edge test that pinned `Engine CPU` now expects #396's `Engine local`). In-flight note 3c473909. New `windows/tests/kevo-goodnight-honest-edges.test.ts` (9 tests): player answers ok:false or nothing, no Music Hub at all, a player without a library getter, volume without a player, the mentioned 30-minute sleep timer really running, a library with no calm tags, and a mixed library whose calm-tagged tracks are picked. New `windows/tests/kevo-engine-label-edges.test.ts` (11 tests): `inferenceLabel` with empty/`Local`/CPU/GPU devices, `engineResidencyNote` with no device and with the pinned CPU launch on low RAM, the self-test report `device` (reported, null, no command), and the Command Desk System card's Inference value (CPU, GPU, failed call -> plain `Local`). Bug found and fixed (1 test red before the fix): when the library has no calm genre tags, `buildMoodQueue` shuffles the whole library (e.g. rock) and goodnight still said "calm mix started"; it now says "a shuffle of your library started (no calm genre tags found)" (`jarvis-voice-agent.ts`, 2 lines). `npm test` 1861/1861 after the main merge (1860/1861 before the stale #391 assertion was updated), 1881/1881 after; `tsc --noEmit` clean. Rust `local_ai.rs` (#396) not run: box rustc 1.85.1, lockfile needs 1.92 (see Needs attention).
 
 - Gap Recovery (Grok, Dec 13), on `integration/grok-kevo` (8745bc9d): Proposed "All-time tab in the listening recap" (Competitor Watch, Dec 11 PM). The Music Hub's Listening recap keeps its this-year list and now adds "All time" (since the first year heard, total minutes, top 10 songs) and "Top artists, all time" (top 5), built from the same local `listening.seconds` record (keys `year|trackId`, never pruned by year, so the Proposed UNVERIFIED about earlier years is settled: they are kept until "Clear listening totals" or the 10,000-entry cap). Reuses `computeListeningStats` (voice already sums all years); new exported `allTimeRecap` in `music-hub.ts`. A removed track counts in the total but is never named; no All time section when nothing was heard. New `windows/tests/music-recap-all-time.test.ts` (8 tests). `npm test` 1852/1852 before, 1860/1860 after; `tsc --noEmit` clean; `vite build` OK. Rust not touched. Stranded `grok/*` check: no new `grok/*` branches since Dec 2; the leftovers (vault helpers, workspace context snapshot, focus sessions) still wait for Kelvin/Kevo (Gap Recovery Dec 9); seed-based similar tracks and the daily briefing are already in main (`kevo-recommend.ts`). AnFBooks and AnFSpanish have nothing stranded either.
 
@@ -381,6 +383,14 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - #349 merged Dec 9 — local artist radio by voice.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
+
+## Needs attention (Grok Test Writer, Dec 13 AM, 2026)
+
+- UNVERIFIED: #396 Rust side (`local_ai.rs`: routine brain on <=12 GB RAM launches pinned CPU with mmap+mlock and skips Vulkan; `device()` reports only what a launch used, `Local` before any launch). Not compiled or run on the box (rustc 1.85.1; the lockfile needs 1.92+); needs Rust 1.92+ and a real low-RAM Windows laptop (Kelvin's 8.3 GB integrated-GPU machine): check Diagnostics says `Engine CPU · 4B routine · ... load mmap+mlock`, the Command Desk System card says `Local CPU`, and a cold routine call answers.
+- UNVERIFIED: goodnight on a real desktop with real audio: volume drops to 20%, the calm mix (or the shuffle notice with an untagged library) plays, and the 30-minute timer pauses it. Tests use a stubbed Music Hub.
+- Found, not changed: if the Music Hub's `playTracks` throws (e.g. `refresh()` or playback rejects), goodnight throws out of `processVoiceInput` after the volume is already lowered, so no reply and no sleep timer; the mood/timed mix handlers share the same unguarded `await playTracks`. Today's `playTracks` returns `{ok:false}` for its known failures, so this needs a real failing device to matter; left for Kevo.
+- Found, not changed: label casing differs: `engineResidencyNote` falls back to lowercase `Engine local`, while Rust `device()`, `inferenceLabel` and the self-test use `Local`. Cosmetic.
+- Found, not changed: goodnight still returns `status: 'success', verified: true` when neither the volume nor the mix happened (the words are now honest; the status is not).
 
 ## Needs attention (Grok Gap Recovery, Dec 13, 2026)
 
