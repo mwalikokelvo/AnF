@@ -16,7 +16,7 @@ import {
 import { setOnlineLookups } from '../src/workspace/online-lookups.js';
 
 const KEY = 'anf-spotube-cached-tracks';
-const signed = (expireSec: number) => `https://rr3---sn-abc.googlevideo.com/videoplayback?expire=${expireSec}&itag=140&sig=x`;
+const signed = (expireSec: number) => `https://rr3---sn-abc.audio.example.org/videoplayback?expire=${expireSec}&itag=140&sig=x`;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 function mockStorage(seed: Record<string, string> = {}) {
@@ -68,7 +68,7 @@ describe('persisted signed stream URLs expire', () => {
     assert.equal(isStreamExpired({ streamUrl: signed(nowSec() - 10) }), true);
     assert.equal(isStreamExpired({ streamUrl: signed(nowSec() + 600) }), false);
     assert.equal(isStreamExpired({ streamUrl: 'https://discoveryprovider.audius.co/v1/tracks/x/stream?app_name=AnF' }), false);
-    assert.equal(isStreamExpired({ streamUrl: 'https://rr1.googlevideo.com/videoplayback?expire=notanumber' }), false);
+    assert.equal(isStreamExpired({ streamUrl: 'https://audio.example.org/videoplayback?expire=notanumber' }), false);
   });
 });
 
@@ -80,19 +80,19 @@ describe('the capped stream cache keeps resolved tracks', () => {
     mockStorage({ [KEY]: JSON.stringify(filler(500)) });
     new SpotubeStreamService().registerResolvedStream(
       { id: 'new1', title: 'Fresh', artist: 'B', source: 'spotube' },
-      { streamUrl: 'https://rr1.googlevideo.com/full-song' },
+      { streamUrl: 'https://audio.example.org/full-song' },
     );
     const reloaded = new SpotubeStreamService();
-    assert.equal(reloaded.getCachedStreamTrack('stream:new1')?.streamUrl, 'https://rr1.googlevideo.com/full-song');
+    assert.equal(reloaded.getCachedStreamTrack('stream:new1')?.streamUrl, 'https://audio.example.org/full-song');
   });
 
   test('re-resolving an old track makes it recent, so newer additions do not push it out', () => {
     mockStorage({ [KEY]: JSON.stringify(filler(500)) });
     const s = new SpotubeStreamService();
-    s.registerResolvedStream(filler(1)[0], { streamUrl: 'https://rr1.googlevideo.com/again' });
-    s.registerResolvedStream({ id: 'new1', title: 'Fresh', artist: 'B', source: 'spotube' }, { streamUrl: 'https://rr1.googlevideo.com/full-song' });
+    s.registerResolvedStream(filler(1)[0], { streamUrl: 'https://audio.example.org/again' });
+    s.registerResolvedStream({ id: 'new1', title: 'Fresh', artist: 'B', source: 'spotube' }, { streamUrl: 'https://audio.example.org/full-song' });
     const reloaded = new SpotubeStreamService();
-    assert.equal(reloaded.getCachedStreamTrack('stream:old0')?.streamUrl, 'https://rr1.googlevideo.com/again');
+    assert.equal(reloaded.getCachedStreamTrack('stream:old0')?.streamUrl, 'https://audio.example.org/again');
     assert.ok(reloaded.getCachedStreamTrack('stream:new1'));
   });
 
@@ -102,9 +102,9 @@ describe('the capped stream cache keeps resolved tracks', () => {
     const data = Array.from({ length: 600 }, (_, i) => ({ id: `s${i}`, title: `Hit ${i}`, user: { name: 'DJ' }, duration: 200 }));
     globalThis.fetch = (async () => new Response(JSON.stringify({ data }), { headers: { 'content-type': 'application/json' } })) as typeof fetch;
     const s = new SpotubeStreamService();
-    s.registerResolvedStream({ id: 'first', title: 'First', artist: 'A', source: 'spotube' }, { streamUrl: 'https://rr1.googlevideo.com/first' });
+    s.registerResolvedStream({ id: 'first', title: 'First', artist: 'A', source: 'spotube' }, { streamUrl: 'https://audio.example.org/first' });
     assert.equal((await s.searchAudius('hits', 600)).length, 600);
-    s.registerResolvedStream({ id: 'second', title: 'Second', artist: 'A', source: 'spotube' }, { streamUrl: 'https://rr1.googlevideo.com/second' });
+    s.registerResolvedStream({ id: 'second', title: 'Second', artist: 'A', source: 'spotube' }, { streamUrl: 'https://audio.example.org/second' });
     const reloaded = new SpotubeStreamService();
     assert.ok(reloaded.getCachedStreamTrack('stream:first'), 'the earlier resolved track is kept');
     assert.ok(reloaded.getCachedStreamTrack('stream:second'), 'the newest resolved track is kept');

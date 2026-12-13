@@ -126,3 +126,10 @@ export function addPick(picks: YouTubePick[], pick: YouTubePick): YouTubePick[] 
 export function removePick(picks: YouTubePick[], videoId: string): YouTubePick[] {
   return picks.filter((p) => p.videoId !== videoId);
 }
+
+/** Extracted YouTube media hosts must never play or download. */
+export function isExtractedYouTubeUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  try { const h = new URL(url).hostname.toLowerCase(); return h === 'googlevideo.com' || h.endsWith('.googlevideo.com'); }
+  catch { return false; }
+}

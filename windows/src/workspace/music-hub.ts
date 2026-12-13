@@ -88,7 +88,7 @@ import {
   type EqPresetName
 } from './audio-dsp';
 import { askConfirm, askText } from './music-dialogs';
-import {KENYAN_SHELVES,PICKS_KEY,addPick,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
+import {KENYAN_SHELVES,PICKS_KEY,addPick,isExtractedYouTubeUrl,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,searchSubsonic,streamSubsonic,subsonicReady,connectDemoSubsonic,clearSubsonicSettings,type SubsonicTrack} from './subsonic';
 import {parseM3u,serializeM3u} from './m3u';
 import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RADIO_TAGS,type RadioStation} from './radio';
@@ -1476,6 +1476,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }catch{/* SponsorBlock is best effort: no segments, no skipping, playback continues. */}
  }
  async function select(track:AudioTrack,play=true,position?:number){
+  if(isExtractedYouTubeUrl(track.streamUrl)){const ytId=youTubeVideoIdOf({id:track.id,streamUrl:track.streamUrl});if(!ytId){report('That extracted YouTube link cannot play. Paste the YouTube link instead.');return;}track={...track,blob:new Blob(),streamUrl:youTubeEmbedUrl(ytId),format:'youtube-embed'};}
   // A direct track change silences an armed crossfade up front: ensurePlayable() below can take a while, and the standby element must not keep playing the wrong track meanwhile. The crossfade handoff clears crossfadeArmed before calling select(), so this never cuts the handoff off (and never clears its fade-in skip).
   abortCrossfade();
   const token=prefetchGuard.bumpEpoch();

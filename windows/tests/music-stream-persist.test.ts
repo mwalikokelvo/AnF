@@ -10,7 +10,7 @@ import { skipTrackIds, streamRehydrateWanted } from '../src/workspace/audio-queu
 import { isClipOnlyTrack } from '../src/workspace/music-hub.js';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent.js';
 
-const FULL = 'https://rr1.googlevideo.com/full-song';
+const FULL = 'https://audio.example.org/full-song';
 
 function mockStorage(seed: Record<string, string> = {}) {
   const store: Record<string, string> = { ...seed };

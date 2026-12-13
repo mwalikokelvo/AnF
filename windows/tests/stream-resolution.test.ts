@@ -50,11 +50,10 @@ describe('YouTube resolution across public instances', () => {
     assert.equal((await fail()).code, 'youtube-unavailable');
   });
 
-  test('an instance answers but has no audio stream: not-audio wording after the others fail', async () => {
+  test('metadata without audio streams still resolves to the embed', async () => {
     stub((_u, n) => n === 1 ? json({ title: 'Live', uploader: 'U', audioStreams: [] }) : new Response('busy', { status: 503 }));
-    const e = await fail();
-    assert.equal(e.code, 'youtube-no-audio');
-    assert.match(e.message, /no playable audio/i);
+    const res = await new SpotubeStreamService().resolveDirectUrl(URL_);
+    assert.ok(res?.stream.streamUrl.startsWith('https://www.youtube-nocookie.com/embed/'));
   });
 
   test('first instance down, second answers: resolves', async () => {
