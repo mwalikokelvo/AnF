@@ -84,9 +84,10 @@ export function engineResidencyNote(engine?: EngineResidency, freeRam?: number):
 /** Why this brain was chosen for this machine, in plain words. */
 export function brainChoiceNote(totalRamBytes: number, profileId: string): string {
   const ram = totalRamBytes > 0 ? `${(totalRamBytes / 1073741824).toFixed(1)} GB RAM` : 'RAM not measured';
+  const cost = ' Local answers cost no tokens, but they use this machine\'s RAM, battery and heat.';
   return profileId === ESCALATION_PROFILE_ID
-    ? `This machine (${ram}) can carry the 9B brain, so it is the default.`
-    : `This machine (${ram}) gets the always-on 4B brain for routine work; hard questions escalate to the 9B when it is downloaded.`;
+    ? `This machine (${ram}) can carry the 9B brain, so it is the default.${cost}`
+    : `This machine (${ram}) gets the always-on 4B brain for routine work; hard questions escalate to the 9B when it is downloaded, and under 16 GB that can be slow while Windows pages.${cost}`;
 }
 
 /** Pure render decision for one profile's setup state; unit-tested without a DOM. */

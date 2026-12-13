@@ -6,7 +6,7 @@
 pub mod policy;
 pub mod store;
 
-use policy::{accept_response, check_url_parts, is_public_ip, is_redirect, spec, ModelSpec, ResumePlan, MAX_REDIRECTS, MODELS};
+use policy::{accept_response, check_url_parts, is_public_ip, is_redirect, model_format_allowed, spec, ModelSpec, ResumePlan, MAX_REDIRECTS, MODELS};
 use reqwest::Url;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -236,6 +236,11 @@ async fn verify(dir: &Path, spec: &'static ModelSpec, source: store::Source, can
 /// survives network errors and cancellation (and is resumed with a Range
 /// request), but is deleted on a size or checksum mismatch.
 pub async fn download<F: FnMut(&'static str, u64) + Send>(spec: &'static ModelSpec, dir: &Path, cancel: &Arc<AtomicBool>, emit: &mut F) -> Result<(), String> {
+    // Data-only weights (.gguf/.safetensors, plus the ears' .onnx); a pickle,
+    // executable or archive in the manifest is refused before any byte moves.
+    if !model_format_allowed(spec.file, spec.url) {
+        return Err("That model format is not allowed. Only verified data-only weights (.gguf/.safetensors, ears .onnx) are downloaded.".into());
+    }
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create the model folder: {e}"))?;
     if store::installed(dir, spec) {
         // Explicit download/repair of an installed model re-hashes the file:

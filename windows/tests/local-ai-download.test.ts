@@ -82,6 +82,20 @@ describe('verified local-AI download: catalog honesty', () => {
     assert.equal(isDownloadable({ ...OFFICIAL_PROFILES[0], ...known, bucketUrl: 'http://huggingface.co/x.gguf' }), false);
     assert.equal(isDownloadable({ ...OFFICIAL_PROFILES[0], ...known, sha256: 'XYZ', bucketUrl: 'https://huggingface.co/x.gguf' }), false);
     assert.equal(isDownloadable({ ...OFFICIAL_PROFILES[0], ...known, sizeBytes: 0, bucketUrl: 'https://huggingface.co/x.gguf' }), false);
+    // Pickle-family / executable / archive "models" are never downloadable, even pinned.
+    for (const bad of ['x.pkl', 'x.pt', 'x.pth', 'x.bin', 'x.ckpt', 'x.joblib', 'x.exe', 'x.zip', 'x.gguf.exe']) {
+      assert.equal(isDownloadable({ ...OFFICIAL_PROFILES[0], ...known, bucketUrl: `https://huggingface.co/${bad}` }), false, bad);
+    }
+    assert.equal(isDownloadable({ ...OFFICIAL_PROFILES[0], ...known, bucketUrl: 'https://huggingface.co/x.safetensors' }), true);
+  });
+
+  it('local-AI servers bind loopback only, never the LAN', () => {
+    const ocr = readFileSync(new URL('../../ocr/serve.py', import.meta.url), 'utf8');
+    assert.match(ocr, /type=loopback_host/);
+    assert.match(ocr, /is_loopback/);
+    const localAi = readFileSync(new URL('../src-tauri/src/local_ai.rs', import.meta.url), 'utf8');
+    assert.match(localAi, /"--host",\s*"127\.0\.0\.1"/);
+    assert.ok(!localAi.includes('"0.0.0.0"'), 'llama-server must not bind the LAN');
   });
 
   it('keeps the webview CSP closed to Hugging Face: downloads go through Rust', () => {

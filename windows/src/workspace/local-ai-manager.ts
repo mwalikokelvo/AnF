@@ -107,7 +107,7 @@ const PROFILE_CATALOG: Array<Omit<ModelWeightProfile, 'downloadStatus'>> = [
     minRamGb: 8,
     bucketUrl: 'https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF/resolve/main/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf',
     huggingFaceRepo: 'mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF',
-    description: 'Single unified local model: DeepSeek V4 Pro Qwen3.5 9B Uncensored (5.78 GB, Q4_K_M). Verified SHA-256.',
+    description: 'Escalation brain for machines over 12 GB RAM: DeepSeek V4 Pro Qwen3.5 9B Uncensored (5.78 GB, Q4_K_M). On 8–12 GB it can page and answer slowly; the 4B stays the always-on brain there. Verified SHA-256.',
     recommendedRole: 'chat',
   },
   {
@@ -158,9 +158,14 @@ export function validateHuggingFaceUrl(url: string): boolean {
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
+/** Data-only LLM weight formats. Pickle-family files (.pkl/.pt/.pth/.bin/.ckpt/.joblib)
+ * can execute code when loaded; executables/archives are not models. Never downloadable. */
+const MODEL_FORMAT = /\.(gguf|safetensors)$/i;
+
 /** A profile is downloadable only with a real pinned hash and a huggingface.co https file URL. */
 export function isDownloadable(p: Omit<ModelWeightProfile, 'downloadStatus'>): boolean {
-  return SHA256_HEX.test(p.sha256) && p.sizeBytes > 0 && p.bucketUrl.startsWith('https://') && validateHuggingFaceUrl(p.bucketUrl);
+  return SHA256_HEX.test(p.sha256) && p.sizeBytes > 0 && p.bucketUrl.startsWith('https://') && validateHuggingFaceUrl(p.bucketUrl)
+    && MODEL_FORMAT.test(new URL(p.bucketUrl).pathname);
 }
 
 export const OFFICIAL_PROFILES: ModelWeightProfile[] = PROFILE_CATALOG.map(p => ({
