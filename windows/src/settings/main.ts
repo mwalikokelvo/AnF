@@ -573,8 +573,9 @@ function feedbackSection(): HTMLElement {
       link("https://github.com/mwalikokelvo/AnF/issues/new?template=bug_report.md", "Report a bug"),
       link("https://github.com/mwalikokelvo/AnF/issues/new?template=feature_request.md", "Suggest a feature"),
     ),
-    h("p", { class: "hint", text: "No GitHub? Email the address on the Ko-fi page." }),
+    h("p", { class: "hint", text: "No GitHub? Email alwaysnforeverapps@gmail.com." }),
     h("div", { class: "row" },
+      link("mailto:alwaysnforeverapps@gmail.com?subject=AnF%20feedback", "Email us"),
       link("https://ko-fi.com/alwaysnforever1", "Buy me a coffee on Ko-fi"),
     ),
   );

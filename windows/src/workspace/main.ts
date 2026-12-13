@@ -10,7 +10,7 @@ import {backupTools} from './backup-tools';
 import {marketplacePanel,restoreTheme} from './addons';
 import {updatesPanel} from './updates';
 import {offlineModelsPanel} from './offline-models';
-import {createFirstRunSetup} from './first-run-setup';
+import {createFirstRunSetup, engineResidencyNote, type EngineResidency} from './first-run-setup';
 import {chooseBrainProfileId,engineProfileId,ESCALATION_PROFILE_ID} from './local-ai-manager';
 import {createStudio} from './studio';
 import {appendDraft} from './knowledge-data';
@@ -46,7 +46,7 @@ import {paginatedResponse} from './response-pages';
 import {createZimReader,extractZimArticleText} from './zim-reader';
 import {createJarvisCommandDesk} from './jarvis/jarvis-command-desk';
 import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
-import {getOpenAITools,executeKevoToolCalls,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
+import {getOpenAITools,selectKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
 import {listFacts,rememberFact,deleteFact,clearFacts} from './jarvis/voice/jarvis-memory';
 import {
@@ -399,15 +399,44 @@ const jarvisActionContext: JarvisActionContext = {
     // so it is quick and never interrupts (or is interrupted by) work in the other views.
     askAI:async(query,options)=>{
       const id=++kevoTurn;
-      const off=await listen<{id:number;text:string}>('kevo-reply-part',e=>{if(e.payload.id===id)options?.onPart?.(e.payload.text);});
+      // Parts are buffered per attempt and flushed only for the accepted
+      // attempt, so a discarded "I can't" is never spoken before a retry.
+      let parts:string[]=[];
+      let streaming=false;
+      const off=await listen<{id:number;text:string}>('kevo-reply-part',e=>{
+        if(e.payload.id!==id)return;
+        if(streaming)options?.onPart?.(e.payload.text);else parts.push(e.payload.text);
+      });
       try{
-        const res = await invoke<KevoAskReply | string>('kevo_ask',{
-          id,
-          query:options?.answerOnly?query+ANSWER_ONLY_NOTE:query,
-          history:options?.history??[],
-          model:model.value,
-          ...await kevoPrompt(),
-        });
+        // Pruned tools first (~800 tokens, not the full ~7,800): only a reply
+        // that cannot act, or names a tool that does not exist, retries with
+        // a broader set and finally the full list, so nothing is unreachable.
+        // A request matching almost nothing starts broad instead of guessing.
+        let res:KevoAskReply|string='';
+        const first=await kevoPrompt(query,options?.history??[],KEVO_TOOL_LIMIT);
+        const limits=options?.answerOnly
+          ?[KEVO_TOOL_LIMIT]
+          :first.topScore<12
+            ?[KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY]
+            :[KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY];
+        for(const [attempt,limit] of limits.entries()){
+          if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
+          parts=[];
+          // Last attempt (or answer-only) cannot retry, so stream it live.
+          streaming=attempt===limits.length-1;
+          const prompt=limit===KEVO_TOOL_LIMIT?first:await kevoPrompt(query,options?.history??[],limit);
+          if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
+          res = await invoke<KevoAskReply | string>('kevo_ask',{
+            id,
+            query:options?.answerOnly?query+ANSWER_ONLY_NOTE:query,
+            history:options?.history??[],
+            model:model.value,
+            tools:prompt.tools,system:prompt.system,memory:prompt.memory,
+          });
+          if(typeof res==='string'||options?.answerOnly||!needsBroaderTools(res))break;
+        }
+        if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
+        for(const part of parts)options?.onPart?.(part);
         if (typeof res === 'string') return res;
         if (res.tool_calls && res.tool_calls.length > 0 && !options?.answerOnly) {
           const executed = await executeKevoToolCalls(res.tool_calls, jarvisActionContext, options?.onPart);
@@ -425,7 +454,7 @@ const jarvisActionContext: JarvisActionContext = {
       }
       finally{off();}
     },
-    cancelAI:()=>{void invoke('kevo_cancel');},
+    cancelAI:()=>{kevoTurn++;void invoke('kevo_cancel');},
     rememberFact:async(fact,category)=>rememberFact(fact,category),
     listFacts:async query=>listFacts(query),
     deleteFact:async id=>deleteFact(id),
@@ -480,10 +509,13 @@ function getJarvisCommandDesk():ReturnType<typeof createJarvisCommandDesk>{
       activeModel: () => workingEngineProfile==='balanced'?'Qwen3.5 4B · always-on brain (2.9 GB)':'DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB)',
     });
     jarvisDesk.listener.addStateListener((listening:boolean)=>{
-      if(listening) preloadKevoModel();
+      // Keep-alive lives only while listening (AGENTS.md rule 4: push,
+      // not polling): start it on the listening event, clear it on stop.
+      if(listening){warmKevoModel();startKeepAlive();}
+      else stopKeepAlive();
     });
     if(jarvisDesk.listener.getListeningState()){
-      preloadKevoModel();
+      warmKevoModel();
     }
   }
   return jarvisDesk;
@@ -523,17 +555,30 @@ const kevoPill=h('button',{type:'button',class:'kevo-micro-pill','data-state':'o
 const kevoPillText:Record<string,string>={off:'Kevo',sleeping:'Kevo',idle:'Kevo · ready',listening:'Listening…',thinking:'Thinking…',speaking:'Speaking…',alert:'Kevo · needs you'};
 void listen<{state:string}>('kevo://state',event=>{const state=event.payload?.state;if(!state||!(state in kevoPillText))return;kevoPill.dataset.state=state;kevoPillLabel.textContent=kevoPillText[state];}).catch(()=>{});
 
-// Kevo's fixed instructions and tool list (about 2,000 tokens) come first and never change, so llama-server
-// keeps them in its prompt cache; remembered facts follow in their own message.
-async function kevoPrompt(){
+// Kevo's fixed instructions come first and never change, so llama-server keeps them in its prompt
+// cache; remembered facts follow in their own message. Tools are pruned per request: the full list
+// measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop.
+async function kevoPrompt(query='',history:{role:string;text:string}[]=[],limit=KEVO_TOOL_LIMIT){
  const facts=await listFacts().catch(()=>[]);
- return {tools:getOpenAITools(),system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
+ const selection=Number.isFinite(limit)?selectKevoTools(query,history,limit):null;
+ return {tools:selection?selection.tools:getOpenAITools(),topScore:selection?selection.topScore:Number.POSITIVE_INFINITY,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
 }
 
 // Loads the model and reads the prompt once, so the first question only reads itself (48 s less in CI).
-function preloadKevoModel(){
- void kevoPrompt().then(p=>invoke('kevo_preload_model',{model:model.value,...p})).catch(()=>{});
+// One warm at a time: a slow warm must not stack the next one behind it
+// (Rust also skips warming while an answer is in flight).
+let warmInFlight=false;
+function warmKevoModel(){
+ if(warmInFlight)return;
+ warmInFlight=true;
+ void (async()=>{try{const p=await kevoPrompt();await invoke('kevo_preload_model',{model:model.value,tools:p.tools,system:p.system,memory:p.memory});}catch{}finally{warmInFlight=false;}})();
 }
+// Keep-alive: while listening, re-touch the brain every 4 minutes so its
+// pages and prompt cache stay resident instead of paging out between asks.
+// Started/cleared by the listener's state events above, never left running.
+let keepAliveTimer:ReturnType<typeof setInterval>|undefined;
+function startKeepAlive(){keepAliveTimer??=setInterval(warmKevoModel,240000);}
+function stopKeepAlive(){if(keepAliveTimer!==undefined){clearInterval(keepAliveTimer);keepAliveTimer=undefined;}}
 
 kevoPill.addEventListener('click',()=>{
  const desk=getJarvisCommandDesk();
@@ -793,7 +838,7 @@ try {
 console.log(`[anf-perf] Workspace initial synchronous bootstrap: ${startupDuration.toFixed(2)}ms`);
 (window as unknown as {__anfLazyRegistry?:typeof lazyRegistry;__anfStartupTime?:number}).__anfLazyRegistry = lazyRegistry;
 (window as unknown as {__anfLazyRegistry?:typeof lazyRegistry;__anfStartupTime?:number}).__anfStartupTime = startupDuration;
-async function diagnostics(){try{if(!linkAddress.value)linkAddress.value=await invoke<string>('link_address')||'';if(await invoke<boolean>('link_status'))linkNotice.textContent='Sharing is currently on. Stop sharing to revoke the existing code, or start again to display a new pairing code.';}catch{}const d=await invoke<{runtime:boolean;model:boolean;ocr:boolean;totalRam:number;freeRam:number;diskFree?:number;vulkan?:boolean;documents:string;log:string;version:string}>('workspace_diagnostics');if(!folder.value)folder.value=d.documents;diagnosticDetails.textContent=`AnF ${d.version} · Runtime ${d.runtime?'ready':'missing'} · Model ${d.model?'ready':'not downloaded'} · OCR ${d.ocr?'ready':'missing'}${d.totalRam?` · ${(d.totalRam/1073741824).toFixed(1)} GB RAM`:''}${d.freeRam?` (${(d.freeRam/1073741824).toFixed(1)} GB free)`:''}${d.diskFree?` · ${(d.diskFree/1073741824).toFixed(1)} GB disk free`:''} · Graphics ${d.vulkan?'Vulkan (CPU fallback if GPU startup fails)':'CPU'}\nStartup log: ${d.log}`;status.textContent=!d.runtime?'Some offline files are missing. Open Settings → Check installation for details.':d.model?'Offline AI is installed. The setup card above confirms Ready with a self-test.':'Set up offline AI above: one download, sized for this machine, then a self-test.';workingEngineProfile=engineProfileId(chooseBrainProfileId(d.totalRam/1073741824));model.value=workingEngineProfile;await firstRunSetup.refresh({runtimeMissing:!d.runtime,totalRam:d.totalRam,freeRam:d.freeRam,diskFree:d.diskFree,vulkan:d.vulkan,ocr:d.ocr});if(readyConfirmed)status.textContent='Ready · Offline AI passed its self-test on this machine.';}
+async function diagnostics(){try{if(!linkAddress.value)linkAddress.value=await invoke<string>('link_address')||'';if(await invoke<boolean>('link_status'))linkNotice.textContent='Sharing is currently on. Stop sharing to revoke the existing code, or start again to display a new pairing code.';}catch{}const d=await invoke<{runtime:boolean;model:boolean;ocr:boolean;totalRam:number;freeRam:number;diskFree?:number;vulkan?:boolean;engine?:EngineResidency;documents:string;log:string;version:string}>('workspace_diagnostics');if(!folder.value)folder.value=d.documents;diagnosticDetails.textContent=`AnF ${d.version} · Runtime ${d.runtime?'ready':'missing'} · Model ${d.model?'ready':'not downloaded'} · OCR ${d.ocr?'ready':'missing'}${d.totalRam?` · ${(d.totalRam/1073741824).toFixed(1)} GB RAM`:''}${d.freeRam?` (${(d.freeRam/1073741824).toFixed(1)} GB free)`:''}${d.diskFree?` · ${(d.diskFree/1073741824).toFixed(1)} GB disk free`:''} · ${engineResidencyNote(d.engine,d.freeRam)}\nStartup log: ${d.log}`;status.textContent=!d.runtime?'Some offline files are missing. Open Settings → Check installation for details.':d.model?'Offline AI is installed. The setup card above confirms Ready with a self-test.':'Set up offline AI above: one download, sized for this machine, then a self-test.';workingEngineProfile=engineProfileId(chooseBrainProfileId(d.totalRam/1073741824));model.value=workingEngineProfile;await firstRunSetup.refresh({runtimeMissing:!d.runtime,totalRam:d.totalRam,freeRam:d.freeRam,diskFree:d.diskFree,vulkan:d.vulkan,ocr:d.ocr});if(readyConfirmed)status.textContent='Ready · Offline AI passed its self-test on this machine.';}
 void (async()=>{try{await refreshProjects();await diagnostics();const entries=await invoke<Entry[]>('workspace_list_projects');if(entries.length){const p=await invoke<Project>('workspace_load_project',{id:entries[0].id});projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value=workingEngineProfile;lastSavedSignature=JSON.stringify(snapshot());selector.value=p.id;renderHistory();renderSources();saved.textContent='Reopened your most recent project.';}else await saveProject();await invoke('log_line',{message:'workspace ready'});}catch(e){status.textContent=`Workspace initialization failed: ${String(e)}. Check installation and the startup log.`;}finally{setBusy(false);void dashboard.refresh();}})();
 
 writing?.setNoteProvider(()=>invoke<Entry[]>('workspace_list_projects',{query:''}));

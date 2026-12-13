@@ -3454,9 +3454,11 @@ export function getAllActions(): KevoActionDefinition[] {
   return KEVO_ACTIONS;
 }
 
-/** Formats the actions as OpenAI-compatible tools for llama-server --jinja. */
-export function getOpenAITools(): OpenAITool[] {
-  return KEVO_ACTIONS.map((a) => ({
+/** Formats the actions as OpenAI-compatible tools for llama-server --jinja.
+ * With `names`, only those actions, in registry order (stable for the prompt cache). */
+export function getOpenAITools(names?: string[]): OpenAITool[] {
+  const wanted = names ? new Set(names) : null;
+  return KEVO_ACTIONS.filter((a) => !wanted || wanted.has(a.name)).map((a) => ({
     type: 'function',
     function: {
       name: a.name,
@@ -3464,6 +3466,260 @@ export function getOpenAITools(): OpenAITool[] {
       parameters: a.parameters,
     },
   }));
+}
+
+/**
+ * Tool-schema pruning (Dec 12, 2026): the full registry rendered into every
+ * prompt is ~7,800 tokens measured on the laptop, which made a routine 4B
+ * tool call take minutes on an 8 GB machine. Each request now carries only
+ * the tools a deterministic local ranking picks for that request (12 tools,
+ * ~800 tool tokens), plus core tools. Nothing is hidden for good: when the
+ * model answers that it cannot act, or names a tool that does not exist,
+ * the caller retries with a broader set and finally the full list
+ * (needsBroaderTools), so every function stays reachable.
+ * Ranking: recency-weighted conversation tokens, light stemming, general
+ * synonyms, IDF over the registry, name/description/parameter matches, a
+ * phrase bonus, and look-alike siblings riding along at reduced score so
+ * the model disambiguates twins instead of guessing. Recall on the
+ * 90-case brain-benchmark traces: 73/73 expected-tool cases at 12 tools.
+ */
+export const KEVO_TOOL_LIMIT = 12;
+export const KEVO_TOOL_LIMIT_BROAD = 32;
+const CORE_TOOLS = ['help', 'whats_playing', 'recall_facts'];
+const SIBLING_GROUPS: string[][] = [
+  ['timer_set', 'timer_cancel'],
+  ['set_sleep_timer', 'get_sleep_timer', 'cancel_sleep_timer'],
+  ['pomodoro_start', 'pomodoro_status', 'pomodoro_extend', 'pomodoro_pause', 'pomodoro_resume', 'pomodoro_cancel'],
+  ['start_stopwatch', 'stop_stopwatch', 'pause_stopwatch', 'reset_stopwatch', 'lap_stopwatch', 'stopwatch_status'],
+  ['set_alarm', 'list_alarms', 'cancel_alarm'],
+  ['create_reminder', 'list_reminders', 'cancel_reminder'],
+  ['todo_add', 'todo_list', 'todo_complete', 'todo_clear_completed', 'todo_clear_all'],
+  ['add_to_shopping_list', 'list_shopping_list', 'clear_shopping_list', 'remove_from_shopping_list'],
+  ['playlist_create', 'playlist_add', 'playlist_play', 'playlist_list'],
+  ['music_play', 'music_pause', 'next_track', 'previous_track', 'whats_playing'],
+  ['music_shuffle', 'music_repeat', 'music_playback_modes'],
+  ['audius_search', 'discover_music', 'radio_search', 'podcast_search', 'youtube_search', 'recommend_similar', 'dj_mood_queue', 'artist_radio'],
+  ['wikipedia_summary', 'define_word', 'web_search', 'today_in_history'],
+  ['news_headlines', 'hacker_news'],
+  ['take_note', 'search_notes'],
+  ['remember_fact', 'recall_facts', 'forget_fact'],
+  ['battery_status', 'system_status'],
+  ['tell_time', 'tell_date', 'days_until', 'date_in_days'],
+  ['open_app', 'open_site'],
+  ['change_voice', 'list_voices'],
+  ['add_habit', 'check_habit', 'list_habits', 'remove_habit'],
+  ['clipboard_copy', 'clipboard_read'],
+  ['convert_units', 'convert_currency'],
+  ['flip_coin', 'pick_number', 'roll_dice'],
+  ['briefing', 'schedule_briefing'],
+  ['conversation_recap', 'repeat_last', 'status_check'],
+];
+const TOOL_SYNONYMS: Record<string, string[]> = {
+  song: ['music', 'track'], tune: ['music', 'track'], skip: ['next', 'track'],
+  back: ['previous'], wake: ['alarm'], task: ['todo'], chore: ['todo'],
+  headline: ['news'], die: ['dice'], coin: ['flip'],
+  mean: ['define', 'word'], meaning: ['define', 'word'], definition: ['define', 'word'],
+  lookup: ['search', 'summary'], save: ['note', 'remember'], write: ['note'], jot: ['note'],
+  remember: ['fact', 'recall'], forget: ['fact'],
+  stop: ['pause', 'cancel'], halt: ['pause', 'cancel'], quiet: ['pause'], silence: ['pause'],
+  resume: ['play'], continue: ['play', 'resume'], again: ['repeat', 'previous'],
+  buy: ['shopping'], grocery: ['shopping'],
+  empty: ['clear'], wipe: ['clear'], erase: ['clear', 'forget', 'remove'],
+  delete: ['remove', 'clear', 'cancel'], remove: ['cancel'],
+  done: ['complete'], finish: ['complete'], finished: ['complete'],
+  check: ['status', 'list'], more: ['extend', 'add'], extra: ['extend', 'add'],
+  longer: ['extend'], focu: ['pomodoro'], concentrate: ['pomodoro'], break: ['pomodoro'],
+  bed: ['sleep', 'alarm'], morn: ['briefing', 'alarm'], daily: ['briefing', 'habit'],
+  agenda: ['briefing'], summary: ['briefing', 'wikipedia'],
+  capable: ['help', 'capability'], ability: ['help'], speak: ['voice', 'tell'],
+  launch: ['open', 'app'], start: ['open', 'play'],
+  website: ['site', 'web'], browser: ['web', 'site'], internet: ['web'], online: ['web'],
+  video: ['youtube'], watch: ['youtube', 'video'],
+  price: ['quote', 'crypto', 'stock'], cost: ['price'],
+  bitcoin: ['crypto'], ethereum: ['crypto'], btc: ['crypto'],
+  dollar: ['currency', 'convert'], euro: ['currency', 'convert'], shill: ['currency', 'convert'],
+  exchange: ['currency'], mile: ['units'], kilometre: ['units'], kilometer: ['units'],
+  rain: ['weather'], temperature: ['weather'], charge: ['battery', 'charging'],
+  storage: ['system', 'status'], memory: ['system', 'status', 'fact'],
+  uptime: ['system', 'status'], overall: ['system', 'status'],
+  christma: ['holiday', 'days'], easter: ['holiday', 'days'], holiday: ['days'],
+  random: ['pick', 'number'], phonetic: ['spell', 'nato'], alphabet: ['spell'],
+  lyric: ['lyrics'], words: ['lyrics', 'word'], new: ['discover'],
+  similar: ['recommend', 'similar'], recommend: ['similar'], free: ['audius'],
+  station: ['radio'], episode: ['podcast'], favourite: ['playlist'], favorite: ['playlist'],
+  streak: ['habit'], funny: ['joke'], quiz: ['trivia'],
+  historical: ['history'], paste: ['clipboard'], copy: ['clipboard'],
+  generate: ['password'], address: ['ip', 'site'], tip: ['advice'],
+  football: ['sports', 'scores'], score: ['sports'], premier: ['sports'], ticker: ['stock'],
+  transcript: ['transcribe'], screen: ['view'], remind: ['reminder'],
+  countdown: ['timer'], count: ['timer', 'stopwatch'], lap: ['stopwatch'], elaps: ['stopwatch', 'time'],
+  clock: ['time', 'alarm'], whole: ['all', 'clear'], everyth: ['all', 'clear', 'forget'],
+  read: ['list', 'read'], paus: ['pause'],
+  artist: ['music', 'track'], genre: ['music'], mix: ['music'], queue: ['music', 'dj'],
+  mood: ['dj', 'mood'], workout: ['dj', 'mood'], chill: ['dj', 'mood'],
+  party: ['dj', 'mood', 'playlist'], stat: ['listening', 'stats'],
+  listen: ['listening', 'stats'], most: ['listening'], find: ['search'],
+  capability: ['help'],
+};
+const STOP_WORDS = new Set(
+  ('a an the and or to of for me my i you it is are was were be been what whats how do does did ' +
+    'can could would should please in on at with from this that these those there here then than ' +
+    'so if but as by into about over under again just very much many some any all one two get got ' +
+    'give tell show let lets im ive dont cant wont').split(' '),
+);
+
+function stemToolWord(w: string): string {
+  if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
+  else if (w.length > 5 && w.endsWith('ing')) w = w.slice(0, -3);
+  else if (w.length > 4 && w.endsWith('ed')) w = w.slice(0, -2);
+  else if (w.length > 3 && w.endsWith('es')) w = w.slice(0, -2);
+  else if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
+  if (w.length > 3 && w[w.length - 1] === w[w.length - 2] && !'aeiousl'.includes(w[w.length - 1])) {
+    w = w.slice(0, -1);
+  }
+  return w;
+}
+function toolTokens(text: string): string[] {
+  return (text.toLowerCase().replace(/to[- ]do/g, 'todo').match(/[a-z0-9]+/g) ?? []).map(stemToolWord);
+}
+function contentToolTokens(text: string): string[] {
+  const raw = text.toLowerCase().replace(/to[- ]do/g, 'todo').match(/[a-z0-9]+/g) ?? [];
+  return raw.filter((t) => t.length > 1 && !STOP_WORDS.has(t)).map(stemToolWord);
+}
+
+interface ToolIndexEntry {
+  name: string;
+  nameToks: string[];
+  descToks: Map<string, number>;
+  paramToks: Set<string>;
+}
+let toolIndexCache: { entries: ToolIndexEntry[]; idf: Map<string, number> } | null = null;
+function toolIndex() {
+  if (toolIndexCache) return toolIndexCache;
+  const entries = KEVO_ACTIONS.map((a) => {
+    const descToks = new Map<string, number>();
+    for (const t of contentToolTokens(a.description)) descToks.set(t, (descToks.get(t) ?? 0) + 1);
+    const paramToks = new Set<string>();
+    const props = (a.parameters as { properties?: Record<string, { description?: string }> })?.properties ?? {};
+    for (const [pn, pv] of Object.entries(props)) {
+      for (const t of toolTokens(pn.replace(/_/g, ' '))) paramToks.add(t);
+      for (const t of contentToolTokens(pv?.description ?? '')) paramToks.add(t);
+    }
+    return { name: a.name, nameToks: toolTokens(a.name.replace(/_/g, ' ')), descToks, paramToks };
+  });
+  const df = new Map<string, number>();
+  for (const e of entries) {
+    for (const t of new Set([...e.nameToks, ...e.descToks.keys(), ...e.paramToks])) {
+      df.set(t, (df.get(t) ?? 0) + 1);
+    }
+  }
+  const idf = new Map<string, number>();
+  for (const [t, c] of df) idf.set(t, Math.log((entries.length + 1) / (c + 0.5)) + 0.3);
+  toolIndexCache = { entries, idf };
+  return toolIndexCache;
+}
+
+export interface KevoToolSelection {
+  tools: OpenAITool[];
+  names: string[];
+  /** Best raw ranking score; low means the request matched little. */
+  topScore: number;
+  pruned: boolean;
+}
+
+/** Picks the tools for one request. History turns count at reduced weight so
+ * follow-ups ("actually make it 20") keep their tools. */
+export function selectKevoTools(
+  query: string,
+  history: { role: string; text: string }[] = [],
+  limit: number = KEVO_TOOL_LIMIT,
+): KevoToolSelection {
+  const { entries, idf } = toolIndex();
+  const idfOf = (t: string) => idf.get(t) ?? Math.log(entries.length + 1) + 0.3;
+  const weights = new Map<string, number>();
+  const addTurn = (text: string, w: number) => {
+    for (const t of contentToolTokens(text)) {
+      const prev = weights.get(t);
+      weights.set(t, prev === undefined ? w : Math.min(1, Math.max(prev, w) + (w < 1 ? 0.1 : 0)));
+    }
+  };
+  const recent = history.slice(-8);
+  recent.forEach((turn, i) => {
+    const age = recent.length - i; // 1 = newest history turn
+    const base = turn.role === 'user' ? 0.45 : 0.3;
+    addTurn(turn.text, base * Math.pow(0.8, age - 1));
+  });
+  addTurn(query, 1);
+  for (const [tok, w] of [...weights]) {
+    for (const syn of TOOL_SYNONYMS[tok] ?? []) {
+      const s = stemToolWord(syn);
+      weights.set(s, Math.max(weights.get(s) ?? 0, w * 0.55));
+    }
+  }
+  const lastToks = toolTokens(query);
+  const lastBigrams = new Set(lastToks.slice(0, -1).map((t, i) => `${t} ${lastToks[i + 1]}`));
+  const scores = new Map<string, number>();
+  for (const e of entries) {
+    let s = 0;
+    const nameSet = new Set(e.nameToks);
+    for (const [tok, w] of weights) {
+      const iw = idfOf(tok);
+      if (nameSet.has(tok)) s += w * 6 * iw;
+      const dc = e.descToks.get(tok);
+      if (dc) s += w * 1.6 * iw * (1 + 0.15 * (dc - 1));
+      if (e.paramToks.has(tok)) s += w * 0.7 * iw;
+    }
+    if (e.nameToks.length >= 2) {
+      const phrase = e.nameToks.join(' ');
+      if (` ${lastToks.join(' ')} `.includes(` ${phrase} `)) s += 8;
+      else {
+        for (let i = 0; i + 1 < e.nameToks.length; i++) {
+          if (lastBigrams.has(`${e.nameToks[i]} ${e.nameToks[i + 1]}`)) s += 5;
+        }
+      }
+    }
+    scores.set(e.name, s);
+  }
+  const effective = new Map(scores);
+  for (const group of SIBLING_GROUPS) {
+    const best = Math.max(...group.map((n) => scores.get(n) ?? 0));
+    for (const n of group) effective.set(n, Math.max(effective.get(n) ?? 0, 0.45 * best));
+  }
+  const ranked = entries
+    .map((e) => e.name)
+    .sort((a, b) => (effective.get(b) ?? 0) - (effective.get(a) ?? 0) || a.localeCompare(b));
+  const chosen = new Set<string>();
+  for (const n of CORE_TOOLS) if (ACTION_MAP.has(n) && chosen.size < limit) chosen.add(n);
+  for (const n of ranked) {
+    if (chosen.size >= limit) break;
+    chosen.add(n);
+  }
+  const names = KEVO_ACTIONS.map((a) => a.name).filter((n) => chosen.has(n));
+  return {
+    tools: getOpenAITools(names),
+    names,
+    topScore: Math.max(0, ...scores.values()),
+    pruned: names.length < KEVO_ACTIONS.length,
+  };
+}
+
+/** True when a pruned attempt should retry with more tools: the model named
+ * a tool that does not exist, or said it cannot act. Plain answers to open
+ * questions do not retry — that would burn minutes for nothing. */
+export function needsBroaderTools(reply: { text?: string; tool_calls?: { name: string }[] }): boolean {
+  const calls = reply.tool_calls ?? [];
+  if (calls.some((c) => !ACTION_MAP.has(c.name))) return true;
+  if (calls.length > 0) return false;
+  const text = (reply.text ?? '').trim().replace(/\u2019/g, "'");
+  if (!text) return true; // silence may mean the needed tool was pruned away
+  if (/can't help but\b/i.test(text)) return false; // idiom, not a refusal
+  return (
+    /\b(?:i )?(?:can(?:not|'t)|am not able to|am unable to|not able to|unable to) (?:do|help|perform|access|open|play|set|create|control|use)\b/i.test(text) ||
+    /^sorry,? i can(?:not|'t)\.?$/i.test(text) ||
+    /\b(?:that's|that is) not something i can do\b/i.test(text) ||
+    /\bi (?:don't|do not) (?:know how to (?!thank)|have (?:a |the )?(?:tool|ability|access|function))\b/i.test(text) ||
+    /\bno tool (?:is )?(?:available|exists|for that)\b/i.test(text)
+  );
 }
 
 /** Generates a capability sheet for Kevo's system prompt (Phase 2 Step 2.3, Phase 3 Step 3.3). */
@@ -3505,8 +3761,9 @@ export function getCapabilitySheet(facts?: KevoFact[]): string {
 }
 
 /**
- * Never changes, so llama-server keeps it and the tool list (rendered after it, about 2,000 tokens) in its
- * prompt cache. Remembered facts go in their own message (getKevoMemoryPrompt), after the tool list.
+ * Never changes, so llama-server keeps it in its prompt cache. The full tool list rendered after it
+ * measured ~7,800 tokens on the laptop (not ~2,000 as once assumed), which is why requests carry a
+ * pruned selection instead (selectKevoTools). Remembered facts go in their own message (getKevoMemoryPrompt), after the tool list.
  */
 export function getCompactKevoSystemPrompt(): string {
   return [

@@ -84,7 +84,12 @@ export function parsePlaylistRequest(lower: string): PlaylistRequest | null {
     || /^(?:what playlists do i have|what are my playlists|show me my playlists|list my playlists)$/.test(said);
   if (list) return { kind: 'list' };
 
-  const add = /^add (.+?) to (?:my |the )?(.+?)(?: playlist)?$/.exec(said);
+  // The word "playlist" must be said: "add this to the list" names no list
+  // Kevo can tell apart (shopping, to-do, playlist), so it is not taken for
+  // a playlist add. "add this song to Chill" is handled earlier, on the
+  // track playing now.
+  const add = /^add (.+?) to (?:my |the )?playlist (.+)$/.exec(said)
+    || /^add (.+?) to (?:my |the )?(.+?) playlist$/.exec(said);
   if (add) {
     const trackQuery = cleanQuery(add[1]);
     const playlistName = normalizePlaylistName(add[2]);
@@ -105,9 +110,12 @@ export function parsePlaylistRequest(lower: string): PlaylistRequest | null {
   const called = /^(?:create|make|start)(?: me)? (?:a |an |my )?playlist called (.+)$/.exec(said)
     || /^(?:create|make|start)(?: me)? (?:a |an |my )?new playlist called (.+)$/.exec(said);
   if (called) {
-    const name = cleanCreatedName(called[1]);
-    if (name) return { kind: 'create', name };
-    return null;
+    // "make a playlist called Road Trip with Kenyan gospel": the name is
+    // before "with", what fills it is after.
+    const withQuery = /^(.+?)\s+with\s+(.+)$/.exec(called[1]);
+    const name = cleanCreatedName(withQuery ? withQuery[1] : called[1]);
+    if (!name) return null;
+    return withQuery ? { kind: 'create', name, query: cleanQuery(withQuery[2]) } : { kind: 'create', name };
   }
 
   const of = /^(?:create|make)(?: me)? (?:a |an |my )?playlist of (.+)$/.exec(said);

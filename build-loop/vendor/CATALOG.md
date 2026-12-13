@@ -143,3 +143,38 @@ Every third-party skill bundled into build-loop, unchanged. Print one with `pyth
 |---|---|---|
 | `SKILL.md` | `vendor.py ui-ux-pro-max SKILL.md` | UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages,… |
 
+## emilkowalski-skills — 18 skills (MIT)
+
+| skill | read | what it does |
+|---|---|---|
+| `animate` | `vendor.py emilkowalski-skills animate/SKILL.md` | Build an animation from scratch, making the decisions in the order that determines whether it feels right — should it animate at all, what purpose, which tool, which… |
+| `animation-performance` | `vendor.py emilkowalski-skills animation-performance/SKILL.md` | Keep web animations inside the frame budget — animate composite-only properties, keep motion off the main thread when the page is busy, and find the cause when an… |
+| `animation-vocabulary` | `vendor.py emilkowalski-skills animation-vocabulary/SKILL.md` | Reverse-lookup glossary that turns a vague description of a web animation or motion effect into its exact term ("the bouncy thing when a popover opens" → Pop in; "the… |
+| `apple-design` | `vendor.py emilkowalski-skills apple-design/SKILL.md` | Apple's approach to interface design and fluid, physical motion, translated for the web. Use when building or reviewing gesture-driven UI, spring animations,… |
+| `break-ui` | `vendor.py emilkowalski-skills break-ui/SKILL.md` | Try to break a piece of UI by feeding it worst-case data — long names, unbreakable emails, one-letter names, missing fields, huge counts, zero items, long labels,… |
+| `choreograph` | `vendor.py emilkowalski-skills choreograph/SKILL.md` | Coordinate several elements that animate together — decide what moves, in what order, how much they overlap, and what stays still — so a group reads as one intentional… |
+| `emil-design-eng` | `vendor.py emilkowalski-skills emil-design-eng/SKILL.md` | Emil Kowalski's design-engineering philosophy for UI polish, component design, animation decisions, and the invisible details that make software feel great. Use when… |
+| `find-animation-opportunities` | `vendor.py emilkowalski-skills find-animation-opportunities/SKILL.md` | Search a codebase or UI for places that don't animate but should, and reject everything that shouldn't. Read-only; it proposes motion with exact values, it does not… |
+| `fix-layout-shift` | `vendor.py emilkowalski-skills fix-layout-shift/SKILL.md` | Find and fix every layout shift in an app — content that jumps when fonts, images, or data arrive, buttons that move right before you click them, text that changes… |
+| `gestures` | `vendor.py emilkowalski-skills gestures/SKILL.md` | Build drag, swipe, and sheet interactions that track the finger 1:1 and stay interruptible. Use when building or fixing anything the user drags, swipes, flings, holds,… |
+| `improve-animations` | `vendor.py emilkowalski-skills improve-animations/SKILL.md` | Survey a codebase's animation and motion code as a senior motion advisor, then produce a prioritized audit and self-contained implementation plans for other agents (or… |
+| `interrupt-ui` | `vendor.py emilkowalski-skills interrupt-ui/SKILL.md` | Make every animation interruptible — interrupt each one halfway, find the ones that jump, restart, ignore clicks, or block the page, and fix the cause. Use when an… |
+| `learn-taste` | `vendor.py emilkowalski-skills learn-taste/SKILL.md` | Turn a session's design corrections into rules, with their why, in DESIGN.md, a project skill, or a lint check. |
+| `mobile-native` | `vendor.py emilkowalski-skills mobile-native/SKILL.md` | Make a web app feel native on a phone — the small CSS and meta-tag fixes that separate "a website in a browser" from something that feels installed. Covers sticky hover… |
+| `pick-ui-library` | `vendor.py emilkowalski-skills pick-ui-library/SKILL.md` | Pick the library for a frontend task from a curated list — primitives, toasts, drawers, command menus, OTP, numbers, charts, virtualization, drag and drop, state,… |
+| `prototype` | `vendor.py emilkowalski-skills prototype/SKILL.md` | Build multiple genuinely different versions of a UI piece you describe, rendered behind a visual picker so you can flip through them live and promote the one that feels… |
+| `remove-animations` | `vendor.py emilkowalski-skills remove-animations/SKILL.md` | Find the animations an interface doesn't need and remove them — motion on keyboard actions, high-frequency surfaces, functional data, and decoration with no purpose —… |
+| `review-animations` | `vendor.py emilkowalski-skills review-animations/SKILL.md` | Reviews animation and motion code against a high craft bar derived from Emil Kowalski's design engineering philosophy. Default to flagging; approval is earned. |
+
+## impeccable — 1 skills (Apache-2.0)
+
+| skill | read | what it does |
+|---|---|---|
+| `impeccable` | `vendor.py impeccable impeccable/SKILL.md` | Use when the user wants to design, redesign, shape, critique, audit, polish, simplify, harden, animate, or otherwise improve a frontend interface: websites, landing… |
+
+## playwright-cli — 1 skills (Apache-2.0)
+
+| skill | read | what it does |
+|---|---|---|
+| `playwright-cli` | `vendor.py playwright-cli playwright-cli/SKILL.md` | Automate browser interactions, test web pages and work with Playwright tests. |
+

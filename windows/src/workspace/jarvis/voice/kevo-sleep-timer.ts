@@ -119,11 +119,24 @@ export function parseSleepTimerRequest(
     return { action: 'get' };
   }
 
-  // Set
-  const setMatch = /^(?:set (?:a |the )?)?sleep timer (?:for |in )?(\d+) (?:minutes?|mins?)$/.exec(said)
-    || /^(?:stop|pause)(?: playing| music| audio)? in (\d+) (?:minutes?|mins?)$/.exec(said);
+  // Set. A sleep timer stops playback later; it is not a countdown timer
+  // (which rings) and not a pause now, so the playback noun is required
+  // in both "stop … in N" forms: "stop the music in 30 minutes so I can
+  // sleep", "pause playback in half an hour", "set a sleep timer for
+  // thirty minutes". A bare "stop in 30 minutes" names nothing to stop,
+  // so it falls through instead of pausing playback later.
+  const amount = String.raw`(\d+|a|an|one|two|three|four|five|ten|fifteen|twenty|thirty|forty|forty five|fifty|sixty|ninety)`;
+  const setMatch = new RegExp(String.raw`^(?:set (?:a |the )?)?sleep timer (?:for |in )?${amount} (minutes?|mins?|hours?|hrs?)$`).exec(said)
+    || new RegExp(String.raw`^(?:stop|pause|turn off)(?: the)? (?:music|playback|audio|playing) in ${amount} (minutes?|mins?|hours?|hrs?)(?: so i can (?:sleep|rest))?$`).exec(said)
+    || /^(?:stop|pause|turn off)(?: the)? (?:music|playback|audio|playing) in half an hour(?: so i can (?:sleep|rest))?$/.exec(said);
   if (setMatch) {
-    const mins = parseInt(setMatch[1], 10);
+    const words: Record<string, number> = {
+      a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, ten: 10,
+      fifteen: 15, twenty: 20, thirty: 30, forty: 40, 'forty five': 45,
+      fifty: 50, sixty: 60, ninety: 90,
+    };
+    const n = setMatch[1] === undefined ? 30 : /^\d+$/.test(setMatch[1]) ? parseInt(setMatch[1], 10) : words[setMatch[1]];
+    const mins = setMatch[2]?.startsWith('h') ? n * 60 : n;
     if (Number.isFinite(mins) && mins > 0) {
       return { action: 'set', minutes: mins };
     }

@@ -43,16 +43,24 @@ function defaultEnv(): SystemEnv {
   };
 }
 
-/** "how much battery?", "what's the battery level", "battery". */
+/** "how much battery?", "how much battery do I have left?", "what's the battery level", "battery". */
 export function isBatteryRequest(lower: string): boolean {
   const said = bareRequest(lower);
-  return /^(?:(?:what(?:'s| is) )?(?:the |my )?battery(?: level| status)?|how much battery(?: is left)?|battery)$/.test(said);
+  return /^(?:(?:what(?:'s| is) )?(?:the |my )?battery(?: level| status)?|how much battery(?: (?:is left|do i have(?: left)?|have i got(?: left)?))?|battery)$/.test(said);
 }
 
-/** "system status", "how much free space", "how much memory do I have". */
+/**
+ * "system status", "how much free space", "how much memory do I have",
+ * "how is the system doing overall - storage, memory, uptime?". The trailing
+ * list may only name status parts, so "how is the system doing in the exam"
+ * stays a question for the AI.
+ */
 export function isSystemStatusRequest(lower: string): boolean {
   const said = bareRequest(lower);
-  return /^(?:system status|how(?:'s| is) (?:the |my )?(?:system|computer)(?: doing)?|how much (?:free )?(?:space|storage)(?: (?:is|do i have) (?:free|left))?|how much memory (?:do i have|is (?:free|left))|what(?:'s| is) (?:the |my )?system status)$/.test(said);
+  const parts = String.raw`(?:storage|memory|uptime|battery|disk)(?:\s*,\s*(?:storage|memory|uptime|battery|disk))*(?:\s+and\s+(?:storage|memory|uptime|battery|disk))?`;
+  return new RegExp(
+    String.raw`^(?:system status|how(?:'s| is) (?:the |my )?(?:system|computer)(?: doing)?(?: overall)?(?:\s*[-,]\s*${parts})?|how much (?:free )?(?:space|storage)(?: (?:is|do i have) (?:free|left))?|how much memory (?:do i have|is (?:free|left))|what(?:'s| is) (?:the |my )?system status)$`,
+  ).test(said);
 }
 
 /** "2 hours 15 minutes", "45 minutes", "30 seconds". */

@@ -55,6 +55,8 @@ import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, parseTimedMoodR
 import { buildArtistRadioQueue, formatArtistRadioReply, isArtistRadioRequest } from './kevo-artist-radio';
 import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
 import { parseDiscoveryRequest, discoverMusic, formatDiscoveryReply } from './kevo-discovery';
+import { parseAudiusRequest, searchAudiusTracks, formatAudiusResults } from './audius-search';
+import { parseCurrencyRequest, convertCurrency, formatConversion } from './kevo-currency';
 import type { RepeatMode } from '../../audio-queue';
 import {
   createReminder,
@@ -64,6 +66,9 @@ import {
   scheduleDailyBriefing,
   getDailyBriefingSchedule,
   cancelDailyBriefingSchedule,
+  parseTimeOfDay,
+  calculateNextDailyOccurrence,
+  formatTimeOfDay,
 } from './jarvis-schedule';
 import {
   addItemsToShoppingList,
@@ -565,7 +570,7 @@ export class JarvisVoiceAgent {
       return done('voice_list', `My voices are ${this.context.voiceNames().join(', ')}. Say change your voice, or change your voice to one of them.`);
     }
     // "Can you change your voice to another one?", "any other voice", and "just pick any" right after.
-    const voiceAsk = /\b(change|switch|swap)\s+(?:your|kevo'?s)\s+voice\b/.test(lower) && !/^(how|why|what|when|where)\b/.test(lower);
+    const voiceAsk = /\b(change|switch|swap)\s+(?:your|kevo'?s)\s+voice\b/.test(lower) && !/^(how|why|what|when|where)\b/.test(lower) && !/\b(?:do not|don't|never)\s+(?:change|switch|swap)\b/.test(lower);
     const anotherVoice = /^(?:\S+ ){0,2}(?:any|an)?\s*(?:other|another|different|new) voice$/.test(lower);
     const pickAny = this.lastAction.startsWith('voice') && lower.split(/\s+/).length <= 7 && /\b(any|anyone|any one|whatever|you choose|you pick|surprise me|pick one|another one|next one)\b/.test(lower);
     if (this.context.changeVoice && (voiceAsk || anotherVoice || pickAny)) {
@@ -615,7 +620,16 @@ export class JarvisVoiceAgent {
     }
 
     if (isTimerLeftRequest(lower)) return done('timer_remaining', formatTimersLeft([...this.timers.values()], this.now()));
-    if (/\b(cancel|stop|clear)\b.*\btimers?\b/.test(lower)) {
+    // A refused, quoted or questioned timer command is not a request:
+    // "do not set a timer for five minutes", "what happens if I say, set a
+    // timer for five minutes", "should I set a timer for the pasta?" must
+    // reach the AI (in words only where the refusal check below applies),
+    // never start or cancel a timer. Polite "can you set…" has already
+    // been stripped to the command itself by stripLeadIn.
+    const timerRefused = /\b(?:do not|don't|never)\s+(?:set|start|create|begin|make|put|cancel|stop|clear|remind)\b/.test(lower)
+      || /^(?:should|shall|can|could|would|do|does|did|is|are|was|were|what|why|how|when|where|who|which|if)\b/.test(lower)
+      || isQuotedCommand(lower);
+    if (!timerRefused && /\b(cancel|stop|clear)\b.*\btimers?\b/.test(lower)) {
       const count = this.timers.size;
       this.timers.forEach((_, t) => clearTimeout(t));
       this.timers.clear();
@@ -626,11 +640,15 @@ export class JarvisVoiceAgent {
     // "Not five minutes" is not an answer, and "play five minutes" is another command: only a length, with filler words.
     const timerLength = this.lastAction === 'timer_unclear' && lower.split(/\s+/).length <= 4 && parseDuration(lower) !== null && !/\b(?:not|don'?t|do not|never)\b/.test(lower)
       && /^(?:(?:um|uh|oh|ok|okay|so|just|maybe|about|around|for|in|make it|like)\b[\s,]*)*(?:(?:is fine|is good|will do|works|from now)\b[\s,]*)?$/.test(lower.replace(DURATION, ' ').replace(/[,.!?]|\b(?:please|thanks)\b/g, ' ').replace(/\s+/g, ' ').trim());
-    if (!/\bsleep timer\b/.test(lower) && (timerLength || /\b(set|start|create|begin|make|put on)\b.*\btimer\b|\btimer for\b|\bremind me in\b/.test(lower))) {
+    if (!/\bsleep timer\b/.test(lower) && (timerLength || (!timerRefused && /\b(set|start|create|begin|make|put on)\b.*\btimer\b|\btimer for\b|\bremind me in\b|\bcount ?down\b.*\b(?:seconds?|minutes?|hours?)\b/.test(lower)))) {
       const duration = parseDuration(lower);
       if (!duration) return done('timer_unclear', 'For how long? Say, for example, set a timer for five minutes.');
       if (!this.context.announce) return done('timer_unavailable', 'Timers are not available here.');
       const about = /remind me in .*? to (.+)$/.exec(lower)?.[1];
+      // "set a timer for 30 minutes for the laundry": the second "for" names
+      // it. A trailing length ("for five minutes") is not a name.
+      const nameMatch = about ? null : /^.*\bfor\s+(?:the\s+)?([a-z][a-z ]*)$/.exec(lower);
+      const name = nameMatch && !parseDuration(nameMatch[1]) ? nameMatch[1].trim() : undefined;
       if (about) {
         const triggerAt = this.now() + duration.ms;
         if (this.context.createReminder) this.context.createReminder(about, triggerAt).catch(() => {});
@@ -638,10 +656,11 @@ export class JarvisVoiceAgent {
       }
       const timer = setTimeout(() => {
         this.timers.delete(timer);
-        this.context.announce?.(about ? `Reminder: ${about}.` : `Your ${duration.label} timer is done.`);
+        this.context.announce?.(about ? `Reminder: ${about}.` : name ? `Your ${name} timer is done.` : `Your ${duration.label} timer is done.`);
       }, duration.ms);
-      this.timers.set(timer, { endsAt: this.now() + duration.ms, label: duration.label, ...(about ? { about } : {}) });
-      return done('timer_set', about ? `I will remind you in ${duration.label}.` : `Timer set for ${duration.label}.`);
+      this.timers.set(timer, { endsAt: this.now() + duration.ms, label: duration.label, ...(about ? { about } : {}), ...(name ? { name } : {}) });
+      // A reminder is a reminder, not a timer: name the action it took.
+      return done(about ? 'create_reminder' : 'timer_set', about ? `I will remind you in ${duration.label}.` : `Timer set for ${duration.label}${name ? ` for the ${name}` : ''}.`);
     }
 
 
@@ -823,7 +842,7 @@ export class JarvisVoiceAgent {
    * An answer from an online service, behind the online lookups switch. `say` runs only when the answer is still
    * wanted: Stop pressed or a new conversation while it was on its way leaves nothing said or kept.
    */
-  private async online<T>(kind: 'translate' | 'trivia' | 'today_in_history' | 'podcast_search' | 'radio_search' | 'music_discovery', what: string, ask: () => Promise<T>, say: (answer: T) => string): Promise<ActionResult> {
+  private async online<T>(kind: 'translate' | 'trivia' | 'today_in_history' | 'podcast_search' | 'radio_search' | 'music_discovery' | 'audius_search', what: string, ask: () => Promise<T>, say: (answer: T) => string): Promise<ActionResult> {
     if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: kind, speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
     const asked = this.generation;
     try {
@@ -1044,6 +1063,61 @@ export class JarvisVoiceAgent {
     }
 
     // Fast path for reminder setting ("remind me to call Mom", "set a reminder to buy milk")
+    // A reminder at a clock time or tomorrow ("remind me at 7 AM to pray",
+    // "remind me tomorrow to call Mum") is a reminder, not an alarm and not
+    // a one-minute reminder whose message still contains the time words.
+    const clockTime = String.raw`(\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+(?:oh\s+)?(?:five|ten|fifteen|twenty|thirty|forty|fifty)(?:\s+five)?|\s+o'clock)?(?:\s*(?:am|pm))?)`;
+    const remindAtMatch = new RegExp(String.raw`^(?:please\s+)?remind me\s+(tomorrow\s+)?at\s+${clockTime}(\s+tomorrow)?\s+to\s+(.+)$`, 'i').exec(text.trim());
+    const setReminderAtMatch = remindAtMatch ? null
+      : new RegExp(String.raw`^(?:please\s+)?(?:set|create) a reminder\s+(?:for|at)\s+${clockTime}(\s+tomorrow)?\s+to\s+(.+)$`, 'i').exec(text.trim());
+    const clockRemMatch = remindAtMatch || setReminderAtMatch;
+    const tomorrowRemMatch = clockRemMatch ? null : /^(?:please\s+)?remind me\s+tomorrow\s+to\s+(.+)$/i.exec(text.trim());
+    if (clockRemMatch || tomorrowRemMatch) {
+      const message = (clockRemMatch ? clockRemMatch[clockRemMatch.length - 1] : tomorrowRemMatch![1]).trim().replace(/[.!?]+$/, '');
+      const timeWord = remindAtMatch ? remindAtMatch[2] : setReminderAtMatch ? setReminderAtMatch[1] : undefined;
+      const parsed = timeWord ? parseTimeOfDay(timeWord) : null;
+      // A clock-shaped time that is not a time ("remind me at 25 to pray",
+      // "at 7:99") must not fall into the generic branch below, which set
+      // a one-minute reminder with the time words still in its message.
+      // Ask instead; nothing is created.
+      if (timeWord && !parsed) {
+        return {
+          handled: true,
+          actionName: 'reminder_unclear',
+          speechReply: `What time should I remind you, sir? "${timeWord.trim()}" is not a clock time I know — say, for example, remind me at 7 AM to ${message || 'pray'}.`,
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
+      if (message && (!timeWord || parsed)) {
+        const tomorrow = Boolean(tomorrowRemMatch) || /\btomorrow\b/i.test(clockRemMatch![0].slice(0, clockRemMatch![0].toLowerCase().indexOf(' to ')));
+        let triggerAt: number;
+        let when: string;
+        if (parsed) {
+          const base = tomorrow ? new Date(this.now() + 24 * 60 * 60 * 1000) : new Date(this.now());
+          if (tomorrow) base.setHours(0, 0, 0, 0);
+          triggerAt = calculateNextDailyOccurrence(parsed.hours, parsed.minutes, base);
+          when = `at ${formatTimeOfDay(parsed.hours, parsed.minutes)}${tomorrow ? ' tomorrow' : ''}`;
+        } else {
+          triggerAt = this.now() + 24 * 60 * 60 * 1000;
+          when = 'tomorrow';
+        }
+        // dryRun (self-test) must not write to the real reminder store.
+        if (!this.context.dryRun) {
+          if (this.context.createReminder) await this.context.createReminder(message, triggerAt);
+          else await createReminder(message, triggerAt);
+        }
+        return {
+          handled: true,
+          actionName: 'create_reminder',
+          speechReply: `I will remind you ${when} to ${message}, sir.`,
+          status: 'success',
+          verified: !this.context.dryRun,
+        };
+      }
+    }
+
     const setRemMatch = /^(?:please\s+)?(?:set a reminder|create a reminder|remind me)(?:\s+to|\s+for|\s+about)?\s+(.+)$/i.exec(text.trim());
     if (setRemMatch && !/\btimer\b/i.test(lower) && !/\bremind me in\b/i.test(lower)) {
       const remText = setRemMatch[1].trim().replace(/[.!?]+$/, '');
@@ -1052,17 +1126,19 @@ export class JarvisVoiceAgent {
         const delayMs = duration ? duration.ms : 60000;
         const triggerAt = this.now() + delayMs;
         const cleanMsg = remText.replace(/\s+(?:in|after|for)\s+\d+\s*(?:seconds?|minutes?|hours?)$/i, '').trim();
-        if (this.context.createReminder) {
-          await this.context.createReminder(cleanMsg || remText, triggerAt);
-        } else {
-          await createReminder(cleanMsg || remText, triggerAt);
+        if (!this.context.dryRun) {
+          if (this.context.createReminder) {
+            await this.context.createReminder(cleanMsg || remText, triggerAt);
+          } else {
+            await createReminder(cleanMsg || remText, triggerAt);
+          }
         }
         return {
           handled: true,
           actionName: 'create_reminder',
           speechReply: `Reminder set for ${cleanMsg || remText}, sir.`,
           status: 'success',
-          verified: true,
+          verified: !this.context.dryRun,
         };
       }
     }
@@ -1086,7 +1162,7 @@ export class JarvisVoiceAgent {
           ...(res.ok ? {} : { reason: 'NOT_FOUND' as const }),
         };
       }
-      const res = await setAlarm(alarmRequest.time, alarmRequest.label, alarmRequest.daily);
+      const res = await setAlarm(alarmRequest.time, alarmRequest.label, alarmRequest.daily, new Date(this.now()), alarmRequest.tomorrow);
       return {
         handled: res.ok,
         actionName: 'set_alarm',
@@ -1103,7 +1179,7 @@ export class JarvisVoiceAgent {
       .replace(/^(?:(?:can|could|would|will) you(?:\s+please)?|please)[\s,]+/i, '')
       .replace(/[\s,]+please$/i, '')
       .trim();
-    const addShopMatch = /^add\s+(.+?)\s+to\s+(?:the\s+|my\s+)?(?:shopping|grocery)\s+list$/i.exec(shopText);
+    const addShopMatch = /^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?(?:shopping|grocery)\s+list$/i.exec(shopText);
     if (addShopMatch) {
       const item = addShopMatch[1].trim();
       if (this.context.dryRun) {
@@ -1214,8 +1290,8 @@ export class JarvisVoiceAgent {
     // list", "complete task 2", "clear completed tasks"). The dashboard
     // tasks are checkboxes in vault drafts, not a list store, so this is
     // its own list, persisted like the shopping list.
-    const addTodoMatch = /^add\s+(.+?)\s+to\s+(?:the\s+|my\s+)?(?:to-?do|todo)\s+list$/i.exec(shopText)
-      || /^add\s+(.+?)\s+to\s+(?:the\s+|my\s+)?tasks$/i.exec(shopText);
+    const addTodoMatch = /^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?(?:to-?do|todo)\s+list$/i.exec(shopText)
+      || /^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?tasks$/i.exec(shopText);
     if (addTodoMatch) {
       const task = addTodoMatch[1].trim();
       if (this.context.dryRun) {
@@ -1324,6 +1400,37 @@ export class JarvisVoiceAgent {
       try {
         await this.context.openUrl!(url);
         return { handled: true, actionName: 'open_site', speechReply: `Opening ${name}.`, status: 'success', verified: true };
+      } catch (err) {
+        const errorMsg = String(err).replace(/^Error:\s*/, '');
+        return { handled: true, actionName: 'open_site_failed', speechReply: `I could not open the browser: ${errorMsg}`, status: 'failure', verified: false, error: errorMsg, reason: 'EXECUTION_FAILED' };
+      }
+    }
+
+    // A named domain is a site, not an app: "open the website
+    // wikipedia.org", "go to example.com", "open https://example.com/page".
+    // A file name ("open notes.txt") is not a domain Kevo opens in the
+    // browser, and "open the parish website" names no domain at all.
+    // localhost and an IP address are sites too ("open localhost:3000",
+    // "open 192.168.1.1"), over http unless a scheme was said; before,
+    // they fell to the app branch as app names. A port may follow a domain.
+    const domain = /^(?:open|go to|visit|launch|show(?: me)?)\s+(?:the\s+)?(?:website\s+|site\s+|web\s?page\s+)?((?:https?:\/\/)?(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:\/\S*)?)[.!?]*$/i.exec(text.trim());
+    const domainHost = domain?.[1].replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
+    const domainName = domainHost?.split(':')[0] ?? '';
+    const domainTld = domainName.split('.').pop() ?? '';
+    const isLocalHost = domainName === 'localhost'
+      || (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(domainName) && domainName.split('.').every((o) => Number(o) <= 255));
+    if (
+      domain && domainHost && (isLocalHost || /^[a-z]{2,}$/.test(domainTld))
+      && !['txt', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'gif', 'mp3', 'mp4', 'exe', 'zip', 'md'].includes(domainTld)
+      && (this.context.openUrl || this.context.dryRun)
+    ) {
+      const url = /^https?:\/\//i.test(domain[1]) ? domain[1] : `${isLocalHost ? 'http' : 'https'}://${domain[1]}`;
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'open_site', speechReply: `Opening ${domainHost}.`, status: 'success', verified: true };
+      }
+      try {
+        await this.context.openUrl!(url);
+        return { handled: true, actionName: 'open_site', speechReply: `Opening ${domainHost}.`, status: 'success', verified: true };
       } catch (err) {
         const errorMsg = String(err).replace(/^Error:\s*/, '');
         return { handled: true, actionName: 'open_site_failed', speechReply: `I could not open the browser: ${errorMsg}`, status: 'failure', verified: false, error: errorMsg, reason: 'EXECUTION_FAILED' };
@@ -1474,6 +1581,30 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'define_word', speechReply: formatDefinition(entry), status: 'success', verified: true, data: entry };
       } catch (err: any) {
         return { handled: true, actionName: 'define_word', speechReply: `I could not look that word up: ${err?.message || String(err)}`, status: 'failure', verified: false, reason: 'EXECUTION_FAILED' };
+      }
+    }
+
+    // Currency by voice: "convert 50 dollars to Kenyan shillings". Online,
+    // behind the online lookups switch, on the same Frankfurter rate the
+    // convert_currency tool uses. Units were already answered offline above.
+    const currency = parseCurrencyRequest(lower);
+    if (currency) {
+      // Fail closed like online(): no switch wired means no lookup, not
+      // a silent default-on. The generation guard matches online() too:
+      // Stop or a new conversation while the rate is on its way leaves
+      // nothing said.
+      if (!this.context.onlineLookupsEnabled?.()) {
+        return { handled: true, actionName: 'convert_currency', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      }
+      const asked = this.generation;
+      try {
+        const conv = await convertCurrency(currency.amount, currency.from, currency.to);
+        if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+        if (!conv) return { handled: true, actionName: 'convert_currency', speechReply: `I could not find a rate from ${currency.from} to ${currency.to}, sir.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
+        return { handled: true, actionName: 'convert_currency', speechReply: formatConversion(conv), status: 'success', verified: true, data: conv };
+      } catch (err: any) {
+        if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+        return { handled: true, actionName: 'convert_currency', speechReply: `I could not convert that: ${err?.message || String(err)}`, status: 'failure', verified: false, reason: 'EXECUTION_FAILED' };
       }
     }
 
@@ -1758,6 +1889,16 @@ export class JarvisVoiceAgent {
       );
     }
 
+    // Audius search by voice: "find me some free tracks by Sauti Sol on
+    // Audius". Naming Audius makes it this, not discovery below; search
+    // only — it names tracks, never claims playback.
+    const audiusReq = parseAudiusRequest(lower);
+    if (audiusReq) {
+      return this.online('audius_search', 'search Audius', () => searchAudiusTracks(audiusReq.query, 5), (tracks) =>
+        tracks.length ? `On Audius for ${audiusReq.query}, sir: ${formatAudiusResults(tracks)}.` : `No tracks found on Audius for ${audiusReq.query}, sir.`,
+      );
+    }
+
     // Online music discovery by voice: "find new music like Adele", "discover songs about love".
     // Real tracks from Audius and iTunes, behind the online lookups switch. Discovery only — it names tracks, never claims playback.
     const discoveryReq = parseDiscoveryRequest(lower);
@@ -1899,24 +2040,35 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'music_speed', speechReply: formatSpeedReply(speedReq, res.before, res.after), status: 'success', verified: true, data: res };
     }
 
-    // 2. Music & Media Commands
+    // 2. Music & Media Commands. Whole request only: a refusal, question
+    // or hypothetical mentioning pause + music ("don't pause the music",
+    // "should I pause the music", "what happens if I pause the music")
+    // is not a request to pause, so it falls through to the model.
     if (
-      lower.includes('pause music') ||
-      lower.includes('stop music') ||
-      lower.includes('pause playback') ||
-      (lower.includes('pause') && lower.includes('music'))
+      /^(?:pause|pause it|pause the music|pause music|stop the music|stop music|pause playback)(?: now| please| for me)?[.!?]*$/.test(lower)
     ) {
       this.context.pauseMusic?.();
       return { handled: true, actionName: 'pause_music', speechReply: 'Music paused, sir.' };
     }
 
-    if (lower === 'play music' || lower === 'resume music' || lower === 'start music' || lower === 'resume playback') {
+    if (/^(?:play music|resume(?: the)? music|resume playback|start music|unpause(?: the music)?|resume|play)[.!?]*$/.test(lower)) {
       this.context.playMusic?.();
       return { handled: true, actionName: 'play_music', speechReply: 'Resuming your music, sir.' };
     }
 
     if ((lower.startsWith('play ') || lower.startsWith('stream ')) && !lower.includes('game') && !lower.includes('video')) {
-      const songQuery = text.replace(/^(play|stream)\s+/i, '').trim();
+      // "play some Rhumba for me" searches for Rhumba: the filler around the
+      // name is not part of it. A bare "play some" names nothing, so Kevo
+      // asks instead of searching for "some".
+      const songQuery = text
+        .replace(/^(play|stream)\s+/i, '')
+        .replace(/[.!?]+$/, '')
+        .replace(/[\s,]+(?:please|for me)$/i, '')
+        .replace(/^some\s+/i, '')
+        .trim();
+      if (!songQuery || /^(?:some|anything|something)$/i.test(songQuery)) {
+        return { handled: true, actionName: 'play_unclear', speechReply: 'Play what, sir? Name a song, artist or genre.' };
+      }
       if (songQuery) {
         if (this.context.searchMusic) {
           const found = await this.context.searchMusic(songQuery);
@@ -2146,7 +2298,8 @@ export class JarvisVoiceAgent {
     }
 
     // 3. Places inside AnF. Exact names only, so "open Visual Studio Code" or "open ChatGPT" reach the apps below.
-    const place = /^(?:open|go to|show)\s+(?:the\s+|my\s+)?(.+?)[.!?]*$/.exec(lower);
+    // "show me the music view" / "switch to the chat view" name the same places.
+    const place = /^(?:open|go to|show(?: me)?|switch to)\s+(?:the\s+|my\s+)?(.+?)(?:\s+view)?[.!?]*$/.exec(lower);
     const route = place && WORKSPACE_PLACES[place[1]];
     if (route) {
       this.context.switchView(route.view);
@@ -2154,18 +2307,26 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: route.action, speechReply: route.say };
     }
 
-    // 3b. Apps on this computer: "open Brave browser", "launch Spotify"
+    // 3b. Apps on this computer: "open Brave browser", "launch Spotify".
+    // "open Brave for me" opens Brave; "open the parish website" names no
+    // app and no domain, so it falls through instead of launching an app
+    // called "parish website".
     const app = /^(?:open|launch|start)\s+(?:the\s+|my\s+|an?\s+)?(.+?)(?:\s+(?:app|application|program))?[.!?]*$/i.exec(text);
-    if (app && (this.context.openApp || this.context.dryRun)) {
-      this.lastSubject = app[1];
+    const appName = app?.[1].replace(/[\s,]+(?:please|for me)$/i, '').trim();
+    // A Pomodoro/focus length is never an app name, even in a phrasing the
+    // Pomodoro parser does not take ("start a pomodoro for 25"): it falls
+    // through instead of launching an app called "pomodoro for 25".
+    const pomodoroShaped = !!appName && /^(?:\d+[ -]minute\s+)?(?:pomodoro|focus(?:\s+timer)?)\b.*\b(?:minutes?|mins?|\d+)\b/i.test(appName);
+    if (app && appName && !pomodoroShaped && !/\b(?:website|site|web\s?page)$/i.test(appName) && !/\.(?:txt|pdf|docx?|xlsx?|png|jpe?g|gif|mp3|mp4|exe|zip|md)$/i.test(appName) && (this.context.openApp || this.context.dryRun)) {
+      this.lastSubject = appName;
       this.lastSubjectTime = this.now();
       if (this.context.dryRun) {
-        return { handled: true, actionName: 'open_app', speechReply: `Opening ${app[1]}.`, status: 'success', verified: true };
+        return { handled: true, actionName: 'open_app', speechReply: `Opening ${appName}.`, status: 'success', verified: true };
       }
       try {
-        const opened = await this.context.openApp!(app[1]);
+        const opened = await this.context.openApp!(appName);
         if (!opened) {
-          return { handled: true, actionName: 'open_app_failed', speechReply: `I could not find or launch ${app[1]}, sir.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
+          return { handled: true, actionName: 'open_app_failed', speechReply: `I could not find or launch ${appName}, sir.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
         }
         return { handled: true, actionName: 'open_app', speechReply: `Opening ${opened}.`, status: 'success', verified: true, verificationDetails: `Opened ${opened}` };
       } catch (err) {
@@ -2225,12 +2386,13 @@ export class JarvisVoiceAgent {
     }
 
     if (
-      lower.startsWith('take a note') ||
+      /^(?:take|make|write) a note\b/.test(lower) ||
       lower.startsWith('note that') ||
+      lower.startsWith('note down') ||
       lower.startsWith('write this down')
     ) {
       const noteContent = text
-        .replace(/^(take a note(:|\s+that)?|note that|write this down(:|\s+that)?)\s*/i, '')
+        .replace(/^(?:(?:take|make|write) a note|note that|note down|write this down)(?::|\s+that|\s+saying)?\s*/i, '')
         .trim();
       if (noteContent && (this.context.saveQuickNote || this.context.dryRun)) {
         try {
@@ -2672,16 +2834,45 @@ export function weatherCodeToText(code: number): string {
   return 'unsettled';
 }
 
-/** "5 minutes", "ninety seconds", "an hour and a half" is not handled; one number and one unit is. */
+/**
+ * "5 minutes", "ninety seconds", and adjacent parts summed: "1 hour 30
+ * minutes", "an hour and a half" (the half is of the hour before it).
+ * Parts must touch, so "remind me in 20 minutes to stretch for 5 minutes"
+ * is 20 minutes, not 25.
+ */
 export function parseDuration(text: string): { ms: number; label: string } | null {
-  const m = DURATION.exec(text.toLowerCase());
+  const lower = text.toLowerCase();
+  const m = DURATION.exec(lower);
   if (!m) return null;
-  const n = /^\d/.test(m[1]) ? Number(m[1]) : NUMBER_WORDS[m[1]];
-  if (!n || n <= 0) return null;
-  const unit = m[2].startsWith('s') ? 'second' : m[2].startsWith('m') ? 'minute' : 'hour';
-  const ms = n * { second: 1000, minute: 60_000, hour: 3_600_000 }[unit];
+  const part = (num: string, unitWord: string): { ms: number; label: string } | null => {
+    const n = /^\d/.test(num) ? Number(num) : NUMBER_WORDS[num];
+    if (!n || n <= 0) return null;
+    const unit = unitWord.startsWith('s') ? 'second' : unitWord.startsWith('m') ? 'minute' : 'hour';
+    return { ms: n * { second: 1000, minute: 60_000, hour: 3_600_000 }[unit], label: `${n} ${unit}${n === 1 ? '' : 's'}` };
+  };
+  const first = part(m[1], m[2]);
+  if (!first) return null;
+  let ms = first.ms;
+  const labels = [first.label];
+  let rest = lower.slice(m.index + m[0].length);
+  for (;;) {
+    const half = /^\s+and\s+a\s+half\b/.exec(rest);
+    if (half && m[2].startsWith('h')) {
+      ms += 30 * 60_000;
+      labels.push('30 minutes');
+      rest = rest.slice(half[0].length);
+      continue;
+    }
+    const next = new RegExp(String.raw`^\s*(?:and\s+)?${DURATION.source}`).exec(rest);
+    if (!next) break;
+    const p = part(next[1], next[2]);
+    if (!p) break;
+    ms += p.ms;
+    labels.push(p.label);
+    rest = rest.slice(next[0].length);
+  }
   if (ms > 24 * 3_600_000) return null;
-  return { ms, label: `${n} ${unit}${n === 1 ? '' : 's'}` };
+  return { ms, label: labels.join(' and ') };
 }
 
 /** "what is 12 times 7", "15 plus 30", "100 divided by 8", "20 percent of 150". Null when it is not plain arithmetic. */

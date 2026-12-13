@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { brainChoiceNote, describeReadiness, describeSetupStep, type SelfTestCheck } from '../src/workspace/first-run-setup.js';
+import { brainChoiceNote, describeReadiness, describeSetupStep, engineResidencyNote, type SelfTestCheck } from '../src/workspace/first-run-setup.js';
 import { chooseBrainProfileId } from '../src/workspace/local-ai-manager.js';
 import { OFFICIAL_PROFILES, type DownloadEvent, type ModelStatus } from '../src/workspace/local-ai-manager.js';
 
@@ -99,5 +99,16 @@ describe('first-run readiness gate: fresh profile to Ready', () => {
     assert.match(failed.lines[0], /^✗ Model starts and answers — Vulkan/);
     assert.match(failed.lines[1], /not required/);
     assert.equal(describeReadiness([]).ready, false, 'no checks is never Ready');
+  });
+  it('engine residency note is plain about CPU, tier, resident RAM and low memory', () => {
+    const note = engineResidencyNote(
+      { running: true, device: 'CPU', tier: '4B routine', context: 4096, loadMode: 'mmap+mlock', residentBytes: 2.9 * 1073741824 },
+      0.3 * 1073741824,
+    );
+    assert.match(note, /Engine CPU · 4B routine · resident 2\.9 GB · ctx 4096 · load mmap\+mlock/);
+    assert.match(note, /Low free RAM/);
+    assert.equal(engineResidencyNote({ running: false, device: 'GPU (Vulkan)' }, 4 * 1073741824), 'Engine not running yet');
+    assert.match(engineResidencyNote({ running: true, device: 'CPU', tier: '9B escalation' }, 4 * 1073741824), /resident not measured/);
+    assert.doesNotMatch(engineResidencyNote({ running: true, device: 'CPU' }, 0), /Low free RAM/, 'unmeasured free RAM is not a warning');
   });
 });

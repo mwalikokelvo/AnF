@@ -1,0 +1,3 @@
+# Vendor bundles must round-trip byte for byte against upstream (update.py checks);
+# LF normalization would rewrite CRLF files inside them (e.g. impeccable.cmd).
+vendor/*.md -text

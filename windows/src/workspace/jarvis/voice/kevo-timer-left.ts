@@ -10,6 +10,8 @@ export interface RunningTimer {
   label: string;
   /** Set for "remind me in 10 minutes to call Sam". */
   about?: string;
+  /** Set for "set a timer for 30 minutes for the laundry". */
+  name?: string;
 }
 
 /**
@@ -47,7 +49,9 @@ export function formatTimersLeft(timers: RunningTimer[], now: number): string {
   const running = timers.filter((t) => t.endsAt > now).sort((a, b) => a.endsAt - b.endsAt);
   if (!running.length) return 'There is no timer running.';
   const one = (t: RunningTimer) =>
-    t.about ? `${spokenLength(t.endsAt - now)} until your reminder to ${t.about}` : `${spokenLength(t.endsAt - now)} left on your ${t.label} timer`;
+    t.about
+      ? `${spokenLength(t.endsAt - now)} until your reminder to ${t.about}`
+      : `${spokenLength(t.endsAt - now)} left on your ${t.name ? `${t.name} ` : `${t.label} `}timer`;
   if (running.length === 1) return `${one(running[0])}.`;
   return `${running.length} timers: ${running.map(one).join('; ')}.`;
 }

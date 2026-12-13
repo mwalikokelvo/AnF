@@ -110,7 +110,9 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 - In-app feedback + tip jar (Kelvin, Dec 9): report an issue and suggest a feature from inside
   the app — pre-filled GitHub issue (separate bug and suggestion templates) with an email
-  fallback for users without GitHub; plus a voluntary "Buy me a coffee" tip link. Tip
+  fallback for users without GitHub (alwaysnforeverapps@gmail.com, created Dec 12, 2026;
+  wired into Settings Dec 12 — never Kelvin's personal Gmail); plus a voluntary
+  "Buy me a coffee" tip link. Tip
   jar links to Kelvin's Ko-fi page: https://ko-fi.com/alwaysnforever1. Voluntary
   donation only — apps stay free and ad-free, nothing locked behind it.
 
@@ -136,7 +138,93 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - Local voice cloning from seconds of audio + global-hotkey dictation (Orion deep dive #3, Voicebox): the free/local answer to ElevenLabs cloning and WisprFlow dictation in one pattern — clone once, speak anywhere; shared with AnFBooks. Voice cloning is heavy, so longer-term; dictation is the near-term slice.
 - Offline STT + TTS + voice-activity detection as one on-device pipeline (Orion deep dive #4, Sherpa Onnx): Kevo only listens when someone is speaking and knows who is speaking, with no internet.
 - Navidrome music server + gapless playback + synced lyrics (Orion deep dive #7, Ondalune/Resonance): crossfade and playback speed landed with #370; the remainder is Kelvin's own Navidrome server plan, gapless, and synced lyrics.
+- Personal media library mini-app (self-hosted media-stack video study, Dec 12, 2026; queue after the 0.1.67 release gate, does not block it): a module in the personal mini-app launcher below that catalogues movies, shows, music and books Kelvin owns or is licensed to use, wherever they live — laptop, external SSD, or a future Raspberry Pi/NAS. Metadata and posters from open sources with provenance shown, continue watching/listening with per-profile progress, watchlist, and a request list friends/family can add to that is fulfilled manually from legal sources only. Family profiles each keep their own progress and watchlist. Read-only integration with Jellyfin/Plex/Navidrome if Kelvin runs one (builds on the Navidrome entry above; do not build a second media server), plus a TV-friendly, remote-navigable view for his Fire TV setup. Hard boundary, explicit: no torrent or NZB indexer integration, no Radarr/Sonarr/Prowlarr/qBittorrent-style automation, and no auto-downloading of copyrighted media — this catalogues and plays media already owned/licensed, nothing more. Each install starts empty; Kelvin's library data is never bundled or shipped. Original code only.
 - Floating companion as a utility dashboard — clipboard, scratch notes, Pomodoro, quick actions (Orion deep dive #10, Quickdash): the companion talks; this is the layer where it also does small utilities in a floating overlay.
+
+- Push-to-talk dictation into any app (local voice-app video study, Dec 11, 2026; refinement of the Voicebox global-hotkey dictation entry above, not a duplicate): hold a hotkey, a floating "Listening, release to send" pill shows, release and the cleaned text (punctuation, filler removed) is inserted at the cursor in whatever app has focus — Notepad, browser, editor. Local Whisper/Sherpa STT only (see Sherpa entry above); no cloud transcription. Queue after the 0.1.67 release gate; does not block it.
+- Screen-aware pointing guide overlay (local voice-app video study, Dec 11, 2026): ask "how do I click Don't save?" and Kevo screenshots the screen, finds the exact control (local vision model or OCR + accessibility/UI tree), and draws an arrow + label on an overlay pointing at it ("Click Don't save, middle button"), then walks step by step ("next") for multi-step tasks. Privacy hard rule: screenshots stay on-device, processed locally, never bundled, synced, or uploaded; each install's screen is its own. Queue after the 0.1.67 release gate; does not block it.
+- Voice app-control commands with destructive-action confirmation (local voice-app video study, Dec 11, 2026): "open a new tab", "close tab", "close Notepad", "open Chrome and search YouTube lo-fi" act on the focused app/browser. Anything destructive or irreversible (Don't save, delete, close with unsaved work) always asks for spoken confirmation first and never guesses; ambiguous targets clarify instead of acting. Queue after the 0.1.67 release gate; does not block it.
+
+- Personal mini-app launcher inside AnF + phone companion ("ULTIMATE Second Brain" video study, Dec 11, 2026; queue after the 0.1.67 release gate, does not block it): a grid of small single-purpose modules — tasks, habits, day log, people, saved items, voice memos, focus, calendar, files — in one personal app instead of a dozen separate apps, native notifications/GPS where the platform allows. Every module reads and writes the same local vault/graph (builds on Kevo long-term memory + Feed the brain above and the second-brain compile loop queued in draft #375), so a voice memo, a habit check and a day-log entry about the same person or goal link to each other instead of living in silos. Hosted on the user's own machine, not the cloud; each install starts empty and Kelvin's own data is never bundled or shipped. Distinct from the floating-companion utility dashboard above (overlay utilities) — this is the full module home screen. Original code only.
+- AI-customizable modules, built on request from the phone ("ULTIMATE Second Brain" video study, Dec 11, 2026; after the 0.1.67 gate): tell Kevo "add my family to the weather module" or "add a workout logger — sets, reps, rest timer" and a coding agent builds or edits that module against the repo conventions, with tests, arriving as a PR/diff the user approves before it installs. Hard rules: sandboxed modules with declared permissions (vault paths, network, notifications), no silent code execution, no module installs or updates itself without approval, generated code is original and reviewed like any other PR. Builds on the skills/plugins panel + local plugin/API server above; this is the user-facing "ask and it appears" half.
+- Personal data graph view ("ULTIMATE Second Brain" video study, Dec 11, 2026; after the 0.1.67 gate): an Obsidian-like graph of relationships across the user's own data — music, journal/day log, people, goals, books, notes, calendar — every node and edge traceable to a real vault record (provenance first, per draft #375 where graph view was secondary; this queues the view itself). Honest graph of actual links, never decorative fake neurons. Local only; tap a node to open the underlying note/record; filter by type and time. Empty for a fresh install.
+- Brain-to-brain API federation, opt-in only ("ULTIMATE Second Brain" video study, Dec 11, 2026; after the 0.1.67 gate; needs a privacy/security design before any code): permission-scoped, revocable, per-topic sharing between different people's Kevo brains over the local plugin/API server above — e.g. share a reading list or a family calendar slice, never the whole vault. Nothing shared by default; Kelvin approves each connection and each topic; either side can revoke instantly and see an audit log of what was shared and when. No cloud relay holding plaintext memory; if a relay is ever needed it carries end-to-end encrypted payloads only. Design doc + threat model first, Kelvin's explicit go-ahead before building.
+
+- In-app model catalog with hardware-fit badges ("AI with 0 restrictions" /
+  LM Studio + Magnitude video studies, Dec 11, 2026; queue after the 0.1.67
+  release gate, does not block it): a curated staff-picks list inside
+  Settings > Offline models — each entry shows params, quant, download size,
+  and capabilities (vision / tool-calling / embedding), plus a fit badge for
+  THIS machine (fits in memory / tight / streams from SSD / won't fit,
+  computed from the #378 hardware profile: RAM, disk, Vulkan; integrated
+  graphics VRAM stated honestly as shared memory) so nobody downloads a 27B
+  model onto an 8 GB laptop. Rank the catalog for this machine by measured
+  tok/s (benchmarked locally after download, never vendor numbers), then
+  intelligence (tool-calling score where known), then memory. Verified-
+  manifest entries only: every catalog model carries a pinned revision,
+  exact size and SHA-256 like the 4B/9B brains, verified on download with
+  resume + repair; no arbitrary search-and-download of random models, no
+  silent swaps — the hardware-aware default brain from the gate stays the
+  recommendation and the catalog is the informed override. Original code;
+  learn the catalog shape, copy nothing.
+- Model loader controls with live memory estimate (same video studies, Dec
+  11, 2026; after the 0.1.67 gate): per-model context length and GPU offload
+  layers with an estimated-memory readout that updates as you drag, honest
+  CPU-fallback labelling when Vulkan dies (the #376/#378 behaviour surfaced,
+  never hidden), settings remembered per model, and "reload last model" on
+  launch. Guardrails: warn before a setting the fit badge says won't fit,
+  one-tap reset to the gate's known-good defaults, and the self-test must
+  still pass before Ready after any loader change.
+- Evaluate Magnitude/Extensa-style expert streaming as an optional
+  escalation backend (Magnitude + Extensa video studies, Dec 11, 2026;
+  after the 0.1.67 gate; evaluation first, no commitment): Magnitude
+  (magnitudedev/magnitude, Apache-2.0, verified from its repo Dec 11 —
+  spreads sparse-MoE experts across GPU VRAM / RAM / NVMe SSD, ~5% of
+  experts active per token, predicts and prefetches upcoming experts,
+  profiles the machine and recommends models, OpenAI-compatible API for
+  coding harnesses) suggests a bigger MoE brain could run on Kelvin's
+  8.3 GB laptop by streaming experts from SSD. Evaluate Extensa alongside
+  it (dialectmaterial/extensa, Apache-2.0, verified from its repo
+  Dec 11 — C++20/CUDA engine splitting Qwen4-35B-A3B NVFP4, ~36 GB of
+  weights, across VRAM / pinned RAM / NVMe, claiming 133-166 tok/s
+  decode and 128K context on an RTX 5060 Laptop with 8 GB VRAM + 32 GB
+  RAM vs ~10-15 tok/s naive llama.cpp, OpenAI/Anthropic-compatible
+  server). Caveat: Extensa requires an NVIDIA CUDA GPU with >= 8 GB
+  VRAM and recommends 32 GB system RAM; Kelvin's laptop is 8.3 GB total
+  with integrated Vulkan and no discrete GPU, so the RTX numbers do not
+  transfer and it may not run there at all — first check is whether it
+  runs (incl. its opt-in Vulkan iGPU path), not its headline speed.
+  Benchmark both (or the technique in original code) against the proven
+  llama.cpp mmap path on that laptop: cold/warm tok/s, prefill with the
+  full tool set, RAM, SSD read volume, answer quality on the
+  brain-benchmark traces. Do not replace the proven path without
+  numbers; if one wins, it lands as an optional escalation backend
+  behind the same verified manifest and self-test, never as a silent
+  swap. Licence check before any reuse.
+- Local model endpoint for coding harnesses (same Magnitude study, Dec 11,
+  2026; after the 0.1.67 gate): expose Kevo's local brain as an
+  OpenAI-compatible endpoint so Codex / Cline / Claude Code can run on the
+  on-device model — this is a named use case of the local plugin/API server
+  already queued above (#373), not a second server: same local-only bind,
+  same auth, model named honestly in responses, tool-calling capability
+  stated per brain. No cloud relay.
+- Chat with files, locally ("AI with 0 restrictions" video study, Dec 11,
+  2026; after the 0.1.67 gate): attach files or a folder to a Kevo
+  conversation and ask questions over them — local embeddings/retrieval
+  returning small relevant slices with provenance (file + location) instead
+  of stuffing whole documents into context (the context-budget rule from
+  the second-brain queue, draft #375). Nothing leaves the device: indexing,
+  embeddings and answers are local; attached folders are read-only unless
+  the user says otherwise; removing an attachment removes its index.
+  Distinct from "Feed the brain" above (that ingests into long-term memory;
+  this is scoped, temporary, per-chat) and from the existing single-file
+  chat attach — extend that, do not rebuild it.
+
+
+
+- Kevo Reel Studio mini-app ("$0 reel engine" video study, Dec 11, 2026; queue after the 0.1.67 release gate, does not block it; builds on the personal mini-app launcher above): one prompt with a topic and/or voiceover audio -> storyboard -> live preview with font/colour/sound tweaks -> render/export a vertical reel, no timeline or manual editing. Local engine only: FFmpeg for cuts/render, Whisper/Sherpa for word-timed captions, Piper for voiceovers — explicitly NOT Edge TTS or any cloud voice (the video's stack used Edge TTS; ours stays offline/free). Motion-graphics templates are original code; HyperFrames (heygen-com/hyperframes, verified Apache-2.0, HTML/CSS/JS -> deterministic MP4 via headless Chrome + FFmpeg) may be evaluated as the render layer with attribution, or an original template engine built instead — decide with a small prototype, never copy template assets.
+- Style-reference master sheet ("$0 reel engine" video study, Dec 11, 2026; after the 0.1.67 gate): analyse 2-3 of the user's own reference reels locally — cut rhythm, transitions, caption style/placement, fonts, colours, sound cues — and save the result as an editable master style sheet (a rule file in the vault) that every Reel Studio generation follows until the user edits it. Learn the style only; never copy footage, audio, or assets from reference reels. Analysis stays on-device; reference files are the user's own and are never bundled or shipped.
+- Reel Studio workspace folders with install approval ("$0 reel engine" video study, Dec 11, 2026; after the 0.1.67 gate): a plain workspace the user can see — Raw Footage / Style Reference / Export — created on first use, empty per install. Any tool install or shell command the studio needs (FFmpeg, Whisper model, render engine) is proposed with what it is and why, and runs only after the user's approval; nothing installs silently. Exports land in Export with the style sheet + storyboard saved beside them for reproducibility.
 
 ## In flight
 

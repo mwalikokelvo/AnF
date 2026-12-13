@@ -139,8 +139,9 @@ pub fn kevo_cancel(turn: State<KevoTurn>) {
     turn.0.send_replace(0);
 }
 /// Preloads the local AI model so that model-routed commands start with zero cold start.
-/// Given Kevo's prompt, it also writes one token after it, which leaves the instructions and tool list
-/// (about 2,000 tokens, 48 s to read on a 4-core CI runner) in llama-server's prompt cache.
+/// Given Kevo's prompt, it also writes one token after it, which leaves the instructions and the
+/// pruned tool selection in llama-server's prompt cache. (The full tool list measured ~7,800
+/// tokens on the laptop; requests carry a pruned selection instead.)
 #[tauri::command]
 pub async fn kevo_preload_model(
     chat: State<'_, Chat>,
@@ -150,13 +151,13 @@ pub async fn kevo_preload_model(
     memory: Option<String>,
 ) -> Result<(), String> {
     let profile = model.as_deref().unwrap_or("fast");
-    chat.local.start(profile, 8192).await?;
-    if tools.is_some() || system.is_some() {
-        let messages = kevo_messages("", &[], system.as_deref(), memory.as_deref());
-        // The one-token answer is not wanted, only the cache it leaves.
-        let _ = chat.local.reply_tools(&messages, tools.as_deref(), profile, 1, |_| {}).await;
-    }
-    Ok(())
+    let messages = kevo_messages("", &[], system.as_deref(), memory.as_deref());
+    // Engine::preload is a no-op while an answer is in flight or a
+    // different profile/context is serving, so the keep-alive warm can
+    // never kill a reply; it only starts/re-touches the routine brain.
+    chat.local
+        .preload(&messages, tools.as_deref(), profile, tools.is_some() || system.is_some())
+        .await
 }
 #[tauri::command]
 pub fn workspace_begin(jobs: State<Jobs>) -> u64 {
@@ -395,7 +396,7 @@ pub fn workspace_diagnostics(chat: State<Chat>) -> Value {
     let documents = settings::local_dir().join("documents");
     let _ = crate::platform::ensure_private_dir(&documents);
     let runtime_exe = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
-    json!({"version":env!("CARGO_PKG_VERSION"),"runtime":ready(runtime_exe),"model":dir.as_deref().is_some_and(local_ai::model_available),"ocr":ready("ocr-detection.rten")&&ready("ocr-recognition.rten"),"ocr_service":target_port().map(|(p,_)|is_port_open(p)).unwrap_or(false),"totalRam":total,"freeRam":free,"diskFree":disk_free,"vulkan":local_ai::has_vulkan_device(),"documents":documents.to_string_lossy(),"log":settings::local_dir().join("coucou.log").to_string_lossy()})
+    json!({"version":env!("CARGO_PKG_VERSION"),"runtime":ready(runtime_exe),"model":dir.as_deref().is_some_and(local_ai::model_available),"ocr":ready("ocr-detection.rten")&&ready("ocr-recognition.rten"),"ocr_service":target_port().map(|(p,_)|is_port_open(p)).unwrap_or(false),"totalRam":total,"freeRam":free,"lowRam":free>0&&free<(1<<30),"engine":chat.local.residency(),"diskFree":disk_free,"vulkan":local_ai::has_vulkan_device(),"documents":documents.to_string_lossy(),"log":settings::local_dir().join("coucou.log").to_string_lossy()})
 }
 
 /// First-run self-test (0.1.67 readiness gate): the app may only call itself
