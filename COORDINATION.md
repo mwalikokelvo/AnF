@@ -260,6 +260,19 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
   install starts empty and Kelvin's own memory/notes/vault are never
   bundled, committed, synced or shipped.
 
+- Toolbox slice (delphitools study 2026-12-12, allocation matrix in
+  Kevo Room research; ideas only, original code, local/offline, no
+  uploads/spending): AnF = companion hands only — thin Tools shelf
+  (search/greatest hits), colour/contrast for themes, text
+  stats/diff/large type for drafts, image compress/convert/metadata
+  strip for sharing, audio trim/waveform/voice notes, subtitle
+  parse/shift, PDF page ops, QR pairing/share, social crop/matte,
+  unit/time calculators as instant commands, password generator.
+  NOT in AnF: dev pack (Kevo Room), print imposer, font subsetter,
+  heavy background-remover/tracer unless offline proof. Shared core
+  library for colour/text/image/subtitle/PDF/QR primitives reused
+  across apps; ship only AnF slice, no 92-tool bloat.
+
 ## In flight
 
 - Grok (Dec 12): three voice features on integration/grok-kevo — step-by-step explanations, timed music mixes, goodnight routine. Tests: npm test 1653 pass / 1 fail (pre-existing or env). UNVERIFIED on real desktop with voice and Music Hub.
