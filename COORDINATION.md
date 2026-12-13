@@ -271,6 +271,7 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
+- Gap Recovery (Grok, Dec 13): Proposed "All-time tab in the listening recap" on `integration/grok-kevo` (no stranded `grok/*` feature is buildable without Kelvin/Kevo OK; see Gap Recovery Dec 9 / Dec 11 notes).
 - Grok (Dec 12): three voice features on integration/grok-kevo — step-by-step explanations, timed music mixes, goodnight routine. Tests: npm test 1653 pass / 1 fail (pre-existing or env). UNVERIFIED on real desktop with voice and Music Hub.
   Test Writer note (Dec 12 early): the 1 failure was not pre-existing or env — 9dcc3f08's placeholder steps broke the performance test for "Calculate a 15 percent tip … step by step"; fixed with tests in 723138c2 (see Done recently). Left here for its owner to move to Done.
 
