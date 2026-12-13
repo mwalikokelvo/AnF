@@ -154,3 +154,39 @@ After each merged pull request, the lesson goes back into the shared skill layer
 - **Vet before installing**: every borrowed skill is checked by a partner agent first — read the `SKILL.md` *and* any bundled scripts, since skills can run code. Check for conflicts with `build-loop`, not just for malice (two skills giving contradictory branch / PR instructions is a real failure).
 - **Pin the version**: record the commit or version vetted; install through the manifest / updater, never ad-hoc per agent.
 - **Install only what a repeated task needs**: never bulk-install all 201 curated skills — unused skills are clutter and multiply the chance of conflicting instructions. Add a one-line project adaptation (e.g. this repo's Tauri / Python constraints) rather than using a borrowed skill verbatim.
+
+## 16. Prompt Pyramid — the forever gate (owner, 13 Dec 2026)
+
+Every task, study, build, queue item and pull request passes through the Prompt
+Pyramid before work starts, and its PR shows the result. This is permanent, not
+a one-round style preference. It applies prospectively: it adds no criterion to
+the 0.1.67 first-run/release gate, reopens nothing already passed, and never
+triggers a release by itself.
+
+1. **Outcome first**: name the finished thing / user-visible result, not a list
+   of steps. Steps are the builder's to choose.
+2. **Pass / fail**: observable acceptance — what proves it works, what would
+   fail it, and the non-goals/boundaries. "Done" without a check is not done.
+3. **Research before building**: check this repo, prior studies/queues and
+   credible outside sources first; reuse what already exists. Cite the
+   evidence (file, PR, link) in the brief/PR and mark anything unproven
+   `UNVERIFIED` — never present a guess as a finding.
+4. **Interview when unclear**: if a material ambiguity (scope, taste, money,
+   release, whose decision) would change the outcome, ask Kelvin/the decider
+   before building. If he cannot be asked, state the assumption and pick the
+   reversible default; do not invent his taste.
+5. **Examples / taste**: where judgement matters (UI, voice, writing, feel),
+   give a real example to match and, when useful, an anti-example. For purely
+   mechanical work write `Examples: none — mechanical` rather than leaving it
+   blank.
+
+Proportionality: a small, clear fix needs one line each for outcome and
+pass/fail and may mark research/interview/examples `none — <reason>`. Blank is
+never acceptable; `none` with a reason is.
+
+Not a substitute, ever: a massive prompt, ALL-CAPS/`IMPORTANT` pressure,
+"think hard", "keep going, don't be lazy", or step-by-step micromanagement.
+Length and shouting are not evidence and do not replace any layer above. A
+brief or PR missing a layer (or substituting pressure for one) is returned for
+a rewrite / kept as a draft — the reviewer does not merge it and the builder
+does not start from it.

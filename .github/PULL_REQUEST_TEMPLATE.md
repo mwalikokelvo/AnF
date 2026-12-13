@@ -6,6 +6,16 @@
 
 <!-- Why is this change necessary? Fixes #(issue-number) -->
 
+## Prompt Pyramid (AGENTS.md §16 — required, `none — reason` beats blank)
+
+- **Outcome** (finished thing, not steps):
+- **Pass / fail** (observable acceptance + non-goals):
+- **Research evidence** (repo/prior study/source cited; mark `UNVERIFIED`):
+- **Interview** (what was asked, or `none — nothing material unclear`):
+- **Examples / taste** (real example/anti-example, or `none — mechanical`):
+
+<!-- Massive prompts, ALL-CAPS/IMPORTANT pressure, "think hard" / "don't be lazy" do not substitute for any line above. -->
+
 ## Platform(s) Affected
 
 - [ ] Windows (Tauri)
@@ -31,3 +41,4 @@
 - [ ] Existing and new unit tests pass (`cargo test` / test suites)
 - [ ] I haven't added telemetry, trackers, or plain-text secrets
 - [ ] Documentation / comments updated if necessary
+- [ ] Prompt Pyramid lines above are filled (no blanks, no pressure-as-evidence)
