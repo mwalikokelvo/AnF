@@ -37,3 +37,12 @@ test('cascade: island rules beat the legacy !important pill, mobile included', (
   assert.match(island, /@media\(max-width:900px\)\{[^}]*music-island-clear\{display:grid!important/);
   assert.match(island, /\.music-player\.music-full-player \.music-now>\.music-island-clear\{display:none!important\}/);
 });
+
+test('hover keeps ambience glow; restore + title-intercept pinned', () => {
+  const hub = readFileSync(new URL('../src/workspace/music-hub.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/workspace/music-hub.css', import.meta.url), 'utf8');
+  assert.match(css, /\.music-player:not\(\.music-full-player\):hover\{box-shadow:[^}]*--island-ambience[^}]*!important\}/);
+  assert.match(css, /button\.music-play\{width:38px!important/);
+  assert.equal((hub.match(/dock\.hidden=false;syncIsland\(\)/g) || []).length, 2);
+  assert.match(hub, /closest\('\.music-now-info'\)[\s\S]{0,200}stopPropagation/);
+});
