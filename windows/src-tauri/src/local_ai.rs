@@ -255,14 +255,34 @@ fn device_args(use_vulkan: bool) -> &'static [&'static str] {
     }
 }
 
+/// RAM at or below which the routine brain is forced onto the pinned CPU
+/// launch (see `force_cpu_resident`). Matches the first-run brain choice:
+/// <=12 GB machines get the always-on 4B.
+const LOW_RAM_BYTES: u64 = 12 << 30;
+
+/// Whether the routine brain must skip Vulkan and launch CPU + mmap+mlock.
+/// Dec 12, 2026 real-load retest on Kelvin's 8.3 GB integrated-GPU laptop:
+/// the Vulkan launch used plain mmap (pinning is CPU-only, the device copy
+/// was assumed resident), Windows paged the working set to 0-1 MB with
+/// 0.22 GB free, and a cold routine call produced no token in >273 s.
+/// Integrated GPUs share system RAM, so there is no separate resident copy
+/// to rely on; the pinned CPU launch is the resident one. Escalation keeps
+/// Vulkan-first (it is occasional, and the 9B cannot pin on small RAM
+/// anyway); unmeasured RAM never forces anything.
+fn force_cpu_resident(profile: &str, total_ram: u64) -> bool {
+    is_routine_profile(profile) && total_ram > 0 && total_ram <= LOW_RAM_BYTES
+}
+
 /// Launch order as (use_vulkan, residency_args): Vulkan first when present,
 /// then CPU, then CPU with the legacy argument set. The last step means an
 /// older bundled llama-server that does not know the residency flags (or a
 /// load mode this machine rejects) can never break startup — it just runs
 /// the way it did before. A launch that exits or hangs during startup falls
 /// through to the next attempt (Vulkan hang -> CPU, residency -> legacy).
-fn startup_attempts(has_vulkan: bool) -> &'static [(bool, bool)] {
-    if has_vulkan {
+/// `force_cpu` (low-RAM routine brain) skips Vulkan entirely so the first
+/// launch is already the pinned resident one.
+fn startup_attempts(has_vulkan: bool, force_cpu: bool) -> &'static [(bool, bool)] {
+    if has_vulkan && !force_cpu {
         &[(true, true), (false, true), (false, false)]
     } else {
         &[(false, true), (false, false)]
@@ -312,6 +332,21 @@ pub fn tools_context_for(profile: &str, messages: &[Value], tools: Option<&[Valu
             t.iter().map(|v| v.to_string().len()).sum::<usize>()
         });
     if is_routine_profile(profile) && bytes <= 7000 {
+        4096
+    } else {
+        8192
+    }
+}
+
+/// Context for a plain chat turn. A small routine turn gets 4096, matching
+/// the preloaded routine brain, instead of restarting it at 8192 (the
+/// Dec 12 gate launch). The byte cap leaves room for the 1536-token reply
+/// even at dense ~2 bytes/token; long or large turns and the escalation
+/// brain keep their existing sizes.
+fn chat_context_for(profile: &str, input_bytes: usize, long: bool) -> usize {
+    if long || input_bytes > 6200 {
+        16384
+    } else if is_routine_profile(profile) && input_bytes <= 4000 {
         4096
     } else {
         8192
@@ -471,13 +506,14 @@ impl Engine {
         self.process.lock().unwrap().take();
     }
     pub fn device(&self) -> String {
-        self.device.lock().unwrap().clone().unwrap_or_else(|| {
-            if has_vulkan_device() {
-                "GPU (Vulkan)".into()
-            } else {
-                "CPU".into()
-            }
-        })
+        // Only what a launch actually used; never guess from hardware
+        // presence (a low-RAM routine brain runs CPU even with Vulkan
+        // present, and nothing running has no device at all).
+        self.device
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| "Local".into())
     }
 
     /// Measured residency for diagnostics: what is actually running, on
@@ -563,7 +599,16 @@ impl Engine {
         })
         .await;
         let mut last_error = String::new();
-        let attempts = startup_attempts(has_vulkan_device());
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        let force_cpu = force_cpu_resident(profile, system.total_memory());
+        if force_cpu {
+            crate::log::line(format!(
+                "llama-server routine brain forced to pinned CPU launch ({} GiB RAM)",
+                system.total_memory() >> 30
+            ));
+        }
+        let attempts = startup_attempts(has_vulkan_device(), force_cpu);
         for (index, &(use_vulkan, residency_args)) in attempts.iter().enumerate() {
             match self
                 .try_start(
@@ -586,11 +631,13 @@ impl Engine {
                     // flags) falls through to the next attempt; the last
                     // attempt's failure is reported as-is.
                     if !should_try_next_attempt(failure, index, attempts.len()) {
+                        *self.device.lock().unwrap() = None;
                         return Err(last_error);
                     }
                 }
             }
         }
+        *self.device.lock().unwrap() = None;
         Err(last_error)
     }
 
@@ -762,7 +809,7 @@ impl Engine {
         supported_profile(profile)?;
         let _turn = self.reply_lock.lock().await;
         let input_bytes:usize=messages.iter().filter_map(|m|m["content"].as_str()).map(str::len).sum();
-        let context=if long||input_bytes>6200 {16384}else{8192};
+        let context=chat_context_for(profile,input_bytes,long);
         let (url, key) = self.start(profile,context).await?;
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(if long {1200}else{600}))
@@ -1405,10 +1452,36 @@ mod tests {
         // Vulkan, then CPU, then CPU with legacy args: an older bundled
         // runtime that rejects the residency flags still starts.
         assert_eq!(
-            startup_attempts(true),
+            startup_attempts(true, false),
             [(true, true), (false, true), (false, false)]
         );
-        assert_eq!(startup_attempts(false), [(false, true), (false, false)]);
+        assert_eq!(startup_attempts(false, false), [(false, true), (false, false)]);
+        // Low-RAM routine brain: Vulkan is skipped even when present, so
+        // the first launch is the pinned CPU one; legacy args still last.
+        assert_eq!(startup_attempts(true, true), [(false, true), (false, false)]);
+    }
+    #[test]
+    fn low_ram_routine_brain_forces_pinned_cpu() {
+        const GIB: u64 = 1 << 30;
+        // Kelvin's laptop (8.3 GB, integrated Vulkan): routine forces CPU,
+        // where launch_plan pins the 4B; escalation keeps Vulkan-first.
+        assert!(force_cpu_resident("balanced", 83 * GIB / 10));
+        assert!(force_cpu_resident("fast", 12 * GIB));
+        assert!(!force_cpu_resident("balanced", 12 * GIB + 1));
+        assert!(!force_cpu_resident("balanced", 16 * GIB));
+        assert!(!force_cpu_resident("deepseek-v4-pro-qwen3.5-9b", 8 * GIB));
+        assert!(!force_cpu_resident("default", 8 * GIB));
+        // Unmeasured RAM never forces a launch change.
+        assert!(!force_cpu_resident("balanced", 0));
+    }
+    #[test]
+    fn routine_chat_gets_preload_context() {
+        assert_eq!(chat_context_for("balanced", 500, false), 4096);
+        assert_eq!(chat_context_for("balanced", 4000, false), 4096);
+        assert_eq!(chat_context_for("balanced", 4001, false), 8192);
+        assert_eq!(chat_context_for("balanced", 6201, false), 16384);
+        assert_eq!(chat_context_for("balanced", 500, true), 16384);
+        assert_eq!(chat_context_for("deepseek-v4-pro-qwen3.5-9b", 500, false), 8192);
     }
     #[test]
     fn residency_plan_pins_only_what_fits() {

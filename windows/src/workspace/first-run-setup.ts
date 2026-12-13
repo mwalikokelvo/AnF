@@ -76,7 +76,7 @@ export function engineResidencyNote(engine?: EngineResidency, freeRam?: number):
   const resident = engine.residentBytes
     ? `resident ${(engine.residentBytes / 1073741824).toFixed(1)} GB`
     : 'resident not measured';
-  return `Engine ${engine.device ?? 'CPU'} · ${engine.tier ?? 'local model'} · ${resident}` +
+  return `Engine ${engine.device ?? 'local'} · ${engine.tier ?? 'local model'} · ${resident}` +
     `${engine.context ? ` · ctx ${engine.context}` : ''}` +
     `${engine.loadMode ? ` · load ${engine.loadMode}` : ''}${low}`;
 }

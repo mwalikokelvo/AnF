@@ -3,7 +3,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatModelDisplayName, formatTtfsBadge, createJarvisCommandDesk } from '../src/workspace/jarvis/jarvis-command-desk';
+import { formatModelDisplayName, formatTtfsBadge, inferenceLabel, createJarvisCommandDesk } from '../src/workspace/jarvis/jarvis-command-desk';
 import { createJarvisHud } from '../src/workspace/jarvis/jarvis-hud';
 
 class FakeEl {
@@ -84,6 +84,12 @@ describe('Kevo TTFS Telemetry & Model Formatting', () => {
     assert.strictEqual(formatModelDisplayName('qwen3-1.7b-balanced'), 'Qwen 1.7B Q8');
     assert.strictEqual(formatModelDisplayName('deepseek-r1-distill-qwen-1.5b'), 'DeepSeek R1');
     assert.strictEqual(formatModelDisplayName('kimi-linear-a3b'), 'Kimi Linear');
+    // Inference label names the device actually serving, never assumes CPU.
+    assert.strictEqual(inferenceLabel('CPU'), 'Local CPU');
+    assert.strictEqual(inferenceLabel('GPU (Vulkan)'), 'Local GPU (Vulkan)');
+    assert.strictEqual(inferenceLabel('Local'), 'Local');
+    assert.strictEqual(inferenceLabel(null), 'Local');
+    assert.strictEqual(inferenceLabel(undefined), 'Local');
     assert.strictEqual(formatModelDisplayName(undefined), 'DeepSeek V4 Pro 9B');
   });
 
