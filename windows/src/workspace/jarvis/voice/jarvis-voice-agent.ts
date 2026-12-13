@@ -1050,6 +1050,20 @@ export class JarvisVoiceAgent {
       const message = (clockRemMatch ? clockRemMatch[clockRemMatch.length - 1] : tomorrowRemMatch![1]).trim().replace(/[.!?]+$/, '');
       const timeWord = remindAtMatch ? remindAtMatch[2] : setReminderAtMatch ? setReminderAtMatch[1] : undefined;
       const parsed = timeWord ? parseTimeOfDay(timeWord) : null;
+      // A clock-shaped time that is not a time ("remind me at 25 to pray",
+      // "at 7:99") must not fall into the generic branch below, which set
+      // a one-minute reminder with the time words still in its message.
+      // Ask instead; nothing is created.
+      if (timeWord && !parsed) {
+        return {
+          handled: true,
+          actionName: 'reminder_unclear',
+          speechReply: `What time should I remind you, sir? "${timeWord.trim()}" is not a clock time I know — say, for example, remind me at 7 AM to ${message || 'pray'}.`,
+          status: 'failure',
+          verified: false,
+          reason: 'INVALID_ARGUMENT',
+        };
+      }
       if (message && (!timeWord || parsed)) {
         const tomorrow = Boolean(tomorrowRemMatch) || /\btomorrow\b/i.test(clockRemMatch![0].slice(0, clockRemMatch![0].toLowerCase().indexOf(' to ')));
         let triggerAt: number;
@@ -1063,14 +1077,17 @@ export class JarvisVoiceAgent {
           triggerAt = this.now() + 24 * 60 * 60 * 1000;
           when = 'tomorrow';
         }
-        if (this.context.createReminder) await this.context.createReminder(message, triggerAt);
-        else await createReminder(message, triggerAt);
+        // dryRun (self-test) must not write to the real reminder store.
+        if (!this.context.dryRun) {
+          if (this.context.createReminder) await this.context.createReminder(message, triggerAt);
+          else await createReminder(message, triggerAt);
+        }
         return {
           handled: true,
           actionName: 'create_reminder',
           speechReply: `I will remind you ${when} to ${message}, sir.`,
           status: 'success',
-          verified: true,
+          verified: !this.context.dryRun,
         };
       }
     }
@@ -1083,17 +1100,19 @@ export class JarvisVoiceAgent {
         const delayMs = duration ? duration.ms : 60000;
         const triggerAt = this.now() + delayMs;
         const cleanMsg = remText.replace(/\s+(?:in|after|for)\s+\d+\s*(?:seconds?|minutes?|hours?)$/i, '').trim();
-        if (this.context.createReminder) {
-          await this.context.createReminder(cleanMsg || remText, triggerAt);
-        } else {
-          await createReminder(cleanMsg || remText, triggerAt);
+        if (!this.context.dryRun) {
+          if (this.context.createReminder) {
+            await this.context.createReminder(cleanMsg || remText, triggerAt);
+          } else {
+            await createReminder(cleanMsg || remText, triggerAt);
+          }
         }
         return {
           handled: true,
           actionName: 'create_reminder',
           speechReply: `Reminder set for ${cleanMsg || remText}, sir.`,
           status: 'success',
-          verified: true,
+          verified: !this.context.dryRun,
         };
       }
     }
@@ -1365,15 +1384,21 @@ export class JarvisVoiceAgent {
     // wikipedia.org", "go to example.com", "open https://example.com/page".
     // A file name ("open notes.txt") is not a domain Kevo opens in the
     // browser, and "open the parish website" names no domain at all.
-    const domain = /^(?:open|go to|visit|launch|show(?: me)?)\s+(?:the\s+)?(?:website\s+|site\s+|web\s?page\s+)?((?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)[.!?]*$/i.exec(text.trim());
+    // localhost and an IP address are sites too ("open localhost:3000",
+    // "open 192.168.1.1"), over http unless a scheme was said; before,
+    // they fell to the app branch as app names. A port may follow a domain.
+    const domain = /^(?:open|go to|visit|launch|show(?: me)?)\s+(?:the\s+)?(?:website\s+|site\s+|web\s?page\s+)?((?:https?:\/\/)?(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:\/\S*)?)[.!?]*$/i.exec(text.trim());
     const domainHost = domain?.[1].replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
-    const domainTld = domainHost?.split('.').pop() ?? '';
+    const domainName = domainHost?.split(':')[0] ?? '';
+    const domainTld = domainName.split('.').pop() ?? '';
+    const isLocalHost = domainName === 'localhost'
+      || (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(domainName) && domainName.split('.').every((o) => Number(o) <= 255));
     if (
-      domain && domainHost && /^[a-z]{2,}$/.test(domainTld)
+      domain && domainHost && (isLocalHost || /^[a-z]{2,}$/.test(domainTld))
       && !['txt', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'gif', 'mp3', 'mp4', 'exe', 'zip', 'md'].includes(domainTld)
       && (this.context.openUrl || this.context.dryRun)
     ) {
-      const url = /^https?:\/\//i.test(domain[1]) ? domain[1] : `https://${domain[1]}`;
+      const url = /^https?:\/\//i.test(domain[1]) ? domain[1] : `${isLocalHost ? 'http' : 'https'}://${domain[1]}`;
       if (this.context.dryRun) {
         return { handled: true, actionName: 'open_site', speechReply: `Opening ${domainHost}.`, status: 'success', verified: true };
       }
@@ -1538,14 +1563,21 @@ export class JarvisVoiceAgent {
     // convert_currency tool uses. Units were already answered offline above.
     const currency = parseCurrencyRequest(lower);
     if (currency) {
-      if (!(this.context.onlineLookupsEnabled?.() ?? true)) {
+      // Fail closed like online(): no switch wired means no lookup, not
+      // a silent default-on. The generation guard matches online() too:
+      // Stop or a new conversation while the rate is on its way leaves
+      // nothing said.
+      if (!this.context.onlineLookupsEnabled?.()) {
         return { handled: true, actionName: 'convert_currency', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
       }
+      const asked = this.generation;
       try {
         const conv = await convertCurrency(currency.amount, currency.from, currency.to);
+        if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
         if (!conv) return { handled: true, actionName: 'convert_currency', speechReply: `I could not find a rate from ${currency.from} to ${currency.to}, sir.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
         return { handled: true, actionName: 'convert_currency', speechReply: formatConversion(conv), status: 'success', verified: true, data: conv };
       } catch (err: any) {
+        if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
         return { handled: true, actionName: 'convert_currency', speechReply: `I could not convert that: ${err?.message || String(err)}`, status: 'failure', verified: false, reason: 'EXECUTION_FAILED' };
       }
     }
@@ -1945,10 +1977,12 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'music_speed', speechReply: formatSpeedReply(speedReq, res.before, res.after), status: 'success', verified: true, data: res };
     }
 
-    // 2. Music & Media Commands
+    // 2. Music & Media Commands. Whole request only: a refusal, question
+    // or hypothetical mentioning pause + music ("don't pause the music",
+    // "should I pause the music", "what happens if I pause the music")
+    // is not a request to pause, so it falls through to the model.
     if (
-      /^(?:pause|pause it|pause the music|pause music|stop the music|stop music|pause playback)(?: now| please)?[.!?]*$/.test(lower) ||
-      (lower.includes('pause') && lower.includes('music'))
+      /^(?:pause|pause it|pause the music|pause music|stop the music|stop music|pause playback)(?: now| please| for me)?[.!?]*$/.test(lower)
     ) {
       this.context.pauseMusic?.();
       return { handled: true, actionName: 'pause_music', speechReply: 'Music paused, sir.' };
@@ -2216,7 +2250,11 @@ export class JarvisVoiceAgent {
     // called "parish website".
     const app = /^(?:open|launch|start)\s+(?:the\s+|my\s+|an?\s+)?(.+?)(?:\s+(?:app|application|program))?[.!?]*$/i.exec(text);
     const appName = app?.[1].replace(/[\s,]+(?:please|for me)$/i, '').trim();
-    if (app && appName && !/\b(?:website|site|web\s?page)$/i.test(appName) && !/\.(?:txt|pdf|docx?|xlsx?|png|jpe?g|gif|mp3|mp4|exe|zip|md)$/i.test(appName) && (this.context.openApp || this.context.dryRun)) {
+    // A Pomodoro/focus length is never an app name, even in a phrasing the
+    // Pomodoro parser does not take ("start a pomodoro for 25"): it falls
+    // through instead of launching an app called "pomodoro for 25".
+    const pomodoroShaped = !!appName && /^(?:\d+[ -]minute\s+)?(?:pomodoro|focus(?:\s+timer)?)\b.*\b(?:minutes?|mins?|\d+)\b/i.test(appName);
+    if (app && appName && !pomodoroShaped && !/\b(?:website|site|web\s?page)$/i.test(appName) && !/\.(?:txt|pdf|docx?|xlsx?|png|jpe?g|gif|mp3|mp4|exe|zip|md)$/i.test(appName) && (this.context.openApp || this.context.dryRun)) {
       this.lastSubject = appName;
       this.lastSubjectTime = this.now();
       if (this.context.dryRun) {

@@ -215,6 +215,11 @@ describe('instant commands: held-out paraphrases', () => {
     ['play Rhumba for me', 'search_play_music', 'searchMusic:Rhumba'],
     ['go to example.com', 'open_site', 'openUrl:https://example.com'],
     ['open https://example.com/page', 'open_site', 'openUrl:https://example.com/page'],
+    ['open localhost:3000', 'open_site', 'openUrl:http://localhost:3000'],
+    ['open 192.168.1.1', 'open_site', 'openUrl:http://192.168.1.1'],
+    ['open example.com:8080', 'open_site', 'openUrl:https://example.com:8080'],
+    ['wake me every day at 5', 'set_alarm', '5:00 AM (Wake up), every day'],
+    ['set an alarm every day for 6', 'set_alarm', '6:00 AM, every day'],
     ['launch VS Code for me', 'open_app', 'openApp:VS Code'],
     ['show me the settings view', 'navigate_settings', 'switchView:settings'],
     ['switch to the chat view', 'navigate_chat', 'switchView:chat'],
@@ -277,6 +282,17 @@ describe('instant commands: negatives fall through to the model', () => {
     'cancel everything',
     'turn it up in the car tomorrow',
     "don't change your voice to Jean",
+    // Pause mentioned is not pause requested.
+    "don't pause the music",
+    'never pause the music',
+    'should I pause the music',
+    'what happens if I pause the music',
+    'what happens if you pause the music',
+    // A bare stop/pause/turn-off in N minutes names no playback to stop.
+    'stop in 30 minutes',
+    'turn off in 30 minutes',
+    'pause in 30 minutes',
+    'stop in half an hour',
   ];
   for (const said of negatives) {
     it(`"${said}" is not acted on instantly`, async () => {
@@ -309,6 +325,16 @@ describe('instant parsers: wrong-twin protection', () => {
     assert.deepEqual(parseAlarmRequest('wake me tomorrow at 5'), {
       action: 'set', time: '5', label: 'Wake up', daily: false, tomorrow: true,
     });
+    // Leading daily words: daily, and never part of the label.
+    assert.deepEqual(parseAlarmRequest('wake me every day at 5'), {
+      action: 'set', time: '5', label: 'Wake up', daily: true,
+    });
+    assert.deepEqual(parseAlarmRequest('set an alarm every day for 6'), {
+      action: 'set', time: '6', label: undefined, daily: true,
+    });
+    assert.deepEqual(parseAlarmRequest('wake me daily at 5'), {
+      action: 'set', time: '5', label: 'Wake up', daily: true,
+    });
     // A reminder is not an alarm, and a timer is not an alarm.
     assert.equal(parseAlarmRequest('set a reminder for 7 am'), null);
     assert.equal(parseAlarmRequest('set a timer for 30 minutes'), null);
@@ -332,6 +358,13 @@ describe('instant parsers: wrong-twin protection', () => {
     assert.equal(parseSleepTimerRequest('set a timer for 30 minutes'), null);
     assert.equal(parseSleepTimerRequest('pause the music'), null);
     assert.equal(parseSleepTimerRequest('stop the music when this song ends'), null);
+    // Both variants need the playback noun; a bare verb names nothing.
+    assert.deepEqual(parseSleepTimerRequest('pause playback in 30 minutes'), { action: 'set', minutes: 30 });
+    assert.deepEqual(parseSleepTimerRequest('turn off the music in half an hour'), { action: 'set', minutes: 30 });
+    assert.equal(parseSleepTimerRequest('stop in 30 minutes'), null);
+    assert.equal(parseSleepTimerRequest('turn off in 30 minutes'), null);
+    assert.equal(parseSleepTimerRequest('pause in 30 minutes'), null);
+    assert.equal(parseSleepTimerRequest('stop in half an hour'), null);
   });
 
   it('pomodoro label and length, in either order', () => {
@@ -342,6 +375,14 @@ describe('instant parsers: wrong-twin protection', () => {
       action: 'start', minutes: 25, label: 'reading', mode: 'focus',
     });
     assert.equal(parsePomodoroRequest('set a timer for 25 minutes'), null);
+    // Out-of-range lengths parse so the engine can cap/clarify; null here
+    // sent them to the open-app branch.
+    assert.deepEqual(parsePomodoroRequest('start a pomodoro for 300 minutes'), {
+      action: 'start', minutes: 300, label: undefined, mode: 'focus',
+    });
+    assert.deepEqual(parsePomodoroRequest('start a pomodoro for 0 minutes'), {
+      action: 'start', minutes: 0, label: undefined, mode: 'focus',
+    });
   });
 
   it('currency needs two currencies; units are not money', () => {
@@ -392,5 +433,88 @@ describe('instant parsers: wrong-twin protection', () => {
     assert.equal(parseDuration('an hour and a half')?.ms, 90 * 60_000);
     // Non-adjacent durations do not sum.
     assert.equal(parseDuration('in 20 minutes to stretch for 5 minutes')?.ms, 20 * 60_000);
+  });
+});
+
+describe('instant commands: review blockers', () => {
+  it('a Pomodoro over the cap is capped by the engine, never opened as an app', async () => {
+    const res = await run('start a pomodoro for 300 minutes');
+    assert.equal(res.actionName, 'pomodoro_start');
+    assert.match(res.speechReply, /240 minutes of focus/);
+    assert.match(res.speechReply, /capped at 240 minutes/);
+    assert.deepEqual(res.calls.filter((c) => c.startsWith('openApp')), []);
+    cancelPomodoroVoice();
+  });
+
+  it('a zero-minute Pomodoro asks for a length, never opens as an app', async () => {
+    const res = await run('start a pomodoro for 0 minutes');
+    assert.equal(res.actionName, 'pomodoro_start');
+    assert.match(res.speechReply, /pick a length/);
+    assert.deepEqual(res.calls.filter((c) => c.startsWith('openApp')), []);
+    cancelPomodoroVoice();
+  });
+
+  it('"remind me at 25 to pray" clarifies instead of a one-minute reminder', async () => {
+    const res = await run('remind me at 25 to pray');
+    assert.equal(res.actionName, 'reminder_unclear');
+    assert.match(res.speechReply, /What time should I remind you/);
+    assert.deepEqual(res.calls.filter((c) => c.startsWith('createReminder')), []);
+    assert.equal(res.askedModel, false);
+  });
+
+  it('a dryRun clock reminder writes nothing', async () => {
+    const created: string[] = [];
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      dryRun: true,
+      createReminder: async (m: string) => { created.push(m); return { id: 'r', message: m, trigger_at: 0 }; },
+    } as JarvisActionContext);
+    const res = await agent.processVoiceInput('remind me at 7 AM to pray');
+    assert.equal(res.actionName, 'create_reminder');
+    assert.deepEqual(created, []);
+    agent.dispose();
+  });
+
+  it('currency fails closed when no online-lookups switch is wired', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {} } as JarvisActionContext);
+    const res = await agent.processVoiceInput('convert 50 dollars to Kenyan shillings');
+    assert.equal(res.actionName, 'convert_currency');
+    assert.match(res.speechReply, /Online lookups are off/);
+    agent.dispose();
+  });
+
+  it('a currency answer abandoned mid-flight is not spoken', async () => {
+    const stub = globalThis.fetch;
+    let release!: (v: unknown) => void;
+    globalThis.fetch = (() => new Promise((r) => { release = r; })) as typeof fetch;
+    try {
+      const agent = new JarvisVoiceAgent({
+        switchView: () => {},
+        onlineLookupsEnabled: () => true,
+      } as JarvisActionContext);
+      const pending = agent.processVoiceInput('convert 50 dollars to Kenyan shillings');
+      await new Promise((r) => setTimeout(r, 20));
+      agent.abandon();
+      release({ ok: true, status: 200, json: async () => ({ rate: 129.5, base: 'USD', quote: 'KES' }), text: async () => '' });
+      const res = await pending;
+      assert.equal(res.actionName, 'abandoned');
+      assert.equal(res.speechReply, '');
+      agent.dispose();
+    } finally {
+      globalThis.fetch = stub;
+    }
+  });
+
+  it('an Audius outage is an honest failure, not "no tracks found"', async () => {
+    const stub = globalThis.fetch;
+    globalThis.fetch = (() => Promise.reject(new Error('network'))) as typeof fetch;
+    try {
+      const res = await run('search Audius for Sauti Sol');
+      assert.equal(res.actionName, 'audius_search');
+      assert.match(res.speechReply, /could not search Audius: Audius did not answer/);
+      assert.doesNotMatch(res.speechReply, /No tracks found/);
+    } finally {
+      globalThis.fetch = stub;
+    }
   });
 });

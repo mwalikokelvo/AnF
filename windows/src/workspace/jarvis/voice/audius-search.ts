@@ -5,6 +5,8 @@
  * Never copies proprietary code.
  */
 
+import { onlineGet, type LookupFetch } from './kevo-online';
+
 export interface AudiusTrack {
   id: string;
   title: string;
@@ -16,25 +18,26 @@ export interface AudiusTrack {
 
 const BASE = 'https://api.audius.co/v1';
 
-/** Search tracks on Audius. Returns up to `limit` results. Fails soft on network errors. */
-export async function searchAudiusTracks(query: string, limit = 5): Promise<AudiusTrack[]> {
+/**
+ * Search tracks on Audius. Returns up to `limit` results. A service that
+ * does not answer (8 s limit, via the shared `onlineGet`) or answers with
+ * an error throws, so callers say so honestly instead of reporting an
+ * empty success ("No tracks found") for an outage.
+ */
+export async function searchAudiusTracks(query: string, limit = 5, fetchFn?: LookupFetch): Promise<AudiusTrack[]> {
   if (!query.trim()) return [];
-  try {
-    const url = `${BASE}/tracks/search?query=${encodeURIComponent(query)}&limit=${limit}`;
-    const res = await fetch(url);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data.data || []).map((t: any) => ({
-      id: t.id,
-      title: t.title || 'Unknown',
-      artist: t.user?.name || t.user?.handle || 'Unknown artist',
-      duration: t.duration,
-      artwork: t.artwork?.['150x150'] || t.artwork?.['480x480'],
-      streamUrl: t.id ? `${BASE}/tracks/${t.id}/stream` : undefined,
-    }));
-  } catch {
-    return [];
-  }
+  const url = `${BASE}/tracks/search?query=${encodeURIComponent(query)}&limit=${limit}`;
+  const res = await onlineGet(url, 'Audius', fetchFn);
+  if (!res.ok) throw new Error(`Audius answered ${res.status}.`);
+  const data = (await res.json()) as { data?: any[] };
+  return (data.data || []).map((t: any) => ({
+    id: t.id,
+    title: t.title || 'Unknown',
+    artist: t.user?.name || t.user?.handle || 'Unknown artist',
+    duration: t.duration,
+    artwork: t.artwork?.['150x150'] || t.artwork?.['480x480'],
+    streamUrl: t.id ? `${BASE}/tracks/${t.id}/stream` : undefined,
+  }));
 }
 
 /**

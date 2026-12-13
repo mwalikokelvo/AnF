@@ -109,7 +109,11 @@ export function parsePomodoroRequest(lower: string): PomodoroVoiceRequest | null
       ? /^\d+$/.test(startMatch[1]) ? parseInt(startMatch[1], 10) : words[startMatch[1]]
       : DEFAULT_POMODORO_MINUTES;
     const label = startMatch[2]?.trim() || undefined;
-    if (!Number.isFinite(minutes) || minutes <= 0 || minutes > MAX_POMODORO_MINUTES) return null;
+    // Out-of-range lengths still parse: the engine caps above
+    // MAX_POMODORO_MINUTES (and says so) and asks for a length at zero.
+    // Returning null here sent "start a pomodoro for 300 minutes" to the
+    // open-app branch, which tried to launch an app of that name.
+    if (!Number.isFinite(minutes)) return null;
     return { action: 'start', minutes, label, mode: 'focus' };
   }
 

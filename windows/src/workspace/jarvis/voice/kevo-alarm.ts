@@ -74,6 +74,13 @@ function stripWhen(rest: string): { rest: string; daily: boolean; tomorrow: bool
     tomorrow = true;
     text = text.replace(/^tomorrow(?: morning)?\s+(?:at\s+)?/i, '');
   }
+  // Leading daily words too: "wake me every day at 5", "set an alarm every
+  // day for 6". Left in, "every day" became the alarm's label and the alarm
+  // was one-off instead of daily.
+  if (/^(?:every day|every morning|daily)\s+(?:at\s+|for\s+)?/i.test(text)) {
+    daily = true;
+    text = text.replace(/^(?:every day|every morning|daily)\s+(?:at\s+|for\s+)?/i, '');
+  }
   return { rest: text.trim(), daily, tomorrow };
 }
 
