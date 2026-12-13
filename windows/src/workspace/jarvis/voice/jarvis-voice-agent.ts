@@ -1848,16 +1848,18 @@ export class JarvisVoiceAgent {
         volumeLowered = true;
       }
       let mixStarted = false;
+      let calmTagged = true;
       if (this.context.playTracks && this.context.getMusicLibrary) {
         const library = this.context.getMusicLibrary();
         const built = buildMoodQueue('sleep', library, 5);
+        calmTagged = built.fromMetadata;
         if (built.queue.length) mixStarted = !!(await this.context.playTracks(built.queue))?.ok;
       }
       setSleepTimer(30, () => {
         if (this.context.pauseMusic) this.context.pauseMusic();
       });
       const alarms = await listAlarms();
-      const reply = `Good night, sir. ${volumeLowered ? 'Volume lowered' : 'Volume not lowered (no Music Hub)'}, ${mixStarted ? 'calm mix started' : 'no calm mix could start (empty library or no Music Hub)'}, with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
+      const reply = `Good night, sir. ${volumeLowered ? 'Volume lowered' : 'Volume not lowered (no Music Hub)'}, ${!mixStarted ? 'no calm mix could start (empty library or no Music Hub)' : calmTagged ? 'calm mix started' : 'a shuffle of your library started (no calm genre tags found)'}, with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
       return { handled: true, actionName: 'goodnight', speechReply: reply, status: 'success', verified: true };
     }
 
