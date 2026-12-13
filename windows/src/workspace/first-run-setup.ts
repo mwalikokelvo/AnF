@@ -53,6 +53,34 @@ export function describeReadiness(checks: SelfTestCheck[]): {ready: boolean; lin
 
 const gb = (n: number) => (n / 1e9).toFixed(2) + ' GB';
 
+/** Measured engine residency from Rust diagnostics (bytes; 0 = unmeasured). */
+export interface EngineResidency {
+  running?: boolean;
+  device?: string;
+  tier?: string;
+  context?: number;
+  loadMode?: string;
+  residentBytes?: number;
+}
+
+/**
+ * Honest one-line engine state for diagnostics: plain CPU after fallback,
+ * the tier actually served, and how much is resident now — plus a plain
+ * warning when free RAM is low enough that Windows will page the brain.
+ */
+export function engineResidencyNote(engine?: EngineResidency, freeRam?: number): string {
+  const low = !!freeRam && freeRam > 0 && freeRam < 1073741824
+    ? ' · Low free RAM: close some apps or answers may slow while Windows pages.'
+    : '';
+  if (!engine?.running) return `Engine not running yet${low}`;
+  const resident = engine.residentBytes
+    ? `resident ${(engine.residentBytes / 1073741824).toFixed(1)} GB`
+    : 'resident not measured';
+  return `Engine ${engine.device ?? 'CPU'} · ${engine.tier ?? 'local model'} · ${resident}` +
+    `${engine.context ? ` · ctx ${engine.context}` : ''}` +
+    `${engine.loadMode ? ` · load ${engine.loadMode}` : ''}${low}`;
+}
+
 /** Why this brain was chosen for this machine, in plain words. */
 export function brainChoiceNote(totalRamBytes: number, profileId: string): string {
   const ram = totalRamBytes > 0 ? `${(totalRamBytes / 1073741824).toFixed(1)} GB RAM` : 'RAM not measured';
