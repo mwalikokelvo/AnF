@@ -3455,17 +3455,32 @@ export function getAllActions(): KevoActionDefinition[] {
 }
 
 /** Formats the actions as OpenAI-compatible tools for llama-server --jinja.
- * With `names`, only those actions, in registry order (stable for the prompt cache). */
+ * With `names`, only those actions, in the order given (the caller puts the
+ * always-present core tools first, so every prompt shares that cached prefix).
+ * Optional-parameter descriptions are dropped: they cost prompt tokens on
+ * every turn and the model fills optional arguments from the tool description;
+ * required-parameter descriptions (formats, units) stay. */
 export function getOpenAITools(names?: string[]): OpenAITool[] {
-  const wanted = names ? new Set(names) : null;
-  return KEVO_ACTIONS.filter((a) => !wanted || wanted.has(a.name)).map((a) => ({
-    type: 'function',
-    function: {
-      name: a.name,
-      description: a.description,
-      parameters: a.parameters,
-    },
-  }));
+  const actions = names
+    ? names.map((n) => ACTION_MAP.get(n)).filter((a) => a !== undefined)
+    : KEVO_ACTIONS;
+  return actions.map((a) => {
+    const required = new Set(a.parameters.required ?? []);
+    const properties = Object.fromEntries(
+      Object.entries(a.parameters.properties).map(([name, param]) => [
+        name,
+        required.has(name) ? param : { type: param.type, ...(param.enum ? { enum: param.enum } : {}) },
+      ]),
+    );
+    return {
+      type: 'function' as const,
+      function: {
+        name: a.name,
+        description: a.description,
+        parameters: { ...a.parameters, properties },
+      },
+    };
+  });
 }
 
 /**
@@ -3485,6 +3500,15 @@ export function getOpenAITools(names?: string[]): OpenAITool[] {
  */
 export const KEVO_TOOL_LIMIT = 12;
 export const KEVO_TOOL_LIMIT_BROAD = 32;
+/** Round 2 (Dec 13, 2026): padding every narrow set to the limit with
+ * near-zero-score tools cost ~230 mean prompt tokens and put look-alike
+ * bait in front of a 4B model. Tools under this effective score stay out
+ * of the narrow set (core tools always ride along); the broad/full retry
+ * is unchanged. Measured on the 73 benchmark traces: recall stays 91/91,
+ * mean set 9.9 tools / ~581 estimated tool tokens, down from 12 / ~787
+ * (with compact schemas below). A tighter cap of 10 also kept 91/91 but
+ * dropped a held-out paraphrase, so the cap stays 12. */
+const KEVO_TOOL_SCORE_FLOOR = 6;
 const CORE_TOOLS = ['help', 'whats_playing', 'recall_facts'];
 const SIBLING_GROUPS: string[][] = [
   ['timer_set', 'timer_cancel'],
@@ -3622,6 +3646,9 @@ function toolIndex() {
 export interface KevoToolSelection {
   tools: OpenAITool[];
   names: string[];
+  /** Every tool in ranking order; the accuracy tests measure where the
+   * expected tool ranks, which is the part of tool choice we control. */
+  rankedNames: string[];
   /** Best raw ranking score; low means the request matched little. */
   topScore: number;
   pruned: boolean;
@@ -3690,14 +3717,25 @@ export function selectKevoTools(
     .sort((a, b) => (effective.get(b) ?? 0) - (effective.get(a) ?? 0) || a.localeCompare(b));
   const chosen = new Set<string>();
   for (const n of CORE_TOOLS) if (ACTION_MAP.has(n) && chosen.size < limit) chosen.add(n);
+  // The score floor only trims the narrow set; a broad retry exists to
+  // widen the net, so it keeps every tool up to its limit.
+  const floor = limit <= KEVO_TOOL_LIMIT ? KEVO_TOOL_SCORE_FLOOR : 0;
   for (const n of ranked) {
     if (chosen.size >= limit) break;
-    chosen.add(n);
+    if ((effective.get(n) ?? 0) >= floor) chosen.add(n);
   }
-  const names = KEVO_ACTIONS.map((a) => a.name).filter((n) => chosen.has(n));
+  // Core tools first, in fixed order, then registry order: llama-server
+  // reuses the longest common prompt prefix, and per-query sets otherwise
+  // share almost no prefix, so the warm cache never hit (Dec 13 gate:
+  // routine turns still 60-92 s after residency passed).
+  const names = [
+    ...CORE_TOOLS.filter((n) => chosen.has(n)),
+    ...KEVO_ACTIONS.map((a) => a.name).filter((n) => chosen.has(n) && !CORE_TOOLS.includes(n)),
+  ];
   return {
     tools: getOpenAITools(names),
     names,
+    rankedNames: ranked,
     topScore: Math.max(0, ...scores.values()),
     pruned: names.length < KEVO_ACTIONS.length,
   };
