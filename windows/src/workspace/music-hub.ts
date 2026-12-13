@@ -1595,6 +1595,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
     drawerArt.append(ytFrame);
    }
    ytFrame.src=source;
+   ytFrame.onload=()=>ytFrame.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'anf-yt',channel:'widget'}),'https://www.youtube-nocookie.com');
    ytFrame.hidden=false;
    drawerArtImg.hidden=true;
    drawerArtFallback.style.display='none';
