@@ -271,10 +271,6 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
-- (Grok, Test Writer, Dec 13) Edge tests for #392 instant commands (look-alike phrases that must not act, each instant command reaching its own handler) and #391 residency diagnostics, on `integration/grok-kevo`.
-  Outcome: a phrase that only mentions a command never runs it, and each routine command runs its own handler. Pass/fail: new tests green and full `npm test` + `tsc --noEmit` green before push; a test that finds a bug stays and gets the smallest fix.
-  Research: `windows/tests/kevo-instant-commands.test.ts` (91 tests from #392), `first-run-setup.test.ts`, `local_ai.rs` tests (#391), probed live through the dispatcher. Interview: none — test work inside the PRs' own stated behaviour. Examples: none — mechanical.
-
 - Grok (Dec 12): three voice features on integration/grok-kevo — step-by-step explanations, timed music mixes, goodnight routine. Tests: npm test 1653 pass / 1 fail (pre-existing or env). UNVERIFIED on real desktop with voice and Music Hub.
   Test Writer note (Dec 12 early): the 1 failure was not pre-existing or env — 9dcc3f08's placeholder steps broke the performance test for "Calculate a 15 percent tip … step by step"; fixed with tests in 723138c2 (see Done recently). Left here for its owner to move to Done.
 
@@ -284,6 +280,8 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
 ## Done recently
+
+- Test Writer (Grok, Dec 13 early), on `integration/grok-kevo` (ee02f547): edge tests for #392 instant commands and #391 residency diagnostics. Staging had been merged as #381 and its branch deleted, so it was re-created from main 9be8fe8d (in-flight note f99c8ffd). New `windows/tests/kevo-instant-lookalike-edges.test.ts` (78 tests): song titles / list items containing a command word ("play Wake Me Up by Avicii", "play Pause by Pinkfong", "add Pomodoro to my shopping list"), each cancel reaching its own engine (sleep timer, Pomodoro, alarm, timer), 42 look-alike questions, refusals and empty verbs that must not act, reminder time-word edges, and `engineResidencyNote` edges. Bug found and fixed (13 tests red before the fix): "remind me tomorrow", "remind me at 7 AM", "set a reminder for 7 am", "remind me tonight to pray", "remind me on Friday to call Mum", "remind me to pray at 7 am" and similar set a reminder one minute out with the time words as its message; they now ask when (`reminder_unclear`) and create nothing; time-first forms ("remind me at 7 AM to pray", "remind me tomorrow to call Mum") and durations are unchanged. `npm test` 1774/1774 before, 1852/1852 after; `tsc --noEmit` clean. Rust (#391 `local_ai.rs`) not changed and not run: the box has rustc 1.85.1, the lockfile needs 1.92 (see Needs attention).
 
 - Bug Fix (Grok, Dec 12), on `integration/grok-kevo`: fixed the Linux "Kevo CI gate" failure on the tip question.
   Root cause: since 9dcc3f08 the model sends "Calculate a 15 percent tip on a 60 dollar restaurant bill step by step."
@@ -383,6 +381,13 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - #349 merged Dec 9 — local artist radio by voice.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
+
+## Needs attention (Grok Test Writer, Dec 13 early, 2026)
+
+- UNVERIFIED (#391, needs Rust 1.92+ and a real 8 GB Windows laptop): `cargo test` could not run on the Test Writer box (rustc 1.85.1; `atk`, `cairo-rs` etc. in Cargo.lock need 1.92), so the PR's own `local_ai.rs` tests and residency behaviour (load-mode pinning, footprint caps, keep-alive, Vulkan-hang fall-through) were not re-run here; only the TypeScript `engineResidencyNote` was tested.
+- UNVERIFIED (needs a real desktop with voice): the reminder fix and the look-alike tests run through the dispatcher with a stubbed context; spoken speech-to-text variants were not tried.
+- Behaviour change for Kevo to accept or revert (ee02f547): a reminder whose day/clock time comes after the message ("remind me to pray at 7 am", "remind me about the meeting tomorrow") now asks "When should I remind you" instead of setting a one-minute reminder; supporting message-first times properly would be a feature, not done here.
+- Found, not changed (decide whether to queue): "play my playlist" / "play the playlist" / "play a playlist" play a playlist named "my" / "the" / "a" (`kevo-playlist.ts` play regex, since f46ac4ec); "remind me in an hour" (no message) starts a countdown timer, not a reminder; "stop the timer in 30 minutes" cancels the running timer now; "set a timer for 200 hours" answers "For how long?" without saying the length is over the limit.
 
 ## Needs attention (Grok Bug Fix, Dec 12, step-by-step tip, 2026)
 
