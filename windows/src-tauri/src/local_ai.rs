@@ -259,13 +259,32 @@ fn device_args(use_vulkan: bool) -> &'static [&'static str] {
 /// then CPU, then CPU with the legacy argument set. The last step means an
 /// older bundled llama-server that does not know the residency flags (or a
 /// load mode this machine rejects) can never break startup — it just runs
-/// the way it did before. Only a process that exits during startup retries.
+/// the way it did before. A launch that exits or hangs during startup falls
+/// through to the next attempt (Vulkan hang -> CPU, residency -> legacy).
 fn startup_attempts(has_vulkan: bool) -> &'static [(bool, bool)] {
     if has_vulkan {
         &[(true, true), (false, true), (false, false)]
     } else {
         &[(false, true), (false, false)]
     }
+}
+
+/// How one launch attempt failed, for the fall-through decision below.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StartupFailure {
+    /// Process exited while loading (GPU OOM, unknown residency flags).
+    Exited,
+    /// Process stayed alive but never answered the health check (a hung
+    /// Vulkan load, or residency args this machine cannot load under).
+    TimedOut,
+    /// Anything else (spawn/bind/key): the next attempt would fail the same.
+    Other,
+}
+
+/// Fall through to the next launch attempt only when there is one and the
+/// failure is one a different device/argument set could fix.
+fn should_try_next_attempt(failure: StartupFailure, index: usize, attempts: usize) -> bool {
+    matches!(failure, StartupFailure::Exited | StartupFailure::TimedOut) && index + 1 < attempts
 }
 
 /// Routine profiles run the always-on 4B; everything else is escalation.
@@ -278,8 +297,11 @@ fn is_routine_profile(profile: &str) -> bool {
 
 /// Context for a tool/voice turn. The pruned prompt is ~1-1.5k tokens and
 /// history is capped, so the routine brain gets 4096 (half the KV cache of
-/// 8192); an oversized prompt or the escalation brain keeps 8192. Chat and
-/// the Ready self-test keep their existing sizes via `reply_sized`.
+/// 8192); an oversized prompt or the escalation brain keeps 8192. The byte
+/// cap is set for dense text (code/CJK/numbers run ~2 bytes per token, not
+/// the ~4 of plain English): 7000 bytes stays under 4096 tokens with room
+/// for the answer, where 9000 dense bytes could overflow. Chat and the
+/// Ready self-test keep their existing sizes via `reply_sized`.
 pub fn tools_context_for(profile: &str, messages: &[Value], tools: Option<&[Value]>) -> usize {
     let bytes: usize = messages
         .iter()
@@ -289,7 +311,7 @@ pub fn tools_context_for(profile: &str, messages: &[Value], tools: Option<&[Valu
         + tools.map_or(0, |t| {
             t.iter().map(|v| v.to_string().len()).sum::<usize>()
         });
-    if is_routine_profile(profile) && bytes <= 9000 {
+    if is_routine_profile(profile) && bytes <= 7000 {
         4096
     } else {
         8192
@@ -341,6 +363,20 @@ fn launch_plan(
         // capped so Kevo leaves the machine usable.
         threads: physical_cores.unwrap_or(4).clamp(1, 8),
     }
+}
+
+/// Whether a background preload/keep-alive may touch the engine. Warming
+/// must never kill or queue behind a real answer: skip while a turn is in
+/// flight, and skip when a different profile/context is already serving
+/// (starting the routine 4096 brain would drop an 8192/escalation answer).
+/// `running` is the live process only; a dead child does not block warming.
+fn should_preload(
+    turn_in_flight: bool,
+    running: Option<(&str, usize)>,
+    profile: &str,
+    context: usize,
+) -> bool {
+    !turn_in_flight && running.is_none_or(|(p, c)| p == profile && c == context)
 }
 
 /// Honest tier name from the file actually served, never the requested slot.
@@ -449,6 +485,10 @@ impl Engine {
     /// resident right now. Zero bytes means "could not measure".
     pub fn residency(&self) -> Value {
         let mut process = self.process.lock().unwrap();
+        // A child that already exited is not resident, whatever we spawned.
+        if process.as_mut().is_some_and(|p| !matches!(p.child.try_wait(), Ok(None))) {
+            process.take();
+        }
         let Some(running) = process.as_mut() else {
             return json!({"running": false, "device": self.device()});
         };
@@ -538,13 +578,14 @@ impl Engine {
                 .await
             {
                 Ok(started) => return Ok(started),
-                Err((message, exited_during_startup)) => {
+                Err((message, failure)) => {
                     last_error = message;
-                    // A launch that dies while loading (integrated GPU out
-                    // of device memory, or an older runtime rejecting the
-                    // residency flags) falls through to the next attempt;
-                    // a timeout or the last attempt is reported as-is.
-                    if !exited_during_startup || index + 1 == attempts.len() {
+                    // A launch that dies or hangs while loading (integrated
+                    // GPU out of device memory, a hung Vulkan load, or an
+                    // older runtime rejecting/hanging on the residency
+                    // flags) falls through to the next attempt; the last
+                    // attempt's failure is reported as-is.
+                    if !should_try_next_attempt(failure, index, attempts.len()) {
                         return Err(last_error);
                     }
                 }
@@ -553,8 +594,8 @@ impl Engine {
         Err(last_error)
     }
 
-    /// One llama-server launch. The error flag is true only when the process
-    /// exited during startup, which is what makes a CPU fallback worthwhile.
+    /// One llama-server launch. The error kind says whether falling through
+    /// to the next attempt (CPU, then legacy args) could help.
     #[allow(clippy::too_many_arguments)]
     async fn try_start(
         &self,
@@ -565,11 +606,11 @@ impl Engine {
         context: usize,
         use_vulkan: bool,
         residency_args: bool,
-    ) -> Result<(String, String), (String, bool)> {
+    ) -> Result<(String, String), (String, StartupFailure)> {
         *self.device.lock().unwrap() = Some(if use_vulkan { "GPU (Vulkan)".into() } else { "CPU".into() });
-        let key = random_key().map_err(|e| (e, false))?;
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| (e.to_string(), false))?;
-        let port = listener.local_addr().map_err(|e| (e.to_string(), false))?.port();
+        let key = random_key().map_err(|e| (e, StartupFailure::Other))?;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| (e.to_string(), StartupFailure::Other))?;
+        let port = listener.local_addr().map_err(|e| (e.to_string(), StartupFailure::Other))?.port();
         drop(listener);
         let mut command = Command::new(exe);
         command
@@ -644,7 +685,7 @@ impl Engine {
             .stderr(Stdio::null());
         let child = platform::no_console(&mut command)
             .spawn()
-            .map_err(|e| (format!("Could not start the offline model: {e}"), false))?;
+            .map_err(|e| (format!("Could not start the offline model: {e}"), StartupFailure::Other))?;
         let guard = platform::guard_child_lifetime(&child);
         let url = format!("http://127.0.0.1:{port}");
         *self.process.lock().unwrap() = Some(Running {
@@ -665,7 +706,7 @@ impl Engine {
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(|e| (e.to_string(), false))?;
+            .map_err(|e| (e.to_string(), StartupFailure::Other))?;
         for _ in 0..STARTUP_ATTEMPTS {
             let alive = self
                 .process
@@ -678,7 +719,7 @@ impl Engine {
                 self.shutdown();
                 return Err((
                     "The offline runtime stopped during startup. Check that this is a Windows x64 computer with enough free memory.".into(),
-                    true,
+                    StartupFailure::Exited,
                 ));
             }
             if let Ok(response) = client
@@ -703,7 +744,7 @@ impl Engine {
         self.shutdown();
         Err((
             "The offline model could not finish loading. Free some memory and try again.".into(),
-            false,
+            StartupFailure::TimedOut,
         ))
     }
 
@@ -760,8 +801,59 @@ impl Engine {
                 == Some("length"),
         ))
     }
+    /// Background preload / keep-alive warm. A no-op (never an error, never
+    /// a restart) while a turn is in flight or a different profile/context
+    /// is serving, so warming cannot kill an answer; the try-lock also
+    /// stops stacked warms queueing behind each other. With nothing (or a
+    /// dead child) running it starts the routine brain as before, and
+    /// `warm` leaves the prompt in the cache with a one-token reply.
+    pub async fn preload(
+        &self,
+        messages: &[Value],
+        tools: Option<&[Value]>,
+        profile: &str,
+        warm: bool,
+    ) -> Result<(), String> {
+        let context = tools_context_for(profile, messages, tools);
+        let Ok(_turn) = self.reply_lock.try_lock() else {
+            return Ok(()); // a real answer is in flight; do not disturb it
+        };
+        let running = {
+            let mut process = self.process.lock().unwrap();
+            if process.as_mut().is_some_and(|p| !matches!(p.child.try_wait(), Ok(None))) {
+                process.take(); // dead child: warming may start fresh
+            }
+            process.as_ref().map(|p| (p.profile.clone(), p.context))
+        };
+        // The try-lock above proved no turn is in flight.
+        let running = running.as_ref().map(|(p, c)| (p.as_str(), *c));
+        if !should_preload(false, running, profile, context) {
+            return Ok(()); // a different brain/context is serving; leave it
+        }
+        self.start(profile, context).await?;
+        if warm {
+            // The one-token answer is not wanted, only the cache it leaves.
+            let _ = self.reply_tools_turn(messages, tools, profile, 1, |_| {}).await;
+        }
+        Ok(())
+    }
+
     /// Evaluates a spoken question against local AI, supporting both plain speech and OpenAI-style tool calls.
     pub async fn reply_tools(
+        &self,
+        messages: &[Value],
+        tools: Option<&[Value]>,
+        profile: &str,
+        max_tokens: u32,
+        on_text: impl FnMut(&str),
+    ) -> Result<KevoAskReply, String> {
+        let _turn = self.reply_lock.lock().await;
+        self.reply_tools_turn(messages, tools, profile, max_tokens, on_text).await
+    }
+
+    /// `reply_tools` with the turn lock already held (preload holds it via
+    /// try-lock so a warm can never interleave with a real answer).
+    async fn reply_tools_turn(
         &self,
         messages: &[Value],
         tools: Option<&[Value]>,
@@ -770,7 +862,6 @@ impl Engine {
         mut on_text: impl FnMut(&str),
     ) -> Result<KevoAskReply, String> {
         supported_profile(profile)?;
-        let _turn = self.reply_lock.lock().await;
         let context = tools_context_for(profile, messages, tools);
         let (url, key) = self.start(profile, context).await?;
         let client = reqwest::Client::builder()
@@ -1350,6 +1441,38 @@ mod tests {
         assert_eq!(tools_context_for("deepseek-v4-pro-qwen3.5-9b", &small, None), 8192);
         let huge = vec![json!({"role":"system","content":"x".repeat(9500)})];
         assert_eq!(tools_context_for("balanced", &huge, None), 8192, "oversized prompt keeps room");
+        // Dense text runs ~2 bytes/token: 7500 bytes can overflow 4096
+        // tokens even though plain English at that size would not.
+        let dense = vec![json!({"role":"user","content":"x".repeat(7500)})];
+        assert_eq!(tools_context_for("balanced", &dense, None), 8192, "dense prompt keeps room");
+        let edge = vec![json!({"role":"user","content":"x".repeat(7000)})];
+        assert_eq!(tools_context_for("balanced", &edge, None), 4096);
+    }
+    #[test]
+    fn preload_skips_in_flight_and_mismatched_engine() {
+        // Nothing running, no turn: the first preload may start the brain.
+        assert!(should_preload(false, None, "balanced", 4096));
+        // Same profile/context already serving: re-warming is safe.
+        assert!(should_preload(false, Some(("balanced", 4096)), "balanced", 4096));
+        // A turn in flight is never disturbed, even by a matching warm.
+        assert!(!should_preload(true, Some(("balanced", 4096)), "balanced", 4096));
+        assert!(!should_preload(true, None, "balanced", 4096));
+        // An 8192 or escalation answer must not be dropped for a 4096 warm.
+        assert!(!should_preload(false, Some(("balanced", 8192)), "balanced", 4096));
+        assert!(!should_preload(false, Some(("deepseek-v4-pro-qwen3.5-9b", 8192)), "balanced", 4096));
+        assert!(!should_preload(false, Some(("balanced", 4096)), "fast", 4096));
+    }
+    #[test]
+    fn startup_timeout_falls_through_to_next_attempt() {
+        // Vulkan hang -> CPU attempt; residency hang -> legacy attempt.
+        assert!(should_try_next_attempt(StartupFailure::TimedOut, 0, 3));
+        assert!(should_try_next_attempt(StartupFailure::TimedOut, 1, 3));
+        assert!(should_try_next_attempt(StartupFailure::Exited, 0, 2));
+        // The last attempt's failure is reported, not retried forever.
+        assert!(!should_try_next_attempt(StartupFailure::TimedOut, 2, 3));
+        assert!(!should_try_next_attempt(StartupFailure::Exited, 1, 2));
+        // Spawn/bind/key failures would repeat identically; report them.
+        assert!(!should_try_next_attempt(StartupFailure::Other, 0, 3));
     }
     #[test]
     fn tier_names_the_file_actually_served() {

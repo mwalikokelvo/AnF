@@ -152,14 +152,12 @@ pub async fn kevo_preload_model(
 ) -> Result<(), String> {
     let profile = model.as_deref().unwrap_or("fast");
     let messages = kevo_messages("", &[], system.as_deref(), memory.as_deref());
-    // Same context the question will use, or the engine would restart.
-    let context = local_ai::tools_context_for(profile, &messages, tools.as_deref());
-    chat.local.start(profile, context).await?;
-    if tools.is_some() || system.is_some() {
-        // The one-token answer is not wanted, only the cache it leaves.
-        let _ = chat.local.reply_tools(&messages, tools.as_deref(), profile, 1, |_| {}).await;
-    }
-    Ok(())
+    // Engine::preload is a no-op while an answer is in flight or a
+    // different profile/context is serving, so the keep-alive warm can
+    // never kill a reply; it only starts/re-touches the routine brain.
+    chat.local
+        .preload(&messages, tools.as_deref(), profile, tools.is_some() || system.is_some())
+        .await
 }
 #[tauri::command]
 pub fn workspace_begin(jobs: State<Jobs>) -> u64 {

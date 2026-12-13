@@ -509,10 +509,13 @@ function getJarvisCommandDesk():ReturnType<typeof createJarvisCommandDesk>{
       activeModel: () => workingEngineProfile==='balanced'?'Qwen3.5 4B · always-on brain (2.9 GB)':'DeepSeek V4 Pro · Qwen3.5 9B Uncensored (5.8 GB)',
     });
     jarvisDesk.listener.addStateListener((listening:boolean)=>{
-      if(listening) preloadKevoModel();
+      // Keep-alive lives only while listening (AGENTS.md rule 4: push,
+      // not polling): start it on the listening event, clear it on stop.
+      if(listening){warmKevoModel();startKeepAlive();}
+      else stopKeepAlive();
     });
     if(jarvisDesk.listener.getListeningState()){
-      preloadKevoModel();
+      warmKevoModel();
     }
   }
   return jarvisDesk;
@@ -562,14 +565,20 @@ async function kevoPrompt(query='',history:{role:string;text:string}[]=[],limit=
 }
 
 // Loads the model and reads the prompt once, so the first question only reads itself (48 s less in CI).
-let keepAliveTimer:ReturnType<typeof setInterval>|undefined;
-function preloadKevoModel(){
- const warm=()=>void kevoPrompt().then(p=>invoke('kevo_preload_model',{model:model.value,tools:p.tools,system:p.system,memory:p.memory})).catch(()=>{});
- warm();
- // Keep-alive: re-touch the brain every 4 minutes while listening, so its
- // pages and prompt cache stay resident instead of paging out between asks.
- keepAliveTimer??=setInterval(()=>{if(jarvisDesk?.listener.getListeningState())warm();},240000);
+// One warm at a time: a slow warm must not stack the next one behind it
+// (Rust also skips warming while an answer is in flight).
+let warmInFlight=false;
+function warmKevoModel(){
+ if(warmInFlight)return;
+ warmInFlight=true;
+ void (async()=>{try{const p=await kevoPrompt();await invoke('kevo_preload_model',{model:model.value,tools:p.tools,system:p.system,memory:p.memory});}catch{}finally{warmInFlight=false;}})();
 }
+// Keep-alive: while listening, re-touch the brain every 4 minutes so its
+// pages and prompt cache stay resident instead of paging out between asks.
+// Started/cleared by the listener's state events above, never left running.
+let keepAliveTimer:ReturnType<typeof setInterval>|undefined;
+function startKeepAlive(){keepAliveTimer??=setInterval(warmKevoModel,240000);}
+function stopKeepAlive(){if(keepAliveTimer!==undefined){clearInterval(keepAliveTimer);keepAliveTimer=undefined;}}
 
 kevoPill.addEventListener('click',()=>{
  const desk=getJarvisCommandDesk();
