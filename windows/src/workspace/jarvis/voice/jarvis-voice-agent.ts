@@ -1828,19 +1828,22 @@ export class JarvisVoiceAgent {
     // After recommendations, or "play something like this" would be heard as a mood request.
     // Goodnight routine: lowers volume, calm mix, sleep timer, mentions next alarm.
     if (/^good ?night(?:,? (?:kevo|sir))?$/.test(lower.trim().replace(/[.!]+$/, ''))) {
+      let volumeLowered = false;
       if (this.context.setMusicVolume) {
         this.context.setMusicVolume({ kind: 'set', level: 20 });
+        volumeLowered = true;
       }
+      let mixStarted = false;
       if (this.context.playTracks && this.context.getMusicLibrary) {
         const library = this.context.getMusicLibrary();
         const built = buildMoodQueue('sleep', library, 5);
-        if (built.queue.length) await this.context.playTracks(built.queue);
+        if (built.queue.length) mixStarted = !!(await this.context.playTracks(built.queue))?.ok;
       }
       setSleepTimer(30, () => {
         if (this.context.pauseMusic) this.context.pauseMusic();
       });
       const alarms = await listAlarms();
-      const reply = `Good night, sir. Volume lowered, calm mix started with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
+      const reply = `Good night, sir. ${volumeLowered ? 'Volume lowered' : 'Volume not lowered (no Music Hub)'}, ${mixStarted ? 'calm mix started' : 'no calm mix could start (empty library or no Music Hub)'}, with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
       return { handled: true, actionName: 'goodnight', speechReply: reply, status: 'success', verified: true };
     }
 
