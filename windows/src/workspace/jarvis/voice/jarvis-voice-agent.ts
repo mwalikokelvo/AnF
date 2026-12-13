@@ -1123,6 +1123,20 @@ export class JarvisVoiceAgent {
       const remText = setRemMatch[1].trim().replace(/[.!?]+$/, '');
       if (remText && !/^(?:what|who|where|when|why|how)\b/i.test(remText)) {
         const duration = parseDuration(lower);
+        // A day or clock time the fast path above could not place ("remind
+        // me tomorrow", "remind me at 7 AM", "remind me to pray at 7 am",
+        // "remind me on Friday to call Mum") must not become a one-minute
+        // reminder with the time words in its message. Ask; create nothing.
+        if (!duration && UNPLACED_REMINDER_TIME.test(remText)) {
+          return {
+            handled: true,
+            actionName: 'reminder_unclear',
+            speechReply: 'When should I remind you, sir? Say the time first — for example, remind me at 7 AM to pray, remind me tomorrow to pray, or remind me in 20 minutes to pray. Nothing is set yet.',
+            status: 'failure',
+            verified: false,
+            reason: 'INVALID_ARGUMENT',
+          };
+        }
         const delayMs = duration ? duration.ms : 60000;
         const triggerAt = this.now() + delayMs;
         const cleanMsg = remText.replace(/\s+(?:in|after|for)\s+\d+\s*(?:seconds?|minutes?|hours?)$/i, '').trim();
@@ -2547,6 +2561,9 @@ export function parseVolumeRequest(lower: string): VolumeRequest | null {
   if (/^(?:(?:set |make )?(?:the )?)?(?:volume|sound|music)(?: to)? half$/.test(said) || said === 'half volume') return { kind: 'half' };
   return null;
 }
+
+/** Day or clock words in a reminder that only the time-first fast path can place. */
+const UNPLACED_REMINDER_TIME = /\b(?:tomorrow|tonight|today|later|this (?:morning|afternoon|evening)|next (?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:at|by) (?:\d{1,2}(?::\d{2})?|noon|midnight)|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i;
 
 const WEATHER_WHEN = '(?: (?:today|now|right now|outside|tomorrow|this (?:morning|afternoon|evening)|tonight))?';
 const WEATHER_PLACE = '(?: (?:in|for|at|near) [a-z][a-z .,\'-]*?)?';
