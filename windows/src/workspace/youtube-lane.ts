@@ -50,7 +50,8 @@ export function parseYouTubeLaneId(raw: string): string | null {
     const v = url.searchParams.get('v');
     if (v && VIDEO_ID.test(v)) return v;
     const parts = url.pathname.split('/').filter(Boolean);
-    if (['embed', 'shorts', 'live', 'v'].includes(parts[0] ?? '') && VIDEO_ID.test(parts[1] ?? '')) return parts[1];
+    // `embed/videoseries` is a playlist embed (11 letters, so it looks like an id).
+    if (['embed', 'shorts', 'live', 'v'].includes(parts[0] ?? '') && parts[1] !== 'videoseries' && VIDEO_ID.test(parts[1] ?? '')) return parts[1];
     return null;
   } catch {
     return null;
