@@ -1798,3 +1798,5 @@ iframe.music-drawer-yt{min-width:200px;min-height:200px}
 .music-yt-shelves{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .music-yt-pick{display:flex;align-items:center;gap:10px;padding:6px 0}
 .music-yt-pick .music-muted{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+@media(max-width:960px){.music-studio-layout.yt-embed-active .music-now-playing-drawer{display:block}.music-studio-layout.yt-embed-active .music-drawer-art:has(iframe.music-drawer-yt){min-height:200px;min-width:min(200px,100%)}}

@@ -544,27 +544,8 @@ function playlistVideos(i: StreamInstance, data: any): InstanceVideo[] {
   return videosOf(i, i.kind === 'invidious' ? data?.videos : (Array.isArray(data?.relatedStreams) ? data.relatedStreams : data?.items));
 }
 function videoDetails(i: StreamInstance, data: any): { title?: string; uploader?: string; duration?: number; audio: InstanceAudio[] } {
-  const audio: InstanceAudio[] = [];
-  const rawAudio: any[] = i.kind === 'invidious' ? (data?.adaptiveFormats ?? []) : (data?.audioStreams ?? []);
-  for (const x of Array.isArray(rawAudio) ? rawAudio : []) {
-    const mimeType: string | undefined = i.kind === 'invidious' ? x?.type : x?.mimeType;
-    const url = safeHttpsUrl(x?.url);
-    if (!url || (mimeType && !String(mimeType).startsWith('audio/'))) continue;
-    const bitrate = Number(x.bitrate) || (x.quality ? parseInt(x.quality, 10) * 1000 : 0) || 128000;
-    audio.push({ url, mimeType, bitrate });
-  }
-  // Fallback: If no dedicated audio streams found, check progressive video streams (videoOnly === false)
-  if (audio.length === 0 && Array.isArray(data?.videoStreams)) {
-    for (const v of data.videoStreams) {
-      if (v?.videoOnly === true) continue;
-      const url = safeHttpsUrl(v?.url);
-      if (!url) continue;
-      const mimeType = v?.mimeType || 'video/mp4';
-      const bitrate = Number(v?.bitrate) || 128000;
-      audio.push({ url, mimeType, bitrate });
-    }
-  }
-  return { title: data?.title, uploader: i.kind === 'invidious' ? data?.author : data?.uploader, duration: positive(data?.duration) ?? positive(data?.lengthSeconds), audio };
+  // Metadata only: extracted stream URLs are never parsed or kept.
+  return { title: data?.title, uploader: i.kind === 'invidious' ? data?.author : data?.uploader, duration: positive(data?.duration) ?? positive(data?.lengthSeconds), audio: [] };
 }
 
 function getTimeoutSignal(ms = 5000): AbortSignal {

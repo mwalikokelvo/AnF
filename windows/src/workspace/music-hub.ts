@@ -1366,7 +1366,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   pending=0;
   void stopRadioStream();
   const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-  if(ytFrame){ytFrame.src='';ytFrame.remove();}
+  if(ytFrame){ytFrame.src='';ytFrame.remove();} studioLayout.classList.remove('yt-embed-active');
   setPlaybackState('idle');
   clearMediaSession();
   stopVisLoop();
@@ -1595,7 +1595,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
     drawerArt.style.position='relative';
     drawerArt.append(ytFrame);
    }
-   ytFrame.src=source;
+   ytFrame.src=play&&!document.hidden?source:source.replace('autoplay=1','autoplay=0'); studioLayout.classList.add('yt-embed-active');
    ytFrame.onload=()=>ytFrame.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'anf-yt',channel:'widget'}),'https://www.youtube-nocookie.com');
    ytFrame.hidden=false;
    drawerArtImg.hidden=true;
@@ -1603,7 +1603,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    studioLayout.classList.remove('drawer-collapsed');
   }else{
    const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-   if(ytFrame){ytFrame.src='';ytFrame.remove();}
+   if(ytFrame){ytFrame.src='';ytFrame.remove();} studioLayout.classList.remove('yt-embed-active');
    // The live radio stream already assigned the MediaSource URL itself; re-assigning it would restart the load.
    if(!liveRadio)audio.src=source;
   }
