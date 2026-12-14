@@ -117,6 +117,39 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit. Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
+
+### 1. Insert text after a line in a local note
+- Outcome: The existing note action can insert after one uniquely matched line and preview edits when the anchor is ambiguous.
+- Pass/fail: A synthetic packing note inserts sunscreen after towels, leaves all other bytes alone, and does not write with zero or two anchor matches.
+- Research: Existing note Proposals and find-my-note lane; [Apple Notes editing reference](https://support.apple.com/guide/notes/write-and-format-notes-apd5e3b01f6e/mac) for explicit editing; reuse local note storage. Recheck command paths and staging before claiming.
+- Interview: No interview needed: Small reversible edit to an existing note, not a new vault or a spoken release dependency.
+- Real example/taste: Kelvin’s calm local/private preference; packing note: towels / sunscreen / sandals. Keyboard/UI proof; real voice unverified.
+
+### 2. Expand synced lyrics without changing playback
+- Outcome: An optional button uses the existing synced lyric timestamps to enlarge the current line with the next line below.
+- Pass/fail: Keyboard open/Esc close restores focus, timing does not restart, and no-timestamp tracks keep the existing lyrics view.
+- Research: Existing sing-along proposal and music-hub.ts; [Apple Music Sing](https://support.apple.com/en-us/105024) for the current-line pattern; [W3C reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html). No extraction or third-party player changes.
+- Interview: No interview needed: Reversible presentation of lyrics the app already has; timing model and media access unchanged.
+- Real example/taste: Quiet large current line, muted next line; synthetic three-line lyric at desktop and mobile widths; Kelvin’s real playback unverified.
+
+### 3. Guard against duplicate tool names
+- Outcome: Keep tool names in the native registry unique with a focused regression check.
+- Pass/fail: A deterministic test fails if the existing native AI tool registry sends duplicate names; injecting a duplicate must fail while current unique schema passes.
+- Research: Dec. 12 Test Writer proposal; kevo-actions.ts; distinct from staged routing/look-alike tests in #398. [OpenAI function calling](https://platform.openai.com/docs/guides/function-calling) for tool names; check whether an equivalent guard now exists before claiming.
+- Interview: No interview needed: Mechanical test on current behavior, no UI or tool execution changes.
+- Real example/taste: Actual queue example: duplicate conversation_recap, not a synthetic feature request.
+
+### Capacity and review notes (Dec. 14)
+
+Landed: #398 merged to main. The all-time listening recap and voice-command updates are not new claims; desktop playback and real voice are still unverified. Its third-party player work is outside this queue. The #405 second-brain thin core is also on main; reuse it, and keep the pending approval interface separate. Installed-device proof is unverified.
+
+Active staging: #407 is an omnibus diff; separate listening recap, reminder/voice fixes, and unit conversion for review. The new graph snapshot needs its own provenance and packaging review rather than landing with feature code. Android emulator smoke run 49238177330 failed before tests because Maven Central returned HTTP 429 downloading dependencies; reran only the failed CI job, no workflow or release change. Real voice remains unverified.
+
+## Proposed — legacy queue intake (not claimable without a complete gate)
+
+Preserve the existing intake, the #398 and #405 handoffs, and their dependencies. Prior staging entries do not override merged PR state.
+
 - **First-run readiness — 0.1.67 RELEASE GATE (Kelvin, Dec 11, 2026; release criterion only, not a queue blocker — Dec 13 unpause above).**
   Downloading AnF must result in a fully functioning app: hardware profile
   (RAM/disk/Vulkan/runtime/OCR), hardware-aware brain choice (<=12 GB RAM ->
