@@ -54,7 +54,7 @@
  */
 
 import type { JarvisActionContext } from './jarvis-voice-agent';
-import { searchAudiusTracks, formatAudiusResults } from './audius-search';
+import { searchAudiusTracks, formatAudiusResults } from '../../audius';
 import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber } from './kevo-randomizer';
 import { rollDice } from './kevo-fun';
@@ -327,7 +327,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'youtube_search',
-    description: 'Searches YouTube for videos or music and opens results in the browser.',
+    description: 'Searches YouTube for videos or music and plays the top result in Music Hub\'s embedded player.',
     parameters: {
       type: 'object',
       properties: {
@@ -346,6 +346,15 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           verified: false,
           reason: 'INVALID_ARGUMENT',
         };
+      }
+      // In Music Hub's embed, not the browser (Kelvin approved Dec 13); the browser only where there is no hub.
+      if (ctx.playYouTube && !ctx.dryRun) {
+        const r = await ctx.playYouTube(q).catch(() => ({ ok: false, title: undefined, reason: undefined }));
+        if (r.ok) {
+          return { handled: true, actionName: 'youtube_search', speechReply: `Playing ${r.title || q} from YouTube in Music Hub, sir.`, status: 'success', verified: true, verificationDetails: `Played YouTube result for ${q} in Music Hub` };
+        }
+        const why = r.reason === 'offline' ? 'online lookups are off' : r.reason === 'not-found' ? 'nothing came back' : 'it could not play';
+        return { handled: false, actionName: 'youtube_search', speechReply: `Could not play ${q} from YouTube: ${why}.`, status: 'failure', verified: false, error: why, reason: 'EXECUTION_FAILED' };
       }
       const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
       if (ctx.openUrl) {

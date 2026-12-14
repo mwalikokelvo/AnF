@@ -105,15 +105,16 @@ describe('Kevo routines: voice', () => {
     assert.equal(res.status, 'failure');
   });
 
-  it('says plainly when no routine matches', async () => {
+  it('does not treat a request as a routine when no saved routine matches (Kelvin approved Dec 13)', async () => {
     const agent = new JarvisVoiceAgent({
       switchView: () => {},
       resolveRoutine: async () => null,
+      askAI: async () => 'ai',
     } as any);
     const res = await agent.processVoiceInput('run my bedtime routine');
-    assert.equal(res.actionName, 'run_routine_unknown');
-    assert.match(res.speechReply, /I don't know a routine called bedtime/);
-    assert.equal(res.status, 'failure');
+    assert.notEqual(res.actionName, 'run_routine_unknown');
+    assert.notEqual(res.actionName, 'run_routine');
+    assert.doesNotMatch(res.speechReply, /don't know a routine/);
   });
 
   it('does not run a routine for a question about one', async () => {

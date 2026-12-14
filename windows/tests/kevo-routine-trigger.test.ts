@@ -22,7 +22,13 @@ describe('Kevo routines: only a request to run one triggers it', () => {
       'set a timer for my workout routine',
       'add stretching to my morning routine',
       'open the routine',
-    ]) assert.equal(routineRequestName(text), null, text);
+    ]) {
+      // Since Kelvin approved dropping the 3-word limit (Dec 13), the name check is no longer the guard:
+      // a phrase runs as a routine only when a saved routine matches it (checked through the agent below).
+      const name = routineRequestName(text);
+      if (name !== null) assert.ok(!/^(?:morning|study|wrap up|end of day)$/.test(name), text);
+      else assert.equal(name, null, text);
+    }
   });
 
   it('plays a song called "Morning Routine" instead of looking for a routine', async () => {
@@ -38,4 +44,27 @@ describe('Kevo routines: only a request to run one triggers it', () => {
     assert.equal(resolved, false);
     assert.notEqual(res.actionName, 'run_routine_unknown');
   });
+});
+
+describe('Kevo routines: a phrase that only mentions a routine reaches its own command', () => {
+  for (const text of [
+    'play Morning Routine',
+    'remind me about my evening routine',
+    'take a note about my workout routine',
+    'search for a good skincare routine',
+    'set a timer for my workout routine',
+    'add stretching to my morning routine',
+    'open the routine',
+  ]) {
+    it(text, async () => {
+      const agent = new JarvisVoiceAgent({
+        switchView: () => {},
+        resolveRoutine: async (u: string) => (/morning briefing/.test(u) ? { name: 'Morning Briefing', steps: [{ action: 'play_music', target: '', label: 'Resume ambient audio' }], resolvedUtterance: u } : null),
+        playMusic: () => {},
+        askAI: async () => 'ai',
+      } as any);
+      const res = await agent.processVoiceInput(text);
+      assert.doesNotMatch(res.actionName ?? '', /^run_routine/, text + ': ' + res.speechReply);
+    });
+  }
 });

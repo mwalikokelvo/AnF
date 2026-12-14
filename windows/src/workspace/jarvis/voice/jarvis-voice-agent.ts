@@ -44,7 +44,7 @@ import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { getSportsScores, isSportsRequest } from './kevo-sports';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
-import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, type QueueVoiceResult } from './kevo-queue';
+import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, isBareWhatsNext, nextReminder, formatNextReminderReply, type QueueVoiceResult } from './kevo-queue';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
 import { parseLikedRequest } from "./kevo-liked";
@@ -55,7 +55,7 @@ import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, parseTimedMoodR
 import { buildArtistRadioQueue, formatArtistRadioReply, isArtistRadioRequest } from './kevo-artist-radio';
 import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
 import { parseDiscoveryRequest, discoverMusic, formatDiscoveryReply } from './kevo-discovery';
-import { parseAudiusRequest, searchAudiusTracks, formatAudiusResults } from './audius-search';
+import { parseAudiusRequest, searchAudiusTracks, formatAudiusResults } from '../../audius';
 import { parseCurrencyRequest, convertCurrency, formatConversion } from './kevo-currency';
 import type { RepeatMode } from '../../audio-queue';
 import {
@@ -76,7 +76,7 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
-import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm } from './kevo-alarm';
+import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
 import {
   addHabit,
@@ -96,13 +96,14 @@ import {
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
-import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession } from "./kevo-steps";
+import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
 import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from './kevo-routines';
 import { isTimerLeftRequest, formatTimersLeft, type RunningTimer } from './kevo-timer-left';
 import { parseConversionRequest } from './kevo-unit-convert';
+import { parseNoteInsert, formatNoteInsertReply, type NoteInsertRequest, type NoteInsertResult } from './kevo-note-insert';
 
 export type JarvisAskAiResult =
   | string
@@ -133,6 +134,11 @@ export interface JarvisActionContext {
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
   setMusicVolume?: (change: VolumeRequest) => number;
   searchMusic?: (query: string) => Promise<boolean>;
+  /**
+   * Plays the top YouTube search hit for the words in Music Hub's own embedded player (never the browser).
+   * No query opens Music Hub's YouTube lane. Fails with 'offline' when online lookups are off, 'not-found' when nothing came back.
+   */
+  playYouTube?: (query?: string) => Promise<{ ok: boolean; title?: string; reason?: 'offline' | 'not-found' }>;
   /** Why the last `searchMusic` call failed ('preview-only' | 'not-found'), or null. Read after a false return so Kevo can say the real reason. */
   searchMusicFailure?: () => string | null;
   /** Named playlists in the Music Hub, with track counts. */
@@ -178,6 +184,8 @@ export interface JarvisActionContext {
   openApp?: (name: string) => Promise<string>;
   openQuickCapture?: () => void;
   saveQuickNote?: (text: string) => Promise<void>;
+  /** Puts `text` on a new line right after the one line matching `anchor` in the named saved note; writes nothing unless both match exactly once. */
+  insertInNote?: (request: NoteInsertRequest) => Promise<NoteInsertResult>;
   /** Remembers a persistent fact in Kevo memory. */
   rememberFact?: (fact: string, category?: string) => Promise<unknown>;
   /** Lists remembered facts from Kevo memory. */
@@ -302,6 +310,17 @@ for (const [names, view, action, say] of [
   ['settings|setting', 'settings', 'navigate_settings', 'Opening Settings.'],
 ] as const) {
   for (const name of names.split('|')) WORKSPACE_PLACES[name] = { view, action, say };
+}
+
+/** Kevo's reply to a YouTube request played in Music Hub's embed: no `what` is "play/open YouTube". */
+function youTubeInMusicHub(r: { ok: boolean; title?: string; reason?: string }, what?: string): ActionResult {
+  if (r.ok) {
+    const speechReply = !what ? 'Opening YouTube in Music Hub.' : r.title ? `Playing ${r.title} from YouTube in Music Hub.` : `Playing ${what} from YouTube in Music Hub.`;
+    return { handled: true, actionName: what ? 'youtube_search' : 'open_youtube', speechReply, status: 'success', verified: true };
+  }
+  const speechReply = r.reason === 'offline' ? 'Online lookups are off, so I can\'t search YouTube. Turn them on in Settings.'
+    : r.reason === 'not-found' ? `I couldn't find ${what} on YouTube.` : `I couldn't play ${what ?? 'YouTube'} in Music Hub.`;
+  return { handled: true, actionName: 'youtube_search_failed', speechReply, status: 'failure', verified: false, reason: 'EXECUTION_FAILED' };
 }
 
 /** Websites Kevo opens by name ("play YouTube", "open Gmail") in the owner's browser. */
@@ -466,9 +485,19 @@ export function routineRequestName(text: string): string | null {
   const run = ROUTINE_RUN.exec(trimmed);
   // A routine name is a few words and is not another command: "play Morning Routine" is a song, and "remind me
   // about my evening routine" or "add stretching to my morning routine" only mention one.
-  if (run && run[1].trim().split(/\s+/).length <= 3 && !COMMAND_START.test(run[1].trim())) return run[1].trim();
+  // No word limit (Kelvin approved Dec 13, 2026); runRoutine runs it only when a saved routine matches exactly.
+  if (run && !COMMAND_START.test(run[1].trim())) return run[1].trim();
   const preset = ROUTINE_PRESET.exec(trimmed);
   return preset ? preset[1].trim() : null;
+}
+
+/** True when the requested routine name is the plan's name, allowing the owner's aliases (morning, study, wrap up, end of day). */
+export function routineNameMatches(requested: string, planName: string): boolean {
+  const clean = (s: string) => s.toLowerCase().replace(/[-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const want = clean(planName);
+  const got = clean(routineResolveUtterance(requested + ' routine')).replace(/ routine$/, '');
+  const aliases: Record<string, string> = { morning: 'morning briefing', study: 'study mode', 'wrap up': 'wrap up session', 'end of day': 'wrap up session' };
+  return got === want || aliases[got] === want || clean(requested) === want;
 }
 
 export class JarvisVoiceAgent {
@@ -534,6 +563,11 @@ export class JarvisVoiceAgent {
     // "Hey Kevo" heard as "not Kevo" or "now Kevo": still just the name, not a statement for the AI.
     if (/^(now|not|so|um|uh|oh|and)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)$/.test(lower)) return done('greeting', 'Yes?');
     if (/\b(what'?s|what is) your name\b|^who are you$/.test(lower)) return done('name', 'My name is Kevo.');
+    // While a step-by-step explanation is open, bare "repeat" repeats the step (the reply invites it).
+    if (lower === 'repeat' && getSession() && !sessionIdle(this.now())) {
+      touchSession(this.now());
+      return done('step_by_step', currentStep() || 'No active explanation, sir.');
+    }
     if (/^(repeat( that)?|say that again|what did you say|come again)$/.test(lower)) return done('repeat', this.lastSpoken || getJarvisHistory().filter(t => t.role === 'assistant').pop()?.text || 'I have not said anything yet.');
     // Up to two stray words first ("maybe? what else can you do"), nothing after: "what can I do to fix this" is a question.
     if (/^(help|(\S+ ){0,2}what (else )?can (you|i) (do|say|ask)|what do you do)$/.test(lower)
@@ -629,6 +663,14 @@ export class JarvisVoiceAgent {
     const timerRefused = /\b(?:do not|don't|never)\s+(?:set|start|create|begin|make|put|cancel|stop|clear|remind)\b/.test(lower)
       || /^(?:should|shall|can|could|would|do|does|did|is|are|was|were|what|why|how|when|where|who|which|if)\b/.test(lower)
       || isQuotedCommand(lower);
+    // "stop the timer in 30 minutes" is not "stop the timer": there is no
+    // scheduled stop, so say the timer is still running instead of cancelling now.
+    const stopLater = /\b(?:cancel|stop|clear)\b.*\btimers?\b.*\b(?:in|after)\s+/.test(lower) ? parseDuration(lower) : null;
+    if (!timerRefused && stopLater) {
+      return done('timer_cancel_later', this.timers.size
+        ? `The timer is still running. I can only stop it now, not in ${stopLater.label}; say "cancel the timer" to stop it now.`
+        : 'There is no timer running.');
+    }
     if (!timerRefused && /\b(cancel|stop|clear)\b.*\btimers?\b/.test(lower)) {
       const count = this.timers.size;
       this.timers.forEach((_, t) => clearTimeout(t));
@@ -642,9 +684,15 @@ export class JarvisVoiceAgent {
       && /^(?:(?:um|uh|oh|ok|okay|so|just|maybe|about|around|for|in|make it|like)\b[\s,]*)*(?:(?:is fine|is good|will do|works|from now)\b[\s,]*)?$/.test(lower.replace(DURATION, ' ').replace(/[,.!?]|\b(?:please|thanks)\b/g, ' ').replace(/\s+/g, ' ').trim());
     if (!/\bsleep timer\b/.test(lower) && (timerLength || (!timerRefused && /\b(set|start|create|begin|make|put on)\b.*\btimer\b|\btimer for\b|\bremind me in\b|\bcount ?down\b.*\b(?:seconds?|minutes?|hours?)\b/.test(lower)))) {
       const duration = parseDuration(lower);
+      // A length over the 24-hour limit parseDuration keeps: say the maximum.
+      if (!duration && (parseDuration(lower, true)?.ms ?? 0) > 24 * 3_600_000) {
+        return done('timer_too_long', 'I can set a timer for up to 24 hours.');
+      }
       if (!duration) return done('timer_unclear', 'For how long? Say, for example, set a timer for five minutes.');
       if (!this.context.announce) return done('timer_unavailable', 'Timers are not available here.');
-      const about = /remind me in .*? to (.+)$/.exec(lower)?.[1];
+      // "remind me in an hour" (no message) is a reminder too, with a plain message.
+      const about = /remind me in .*? to (.+)$/.exec(lower)?.[1]
+        ?? (/\bremind me in\b/.test(lower) && !/\btimer\b/.test(lower) ? 'Reminder' : undefined);
       // "set a timer for 30 minutes for the laundry": the second "for" names
       // it. A trailing length ("for five minutes") is not a name.
       const nameMatch = about ? null : /^.*\bfor\s+(?:the\s+)?([a-z][a-z ]*)$/.exec(lower);
@@ -656,7 +704,7 @@ export class JarvisVoiceAgent {
       }
       const timer = setTimeout(() => {
         this.timers.delete(timer);
-        this.context.announce?.(about ? `Reminder: ${about}.` : name ? `Your ${name} timer is done.` : `Your ${duration.label} timer is done.`);
+        this.context.announce?.(about ? (about === 'Reminder' ? 'Reminder.' : `Reminder: ${about}.`) : name ? `Your ${name} timer is done.` : `Your ${duration.label} timer is done.`);
       }, duration.ms);
       this.timers.set(timer, { endsAt: this.now() + duration.ms, label: duration.label, ...(about ? { about } : {}), ...(name ? { name } : {}) });
       // A reminder is a reminder, not a timer: name the action it took.
@@ -695,6 +743,7 @@ export class JarvisVoiceAgent {
       if (steps.length) {
         clearSession();
         startStepByStep(lower, steps);
+        touchSession(this.now());
         return done('step_by_step', currentStep() || 'Here is the working, sir.');
       }
       // A percentage of an amount ("calculate a 15 percent tip on a 60 dollar bill step by step"): say the whole
@@ -703,11 +752,16 @@ export class JarvisVoiceAgent {
       if (percentSteps.length) {
         clearSession();
         startStepByStep(lower, percentSteps);
+        touchSession(this.now());
         return done('step_by_step', allSteps(percentSteps));
       }
+      // Arithmetic only: anything else is told so plainly instead of going on to the AI.
+      clearSession();
+      return done('step_by_step', 'I only do maths steps, sir.', { status: 'failure', verified: false });
     }
     // While an explanation is open: only the bare words, so "next song", "go back 10 seconds" and "repeat this song" still reach music.
     if (getSession()) {
+      if (/^(?:next|next step|go on|continue|go back|back|previous step|step back|repeat|repeat (?:that|the|this) step)$/.test(lower)) touchSession(this.now());
       if (/^(?:next|next step|go on|continue)$/.test(lower)) return done('step_by_step', nextStep() || 'That was the last step, sir.');
       if (/^(?:go back|back|previous step|step back)$/.test(lower)) return done('step_by_step', previousStep() || 'Already at the first step, sir.');
       if (/^(?:repeat|repeat (?:that|the|this) step)$/.test(lower)) return done('step_by_step', currentStep() || 'No active explanation, sir.');
@@ -782,9 +836,10 @@ export class JarvisVoiceAgent {
     const plan = this.context.resolveRoutine
       ? await this.context.resolveRoutine(routineResolveUtterance(text.trim()))
       : await resolveKevoRoutine(routineResolveUtterance(text.trim()));
-    if (!plan) {
-      return { handled: true, actionName: 'run_routine_unknown', speechReply: `I don't know a routine called ${name || 'that'}, sir.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
-    }
+    // A phrase is a routine only when it matches a saved routine name (Kelvin approved Dec 13, 2026);
+    // otherwise it goes on to its own command. The Rust resolver matches presets anywhere in the sentence,
+    // so the plan's name must be the requested name (or its preset alias).
+    if (!plan || !routineNameMatches(name, plan.name)) return null;
     const utterances: string[] = [];
     const undone: string[] = [];
     for (const step of plan.steps) {
@@ -861,6 +916,16 @@ export class JarvisVoiceAgent {
     let text = spokenText.trim();
     if (!text) {
       return { handled: false, actionName: 'none', speechReply: 'I am listening, sir.' };
+    }
+    {
+      const lowerNow = text.toLowerCase().replace(/[.!?]+$/, '').trim();
+      // A step session ends after 2 minutes idle, or as soon as an unrelated command comes in. Only the bare
+      // step words and a new step-by-step request keep it (Kelvin approved Dec 13, 2026).
+      if (getSession()) {
+        const stepWord = /^(?:next|next step|go on|continue|go back|back|previous step|step back|repeat|repeat (?:that|the|this) step)$/.test(lowerNow);
+        const newSteps = /\b(step by step|show the working|explain the steps|steps for)\b/.test(lowerNow);
+        if (sessionIdle(this.now()) || (!stepWord && !newSteps)) clearSession();
+      }
     }
 
     // "Open it" opens what was just talked about.
@@ -1124,6 +1189,35 @@ export class JarvisVoiceAgent {
       const remText = setRemMatch[1].trim().replace(/[.!?]+$/, '');
       if (remText && !/^(?:what|who|where|when|why|how)\b/i.test(remText)) {
         const duration = parseDuration(lower);
+        // Kelvin's decision (Dec 13 2026): a message with its time said after it
+        // ("remind me to pray at 7 am", "remind me about the meeting tomorrow") is set
+        // for that time. A time with no message still asks, below.
+        const after = duration ? null : parseMessageThenTime(remText);
+        if (after) {
+          const parsed = after.clock ? parseTimeOfDay(after.clock) : null;
+          let triggerAt: number;
+          let when: string;
+          if (parsed) {
+            const base = after.tomorrow ? new Date(this.now() + 24 * 60 * 60 * 1000) : new Date(this.now());
+            if (after.tomorrow) base.setHours(0, 0, 0, 0);
+            triggerAt = calculateNextDailyOccurrence(parsed.hours, parsed.minutes, base);
+            when = `at ${formatTimeOfDay(parsed.hours, parsed.minutes)}${after.tomorrow ? ' tomorrow' : ''}`;
+          } else {
+            triggerAt = this.now() + 24 * 60 * 60 * 1000;
+            when = 'tomorrow';
+          }
+          if (!this.context.dryRun) {
+            if (this.context.createReminder) await this.context.createReminder(after.message, triggerAt);
+            else await createReminder(after.message, triggerAt);
+          }
+          return {
+            handled: true,
+            actionName: 'create_reminder',
+            speechReply: `I will remind you ${when} to ${after.message}, sir.`,
+            status: 'success',
+            verified: !this.context.dryRun,
+          };
+        }
         // A day or clock time the fast path above could not place ("remind
         // me tomorrow", "remind me at 7 AM", "remind me to pray at 7 am",
         // "remind me on Friday to call Mum") must not become a one-minute
@@ -1185,6 +1279,23 @@ export class JarvisVoiceAgent {
         status: res.ok ? 'success' : 'failure',
         verified: res.ok,
       };
+    }
+
+    // "in my packing note, add sunscreen after towels": a new line right after the named line of a saved note.
+    // Before the shopping fast path, whose "put X in my ..." would otherwise not match and fall through to the AI.
+    const noteInsert = parseNoteInsert(text);
+    if (noteInsert) {
+      if (!this.context.insertInNote) {
+        return { handled: true, actionName: 'insert_in_note', speechReply: 'Editing a saved note is not available right now, sir.', status: 'failure', verified: false };
+      }
+      let res: NoteInsertResult;
+      try {
+        res = await this.context.insertInNote(noteInsert);
+      } catch (err) {
+        res = { kind: 'failed', message: err instanceof Error ? err.message : String(err) };
+      }
+      const ok = res.kind === 'inserted';
+      return { handled: true, actionName: 'insert_in_note', speechReply: formatNoteInsertReply(res), status: ok ? 'success' : 'failure', verified: ok };
     }
 
     // Fast path for shopping / grocery list
@@ -1389,11 +1500,13 @@ export class JarvisVoiceAgent {
       lower = text.toLowerCase();
     }
 
-    // "play any song in YouTube", "search YouTube for lofi", "play Adele on YouTube": YouTube's search, in the browser.
+    // "play any song in YouTube", "search YouTube for lofi", "play Adele on YouTube": the top YouTube hit plays in
+    // Music Hub's embedded player (Kelvin approved Dec 13); YouTube's search in the browser only where there is no hub.
     const tube = /^(?:play|search|find|look up|watch|put on|show(?: me)?)\s+(.+?)\s+(?:on|in|from)\s+youtube[.!?]*$/.exec(lower)
       ?? /^(?:search|look up)\s+youtube\s+for\s+(.+?)[.!?]*$/.exec(lower);
-    if (tube && (this.context.openUrl || this.context.dryRun)) {
+    if (tube && (this.context.playYouTube || this.context.openUrl || this.context.dryRun)) {
       const what = /^(?:any|a|some)\s+(?:song|music|track|video)s?$|^(?:something|anything|music|songs?)$/.test(tube[1]) ? 'popular songs' : tube[1];
+      if (this.context.playYouTube && !this.context.dryRun) return youTubeInMusicHub(await this.context.playYouTube(what).catch(() => ({ ok: false })), what);
       if (this.context.dryRun) {
         return { handled: true, actionName: 'youtube_search', speechReply: `Searching YouTube for ${what}.`, status: 'success', verified: true };
       }
@@ -1407,6 +1520,10 @@ export class JarvisVoiceAgent {
     }
 
     const site = /^(?:open|play|go to|launch|start|show)\s+(?:the\s+)?(youtube|google|gmail)(?:\.com)?(?:\s+(?:website|site|page))?[.!?]*$/.exec(lower);
+    // "play YouTube", "open YouTube": Music Hub's YouTube lane, not the browser (Kelvin approved Dec 13).
+    if (site?.[1] === 'youtube' && this.context.playYouTube && !this.context.dryRun) {
+      return youTubeInMusicHub(await this.context.playYouTube().catch(() => ({ ok: false })));
+    }
     if (site && (this.context.openUrl || this.context.dryRun)) {
       const { url, name } = SITES[site[1]];
       if (this.context.dryRun) {
@@ -1858,12 +1975,14 @@ export class JarvisVoiceAgent {
         const library = this.context.getMusicLibrary();
         const built = buildMoodQueue('sleep', library, 5);
         calmTagged = built.fromMetadata;
-        if (built.queue.length) mixStarted = !!(await this.context.playTracks(built.queue))?.ok;
+        // A player that throws is a mix that did not start; the reply and sleep timer still follow.
+        if (built.queue.length) mixStarted = await this.context.playTracks(built.queue).then((played) => !!played?.ok, () => false);
       }
       setSleepTimer(30, () => {
         if (this.context.pauseMusic) this.context.pauseMusic();
       });
-      const alarms = await listAlarms();
+      // Only tomorrow's first alarm, not the whole alarm list (Kelvin approved Dec 13, 2026).
+      const alarms = await firstAlarmTomorrow(new Date(this.now()));
       const reply = `Good night, sir. ${volumeLowered ? 'Volume lowered' : 'Volume not lowered (no Music Hub)'}, ${!mixStarted ? 'no calm mix could start (empty library or no Music Hub)' : calmTagged ? 'calm mix started' : 'a shuffle of your library started (no calm genre tags found)'}, with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
       return { handled: true, actionName: 'goodnight', speechReply: reply, status: 'success', verified: true };
     }
@@ -1947,7 +2066,7 @@ export class JarvisVoiceAgent {
           const what = result.message ? `"${result.message}"` : 'the reminder';
           return { handled: true, actionName: 'snooze_reminder', speechReply: `Snoozed ${what} for ${minutes} minutes, sir.`, status: 'success', verified: true };
         }
-        return { handled: true, actionName: 'snooze_reminder', speechReply: 'No reminder to snooze right now, sir.', status: 'failure', verified: false };
+        return { handled: true, actionName: 'snooze_reminder', speechReply: "There's nothing to snooze.", status: 'failure', verified: false };
       }
       return { handled: true, actionName: 'snooze_reminder', speechReply: 'Snoozing reminders is not available right now, sir.', status: 'failure', verified: false };
     }
@@ -1969,6 +2088,11 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'music_queue_add', speechReply: formatQueueAddReply(queueReq.query, queueReq.next, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
       }
       if (queueReq.kind === 'upcoming') {
+        // A bare "what's next" while nothing is playing is about the next reminder, not the music queue (Kelvin, Dec 13, 2026).
+        if (!queueReq.list && isBareWhatsNext(lower) && this.context.getCurrentTrack && !this.context.getCurrentTrack()) {
+          const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
+          return { handled: true, actionName: 'next_reminder', speechReply: formatNextReminderReply(nextReminder(reminders || [])), status: 'success', verified: true };
+        }
         if (!this.context.getUpcoming) return { ...unavailable, actionName: 'music_queue_next' };
         const up = this.context.getUpcoming(3);
         return { handled: true, actionName: 'music_queue_next', speechReply: formatUpcomingReply(up.tracks, up.total, queueReq.list), status: 'success', verified: true };
@@ -2001,6 +2125,19 @@ export class JarvisVoiceAgent {
       if (playlistReq.kind === 'list') {
         const lists = this.context.listPlaylists ? this.context.listPlaylists() : [];
         return { handled: true, actionName: 'playlist_list', speechReply: formatPlaylistList(lists), status: 'success', verified: true };
+      }
+      if (playlistReq.kind === 'play-unnamed') {
+        // "play my playlist": the user's only playlist plays; otherwise say
+        // which playlists there are, or that there are none.
+        const lists = this.context.listPlaylists ? this.context.listPlaylists() : [];
+        if (lists.length !== 1 || !this.context.playPlaylist) {
+          const speechReply = lists.length > 1
+            ? `${formatPlaylistList(lists)} Which one should I play? Say, for example, "play playlist ${lists[0].name}".`
+            : formatPlaylistList(lists);
+          return { handled: true, actionName: 'playlist_play', speechReply, status: lists.length > 1 ? 'success' : 'failure', verified: false };
+        }
+        const only = await this.context.playPlaylist(lists[0].name);
+        return { handled: true, actionName: 'playlist_play', speechReply: formatPlaylistResult({ kind: 'play', name: lists[0].name }, only), status: only.ok ? 'success' : 'failure', verified: only.ok };
       }
       if (playlistReq.kind === 'create' && !this.context.createPlaylist) {
         return { handled: true, actionName: 'playlist_create', speechReply: 'Playlists need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
@@ -2593,6 +2730,29 @@ export function parseVolumeRequest(lower: string): VolumeRequest | null {
   return null;
 }
 
+/**
+ * A message followed by its time ("pray at 7 am", "call mum at 7:30 pm", "pray tomorrow at 7 am",
+ * "pray at 7 am tomorrow", "the meeting tomorrow"): the message, the clock word (if any) and
+ * whether "tomorrow" was said. Null when there is no message, no such trailing time, or the
+ * clock is not a time ("pray at 25").
+ */
+const REMINDER_CLOCK = String.raw`\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+(?:oh\s+)?(?:five|ten|fifteen|twenty|thirty|forty|fifty)(?:\s+five)?|\s+o'clock)?(?:\s*(?:am|pm))?`;
+const MESSAGE_THEN_TIME = new RegExp(
+  String.raw`^(.+?)\s+(?:(tomorrow)\s+at\s+(${REMINDER_CLOCK})|at\s+(${REMINDER_CLOCK})(\s+tomorrow)?|(tomorrow))$`,
+  'i',
+);
+export function parseMessageThenTime(remText: string): { message: string; clock: string | null; tomorrow: boolean } | null {
+  const m = MESSAGE_THEN_TIME.exec(remText.trim());
+  if (!m) return null;
+  const message = m[1].trim();
+  // "at 7 am tomorrow" captured without a message leaves only the leading "at": not a message.
+  // No message, only a time ("remind me at 7 am tomorrow", "set a reminder for 7 am tomorrow"): ask.
+  if (!message || /^(?:at|tomorrow)$/i.test(message) || new RegExp(String.raw`^(?:at\s+)?(?:${REMINDER_CLOCK})$`, 'i').test(message)) return null;
+  const clock = m[3] ?? m[4] ?? null;
+  if (clock && !parseTimeOfDay(clock)) return null;
+  return { message, clock, tomorrow: Boolean(m[2] || m[5] || m[6]) };
+}
+
 /** Day or clock words in a reminder that only the time-first fast path can place. */
 const UNPLACED_REMINDER_TIME = /\b(?:tomorrow|tonight|today|later|this (?:morning|afternoon|evening)|next (?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:at|by) (?:\d{1,2}(?::\d{2})?|noon|midnight)|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i;
 
@@ -2888,7 +3048,7 @@ export function weatherCodeToText(code: number): string {
  * Parts must touch, so "remind me in 20 minutes to stretch for 5 minutes"
  * is 20 minutes, not 25.
  */
-export function parseDuration(text: string): { ms: number; label: string } | null {
+export function parseDuration(text: string, overLimit = false): { ms: number; label: string } | null {
   const lower = text.toLowerCase();
   const m = DURATION.exec(lower);
   if (!m) return null;
@@ -2919,7 +3079,7 @@ export function parseDuration(text: string): { ms: number; label: string } | nul
     labels.push(p.label);
     rest = rest.slice(next[0].length);
   }
-  if (ms > 24 * 3_600_000) return null;
+  if (!overLimit && ms > 24 * 3_600_000) return null;
   return { ms, label: labels.join(' and ') };
 }
 

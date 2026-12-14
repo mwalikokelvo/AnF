@@ -80,11 +80,12 @@ describe('step-by-step explanations', () => {
     clearSession();
   });
 
-  it('does not take a question it cannot work out away from the other handlers', async () => {
+  it('says plainly that a question it cannot work out is not maths steps (Kelvin approved Dec 13)', async () => {
     clearSession();
     const agent = agentWith([]);
     const r = await agent.processVoiceInput('Explain step by step how to tie a tie.');
-    assert.notEqual(r.actionName, 'step_by_step', r.speechReply);
+    assert.equal(r.actionName, 'step_by_step', r.speechReply);
+    assert.match(r.speechReply ?? '', /only do maths steps/);
     clearSession();
   });
 

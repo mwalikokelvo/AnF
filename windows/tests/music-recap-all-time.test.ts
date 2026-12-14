@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { allTimeRecap, listeningState, recordListening } from '../src/workspace/music-hub.js';
+import { allTimeDurationText, allTimeRecap, listeningState, recordListening } from '../src/workspace/music-hub.js';
 
 const tracks = [
   { id: 'a', title: 'Ave Maria', artist: 'Schubert' },
@@ -74,5 +74,23 @@ describe('the recap dialog shows the All time list', () => {
     assert.match(source, /function allTimeSection\(\):HTMLElement\[\]\{const all=allTimeRecap\(listening\.seconds,tracks\)/);
     assert.match(source, /h\('h4',\{text:'All time'\}\)/);
     assert.match(source, /h\('h4',\{text:'Top artists, all time'\}\)/);
+  });
+});
+
+describe('All time totals in hours and minutes (Kelvin, Dec 13, 2026)', () => {
+  it('shows hours and minutes from an hour up, and minutes alone under an hour', () => {
+    assert.equal(allTimeDurationText((125 * 60 + 30) * 60), '125 h 30 min');
+    assert.equal(allTimeDurationText(3600), '1 h 0 min');
+    assert.equal(allTimeDurationText(45 * 60 + 59), '45 min');
+    assert.equal(allTimeDurationText(20), '0 min');
+    assert.equal(allTimeDurationText(NaN), '0 min');
+  });
+  it('uses that format for the All time songs and artists, and leaves the This-year list as it was', () => {
+    const source = readFileSync(new URL('../src/workspace/music-hub.ts', import.meta.url), 'utf8');
+    const section = source.slice(source.indexOf('function allTimeSection()'), source.indexOf('\n', source.indexOf('function allTimeSection()')));
+    assert.match(section, /song\.title\+' — '\+allTimeDurationText\(song\.seconds\)/);
+    assert.match(section, /item\.artist\+' — '\+allTimeDurationText\(item\.seconds\)/);
+    assert.doesNotMatch(section, /durationText\(/);
+    assert.match(source, /track\.title\+' — '\+durationText\(seconds\)/);
   });
 });

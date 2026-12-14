@@ -156,6 +156,21 @@ export function formatAlarms(alarms: KevoReminder[]): string {
   return `You have ${alarms.length} alarm${alarms.length === 1 ? '' : 's'}: ${parts.join(', ')}, sir.`;
 }
 
+/**
+ * Goodnight's alarm line: only the first alarm that rings tomorrow (the next calendar day), never the whole list.
+ * A daily alarm counts when its next ring is tomorrow. (Kelvin approved Dec 13, 2026.)
+ */
+export async function firstAlarmTomorrow(now = new Date()): Promise<string> {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2).getTime();
+  const tomorrow = (await getAlarms()).filter((a) => a.trigger_at >= start && a.trigger_at < end).sort((a, b) => a.trigger_at - b.trigger_at);
+  if (!tomorrow.length) return 'No alarm set for tomorrow.';
+  const first = new Date(tomorrow[0].trigger_at);
+  const label = tomorrow[0].message.slice(ALARM_PREFIX.length);
+  const extra = label.includes(' — ') ? ` (${label.slice(label.indexOf(' — ') + 3)})` : '';
+  return `Your first alarm tomorrow is at ${formatTimeOfDay(first.getHours(), first.getMinutes())}${extra}.`;
+}
+
 export async function listAlarms(): Promise<string> {
   return formatAlarms(await getAlarms());
 }

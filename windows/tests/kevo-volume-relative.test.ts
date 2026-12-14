@@ -52,9 +52,10 @@ describe('relative volume through the voice dispatcher', () => {
     assert.equal(level(), 70);
     assert.match(res.speechReply, /70/);
   });
-  it('"half volume" halves the current level', async () => {
-    const { a, level } = agent(60);
-    await a.processVoiceInput('half volume');
-    assert.equal(level(), 30);
+  it('"half volume" asks for half, which the Music Hub sets to 50% (Kelvin, Dec 13 2026)', async () => {
+    const { a, calls } = agent(60);
+    const res = await a.processVoiceInput('half volume');
+    assert.equal(res.actionName, 'volume');
+    assert.deepEqual(calls, ['{"kind":"half"}']);
   });
 });

@@ -143,8 +143,7 @@ describe('Cal.com (Cal.diy) Scheduling Desk Native Integration', () => {
 
   test('CalDeskManager provides available 30-minute time slots', () => {
     const cal = new CalDeskManager();
-    // A week ahead: never "tomorrow", where CalDeskManager seeds its starter appointment at 10:00
-    // (the fixed '2026-11-20' failed on 19 Nov 2026).
+    // A week ahead: the fixed '2026-11-20' failed on 19 Nov 2026.
     const testDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const slots = cal.getSlotsForDate(testDate);
     assert.ok(slots.length > 5);
@@ -154,8 +153,7 @@ describe('Cal.com (Cal.diy) Scheduling Desk Native Integration', () => {
 
   test('CalDeskManager books appointment and marks slot unavailable', () => {
     const cal = new CalDeskManager();
-    // A week ahead: never "tomorrow", where CalDeskManager seeds its starter appointment at 10:00
-    // (the fixed '2026-11-20' failed on 19 Nov 2026).
+    // A week ahead: the fixed '2026-11-20' failed on 19 Nov 2026.
     const testDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const res = cal.bookAppointment({
       title: 'Quarterly Security Audit',
@@ -191,6 +189,16 @@ describe('Cal.com (Cal.diy) Scheduling Desk Native Integration', () => {
 
   test('CalDeskManager generates valid .ics iCalendar file content', () => {
     const cal = new CalDeskManager();
+    // Fresh desks start empty (no starter appointment), so book one to export.
+    const booked = cal.bookAppointment({
+      title: 'Quarterly Security Audit',
+      attendeeName: 'Alex Mercer',
+      attendeeEmail: 'alex@example.com',
+      dateStr: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+      timeStr: '11:00',
+      durationMinutes: 30,
+    });
+    assert.equal(booked.success, true);
     const appointments = cal.getAppointments();
     assert.ok(appointments.length > 0);
     const ics = cal.exportIcs(appointments[0]);

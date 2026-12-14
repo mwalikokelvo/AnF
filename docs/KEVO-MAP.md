@@ -57,7 +57,7 @@ Session 2 (0.1.54 → fixed in 0.1.55):
 
 Session 3 (0.1.55 → fixed in 0.1.56):
 - Opening a browser and a page in the same breath races: open only the page.
-- "on YouTube" means YouTube, not Music Hub.
+- "on YouTube" means YouTube, not a song from the hub's library. Since Dec 13, 2026 (Kelvin approved) YouTube plays inside Music Hub's embedded YouTube player, not the browser: "play X on YouTube" and "search YouTube for X" play the top YouTube result there, and "play YouTube" / "open YouTube" open Music Hub's YouTube lane. The browser is used only where there is no Music Hub.
 - Questions about Kevo itself (its tasks, voices, microphone) are answered locally; the small model does not know them and gets stuck repeating itself.
 - People keep talking past the follow-up window, and the recogniser sometimes never confirms words. Extend the window while speech is heard; use unconfirmed words after a pause.
 - A preview cut at 1 s sounds broken. Play the whole recording or none.
