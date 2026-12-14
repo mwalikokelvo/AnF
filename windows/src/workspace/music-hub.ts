@@ -1522,7 +1522,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   // element and log "Missing decoder: text/html" on Linux. Refuse it here,
   // before it becomes the current track, with the same honest message the
   // pasted-link flow already uses. Inconclusive answers still play, as before.
-  if(track.streamUrl&&!(track.blob&&track.blob.size>0)&&playsDirectInElement(track.streamUrl)&&!(await isPlayableDirectStream(track.streamUrl))){
+  if(track.format!=='hls'&&track.streamUrl&&!(track.blob&&track.blob.size>0)&&playsDirectInElement(track.streamUrl)&&!(await isPlayableDirectStream(track.streamUrl))){
    report(NOT_AUDIO_MESSAGE);
    skipNextFadeIn=false;
    return;
