@@ -23,7 +23,7 @@ import { parseAlarmRequest, setAlarm, cancelAlarm } from '../src/workspace/jarvi
 import { parseSleepTimerRequest, cancelSleepTimer } from '../src/workspace/jarvis/voice/kevo-sleep-timer';
 import { parsePomodoroRequest, cancelPomodoroVoice } from '../src/workspace/jarvis/voice/kevo-pomodoro';
 import { parseCurrencyRequest } from '../src/workspace/jarvis/voice/kevo-currency';
-import { parseAudiusRequest } from '../src/workspace/jarvis/voice/audius-search';
+import { parseAudiusRequest } from '../src/workspace/audius';
 import { parsePlaylistRequest } from '../src/workspace/jarvis/voice/kevo-playlist';
 import { parseDefineRequest } from '../src/workspace/jarvis/voice/kevo-dictionary';
 import { parseSpellingRequest } from '../src/workspace/jarvis/voice/kevo-spelling';

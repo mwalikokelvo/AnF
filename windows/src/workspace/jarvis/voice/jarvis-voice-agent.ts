@@ -55,7 +55,7 @@ import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, parseTimedMoodR
 import { buildArtistRadioQueue, formatArtistRadioReply, isArtistRadioRequest } from './kevo-artist-radio';
 import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
 import { parseDiscoveryRequest, discoverMusic, formatDiscoveryReply } from './kevo-discovery';
-import { parseAudiusRequest, searchAudiusTracks, formatAudiusResults } from './audius-search';
+import { parseAudiusRequest, searchAudiusTracks, formatAudiusResults } from '../../audius';
 import { parseCurrencyRequest, convertCurrency, formatConversion } from './kevo-currency';
 import type { RepeatMode } from '../../audio-queue';
 import {

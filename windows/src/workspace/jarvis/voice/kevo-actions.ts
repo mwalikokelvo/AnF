@@ -54,7 +54,7 @@
  */
 
 import type { JarvisActionContext } from './jarvis-voice-agent';
-import { searchAudiusTracks, formatAudiusResults } from './audius-search';
+import { searchAudiusTracks, formatAudiusResults } from '../../audius';
 import { convertUnits } from './kevo-unit-convert';
 import { flipCoin, pickNumber } from './kevo-randomizer';
 import { rollDice } from './kevo-fun';
