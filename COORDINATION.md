@@ -291,6 +291,8 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 
 ## In flight
 
+- Bug Fix (Grok, Dec 13 late / Dec 14), on `integration/grok-kevo`: Music Hub YouTube embed fixes Kelvin asked for Dec 13, 11:28 PM PT — (1) main Play/Pause and Space control the YouTube embed, (2) volume/mute reach the embed, (3) pasted YouTube tracks and picks register metadata so a reload keeps them queued, (4) oEmbed title lookup timeout (Codex P1 from #402), (5) voice "play X on YouTube" / "search YouTube for X" / "play/open YouTube" play in Music Hub's embed (Kelvin approved), KEVO-MAP.md updated.
+
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
