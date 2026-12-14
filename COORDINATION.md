@@ -133,6 +133,8 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 
 Landed: #398 merged to main. The all-time listening recap and voice-command updates are not new claims; desktop playback and real voice are still unverified. Its third-party player work is outside this queue. The #405 second-brain thin core is also on main; reuse it, and keep the pending approval interface separate. Installed-device proof is unverified.
 
+Active staging: #407 is an omnibus diff; separate listening recap, reminder/voice fixes, and unit conversion for review. The new graph snapshot needs its own provenance and packaging review rather than landing with feature code. Android emulator smoke run 49238177330 failed before tests because Maven Central returned HTTP 429 downloading dependencies; reran only the failed CI job, no workflow or release change. Real voice remains unverified.
+
 ## Proposed — legacy queue intake (not claimable without a complete gate)
 
 Preserve the existing intake, the #398 and #405 handoffs, and their dependencies. Prior staging entries do not override merged PR state.
