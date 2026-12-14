@@ -92,6 +92,7 @@ import {KENYAN_SHELVES,PICKS_KEY,addPick,fetchYouTubeTitle,sendYouTubeCommand,sy
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,searchSubsonic,streamSubsonic,subsonicReady,connectDemoSubsonic,clearSubsonicSettings,type SubsonicTrack} from './subsonic';
 import {parseM3u,serializeM3u} from './m3u';
 import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RADIO_TAGS,type RadioStation} from './radio';
+import {streamHitKind,type UniversalHit} from './universal-search';
 import {searchAudius,trendingAudius,type AudiusTrack} from './audius';
 import {listAvailableMixes,generateSmartMix,exportMixToM3u} from './smart-mix';
 import {needsRustFetch,loadRemoteAudio} from './stream-source';
@@ -2155,6 +2156,44 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   return copy.sort((a,b)=>(b.created||0)-(a.created||0));
  }
 
+ async function playRadio(item:RadioStation){
+  // An http:// station can never play in the desktop webview: Rust refuses http and the element is blocked as mixed content. Say so instead of failing silently.
+  if(!/^https:\/\//i.test(item.streamUrl)){
+   report(item.name+' only offers an insecure (http) stream, which the desktop app cannot play.');
+   return;
+  }
+  try{
+   const track:AudioTrack={
+    id:item.id,
+    title:item.name,
+    artist:(item.country?item.country+' • ':'')+(item.tags[0]?item.tags[0].toUpperCase()+' ':'')+(item.bitrate?item.bitrate+'kbps ':'')+'Live',
+    name:item.name,
+    album:item.tags.slice(0,3).join(', ')||'Live Internet Radio',
+    kind:'music',
+    blob:new Blob([],{type:'audio/mpeg'}),
+    streamUrl:item.streamUrl,
+    coverUrl:item.favicon,
+    format:'radio',
+    created:Date.now()
+   };
+   playTrack(track,[track]);
+   report('Streaming '+item.name+' live.');
+  }catch(error){
+   report('Could not stream radio station: '+String(error).replace(/^Error:\s*/,''));
+  }
+ }
+
+ async function startPlaylist(playlist:AudioPlaylist):Promise<PlaylistVoiceResult>{
+  const list = playlist.order.map((id) => tracks.find((t) => t.id === id)).filter((t): t is AudioTrack => !!t);
+  if (!list.length) return { ok: false, name: playlist.name, reason: 'empty' };
+  if (isClipOnlyTrack(list[0])) return { ok: false, name: playlist.name, count: list.length, track: list[0].title, reason: 'preview-only' };
+  prefs.originalQueue = list.map((t) => t.id);
+  queue = [...prefs.originalQueue];
+  save();
+  await select(list[0]);
+  return { ok: true, name: playlist.name, count: list.length };
+ }
+
  async function playPodcastEpisode(ep:PodcastEpisode,f:PodcastFeed){
   let track=tracks.find(t=>t.id==='podcast:'+ep.id||(ep.localTrackId&&t.id===ep.localTrackId));
   if(!track){
@@ -2439,33 +2478,6 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      report('Radio search failed: '+radioError);
     }finally{
      radioBusy=false;render();
-    }
-   }
-
-   async function playRadio(item:RadioStation){
-    // An http:// station can never play in the desktop webview: Rust refuses http and the element is blocked as mixed content. Say so instead of failing silently.
-    if(!/^https:\/\//i.test(item.streamUrl)){
-     report(item.name+' only offers an insecure (http) stream, which the desktop app cannot play.');
-     return;
-    }
-    try{
-     const track:AudioTrack={
-      id:item.id,
-      title:item.name,
-      artist:(item.country?item.country+' • ':'')+(item.tags[0]?item.tags[0].toUpperCase()+' ':'')+(item.bitrate?item.bitrate+'kbps ':'')+'Live',
-      name:item.name,
-      album:item.tags.slice(0,3).join(', ')||'Live Internet Radio',
-      kind:'music',
-      blob:new Blob([],{type:'audio/mpeg'}),
-      streamUrl:item.streamUrl,
-      coverUrl:item.favicon,
-      format:'radio',
-      created:Date.now()
-     };
-     playTrack(track,[track]);
-     report('Streaming '+item.name+' live.');
-    }catch(error){
-     report('Could not stream radio station: '+String(error).replace(/^Error:\s*/,''));
     }
    }
 
@@ -3816,14 +3828,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    await refresh();
    const playlist = findPlaylistByName(name, playlists);
    if (!playlist) return { ok: false, name: normalizePlaylistName(name) || name, reason: 'not-found' };
-   const list = playlist.order.map((id) => tracks.find((t) => t.id === id)).filter((t): t is AudioTrack => !!t);
-   if (!list.length) return { ok: false, name: playlist.name, reason: 'empty' };
-   if (isClipOnlyTrack(list[0])) return { ok: false, name: playlist.name, count: list.length, track: list[0].title, reason: 'preview-only' };
-   prefs.originalQueue = list.map((t) => t.id);
-   queue = [...prefs.originalQueue];
-   save();
-   await select(list[0]);
-   return { ok: true, name: playlist.name, count: list.length };
+   return startPlaylist(playlist);
   },
   /** Kevo's playback speed by voice: the same change as the hub's Speed select and chips (pitch kept, saved), so voice and UI never disagree. Returns the speed before and after. */
   setPlaybackSpeed: (change: { speed: number } | { step: 1 | -1 }): { before: number; after: number } => {
@@ -3903,6 +3908,49 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    if (isClipOnlyTrack(list[0])) return { ok: false, count: 0 };
    await playTrack(list[0], list);
    return { ok: true, count: list.length };
+  },
+  /**
+   * Ctrl+K universal search (user approved Dec 14): the library, playlists, subscribed podcasts, live radio and every
+   * streaming source searchMultiSource covers. Each hit plays in place; the caller groups and ranks them.
+   */
+  universalSearch: async (query: string): Promise<UniversalHit[]> => {
+   const q = query.trim(), needle = q.toLocaleLowerCase();
+   if (!q) return [];
+   const has = (...parts: (string | undefined)[]) => parts.some((p) => !!p && p.toLocaleLowerCase().includes(needle));
+   const playNow = async (t: AudioTrack) => { queue = [t.id, ...queue.filter((id) => id !== t.id)]; save(); await select(t, true); };
+   const hits: UniversalHit[] = [];
+   for (const t of tracks) {
+    if (hits.length >= 60) break;
+    if (t.streamUrl || isClipOnlyTrack(t) || !has(t.title, t.artist, t.album)) continue;
+    hits.push({ kind: t.kind === 'audiobook' ? 'audiobook' : t.kind === 'podcast' ? 'podcast' : 'song', title: t.title, subtitle: t.artist, source: 'local', id: t.id, play: () => playNow(t) });
+   }
+   for (const p of playlists) {
+    if (!has(p.name)) continue;
+    hits.push({ kind: 'playlist', title: p.name, subtitle: p.order.length + (p.order.length === 1 ? ' track' : ' tracks'), source: 'local', id: p.id, play: async () => {
+     const res = await startPlaylist(p);
+     if (!res.ok) report('Could not play ' + p.name + (res.reason === 'empty' ? ': the playlist is empty.' : ': it starts with a 30-second preview clip.'));
+    } });
+   }
+   let episodes = 0;
+   for (const f of feeds) for (const ep of f.episodes) {
+    if (episodes >= 20 || !has(ep.title, f.title)) continue;
+    episodes++;
+    hits.push({ kind: 'podcast', title: ep.title, subtitle: f.title, source: 'podcast', id: 'podcast:' + ep.id, play: () => playPodcastEpisode(ep, f) });
+   }
+   const [streams, stations] = await Promise.allSettled([
+    searchMultiSource(q, { service: 'all', limit: 30 }),
+    onlineLookupsEnabled() ? searchRadioStations(q, 8) : Promise.resolve([] as RadioStation[]),
+   ]);
+   if (streams.status === 'fulfilled') for (const m of streams.value) {
+    hits.push({ kind: streamHitKind(m.source), title: m.title, subtitle: m.artist, source: m.source || 'custom', id: m.id, play: async () => {
+     try { await playNow(await resolveStreamingTrack(m)); }
+     catch (err) { report(describeStreamError(err)); }
+    } });
+   }
+   if (stations.status === 'fulfilled') for (const r of stations.value) {
+    hits.push({ kind: 'radio', title: r.name, subtitle: [r.country, r.tags[0]].filter(Boolean).join(' · '), source: 'radio', id: r.id, play: () => playRadio(r) });
+   }
+   return hits;
   }
  };
 }
