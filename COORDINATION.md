@@ -302,6 +302,8 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 
 ## In flight
 
+- Bug Fix (Grok, Dec 14 early) — In flight: Music Hub Streaming tab appears to hide its own search box (`windows/src/workspace/music-hub.ts` ~2176). Kelvin approved the fix Dec 13 (via Master Bot-CEO). Confirm, reproduce with a test, smallest fix on `integration/grok-kevo`.
+
 
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
