@@ -91,7 +91,7 @@ import { askConfirm, askText } from './music-dialogs';
 import {KENYAN_SHELVES,PICKS_KEY,addPick,fetchYouTubeTitle,sendYouTubeCommand,syncYouTubeVolume,youTubePlayerStateOf,youTubeTrackMetadata,isExtractedYouTubeUrl,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,searchSubsonic,streamSubsonic,subsonicReady,connectDemoSubsonic,clearSubsonicSettings,type SubsonicTrack} from './subsonic';
 import {parseM3u,serializeM3u} from './m3u';
-import {fetchM3uSource,isHlsStream,searchChannels,type M3uSource} from './m3u-source';
+import {fetchM3uSource,isHlsStream,searchChannels,M3U_PRESETS,presetCounts,type M3uPresetId,type M3uSource} from './m3u-source';
 import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RADIO_TAGS,type RadioStation} from './radio';
 import {streamHitKind,type UniversalHit} from './universal-search';
 import {searchAudius,trendingAudius,type AudiusTrack} from './audius';
@@ -386,7 +386,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  let subsonicResults:SubsonicTrack[]=[],subsonicQuery='',subsonicBusy=false;
  let audiusResults:AudiusTrack[]=[],audiusQuery='',audiusBusy=false,audiusAttempted=false,audiusError='';
  let radioResults:RadioStation[]=[],radioQuery='',radioBusy=false,radioAttempted=false,radioError='',radioTag='lofi';
- let m3uSource:M3uSource|null=null,m3uQuery='',m3uRestoreTried=false;
+ let m3uSource:M3uSource|null=null,m3uQuery='',m3uRestoreTried=false,m3uPreset:M3uPresetId='mine';
  let prefs:Preferences={position:0,volume:.7,speed:1,fade:0,autoplay:true,recent:[],favorites:[],queue:[],originalQueue:[],shuffle:false,repeat:'off',sort:'newest'};
  try{const value=JSON.parse(localStorage.getItem('anf-music-player')||'null');if(value){prefs={current:typeof value.current==='string'?value.current:undefined,position:Number.isFinite(value.position)?Math.max(0,value.position):0,volume:Number.isFinite(value.volume)?Math.min(1,Math.max(0,value.volume)):.7,speed:[.75,1,1.25,1.5,1.75,2].includes(value.speed)?value.speed:1,fade:[0,2,4,6,8,12].includes(value.fade)?value.fade:0,autoplay:typeof value.autoplay==='boolean'?value.autoplay:true,recent:Array.isArray(value.recent)?value.recent.filter((s:unknown)=>typeof s==='string').slice(0,40):[],favorites:Array.isArray(value.favorites)?value.favorites.filter((s:unknown)=>typeof s==='string').slice(0,5000):[],queue:Array.isArray(value.queue)?value.queue.filter((s:unknown)=>typeof s==='string').slice(0,10000):[],originalQueue:Array.isArray(value.originalQueue)?value.originalQueue.filter((s:unknown)=>typeof s==='string').slice(0,10000):[],shuffle:value.shuffle===true,repeat:['off','track','all'].includes(value.repeat)?value.repeat:'off',sort:['newest','oldest','title','title-desc','artist','artist-desc','longest','shortest','year','year-desc','random','mostplayed','leastplayed','album','album-desc','genre','genre-desc','recent','trackno','composer','composer-desc','discno','albumartist','albumartist-desc','bitrate','bitrate-desc','size','size-desc','samplerate','samplerate-desc','channels','channels-desc','bpm','bpm-desc','bitdepth','bitdepth-desc','format','format-desc','chapters','chapters-desc','lyrics','lyrics-desc','cover','cover-desc','hasbpm','hasbpm-desc','hasyear','hasyear-desc','hasgenre','hasgenre-desc','hasartist','hasartist-desc','hasalbum','hasalbum-desc','hascomposer','hascomposer-desc','hastrackno','hastrackno-desc','hasdiscno','hasdiscno-desc','hasalbumartist','hasalbumartist-desc','hasbitrate','hasbitrate-desc','hassamplerate','hassamplerate-desc','haschannels','haschannels-desc','hasbitdepth','hasbitdepth-desc','hasformat','hasformat-desc','hasduration','hasduration-desc','hassize','hassize-desc','haschapters','haschapters-desc'].includes(value.sort)?value.sort:'newest',showRemaining:value.showRemaining===true};}}catch{/* Start with a valid empty preference record. */}
  let listening=listeningState(null),mix='all',lastWall=0,lastMedia=0;
@@ -3191,6 +3191,8 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     const track:AudioTrack={id:'m3u:'+channel.streamUrl,title:channel.name,artist:channel.group||'Live stream',name:channel.name,album:m3uSource?.name||'M3U source',kind:'music',blob:new Blob([],{type:'audio/mpeg'}),streamUrl:channel.streamUrl,coverUrl:channel.logoUrl,format:hls?'hls':'radio',created:Date.now()};
     playTrack(track,[track]);
    };
+   const m3uCounts=m3uSource?presetCounts(m3uSource.channels):null;
+   const m3uHits=m3uSource?searchChannels(m3uSource.channels,m3uQuery,100,m3uPreset):[];
    const m3uPanel=h('section',{class:'music-m3u-source'},
     h('h3',{text:'Add M3U source'}),
     h('p',{class:'music-muted',text:'Paste a playlist link ending in .m3u or .m3u8. Publicly available streams only; nothing is downloaded.'}),
@@ -3198,20 +3200,22 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     button('Verify & add source',()=>void run(async()=>{
      if(!onlineLookupsEnabled())throw Error(ONLINE_LOOKUPS_OFF);
      m3uSource=await fetchM3uSource(m3uInput.value);
-     m3uQuery='';
+     m3uQuery='';m3uPreset='mine';
      try{localStorage.setItem('anf-m3u-source',m3uSource.url);}catch{}
      render();
      report('Added '+m3uSource.channels.length.toLocaleString()+' channels from '+m3uSource.name+'.');
     })),
     ...(m3uSource?[
      h('p',{class:'music-muted',text:m3uSource.channels.length.toLocaleString()+' channels · '+m3uSource.name}),
-     button('Remove source',()=>{m3uSource=null;m3uQuery='';m3uRestoreTried=true;try{localStorage.removeItem('anf-m3u-source');}catch{}render();report('M3U source removed.');}),
+     button('Remove source',()=>{m3uSource=null;m3uQuery='';m3uPreset='mine';m3uRestoreTried=true;try{localStorage.removeItem('anf-m3u-source');}catch{}render();report('M3U source removed.');}),
+     h('div',{class:'music-m3u-presets',role:'group','aria-label':'Channel filters'},...M3U_PRESETS.map(preset=>{const chip=button(preset.label+' ('+(m3uCounts?.[preset.id]||0).toLocaleString()+')',()=>{m3uPreset=preset.id;render();});chip.className='music-chip'+(m3uPreset===preset.id?' active':'');chip.setAttribute('aria-pressed',String(m3uPreset===preset.id));chip.title=preset.basis;return chip;})),
+     h('p',{class:'music-muted',text:(M3U_PRESETS.find(preset=>preset.id===m3uPreset)?.basis||'')+' Showing '+m3uHits.length.toLocaleString()+(m3uQuery.trim()?' matching search':'')+' — search narrows within this filter.'}),
      m3uSearch,
-     h('div',{class:'music-playlists'},...searchChannels(m3uSource.channels,m3uQuery).map(channel=>h('article',{class:'music-card'},
+     h('div',{class:'music-playlists'},...(m3uHits.length?m3uHits.map(channel=>h('article',{class:'music-card'},
       h('strong',{text:channel.name}),
       h('span',{text:(channel.group||'Live stream')+(isHlsStream(channel.streamUrl)?(hlsPlayable(channel.streamUrl)?' · HLS':' · HLS — not playable on this device yet'):'')}),
       button('Play',()=>playChannel(channel))
-     )))
+     )):[h('p',{class:'music-muted',text:'No channels match this filter and search.'})]))
     ]:[])
    );
    content.replaceChildren(
