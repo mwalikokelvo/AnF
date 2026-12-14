@@ -355,6 +355,19 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
   install starts empty, Kelvin's memory/notes/vault never bundled,
   committed, synced or shipped.
 
+- Toolbox slice (delphitools study 2026-12-12, allocation matrix in
+  Kevo Room research; ideas only, original code, local/offline, no
+  uploads/spending): AnF = companion hands only — thin Tools shelf
+  (search/greatest hits), colour/contrast for themes, text
+  stats/diff/large type for drafts, image compress/convert/metadata
+  strip for sharing, audio trim/waveform/voice notes, subtitle
+  parse/shift, PDF page ops, QR pairing/share, social crop/matte,
+  unit/time calculators as instant commands, password generator.
+  NOT in AnF: dev pack (Kevo Room), print imposer, font subsetter,
+  heavy background-remover/tracer unless offline proof. Shared core
+  library for colour/text/image/subtitle/PDF/QR primitives reused
+  across apps; ship only AnF slice, no 92-tool bloat.
+
 ## In flight
 
 
