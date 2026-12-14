@@ -1,9 +1,9 @@
 # COORDINATION.md — AnF
 
-## Open claim — a holder never blocks (Kelvin, Dec 14, 2026)
+## Open claim — a holder never blocks (Dec 14, 2026)
 
 A queued item held, assigned, paused, or reserved for Codex — or anyone —
-does **not** block Grok bot, Kevo, or anyone Kelvin sends. Anyone Kelvin
+does **not** block Grok bot, Kevo, or anyone the user sends. Anyone the user
 sends may claim and build any queued item, including one naming another
 holder. This supersedes any "holds / assigned / paused / no duplicate
 assignee / resume the same task" language below; holder names are a
@@ -12,7 +12,7 @@ suggestion, never a lock.
 - Claim by moving the item to In flight with your name + date in the same
   PR/commit that starts the work. No permission or handoff needed.
 - If the holder is idle or stale, take it. Never report "built nothing
-  because X holds it" — build it, or name a real blocker (gate, Kelvin-only
+  because X holds it" — build it, or name a real blocker (gate, user-only
   decision, failing proof), never the holder.
 - First merged PR wins. Duplicate PRs are closed referencing the winner;
   salvage anything better from the duplicate before closing.
@@ -139,7 +139,14 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit. Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
 
-### 1. Insert text after a line in a local note
+### 1. Keep Ctrl+K note queries on-device until explicitly shared
+- Outcome: Local note results still appear as the user types. Only the distinct “Search online media” action sends the current query to providers.
+- Pass/fail: With an original synthetic phrase, typing or editing in Ctrl+K dispatches zero provider requests. An explicit online search dispatches the visible query only with Online lookups enabled; dismissing or changing the query does not display stale results. Local note operators still work.
+- Research: #410 landed on main at `d7e6eb4b`. `studio.ts` debounces plain queries into `music-hub.ts` provider fan-out, and `online-lookups.ts` defaults to enabled. Keep existing provider ranking/playback unchanged; no data transfer tested.
+- Interview: No interview needed: This narrow, reversible control restores the existing local/private expectation for notes while preserving voluntary online search.
+- Real example/taste: “Private orchard draft 74” is synthetic. Show a clear existing-style online button with desktop/mobile-width screenshot; assert zero outbound requests while typing.
+
+### 2. Insert text after a line in a local note
 - Status: Done on `integration/grok-kevo` (6e6da17b, Grok Gap Recovery, Dec 14 early); see Done recently. UNVERIFIED on a real desktop and by real voice.
 - Outcome: The existing note action can insert after one uniquely matched line and preview edits when the anchor is ambiguous.
 - Pass/fail: A synthetic packing note inserts sunscreen after towels, leaves all other bytes alone, and does not write with zero or two anchor matches.
@@ -147,14 +154,14 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Interview: No interview needed: Small reversible edit to an existing note, not a new vault or a spoken release dependency.
 - Real example/taste: the user's calm local/private preference; packing note: towels / sunscreen / sandals. Keyboard/UI proof; real voice unverified.
 
-### 2. Expand synced lyrics without changing playback
+### 3. Expand synced lyrics without changing playback
 - Outcome: An optional button uses the existing synced lyric timestamps to enlarge the current line with the next line below.
 - Pass/fail: Keyboard open/Esc close restores focus, timing does not restart, and no-timestamp tracks keep the existing lyrics view.
 - Research: Existing sing-along proposal and music-hub.ts; [Apple Music Sing](https://support.apple.com/en-us/105024) for the current-line pattern; [W3C reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html). No extraction or third-party player changes.
 - Interview: No interview needed: Reversible presentation of lyrics the app already has; timing model and media access unchanged.
 - Real example/taste: Quiet large current line, muted next line; synthetic three-line lyric at desktop and mobile widths; the user's real playback unverified.
 
-### 3. Guard against duplicate tool names
+### 4. Guard against duplicate tool names
 - Status: Done on `integration/grok-kevo` (cad52d3f, Grok Test Writer, Dec 14 early); see Done recently.
 - Outcome: Keep tool names in the native registry unique with a focused regression check.
 - Pass/fail: A deterministic test fails if the existing native AI tool registry sends duplicate names; injecting a duplicate must fail while current unique schema passes.
