@@ -291,6 +291,7 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 
 ## In flight
 
+- The Medic-Recovery (Grok, Dec 13 late / Dec 14), on `integration/grok-kevo`, Kelvin approved Dec 13, 11:19 PM PT: (1) "All time" listening recap totals in hours and minutes, like "125 h 30 min" and "45 min"; (3) a bare "what's next" answers about music only while something is playing, otherwise about the next reminder or calendar item; the "not in your library" reply stays with no streaming search; (4) unit conversion accepts spelled-out numbers and volume units, no currency.
 - Bug Fix (Grok, Dec 13 late / Dec 14), on `integration/grok-kevo`: five AnF voice bugs found by Test Writer (see Needs attention, Test Writer Dec 13 early and Dec 13 AM), which Kelvin asked to have fixed Dec 13, 11:12 PM PT: (1) "play my playlist" plays a playlist named "my"; (2) "remind me in an hour" starts a timer instead of a reminder; (3) "stop the timer in 30 minutes" cancels the timer straight away; (4) "timer for 200 hours" only answers "For how long?"; (5) goodnight crashes when the music player throws. None of these was In flight or Done for anyone else, and no Test Writer tests for them were pushed.
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
