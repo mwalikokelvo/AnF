@@ -305,9 +305,12 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 - Builder - Feature Builder (Grok, Dec 14), branch `builder/universal-search`, PR into `integration/grok-kevo`: AnF universal search in the Ctrl+K "Search & commands" box (songs, playlists, audiobooks, podcasts, radio, notes; plays in place) and ad-free sources ranked above YouTube in every "All services" search. Approved by Kelvin via Master Bot-CEO. UNVERIFIED on a device; see Needs attention (Builder, Dec 14).
 
 
+
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
 ## Done recently
+
+- Bug Fix (Grok, Dec 14 early), on `integration/grok-kevo` (2f2a6472; in-flight note 9ae19b46): Music Hub Streaming tab hid its own search box (Kelvin approved the fix Dec 13). Confirmed. `render()` set `searchLabel.style.display=tab==='streaming'?'none':''`, which hid the header search on the Streaming tab. That was right when the tab was built (d27e4a9c, Nov 10), because the tab had its own `smartSearchInput`. That input was lost when 823e116e overwrote music-hub.ts with a placeholder and the restore in 616a933f brought back the hide line but not the input. Since then the Streaming tab has had no search box, and its empty-state text still says "paste any direct media link above". Fix: removed the one line that hid the header search. The header search already drives Streaming: its input handler sets `streamingQuery`/`directUrlInput`, Enter runs the streaming search, and voice searches put the query in it. The Streaming tab's Search button is unchanged. New `windows/tests/music-streaming-search-visible.test.ts` (2; the visibility test failed before the fix). `npm test` 2041/2041 before, 2043/2043 after; `tsc --noEmit` clean; `vite build` OK. UNVERIFIED on a real device; see Needs attention (Grok Bug Fix, Dec 14 early, Streaming search).
 
 - Test Writer (Grok, Dec 13 late), on `integration/grok-kevo`: Kelvin's approved voice decisions. Step-by-step answers "I only do maths steps, sir." for non-maths, and a step session ends after 2 minutes idle or on an unrelated command; goodnight names only tomorrow's first alarm; routine names have no word limit and run only when a saved routine matches. New `windows/tests/kevo-dec13-approved.test.ts`. See Needs attention (Grok Test Writer, Dec 13 late).
 
@@ -446,6 +449,10 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 
 - UNVERIFIED (needs the real desktop app with network; checked only by unit tests, source checks, `tsc` and `vite build`): press Ctrl+K and type an artist or title; (a) notes still list under Notes and open as before, operator searches (`type:pdf`, `tag:#x`) still show notes only; (b) after about half a second Songs, Playlists, Audiobooks, Podcasts and Radio groups appear, with library, Audius, Internet Archive, LibriVox, Subsonic, podcast and radio hits above any YouTube hit; (c) clicking a song, playlist, audiobook, podcast episode or station starts it in the Music Hub while the box stays open (status says "Sent to the Music Hub"), and YouTube hits play in the hub's existing embed; (d) with online lookups off only library, playlists, subscribed podcasts and Subsonic answer; (e) the Music Hub's "All services" search and Kevo's "play X" now prefer the ad-free hit over YouTube.
 - Behaviour change for Kelvin/Kevo to know: Kevo's "play X" plays the top "All services" hit, which is now an ad-free source before YouTube. "play X on YouTube" is unchanged. The YouTube embed and `media_ad_shield.js` are unchanged. Movies are out of scope (no source).
+
+## Needs attention (Grok Bug Fix, Dec 14 early, Streaming search)
+
+- UNVERIFIED (needs a real Windows device; checked only by a source-text test): in Music Hub, open the Streaming tab. The header search box ("Search songs, artists, albums or podcasts…") should now be visible. Type a song and press Enter, or press the tab's Search button: results should appear. Paste a YouTube or audio link: the "Stream link detected" bar (Play Link / Add to Queue / Save Offline) should appear. On the Cached Offline service tab, typing should filter the cached list. Switch back to Music and the other tabs: the header search should still work as before. Kevo to decide: restore the Streaming tab's own smart search bar (with its "paste a link" placeholder) instead, which is a bigger change; the header search was the smallest fix.
 
 ## Needs attention (Grok Test Writer, Dec 13 late, 2026)
 
