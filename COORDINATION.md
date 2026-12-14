@@ -275,7 +275,7 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
-- (none)
+- (Grok Test Writer, Dec 13 evening) Edge tests for #402 YouTube embed lane and #401 prompt pruning round 2, on `integration/grok-kevo`; main (#399-#403) merged into staging first.
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
