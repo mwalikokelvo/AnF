@@ -3642,7 +3642,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    else if(change.kind==='up') v += 0.1;
    else if(change.kind==='down') v -= 0.1;
    else if(change.kind==='relative') v += change.percent/100;
-   else if(change.kind==='half') v /= 2;
+   else if(change.kind==='half') v = 0.5; // "half volume" is 50%, as Siri and Alexa do (Kelvin, Dec 13 2026)
    const level=Math.max(0,Math.min(1,Math.round(v*100)/100));
    stopFade();audio.muted=false;audio.volume=prefs.volume=level;volume.value=String(level);
    mute.setAttribute('aria-pressed','false');mute.textContent='Mute';volumeLabel.textContent=Math.round(level*100)+'%';save();

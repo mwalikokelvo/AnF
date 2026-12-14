@@ -36,23 +36,23 @@ describe('snooze a daily reminder that just went off (local store)', () => {
     assert.equal(upcoming[0].recurring, 'daily');
   });
 
-  it('snoozing a daily reminder before it fires keeps it daily', async () => {
+  it('snoozing a daily reminder before it fires changes nothing (Kelvin, Dec 13 2026)', async () => {
     const start = Date.now();
     await createReminder('walk', start + 60 * 60_000, 'daily');
 
     const res = await snoozeNextReminder(10, start);
-    assert.equal(res.ok, true);
+    assert.equal(res.ok, false);
 
     const snoozed = (await listReminders()).filter((r) => r.message === 'walk');
     assert.equal(snoozed.length, 1);
-    assert.equal(snoozed[0].trigger_at, start + 10 * 60_000);
+    assert.equal(snoozed[0].trigger_at, start + 60 * 60_000);
     assert.equal(snoozed[0].recurring, 'daily');
 
-    // When the snoozed copy fires, tomorrow's daily copy is made as usual.
-    assert.equal((await checkDueReminders(start + 10 * 60_000)).length, 1);
+    // When it fires at its usual time, tomorrow's daily copy is made as usual.
+    assert.equal((await checkDueReminders(start + 60 * 60_000)).length, 1);
     const upcoming = (await listReminders()).filter((r) => r.message === 'walk');
     assert.equal(upcoming.length, 1);
-    assert.equal(upcoming[0].trigger_at, start + 10 * 60_000 + 86_400_000);
+    assert.equal(upcoming[0].trigger_at, start + 60 * 60_000 + 86_400_000);
     assert.equal(upcoming[0].recurring, 'daily');
   });
 

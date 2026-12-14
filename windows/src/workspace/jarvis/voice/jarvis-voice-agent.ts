@@ -1154,6 +1154,35 @@ export class JarvisVoiceAgent {
       const remText = setRemMatch[1].trim().replace(/[.!?]+$/, '');
       if (remText && !/^(?:what|who|where|when|why|how)\b/i.test(remText)) {
         const duration = parseDuration(lower);
+        // Kelvin's decision (Dec 13 2026): a message with its time said after it
+        // ("remind me to pray at 7 am", "remind me about the meeting tomorrow") is set
+        // for that time. A time with no message still asks, below.
+        const after = duration ? null : parseMessageThenTime(remText);
+        if (after) {
+          const parsed = after.clock ? parseTimeOfDay(after.clock) : null;
+          let triggerAt: number;
+          let when: string;
+          if (parsed) {
+            const base = after.tomorrow ? new Date(this.now() + 24 * 60 * 60 * 1000) : new Date(this.now());
+            if (after.tomorrow) base.setHours(0, 0, 0, 0);
+            triggerAt = calculateNextDailyOccurrence(parsed.hours, parsed.minutes, base);
+            when = `at ${formatTimeOfDay(parsed.hours, parsed.minutes)}${after.tomorrow ? ' tomorrow' : ''}`;
+          } else {
+            triggerAt = this.now() + 24 * 60 * 60 * 1000;
+            when = 'tomorrow';
+          }
+          if (!this.context.dryRun) {
+            if (this.context.createReminder) await this.context.createReminder(after.message, triggerAt);
+            else await createReminder(after.message, triggerAt);
+          }
+          return {
+            handled: true,
+            actionName: 'create_reminder',
+            speechReply: `I will remind you ${when} to ${after.message}, sir.`,
+            status: 'success',
+            verified: !this.context.dryRun,
+          };
+        }
         // A day or clock time the fast path above could not place ("remind
         // me tomorrow", "remind me at 7 AM", "remind me to pray at 7 am",
         // "remind me on Friday to call Mum") must not become a one-minute
@@ -1984,7 +2013,7 @@ export class JarvisVoiceAgent {
           const what = result.message ? `"${result.message}"` : 'the reminder';
           return { handled: true, actionName: 'snooze_reminder', speechReply: `Snoozed ${what} for ${minutes} minutes, sir.`, status: 'success', verified: true };
         }
-        return { handled: true, actionName: 'snooze_reminder', speechReply: 'No reminder to snooze right now, sir.', status: 'failure', verified: false };
+        return { handled: true, actionName: 'snooze_reminder', speechReply: "There's nothing to snooze.", status: 'failure', verified: false };
       }
       return { handled: true, actionName: 'snooze_reminder', speechReply: 'Snoozing reminders is not available right now, sir.', status: 'failure', verified: false };
     }
@@ -2646,6 +2675,29 @@ export function parseVolumeRequest(lower: string): VolumeRequest | null {
   }
   if (/^(?:(?:set |make )?(?:the )?)?(?:volume|sound|music)(?: to)? half$/.test(said) || said === 'half volume') return { kind: 'half' };
   return null;
+}
+
+/**
+ * A message followed by its time ("pray at 7 am", "call mum at 7:30 pm", "pray tomorrow at 7 am",
+ * "pray at 7 am tomorrow", "the meeting tomorrow"): the message, the clock word (if any) and
+ * whether "tomorrow" was said. Null when there is no message, no such trailing time, or the
+ * clock is not a time ("pray at 25").
+ */
+const REMINDER_CLOCK = String.raw`\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+(?:oh\s+)?(?:five|ten|fifteen|twenty|thirty|forty|fifty)(?:\s+five)?|\s+o'clock)?(?:\s*(?:am|pm))?`;
+const MESSAGE_THEN_TIME = new RegExp(
+  String.raw`^(.+?)\s+(?:(tomorrow)\s+at\s+(${REMINDER_CLOCK})|at\s+(${REMINDER_CLOCK})(\s+tomorrow)?|(tomorrow))$`,
+  'i',
+);
+export function parseMessageThenTime(remText: string): { message: string; clock: string | null; tomorrow: boolean } | null {
+  const m = MESSAGE_THEN_TIME.exec(remText.trim());
+  if (!m) return null;
+  const message = m[1].trim();
+  // "at 7 am tomorrow" captured without a message leaves only the leading "at": not a message.
+  // No message, only a time ("remind me at 7 am tomorrow", "set a reminder for 7 am tomorrow"): ask.
+  if (!message || /^(?:at|tomorrow)$/i.test(message) || new RegExp(String.raw`^(?:at\s+)?(?:${REMINDER_CLOCK})$`, 'i').test(message)) return null;
+  const clock = m[3] ?? m[4] ?? null;
+  if (clock && !parseTimeOfDay(clock)) return null;
+  return { message, clock, tomorrow: Boolean(m[2] || m[5] || m[6]) };
 }
 
 /** Day or clock words in a reminder that only the time-first fast path can place. */

@@ -201,9 +201,6 @@ describe('reminders: a day or clock time the fast path cannot place is asked abo
     'remind me on Friday to call Mum',
     'remind me next week to pay rent',
     'remind me later',
-    'remind me to pray tomorrow',
-    'remind me to pray at 7 am',
-    'remind me about the meeting tomorrow',
   ];
   for (const said of unplaced) {
     it(`"${said}" creates nothing and asks when`, async () => {
@@ -212,6 +209,20 @@ describe('reminders: a day or clock time the fast path cannot place is asked abo
       assert.equal(o.action, 'reminder_unclear', `${said}: ${o.action} "${o.reply}"`);
       assert.match(o.reply, /When should I remind you/);
       assert.doesNotMatch(o.reply, /Reminder set/);
+    });
+  }
+
+  // Kelvin's decision (Dec 13 2026): a message with its time said after it is set directly.
+  const messageThenTime: Array<[string, string]> = [
+    ['remind me to pray tomorrow', 'createReminder("pray")'],
+    ['remind me to pray at 7 am', 'createReminder("pray")'],
+    ['remind me about the meeting tomorrow', 'createReminder("the meeting")'],
+  ];
+  for (const [said, effect] of messageThenTime) {
+    it(`"${said}" sets its reminder directly`, async () => {
+      const o = await say(said);
+      assert.equal(o.action, 'create_reminder', `${said}: ${o.reply}`);
+      assert.deepEqual(o.effects, [effect]);
     });
   }
 

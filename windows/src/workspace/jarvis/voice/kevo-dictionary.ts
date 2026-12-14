@@ -72,11 +72,17 @@ export function parseDefineRequest(lower: string): string | null {
     new RegExp(`^what does (?:the word )?(${word}) mean$`),
     new RegExp(`^what(?: is|'s) the definition of (?:the word )?(${word})$`),
   ];
-  for (const re of patterns) {
+  for (const [i, re] of patterns.entries()) {
     const m = re.exec(said);
-    if (m && !NOT_A_WORD.has(m[1])) return m[1];
+    if (!m || NOT_A_WORD.has(m[1])) continue;
+    // "What is the meaning of life?" asks about an idea, not a word: the AI answers it
+    // (Kelvin, Dec 13 2026). "define life" and "what does life mean" stay dictionary lookups.
+    if (i === 0 && /^(?:meaning of|what is the meaning of|what's the meaning of)\b/.test(said) && MEANING_IDEA.has(m[1])) return null;
+    return m[1];
   }
   return null;
 }
 
 const NOT_A_WORD = new Set(['this', 'that', 'it', 'these', 'those']);
+/** Ideas people ask the meaning of, which get a short friendly answer rather than a dictionary entry. */
+const MEANING_IDEA = new Set(['life', 'love', 'happiness', 'death', 'existence', 'everything']);
