@@ -1,4 +1,5 @@
 ## Unreleased
+- M3U channels: HLS (.m3u8) channels are labelled and play only where the device supports HLS natively; elsewhere Play explains plainly instead of failing silently. Direct audio channels play as live radio.
 
 - M3U playlist sources (user, Dec 14): Playlists tab gains **Add M3U source** — paste an https .m3u/.m3u8 link (iptv-org github.io or raw form), channels list with search and play through the live-stream player. Desktop fetch goes through Rust safe_fetch playlist kind (https, public hosts, 8 MB cap); spaces pasted into the link are removed; plain-language errors; source can be removed; Online lookups switch respected. Publicly available streams only, nothing downloaded. Tests in windows/tests/m3u-source.test.ts. UNVERIFIED on the user's device; video-only channels may stay silent in the audio player.
 
