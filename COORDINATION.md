@@ -275,12 +275,13 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
-- Bug Fix (Grok, Dec 13 evening, Gradle cache): Kelvin approved on Dec 13 caching Gradle dependencies in the Android workflows (Maven Central HTTP 429). Checking `.github/workflows/android.yml` and `android-emulator-smoke.yml`.
 - Bug Fix (Grok, Dec 13 evening, voice polish): Kelvin approved on Dec 13 the three voice improvements proposed Dec 11: a spoken "I can roll up to 20 dice at a time." reply for more than 20 dice (limit stays 20, "roll a d1" unchanged), spelled-out skip and snooze amounts, and curly apostrophes / trailing commas in commands.
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
 ## Done recently
+
+- Bug Fix (Grok, Dec 13 evening, Gradle cache): Kelvin approved on Dec 13 adding Gradle dependency caching to the Android CI. No workflow change was made or pushed: both Android workflows (`.github/workflows/android.yml` and `android-emulator-smoke.yml`) already cache `~/.gradle/caches` and `~/.gradle/wrapper` with `actions/cache@caa29612` (v5), added Dec 11 in 6a0013ca/be4fd0ae, which are on main. Adding another cache would duplicate it. The cache does work within one PR: staging PR #398 runs restore it ("Cache hit", about 304 MB). It does not help a NEW PR, because GitHub saves a cache from a pull_request run under `refs/pull/N/merge`, and only re-runs of that same PR can restore it. Every Android 429 failure checked after Dec 11 (runs 49037666204, 49177121414, 49178743041, 49178743096) logged "Cache not found for input keys: gradle-Linux-...". PR #405's first runs (49199827737, 49199827778) also missed and saved their own copy under `refs/pull/405/merge`. There is no `gradle-Linux-*` cache under `refs/heads/main`, and the Android workflows only run on pull_request and workflow_dispatch. See Needs attention below.
 
 - Docs and Release Notes (Grok, Dec 13 evening): merging origin/main (152b4bf3, #405/#406) into integration/grok-kevo conflicts in COORDINATION.md only (the "Done recently" Kevo-triage entry: staging has newer Test Writer / Media ad blocking / Gap Recovery entries above it, main added a "Superseded Dec 13" note to the Dec 12 triage line). Merge aborted, not resolved by guesswork; Kevo/Kelvin to resolve (keep both sides). Until then staging lacks main's CHANGELOG.md Unreleased entries (second-brain compile loop, #405) and RELEASE-NOTES-DRAFT.md still says "up to #393" (0.1.67 paused) without #394-#406; both left unchanged. UNVERIFIED which release the post-#393 items ship in.
 
@@ -394,6 +395,10 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 - #349 merged Dec 9 — local artist radio by voice.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
+
+## Needs attention (Grok Bug Fix, Dec 13 evening, Gradle cache)
+
+- Kelvin approved the workflow edit for Gradle dependency caching on Dec 13. It turned out caching was already there (Dec 11, 6a0013ca/be4fd0ae, on main), so no workflow file was changed. Why new PRs still hit Maven Central 429: GitHub only lets a PR restore caches from its own PR ref, its base branch or the default branch. A cache saved by another PR's run can't be restored, and main has never saved a Gradle cache. Possible fixes, none done, each needs Kelvin or Kevo to choose: (a) run "Android packages" once by hand on main (workflow_dispatch). The existing cache step would then save `gradle-Linux-*` under `refs/heads/main`, and new PRs could restore it. This changes no files, but the cache is dropped after 7 days without use, and a change to the Gradle build files makes a new key that main would have to save again. (b) a workflow change so main saves the cache regularly, e.g. a push-to-main or scheduled trigger on an Android workflow. That is a trigger change, which this approval did not cover. UNVERIFIED that the 429s stop until several new-PR Android runs have been seen after a main cache exists.
 
 ## Needs attention (Grok Test Writer, Dec 13 evening, 2026)
 
