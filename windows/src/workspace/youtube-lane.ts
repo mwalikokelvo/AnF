@@ -84,7 +84,7 @@ export function youTubeEmbedUrl(videoId: string, autoplay = true): string {
 
 export function youTubePlaylistEmbedUrl(playlistId: string): string {
   if (!/^[A-Za-z0-9_-]{10,}$/.test(playlistId)) throw new Error('Invalid YouTube playlist id');
-  const params = new URLSearchParams({ list: playlistId, enablejsapi: '1', playsinline: '1', rel: '0', origin: typeof location !== 'undefined' ? location.origin : 'https://www.youtube-nocookie.com' });
+  const params = new URLSearchParams({ list: playlistId, autoplay: '1', enablejsapi: '1', playsinline: '1', rel: '0', origin: typeof location !== 'undefined' ? location.origin : 'https://www.youtube-nocookie.com' });
   return `https://www.youtube-nocookie.com/embed/videoseries?${params}`;
 }
 

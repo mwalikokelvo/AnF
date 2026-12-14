@@ -513,7 +513,7 @@ function searchUrl(i: StreamInstance, q: string, filter: 'music_songs' | 'all'):
     : `${i.url}/search?q=${encodeURIComponent(q)}&filter=${filter}`;
 }
 function streamsUrl(i: StreamInstance, id: string): string {
-  return i.kind === 'invidious' ? `${i.url}/api/v1/videos/${id}?fields=title,author,lengthSeconds,adaptiveFormats` : `${i.url}/streams/${id}`;
+  return i.kind === 'invidious' ? `${i.url}/api/v1/videos/${id}?fields=title,author,lengthSeconds` : `${i.url}/streams/${id}`;
 }
 function playlistUrl(i: StreamInstance, id: string): string {
   return i.kind === 'invidious' ? `${i.url}/api/v1/playlists/${encodeURIComponent(id)}` : `${i.url}/playlists/${id}`;

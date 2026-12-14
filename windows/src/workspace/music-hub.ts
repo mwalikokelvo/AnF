@@ -1280,6 +1280,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   metadata();
   const isEmbed=typeof source==='string'&&(source.includes('youtube-nocookie.com/embed')||source.includes('youtube.com/embed'));
   if(isEmbed){
+   if(document.hidden||studioLayout.classList.contains('drawer-collapsed')||window.innerWidth<=960&&!drawerArt.offsetParent){report('YouTube player is hidden — open the Music tab to play.');return;}
    const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
    if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}','https://www.youtube-nocookie.com');
    setPlaybackState('playing');
@@ -1341,7 +1342,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&isYouTubeEmbedUrl(source))pause();});
- window.addEventListener('message',e=>{if(e.origin!=='https://www.youtube-nocookie.com'||!isYouTubeEmbedUrl(source))return;try{const d=typeof e.data==='string'?JSON.parse(e.data):e.data;if(d?.event==='onStateChange'&&d?.info===0)void run(()=>step(1,true));}catch{}});
+ window.addEventListener('message',e=>{if(e.origin!=='https://www.youtube-nocookie.com'||!isYouTubeEmbedUrl(source))return;try{const d=typeof e.data==='string'?JSON.parse(e.data):e.data;if(d?.event==='onStateChange'&&d?.info===0&&!current?.id.startsWith('stream:ytlist:'))void run(()=>step(1,true));}catch{}});
  new IntersectionObserver(es=>{for(const en of es)if(!en.isIntersecting&&isYouTubeEmbedUrl(source)&&playbackState==='playing')pause();}).observe(drawerArt);
  function pause(){
   sample();
@@ -2794,9 +2795,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;}
      let title='YouTube',artist='YouTube';
      if(ytDirect){try{const oe=await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${ytDirect}&format=json`).then(r=>r.ok?r.json():null);title=oe?.title||title;artist=oe?.author_name||artist;}catch{}}
-     const track:AudioTrack={id:'stream:yt:'+(ytDirect||ytList),title,artist,name:title,album:'YouTube',kind:'music',blob:new Blob(),streamUrl:ytDirect?youTubeEmbedUrl(ytDirect):youTubePlaylistEmbedUrl(ytList!),coverUrl:ytDirect?`https://i.ytimg.com/vi/${ytDirect}/hqdefault.jpg`:undefined,format:'youtube-embed',created:Date.now()};
+     const track:AudioTrack={id:ytDirect?'stream:yt:'+ytDirect:'stream:ytlist:'+ytList,title,artist,name:title,album:'YouTube',kind:'music',blob:new Blob(),streamUrl:ytDirect?youTubeEmbedUrl(ytDirect):youTubePlaylistEmbedUrl(ytList!),coverUrl:ytDirect?`https://i.ytimg.com/vi/${ytDirect}/hqdefault.jpg`:undefined,format:'youtube-embed',created:Date.now()};
      if(!tracks.some(x=>x.id===track.id))tracks.push(track);
-     if(!queue.includes(track.id))queue.push(track.id);
+     if(ytDirect&&!queue.includes(track.id))queue.push(track.id);
      await select(track,true); report('Playing in AnF: '+title); return;
     }
     report('Resolving stream link...');
