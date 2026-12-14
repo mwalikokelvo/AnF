@@ -3205,7 +3205,6 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      button('Remove source',()=>{m3uSource=null;m3uQuery='';m3uRestoreTried=true;try{localStorage.removeItem('anf-m3u-source');}catch{}render();report('M3U source removed.');}),
      m3uSearch,
      h('div',{class:'music-playlists'},...searchChannels(m3uSource.channels,m3uQuery).map(channel=>h('article',{class:'music-card'},
-      ...(channel.logoUrl&&safeHttpsUrl(channel.logoUrl)?[h('img',{src:channel.logoUrl,alt:'',loading:'lazy',width:48,height:48})]:[]),
       h('strong',{text:channel.name}),
       h('span',{text:channel.group||'Live stream'}),
       button('Play',()=>playChannel(channel))
