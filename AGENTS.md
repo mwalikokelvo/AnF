@@ -195,11 +195,11 @@ does not start from it.
 
 - At the start of a task, read `.learn/LESSONS.md`.
 - Append raw notes to `.learn/log.md`. It is append-only and is never treated as rules.
-- Keep one evidence file per lesson in `.learn/evidence/`, linking the PR, commit, failing check, test or Kelvin's words.
+- Keep one evidence file per lesson in `.learn/evidence/`, linking the PR, commit, failing check, test or the user's words.
 - Read `.learn/skills/*` only when the task needs that how-to.
 - Lessons: one principle per line; hard cap of 30 lines; one in, one out.
 - Every lesson links to its evidence file. Unproven lessons are marked UNVERIFIED and are never promoted to rules.
 - Promotion gate: a lesson or `.learn/skills/*` skill is promoted, changed or removed only with linked evidence, on a branch via PR, with green CI and independent review. No free self-editing: never edit `.learn/LESSONS.md`, `.learn/skills/*` or this section directly on a base branch, and never treat a `log.md` note as promoted.
-- Standing rules in `AGENTS.md` are human/Kelvin-only: agents do not add, change or remove them on their own initiative; a Kelvin-directed change still goes through branch/PR, green CI and independent review.
+- Standing rules in `AGENTS.md` are human-only (the user): agents do not add, change or remove them on their own initiative; a user-directed change still goes through branch/PR, green CI and independent review.
 - `.learn/LESSONS.md` and `.learn/skills/*` never override `AGENTS.md`; on conflict `AGENTS.md` wins and the lesson/skill is returned for a gated fix or removal.
 - Every promotion or removal of a lesson or skill adds a dated `.learn/CHANGELOG.md` entry in the same PR, linking its evidence.
