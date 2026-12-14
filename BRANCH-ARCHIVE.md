@@ -1,8 +1,8 @@
 # BRANCH-ARCHIVE.md — AnF
 
-Written by Grok (Audit and Cleanup), Dec 13, 2026 (America/Los_Angeles), for Kelvin's decision to delete the merged/superseded `grok/*` branches.
+Written by Grok (Audit and Cleanup), Dec 13, 2026 (America/Los_Angeles), for the user's decision to delete the merged/superseded `grok/*` branches.
 
-**Status: NO branch has been deleted.** The deletion approval reached this run only second-hand (relayed by another bot), not from Kelvin directly, and deleting remote branches cannot be undone except from this list. The branches below are the ones that qualify for deletion. Once Kelvin confirms directly, each can be deleted with `git push origin --delete <branch>`.
+**Status: NO branch has been deleted.** The deletion approval reached this run only second-hand (relayed by another bot), not from the user directly, and deleting remote branches cannot be undone except from this list. The branches below are the ones that qualify for deletion. Once user confirms directly, each can be deleted with `git push origin --delete <branch>`.
 
 To restore a deleted branch later: `git fetch origin <sha>` is not possible once GitHub garbage-collects it, so restore promptly with `git push origin <sha>:refs/heads/<branch>` from a clone that still has the commit (every SHA below was on origin when this was written).
 

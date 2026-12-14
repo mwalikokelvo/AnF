@@ -3,7 +3,7 @@ name: voice-assistant-rename
 description: Customize an AI voice assistant's identity (wake word, name, capabilities) in a TypeScript/React project. Covers wake word detection, UI label updates, test updates, and build verification.
 category: software-development
 version: 1.0.0
-author: mwalikokelvo
+author: Always&Forever
 license: MIT
 metadata:
   hermes:

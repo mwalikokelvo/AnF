@@ -539,7 +539,7 @@ const CASES: { id: string; turns: { role: string; text: string }[]; expected: st
   "turns": [
    {
     "role": "user",
-    "text": "Spell 'Mwaliko' in the NATO phonetic alphabet"
+    "text": "Spell 'Owner' in the NATO phonetic alphabet"
    }
   ],
   "expected": [

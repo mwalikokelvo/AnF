@@ -1,6 +1,6 @@
 // Music Hub YouTube embed: play/pause, volume and mute reach the iframe, pasted links and picks
 // survive a reload, the oEmbed title lookup cannot hang "Play link", and voice "on YouTube"
-// plays in Music Hub (Kelvin asked Dec 13, 11:28 PM PT). (Grok, Bug Fix)
+// plays in Music Hub (user asked Dec 13, 11:28 PM PT). (Grok, Bug Fix)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

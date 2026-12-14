@@ -137,7 +137,7 @@ html,html[data-theme]{background:var(--bg);color:var(--ink)}`
     version: '1.0.0',
     type: 'theme',
     description: 'Soothing pastel colors, soft lavender accents, and ergonomic contrast.',
-    author: 'mwalikokelvo',
+    author: 'Always&Forever',
     rating: 5890,
     css: `:root,html,html[data-theme],#workspace-root,#workspace-root[data-theme]{
   --bg:#1e1e2e;--side:#181825;--surface:#252538;--panel:var(--surface);

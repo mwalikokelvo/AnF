@@ -125,7 +125,7 @@ export function formatClearReply(removed: number): string {
 
 /**
  * A bare "what's next" / "what is next" / "what's up next", with no mention of the queue or the song.
- * Kelvin (Dec 13, 2026): it is about music only while something is playing; otherwise about the next reminder.
+ * User (Dec 13, 2026): it is about music only while something is playing; otherwise about the next reminder.
  */
 export function isBareWhatsNext(lower: string): boolean {
   return /^what(?:'s| is)(?: up)? next$/.test(bareRequest(lower.toLowerCase()));

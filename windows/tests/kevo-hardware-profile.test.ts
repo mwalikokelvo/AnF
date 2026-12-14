@@ -24,7 +24,7 @@ describe('Kevo Hardware-Aware Model Selection (Phase 6 Step 6.1)', () => {
     });
 
     it('brain choice is deterministic at the 12 GB boundary (readiness gate)', () => {
-      // Kelvin's 8.3 GB integrated-Vulkan laptop: 4B always-on, 9B escalation.
+      // The user's 8.3 GB integrated-Vulkan laptop: 4B always-on, 9B escalation.
       assert.strictEqual(evaluateHardwareTier({ totalRamGb: 8.3 }).recommendedModelId, 'qwen3.5-4b');
       assert.strictEqual(evaluateHardwareTier({ totalRamGb: 12 }).recommendedModelId, 'qwen3.5-4b');
       assert.strictEqual(evaluateHardwareTier({ totalRamGb: 12.1 }).recommendedModelId, 'deepseek-v4-pro-qwen3.5-9b');

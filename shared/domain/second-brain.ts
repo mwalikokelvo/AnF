@@ -1,6 +1,6 @@
 /**
  * Second-brain compile loop — thin core (draft PR #375 design, unpaused
- * by Kelvin Dec 13, 2026).
+ * by the user, Dec 13, 2026).
  *
  * Raw inbox -> compiled local Markdown wiki with backlinks/provenance ->
  * answers from the wiki citing provenance -> good answers saved back to
@@ -8,7 +8,7 @@
  *
  * Privacy hard rule: every install starts empty. Nothing here ships with
  * seed/personal content; pages exist only from items the user dropped in.
- * Kelvin's memory/notes/vault are never bundled, committed, synced or
+ * The user's memory/notes/vault are never bundled, committed, synced or
  * shipped — this module only transforms what it is handed, in memory.
  *
  * Context-budget guardrail: answers retrieve small cited slices under a
@@ -31,7 +31,7 @@ export interface InboxItem {
   sensitivity?: Sensitivity;
   /** Requested status; sensitive pages stay draft until approved. */
   status?: PageStatus;
-  /** Kelvin/user approval — required before a sensitive page goes live. */
+  /** User approval — required before a sensitive page goes live. */
   approved?: boolean;
   /** Extra provenance (e.g. wiki pages an answer was saved from). */
   sources?: string[];

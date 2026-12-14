@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { diceOverLimitRequest, parseDiceRequest } from '../src/workspace/jarvis/voice/kevo-fun';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 
-// Kelvin approved on Dec 13, 2026 the three voice improvements proposed on Dec 11:
+// User approved on Dec 13, 2026 the three voice improvements proposed on Dec 11:
 // a spoken reply for more than 20 dice, spelled-out skip and snooze amounts,
 // and curly apostrophes / trailing commas in commands.
 

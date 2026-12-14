@@ -77,7 +77,7 @@ describe('the recap dialog shows the All time list', () => {
   });
 });
 
-describe('All time totals in hours and minutes (Kelvin, Dec 13, 2026)', () => {
+describe('All time totals in hours and minutes (user, Dec 13, 2026)', () => {
   it('shows hours and minutes from an hour up, and minutes alone under an hour', () => {
     assert.equal(allTimeDurationText((125 * 60 + 30) * 60), '125 h 30 min');
     assert.equal(allTimeDurationText(3600), '1 h 0 min');

@@ -6,7 +6,7 @@
         "type": "theme",
         "entry": "theme.css",
         "description": "Soothing dark pastel colors for AnF.",
-        "author": "mwalikokelvo",
+        "author": "Always&Forever",
         "downloadUrl": "https://raw.githubusercontent.com/mwalikokelvo/AnF/main/marketplace/sample-theme/theme.css",
         "sha256": "aa9a03f57922e927eeaf1940dfe9275faa8aa3a31f144dc1df9dec93349b89e2"
     },
@@ -17,7 +17,7 @@
         "type": "plugin",
         "entry": "index.js",
         "description": "An isolated sample extension with a sidebar action and lifecycle events.",
-        "author": "mwalikokelvo",
+        "author": "Always&Forever",
         "downloadUrl": "https://raw.githubusercontent.com/mwalikokelvo/AnF/main/marketplace/sample-plugin/index.js",
         "sha256": "0795749fa1c0f73ee8659e20869bb1c153b850701a85df113ab59c3f3685f497"
     },

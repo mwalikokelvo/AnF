@@ -261,7 +261,7 @@ fn device_args(use_vulkan: bool) -> &'static [&'static str] {
 const LOW_RAM_BYTES: u64 = 12 << 30;
 
 /// Whether the routine brain must skip Vulkan and launch CPU + mmap+mlock.
-/// Dec 12, 2026 real-load retest on Kelvin's 8.3 GB integrated-GPU laptop:
+/// Dec 12, 2026 real-load retest on the user's 8.3 GB integrated-GPU laptop:
 /// the Vulkan launch used plain mmap (pinning is CPU-only, the device copy
 /// was assumed resident), Windows paged the working set to 0-1 MB with
 /// 0.22 GB free, and a cold routine call produced no token in >273 s.
@@ -354,7 +354,7 @@ fn chat_context_for(profile: &str, input_bytes: usize, long: bool) -> usize {
 }
 
 /// Memory footprint choices for one launch, from measured facts only.
-/// Dec 12, 2026 on Kelvin's 8 GB laptop the 4B working set collapsed to
+/// Dec 12, 2026 on the user's 8 GB laptop the 4B working set collapsed to
 /// 1-108 MB under normal load and a routine call paged for >900 s, so the
 /// routine brain is pinned resident when it fits with room to spare.
 struct LaunchPlan {
@@ -1537,7 +1537,7 @@ mod tests {
     #[test]
     fn low_ram_routine_brain_forces_pinned_cpu() {
         const GIB: u64 = 1 << 30;
-        // Kelvin's laptop (8.3 GB, integrated Vulkan): routine forces CPU,
+        // The user's laptop (8.3 GB, integrated Vulkan): routine forces CPU,
         // where launch_plan pins the 4B; escalation keeps Vulkan-first.
         assert!(force_cpu_resident("balanced", 83 * GIB / 10));
         assert!(force_cpu_resident("fast", 12 * GIB));
@@ -1562,7 +1562,7 @@ mod tests {
         const GIB: u64 = 1 << 30;
         let four_b = 2_912_109_728u64;
         let nine_b = 5_780_092_768u64;
-        // Kelvin's laptop: 7.8 GB RAM, CPU fallback — the 4B pins, the 9B
+        // The user's laptop: 7.8 GB RAM, CPU fallback — the 4B pins, the 9B
         // (also when it is only serving as the routine fallback) never does.
         assert_eq!(launch_plan("balanced", false, 78 * GIB / 10, four_b, Some(4)).load_mode, "mmap+mlock");
         assert_eq!(launch_plan("deepseek-v4-pro-qwen3.5-9b", false, 78 * GIB / 10, nine_b, Some(4)).load_mode, "mmap");

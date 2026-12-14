@@ -76,7 +76,7 @@ export function parseDefineRequest(lower: string): string | null {
     const m = re.exec(said);
     if (!m || NOT_A_WORD.has(m[1])) continue;
     // "What is the meaning of life?" asks about an idea, not a word: the AI answers it
-    // (Kelvin, Dec 13 2026). "define life" and "what does life mean" stay dictionary lookups.
+    // (user, Dec 13 2026). "define life" and "what does life mean" stay dictionary lookups.
     if (i === 0 && /^(?:meaning of|what is the meaning of|what's the meaning of)\b/.test(said) && MEANING_IDEA.has(m[1])) return null;
     return m[1];
   }

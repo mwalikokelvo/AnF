@@ -29,7 +29,7 @@ describe('Kevo dice roll', () => {
     }
   });
 
-  it('rolls 11-20 dice by voice (limit restored to 20, confirmed by Kelvin)', async () => {
+  it('rolls 11-20 dice by voice (limit restored to 20, confirmed by the user)', async () => {
     for (const [said, count] of [['roll 15d6', 15], ['roll 20 dice', 20], ['roll 11 dice', 11]] as const) {
       assert.equal(parseDiceRequest(said)?.count, count, said);
       const res = await new JarvisVoiceAgent({ switchView: () => {} }).processVoiceInput(said);

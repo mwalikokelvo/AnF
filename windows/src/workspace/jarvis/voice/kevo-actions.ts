@@ -347,7 +347,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           reason: 'INVALID_ARGUMENT',
         };
       }
-      // In Music Hub's embed, not the browser (Kelvin approved Dec 13); the browser only where there is no hub.
+      // In Music Hub's embed, not the browser (user approved Dec 13); the browser only where there is no hub.
       if (ctx.playYouTube && !ctx.dryRun) {
         const r = await ctx.playYouTube(q).catch(() => ({ ok: false, title: undefined, reason: undefined }));
         if (r.ok) {

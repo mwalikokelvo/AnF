@@ -44,5 +44,5 @@ dist/
 graphify-out/cache/
 anf/
 
-# Generated code graph (16 MB); regenerate locally, never commit (Kelvin, Dec 13)
+# Generated code graph (16 MB); regenerate locally, never commit (user, Dec 13)
 .codebase-memory/graph.db.zst

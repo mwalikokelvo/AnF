@@ -138,5 +138,5 @@ not yet implemented: it needs the check script committed to the repo, a
 Chrome-for-Testing install in the runner, and a served staging build per
 repo — none of which exists yet. Do not add a workflow file speculatively;
 the sketch is held with the Dec 7 trial notes. Workflow files (`.github/workflows/*`)
-can only be added by Kelvin's hand (the GitHub App has no workflows
+can only be added by the user's hand (the GitHub App has no workflows
 permission), so a CI addition goes through him in any case.

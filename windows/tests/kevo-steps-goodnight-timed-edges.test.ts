@@ -80,7 +80,7 @@ describe('step-by-step explanations', () => {
     clearSession();
   });
 
-  it('says plainly that a question it cannot work out is not maths steps (Kelvin approved Dec 13)', async () => {
+  it('says plainly that a question it cannot work out is not maths steps (user approved Dec 13)', async () => {
     clearSession();
     const agent = agentWith([]);
     const r = await agent.processVoiceInput('Explain step by step how to tie a tie.');

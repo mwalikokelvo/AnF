@@ -36,7 +36,7 @@ describe('snooze a daily reminder that just went off (local store)', () => {
     assert.equal(upcoming[0].recurring, 'daily');
   });
 
-  it('snoozing a daily reminder before it fires changes nothing (Kelvin, Dec 13 2026)', async () => {
+  it('snoozing a daily reminder before it fires changes nothing (user, Dec 13 2026)', async () => {
     const start = Date.now();
     await createReminder('walk', start + 60 * 60_000, 'daily');
 

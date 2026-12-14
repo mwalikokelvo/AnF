@@ -1,6 +1,6 @@
 // Music Hub: the Streaming tab hid the header search box, but the Streaming tab's own search
 // input was lost in the Nov 10 restore (616a933f), so the tab had no search box at all.
-// Kelvin approved the fix Dec 13. (Grok, Bug Fix)
+// User approved the fix Dec 13. (Grok, Bug Fix)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

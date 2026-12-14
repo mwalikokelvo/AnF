@@ -766,7 +766,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
 
   /** Resolve direct YouTube stream URL using multi-instance fallback */
   async resolveYouTubeStream(videoId: string): Promise<ResolvedAudioStream | null> {
-    // Embed lane only: never extract YouTube audio (Dec 13, Kelvin).
+    // Embed lane only: never extract YouTube audio (Dec 13, user).
     try { return { streamUrl: youTubeEmbedUrl(videoId), mimeType: 'youtube-embed', cached: false }; }
     catch { return null; }
   }
