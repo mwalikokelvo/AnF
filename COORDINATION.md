@@ -275,7 +275,7 @@ and on Kelvin's tap; first-run readiness is a release gate (see Queued, top).
 
 ## In flight
 
-- (none)
+- Bug Fix (Grok, Dec 13 evening, voice polish): Kelvin approved on Dec 13 the three voice improvements proposed Dec 11: a spoken "I can roll up to 20 dice at a time." reply for more than 20 dice (limit stays 20, "roll a d1" unchanged), spelled-out skip and snooze amounts, and curly apostrophes / trailing commas in commands.
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
