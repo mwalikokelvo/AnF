@@ -91,7 +91,7 @@ import { askConfirm, askText } from './music-dialogs';
 import {KENYAN_SHELVES,PICKS_KEY,addPick,fetchYouTubeTitle,sendYouTubeCommand,syncYouTubeVolume,youTubePlayerStateOf,youTubeTrackMetadata,isExtractedYouTubeUrl,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,searchSubsonic,streamSubsonic,subsonicReady,connectDemoSubsonic,clearSubsonicSettings,type SubsonicTrack} from './subsonic';
 import {parseM3u,serializeM3u} from './m3u';
-import {fetchM3uSource,searchChannels,type M3uSource} from './m3u-source';
+import {fetchM3uSource,isHlsStream,searchChannels,type M3uSource} from './m3u-source';
 import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RADIO_TAGS,type RadioStation} from './radio';
 import {streamHitKind,type UniversalHit} from './universal-search';
 import {searchAudius,trendingAudius,type AudiusTrack} from './audius';
@@ -834,7 +834,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    const online=await fetchOnlineLyrics({title:current.title,artist:current.artist,album:current.album,duration:current.duration});
    if(online){
     current.lyrics=online;
-    await library.put(current);
+    if(!current.id.startsWith('m3u:'))await library.put(current);
     renderLyrics();
     paintLyrics();
     report('Synced lyrics loaded from LRCLIB.');
@@ -1476,7 +1476,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
      renderLyrics();
      paintLyrics();
     }
-    if(!track.id.startsWith('stream:'))await library.put(track).catch(()=>{});
+    if(!track.id.startsWith('stream:')&&!track.id.startsWith('m3u:'))await library.put(track).catch(()=>{});
    }
   }).catch(()=>{});
  }
@@ -1560,7 +1560,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
      report('Could not play this station live: '+describeStreamError(err));
      source='';
     }
-   }else if(safe&&(needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))){
+   }else if(safe&&track.format!=='hls'&&(needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))){
     try{
      report('Loading audio stream...');
      const fetchedBlob=await loadRemoteAudio(safe,track.format||'audio/mp4');
@@ -3182,11 +3182,13 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    const m3uInput=h('input',{type:'url',placeholder:'https://iptv-org.github.io/iptv/index.m3u','aria-label':'M3U playlist link',value:m3uSource?.url||''});
    const m3uSearch=h('input',{type:'search',placeholder:'Search channels','aria-label':'Search channels',value:m3uQuery});
    m3uSearch.addEventListener('input',()=>{m3uQuery=m3uSearch.value;render();const el=content.querySelector<HTMLInputElement>('[aria-label="Search channels"]');el?.focus();el?.setSelectionRange(el.value.length,el.value.length);});
+   const nativeHls=!!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl');
    const playChannel=(channel:{name:string;group?:string;logoUrl?:string;streamUrl:string})=>{
     if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;}
-    const track:AudioTrack={id:'m3u:'+channel.streamUrl,title:channel.name,artist:channel.group||'Live stream',name:channel.name,album:m3uSource?.name||'M3U source',kind:'music',blob:new Blob([],{type:'audio/mpeg'}),streamUrl:channel.streamUrl,coverUrl:channel.logoUrl,format:'radio',created:Date.now()};
+    const hls=isHlsStream(channel.streamUrl);
+    if(hls&&!nativeHls){report(channel.name+' is an HLS (.m3u8) channel, which this device cannot play yet. Direct audio channels play normally.');return;}
+    const track:AudioTrack={id:'m3u:'+channel.streamUrl,title:channel.name,artist:channel.group||'Live stream',name:channel.name,album:m3uSource?.name||'M3U source',kind:'music',blob:new Blob([],{type:'audio/mpeg'}),streamUrl:channel.streamUrl,coverUrl:channel.logoUrl,format:hls?'hls':'radio',created:Date.now()};
     playTrack(track,[track]);
-    report('Streaming '+channel.name+' live. Video-only channels may stay silent in this player.');
    };
    const m3uPanel=h('section',{class:'music-m3u-source'},
     h('h3',{text:'Add M3U source'}),
@@ -3206,7 +3208,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      m3uSearch,
      h('div',{class:'music-playlists'},...searchChannels(m3uSource.channels,m3uQuery).map(channel=>h('article',{class:'music-card'},
       h('strong',{text:channel.name}),
-      h('span',{text:channel.group||'Live stream'}),
+      h('span',{text:(channel.group||'Live stream')+(isHlsStream(channel.streamUrl)?(nativeHls?' · HLS':' · HLS — not playable on this device yet'):'')}),
       button('Play',()=>playChannel(channel))
      )))
     ]:[])

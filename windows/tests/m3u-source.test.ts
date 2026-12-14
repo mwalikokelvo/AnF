@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeSourceInput, isM3uSourceUrl, fetchM3uSource, searchChannels } from '../src/workspace/m3u-source';
+import { normalizeSourceInput, isM3uSourceUrl, fetchM3uSource, isHlsStream, searchChannels } from '../src/workspace/m3u-source';
 
 const PLAYLIST = `#EXTM3U
 #EXTINF:-1 tvg-logo="https://example.com/a.png" group-title="News, World",Channel One
@@ -62,3 +62,5 @@ test('channel search matches name and group, capped', async () => {
   assert.equal(searchChannels(channels, 'news').length, 1);
   assert.equal(searchChannels(channels, '', 1).length, 1);
 });
+
+test('isHlsStream detects .m3u8 channels only',()=>{assert.equal(isHlsStream('https://x.example/a.m3u8?token=1'),true);assert.equal(isHlsStream('https://x.example/a.mp3'),false);assert.equal(isHlsStream('not a url'),false);});

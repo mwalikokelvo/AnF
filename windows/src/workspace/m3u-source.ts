@@ -86,6 +86,7 @@ export async function fetchM3uSource(raw: string, fetchFn?: FetchFn): Promise<M3
   return { url, name: host, channels };
 }
 
+export function isHlsStream(url:string):boolean{try{return new URL(url).pathname.toLowerCase().endsWith('.m3u8');}catch{return false;}}
 export function searchChannels(channels: M3uChannel[], query: string, limit = 100): M3uChannel[] {
   const q = query.trim().toLowerCase();
   const hits = q
