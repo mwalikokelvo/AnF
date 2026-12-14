@@ -43,3 +43,6 @@ dist/
 # Ephemeral cache & nested copies
 graphify-out/cache/
 anf/
+
+# Generated code graph (16 MB); regenerate locally, never commit (Kelvin, Dec 13)
+.codebase-memory/graph.db.zst
