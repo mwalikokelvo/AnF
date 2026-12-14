@@ -376,6 +376,10 @@ fn log_line(message: String) {
 /// for the *same* arguments as the island (see `additionalBrowserArgs` in
 /// tauri.conf.json) — a mismatch makes the second window come up blank, with no
 /// error anywhere.
+/// Injected into every frame of the workspace window; it acts only inside
+/// YouTube player frames, where it keeps ads from playing (see the script).
+const MEDIA_AD_SHIELD: &str = include_str!("media_ad_shield.js");
+
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 
 /// In a dev build the pages are served by Vite, so the second window needs the
@@ -661,6 +665,8 @@ pub fn run() {
             }
             let win = WebviewWindowBuilder::new(&handle, "workspace", workspace_url)
                 .additional_browser_args(BROWSER_ARGS)
+                // Ad blocking for media the Music Hub embeds (YouTube player frames); always on.
+                .initialization_script_for_all_frames(MEDIA_AD_SHIELD)
                 .data_directory(settings::local_dir().join("webview-v014"))
                 .title("Workspace — AnF")
                 .inner_size(820.0, 760.0)
