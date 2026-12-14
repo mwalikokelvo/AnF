@@ -274,9 +274,11 @@ export function answerFromWiki(pages: WikiPage[], query: string, opts: { budgetC
   for (const { page } of scored) {
     const remaining = budgetChars - usedChars;
     if (remaining < 120) { truncated = true; break; }
-    const excerpt = excerptFor(page, terms, Math.min(remaining, 900));
-    citations.push({ title: page.title, slug: page.slug, sources: page.provenance.map((p) => p.source), excerpt });
-    usedChars += excerpt.length;
+    const sources = page.provenance.map((p) => p.source);
+    const overhead = page.title.length + sources.join(', ').length + 16;
+    const excerpt = excerptFor(page, terms, Math.max(60, Math.min(remaining - overhead, 900)));
+    citations.push({ title: page.title, slug: page.slug, sources, excerpt });
+    usedChars += excerpt.length + overhead;
     if (citations.length >= 5) { truncated = scored.length > 5; break; }
   }
   const text = citations.map((c) => `${c.excerpt} [${c.title} — source: ${c.sources.join(', ')}]`).join('\n\n');
