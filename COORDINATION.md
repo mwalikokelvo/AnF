@@ -135,6 +135,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: Quiet large current line, muted next line; synthetic three-line lyric at desktop and mobile widths; Kelvin’s real playback unverified.
 
 ### 3. Guard against duplicate tool names
+- Status: In flight (Grok Test Writer, Dec 14 early, on `integration/grok-kevo`).
 - Outcome: Keep tool names in the native registry unique with a focused regression check.
 - Pass/fail: A deterministic test fails if the existing native AI tool registry sends duplicate names; injecting a duplicate must fail while current unique schema passes.
 - Research: Dec. 12 Test Writer proposal; kevo-actions.ts; distinct from staged routing/look-alike tests in #398. [OpenAI function calling](https://platform.openai.com/docs/guides/function-calling) for tool names; check whether an equivalent guard now exists before claiming.
