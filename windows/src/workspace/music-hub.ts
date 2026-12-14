@@ -3910,7 +3910,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    return { ok: true, count: list.length };
   },
   /**
-   * Ctrl+K universal search (Kelvin approved Dec 14): the library, playlists, subscribed podcasts, live radio and every
+   * Ctrl+K universal search (user approved Dec 14): the library, playlists, subscribed podcasts, live radio and every
    * streaming source searchMultiSource covers. Each hit plays in place; the caller groups and ranks them.
    */
   universalSearch: async (query: string): Promise<UniversalHit[]> => {

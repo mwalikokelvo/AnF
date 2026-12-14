@@ -82,6 +82,18 @@ async function getOrCreateVaultKey(db: IDBDatabase): Promise<CryptoKey | null> {
   return saved ? key : null;
 }
 
+/** True only for the starter appointment seeded by versions before Dec 2026. */
+function isGeneratedStarter(a: BookedAppointment): boolean {
+  return typeof a?.id === 'string'
+    && /^cal-\d+$/.test(a.id)
+    && a.title === 'AnF Architecture & Product Review'
+    && a.attendeeName === 'Engineering Lead'
+    && a.attendeeEmail === 'lead@coucou.internal'
+    && a.timeStr === '10:00'
+    && a.durationMinutes === 30
+    && a.notes === 'Review native Cap and Cal.com integration milestones.';
+}
+
 export class CalDeskManager {
   private appointments: BookedAppointment[] = [];
   private listeners: (() => void)[] = [];
@@ -90,24 +102,7 @@ export class CalDeskManager {
   private cancelledIds = new Set<string>();
 
   constructor() {
-    this.appointments = this.defaultStarter();
     void this.hydrate();
-  }
-
-  private defaultStarter(): BookedAppointment[] {
-    return [
-      {
-        id: 'cal-' + Date.now(),
-        title: 'AnF Architecture & Product Review',
-        attendeeName: 'Engineering Lead',
-        attendeeEmail: 'lead@coucou.internal',
-        dateStr: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
-        timeStr: '10:00',
-        durationMinutes: 30,
-        notes: 'Review native Cap and Cal.com integration milestones.',
-        createdAt: Date.now(),
-      },
-    ];
   }
 
   private async hydrate(): Promise<void> {
@@ -141,7 +136,12 @@ export class CalDeskManager {
     } catch {}
   }
 
-  private mergeHydrated(parsed: BookedAppointment[]): void {
+  private mergeHydrated(stored: BookedAppointment[]): void {
+    // Drop the old made-up starter appointment that earlier versions saved along
+    // with real bookings. Only an untouched generated seed matches: its id has no
+    // random suffix (user bookings are `cal-<time>-<rand>`), plus its exact
+    // title, attendee and notes.
+    const parsed = stored.filter(a => !isGeneratedStarter(a));
     if (!this.dirty) {
       this.appointments = parsed;
       return;

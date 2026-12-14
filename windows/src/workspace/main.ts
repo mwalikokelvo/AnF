@@ -396,6 +396,24 @@ const jarvisActionContext: JarvisActionContext = {
       quickNote.open();
     },
     saveQuickNote:async text=>captureDaily(`\n\n[Kevo Note] ${text}`),
+    // "in my packing note, add sunscreen after towels": saved only when one note and one line match (kevo-note-insert.ts).
+    insertInNote:async req=>{
+      const {matchNotes,insertAfterLine}=await import('./jarvis/voice/kevo-note-insert');
+      await saveProject();
+      const entries=await invoke<Entry[]>('workspace_list_projects',{query:''});
+      const hits=matchNotes(entries.map(e=>e.name),req.note);
+      if(hits.length===0)return {kind:'no-note',note:req.note};
+      if(hits.length>1)return {kind:'many-notes',names:hits.map(i=>entries[i].name)};
+      const p=await invoke<Project>('workspace_load_project',{id:entries[hits[0]].id});
+      const out=insertAfterLine(p.draft||'',req.anchor,req.text);
+      if(out.kind==='no-anchor')return {kind:'no-anchor',note:p.name,anchor:req.anchor};
+      if(out.kind==='many-anchors')return {kind:'many-anchors',note:p.name,anchor:req.anchor,lines:out.lines};
+      p.draft=out.draft;
+      const saved=await invoke<Project>('workspace_save_project',{project:p,expectedRevision:p.revision});
+      if(saved.id===projectId){draft.value=saved.draft;projectRevision=saved.revision;lastSavedSignature=JSON.stringify(snapshot());writing?.refresh(projectId);}
+      await refreshProjects();
+      return {kind:'inserted',note:p.name,text:req.text,anchor:req.anchor};
+    },
     openApp:name=>invoke<string>('open_installed_app',{name}),
     // Kevo's own short, streamed answer: no document instructions or project memory, and its own cancel,
     // so it is quick and never interrupts (or is interrupted by) work in the other views.

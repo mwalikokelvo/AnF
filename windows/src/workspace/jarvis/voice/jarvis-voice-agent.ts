@@ -103,6 +103,7 @@ import { kevoLinkBus } from '../kevo-link-bus';
 import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from './kevo-routines';
 import { isTimerLeftRequest, formatTimersLeft, type RunningTimer } from './kevo-timer-left';
 import { parseConversionRequest } from './kevo-unit-convert';
+import { parseNoteInsert, formatNoteInsertReply, type NoteInsertRequest, type NoteInsertResult } from './kevo-note-insert';
 
 export type JarvisAskAiResult =
   | string
@@ -183,6 +184,8 @@ export interface JarvisActionContext {
   openApp?: (name: string) => Promise<string>;
   openQuickCapture?: () => void;
   saveQuickNote?: (text: string) => Promise<void>;
+  /** Puts `text` on a new line right after the one line matching `anchor` in the named saved note; writes nothing unless both match exactly once. */
+  insertInNote?: (request: NoteInsertRequest) => Promise<NoteInsertResult>;
   /** Remembers a persistent fact in Kevo memory. */
   rememberFact?: (fact: string, category?: string) => Promise<unknown>;
   /** Lists remembered facts from Kevo memory. */
@@ -1276,6 +1279,23 @@ export class JarvisVoiceAgent {
         status: res.ok ? 'success' : 'failure',
         verified: res.ok,
       };
+    }
+
+    // "in my packing note, add sunscreen after towels": a new line right after the named line of a saved note.
+    // Before the shopping fast path, whose "put X in my ..." would otherwise not match and fall through to the AI.
+    const noteInsert = parseNoteInsert(text);
+    if (noteInsert) {
+      if (!this.context.insertInNote) {
+        return { handled: true, actionName: 'insert_in_note', speechReply: 'Editing a saved note is not available right now, sir.', status: 'failure', verified: false };
+      }
+      let res: NoteInsertResult;
+      try {
+        res = await this.context.insertInNote(noteInsert);
+      } catch (err) {
+        res = { kind: 'failed', message: err instanceof Error ? err.message : String(err) };
+      }
+      const ok = res.kind === 'inserted';
+      return { handled: true, actionName: 'insert_in_note', speechReply: formatNoteInsertReply(res), status: ok ? 'success' : 'failure', verified: ok };
     }
 
     // Fast path for shopping / grocery list

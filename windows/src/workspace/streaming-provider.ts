@@ -1384,7 +1384,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
       add(spItems[i]);
     }
 
-    // Ad-free sources first, YouTube last (Kelvin, Dec 14).
+    // Ad-free sources first, YouTube last (user, Dec 14).
     return rankAdFreeFirst(merged).slice(0, limit);
   }
 

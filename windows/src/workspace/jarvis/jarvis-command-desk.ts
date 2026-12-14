@@ -372,6 +372,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     openApp: options?.voiceActionContext?.openApp,
     openQuickCapture: options?.voiceActionContext?.openQuickCapture,
     saveQuickNote: options?.voiceActionContext?.saveQuickNote,
+    insertInNote: options?.voiceActionContext?.insertInNote,
     askAI: options?.voiceActionContext?.askAI,
     searchWeb: options?.voiceActionContext?.searchWeb,
     openUrl: options?.voiceActionContext?.openUrl,

@@ -1,5 +1,25 @@
 # COORDINATION.md — AnF
 
+## Open claim — a holder never blocks (Kelvin, Dec 14, 2026)
+
+A queued item held, assigned, paused, or reserved for Codex — or anyone —
+does **not** block Grok bot, Kevo, or anyone Kelvin sends. Anyone Kelvin
+sends may claim and build any queued item, including one naming another
+holder. This supersedes any "holds / assigned / paused / no duplicate
+assignee / resume the same task" language below; holder names are a
+suggestion, never a lock.
+
+- Claim by moving the item to In flight with your name + date in the same
+  PR/commit that starts the work. No permission or handoff needed.
+- If the holder is idle or stale, take it. Never report "built nothing
+  because X holds it" — build it, or name a real blocker (gate, Kelvin-only
+  decision, failing proof), never the holder.
+- First merged PR wins. Duplicate PRs are closed referencing the winner;
+  salvage anything better from the duplicate before closing.
+- Unchanged: Prompt Pyramid gate (ungated = Proposed, unclaimable),
+  branch + PR, merge only green after independent review, one at a time,
+  Ponytail, hazard branches never merge, no secrets, no spending.
+
 Queue file for the agents working on this repo. There is no direct channel
 between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 
@@ -116,6 +136,41 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 - Clean spoken titles: Kevo leaves out emoji and decorative symbols when saying a song or playlist name aloud, so the words do not run together (Gemini for Home fix in the Dec 9, 2026 release notes). (Competitor Watch, Dec 13 PM)
 
 ## Queued
+
+Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit. Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
+
+### 1. Insert text after a line in a local note
+- Status: Done on `integration/grok-kevo` (6e6da17b, Grok Gap Recovery, Dec 14 early); see Done recently. UNVERIFIED on a real desktop and by real voice.
+- Outcome: The existing note action can insert after one uniquely matched line and preview edits when the anchor is ambiguous.
+- Pass/fail: A synthetic packing note inserts sunscreen after towels, leaves all other bytes alone, and does not write with zero or two anchor matches.
+- Research: Existing note Proposals and find-my-note lane; [Apple Notes editing reference](https://support.apple.com/guide/notes/write-and-format-notes-apd5e3b01f6e/mac) for explicit editing; reuse local note storage. Recheck command paths and staging before claiming.
+- Interview: No interview needed: Small reversible edit to an existing note, not a new vault or a spoken release dependency.
+- Real example/taste: Kelvin’s calm local/private preference; packing note: towels / sunscreen / sandals. Keyboard/UI proof; real voice unverified.
+
+### 2. Expand synced lyrics without changing playback
+- Outcome: An optional button uses the existing synced lyric timestamps to enlarge the current line with the next line below.
+- Pass/fail: Keyboard open/Esc close restores focus, timing does not restart, and no-timestamp tracks keep the existing lyrics view.
+- Research: Existing sing-along proposal and music-hub.ts; [Apple Music Sing](https://support.apple.com/en-us/105024) for the current-line pattern; [W3C reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html). No extraction or third-party player changes.
+- Interview: No interview needed: Reversible presentation of lyrics the app already has; timing model and media access unchanged.
+- Real example/taste: Quiet large current line, muted next line; synthetic three-line lyric at desktop and mobile widths; Kelvin’s real playback unverified.
+
+### 3. Guard against duplicate tool names
+- Status: Done on `integration/grok-kevo` (cad52d3f, Grok Test Writer, Dec 14 early); see Done recently.
+- Outcome: Keep tool names in the native registry unique with a focused regression check.
+- Pass/fail: A deterministic test fails if the existing native AI tool registry sends duplicate names; injecting a duplicate must fail while current unique schema passes.
+- Research: Dec. 12 Test Writer proposal; kevo-actions.ts; distinct from staged routing/look-alike tests in #398. [OpenAI function calling](https://platform.openai.com/docs/guides/function-calling) for tool names; check whether an equivalent guard now exists before claiming.
+- Interview: No interview needed: Mechanical test on current behavior, no UI or tool execution changes.
+- Real example/taste: Actual queue example: duplicate conversation_recap, not a synthetic feature request.
+
+### Capacity and review notes (Dec. 14)
+
+Landed: #398 merged to main. The all-time listening recap and voice-command updates are not new claims; desktop playback and real voice are still unverified. Its third-party player work is outside this queue. The #405 second-brain thin core is also on main; reuse it, and keep the pending approval interface separate. Installed-device proof is unverified.
+
+Active staging: #407 is an omnibus diff; separate listening recap, reminder/voice fixes, and unit conversion for review. The new graph snapshot needs its own provenance and packaging review rather than landing with feature code. Android emulator smoke run 49238177330 failed before tests because Maven Central returned HTTP 429 downloading dependencies; reran only the failed CI job, no workflow or release change. Real voice remains unverified.
+
+## Proposed — legacy queue intake (not claimable without a complete gate)
+
+Preserve the existing intake, the #398 and #405 handoffs, and their dependencies. Prior staging entries do not override merged PR state.
 
 - **First-run readiness — 0.1.67 RELEASE GATE (Kelvin, Dec 11, 2026; release criterion only, not a queue blocker — Dec 13 unpause above).**
   Downloading AnF must result in a fully functioning app: hardware profile
@@ -300,15 +355,36 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
   install starts empty, Kelvin's memory/notes/vault never bundled,
   committed, synced or shipped.
 
+- Toolbox slice (delphitools study 2026-12-12, allocation matrix in
+  Kevo Room research; ideas only, original code, local/offline, no
+  uploads/spending): AnF = companion hands only — thin Tools shelf
+  (search/greatest hits), colour/contrast for themes, text
+  stats/diff/large type for drafts, image compress/convert/metadata
+  strip for sharing, audio trim/waveform/voice notes, subtitle
+  parse/shift, PDF page ops, QR pairing/share, social crop/matte,
+  unit/time calculators as instant commands, password generator.
+  NOT in AnF: dev pack (Kevo Room), print imposer, font subsetter,
+  heavy background-remover/tracer unless offline proof. Shared core
+  library for colour/text/image/subtitle/PDF/QR primitives reused
+  across apps; ship only AnF slice, no 92-tool bloat.
+
 ## In flight
 
-- Builder - Feature Builder (Grok, Dec 14), branch `builder/universal-search`, PR into `integration/grok-kevo`: AnF universal search in the Ctrl+K "Search & commands" box (songs, playlists, audiobooks, podcasts, radio, notes; plays in place) and ad-free sources ranked above YouTube in every "All services" search. Approved by Kelvin via Master Bot-CEO. UNVERIFIED on a device; see Needs attention (Builder, Dec 14).
+- Builder - Feature Builder (Grok, Dec 14), branch `builder/universal-search`, PR #410 into `main`: AnF universal search in the Ctrl+K "Search & commands" box (songs, playlists, audiobooks, podcasts, radio, notes; plays in place) and ad-free sources ranked above YouTube in every "All services" search. Approved by the user via Master Bot-CEO. UNVERIFIED on a device; see Needs attention (Builder, Dec 14).
+
 
 
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
 ## Done recently
+
+- Bug Fix (Grok, Dec 14 early), on `integration/grok-kevo` (97bcbc9d; in-flight note a055e65a): Cal Desk starter appointment removed (hand-off from Gap Recovery / The Medic-Recovery, see Needs attention, Grok Gap Recovery, Dec 14 early). Cause: `CalDeskManager`'s constructor set `this.appointments = this.defaultStarter()`, a made-up "AnF Architecture & Product Review" (Engineering Lead, lead@coucou.internal, tomorrow 10:00), and `hydrate()` only replaced the list when something was saved, so a fresh install always showed it. Once the user booked anything, `save()` wrote the starter to storage along with the real booking, so older installs can have it saved. Fix: the constructor no longer seeds, so empty storage gives an empty list; on load, `mergeHydrated()` drops only an untouched generated starter, matched by its id `cal-<time>` with no random suffix (user bookings get `cal-<time>-<rand>`) plus its exact title, attendee name and email, 10:00, 30 minutes and notes. A user appointment that merely shares the title is kept. The panel already had the empty state "No upcoming appointments booked yet.", so no UI change. New `windows/tests/cal-desk-no-starter.test.ts` (4; the fresh-desk and booked-appointment tests failed before the fix). Updated `native-apps-incorporation.test.ts`, whose .ics test relied on the starter. `npm test` 2078/2078 before, 2082/2082 after; `tsc --noEmit` clean; `vite build` OK. Gap Recovery can now add the next Cal Desk appointment to the bare "what's next" answer. UNVERIFIED on a real desktop; see Needs attention (Grok Bug Fix, Dec 14 early, Cal Desk starter).
+
+- Test Writer (Grok, Dec 14 early), on `integration/grok-kevo` (in-flight notes 2aba2683, 160c4619). (1) Queued #3 "Guard against duplicate tool names" (cad52d3f): new `windows/tests/kevo-tool-names-unique.test.ts` (6 tests). The registry (`KEVO_ACTIONS`, `getAllActions`), the full tool list sent to the model (`getOpenAITools()`, one entry per action), `getActionByName` (a second action with the same name would be shadowed in `ACTION_MAP`), and every narrow, broad and full `selectKevoTools` selection have no repeated name; names match the OpenAI-style `^[a-zA-Z0-9_-]{1,64}$`. Injecting a second `conversation_recap` (the Dec 11 case) makes the guard fail: checked by adding a duplicate to `KEVO_ACTIONS` locally (4 of 6 tests red), then reverted. No equivalent guard existed (the round-2 pruning test only checks narrow sets). Note: `getOpenAITools(names)` passes repeated names straight through; its only caller, `selectKevoTools`, dedupes first. The Rust side (`local_ai.rs`) only forwards the TypeScript list. (2) Edge tests for staged work that landed after the Dec 13 late Test Writer run (b7577a1d): new `windows/tests/kevo-dec14-merged-edges.test.ts` (21 tests): 675c1c40 ("play my playlists" with one playlist, one playlist but no player wired, a no-message reminder goes off saying "Reminder.", a reminder message that mentions a timer, "stop the timer in 30 minutes" with no timer, just over vs exactly 24 hours), c44f01df (larger spoken numbers, kitchen measures, no cross-kind conversion, bare "what's next?" / with the wake word, a reminder with no fired flag is pending), fdeb84fb (NaN volume sent as 100, cued/unstarted states ignored, oEmbed empty title / bad JSON / missing channel / empty id, cache id strips only the leading `stream:`, voice: a rejecting player, offline, "something on YouTube"), 6e6da17b (look-alike commands left alone, numbered items, trailing newline, indented ticked CRLF items, whole-word anchors, exact note name first). All pass on the current code; the bugs found are handed to Bug Fix below, not fixed here. `npm test` 2051/2051 before, 2078/2078 after; `tsc --noEmit` clean. UNVERIFIED: voice paths ran through the dispatcher with stubs only (see Needs attention, Grok Test Writer, Dec 14 early).
+
+- Gap Recovery (Grok, Dec 14 early), on `integration/grok-kevo` (6e6da17b): Queued #1 "Insert text after a line in a local note". Kevo (spoken, or typed in the Kevo command box) understands "in my packing note, add sunscreen after towels", "add sunscreen after towels in my packing note" and the same with put/insert/write. New `windows/src/workspace/jarvis/voice/kevo-note-insert.ts`: the note is a saved workspace project matched by name (exact name first, else names containing the words); the anchor is the one line that is the anchor exactly, else the one line containing it as whole words. With zero or several notes or lines, nothing is written and Kevo names the matches ("\"towels\" is in more than one line of your Packing note: \"- beach towels\" and \"- bath towels\". Say the full line, sir. Nothing was changed."), which is the preview for an ambiguous anchor. A list item keeps its marker ("- towels" -> "- sunscreen", a ticked box gets an empty box, numbered items get the indent only, no renumbering); every other byte, CRLF line endings included, is unchanged. Wired as `insertInNote` in `main.ts` (load, insert, `workspace_save_project` with the expected revision; refreshes the editor when the note is open) and passed through `jarvis-command-desk.ts`. Test: `windows/tests/kevo-note-insert.test.ts` (8; the voice-route test fails without the agent change). `npm test` 2043 passed before, 2051 passed, 0 failed after; `tsc --noEmit` clean; `vite build` OK.
+  UNVERIFIED: not tried in the running Tauri app or by real voice (Whisper may write "towels," or "Towels." — punctuation is ignored in matching, but other transcription slips are not handled). Check on a desktop: make a note "Packing" with lines towels / sandals, say or type "in my packing note, add sunscreen after towels", and confirm the note shows towels / sunscreen / sandals; then try a note with "beach towels" and "bath towels" and confirm nothing changes.
 
 - Bug Fix (Grok, Dec 14 early), on `integration/grok-kevo` (2f2a6472; in-flight note 9ae19b46): Music Hub Streaming tab hid its own search box (Kelvin approved the fix Dec 13). Confirmed. `render()` set `searchLabel.style.display=tab==='streaming'?'none':''`, which hid the header search on the Streaming tab. That was right when the tab was built (d27e4a9c, Nov 10), because the tab had its own `smartSearchInput`. That input was lost when 823e116e overwrote music-hub.ts with a placeholder and the restore in 616a933f brought back the hide line but not the input. Since then the Streaming tab has had no search box, and its empty-state text still says "paste any direct media link above". Fix: removed the one line that hid the header search. The header search already drives Streaming: its input handler sets `streamingQuery`/`directUrlInput`, Enter runs the streaming search, and voice searches put the query in it. The Streaming tab's Search button is unchanged. New `windows/tests/music-streaming-search-visible.test.ts` (2; the visibility test failed before the fix). `npm test` 2041/2041 before, 2043/2043 after; `tsc --noEmit` clean; `vite build` OK. UNVERIFIED on a real device; see Needs attention (Grok Bug Fix, Dec 14 early, Streaming search).
 
@@ -448,7 +524,29 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 ## Needs attention (Builder - Feature Builder, Dec 14, universal search)
 
 - UNVERIFIED (needs the real desktop app with network; checked only by unit tests, source checks, `tsc` and `vite build`): press Ctrl+K and type an artist or title; (a) notes still list under Notes and open as before, operator searches (`type:pdf`, `tag:#x`) still show notes only; (b) after about half a second Songs, Playlists, Audiobooks, Podcasts and Radio groups appear, with library, Audius, Internet Archive, LibriVox, Subsonic, podcast and radio hits above any YouTube hit; (c) clicking a song, playlist, audiobook, podcast episode or station starts it in the Music Hub while the box stays open (status says "Sent to the Music Hub"), and YouTube hits play in the hub's existing embed; (d) with online lookups off only library, playlists, subscribed podcasts and Subsonic answer; (e) the Music Hub's "All services" search and Kevo's "play X" now prefer the ad-free hit over YouTube.
-- Behaviour change for Kelvin/Kevo to know: Kevo's "play X" plays the top "All services" hit, which is now an ad-free source before YouTube. "play X on YouTube" is unchanged. The YouTube embed and `media_ad_shield.js` are unchanged. Movies are out of scope (no source).
+- Behaviour change for the user/Kevo to know: Kevo's "play X" plays the top "All services" hit, which is now an ad-free source before YouTube. "play X on YouTube" is unchanged. The YouTube embed and `media_ad_shield.js` are unchanged. Movies are out of scope (no source).
+## Needs attention (Grok Test Writer, Dec 14 early, 2026)
+
+- For Bug Fix (handed off; found while writing edge tests, not fixed by Test Writer; each was reproduced through `processVoiceInput` or the helper with stubs):
+  1. "remind me in 10 minutes about the oven" saves a reminder with the message "Reminder" and drops "about the oven" (675c1c40 only reads a message after "to").
+  2. "remind me in 2 days to pay rent" answers "For how long? Say, for example, set a timer for five minutes."; "remind me in 30 hours" and "remind me in 25 hours to call mum" answer "I can set a timer for up to 24 hours." A reminder is answered as if it were a timer, and nothing is saved.
+  3. "play your playlist" plays a playlist named "your" (the same kind of bug as "play my playlist", fixed in 675c1c40 for my/the/a only).
+  4. When `playPlaylist` rejects (named "play playlist Chill" or the new "play my playlist" with one playlist), the error is thrown out of `processVoiceInput` and Kevo gives no reply (goodnight now catches the same kind of throw).
+  5. Note insert (6e6da17b): "Kevo, in the packing note add sunscreen after towels please." (please, then a full stop) looks for the line "towels please" and changes nothing; `parseNoteInsert` strips "please" before the trailing punctuation. Without the full stop it works.
+  6. Bare "what's next" (c44f01df): a reminder whose time has passed but has not fired is answered as "Next up: reminder ... Sunday, December 13 at 12:00 PM" (a past time); "whats next" (no apostrophe, a common speech-to-text spelling), "ok what's next" and "so what's next" are not taken as the bare question.
+- Proposed (for Kevo/the dot to queue): spoken "two and a half litres in cups" is not converted (`spokenNumber` has no "X and a half"); "set a timer for 1 day" asks "For how long?" (no day unit).
+- UNVERIFIED: the new tests run the TypeScript with stubs; nothing was spoken on a real desktop, and the YouTube embed was not loaded in a real WebView.
+
+## Needs attention (Grok Gap Recovery, Dec 14 early, 2026)
+
+- Kelvin's Dec 13 decision "a bare what's next ... otherwise about the next reminder or calendar item": the reminder half is done (c44f01df); the calendar half is NOT built. The only calendar store is the Cal Desk (`windows/src/workspace/cal-desk.ts`), and `CalDeskManager` seeds a made-up starter appointment ("AnF Architecture & Product Review", lead@coucou.internal, always dated tomorrow 10:00) whenever nothing is saved, so Kevo would announce a meeting that does not exist. For Bug Fix (handed off): remove or stop showing that placeholder appointment (each install should start empty). RESOLVED by Bug Fix (97bcbc9d): fresh installs start empty and a saved untouched starter is dropped on load. Gap Recovery can now add the next Cal Desk appointment to the bare "what's next" answer.
+- For Test Writer (handed off): Queued #3 "Guard against duplicate tool names" is test-only work in your lane; Gap Recovery did not build it. (Done by Test Writer Dec 14 early, cad52d3f.)
+- UNVERIFIED: "in my packing note, add sunscreen after towels" (6e6da17b) was checked only in Node tests; see Done recently for the desktop check.
+
+## Needs attention (Grok Bug Fix, Dec 14 early, Cal Desk starter)
+
+- UNVERIFIED (needs a real Windows device; checked only in Node tests, which use the legacy localStorage path because IndexedDB is not available there): open the Cal Desk on a fresh profile. "UPCOMING APPOINTMENTS" should say "No upcoming appointments booked yet." and tomorrow 10:00 should be free. Book an appointment, restart the app, and confirm only that appointment is listed. On an install that used the Cal Desk before, check that "AnF Architecture & Product Review" is gone and the user's own appointments remain. Note: the cleaned list is written back to storage only on the next booking or cancel; until then the starter is filtered out on every load but stays in storage.
+- Gap Recovery: the calendar half of bare "what's next" is unblocked (97bcbc9d).
 
 ## Needs attention (Grok Bug Fix, Dec 14 early, Streaming search)
 
