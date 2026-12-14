@@ -525,6 +525,7 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 
 - UNVERIFIED (needs the real desktop app with network; checked only by unit tests, source checks, `tsc` and `vite build`): press Ctrl+K and type an artist or title; (a) notes still list under Notes and open as before, operator searches (`type:pdf`, `tag:#x`) still show notes only; (b) after about half a second Songs, Playlists, Audiobooks, Podcasts and Radio groups appear, with library, Audius, Internet Archive, LibriVox, Subsonic, podcast and radio hits above any YouTube hit; (c) clicking a song, playlist, audiobook, podcast episode or station starts it in the Music Hub while the box stays open (status says "Sent to the Music Hub"), and YouTube hits play in the hub's existing embed; (d) with online lookups off only library, playlists, subscribed podcasts and Subsonic answer; (e) the Music Hub's "All services" search and Kevo's "play X" now prefer the ad-free hit over YouTube.
 - Behaviour change for the user/Kevo to know: Kevo's "play X" plays the top "All services" hit, which is now an ad-free source before YouTube. "play X on YouTube" is unchanged. The YouTube embed and `media_ad_shield.js` are unchanged. Movies are out of scope (no source).
+
 ## Needs attention (Grok Test Writer, Dec 14 early, 2026)
 
 - For Bug Fix (handed off; found while writing edge tests, not fixed by Test Writer; each was reproduced through `processVoiceInput` or the helper with stubs):
