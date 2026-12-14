@@ -336,6 +336,8 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 
 ## In flight
 
+- Test Writer (Grok, Dec 14 early): edge tests for what landed on staging after the Dec 13 late Test Writer run (Bug Fix 675c1c40 voice bugs, Gap Recovery c44f01df what's next / spoken conversion, Bug Fix fdeb84fb YouTube embed). No Test Writer item in Queued.
+
 
 
 
