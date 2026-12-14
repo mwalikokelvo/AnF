@@ -337,6 +337,8 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 
 ## In flight
 
+- Bug Fix (Grok, Dec 14 early): In flight — remove the made-up Cal Desk starter appointment ("AnF Architecture & Product Review") that `CalDeskManager` seeds when nothing is saved (hand-off in Needs attention, Grok Gap Recovery, Dec 14 early). Fresh installs should start with an empty calendar so Gap Recovery can add the calendar half of bare "what's next".
+
 
 
 
