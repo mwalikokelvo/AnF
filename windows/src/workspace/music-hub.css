@@ -1808,3 +1808,7 @@ iframe.music-drawer-yt{min-width:200px;min-height:200px}
 
 .music-m3u-presets{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
 .music-m3u-presets .music-chip.active{background:#79e4b4 !important;color:#123327 !important;font-weight:700;border-color:transparent !important}
+
+.music-flow-lyrics-hud.expanded .music-flow-lyric-current { font-size: 1.8em; font-weight: 600; }
+.music-flow-lyrics-hud.expanded .music-flow-lyric-next { opacity: 0.6; font-size: 1.1em; }
+

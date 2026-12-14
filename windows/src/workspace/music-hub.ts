@@ -948,7 +948,11 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    const lyricsHud = h('div', { class: 'music-flow-lyrics-hud' });
    const currentLine = h('div', { class: 'music-flow-current-line', text: item.title });
    const nextLine = h('div', { class: 'music-flow-next-line', text: item.artist });
-   lyricsHud.append(currentLine, nextLine);
+   const expandBtn = h('button', { class: 'music-expand-lyrics', text: 'Expand lyrics', title: 'Enlarge current line and show next', onclick: () => {
+    lyricsHud.classList.toggle('expanded');
+    expandBtn.textContent = lyricsHud.classList.contains('expanded') ? 'Collapse' : 'Expand lyrics';
+  }});
+  lyricsHud.append(expandBtn, currentLine, nextLine);
 
    const meta = h('div', { class: 'music-flow-meta' });
    const title = h('h3', { class: 'music-flow-title', text: item.title });
