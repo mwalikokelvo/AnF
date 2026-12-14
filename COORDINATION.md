@@ -135,7 +135,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: Quiet large current line, muted next line; synthetic three-line lyric at desktop and mobile widths; Kelvin’s real playback unverified.
 
 ### 3. Guard against duplicate tool names
-- Status: In flight (Grok Test Writer, Dec 14 early, on `integration/grok-kevo`).
+- Status: Done on `integration/grok-kevo` (cad52d3f, Grok Test Writer, Dec 14 early); see Done recently.
 - Outcome: Keep tool names in the native registry unique with a focused regression check.
 - Pass/fail: A deterministic test fails if the existing native AI tool registry sends duplicate names; injecting a duplicate must fail while current unique schema passes.
 - Research: Dec. 12 Test Writer proposal; kevo-actions.ts; distinct from staged routing/look-alike tests in #398. [OpenAI function calling](https://platform.openai.com/docs/guides/function-calling) for tool names; check whether an equivalent guard now exists before claiming.
@@ -337,15 +337,14 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 
 ## In flight
 
-- Test Writer (Grok, Dec 14 early): edge tests for what landed on staging after the Dec 13 late Test Writer run (Bug Fix 675c1c40 voice bugs, Gap Recovery c44f01df what's next / spoken conversion, Bug Fix fdeb84fb YouTube embed). No Test Writer item in Queued.
-
-
 
 
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
 ## Done recently
+
+- Test Writer (Grok, Dec 14 early), on `integration/grok-kevo` (in-flight notes 2aba2683, 160c4619). (1) Queued #3 "Guard against duplicate tool names" (cad52d3f): new `windows/tests/kevo-tool-names-unique.test.ts` (6 tests). The registry (`KEVO_ACTIONS`, `getAllActions`), the full tool list sent to the model (`getOpenAITools()`, one entry per action), `getActionByName` (a second action with the same name would be shadowed in `ACTION_MAP`), and every narrow, broad and full `selectKevoTools` selection have no repeated name; names match the OpenAI-style `^[a-zA-Z0-9_-]{1,64}$`. Injecting a second `conversation_recap` (the Dec 11 case) makes the guard fail: checked by adding a duplicate to `KEVO_ACTIONS` locally (4 of 6 tests red), then reverted. No equivalent guard existed (the round-2 pruning test only checks narrow sets). Note: `getOpenAITools(names)` passes repeated names straight through; its only caller, `selectKevoTools`, dedupes first. The Rust side (`local_ai.rs`) only forwards the TypeScript list. (2) Edge tests for staged work that landed after the Dec 13 late Test Writer run (b7577a1d): new `windows/tests/kevo-dec14-merged-edges.test.ts` (21 tests): 675c1c40 ("play my playlists" with one playlist, one playlist but no player wired, a no-message reminder goes off saying "Reminder.", a reminder message that mentions a timer, "stop the timer in 30 minutes" with no timer, just over vs exactly 24 hours), c44f01df (larger spoken numbers, kitchen measures, no cross-kind conversion, bare "what's next?" / with the wake word, a reminder with no fired flag is pending), fdeb84fb (NaN volume sent as 100, cued/unstarted states ignored, oEmbed empty title / bad JSON / missing channel / empty id, cache id strips only the leading `stream:`, voice: a rejecting player, offline, "something on YouTube"), 6e6da17b (look-alike commands left alone, numbered items, trailing newline, indented ticked CRLF items, whole-word anchors, exact note name first). All pass on the current code; the bugs found are handed to Bug Fix below, not fixed here. `npm test` 2051/2051 before, 2078/2078 after; `tsc --noEmit` clean. UNVERIFIED: voice paths ran through the dispatcher with stubs only (see Needs attention, Grok Test Writer, Dec 14 early).
 
 - Gap Recovery (Grok, Dec 14 early), on `integration/grok-kevo` (6e6da17b): Queued #1 "Insert text after a line in a local note". Kevo (spoken, or typed in the Kevo command box) understands "in my packing note, add sunscreen after towels", "add sunscreen after towels in my packing note" and the same with put/insert/write. New `windows/src/workspace/jarvis/voice/kevo-note-insert.ts`: the note is a saved workspace project matched by name (exact name first, else names containing the words); the anchor is the one line that is the anchor exactly, else the one line containing it as whole words. With zero or several notes or lines, nothing is written and Kevo names the matches ("\"towels\" is in more than one line of your Packing note: \"- beach towels\" and \"- bath towels\". Say the full line, sir. Nothing was changed."), which is the preview for an ambiguous anchor. A list item keeps its marker ("- towels" -> "- sunscreen", a ticked box gets an empty box, numbered items get the indent only, no renumbering); every other byte, CRLF line endings included, is unchanged. Wired as `insertInNote` in `main.ts` (load, insert, `workspace_save_project` with the expected revision; refreshes the editor when the note is open) and passed through `jarvis-command-desk.ts`. Test: `windows/tests/kevo-note-insert.test.ts` (8; the voice-route test fails without the agent change). `npm test` 2043 passed before, 2051 passed, 0 failed after; `tsc --noEmit` clean; `vite build` OK.
   UNVERIFIED: not tried in the running Tauri app or by real voice (Whisper may write "towels," or "Towels." — punctuation is ignored in matching, but other transcription slips are not handled). Check on a desktop: make a note "Packing" with lines towels / sandals, say or type "in my packing note, add sunscreen after towels", and confirm the note shows towels / sunscreen / sandals; then try a note with "beach towels" and "bath towels" and confirm nothing changes.
@@ -485,10 +484,22 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
 
+## Needs attention (Grok Test Writer, Dec 14 early, 2026)
+
+- For Bug Fix (handed off; found while writing edge tests, not fixed by Test Writer; each was reproduced through `processVoiceInput` or the helper with stubs):
+  1. "remind me in 10 minutes about the oven" saves a reminder with the message "Reminder" and drops "about the oven" (675c1c40 only reads a message after "to").
+  2. "remind me in 2 days to pay rent" answers "For how long? Say, for example, set a timer for five minutes."; "remind me in 30 hours" and "remind me in 25 hours to call mum" answer "I can set a timer for up to 24 hours." A reminder is answered as if it were a timer, and nothing is saved.
+  3. "play your playlist" plays a playlist named "your" (the same kind of bug as "play my playlist", fixed in 675c1c40 for my/the/a only).
+  4. When `playPlaylist` rejects (named "play playlist Chill" or the new "play my playlist" with one playlist), the error is thrown out of `processVoiceInput` and Kevo gives no reply (goodnight now catches the same kind of throw).
+  5. Note insert (6e6da17b): "Kevo, in the packing note add sunscreen after towels please." (please, then a full stop) looks for the line "towels please" and changes nothing; `parseNoteInsert` strips "please" before the trailing punctuation. Without the full stop it works.
+  6. Bare "what's next" (c44f01df): a reminder whose time has passed but has not fired is answered as "Next up: reminder ... Sunday, December 13 at 12:00 PM" (a past time); "whats next" (no apostrophe, a common speech-to-text spelling), "ok what's next" and "so what's next" are not taken as the bare question.
+- Proposed (for Kevo/the dot to queue): spoken "two and a half litres in cups" is not converted (`spokenNumber` has no "X and a half"); "set a timer for 1 day" asks "For how long?" (no day unit).
+- UNVERIFIED: the new tests run the TypeScript with stubs; nothing was spoken on a real desktop, and the YouTube embed was not loaded in a real WebView.
+
 ## Needs attention (Grok Gap Recovery, Dec 14 early, 2026)
 
 - Kelvin's Dec 13 decision "a bare what's next ... otherwise about the next reminder or calendar item": the reminder half is done (c44f01df); the calendar half is NOT built. The only calendar store is the Cal Desk (`windows/src/workspace/cal-desk.ts`), and `CalDeskManager` seeds a made-up starter appointment ("AnF Architecture & Product Review", lead@coucou.internal, always dated tomorrow 10:00) whenever nothing is saved, so Kevo would announce a meeting that does not exist. For Bug Fix (handed off): remove or stop showing that placeholder appointment (each install should start empty). After that, Gap Recovery can add the next Cal Desk appointment to the bare "what's next" answer.
-- For Test Writer (handed off): Queued #3 "Guard against duplicate tool names" is test-only work in your lane; Gap Recovery did not build it.
+- For Test Writer (handed off): Queued #3 "Guard against duplicate tool names" is test-only work in your lane; Gap Recovery did not build it. (Done by Test Writer Dec 14 early, cad52d3f.)
 - UNVERIFIED: "in my packing note, add sunscreen after towels" (6e6da17b) was checked only in Node tests; see Done recently for the desktop check.
 
 ## Needs attention (Grok Bug Fix, Dec 14 early, Streaming search)
