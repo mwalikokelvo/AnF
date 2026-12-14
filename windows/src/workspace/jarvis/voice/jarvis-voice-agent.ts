@@ -8,7 +8,7 @@ import { appendJarvisTurn, clearJarvisHistory, getJarvisHistory, rememberFact, l
 import type { KevoActionStatus } from './kevo-actions';
 import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFetch } from './kevo-online';
 import { fetchJoke, isJokeRequest } from './kevo-joke';
-import { isFactRequest, parseDiceRequest, randomFact, rollDice } from './kevo-fun';
+import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
 import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
 import { isPasswordRequest, parsePasswordLength, generatePassword } from './kevo-password';
@@ -739,6 +739,7 @@ export class JarvisVoiceAgent {
 
   /** Carries out a request and remembers what was said, so "say that again" repeats any kind of answer. */
   async processVoiceInput(spokenText: string, onPart?: (text: string) => void): Promise<ActionResult> {
+    spokenText = normalizeCommandText(spokenText);
     // A typed "Hey Kevo, why…" is the question after the name.
     // Only with a greeting, the exact name, or a comma after it: "Cave diving is fun" keeps its first word.
     // "Calvo," is Kevo misheard; only that spelling, so "Calves, cows are livestock" keeps its first word.
@@ -1481,6 +1482,10 @@ export class JarvisVoiceAgent {
       const { rolls, reply } = rollDice(dice.count, dice.sides);
       return { handled: true, actionName: 'roll_dice', speechReply: reply, status: 'success', verified: true, verificationDetails: `Rolled ${rolls.join(', ')} on d${dice.sides}` };
     }
+    // More than 20 dice (Kelvin's limit stays 20): say so, instead of falling through to the AI.
+    if (diceOverLimitRequest(lower)) {
+      return { handled: true, actionName: 'dice_too_many', speechReply: 'I can roll up to 20 dice at a time.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
+    }
     if (isFactRequest(lower)) return { handled: true, actionName: 'random_fact', speechReply: randomFact(this.lastSpoken), status: 'success', verified: true };
     if (isQuoteRequest(lower)) return { handled: true, actionName: 'quote', speechReply: quoteOfTheDay(), status: 'success', verified: true };
     if (isStatusRequest(lower)) {
@@ -1932,14 +1937,10 @@ export class JarvisVoiceAgent {
     const snoozeMatch = lower
       .replace(/[.!?]+$/, '')
       .trim()
-      .match(/^snooze(?: (?:it|that|this|the reminder|my reminder))?(?: for)?(?: (five|5|ten|10|fifteen|15|thirty|30) minutes?)?$/);
-    if (snoozeMatch) {
-      let minutes = 10;
-      const word = snoozeMatch[1];
-      if (word === 'five' || word === '5') minutes = 5;
-      else if (word === 'fifteen' || word === '15') minutes = 15;
-      else if (word === 'thirty' || word === '30') minutes = 30;
-      else if (word === 'ten' || word === '10') minutes = 10;
+      .match(SNOOZE);
+    const snoozeMinutes = snoozeMatch ? (snoozeMatch[1] ? parseSpokenCount(snoozeMatch[1]) : 10) : null;
+    if (snoozeMatch && snoozeMinutes !== null && snoozeMinutes > 0) {
+      const minutes = snoozeMinutes;
       if (this.context.snoozeNextReminder) {
         const result = await this.context.snoozeNextReminder(minutes);
         if (result.ok) {
@@ -2148,10 +2149,18 @@ export class JarvisVoiceAgent {
 
     // Jump inside the current track: "skip ahead 30 seconds", "go back 10 seconds", "start this song over".
     const seekSaid = lower.replace(/[.!?]+$/, '').trim();
-    const seekAhead = seekSaid.match(/^(?:skip ahead|go forward|jump ahead|forward)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
-    const seekBack = seekSaid.match(/^(?:go back|skip back|back)\s+(\d+)\s*(?:seconds?|secs?|s)?$/);
+    const seekAhead = seekSaid.match(SEEK_AHEAD);
+    const seekBack = seekSaid.match(SEEK_BACK);
+    const seekSeconds = (m: RegExpMatchArray | null): number | null => {
+      if (!m) return null;
+      const n = parseSpokenCount(m[1]);
+      if (n === null || n <= 0) return null;
+      return /^m/.test(m[2] ?? '') ? n * 60 : n;
+    };
+    const aheadSecs = seekSeconds(seekAhead);
+    const backSecs = seekSeconds(seekBack);
     const seekStart = /^(?:start (?:this |the )?(?:song|track) over|restart (?:this |the )?(?:song|track)|start over)$/.test(seekSaid);
-    if (seekAhead || seekBack || seekStart) {
+    if (aheadSecs !== null || backSecs !== null || seekStart) {
       const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : { title: 'current' };
       if (!track) {
         return { handled: true, actionName: 'seek_track', speechReply: 'Nothing playing right now, sir.', status: 'failure', verified: false };
@@ -2163,12 +2172,12 @@ export class JarvisVoiceAgent {
           if (this.context.seekToStart() === false) return couldNot;
           return { handled: true, actionName: 'seek_track', speechReply: 'Starting this song over, sir.', status: 'success', verified: true };
         }
-      } else if (seekAhead && this.context.seekRelative) {
-        const secs = parseInt(seekAhead[1], 10);
+      } else if (aheadSecs !== null && this.context.seekRelative) {
+        const secs = aheadSecs;
         if (this.context.seekRelative(secs) === false) return couldNot;
         return { handled: true, actionName: 'seek_track', speechReply: `Skipping ahead ${secs} seconds, sir.`, status: 'success', verified: true };
-      } else if (seekBack && this.context.seekRelative) {
-        const secs = parseInt(seekBack[1], 10);
+      } else if (backSecs !== null && this.context.seekRelative) {
+        const secs = backSecs;
         if (this.context.seekRelative(-secs) === false) return couldNot;
         return { handled: true, actionName: 'seek_track', speechReply: `Going back ${secs} seconds, sir.`, status: 'success', verified: true };
       }
@@ -2524,6 +2533,23 @@ export class JarvisVoiceAgent {
     };
   }
 }
+
+/**
+ * Command text as speech-to-text and keyboards write it: curly apostrophes (’) become straight ones, and a
+ * trailing comma or stray punctuation (",", ";", ":", "…") is dropped. A note keeps its own text, because what
+ * follows "take a note" or "remember" is saved as said.
+ */
+export function normalizeCommandText(text: string): string {
+  const straight = text.replace(/[\u2018\u2019\u02BC]/g, "'");
+  if (/^(?:(?:(?:hey|hi|hello|ok|okay|yo)\s+)?kevo[\s,:]+)?(?:(?:can|could|would|will)\s+you\s+)?(?:(?:please\s+)?(?:take|make|write)\s+a\s+note\b|note\s+(?:that|down)\b|write\s+this\s+down\b|(?:please\s+)?(?:remember|keep\s+in\s+mind)\b)/i.test(straight.trim())) return straight;
+  return straight.replace(/[\s,;:\u2026]+$/, '');
+}
+
+// Skip and snooze amounts in digits or words ("30", "thirty", "twenty-five"), from the dice number words.
+const SEEK_UNIT = String.raw`seconds?|secs?|s|minutes?|mins?`;
+const SEEK_AHEAD = new RegExp(String.raw`^(?:skip(?: ahead| forward)?|go forward|jump ahead|forward)\s+(${SPOKEN_COUNT})\s*(${SEEK_UNIT})?$`);
+const SEEK_BACK = new RegExp(String.raw`^(?:go back|skip back|back)\s+(${SPOKEN_COUNT})\s*(${SEEK_UNIT})?$`);
+const SNOOZE = new RegExp(String.raw`^snooze(?: (?:it|that|this|the reminder|my reminder))?(?: for)?(?: (${SPOKEN_COUNT}) minutes?)?$`);
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, 'forty five': 45, fifty: 50, sixty: 60, ninety: 90, half: 0.5 };
 
