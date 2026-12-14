@@ -88,7 +88,7 @@ import {
   type EqPresetName
 } from './audio-dsp';
 import { askConfirm, askText } from './music-dialogs';
-import {KENYAN_SHELVES,PICKS_KEY,addPick,isExtractedYouTubeUrl,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
+import {KENYAN_SHELVES,PICKS_KEY,addPick,fetchYouTubeTitle,sendYouTubeCommand,syncYouTubeVolume,youTubePlayerStateOf,youTubeTrackMetadata,isExtractedYouTubeUrl,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,searchSubsonic,streamSubsonic,subsonicReady,connectDemoSubsonic,clearSubsonicSettings,type SubsonicTrack} from './subsonic';
 import {parseM3u,serializeM3u} from './m3u';
 import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RADIO_TAGS,type RadioStation} from './radio';
@@ -394,6 +394,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   playbackError=error;
   paint();
  }
+ function ytFrameEl(){return drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement|null;}
+ /** Paused as the listener hears it: for a YouTube item the audio element always stays paused, so the embed's state (playbackState) decides. */
+ function isPaused(){return isYouTubeEmbedUrl(source)?playbackState!=='playing':audio.paused;}
 
  function sample(){const now=performance.now();if(current&&!audio.paused&&!audio.seeking&&!audio.ended&&lastWall)recordListening(listening,current.id,heardSeconds((now-lastWall)/1000,audio.currentTime-lastMedia,audio.playbackRate));lastWall=now;lastMedia=audio.currentTime;}
  function resetClock(){lastWall=performance.now();lastMedia=audio.currentTime;}
@@ -652,7 +655,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  fullVis.style.cursor='pointer';
  fullVis.title='Click to switch between Spectrum and Oscilloscope Waveform';
  fullVis.addEventListener('click',toggleVisMode);
- const toggle=button('Play',async()=>{if(!current)return;if(audio.paused)await resume();else pause();},'play');
+ const toggle=button('Play',async()=>{if(!current)return;if(isPaused())await resume();else pause();},'play');
  const stopBtn=button('Stop',()=>stop(),'stop');
  const like=button('Like track',()=>{if(!current)return;prefs.favorites=prefs.favorites.includes(current.id)?prefs.favorites.filter(id=>id!==current!.id):[...prefs.favorites,current.id];save();paint();render();},'heart');
  const seek=h('input',{type:'range',min:0,max:1,step:.1,value:0,'aria-label':'Music position','aria-valuemin':'0','aria-valuemax':'1'}),elapsed=h('span',{text:'0:00'}),total=h('span',{text:'0:00',title:'Click or press T to toggle total / remaining time',style:'cursor:pointer',onclick:()=>{prefs.showRemaining=!prefs.showRemaining;save();paint();}}),volume=h('input',{type:'range',min:0,max:1,step:.01,value:prefs.volume,'aria-label':'Music volume','aria-valuemin':'0','aria-valuemax':'100'}),volumeLabel=h('span',{class:'music-volume-label',text:Math.round(prefs.volume*100)+'%','aria-hidden':'true'});
@@ -1199,7 +1202,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   repeat.setAttribute('aria-pressed',String(prefs.repeat!=='off'));
   repeat.setAttribute('aria-label','Repeat '+prefs.repeat);
   repeat.title='Repeat '+prefs.repeat;
-  const playing=!audio.paused&&playbackState==='playing';
+  const playing=!isPaused()&&playbackState==='playing';
   miniVis.classList.toggle('playing',playing);
   fullVis.classList.toggle('playing',playing);if(playing)startVisLoop();else stopVisLoop();
   updateChips();
@@ -1292,7 +1295,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   if(isEmbed){
    if(document.hidden||studioLayout.classList.contains('drawer-collapsed')||!drawerArt.offsetParent){report('YouTube player is hidden — open the Music tab to play.');return;}
    const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-   if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}','https://www.youtube-nocookie.com');
+   sendYouTubeCommand(ytFrame,'playVideo');
    setPlaybackState('playing');
    if('mediaSession' in navigator)navigator.mediaSession.playbackState='playing';
    prefs.recent=[current.id,...prefs.recent.filter(id=>id!==current!.id)].slice(0,40);
@@ -1352,7 +1355,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&isYouTubeEmbedUrl(source))pause();});
- window.addEventListener('message',e=>{if(e.origin!=='https://www.youtube-nocookie.com'||!isYouTubeEmbedUrl(source))return;try{const d=typeof e.data==='string'?JSON.parse(e.data):e.data;if(d?.event==='onStateChange'&&d?.info===0&&!current?.id.startsWith('stream:ytlist:'))void run(()=>step(1,true));}catch{}});
+ window.addEventListener('message',e=>{if(e.origin!=='https://www.youtube-nocookie.com'||!isYouTubeEmbedUrl(source))return;try{const d=typeof e.data==='string'?JSON.parse(e.data):e.data;const state=youTubePlayerStateOf(d);if(d?.event==='onReady')syncYouTubeVolume(ytFrameEl(),audio.volume,audio.muted);if(state==='playing'&&playbackState!=='playing')setPlaybackState('playing');else if(state==='paused'&&playbackState==='playing')setPlaybackState('paused');if(d?.event==='onStateChange'&&d?.info===0&&!current?.id.startsWith('stream:ytlist:'))void run(()=>step(1,true));}catch{}});
  new IntersectionObserver(es=>{for(const en of es)if(!en.isIntersecting&&isYouTubeEmbedUrl(source)&&playbackState==='playing')pause();}).observe(drawerArt);
  function pause(){
   sample();
@@ -1362,7 +1365,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   audio.volume=prefs.volume;
   audio.pause();
   const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-  if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}','https://www.youtube-nocookie.com');
+  sendYouTubeCommand(ytFrame,'pauseVideo');
   setPlaybackState('paused');
   if('mediaSession' in navigator)navigator.mediaSession.playbackState='paused';
   save();
@@ -1844,6 +1847,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   const ytId=youTubeVideoIdOf(item);
   if(ytId){
    const track:AudioTrack={id:'stream:yt:'+ytId,title:item.title,artist:item.artist,name:item.title,album:item.album||'YouTube',kind:'music',blob:new Blob(),streamUrl:youTubeEmbedUrl(ytId),coverUrl:item.coverUrl||item.artworkUrl||`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,duration:item.duration,format:'youtube-embed',created:Date.now()};
+   streamService.registerMetadata(youTubeTrackMetadata(track));
    const at=tracks.findIndex(t=>t.id===track.id); if(at>=0)tracks[at]=track; else tracks.push(track);
    return track;
   }
@@ -2782,10 +2786,11 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      const vId=parseYouTubeVideoId(rawInput);
      if(vId&&onlineLookupsEnabled()){
       try{
-       const oe=await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${vId}&format=json`).then(r=>r.ok?r.json():null);
-       if(oe){
-        const title=oe.title||'YouTube Audio';
-        const artist=oe.author_name||'YouTube';
+       // Never hangs: the title lookup gives up after 5 s and the link plays with a plain title.
+       const oe=await fetchYouTubeTitle(vId);
+       {
+        const title=oe?.title||'YouTube Audio';
+        const artist=oe?.artist||'YouTube';
         const streamUrl=youTubeEmbedUrl(vId);
         const track:StreamTrackMetadata={id:`yt:${vId}`,title,artist,album:'YouTube Audio',artworkUrl:`https://i.ytimg.com/vi/${vId}/hqdefault.jpg`,coverUrl:`https://i.ytimg.com/vi/${vId}/hqdefault.jpg`,streamUrl,source:'youtube'};
         const stream:ResolvedAudioStream={streamUrl,mimeType:'youtube-embed',cached:false};
@@ -2804,9 +2809,11 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     if(ytDirect||ytList){
      if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;}
      let title='YouTube',artist='YouTube';
-     if(ytDirect){try{const oe=await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${ytDirect}&format=json`).then(r=>r.ok?r.json():null);title=oe?.title||title;artist=oe?.author_name||artist;}catch{}}
+     if(ytDirect){const oe=await fetchYouTubeTitle(ytDirect);if(oe){title=oe.title;artist=oe.artist;}}
      const track:AudioTrack={id:ytDirect?'stream:yt:'+ytDirect:'stream:ytlist:'+ytList,title,artist,name:title,album:'YouTube',kind:'music',blob:new Blob(),streamUrl:ytDirect?youTubeEmbedUrl(ytDirect):youTubePlaylistEmbedUrl(ytList!),coverUrl:ytDirect?`https://i.ytimg.com/vi/${ytDirect}/hqdefault.jpg`:undefined,format:'youtube-embed',created:Date.now()};
      if(!tracks.some(x=>x.id===track.id))tracks.push(track);
+     // Remember the pasted link so it is still in the queue after a reload: refresh() rehydrates it from this cache.
+     streamService.registerMetadata(youTubeTrackMetadata(track));
      if(ytDirect&&!queue.includes(track.id))queue.push(track.id);
      await select(track,true); report('Playing in AnF: '+title); return;
     }
@@ -3116,7 +3123,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    const savePicks=(next:YouTubePick[])=>{localStorage.setItem(PICKS_KEY,JSON.stringify(next));render();};
    const playPick=async(pick:YouTubePick)=>{
     const list=ytPicks.map(p=>({id:'stream:yt:'+p.videoId,title:p.title,artist:p.artist,name:p.title,album:'YouTube picks',kind:'music' as const,blob:new Blob(),streamUrl:youTubeEmbedUrl(p.videoId),coverUrl:`https://i.ytimg.com/vi/${p.videoId}/hqdefault.jpg`,format:'youtube-embed',created:p.addedAt}));
-    for(const t of list){const at=tracks.findIndex(x=>x.id===t.id);if(at>=0)tracks[at]=t;else tracks.push(t);}
+    for(const t of list){const at=tracks.findIndex(x=>x.id===t.id);if(at>=0)tracks[at]=t;else tracks.push(t);streamService.registerMetadata(youTubeTrackMetadata(t));}
     queue=list.map(t=>t.id); prefs.originalQueue=[...queue];
     await select(list.find(t=>t.id==='stream:yt:'+pick.videoId)!,true);
    };
@@ -3448,7 +3455,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
  });
  document.addEventListener('keydown',(e)=>{
   if(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)return;
-  if(e.key===' '||e.code==='Space'){e.preventDefault();if(audio.paused)void resume();else pause();}
+  if(e.key===' '||e.code==='Space'){e.preventDefault();if(isPaused())void resume();else pause();}
   else if(e.key==='+'||e.key==='='||e.key==='ArrowUp'&&e.ctrlKey){e.preventDefault();const v=Math.min(1,prefs.volume+0.05);stopFade();audio.volume=prefs.volume=v;volume.value=String(v);volumeLabel.textContent=Math.round(v*100)+'%';save();}
   else if(e.key==='-'||e.key==='_'||e.key==='ArrowDown'&&e.ctrlKey){e.preventDefault();const v=Math.max(0,prefs.volume-0.05);stopFade();audio.volume=prefs.volume=v;volume.value=String(v);volumeLabel.textContent=Math.round(v*100)+'%';save();}
   else if(e.key==='ArrowRight'&&e.ctrlKey){e.preventDefault();void step(1);}
@@ -3462,6 +3469,8 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   else if(e.key==='p'||e.key==='P'){e.preventDefault();void step(-1);}
   else if(e.key==='?'){e.preventDefault();showShortcuts();}
  });
+ // The YouTube embed has its own volume: every hub volume or mute change (slider, keys, Mute button, voice) is passed on to it.
+ audio.addEventListener('volumechange',()=>{if(isYouTubeEmbedUrl(source))syncYouTubeVolume(ytFrameEl(),audio.volume,audio.muted);});
  volume.addEventListener('input',()=>{stopFade();audio.volume=prefs.volume=Number(volume.value);volumeLabel.textContent=Math.round(prefs.volume*100)+'%';save();});
  speed.addEventListener('change',()=>{sample();audio.playbackRate=prefs.speed=Number(speed.value);ensurePreservesPitch(audio, true);resetClock();save();});
  sleep.addEventListener('change',()=>{if(sleep.value==='chapter'){armChapterSleep();return;}if(sleep.value==='end'){clearChapterSleep();if(sleepTimer){clearTimeout(sleepTimer);sleepTimer=undefined;}report('Sleep timer will stop at end of track.');return;}armSleep(Number(sleep.value));});
@@ -3661,6 +3670,32 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   /** Kevo's "play something like this": the library as plain track metadata for similar-track recommendations. */
   getLibraryTracks: () => tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album, genre: t.genre })),
+  /**
+   * Kevo's "play X on YouTube" / "search YouTube for X" (Kelvin approved Dec 13): the top keyless YouTube search hit
+   * plays in the hub's own embed, never the browser. No query ("play YouTube", "open YouTube") opens the hub's YouTube lane.
+   */
+  playYouTube: async (query?: string): Promise<{ ok: boolean; title?: string; reason?: 'offline' | 'not-found' }> => {
+   const q = (query || '').trim();
+   tab = 'streaming';
+   streamingServiceTab = 'youtube';
+   if (!q) { render(); return { ok: true }; }
+   if (!onlineLookupsEnabled()) { report(ONLINE_LOOKUPS_OFF); render(); return { ok: false, reason: 'offline' }; }
+   streamingQuery = q;
+   search.value = q;
+   streamingBusy = true;
+   render();
+   try { streamingResults = await searchMultiSource(q, { service: 'youtube', limit: 20 }); }
+   catch { streamingResults = []; }
+   finally { streamingBusy = false; render(); }
+   const top = streamingResults.find(r => youTubeVideoIdOf(r));
+   if (!top) { report('No YouTube results for "' + q + '".'); return { ok: false, reason: 'not-found' }; }
+   const track = await resolveStreamingTrack(top);
+   queue = [track.id, ...queue.filter(id => id !== track.id)];
+   save();
+   await select(track, true);
+   report('Playing in AnF: ' + track.title);
+   return { ok: true, title: track.title };
+  },
   searchAndPlay: async (query: string): Promise<boolean> => {
    const q = query.trim();
    if (!q) return false;

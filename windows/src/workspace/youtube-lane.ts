@@ -9,6 +9,8 @@
  * the official youtube-nocookie embed.
  */
 
+import type { StreamTrackMetadata } from './streaming-provider';
+
 export interface YouTubePick {
   videoId: string;
   title: string;
@@ -134,4 +136,83 @@ export function isExtractedYouTubeUrl(url: string | undefined | null): boolean {
   if (!url) return false;
   try { const h = new URL(url).hostname.toLowerCase(); return h === 'googlevideo.com' || h.endsWith('.googlevideo.com'); }
   catch { return false; }
+}
+
+/** The embed's origin: IFrame API commands are posted only to it. */
+export const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
+
+export type YouTubeCommand = 'playVideo' | 'pauseVideo' | 'setVolume' | 'mute' | 'unMute';
+
+/** Posts one IFrame API command to the embed. False when there is no embed window to send it to. */
+export function sendYouTubeCommand(frame: HTMLIFrameElement | null | undefined, func: YouTubeCommand, args: unknown[] = []): boolean {
+  const win = frame?.contentWindow;
+  if (!win) return false;
+  win.postMessage(JSON.stringify({ event: 'command', func, args }), YOUTUBE_EMBED_ORIGIN);
+  return true;
+}
+
+/** Gives the embed the hub's volume (0 to 1, sent as 0 to 100) and mute state. */
+export function syncYouTubeVolume(frame: HTMLIFrameElement | null | undefined, volume: number, muted: boolean): void {
+  const level = Math.round(Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 1)) * 100);
+  sendYouTubeCommand(frame, 'setVolume', [level]);
+  sendYouTubeCommand(frame, muted ? 'mute' : 'unMute');
+}
+
+/** Playing, paused or ended from an embed onStateChange or infoDelivery message; null for anything else (buffering, cued, other info). */
+export function youTubePlayerStateOf(data: unknown): 'playing' | 'paused' | 'ended' | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as { event?: unknown; info?: unknown };
+  const state = d.event === 'onStateChange' ? d.info
+    : d.event === 'infoDelivery' && d.info && typeof d.info === 'object' ? (d.info as { playerState?: unknown }).playerState
+    : undefined;
+  return state === 1 ? 'playing' : state === 2 ? 'paused' : state === 0 ? 'ended' : null;
+}
+
+/**
+ * Title and channel of a video from YouTube's keyless oEmbed, or null. Never hangs: the request
+ * (and its body) is given up after `timeoutMs`, so "Play link" goes on with a plain title.
+ */
+export async function fetchYouTubeTitle(
+  videoId: string,
+  options: { timeoutMs?: number; fetchImpl?: typeof fetch } = {},
+): Promise<{ title: string; artist: string } | null> {
+  if (!VIDEO_ID.test(videoId)) return null;
+  const send = options.fetchImpl ?? ((url: string, init?: RequestInit) => fetch(url, init));
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const gaveUp = new Promise<null>((resolve) => {
+    timer = setTimeout(() => { controller.abort(); resolve(null); }, options.timeoutMs ?? 5000);
+  });
+  const lookup = (async () => {
+    const url = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`;
+    const res = await send(url, { signal: controller.signal });
+    if (!res.ok) return null;
+    const data = await res.json() as { title?: unknown; author_name?: unknown };
+    const title = typeof data?.title === 'string' ? data.title.trim() : '';
+    const artist = typeof data?.author_name === 'string' ? data.author_name.trim() : '';
+    return title ? { title, artist: artist || 'YouTube' } : null;
+  })().catch(() => null);
+  try {
+    return await Promise.race([lookup, gaveUp]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Stream-cache record for a YouTube hub track (`stream:yt:<id>` or `stream:ytlist:<list>`), so
+ * `refresh()` can rehydrate it from the cache after a reload instead of dropping it from the queue.
+ */
+export function youTubeTrackMetadata(track: { id: string; title: string; artist: string; album?: string; coverUrl?: string; streamUrl?: string; duration?: number }): StreamTrackMetadata {
+  return {
+    id: track.id.replace(/^stream:/, ''),
+    title: track.title,
+    artist: track.artist,
+    album: track.album || 'YouTube',
+    duration: track.duration,
+    coverUrl: track.coverUrl,
+    artworkUrl: track.coverUrl,
+    streamUrl: track.streamUrl,
+    source: 'youtube',
+  };
 }

@@ -351,6 +351,8 @@ const jarvisActionContext: JarvisActionContext = {
       showView('music');
       return await musicHub.searchAndPlay(query);
     },
+    // "play X on YouTube" / "open YouTube": Music Hub's embed, which needs the Music view showing to play.
+    playYouTube:async (query)=>{showView('music');return musicHub.playYouTube(query);},
     searchMusicFailure:()=>musicHub.getSearchMusicFailure?.()??null,
     listPlaylists:()=>musicHub.listPlaylists(),
     createPlaylist:async (name,query)=>musicHub.createPlaylist(name,query),

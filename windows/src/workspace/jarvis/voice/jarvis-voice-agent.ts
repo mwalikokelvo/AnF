@@ -133,6 +133,11 @@ export interface JarvisActionContext {
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
   setMusicVolume?: (change: VolumeRequest) => number;
   searchMusic?: (query: string) => Promise<boolean>;
+  /**
+   * Plays the top YouTube search hit for the words in Music Hub's own embedded player (never the browser).
+   * No query opens Music Hub's YouTube lane. Fails with 'offline' when online lookups are off, 'not-found' when nothing came back.
+   */
+  playYouTube?: (query?: string) => Promise<{ ok: boolean; title?: string; reason?: 'offline' | 'not-found' }>;
   /** Why the last `searchMusic` call failed ('preview-only' | 'not-found'), or null. Read after a false return so Kevo can say the real reason. */
   searchMusicFailure?: () => string | null;
   /** Named playlists in the Music Hub, with track counts. */
@@ -302,6 +307,17 @@ for (const [names, view, action, say] of [
   ['settings|setting', 'settings', 'navigate_settings', 'Opening Settings.'],
 ] as const) {
   for (const name of names.split('|')) WORKSPACE_PLACES[name] = { view, action, say };
+}
+
+/** Kevo's reply to a YouTube request played in Music Hub's embed: no `what` is "play/open YouTube". */
+function youTubeInMusicHub(r: { ok: boolean; title?: string; reason?: string }, what?: string): ActionResult {
+  if (r.ok) {
+    const speechReply = !what ? 'Opening YouTube in Music Hub.' : r.title ? `Playing ${r.title} from YouTube in Music Hub.` : `Playing ${what} from YouTube in Music Hub.`;
+    return { handled: true, actionName: what ? 'youtube_search' : 'open_youtube', speechReply, status: 'success', verified: true };
+  }
+  const speechReply = r.reason === 'offline' ? 'Online lookups are off, so I can\'t search YouTube. Turn them on in Settings.'
+    : r.reason === 'not-found' ? `I couldn't find ${what} on YouTube.` : `I couldn't play ${what ?? 'YouTube'} in Music Hub.`;
+  return { handled: true, actionName: 'youtube_search_failed', speechReply, status: 'failure', verified: false, reason: 'EXECUTION_FAILED' };
 }
 
 /** Websites Kevo opens by name ("play YouTube", "open Gmail") in the owner's browser. */
@@ -1403,11 +1419,13 @@ export class JarvisVoiceAgent {
       lower = text.toLowerCase();
     }
 
-    // "play any song in YouTube", "search YouTube for lofi", "play Adele on YouTube": YouTube's search, in the browser.
+    // "play any song in YouTube", "search YouTube for lofi", "play Adele on YouTube": the top YouTube hit plays in
+    // Music Hub's embedded player (Kelvin approved Dec 13); YouTube's search in the browser only where there is no hub.
     const tube = /^(?:play|search|find|look up|watch|put on|show(?: me)?)\s+(.+?)\s+(?:on|in|from)\s+youtube[.!?]*$/.exec(lower)
       ?? /^(?:search|look up)\s+youtube\s+for\s+(.+?)[.!?]*$/.exec(lower);
-    if (tube && (this.context.openUrl || this.context.dryRun)) {
+    if (tube && (this.context.playYouTube || this.context.openUrl || this.context.dryRun)) {
       const what = /^(?:any|a|some)\s+(?:song|music|track|video)s?$|^(?:something|anything|music|songs?)$/.test(tube[1]) ? 'popular songs' : tube[1];
+      if (this.context.playYouTube && !this.context.dryRun) return youTubeInMusicHub(await this.context.playYouTube(what).catch(() => ({ ok: false })), what);
       if (this.context.dryRun) {
         return { handled: true, actionName: 'youtube_search', speechReply: `Searching YouTube for ${what}.`, status: 'success', verified: true };
       }
@@ -1421,6 +1439,10 @@ export class JarvisVoiceAgent {
     }
 
     const site = /^(?:open|play|go to|launch|start|show)\s+(?:the\s+)?(youtube|google|gmail)(?:\.com)?(?:\s+(?:website|site|page))?[.!?]*$/.exec(lower);
+    // "play YouTube", "open YouTube": Music Hub's YouTube lane, not the browser (Kelvin approved Dec 13).
+    if (site?.[1] === 'youtube' && this.context.playYouTube && !this.context.dryRun) {
+      return youTubeInMusicHub(await this.context.playYouTube().catch(() => ({ ok: false })));
+    }
     if (site && (this.context.openUrl || this.context.dryRun)) {
       const { url, name } = SITES[site[1]];
       if (this.context.dryRun) {
