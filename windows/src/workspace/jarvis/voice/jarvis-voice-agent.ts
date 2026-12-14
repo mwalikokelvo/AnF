@@ -629,6 +629,14 @@ export class JarvisVoiceAgent {
     const timerRefused = /\b(?:do not|don't|never)\s+(?:set|start|create|begin|make|put|cancel|stop|clear|remind)\b/.test(lower)
       || /^(?:should|shall|can|could|would|do|does|did|is|are|was|were|what|why|how|when|where|who|which|if)\b/.test(lower)
       || isQuotedCommand(lower);
+    // "stop the timer in 30 minutes" is not "stop the timer": there is no
+    // scheduled stop, so say the timer is still running instead of cancelling now.
+    const stopLater = /\b(?:cancel|stop|clear)\b.*\btimers?\b.*\b(?:in|after)\s+/.test(lower) ? parseDuration(lower) : null;
+    if (!timerRefused && stopLater) {
+      return done('timer_cancel_later', this.timers.size
+        ? `The timer is still running. I can only stop it now, not in ${stopLater.label}; say "cancel the timer" to stop it now.`
+        : 'There is no timer running.');
+    }
     if (!timerRefused && /\b(cancel|stop|clear)\b.*\btimers?\b/.test(lower)) {
       const count = this.timers.size;
       this.timers.forEach((_, t) => clearTimeout(t));
@@ -642,9 +650,15 @@ export class JarvisVoiceAgent {
       && /^(?:(?:um|uh|oh|ok|okay|so|just|maybe|about|around|for|in|make it|like)\b[\s,]*)*(?:(?:is fine|is good|will do|works|from now)\b[\s,]*)?$/.test(lower.replace(DURATION, ' ').replace(/[,.!?]|\b(?:please|thanks)\b/g, ' ').replace(/\s+/g, ' ').trim());
     if (!/\bsleep timer\b/.test(lower) && (timerLength || (!timerRefused && /\b(set|start|create|begin|make|put on)\b.*\btimer\b|\btimer for\b|\bremind me in\b|\bcount ?down\b.*\b(?:seconds?|minutes?|hours?)\b/.test(lower)))) {
       const duration = parseDuration(lower);
+      // A length over the 24-hour limit parseDuration keeps: say the maximum.
+      if (!duration && (parseDuration(lower, true)?.ms ?? 0) > 24 * 3_600_000) {
+        return done('timer_too_long', 'I can set a timer for up to 24 hours.');
+      }
       if (!duration) return done('timer_unclear', 'For how long? Say, for example, set a timer for five minutes.');
       if (!this.context.announce) return done('timer_unavailable', 'Timers are not available here.');
-      const about = /remind me in .*? to (.+)$/.exec(lower)?.[1];
+      // "remind me in an hour" (no message) is a reminder too, with a plain message.
+      const about = /remind me in .*? to (.+)$/.exec(lower)?.[1]
+        ?? (/\bremind me in\b/.test(lower) && !/\btimer\b/.test(lower) ? 'Reminder' : undefined);
       // "set a timer for 30 minutes for the laundry": the second "for" names
       // it. A trailing length ("for five minutes") is not a name.
       const nameMatch = about ? null : /^.*\bfor\s+(?:the\s+)?([a-z][a-z ]*)$/.exec(lower);
@@ -656,7 +670,7 @@ export class JarvisVoiceAgent {
       }
       const timer = setTimeout(() => {
         this.timers.delete(timer);
-        this.context.announce?.(about ? `Reminder: ${about}.` : name ? `Your ${name} timer is done.` : `Your ${duration.label} timer is done.`);
+        this.context.announce?.(about ? (about === 'Reminder' ? 'Reminder.' : `Reminder: ${about}.`) : name ? `Your ${name} timer is done.` : `Your ${duration.label} timer is done.`);
       }, duration.ms);
       this.timers.set(timer, { endsAt: this.now() + duration.ms, label: duration.label, ...(about ? { about } : {}), ...(name ? { name } : {}) });
       // A reminder is a reminder, not a timer: name the action it took.
@@ -1858,7 +1872,8 @@ export class JarvisVoiceAgent {
         const library = this.context.getMusicLibrary();
         const built = buildMoodQueue('sleep', library, 5);
         calmTagged = built.fromMetadata;
-        if (built.queue.length) mixStarted = !!(await this.context.playTracks(built.queue))?.ok;
+        // A player that throws is a mix that did not start; the reply and sleep timer still follow.
+        if (built.queue.length) mixStarted = await this.context.playTracks(built.queue).then((played) => !!played?.ok, () => false);
       }
       setSleepTimer(30, () => {
         if (this.context.pauseMusic) this.context.pauseMusic();
@@ -2001,6 +2016,19 @@ export class JarvisVoiceAgent {
       if (playlistReq.kind === 'list') {
         const lists = this.context.listPlaylists ? this.context.listPlaylists() : [];
         return { handled: true, actionName: 'playlist_list', speechReply: formatPlaylistList(lists), status: 'success', verified: true };
+      }
+      if (playlistReq.kind === 'play-unnamed') {
+        // "play my playlist": the user's only playlist plays; otherwise say
+        // which playlists there are, or that there are none.
+        const lists = this.context.listPlaylists ? this.context.listPlaylists() : [];
+        if (lists.length !== 1 || !this.context.playPlaylist) {
+          const speechReply = lists.length > 1
+            ? `${formatPlaylistList(lists)} Which one should I play? Say, for example, "play playlist ${lists[0].name}".`
+            : formatPlaylistList(lists);
+          return { handled: true, actionName: 'playlist_play', speechReply, status: lists.length > 1 ? 'success' : 'failure', verified: false };
+        }
+        const only = await this.context.playPlaylist(lists[0].name);
+        return { handled: true, actionName: 'playlist_play', speechReply: formatPlaylistResult({ kind: 'play', name: lists[0].name }, only), status: only.ok ? 'success' : 'failure', verified: only.ok };
       }
       if (playlistReq.kind === 'create' && !this.context.createPlaylist) {
         return { handled: true, actionName: 'playlist_create', speechReply: 'Playlists need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
@@ -2888,7 +2916,7 @@ export function weatherCodeToText(code: number): string {
  * Parts must touch, so "remind me in 20 minutes to stretch for 5 minutes"
  * is 20 minutes, not 25.
  */
-export function parseDuration(text: string): { ms: number; label: string } | null {
+export function parseDuration(text: string, overLimit = false): { ms: number; label: string } | null {
   const lower = text.toLowerCase();
   const m = DURATION.exec(lower);
   if (!m) return null;
@@ -2919,7 +2947,7 @@ export function parseDuration(text: string): { ms: number; label: string } | nul
     labels.push(p.label);
     rest = rest.slice(next[0].length);
   }
-  if (ms > 24 * 3_600_000) return null;
+  if (!overLimit && ms > 24 * 3_600_000) return null;
   return { ms, label: labels.join(' and ') };
 }
 
