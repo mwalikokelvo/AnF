@@ -190,7 +190,7 @@ export function islandMiniForView(isMusicView:boolean):boolean{return !isMusicVi
 export function trackBadge(t: AudioTrack | StreamTrackMetadata): { label: string; kind: 'youtube' | 'spotify' | 'audiobook' | 'local' | 'custom' | 'audius' | 'subsonic' } {
  const source = (t as StreamTrackMetadata).source;
  const id = t.id || '';
- if ((source as unknown) === 'radio' || id.startsWith('radio:') || (t as AudioTrack).format === 'radio') {
+ if ((source as unknown) === 'radio' || id.startsWith('radio:') || (t as AudioTrack).format === 'radio' || (t as AudioTrack).format === 'hls') {
    return { label: 'Live Radio', kind: 'custom' };
   }
   if (source === 'audius' || id.startsWith('audius:') || id.startsWith('stream:audius:')) {
@@ -1329,7 +1329,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
      return;
     }catch{}
    }
-   if(current.streamUrl&&!source.startsWith('blob:')&&current.format!=='radio'){
+   if(current.streamUrl&&!source.startsWith('blob:')&&current.format!=='radio'&&current.format!=='hls'){
     try{
      report('Connecting audio stream...');
      const fetchedBlob=await loadRemoteAudio(current.streamUrl,current.format||'audio/mp4');
@@ -3183,10 +3183,11 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    const m3uSearch=h('input',{type:'search',placeholder:'Search channels','aria-label':'Search channels',value:m3uQuery});
    m3uSearch.addEventListener('input',()=>{m3uQuery=m3uSearch.value;render();const el=content.querySelector<HTMLInputElement>('[aria-label="Search channels"]');el?.focus();el?.setSelectionRange(el.value.length,el.value.length);});
    const nativeHls=!!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl');
+   const hlsPlayable=(url:string)=>nativeHls&&!needsRustFetch(url);
    const playChannel=(channel:{name:string;group?:string;logoUrl?:string;streamUrl:string})=>{
     if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;}
     const hls=isHlsStream(channel.streamUrl);
-    if(hls&&!nativeHls){report(channel.name+' is an HLS (.m3u8) channel, which this device cannot play yet. Direct audio channels play normally.');return;}
+    if(hls&&!hlsPlayable(channel.streamUrl)){report(channel.name+' is an HLS (.m3u8) channel, which this device cannot play yet. Direct audio channels play normally.');return;}
     const track:AudioTrack={id:'m3u:'+channel.streamUrl,title:channel.name,artist:channel.group||'Live stream',name:channel.name,album:m3uSource?.name||'M3U source',kind:'music',blob:new Blob([],{type:'audio/mpeg'}),streamUrl:channel.streamUrl,coverUrl:channel.logoUrl,format:hls?'hls':'radio',created:Date.now()};
     playTrack(track,[track]);
    };
@@ -3208,7 +3209,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      m3uSearch,
      h('div',{class:'music-playlists'},...searchChannels(m3uSource.channels,m3uQuery).map(channel=>h('article',{class:'music-card'},
       h('strong',{text:channel.name}),
-      h('span',{text:(channel.group||'Live stream')+(isHlsStream(channel.streamUrl)?(nativeHls?' · HLS':' · HLS — not playable on this device yet'):'')}),
+      h('span',{text:(channel.group||'Live stream')+(isHlsStream(channel.streamUrl)?(hlsPlayable(channel.streamUrl)?' · HLS':' · HLS — not playable on this device yet'):'')}),
       button('Play',()=>playChannel(channel))
      )))
     ]:[])
