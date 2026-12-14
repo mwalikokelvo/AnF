@@ -44,7 +44,7 @@ import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { getSportsScores, isSportsRequest } from './kevo-sports';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
-import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, type QueueVoiceResult } from './kevo-queue';
+import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, isBareWhatsNext, nextReminder, formatNextReminderReply, type QueueVoiceResult } from './kevo-queue';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
 import { parseLikedRequest } from "./kevo-liked";
@@ -1984,6 +1984,11 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'music_queue_add', speechReply: formatQueueAddReply(queueReq.query, queueReq.next, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
       }
       if (queueReq.kind === 'upcoming') {
+        // A bare "what's next" while nothing is playing is about the next reminder, not the music queue (Kelvin, Dec 13, 2026).
+        if (!queueReq.list && isBareWhatsNext(lower) && this.context.getCurrentTrack && !this.context.getCurrentTrack()) {
+          const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
+          return { handled: true, actionName: 'next_reminder', speechReply: formatNextReminderReply(nextReminder(reminders || [])), status: 'success', verified: true };
+        }
         if (!this.context.getUpcoming) return { ...unavailable, actionName: 'music_queue_next' };
         const up = this.context.getUpcoming(3);
         return { handled: true, actionName: 'music_queue_next', speechReply: formatUpcomingReply(up.tracks, up.total, queueReq.list), status: 'success', verified: true };
