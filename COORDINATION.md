@@ -335,6 +335,8 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 
 ## In flight
 
+- Gap Recovery (Grok, Dec 14 early), on `integration/grok-kevo`: Queued #1 "Insert text after a line in a local note" — In flight (voice/typed command "in my packing note, add sunscreen after towels"; no write when the anchor matches zero or several lines).
+
 
 
 
