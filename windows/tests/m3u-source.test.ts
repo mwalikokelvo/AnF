@@ -64,3 +64,49 @@ test('channel search matches name and group, capped', async () => {
 });
 
 test('isHlsStream detects .m3u8 channels only',()=>{assert.equal(isHlsStream('https://x.example/a.m3u8?token=1'),true);assert.equal(isHlsStream('https://x.example/a.mp3'),false);assert.equal(isHlsStream('not a url'),false);});
+
+import { channelsFromM3u, channelMatchesPreset, presetCounts, M3U_PRESETS } from '../src/workspace/m3u-source';
+
+const PRESET_PLAYLIST = `#EXTM3U
+#EXTINF:-1 tvg-id="CitizenTV.ke@SD" group-title="General",Citizen TV
+https://stream.example.com/citizen.m3u8
+#EXTINF:-1 tvg-id="LaLiga.es@SD" group-title="Sports",La Liga TV
+https://stream.example.com/laliga.m3u8
+#EXTINF:-1 tvg-id="EWTN.us@SD" group-title="Religious",EWTN Catholic
+https://stream.example.com/ewtn.m3u8
+#EXTINF:-1 tvg-id="3ABN.us@SD" group-title="Religious",3ABN English
+https://stream.example.com/3abn.m3u8
+#EXTINF:-1 tvg-id="Cine.mx@SD" group-title="Movies",Cine Latino
+https://stream.example.com/cine.m3u8
+#EXTINF:-1 tvg-id="Serie.ar@SD" group-title="Series",Serie Total
+https://stream.example.com/serie.m3u8
+#EXTINF:-1 tvg-id="Golf.us@SD" group-title="Sports",Golf Channel
+https://stream.example.com/golf.m3u8
+#EXTINF:-1 tvg-id="News.de@SD" group-title="News",Nachrichten
+https://stream.example.com/news.m3u8
+`;
+
+test('preset filters match by country, category and name with honest basis', () => {
+  const channels = channelsFromM3u(PRESET_PLAYLIST);
+  assert.equal(channels.length, 8);
+  assert.equal(channels[0].tvgId, 'CitizenTV.ke@SD');
+  const names = (preset: Parameters<typeof channelMatchesPreset>[1]) =>
+    channels.filter((c) => channelMatchesPreset(c, preset)).map((c) => c.name);
+  assert.deepEqual(names('kenya'), ['Citizen TV']);
+  assert.ok(names('english').includes('Citizen TV'));
+  assert.ok(names('english').includes('EWTN Catholic'));
+  assert.ok(!names('english').includes('Nachrichten'));
+  assert.deepEqual(names('spanish').sort(), ['Cine Latino', 'La Liga TV', 'Serie Total']);
+  assert.deepEqual(names('football'), ['La Liga TV']); // golf excluded
+  assert.deepEqual(names('movies').sort(), ['Cine Latino', 'Serie Total']);
+  assert.deepEqual(names('catholic'), ['EWTN Catholic']); // other religious excluded
+  assert.equal(names('all').length, 8);
+  assert.ok(!names('mine').includes('Nachrichten'));
+  assert.ok(!names('mine').includes('Golf Channel') || names('english').includes('Golf Channel'));
+  const counts = presetCounts(channels);
+  assert.equal(counts.kenya, 1);
+  assert.equal(counts.all, 8);
+  for (const preset of M3U_PRESETS) assert.ok(preset.basis.length > 10, preset.id);
+  assert.equal(searchChannels(channels, 'cine', 100, 'spanish').length, 1);
+  assert.equal(searchChannels(channels, 'cine', 100, 'kenya').length, 0);
+});

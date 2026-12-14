@@ -1805,3 +1805,6 @@ iframe.music-drawer-yt{min-width:200px;min-height:200px}
 .music-m3u-source input{width:100%;box-sizing:border-box}
 .music-m3u-source .music-playlists{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 .music-m3u-source .music-card img{width:48px;height:48px;object-fit:contain}
+
+.music-m3u-presets{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.music-m3u-presets .music-chip.active{background:#79e4b4 !important;color:#123327 !important;font-weight:700;border-color:transparent !important}

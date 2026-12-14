@@ -9,6 +9,7 @@ export interface M3uEntry {
   uri: string;
   group?: string;
   logoUrl?: string;
+  tvgId?: string;
   isStream: boolean;
 }
 
@@ -23,6 +24,7 @@ export function parseM3u(content: string): M3uEntry[] {
   let pendingArtist: string | undefined;
   let pendingGroup: string | undefined;
   let pendingLogo: string | undefined;
+  let pendingTvgId: string | undefined;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -64,6 +66,9 @@ export function parseM3u(content: string): M3uEntry[] {
       const groupMatch = /group-title="([^"]+)"/i.exec(infoPart);
       if (groupMatch) pendingGroup = groupMatch[1];
 
+      const tvgMatch = /tvg-id="([^"]+)"/i.exec(infoPart);
+      if (tvgMatch) pendingTvgId = tvgMatch[1];
+
       // Parse title and optional artist: "Artist - Title" or just "Title"
       if (titlePart) {
         const dashIdx = titlePart.indexOf(' - ');
@@ -103,6 +108,7 @@ export function parseM3u(content: string): M3uEntry[] {
       uri,
       group: pendingGroup,
       logoUrl: pendingLogo,
+      tvgId: pendingTvgId,
       isStream,
     });
 
@@ -112,6 +118,7 @@ export function parseM3u(content: string): M3uEntry[] {
     pendingArtist = undefined;
     pendingGroup = undefined;
     pendingLogo = undefined;
+    pendingTvgId = undefined;
   }
 
   return entries;
