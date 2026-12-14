@@ -4,6 +4,7 @@ import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
+import {compileSecondBrain, wikiToMarkdownBundle, type CompileResult} from './second-brain';
 import {SECURITY_CARDS_DECK, evaluateCardAnswer} from './security-cards';
 import {ChatwootInboxManager, type ConversationStatus} from './chatwoot-inbox';
 import {AppFlowyManager, createAppFlowyBoard} from './appflowy-workspace';
@@ -184,13 +185,52 @@ export function createDashboard(a:Adapter){
     }
   });
 
+  // Second-brain compile loop (#375 thin slice): your notes are the inbox;
+  // compile builds a local Markdown wiki with backlinks/provenance + lint.
+  // Nothing leaves the device and a fresh install compiles to empty.
+  let lastCompile: CompileResult | null = null;
+  const exportWikiBtn = button('Export Wiki (.md)', () => {
+    if (!lastCompile) { state.textContent = 'Compile your second brain first.'; return; }
+    const blob = new Blob([wikiToMarkdownBundle(lastCompile)], {type:'text/markdown;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const link = h('a', {href:url, download:`second-brain-${new Date().toISOString().slice(0,10)}.md`});
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    state.textContent = 'Exported your compiled second-brain wiki.';
+  });
+  exportWikiBtn.hidden = true;
+  const compileBrainBtn = button('Compile Second Brain', async () => {
+    if (!a.allowed()) return;
+    compileBrainBtn.disabled = true;
+    try {
+      const entries = await a.list();
+      const items = [];
+      for (const entry of entries) {
+        const doc = await a.load(entry.id);
+        items.push({name: `${doc.name}.md`, text: doc.draft || ''});
+        for (const s of doc.sources || []) if (s.text) items.push({name: s.name, text: s.text, kind: 'file' as const});
+      }
+      lastCompile = compileSecondBrain(items);
+      const linked = lastCompile.pages.filter((p) => p.backlinks.length).length;
+      vaultSummaryText.textContent = lastCompile.pages.length
+        ? `Second brain: ${lastCompile.pages.length} page(s) compiled locally, ${linked} with backlinks, ${lastCompile.lint.length} lint issue(s)${lastCompile.lint.length ? ' — ' + lastCompile.lint.slice(0, 3).map((i) => `${i.kind} in ${i.page}`).join('; ') : ''}.`
+        : 'Second brain is empty — add a note, then compile. Nothing is pre-loaded.';
+      exportWikiBtn.hidden = !lastCompile.pages.length;
+      a.notify(`Second brain compiled: ${lastCompile.pages.length} page(s), ${lastCompile.lint.length} lint issue(s).`);
+    } catch (e) {
+      vaultSummaryText.textContent = 'Second-brain compile error: ' + String(e);
+    } finally {
+      compileBrainBtn.disabled = false;
+    }
+  });
+
   const vaultHealthCard = h('div',{class:'vault-health-widget'},
     h('div',{class:'vault-health-header'},
       h('span',{class:'eyebrow',text:'VAULT HEALTH & LINKS'}),
       vaultScoreBadge
     ),
     vaultSummaryText,
-    h('div',{class:'row'}, runVaultAuditBtn, viewGraphBtn, exportVaultReportBtn)
+    h('div',{class:'row'}, runVaultAuditBtn, viewGraphBtn, exportVaultReportBtn, compileBrainBtn, exportWikiBtn)
   );
 
   // --- Security Challenge Modal ---

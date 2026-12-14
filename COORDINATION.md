@@ -278,6 +278,18 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
   install starts empty and Kelvin's own memory/notes/vault are never
   bundled, committed, synced or shipped.
 
+- Second-brain compile loop remainder (Kelvin unpaused #375 Dec 13, 2026;
+  thin core landed first: shared/domain/second-brain.ts compile/backlinks/
+  provenance/cited answers under a context budget/save-back/lint, dashboard
+  Compile + Export Wiki). Still queued, gated on Kelvin's real-device use:
+  persistent inbox folder + wiki files on disk (today compile is in-memory
+  from existing notes + one-file export), ask-the-wiki UI/voice tool wired
+  to the local brain rephrasing cited slices, approval UI for
+  theology/identity/decision pages, periodic recompile, AnFBooks reuse of
+  the shared core for book notes. Hard rules unchanged: local only, each
+  install starts empty, Kelvin's memory/notes/vault never bundled,
+  committed, synced or shipped.
+
 ## In flight
 
 - (none)
