@@ -2563,3 +2563,5 @@ Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.
 - Gate evidence (Kelvin laptop, real load, apps not closed, free RAM to 0.22 GB): fresh Ready/instant/orphan/SHA PASS; residency FAIL - Vulkan plain-mmap ctx8192 launch, working set paged to 0-1 MB, cold routine >273 s no token, uncached 159 s, cached 26-31 s; desk hardcoded 'Local CPU' while Vulkan served.
 - Fix: `force_cpu_resident` (routine profile and 0 < RAM <= 12 GiB) skips Vulkan so first launch is CPU+mmap+mlock (legacy-args fallback kept); escalation unchanged Vulkan-first, 9B pinning honesty unchanged. Small routine chat ctx4096 matching preload. Device label from actual launch everywhere (desk via `kevo_model_device`, self-test/diagnostics no CPU assumption; `Engine::device` no longer guesses from Vulkan presence).
 - UNVERIFIED until CI + laptop real-load retest on the merged portable. No release triggered.
+
+- Dec 13 2026: YouTube embed lane (kevo/youtube-embed-lane) — embed-only playback, shelves, My picks queue; tsc clean, 1780 tests pass, desktop+mobile screenshots in workspace/anf-youtube-lane-dec13. No release, 0.1.67 gate untouched.
