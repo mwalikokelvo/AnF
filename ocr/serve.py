@@ -14,6 +14,7 @@ import json
 import base64
 import argparse
 import socket
+import ipaddress
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from typing import Optional, Tuple
 
@@ -216,9 +217,28 @@ def find_available_port(preferred: int, fallback: int, host: str = "127.0.0.1") 
         return fallback
     return preferred
 
+def loopback_host(value: str) -> str:
+    """Local AI stays on this machine: refuse LAN/wildcard binds (0.0.0.0 etc.).
+
+    This server has no auth, so a non-loopback bind would hand document OCR
+    to anyone on the network.
+    """
+    if value == "localhost":
+        return value
+    try:
+        addr = ipaddress.ip_address(value)
+        if addr.version == 4 and addr.is_loopback:
+            return value
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError(
+        f"--host must be a loopback address (127.0.0.1), not {value!r}: "
+        "the OCR server is local-only and has no login"
+    )
+
 def main():
     parser = argparse.ArgumentParser(description="Unlimited-OCR Local Inference Server")
-    parser.add_argument("--host", default="127.0.0.1", help="Host address (default: 127.0.0.1)")
+    parser.add_argument("--host", default="127.0.0.1", type=loopback_host, help="Loopback host only (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Port (default: 8000)")
     parser.add_argument("--fallback-port", type=int, default=3900, help="Fallback port (default: 3900)")
     args = parser.parse_args()

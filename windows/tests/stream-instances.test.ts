@@ -30,7 +30,7 @@ describe('stream instances speak their own API', () => {
     assert.deepEqual(PIPED_INSTANCES, STREAM_INSTANCES.map(i => i.url));
   });
 
-  test('pasted video: Invidious /api/v1/videos with adaptiveFormats and string bitrates', async () => {
+  test('pasted video: metadata from Invidious, playback is the embed only', async () => {
     setOnlineLookups(true);
     onlyInvidious(path => path === `/api/v1/videos/${ID}` ? json({
       title: 'Inv Title', author: 'Inv Artist', lengthSeconds: 187,
@@ -46,9 +46,8 @@ describe('stream instances speak their own API', () => {
     assert.equal(res.track.title, 'Inv Title');
     assert.equal(res.track.artist, 'Inv Artist');
     assert.equal(res.track.duration, 187);
-    assert.equal(res.stream.streamUrl, 'https://rr1.googlevideo.com/high');
-    assert.equal(res.stream.mimeType, 'audio/webm; codecs="opus"');
-    assert.equal(res.stream.bitrate, 160000);
+    assert.ok(res.stream.streamUrl.startsWith('https://www.youtube-nocookie.com/embed/'));
+    assert.equal(res.stream.mimeType, 'youtube-embed');
     assert.ok(calls.some(c => c.startsWith(`inv.nadeko.net/api/v1/videos/${ID}`)), calls.join(' '));
   });
 

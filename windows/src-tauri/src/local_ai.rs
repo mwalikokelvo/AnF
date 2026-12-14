@@ -919,13 +919,24 @@ impl Engine {
             .map_err(|e| e.to_string())?;
 
         let has_tools = tools.is_some_and(|t| !t.is_empty());
+        let prompt_bytes: usize = messages
+            .iter()
+            .filter_map(|m| m["content"].as_str())
+            .map(str::len)
+            .sum::<usize>()
+            + tools.map_or(0, |t| t.iter().map(|v| v.to_string().len()).sum::<usize>());
+        let started = std::time::Instant::now();
         let mut body = json!({
             "model": "coucou-local",
             "messages": messages,
             "max_tokens": max_tokens,
             "temperature": 0.3,
             "chat_template_kwargs": {"enable_thinking": false},
-            "stream": true
+            "stream": true,
+            // Explicit, not assumed: reuse the cached prompt prefix, and
+            // report usage/timings so each turn's log line can prove it.
+            "cache_prompt": true,
+            "stream_options": {"include_usage": true}
         });
 
         if has_tools {
@@ -945,6 +956,8 @@ impl Engine {
         }
 
         let mut pending = Vec::<u8>::new();
+        let mut first_token_ms: Option<u128> = None;
+        let mut timings: Option<TurnTimings> = None;
         let mut raw_content = String::new();
         let mut tool_acc = Vec::<ToolCallAccumulator>::new();
         let mut filter = StreamToolFilter::default();
@@ -954,6 +967,14 @@ impl Engine {
             while let Some(end) = pending.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = pending.drain(..=end).collect();
                 if let Some(delta) = parse_stream_line(&String::from_utf8_lossy(&line)) {
+                    if delta.timings.is_some() {
+                        timings = delta.timings.clone();
+                    }
+                    if first_token_ms.is_none()
+                        && (delta.content.is_some() || !delta.tool_calls.is_empty())
+                    {
+                        first_token_ms = Some(started.elapsed().as_millis());
+                    }
                     if let Some(content_chunk) = delta.content {
                         raw_content.push_str(&content_chunk);
                         filter.process_chunk(&content_chunk, &mut on_text);
@@ -1004,6 +1025,24 @@ impl Engine {
             text: cleaned_text,
             tool_calls,
         };
+
+        // One line per turn in coucou.log (never the query text): the
+        // cache-on proof. cache_n near prompt_n means the warm prefix hit;
+        // cache_n near 0 with a large prompt_n means it did not.
+        let t = timings.as_ref();
+        let show = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |n| n.to_string());
+        let show_ms = |v: Option<f64>| v.map_or_else(|| "-".to_string(), |n| format!("{n:.0}"));
+        crate::log::line(format!(
+            "kevo turn profile={profile} tools={} prompt_bytes={prompt_bytes} ttft_ms={} wall_ms={} cache_n={} prompt_n={} predicted_n={} prompt_ms={} predicted_ms={}",
+            tools.map_or(0, |t| t.len()),
+            first_token_ms.map_or_else(|| "-".to_string(), |n| n.to_string()),
+            started.elapsed().as_millis(),
+            show(t.and_then(|t| t.cache_n)),
+            show(t.and_then(|t| t.prompt_n)),
+            show(t.and_then(|t| t.predicted_n)),
+            show_ms(t.and_then(|t| t.prompt_ms)),
+            show_ms(t.and_then(|t| t.predicted_ms)),
+        ));
 
         if reply.tool_calls.is_empty() && reply.text.is_none() {
             return Err("The offline model returned no text or tool calls. Try asking another way.".into());
@@ -1162,6 +1201,39 @@ fn supported_profile(profile: &str) -> Result<(), String> {
 pub struct StreamChunkDelta {
     pub content: Option<String>,
     pub tool_calls: Vec<StreamToolCallDelta>,
+    pub timings: Option<TurnTimings>,
+}
+
+/// llama-server's own account of one turn, from the final stream chunk.
+/// `cache_n` is how many prompt tokens came from the prompt cache instead
+/// of being read again — the number that proves (or disproves) that the
+/// warm prefix is being reused on the owner's machine.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TurnTimings {
+    pub cache_n: Option<u64>,
+    pub prompt_n: Option<u64>,
+    pub predicted_n: Option<u64>,
+    pub prompt_ms: Option<f64>,
+    pub predicted_ms: Option<f64>,
+}
+
+fn parse_timings(value: &Value) -> Option<TurnTimings> {
+    let t = value.get("timings");
+    let usage = value.get("usage");
+    if t.is_none() && usage.is_none() {
+        return None;
+    }
+    let num = |v: Option<&Value>| v.and_then(Value::as_u64);
+    let ms = |v: Option<&Value>| v.and_then(Value::as_f64);
+    Some(TurnTimings {
+        cache_n: num(t.and_then(|t| t.get("cache_n"))),
+        prompt_n: num(t.and_then(|t| t.get("prompt_n")))
+            .or_else(|| num(usage.and_then(|u| u.get("prompt_tokens")))),
+        predicted_n: num(t.and_then(|t| t.get("predicted_n")))
+            .or_else(|| num(usage.and_then(|u| u.get("completion_tokens")))),
+        prompt_ms: ms(t.and_then(|t| t.get("prompt_ms"))),
+        predicted_ms: ms(t.and_then(|t| t.get("predicted_ms"))),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -1186,7 +1258,9 @@ pub fn parse_stream_line(line: &str) -> Option<StreamChunkDelta> {
         return None;
     }
     let value: Value = serde_json::from_str(data).ok()?;
-    let delta = value.pointer("/choices/0/delta")?;
+    let timings = parse_timings(&value);
+    let empty = json!({});
+    let delta = value.pointer("/choices/0/delta").unwrap_or(&empty);
 
     let content = delta.get("content")
         .and_then(Value::as_str)
@@ -1211,8 +1285,8 @@ pub fn parse_stream_line(line: &str) -> Option<StreamChunkDelta> {
         }
     }
 
-    if content.is_some() || !tool_calls.is_empty() {
-        Some(StreamChunkDelta { content, tool_calls })
+    if content.is_some() || !tool_calls.is_empty() || timings.is_some() {
+        Some(StreamChunkDelta { content, tool_calls, timings })
     } else {
         None
     }
@@ -1793,6 +1867,24 @@ mod tests {
 
         let done_line = "data: [DONE]";
         assert!(parse_stream_line(done_line).is_none());
+    }
+    #[test]
+    fn parse_stream_line_extracts_timings_from_final_chunk() {
+        // llama-server's final chunk may carry timings with an empty delta,
+        // or usage with no choices at all; both must survive parsing.
+        let line = r#"data: {"choices":[{"delta":{},"finish_reason":"stop"}],"timings":{"cache_n":612,"prompt_n":701,"predicted_n":18,"prompt_ms":4200.5,"predicted_ms":900.0},"usage":{"prompt_tokens":701,"completion_tokens":18}}"#;
+        let delta = parse_stream_line(line).unwrap();
+        let t = delta.timings.unwrap();
+        assert_eq!(t.cache_n, Some(612));
+        assert_eq!(t.prompt_n, Some(701));
+        assert_eq!(t.predicted_n, Some(18));
+        assert_eq!(t.prompt_ms, Some(4200.5));
+
+        let usage_only = r#"data: {"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":3}}"#;
+        let t2 = parse_stream_line(usage_only).unwrap().timings.unwrap();
+        assert_eq!(t2.cache_n, None);
+        assert_eq!(t2.prompt_n, Some(50));
+        assert_eq!(t2.predicted_n, Some(3));
     }
     #[test]
     fn take_streamable_sentences_guards_against_partial_tags() {

@@ -50,11 +50,10 @@ describe('YouTube resolution across public instances', () => {
     assert.equal((await fail()).code, 'youtube-unavailable');
   });
 
-  test('an instance answers but has no audio stream: not-audio wording after the others fail', async () => {
+  test('metadata without audio streams still resolves to the embed', async () => {
     stub((_u, n) => n === 1 ? json({ title: 'Live', uploader: 'U', audioStreams: [] }) : new Response('busy', { status: 503 }));
-    const e = await fail();
-    assert.equal(e.code, 'youtube-no-audio');
-    assert.match(e.message, /no playable audio/i);
+    const res = await new SpotubeStreamService().resolveDirectUrl(URL_);
+    assert.ok(res?.stream.streamUrl.startsWith('https://www.youtube-nocookie.com/embed/'));
   });
 
   test('first instance down, second answers: resolves', async () => {
@@ -89,12 +88,11 @@ describe('YouTube resolution across public instances', () => {
     assert.equal(hostOf(calls[0]), first);
   });
 
-  test('a search result that cannot be resolved reports the real cause too', async () => {
+  test('a YouTube search result resolves to the embed, never extraction', async () => {
     stub(() => json({ message: 'This video is unavailable' }, 500));
     const s = new SpotubeStreamService();
-    assert.equal(await s.resolveStream({ id: `yt:${ID}`, title: 'x', artist: 'y', source: 'youtube' }), null);
-    const { unresolvedStreamError } = await import('../src/workspace/streaming-provider.js');
-    assert.equal((unresolvedStreamError({ id: `yt:${ID}`, title: 'x', source: 'youtube' }) as StreamResolutionError).code, 'youtube-unavailable');
+    const r = await s.resolveStream({ id: `yt:${ID}`, title: 'x', artist: 'y', source: 'youtube' });
+    assert.ok(r?.streamUrl.startsWith('https://www.youtube-nocookie.com/embed/'));
   });
 });
 

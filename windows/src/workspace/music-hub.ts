@@ -88,6 +88,7 @@ import {
   type EqPresetName
 } from './audio-dsp';
 import { askConfirm, askText } from './music-dialogs';
+import {KENYAN_SHELVES,PICKS_KEY,addPick,isExtractedYouTubeUrl,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,searchSubsonic,streamSubsonic,subsonicReady,connectDemoSubsonic,clearSubsonicSettings,type SubsonicTrack} from './subsonic';
 import {parseM3u,serializeM3u} from './m3u';
 import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RADIO_TAGS,type RadioStation} from './radio';
@@ -164,6 +165,23 @@ export function matchPlaylist<T extends {id:string;title:string;artist:string;na
 }
 
 export type PlaybackState = 'idle' | 'buffering' | 'ready' | 'playing' | 'paused' | 'ended' | 'error';
+
+/** Average the saturated pixels of cover art into a calm ambience colour. Pure, for tests. */
+export function coverAmbience(pixels:ArrayLike<number>):string|null{
+ let r=0,g=0,b=0,w=0;
+ for(let i=0;i+2<pixels.length;i+=4){
+  const R=pixels[i],G=pixels[i+1],B=pixels[i+2],a=pixels.length>i+3?pixels[i+3]:255;
+  if(a<200)continue;
+  const mx=Math.max(R,G,B),mn=Math.min(R,G,B),sat=mx? (mx-mn)/mx:0;
+  if(mx<24||mx>245)continue;
+  const weight=.25+sat; r+=R*weight;g+=G*weight;b+=B*weight;w+=weight;
+ }
+ if(!w)return null;
+ const mix=(v:number)=>Math.round((v/w)*.55+18); // deepen toward the dark shell, keep hue
+ return `rgb(${mix(r)},${mix(g)},${mix(b)})`;
+}
+/** The island is full-size only on the Music tab; elsewhere it rests as a mini pill. */
+export function islandMiniForView(isMusicView:boolean):boolean{return !isMusicView;}
 
 export function trackBadge(t: AudioTrack | StreamTrackMetadata): { label: string; kind: 'youtube' | 'spotify' | 'audiobook' | 'local' | 'custom' | 'audius' | 'subsonic' } {
  const source = (t as StreamTrackMetadata).source;
@@ -567,7 +585,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  const drawerHeader=h('div',{class:'music-drawer-header'},
   h('span',{class:'music-drawer-heading-text',text:'Now Playing'}),
   h('button',{type:'button',class:'music-drawer-toggle','aria-label':'Toggle Now Playing drawer',title:'Toggle Now Playing drawer',onclick:()=>{
-   studioLayout.classList.toggle('drawer-collapsed');
+   studioLayout.classList.toggle('drawer-collapsed'); if(studioLayout.classList.contains('drawer-collapsed')&&isYouTubeEmbedUrl(source))pause();
    const collapsed=studioLayout.classList.contains('drawer-collapsed');
    try{localStorage.setItem('anf_music_drawer_collapsed',collapsed?'1':'0');}catch{}
   }},svg(icons.chevronRight,16,{stroke:2}))
@@ -617,7 +635,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  applyTheme();
 
  const fullPlayer=h('dialog',{class:'music-player music-full-player','aria-label':'Now playing'});
- const dock=h('aside',{class:'music-player',hidden:true,'aria-label':'Music player'}),dockArt=h('div',{class:'music-player-art'}),dockTitle=h('strong'),dockArtist=h('span'),dockLyric=h('span',{class:'music-now-lyric'}),dockBadge=h('span',{class:'music-badge-pill',hidden:true});
+ const dock=h('aside',{class:'music-player',hidden:true,'aria-label':'Music player'}),dockArt=h('div',{class:'music-player-art'}),dockTitle=h('strong'),dockArtist=h('span',{class:'music-now-artist'}),dockLyric=h('span',{class:'music-now-lyric'}),dockBadge=h('span',{class:'music-badge-pill',hidden:true});
  const miniVis=createVisualizer(8,'music-visualizer-mini');
  const fullVis=createVisualizer(24,'music-visualizer-full');
  let visMode:'spectrum'|'waveform'='spectrum';
@@ -1055,6 +1073,12 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   queuePanel,
   lyricsPanel
  );
+ const clearIsland=button('Clear player',()=>{stop();suspended=true;dock.hidden=true;dock.classList.remove('music-island-pinned');document.body.classList.remove('has-music-player');report('Player cleared.');});
+ like.classList.add('music-island-like');clearIsland.className='music-island-clear';clearIsland.textContent='×';clearIsland.title='Clear player';
+ dock.querySelector('.music-now')?.append(clearIsland);
+ dock.addEventListener('click',e=>{if(!dock.classList.contains('music-island-mini'))return;const t=e.target as HTMLElement;if(t.closest('.music-now-info')){e.preventDefault();e.stopPropagation();dock.classList.toggle('music-island-pinned');dock.setAttribute('aria-expanded',String(dock.classList.contains('music-island-pinned')));}else if(!t.closest('button,input,select,a')){dock.classList.toggle('music-island-pinned');dock.setAttribute('aria-expanded',String(dock.classList.contains('music-island-pinned')));}},true);
+ const syncIsland=()=>{const mini=islandMiniForView(document.body.classList.contains('music-view'));dock.classList.toggle('music-island-mini',mini);if(!mini)dock.classList.remove('music-island-pinned');dock.setAttribute('aria-label',mini?'Music player, minimized. Hover or click to expand.':'Music player');dock.setAttribute('aria-expanded',String(!mini||dock.classList.contains('music-island-pinned')));};
+ document.addEventListener('anf-view-changed',syncIsland);syncIsland();
  document.body.append(dock);
 
  const playerParts=Array.from(dock.children);
@@ -1258,14 +1282,15 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   if(!current)return;
   fetchMissingLyrics(current);
   suspended=false;
-  dock.hidden=false;
+  dock.hidden=false;syncIsland();
   document.body.classList.add('has-music-player');
   await pauseOtherPlayers(options.beforePlay);
   metadata();
   const isEmbed=typeof source==='string'&&(source.includes('youtube-nocookie.com/embed')||source.includes('youtube.com/embed'));
   if(isEmbed){
+   if(document.hidden||studioLayout.classList.contains('drawer-collapsed')||!drawerArt.offsetParent){report('YouTube player is hidden — open the Music tab to play.');return;}
    const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-   if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}','*');
+   if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}','https://www.youtube-nocookie.com');
    setPlaybackState('playing');
    if('mediaSession' in navigator)navigator.mediaSession.playbackState='playing';
    prefs.recent=[current.id,...prefs.recent.filter(id=>id!==current!.id)].slice(0,40);
@@ -1324,6 +1349,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   markPlaying();
  }
 
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&isYouTubeEmbedUrl(source))pause();});
+ window.addEventListener('message',e=>{if(e.origin!=='https://www.youtube-nocookie.com'||!isYouTubeEmbedUrl(source))return;try{const d=typeof e.data==='string'?JSON.parse(e.data):e.data;if(d?.event==='onStateChange'&&d?.info===0&&!current?.id.startsWith('stream:ytlist:'))void run(()=>step(1,true));}catch{}});
+ new IntersectionObserver(es=>{for(const en of es)if(!en.isIntersecting&&isYouTubeEmbedUrl(source)&&playbackState==='playing')pause();}).observe(drawerArt);
  function pause(){
   sample();
   stopFade();
@@ -1332,7 +1360,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   audio.volume=prefs.volume;
   audio.pause();
   const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-  if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}','*');
+  if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}','https://www.youtube-nocookie.com');
   setPlaybackState('paused');
   if('mediaSession' in navigator)navigator.mediaSession.playbackState='paused';
   save();
@@ -1346,7 +1374,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   pending=0;
   void stopRadioStream();
   const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-  if(ytFrame){ytFrame.src='';ytFrame.remove();}
+  if(ytFrame){ytFrame.src='';ytFrame.remove();} studioLayout.classList.remove('yt-embed-active');
   setPlaybackState('idle');
   clearMediaSession();
   stopVisLoop();
@@ -1359,8 +1387,10 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  async function ensurePlayable(track:AudioTrack,commit=true):Promise<AudioTrack>{
   const id=track.id.startsWith('stream:')?track.id.slice('stream:'.length):track.id;
   const meta=await streamService.getTrack(id);
+  const ytId=youTubeVideoIdOf({id:track.id,source:meta?.source,streamUrl:track.streamUrl});
+  if(ytId)return {...track,blob:new Blob(),streamUrl:youTubeEmbedUrl(ytId),format:'youtube-embed'};
   if(!shouldResolveCatalogueTrack({blobSize:track.blob?.size||0,streamUrl:track.streamUrl}))return track;
-  if(!meta||(meta.source!=='spotube'&&meta.source!=='spotify'&&meta.source!=='youtube'))return track;
+  if(!meta||(meta.source!=='spotube'&&meta.source!=='spotify'))return track;
   const resolved=await streamService.resolveStream(meta);
   if(!resolved?.streamUrl)return track;
   const next:AudioTrack={...track,streamUrl:resolved.streamUrl,duration:resolved.duration??track.duration,format:resolved.mimeType||track.format};
@@ -1455,6 +1485,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }catch{/* SponsorBlock is best effort: no segments, no skipping, playback continues. */}
  }
  async function select(track:AudioTrack,play=true,position?:number){
+  if(isExtractedYouTubeUrl(track.streamUrl)){const ytId=youTubeVideoIdOf({id:track.id,streamUrl:track.streamUrl});if(!ytId){report('That extracted YouTube link cannot play. Paste the YouTube link instead.');return;}track={...track,blob:new Blob(),streamUrl:youTubeEmbedUrl(ytId),format:'youtube-embed'};}
   // A direct track change silences an armed crossfade up front: ensurePlayable() below can take a while, and the standby element must not keep playing the wrong track meanwhile. The crossfade handoff clears crossfadeArmed before calling select(), so this never cuts the handoff off (and never clears its fade-in skip).
   abortCrossfade();
   const token=prefetchGuard.bumpEpoch();
@@ -1496,7 +1527,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   if(source&&source.startsWith('blob:'))URL.revokeObjectURL(source);
   if(cover&&cover.startsWith('blob:'))URL.revokeObjectURL(cover);
   current=track;
-  void loadSponsorBlockFor(track);
+  if(!isYouTubeEmbedUrl(track.streamUrl))void loadSponsorBlockFor(track); else sponsorBlock=null;
   renderLyrics();
   lyricsAsked='';
 
@@ -1543,6 +1574,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    cover=await resolveHubCover(track.coverUrl);
   }
   const domColor = extractDominantColor(track);
+  const paintAmbience=(color:string)=>{for(const el of [dock,fullPlayer]){el.style.setProperty('--island-ambience',color);}root.style.setProperty('--ambient-glow-color',color);};
+  paintAmbience(domColor);
+  if(cover){const img=new Image();img.onload=()=>{if(current!==track)return;try{const c=document.createElement('canvas');c.width=c.height=24;const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)return;ctx.drawImage(img,0,0,24,24);const amb=coverAmbience(ctx.getImageData(0,0,24,24).data);if(amb){paintAmbience(amb);ambient.style.backgroundImage=`radial-gradient(circle 900px at 50% 0%, ${amb}, transparent 70%), ${cssUrl(cover)}`;}}catch{/* Cross-origin cover: keep the calm fallback hue. */}};img.src=cover;}
   root.style.setProperty('--ambient-glow-color', domColor);
   root.style.setProperty('--music-accent-glow', domColor.replace('hsl', 'hsla').replace(')', ', 0.4)'));
   try{document.documentElement.style.setProperty('--ambient-glow-color', domColor);}catch{}
@@ -1569,14 +1603,15 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
     drawerArt.style.position='relative';
     drawerArt.append(ytFrame);
    }
-   ytFrame.src=source;
+   studioLayout.classList.add('yt-embed-active'); studioLayout.classList.remove('drawer-collapsed'); const ytRect=drawerArt.getBoundingClientRect(); if(play&&drawerArt.offsetParent&&(ytRect.bottom<0||ytRect.top>window.innerHeight))drawerArt.scrollIntoView({block:'center'}); ytFrame.src=play&&!document.hidden&&drawerArt.offsetParent?source:source.replace('autoplay=1','autoplay=0');
+   ytFrame.onload=()=>ytFrame.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'anf-yt',channel:'widget'}),'https://www.youtube-nocookie.com');
    ytFrame.hidden=false;
    drawerArtImg.hidden=true;
    drawerArtFallback.style.display='none';
    studioLayout.classList.remove('drawer-collapsed');
   }else{
    const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
-   if(ytFrame){ytFrame.src='';ytFrame.remove();}
+   if(ytFrame){ytFrame.src='';ytFrame.remove();} studioLayout.classList.remove('yt-embed-active');
    // The live radio stream already assigned the MediaSource URL itself; re-assigning it would restart the load.
    if(!liveRadio)audio.src=source;
   }
@@ -1605,7 +1640,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    audio.playbackRate=prefs.speed;
   }
   suspended=false;
-  dock.hidden=false;
+  dock.hidden=false;syncIsland();
   document.body.classList.add('has-music-player');
   if(localStorage.getItem('anf_music_drawer_collapsed')!=='1')studioLayout.classList.remove('drawer-collapsed');
   paint();
@@ -1804,6 +1839,12 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  async function resolveStreamingTrack(item:StreamTrackMetadata):Promise<AudioTrack>{
+  const ytId=youTubeVideoIdOf(item);
+  if(ytId){
+   const track:AudioTrack={id:'stream:yt:'+ytId,title:item.title,artist:item.artist,name:item.title,album:item.album||'YouTube',kind:'music',blob:new Blob(),streamUrl:youTubeEmbedUrl(ytId),coverUrl:item.coverUrl||item.artworkUrl||`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,duration:item.duration,format:'youtube-embed',created:Date.now()};
+   const at=tracks.findIndex(t=>t.id===track.id); if(at>=0)tracks[at]=track; else tracks.push(track);
+   return track;
+  }
   const resolved=item.streamUrl?{streamUrl:item.streamUrl,duration:item.duration,mimeType:'audio/mpeg'}:await streamService.resolveStream(item);
   if(!resolved?.streamUrl)throw unresolvedStreamError(item);
   const track:AudioTrack={
@@ -2743,13 +2784,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
        if(oe){
         const title=oe.title||'YouTube Audio';
         const artist=oe.author_name||'YouTube';
-        let streamUrl=`https://www.youtube-nocookie.com/embed/${vId}?autoplay=1`;
-        try{
-         const hits=await searchAudius(`${title} ${artist}`,3);
-         if(hits.length>0&&hits[0].streamUrl)streamUrl=hits[0].streamUrl;
-        }catch{}
+        const streamUrl=youTubeEmbedUrl(vId);
         const track:StreamTrackMetadata={id:`yt:${vId}`,title,artist,album:'YouTube Audio',artworkUrl:`https://i.ytimg.com/vi/${vId}/hqdefault.jpg`,coverUrl:`https://i.ytimg.com/vi/${vId}/hqdefault.jpg`,streamUrl,source:'youtube'};
-        const stream:ResolvedAudioStream={streamUrl,mimeType:streamUrl.includes('audius')?'audio/mpeg':'video/mp4',cached:false};
+        const stream:ResolvedAudioStream={streamUrl,mimeType:'youtube-embed',cached:false};
         return {track,stream};
        }
       }catch{}
@@ -2761,6 +2798,16 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    const playDirect=async()=>{
     const raw=directUrlInput.trim();
     if(!raw){report('Please paste a stream URL first.');return;}
+    const ytDirect=parseYouTubeLaneId(raw), ytList=parseYouTubePlaylistId(raw);
+    if(ytDirect||ytList){
+     if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;}
+     let title='YouTube',artist='YouTube';
+     if(ytDirect){try{const oe=await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${ytDirect}&format=json`).then(r=>r.ok?r.json():null);title=oe?.title||title;artist=oe?.author_name||artist;}catch{}}
+     const track:AudioTrack={id:ytDirect?'stream:yt:'+ytDirect:'stream:ytlist:'+ytList,title,artist,name:title,album:'YouTube',kind:'music',blob:new Blob(),streamUrl:ytDirect?youTubeEmbedUrl(ytDirect):youTubePlaylistEmbedUrl(ytList!),coverUrl:ytDirect?`https://i.ytimg.com/vi/${ytDirect}/hqdefault.jpg`:undefined,format:'youtube-embed',created:Date.now()};
+     if(!tracks.some(x=>x.id===track.id))tracks.push(track);
+     if(ytDirect&&!queue.includes(track.id))queue.push(track.id);
+     await select(track,true); report('Playing in AnF: '+title); return;
+    }
     report('Resolving stream link...');
     try{
      const batch=await resolveBatchUrl(raw);
@@ -2816,6 +2863,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
 
    const queueAllDirect=async()=>{
     const raw=directUrlInput.trim();
+    if(parseYouTubeLaneId(raw)||parseYouTubePlaylistId(raw)){await playDirect();return;}
     if(!raw){report('Please paste a playlist or stream link first.');return;}
     report('Resolving tracks for queue...');
     try{
@@ -2881,6 +2929,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
 
    const downloadAllDirect=async()=>{
     const raw=directUrlInput.trim();
+    if(parseYouTubeLaneId(raw)||parseYouTubePlaylistId(raw)){report('YouTube plays in AnF only — no downloading. Use Play Link.');return;}
     if(!raw){report('Please paste a playlist or stream link first.');return;}
     report('Resolving batch collection for offline download...');
     try{
@@ -2970,6 +3019,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     const itemsToDisplay=streamingResults;
     for(const item of itemsToDisplay){
      const playBtn=button('Stream '+item.title,async()=>{
+      if(youTubeVideoIdOf(item)){const t=await resolveStreamingTrack(item);if(!queue.includes(t.id))queue.push(t.id);await select(t,true);report('Playing in AnF: '+t.title);return;}
       report('Resolving stream for '+item.title+'...');
       const resolved=await streamService.resolveStream(item);
       if(!resolved?.streamUrl)throw unresolvedStreamError(item);
@@ -3026,7 +3076,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       h('span',{text:item.artist+(item.album?' · '+item.album:'')+(item.duration?' · '+durationText(item.duration):'')})
      );
 
+     const ytCardId=youTubeVideoIdOf(item);
      const actionsEl=h('div',{class:'music-card-actions'},
+      ...(ytCardId?[button('Add to picks',()=>{const cur=parsePicks(localStorage.getItem(PICKS_KEY));localStorage.setItem(PICKS_KEY,JSON.stringify(addPick(cur,{videoId:ytCardId,title:item.title,artist:item.artist,addedAt:Date.now()})));report('Added to picks: '+item.title);render();},'heart')]:[]),
       button('Play next',()=>void run(async()=>{
        report('Resolving stream for '+item.title+'...');
        const track=await resolveStreamingTrack(item);
@@ -3043,6 +3095,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
        await startRadio(track);
       }),'radio'),
       button('Save offline',()=>void run(async()=>{
+       if(youTubeVideoIdOf(item)){report('YouTube plays in AnF only — no downloading.');return;}
        report('Resolving stream for offline caching...');
        const resolved=item.streamUrl?{streamUrl:item.streamUrl}:await streamService.resolveStream(item);
        if(!resolved?.streamUrl){report('No stream URL available to download.');return;}
@@ -3057,9 +3110,34 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     }
    }
 
+   const ytPicks:YouTubePick[]=parsePicks(localStorage.getItem(PICKS_KEY));
+   const savePicks=(next:YouTubePick[])=>{localStorage.setItem(PICKS_KEY,JSON.stringify(next));render();};
+   const playPick=async(pick:YouTubePick)=>{
+    const list=ytPicks.map(p=>({id:'stream:yt:'+p.videoId,title:p.title,artist:p.artist,name:p.title,album:'YouTube picks',kind:'music' as const,blob:new Blob(),streamUrl:youTubeEmbedUrl(p.videoId),coverUrl:`https://i.ytimg.com/vi/${p.videoId}/hqdefault.jpg`,format:'youtube-embed',created:p.addedAt}));
+    for(const t of list){const at=tracks.findIndex(x=>x.id===t.id);if(at>=0)tracks[at]=t;else tracks.push(t);}
+    queue=list.map(t=>t.id); prefs.originalQueue=[...queue];
+    await select(list.find(t=>t.id==='stream:yt:'+pick.videoId)!,true);
+   };
+   const ytLane=h('section',{class:'music-yt-lane'},
+    h('h3',{text:'YouTube in AnF'}),
+    h('p',{class:'hint',text:'Plays here, visible player, ads intact. Paste a YouTube link above, search, or pick a shelf. No downloading, no background play.'}),
+    h('div',{class:'music-yt-shelves'},...KENYAN_SHELVES.map(shelf=>button(shelf.label,()=>void run(async()=>{
+      if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;} streamingServiceTab='youtube'; streamingQuery=shelf.query; streamingBusy=true; render();
+      try{streamingResults=await searchMultiSource(shelf.query,{service:'youtube',limit:30});}finally{streamingBusy=false;render();}
+    })))),
+    ytPicks.length?h('div',{class:'music-yt-picks'},
+      h('h4',{text:'My picks ('+ytPicks.length+')'}),
+      ...ytPicks.map(pick=>h('div',{class:'music-yt-pick'},
+        button('▶ '+pick.title,()=>void run(()=>playPick(pick))),
+        h('span',{class:'music-muted',text:pick.artist}),
+        button('Remove',()=>savePicks(removePick(ytPicks,pick.videoId)))
+      ))
+    ):h('p',{class:'music-empty',text:'No picks yet. Search YouTube, then Add to picks on a result.'})
+   );
    const streamPanel=h('div',{class:'music-stream-panel'});
    streamPanel.append(
     smartSearchBox,
+    ytLane,
     ...(streamingBusy?[h('p',{class:'music-notice',text:'Searching streaming providers...'})]:[]),
     ...(streamingServiceTab==='cached'
      ?[h('div',{},

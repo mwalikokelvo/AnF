@@ -8,6 +8,7 @@ import type { AudioTrack } from './audio-library';
 
 import { gatedFetch, ONLINE_LOOKUPS_OFF, onlineLookupsEnabled, safeHttpsUrl } from './online-lookups';
 import { loadRemoteAudio, needsRustFetch } from './stream-source';
+import { isExtractedYouTubeUrl, isYouTubeEmbedUrl, parseYouTubeLaneId, youTubeEmbedUrl } from './youtube-lane';
 
 export type StreamErrorCode = 'lookups-off' | 'youtube-unresolved' | 'not-audio' | 'unsupported-url' | 'invalid-url' | 'youtube-unavailable' | 'youtube-no-audio';
 
@@ -512,7 +513,7 @@ function searchUrl(i: StreamInstance, q: string, filter: 'music_songs' | 'all'):
     : `${i.url}/search?q=${encodeURIComponent(q)}&filter=${filter}`;
 }
 function streamsUrl(i: StreamInstance, id: string): string {
-  return i.kind === 'invidious' ? `${i.url}/api/v1/videos/${id}?fields=title,author,lengthSeconds,adaptiveFormats` : `${i.url}/streams/${id}`;
+  return i.kind === 'invidious' ? `${i.url}/api/v1/videos/${id}?fields=title,author,lengthSeconds` : `${i.url}/streams/${id}`;
 }
 function playlistUrl(i: StreamInstance, id: string): string {
   return i.kind === 'invidious' ? `${i.url}/api/v1/playlists/${encodeURIComponent(id)}` : `${i.url}/playlists/${id}`;
@@ -543,27 +544,8 @@ function playlistVideos(i: StreamInstance, data: any): InstanceVideo[] {
   return videosOf(i, i.kind === 'invidious' ? data?.videos : (Array.isArray(data?.relatedStreams) ? data.relatedStreams : data?.items));
 }
 function videoDetails(i: StreamInstance, data: any): { title?: string; uploader?: string; duration?: number; audio: InstanceAudio[] } {
-  const audio: InstanceAudio[] = [];
-  const rawAudio: any[] = i.kind === 'invidious' ? (data?.adaptiveFormats ?? []) : (data?.audioStreams ?? []);
-  for (const x of Array.isArray(rawAudio) ? rawAudio : []) {
-    const mimeType: string | undefined = i.kind === 'invidious' ? x?.type : x?.mimeType;
-    const url = safeHttpsUrl(x?.url);
-    if (!url || (mimeType && !String(mimeType).startsWith('audio/'))) continue;
-    const bitrate = Number(x.bitrate) || (x.quality ? parseInt(x.quality, 10) * 1000 : 0) || 128000;
-    audio.push({ url, mimeType, bitrate });
-  }
-  // Fallback: If no dedicated audio streams found, check progressive video streams (videoOnly === false)
-  if (audio.length === 0 && Array.isArray(data?.videoStreams)) {
-    for (const v of data.videoStreams) {
-      if (v?.videoOnly === true) continue;
-      const url = safeHttpsUrl(v?.url);
-      if (!url) continue;
-      const mimeType = v?.mimeType || 'video/mp4';
-      const bitrate = Number(v?.bitrate) || 128000;
-      audio.push({ url, mimeType, bitrate });
-    }
-  }
-  return { title: data?.title, uploader: i.kind === 'invidious' ? data?.author : data?.uploader, duration: positive(data?.duration) ?? positive(data?.lengthSeconds), audio };
+  // Metadata only: extracted stream URLs are never parsed or kept.
+  return { title: data?.title, uploader: i.kind === 'invidious' ? data?.author : data?.uploader, duration: positive(data?.duration) ?? positive(data?.lengthSeconds), audio: [] };
 }
 
 function getTimeoutSignal(ms = 5000): AbortSignal {
@@ -610,7 +592,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
           delete t.streamUrl;
         }
         // A signed URL (YouTube `expire=`) that has expired would fail on play: drop it so the track resolves again.
-        if (t.streamUrl && isStreamExpired({ streamUrl: t.streamUrl })) delete t.streamUrl;
+        if (t.streamUrl && (isStreamExpired({ streamUrl: t.streamUrl }) || isExtractedYouTubeUrl(t.streamUrl))) delete t.streamUrl;
         this.cache.set(t.id, t);
       }
     } catch {
@@ -759,16 +741,13 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
         }
         const data = videoDetails(instance, await res.json());
         noteInstance(instance, true);
-        if (data.audio.length === 0) { noAudio = true; continue; }
-        // Pick highest bitrate audio stream
-        const best = [...data.audio].sort((a, b) => b.bitrate - a.bitrate)[0];
         lastYouTubeFailure.delete(cleanId);
         return {
           ok: true,
           title: typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 200) : undefined,
           uploader: typeof data.uploader === 'string' && data.uploader.trim() ? data.uploader.trim().slice(0, 120) : undefined,
           duration: data.duration,
-          stream: { streamUrl: best.url, mimeType: best.mimeType || 'audio/mp4', bitrate: best.bitrate, cached: false },
+          stream: { streamUrl: youTubeEmbedUrl(videoId), mimeType: 'youtube-embed', cached: false },
         };
       } catch {
         noteInstance(instance, false);
@@ -787,37 +766,14 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
 
   /** Resolve direct YouTube stream URL using multi-instance fallback */
   async resolveYouTubeStream(videoId: string): Promise<ResolvedAudioStream | null> {
-    return (await this.lookupYouTube(videoId))?.stream ?? null;
+    // Embed lane only: never extract YouTube audio (Dec 13, Kelvin).
+    try { return { streamUrl: youTubeEmbedUrl(videoId), mimeType: 'youtube-embed', cached: false }; }
+    catch { return null; }
   }
 
   /** Spotube Resolver: matches Spotify/iTunes track with a full-length YouTube audio stream. */
   async resolveSpotubeStream(track: StreamTrackMetadata): Promise<ResolvedAudioStream | null> {
-    try {
-      const queries = [`${track.artist} - ${track.title}`, `${track.title} ${track.artist} audio`];
-      const gathered: StreamTrackMetadata[] = [];
-      const seen = new Set<string>();
-      for (const q of queries) {
-        for (const candidate of await this.searchYouTube(q, 8, track.duration)) {
-          if (seen.has(candidate.id)) continue;
-          seen.add(candidate.id);
-          gathered.push(candidate);
-        }
-        if (rankFullSongCandidates(gathered, track.duration).length) break;
-      }
-      for (const candidate of rankFullSongCandidates(gathered, track.duration)) {
-        const video = await this.lookupYouTube(candidate.id);
-        if (!video) continue;
-        const seconds = durationSeconds(video.duration ?? candidate.duration, track.duration);
-        if (!rankFullSongCandidates([{ duration: seconds, title: video.title || candidate.title }], track.duration).length) continue;
-        track.bitrate = video.stream.bitrate;
-        if (seconds) track.duration = seconds;
-        this.registerMetadata(track);
-        return { ...video.stream, duration: seconds };
-      }
-    } catch {
-      // YouTube fallback failed
-    }
-
+    // No YouTube extraction for catalogue matches; Audius/Archive only.
     // Try finding the full-length song on Audius or Internet Archive before giving up: there is no preview fallback any more.
     try {
       const cTitle = cleanTitle(track.title);
@@ -996,20 +952,20 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
       if (!onlineLookupsEnabled()) throw new StreamResolutionError('lookups-off', YOUTUBE_LOOKUPS_OFF_MESSAGE);
       const video = await this.lookupYouTubeDetailed(videoId);
       if (!video.ok) throw youtubeFailureError(video.why);
+      const embed = { streamUrl: youTubeEmbedUrl(videoId), mimeType: 'youtube-embed', cached: false };
       const track: StreamTrackMetadata = {
         id: `yt:${videoId}`,
-        title: video.title || 'YouTube Stream',
+        title: video.title || 'YouTube',
         artist: video.uploader || 'YouTube',
-        album: 'YouTube Audio',
+        album: 'YouTube',
         duration: video.duration,
         artworkUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
         coverUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-        streamUrl: video.stream.streamUrl,
-        bitrate: video.stream.bitrate,
+        streamUrl: embed.streamUrl,
         source: 'youtube',
       };
       this.registerMetadata(track);
-      return { track, stream: video.stream };
+      return { track, stream: embed };
     }
     if (isYouTubeUrl(raw)) {
       throw new StreamResolutionError('unsupported-url', 'That YouTube link does not point to a single video. Paste a watch, youtu.be or shorts link.');
@@ -1549,8 +1505,8 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
       if (spStream) return spStream;
     }
 
-    // 4. Fallback to existing streamUrl if set
-    if (track.streamUrl) {
+    // 4. Fallback to existing streamUrl if set (never extracted YouTube)
+    if (track.streamUrl && !isExtractedYouTubeUrl(track.streamUrl)) {
       return {
         streamUrl: track.streamUrl,
         mimeType: 'audio/mp4',
@@ -1560,7 +1516,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
     }
 
     const found = this.cache.get(track.id);
-    if (found?.streamUrl) {
+    if (found?.streamUrl && !isExtractedYouTubeUrl(found.streamUrl)) {
       return {
         streamUrl: found.streamUrl,
         mimeType: 'audio/mp4',
@@ -1577,6 +1533,9 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
     track: StreamTrackMetadata,
     streamBlobOrUrl: Blob | string
   ): Promise<AudioTrack> {
+    if (track.source === 'youtube' || track.id.startsWith('yt:') || isYouTubeEmbedUrl(track.streamUrl) || isExtractedYouTubeUrl(track.streamUrl) || (typeof streamBlobOrUrl === 'string' && (isYouTubeEmbedUrl(streamBlobOrUrl) || isExtractedYouTubeUrl(streamBlobOrUrl) || parseYouTubeLaneId(streamBlobOrUrl)))) {
+      throw Error('YouTube plays in AnF only — no downloading.');
+    }
     let blob: Blob;
     if (typeof streamBlobOrUrl === 'string') {
       const safe = safeHttpsUrl(streamBlobOrUrl);
@@ -1626,7 +1585,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
   /** Cached metadata for one hub track id: the id as stored, or the id with the hub's `stream:` prefix removed (Audius ids are stored with their `audius:` prefix). */
   getCachedStreamTrack(audioTrackId: string): StreamTrackMetadata | null {
     const meta = this.cache.get(audioTrackId) ?? this.cache.get(audioTrackId.replace(/^stream:/, '')) ?? null;
-    if (meta?.streamUrl && isStreamExpired({ streamUrl: meta.streamUrl })) {
+    if (meta?.streamUrl && (isStreamExpired({ streamUrl: meta.streamUrl }) || isExtractedYouTubeUrl(meta.streamUrl))) {
       const { streamUrl: _expired, ...rest } = meta;
       return rest;
     }
@@ -1649,6 +1608,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
    * returned by the resolver, so it is never stored here.
    */
   registerResolvedStream(item: StreamTrackMetadata, resolved: ResolvedAudioStream): void {
+    if (isExtractedYouTubeUrl(resolved.streamUrl)) return;
     this.registerMetadata({
       ...item,
       streamUrl: resolved.streamUrl,
@@ -1681,7 +1641,7 @@ export function streamMetadataToAudioTrack(meta: StreamTrackMetadata, hubId?: st
     album: meta.album || (meta.source === 'audiobook' ? 'Audiobook' : 'Streaming'),
     kind: meta.source === 'audiobook' ? 'audiobook' : 'music',
     blob: new Blob([], { type: meta.source === 'audius' ? 'audio/mpeg' : 'audio/mp4' }),
-    streamUrl: meta.streamUrl,
+    streamUrl: isExtractedYouTubeUrl(meta.streamUrl) ? undefined : meta.streamUrl,
     coverUrl: meta.coverUrl || meta.artworkUrl,
     duration: meta.duration,
     format: meta.source === 'audius' ? 'audio/mpeg' : 'audio/mp4',

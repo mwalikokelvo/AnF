@@ -1004,18 +1004,48 @@ describe('Kevo tool-schema pruning', () => {
       maxChars = Math.max(maxChars, chars);
       totalChars += chars;
     }
-    // chars/4 token estimate: full list ~6,800+ tool tokens; pruned mean < 1,000.
+    // chars/4 token estimate. Round 1: mean ~787. Round 2 (score floor +
+    // compact schemas): mean ~581, max ~932; full list still ~6,800+.
     assert.ok(fullChars / 4 > 6000, `full ${fullChars / 4}`);
-    assert.ok(totalChars / CASES.length / 4 < 1000, `mean ${totalChars / CASES.length / 4}`);
-    assert.ok(maxChars / 4 < 1500, `max ${maxChars / 4}`);
+    assert.ok(totalChars / CASES.length / 4 < 650, `mean ${totalChars / CASES.length / 4}`);
+    assert.ok(maxChars / 4 < 1100, `max ${maxChars / 4}`);
   });
 
-  it('core tools always present and order is registry order', () => {
-    const sel = selectKevoTools('what is the weather in Louisville');
-    for (const core of ['help', 'whats_playing', 'recall_facts']) assert.ok(sel.names.includes(core));
-    const registry = KEVO_ACTIONS.map((a) => a.name).filter((n) => sel.names.includes(n));
-    assert.deepEqual(sel.names, registry);
-    assert.ok(sel.names.includes('get_weather'));
+  it('core tools lead every set in fixed order, for the prompt cache', () => {
+    // llama-server reuses the longest common prompt prefix. Per-query sets
+    // in registry order shared 0-2 leading tools, so the warm cache never
+    // hit; core-first guarantees the system+core prefix on every turn, and
+    // the empty-query warm set is exactly that prefix.
+    for (const q of ['what is the weather in Louisville', 'play some Rhumba', 'set a timer', '']) {
+      const sel = selectKevoTools(q);
+      assert.deepEqual(sel.names.slice(0, 3), ['help', 'whats_playing', 'recall_facts'], q);
+      assert.deepEqual(sel.tools.map((t) => t.function.name), sel.names, q);
+    }
+    assert.ok(selectKevoTools('what is the weather in Louisville').names.includes('get_weather'));
+    assert.deepEqual(selectKevoTools('').names, ['help', 'whats_playing', 'recall_facts']);
+  });
+
+  it('score floor keeps near-zero-score filler out of the narrow set', () => {
+    const sel = selectKevoTools('how much battery do I have left');
+    assert.ok(sel.names.includes('battery_status'));
+    for (const junk of ['ask_trivia', 'artist_radio', 'add_habit', 'advanced_calc']) {
+      assert.ok(!sel.names.includes(junk), junk);
+    }
+    assert.ok(sel.names.length < KEVO_TOOL_LIMIT, `${sel.names.length} tools`);
+    // The broad retry still widens to its full limit.
+    assert.equal(selectKevoTools('how much battery do I have left', [], KEVO_TOOL_LIMIT_BROAD).names.length, KEVO_TOOL_LIMIT_BROAD);
+  });
+
+  it('compact schemas keep required-parameter descriptions, drop optional ones', () => {
+    for (const tool of getOpenAITools()) {
+      const action = KEVO_ACTIONS.find((a) => a.name === tool.function.name)!;
+      const required = new Set(action.parameters.required ?? []);
+      for (const [name, param] of Object.entries(tool.function.parameters.properties)) {
+        if (required.has(name)) assert.equal(param.description, action.parameters.properties[name].description);
+        else assert.equal(param.description, undefined, `${tool.function.name}.${name}`);
+        assert.equal(param.type, action.parameters.properties[name].type);
+      }
+    }
   });
 
   it('look-alike siblings ride together', () => {
@@ -1067,9 +1097,40 @@ describe('Kevo tool-schema pruning', () => {
       ['count down twenty minutes for the pasta', 'timer_set'],
       ['what is playing right now', 'whats_playing'],
       ['remind me to stretch soon', 'create_reminder'],
+      ['turn the music off for now', 'music_pause'],
+      ['play that last song again', 'previous_track'],
+      ['open my browser', 'open_app'],
+      ['look up the news for today', 'news_headlines'],
+      ['how many days till my birthday', 'days_until'],
+      ['toss a coin for me', 'flip_coin'],
+      ['what does serendipity mean', 'define_word'],
+      ['set a focus session for half an hour', 'pomodoro_start'],
+      ['add call the dentist to my tasks', 'todo_add'],
+      ['show me my reminders', 'list_reminders'],
+      ['cancel my morning alarm', 'cancel_alarm'],
+      ['find a radio station with gospel', 'radio_search'],
+      ['search for a podcast about saints', 'podcast_search'],
+      ['convert ten kilometres to miles', 'convert_units'],
+      ['what is the price of bitcoin', 'crypto_price'],
+      ['remember my gate code is in the drawer', 'remember_fact'],
+      ['what do you remember about me', 'recall_facts'],
+      ['read my clipboard', 'clipboard_read'],
+      ['start the stopwatch', 'start_stopwatch'],
+      ['give me a joke', 'tell_joke'],
+      ['weather tomorrow in Evansville', 'get_weather'],
+      ['play some Amapiano', 'music_play'],
+      ['begin playback', 'music_play'],
     ];
+    // Tool-choice accuracy, the part we control: the expected tool must be
+    // in the narrow set (31/31 measured Dec 13, 2026) and usually near the
+    // top of the ranking (25/31 in the top 3). Whether the 4B model then
+    // picks it is measured on the laptop, not here.
+    let top3 = 0;
     for (const [q, name] of heldOut) {
-      assert.ok(selectKevoTools(q).names.includes(name), `${q} -> ${name}`);
+      const sel = selectKevoTools(q);
+      assert.ok(sel.names.includes(name), `${q} -> ${name} (got ${sel.names.join(',')})`);
+      if (sel.rankedNames.indexOf(name) < 3) top3++;
     }
+    assert.ok(top3 >= 24, `expected tool in top 3 for ${top3}/${heldOut.length}`);
   });
 });
