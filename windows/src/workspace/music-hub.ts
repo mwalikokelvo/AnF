@@ -1280,7 +1280,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   metadata();
   const isEmbed=typeof source==='string'&&(source.includes('youtube-nocookie.com/embed')||source.includes('youtube.com/embed'));
   if(isEmbed){
-   if(document.hidden||studioLayout.classList.contains('drawer-collapsed')||window.innerWidth<=960&&!drawerArt.offsetParent){report('YouTube player is hidden — open the Music tab to play.');return;}
+   if(document.hidden||studioLayout.classList.contains('drawer-collapsed')||!drawerArt.offsetParent){report('YouTube player is hidden — open the Music tab to play.');return;}
    const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
    if(ytFrame)ytFrame.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}','https://www.youtube-nocookie.com');
    setPlaybackState('playing');
@@ -1595,7 +1595,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
     drawerArt.style.position='relative';
     drawerArt.append(ytFrame);
    }
-   ytFrame.src=play&&!document.hidden?source:source.replace('autoplay=1','autoplay=0'); studioLayout.classList.add('yt-embed-active');
+   studioLayout.classList.add('yt-embed-active'); studioLayout.classList.remove('drawer-collapsed'); const ytRect=drawerArt.getBoundingClientRect(); if(play&&drawerArt.offsetParent&&(ytRect.bottom<0||ytRect.top>window.innerHeight))drawerArt.scrollIntoView({block:'center'}); ytFrame.src=play&&!document.hidden&&drawerArt.offsetParent?source:source.replace('autoplay=1','autoplay=0');
    ytFrame.onload=()=>ytFrame.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'anf-yt',channel:'widget'}),'https://www.youtube-nocookie.com');
    ytFrame.hidden=false;
    drawerArtImg.hidden=true;
