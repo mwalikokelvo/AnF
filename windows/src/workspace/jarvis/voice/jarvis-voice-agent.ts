@@ -76,7 +76,7 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
-import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm } from './kevo-alarm';
+import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
 import {
   addHabit,
@@ -96,7 +96,7 @@ import {
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
-import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession } from "./kevo-steps";
+import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
@@ -482,9 +482,19 @@ export function routineRequestName(text: string): string | null {
   const run = ROUTINE_RUN.exec(trimmed);
   // A routine name is a few words and is not another command: "play Morning Routine" is a song, and "remind me
   // about my evening routine" or "add stretching to my morning routine" only mention one.
-  if (run && run[1].trim().split(/\s+/).length <= 3 && !COMMAND_START.test(run[1].trim())) return run[1].trim();
+  // No word limit (Kelvin approved Dec 13, 2026); runRoutine runs it only when a saved routine matches exactly.
+  if (run && !COMMAND_START.test(run[1].trim())) return run[1].trim();
   const preset = ROUTINE_PRESET.exec(trimmed);
   return preset ? preset[1].trim() : null;
+}
+
+/** True when the requested routine name is the plan's name, allowing the owner's aliases (morning, study, wrap up, end of day). */
+export function routineNameMatches(requested: string, planName: string): boolean {
+  const clean = (s: string) => s.toLowerCase().replace(/[-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const want = clean(planName);
+  const got = clean(routineResolveUtterance(requested + ' routine')).replace(/ routine$/, '');
+  const aliases: Record<string, string> = { morning: 'morning briefing', study: 'study mode', 'wrap up': 'wrap up session', 'end of day': 'wrap up session' };
+  return got === want || aliases[got] === want || clean(requested) === want;
 }
 
 export class JarvisVoiceAgent {
@@ -550,6 +560,11 @@ export class JarvisVoiceAgent {
     // "Hey Kevo" heard as "not Kevo" or "now Kevo": still just the name, not a statement for the AI.
     if (/^(now|not|so|um|uh|oh|and)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)$/.test(lower)) return done('greeting', 'Yes?');
     if (/\b(what'?s|what is) your name\b|^who are you$/.test(lower)) return done('name', 'My name is Kevo.');
+    // While a step-by-step explanation is open, bare "repeat" repeats the step (the reply invites it).
+    if (lower === 'repeat' && getSession() && !sessionIdle(this.now())) {
+      touchSession(this.now());
+      return done('step_by_step', currentStep() || 'No active explanation, sir.');
+    }
     if (/^(repeat( that)?|say that again|what did you say|come again)$/.test(lower)) return done('repeat', this.lastSpoken || getJarvisHistory().filter(t => t.role === 'assistant').pop()?.text || 'I have not said anything yet.');
     // Up to two stray words first ("maybe? what else can you do"), nothing after: "what can I do to fix this" is a question.
     if (/^(help|(\S+ ){0,2}what (else )?can (you|i) (do|say|ask)|what do you do)$/.test(lower)
@@ -725,6 +740,7 @@ export class JarvisVoiceAgent {
       if (steps.length) {
         clearSession();
         startStepByStep(lower, steps);
+        touchSession(this.now());
         return done('step_by_step', currentStep() || 'Here is the working, sir.');
       }
       // A percentage of an amount ("calculate a 15 percent tip on a 60 dollar bill step by step"): say the whole
@@ -733,11 +749,16 @@ export class JarvisVoiceAgent {
       if (percentSteps.length) {
         clearSession();
         startStepByStep(lower, percentSteps);
+        touchSession(this.now());
         return done('step_by_step', allSteps(percentSteps));
       }
+      // Arithmetic only: anything else is told so plainly instead of going on to the AI.
+      clearSession();
+      return done('step_by_step', 'I only do maths steps, sir.', { status: 'failure', verified: false });
     }
     // While an explanation is open: only the bare words, so "next song", "go back 10 seconds" and "repeat this song" still reach music.
     if (getSession()) {
+      if (/^(?:next|next step|go on|continue|go back|back|previous step|step back|repeat|repeat (?:that|the|this) step)$/.test(lower)) touchSession(this.now());
       if (/^(?:next|next step|go on|continue)$/.test(lower)) return done('step_by_step', nextStep() || 'That was the last step, sir.');
       if (/^(?:go back|back|previous step|step back)$/.test(lower)) return done('step_by_step', previousStep() || 'Already at the first step, sir.');
       if (/^(?:repeat|repeat (?:that|the|this) step)$/.test(lower)) return done('step_by_step', currentStep() || 'No active explanation, sir.');
@@ -812,9 +833,10 @@ export class JarvisVoiceAgent {
     const plan = this.context.resolveRoutine
       ? await this.context.resolveRoutine(routineResolveUtterance(text.trim()))
       : await resolveKevoRoutine(routineResolveUtterance(text.trim()));
-    if (!plan) {
-      return { handled: true, actionName: 'run_routine_unknown', speechReply: `I don't know a routine called ${name || 'that'}, sir.`, status: 'failure', verified: false, reason: 'NOT_FOUND' };
-    }
+    // A phrase is a routine only when it matches a saved routine name (Kelvin approved Dec 13, 2026);
+    // otherwise it goes on to its own command. The Rust resolver matches presets anywhere in the sentence,
+    // so the plan's name must be the requested name (or its preset alias).
+    if (!plan || !routineNameMatches(name, plan.name)) return null;
     const utterances: string[] = [];
     const undone: string[] = [];
     for (const step of plan.steps) {
@@ -891,6 +913,16 @@ export class JarvisVoiceAgent {
     let text = spokenText.trim();
     if (!text) {
       return { handled: false, actionName: 'none', speechReply: 'I am listening, sir.' };
+    }
+    {
+      const lowerNow = text.toLowerCase().replace(/[.!?]+$/, '').trim();
+      // A step session ends after 2 minutes idle, or as soon as an unrelated command comes in. Only the bare
+      // step words and a new step-by-step request keep it (Kelvin approved Dec 13, 2026).
+      if (getSession()) {
+        const stepWord = /^(?:next|next step|go on|continue|go back|back|previous step|step back|repeat|repeat (?:that|the|this) step)$/.test(lowerNow);
+        const newSteps = /\b(step by step|show the working|explain the steps|steps for)\b/.test(lowerNow);
+        if (sessionIdle(this.now()) || (!stepWord && !newSteps)) clearSession();
+      }
     }
 
     // "Open it" opens what was just talked about.
@@ -1929,7 +1961,8 @@ export class JarvisVoiceAgent {
       setSleepTimer(30, () => {
         if (this.context.pauseMusic) this.context.pauseMusic();
       });
-      const alarms = await listAlarms();
+      // Only tomorrow's first alarm, not the whole alarm list (Kelvin approved Dec 13, 2026).
+      const alarms = await firstAlarmTomorrow(new Date(this.now()));
       const reply = `Good night, sir. ${volumeLowered ? 'Volume lowered' : 'Volume not lowered (no Music Hub)'}, ${!mixStarted ? 'no calm mix could start (empty library or no Music Hub)' : calmTagged ? 'calm mix started' : 'a shuffle of your library started (no calm genre tags found)'}, with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
       return { handled: true, actionName: 'goodnight', speechReply: reply, status: 'success', verified: true };
     }
