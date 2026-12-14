@@ -25,7 +25,9 @@ pub struct TextResponse {
 pub async fn safe_fetch_text(url: String, kind: Option<String>) -> Result<TextResponse, String> {
     let kind = match kind.as_deref() {
         None => Kind::Feed,
-        Some(k) => Kind::parse(k).filter(|k| *k == Kind::Feed).ok_or("Unsupported fetch kind.")?,
+        Some(k) => Kind::parse(k)
+            .filter(|k| *k == Kind::Feed || *k == Kind::Playlist)
+            .ok_or("Unsupported fetch kind.")?,
     };
     let got = fetch(&url, kind).await?;
     Ok(TextResponse {

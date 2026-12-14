@@ -34,7 +34,13 @@ export function parseM3u(content: string): M3uEntry[] {
     // Metadata line: #EXTINF:<duration> [attributes],Title
     if (line.startsWith('#EXTINF:')) {
       const rest = line.slice(8).trim();
-      const commaIdx = rest.indexOf(',');
+      // Title comma is the first comma outside quoted attributes (values may contain commas).
+      let commaIdx = -1;
+      let inQuotes = false;
+      for (let j = 0; j < rest.length; j++) {
+        if (rest[j] === '"') inQuotes = !inQuotes;
+        else if (rest[j] === ',' && !inQuotes) { commaIdx = j; break; }
+      }
 
       let infoPart = rest;
       let titlePart = '';

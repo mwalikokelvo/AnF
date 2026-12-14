@@ -62,6 +62,7 @@ pub async fn open_response(url: &str, kind: Kind) -> Result<Opened, String> {
         Kind::Audio => "audio/*, application/octet-stream;q=0.8",
         Kind::Image => "image/jpeg, image/png, image/webp, image/gif, image/avif, image/*;q=0.8",
         Kind::Document => "application/epub+zip, application/pdf, application/octet-stream;q=0.4",
+        Kind::Playlist => "audio/x-mpegurl, application/x-mpegurl, application/vnd.apple.mpegurl, text/plain;q=0.8",
     };
     for hop in 0..=MAX_REDIRECTS {
         validate_url(&current).map_err(|why| why.to_string())?;
@@ -112,6 +113,7 @@ pub async fn open_response(url: &str, kind: Kind) -> Result<Opened, String> {
                 Kind::Audio => "That address did not return audio.".into(),
                 Kind::Image => "That address did not return an image.".into(),
                 Kind::Document => "That address did not return a document.".into(),
+                Kind::Playlist => "That address did not return a playlist.".into(),
             });
         }
         return Ok(Opened { final_url: current.to_string(), content_type: content_type.unwrap_or_default(), response });

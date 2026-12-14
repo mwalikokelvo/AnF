@@ -14,11 +14,14 @@ pub enum Kind {
     Image,
     /// EPUB/PDF book bytes from OPDS acquisition links. Binary, capped at `DOCUMENT_CAP`.
     Document,
+    /// M3U/M3U8 playlist text (live TV / radio lists). Text, capped at `PLAYLIST_CAP`.
+    Playlist,
 }
 
 pub const TEXT_CAP: usize = 2_000_000;
 pub const IMAGE_CAP: usize = 2_000_000;
 pub const DOCUMENT_CAP: usize = 50_000_000;
+pub const PLAYLIST_CAP: usize = 8_000_000;
 pub const AUDIO_CAP: usize = 200_000_000;
 pub const MAX_REDIRECTS: usize = 3;
 
@@ -29,6 +32,7 @@ impl Kind {
             "audio" => Some(Kind::Audio),
             "image" => Some(Kind::Image),
             "document" => Some(Kind::Document),
+            "playlist" => Some(Kind::Playlist),
             _ => None,
         }
     }
@@ -38,6 +42,7 @@ impl Kind {
             Kind::Audio => AUDIO_CAP,
             Kind::Image => IMAGE_CAP,
             Kind::Document => DOCUMENT_CAP,
+            Kind::Playlist => PLAYLIST_CAP,
         }
     }
     pub fn timeout_secs(self) -> u64 {
@@ -46,6 +51,7 @@ impl Kind {
             Kind::Audio => 300,
             Kind::Image => 20,
             Kind::Document => 300,
+            Kind::Playlist => 30,
         }
     }
 }
@@ -188,6 +194,20 @@ pub fn content_type_allowed(kind: Kind, header: Option<&str>, url: Option<&str>)
                 essence.as_str(),
                 "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/avif"
             )
+        }
+        Kind::Playlist => {
+            let playlist_path = {
+                let lower = path.to_ascii_lowercase();
+                lower.ends_with(".m3u") || lower.ends_with(".m3u8")
+            };
+            matches!(
+                essence.as_str(),
+                "audio/x-mpegurl" | "application/x-mpegurl" | "application/vnd.apple.mpegurl"
+            ) || (playlist_path
+                && matches!(
+                    essence.as_str(),
+                    "text/plain" | "application/octet-stream" | "binary/octet-stream"
+                ))
         }
         Kind::Document => match essence.as_str() {
             "application/epub+zip" | "application/pdf" => true,
@@ -343,12 +363,25 @@ mod tests {
     }
 
     #[test]
+    fn playlist_content_types() {
+        let url = Some("https://iptv-org.github.io/iptv/index.m3u");
+        for t in ["audio/x-mpegurl", "application/x-mpegurl", "application/vnd.apple.mpegurl", "text/plain; charset=utf-8"] {
+            assert!(content_type_allowed(Kind::Playlist, Some(t), url), "{t}");
+        }
+        assert!(!content_type_allowed(Kind::Playlist, Some("text/plain"), Some("https://example.org/page")));
+        assert!(!content_type_allowed(Kind::Playlist, Some("text/html"), url));
+        assert!(!content_type_allowed(Kind::Playlist, None, url));
+    }
+
+    #[test]
     fn kinds_and_limits() {
         assert_eq!(Kind::parse("feed"), Some(Kind::Feed));
         assert_eq!(Kind::parse("json"), Some(Kind::Feed));
         assert_eq!(Kind::parse("audio"), Some(Kind::Audio));
         assert_eq!(Kind::parse("image"), Some(Kind::Image));
         assert_eq!(Kind::parse("document"), Some(Kind::Document));
+        assert_eq!(Kind::parse("playlist"), Some(Kind::Playlist));
+        assert_eq!(Kind::Playlist.cap(), 8_000_000);
         assert_eq!(Kind::parse("html"), None);
         assert_eq!(Kind::Feed.cap(), 2_000_000);
         assert_eq!(Kind::Image.cap(), 2_000_000);
