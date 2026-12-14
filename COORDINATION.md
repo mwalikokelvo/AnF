@@ -120,6 +120,7 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit. Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
 
 ### 1. Insert text after a line in a local note
+- Status: Done on `integration/grok-kevo` (6e6da17b, Grok Gap Recovery, Dec 14 early); see Done recently. UNVERIFIED on a real desktop and by real voice.
 - Outcome: The existing note action can insert after one uniquely matched line and preview edits when the anchor is ambiguous.
 - Pass/fail: A synthetic packing note inserts sunscreen after towels, leaves all other bytes alone, and does not write with zero or two anchor matches.
 - Research: Existing note Proposals and find-my-note lane; [Apple Notes editing reference](https://support.apple.com/guide/notes/write-and-format-notes-apd5e3b01f6e/mac) for explicit editing; reuse local note storage. Recheck command paths and staging before claiming.
@@ -335,7 +336,6 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 
 ## In flight
 
-- Gap Recovery (Grok, Dec 14 early), on `integration/grok-kevo`: Queued #1 "Insert text after a line in a local note" — In flight (voice/typed command "in my packing note, add sunscreen after towels"; no write when the anchor matches zero or several lines).
 
 
 
@@ -343,6 +343,9 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
 
 ## Done recently
+
+- Gap Recovery (Grok, Dec 14 early), on `integration/grok-kevo` (6e6da17b): Queued #1 "Insert text after a line in a local note". Kevo (spoken, or typed in the Kevo command box) understands "in my packing note, add sunscreen after towels", "add sunscreen after towels in my packing note" and the same with put/insert/write. New `windows/src/workspace/jarvis/voice/kevo-note-insert.ts`: the note is a saved workspace project matched by name (exact name first, else names containing the words); the anchor is the one line that is the anchor exactly, else the one line containing it as whole words. With zero or several notes or lines, nothing is written and Kevo names the matches ("\"towels\" is in more than one line of your Packing note: \"- beach towels\" and \"- bath towels\". Say the full line, sir. Nothing was changed."), which is the preview for an ambiguous anchor. A list item keeps its marker ("- towels" -> "- sunscreen", a ticked box gets an empty box, numbered items get the indent only, no renumbering); every other byte, CRLF line endings included, is unchanged. Wired as `insertInNote` in `main.ts` (load, insert, `workspace_save_project` with the expected revision; refreshes the editor when the note is open) and passed through `jarvis-command-desk.ts`. Test: `windows/tests/kevo-note-insert.test.ts` (8; the voice-route test fails without the agent change). `npm test` 2043 passed before, 2051 passed, 0 failed after; `tsc --noEmit` clean; `vite build` OK.
+  UNVERIFIED: not tried in the running Tauri app or by real voice (Whisper may write "towels," or "Towels." — punctuation is ignored in matching, but other transcription slips are not handled). Check on a desktop: make a note "Packing" with lines towels / sandals, say or type "in my packing note, add sunscreen after towels", and confirm the note shows towels / sunscreen / sandals; then try a note with "beach towels" and "bath towels" and confirm nothing changes.
 
 - Bug Fix (Grok, Dec 14 early), on `integration/grok-kevo` (2f2a6472; in-flight note 9ae19b46): Music Hub Streaming tab hid its own search box (Kelvin approved the fix Dec 13). Confirmed. `render()` set `searchLabel.style.display=tab==='streaming'?'none':''`, which hid the header search on the Streaming tab. That was right when the tab was built (d27e4a9c, Nov 10), because the tab had its own `smartSearchInput`. That input was lost when 823e116e overwrote music-hub.ts with a placeholder and the restore in 616a933f brought back the hide line but not the input. Since then the Streaming tab has had no search box, and its empty-state text still says "paste any direct media link above". Fix: removed the one line that hid the header search. The header search already drives Streaming: its input handler sets `streamingQuery`/`directUrlInput`, Enter runs the streaming search, and voice searches put the query in it. The Streaming tab's Search button is unchanged. New `windows/tests/music-streaming-search-visible.test.ts` (2; the visibility test failed before the fix). `npm test` 2041/2041 before, 2043/2043 after; `tsc --noEmit` clean; `vite build` OK. UNVERIFIED on a real device; see Needs attention (Grok Bug Fix, Dec 14 early, Streaming search).
 
@@ -478,6 +481,12 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 - #349 merged Dec 9 — local artist radio by voice.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
+
+## Needs attention (Grok Gap Recovery, Dec 14 early, 2026)
+
+- Kelvin's Dec 13 decision "a bare what's next ... otherwise about the next reminder or calendar item": the reminder half is done (c44f01df); the calendar half is NOT built. The only calendar store is the Cal Desk (`windows/src/workspace/cal-desk.ts`), and `CalDeskManager` seeds a made-up starter appointment ("AnF Architecture & Product Review", lead@coucou.internal, always dated tomorrow 10:00) whenever nothing is saved, so Kevo would announce a meeting that does not exist. For Bug Fix (handed off): remove or stop showing that placeholder appointment (each install should start empty). After that, Gap Recovery can add the next Cal Desk appointment to the bare "what's next" answer.
+- For Test Writer (handed off): Queued #3 "Guard against duplicate tool names" is test-only work in your lane; Gap Recovery did not build it.
+- UNVERIFIED: "in my packing note, add sunscreen after towels" (6e6da17b) was checked only in Node tests; see Done recently for the desktop check.
 
 ## Needs attention (Grok Bug Fix, Dec 14 early, Streaming search)
 
