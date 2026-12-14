@@ -107,7 +107,7 @@
 ## Active Tracks
 
 ### Track 1: Deep Repo & Cross-Pollination
-- Scanning all `mwalikokelvo/*` repos for reusable patterns
+- Scanning all `Always&Forever/*` repos for reusable patterns
 - Identifying shared Rust primitives between AnF and ThingsBook
 - Harvesting audio engines, TTS drivers, UI patterns
 

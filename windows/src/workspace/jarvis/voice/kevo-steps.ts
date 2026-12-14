@@ -17,7 +17,7 @@ export interface StepByStepSession {
 
 const sessions = new Map<string, StepByStepSession>();
 
-/** A step session ends after this long with no step word (Kelvin approved Dec 13, 2026). */
+/** A step session ends after this long with no step word (user approved Dec 13, 2026). */
 export const STEP_SESSION_IDLE_MS = 2 * 60_000;
 let lastTouched = 0;
 

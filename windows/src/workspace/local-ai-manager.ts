@@ -129,7 +129,7 @@ const PROFILE_CATALOG: Array<Omit<ModelWeightProfile, 'downloadStatus'>> = [
 /** Profile ids, named once so the tier rule and first-run setup agree. */
 export const ESCALATION_PROFILE_ID = 'deepseek-v4-pro-qwen3.5-9b';
 export const ALWAYS_ON_PROFILE_ID = 'qwen3.5-4b';
-/** At or below this much RAM the 4B is the default brain (Kelvin's 8.3 GB laptop OOMs the 9B on integrated Vulkan). */
+/** At or below this much RAM the 4B is the default brain (the user's 8.3 GB laptop OOMs the 9B on integrated Vulkan). */
 export const ALWAYS_ON_MAX_RAM_GB = 12;
 
 /**

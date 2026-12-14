@@ -1,6 +1,6 @@
 # AnF 0.1.67 — release notes (DRAFT)
 
-**Status: draft. Release 0.1.67 is paused by Kelvin and nothing here has been published.**
+**Status: draft. Release 0.1.67 is paused by the user and nothing here has been published.**
 Source: pull requests merged to `main` up to #393 plus staging batch #381 (Dec 12, 2026).
 
 "Tested" below means automated tests passed in CI on the merged heads. Nothing in the music or download items has been run on a real desktop yet; those are marked UNVERIFIED.
@@ -34,7 +34,7 @@ Source: pull requests merged to `main` up to #393 plus staging batch #381 (Dec 1
 
 - A request now carries 12 ranked tools instead of the whole registry (about 800 tokens instead of about 7,800), with a wider retry if Kevo cannot act, and a stray llama-server from a crashed AnF is cleaned up at start (#389).
 - 44 of 44 routine and look-alike benchmark requests (alarms, sleep timer, Pomodoro, currency, Audius, open site/app/view, battery, dictionary, timers, reminders) are now answered instantly with no model; refused or quoted timer commands no longer start a timer (#392). UNVERIFIED: real-voice behaviour; online lookups still take their network time.
-- The offline model is pinned in memory where it fits, with smaller caches and a periodic keep-warm (#391). UNVERIFIED: cold-call latency on Kelvin's 8 GB laptop has not been re-measured; do not treat the slowness as fixed.
+- The offline model is pinned in memory where it fits, with smaller caches and a periodic keep-warm (#391). UNVERIFIED: cold-call latency on the user's 8 GB laptop has not been re-measured; do not treat the slowness as fixed.
 - First-run readiness gate: hardware-aware brain choice, one setup flow with repair, and a self-test before the app says Ready (#378); on integrated GPUs the model falls back to CPU if Vulkan dies at startup (#376). UNVERIFIED: in-app fallback and the full gate on real hardware.
 
 ## Fixes
@@ -50,4 +50,4 @@ Source: pull requests merged to `main` up to #393 plus staging batch #381 (Dec 1
 ## Still open before release
 
 - Hear music and radio on a real desktop; run the model download on Windows (both in `COORDINATION.md` Queued).
-- Kelvin lifts the 0.1.67 pause.
+- User lifts the 0.1.67 pause.

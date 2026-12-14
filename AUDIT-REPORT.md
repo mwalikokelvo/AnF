@@ -30,9 +30,9 @@ first-run readiness gate #378) and 11 commits ahead (Grok voice batches, PR #381
 - Open PRs: #381 (staging batch), #389 (tool-schema pruning), #375 (queue). None touched.
 - `build-loop/` is no longer byte-identical between AnF and AnFBooks (11 differences found with `diff -rq`, for example `NOTICE.md`, `scripts/install.py`). AnF main also adopted new design skills (#383, #388), so the two copies will drift further. Dedup now means picking one source of truth.
 - New unreferenced file: `windows/src/workspace/writing-guard.ts` is 12 lines of live-looking code (2 MB writing limit filter) that nothing imports; an older copy sits in `editor/writing-guard.ts`. Not removed: it may be an unwired safeguard. **Proposed:** wire it into the editor or delete both.
-- Generated 16 MB `.codebase-memory/graph.db.zst` is tracked (since Nov 9). Not removed: Kelvin decides.
+- Generated 16 MB `.codebase-memory/graph.db.zst` is tracked (since Nov 9). Not removed: user decides.
 
-### Still pending (not re-proposed; Kelvin has not decided)
+### Still pending (not re-proposed; user has not decided)
 1. Remove the 47-file dead island in the old domain folders (and the 3 exact copies in it).
 2. Audius: one client (`audius.ts` vs `jarvis/voice/audius-search.ts`, each with its own `AudiusTrack`).
 3. `KevoVisionCard.ts`, `reader/bionic-spotlight.ts`, `reader/concept-simulator.ts`, `reader/spatial-scrubber.ts`, `audio/audius-provider.ts`: wire or remove.
@@ -107,7 +107,7 @@ secrets were not touched.
 - `windows/src/workspace/reader/bionic-spotlight.ts`, `reader/concept-simulator.ts` and
   `reader/spatial-scrubber.ts`: features listed in HANDOFF that are never imported.
 - `audio/audius-provider.ts`: a shim with no importers.
-These may be features waiting to be wired up rather than dead code, so they were **not removed**. Kelvin or Kevo should decide.
+These may be features waiting to be wired up rather than dead code, so they were **not removed**. User or Kevo should decide.
 
 ### 3. Unused files
 
@@ -116,7 +116,7 @@ These may be features waiting to be wired up rather than dead code, so they were
 - `graphify-out/` (91 MB) is a generated code graph. It is still indexed with the deleted files.
 - `continuations/` (74 MB) holds Oct 24 continuation snapshots, including build `.log` files.
 - `archive/` (4.8 MB) and `OVERNIGHT_NOTES.md`, `TEST_READY.md` are historical notes.
-Deleting stored data needs Kelvin, so nothing here was removed.
+Deleting stored data needs the user, so nothing here was removed.
 
 ### 4. `grok/*` branches whose work never landed in main
 
@@ -147,14 +147,14 @@ The full per-branch table is in the appendix.
   (`splitRequests`, `windows/tests/kevo-chaining.test.ts`). Gap Recovery flagged the same thing this run.
 - Staging was 5 commits behind main at the start of this run. Gap Recovery has since merged main into it (`912a1d9f`).
 
-## Needs Kelvin's decision before anything is deleted
+## Needs the user's decision before anything is deleted
 
 1. Remove the 44-file dead island in the old domain folders (§1), including the three remaining exact copies.
 2. Keep one dice implementation (kevo-fun or kevo-randomizer) and one Audius client.
 3. Wire or remove `KevoVisionCard.ts`, `kevo-routines.ts`, `bionic-spotlight.ts`, `concept-simulator.ts`, `spatial-scrubber.ts`.
 4. Delete `scripts/fix-domain-imports.py`; prune or regenerate `graphify-out/` (91 MB); archive `continuations/` (74 MB).
 5. Deduplicate `build-loop/` across AnF and AnFBooks (keep one copy, or make it a submodule).
-6. The 96 unlanded `grok/*` branches: whether to delete the superseded ones (branch deletion is Kelvin's call;
+6. The 96 unlanded `grok/*` branches: whether to delete the superseded ones (branch deletion is the user's call;
    this run deleted none) and whether to rebuild the stranded features from main.
 
 ## Method
@@ -282,7 +282,7 @@ Applied on `integration/grok-kevo` only. Nothing pushed to main, no force-push, 
 
 | Item | Result | Commit |
 |---|---|---|
-| 1. Delete merged/superseded `grok/*` branches | Not done. `BRANCH-ARCHIVE.md` lists 99 qualifying branches with tip SHAs and 5 kept: `grok/kevo-random-fact-v2`, `grok/kevo-weather-20261120`, `grok/rust-vault-callout-blocks`, `grok/kevo-focus-dj-context-2026-12`, `grok/kevo-briefing-recs-shopping-plus`. Held because the approval arrived only relayed by another bot, not from Kelvin directly. | archive on staging |
+| 1. Delete merged/superseded `grok/*` branches | Not done. `BRANCH-ARCHIVE.md` lists 99 qualifying branches with tip SHAs and 5 kept: `grok/kevo-random-fact-v2`, `grok/kevo-weather-20261120`, `grok/rust-vault-callout-blocks`, `grok/kevo-focus-dj-context-2026-12`, `grok/kevo-briefing-recs-shopping-plus`. Held because the approval arrived only relayed by another bot, not from the user directly. | archive on staging |
 | 2. Dead domain files + one Audius client | 42 dead files removed (of the 47 counted Dec 12: 4 are parked ideas removed in item 3, and the old `audio/streaming-provider.ts` was already gone via 960d302b). `audius.ts` is now the only Audius client; Kevo's `searchAudiusTracks`, `parseAudiusRequest`, `formatAudiusResults` moved there unchanged. | 76136b51, 46347731 |
 | 3. Park six unused files | Branch `parked/unused-ideas-2026-12` at e5c147da holds all six; removed from staging. `audio/audius-provider.ts` was only a one-line re-export of `audius.ts`, so it was parked too. | 9e7f1277 |
 | 4. `.codebase-memory/graph.db.zst` | Removed from the index (`git rm --cached`) and added to `.gitignore`. | c2188ee6 |

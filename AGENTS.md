@@ -52,6 +52,7 @@ Every developer and AI assistant (Claude Code, Codex, Antigravity, Gemini CLI, C
 8. **Secrets** live in the OS credential store (Keychain / Windows Credential Manager), never on disk or in git. Never commit personal voice recordings beyond the pack the owner approved, signing keys or backups.
 9. **Never block an agent**: if the app does not answer, the hook exits at once. Never overwrite `~/.claude/settings.json` (dated backup, merge, show the diff, write after the owner confirms). Never send an email or approve a Claude Code or Codex permission without an explicit click.
 10. **Typed actions**: Kevo acts through deterministic Rust commands (vault search, notes, audio studio, P2P), not by clicking through the OS accessibility tree. A risky action (send to another device, delete, run a script) waits for Approve/Deny or a spoken "yes"/"cancel".
+11. **No personal name**: never write the user's personal name (first, middle or last) in this repo, its docs, code comments, display text, test fixtures, commit messages or PR text. Say "the user"; use "Always&Forever" only where a display or author name is needed. Generic uses (the temperature unit, dictionary/icon data), the unavoidable owner username inside URLs/API/repo paths, and internal identifiers/keys stay unchanged — renaming those would break stored data and links.
 
 ## 6. Speed budgets
 
@@ -172,7 +173,7 @@ triggers a release by itself.
    evidence (file, PR, link) in the brief/PR and mark anything unproven
    `UNVERIFIED` — never present a guess as a finding.
 4. **Interview when unclear**: if a material ambiguity (scope, taste, money,
-   release, whose decision) would change the outcome, ask Kelvin/the decider
+   release, whose decision) would change the outcome, ask the user/the decider
    before building. If he cannot be asked, state the assumption and pick the
    reversible default; do not invent his taste.
 5. **Examples / taste**: where judgement matters (UI, voice, writing, feel),

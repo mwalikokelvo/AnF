@@ -36,7 +36,7 @@ const seed = (over: Record<string, unknown> = {}) => ({
 const userAppt = {
   id: 'cal-1797000001000-ab12',
   title: 'Dentist',
-  attendeeName: 'Kelvin',
+  attendeeName: 'Owner',
   attendeeEmail: 'k@example.com',
   dateStr: '2030-01-02',
   timeStr: '09:00',
@@ -61,7 +61,7 @@ test('a booked appointment is kept, without the starter', async () => {
   const cal = new CalDeskManager();
   await tick();
   const res = cal.bookAppointment({
-    title: 'Dentist', attendeeName: 'Kelvin', attendeeEmail: 'k@example.com',
+    title: 'Dentist', attendeeName: 'Owner', attendeeEmail: 'k@example.com',
     dateStr: '2030-01-02', timeStr: '09:00', durationMinutes: 30,
   });
   assert.equal(res.success, true);

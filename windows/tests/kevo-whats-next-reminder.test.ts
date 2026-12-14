@@ -5,7 +5,7 @@ import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-age
 
 const at = (h: number, m = 0, dayOffset = 0) => { const d = new Date(); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.getTime(); };
 
-describe('bare "what\'s next" (Kelvin approved, Dec 13, 2026)', () => {
+describe('bare "what\'s next" (user approved, Dec 13, 2026)', () => {
   it('knows a bare "what\'s next" from one that names the queue or the song', () => {
     for (const q of ["what's next", 'what is next?', "what's up next", 'Kevo, what\u2019s next please'.replace('\u2019', "'")]) assert.equal(isBareWhatsNext(q), true, q);
     for (const q of ["what's next in the queue", 'what is playing after this', "what's in the queue", "what's next on my calendar"]) assert.equal(isBareWhatsNext(q), false, q);

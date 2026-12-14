@@ -20,7 +20,7 @@ export const MOOD_QUEUE_LIMIT = 8;
 
 /**
  * Genre keywords per mood, matched as substrings against a track's genre tag.
- * Kelvin's library leans Kenyan party sounds, so party also matches gengetone,
+ * The user's library leans Kenyan party sounds, so party also matches gengetone,
  * afrobeats, amapiano, mugithi and rhumba when those tags are present.
  */
 export const MOOD_GENRES: Record<Mood, string[]> = {

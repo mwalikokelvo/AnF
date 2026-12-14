@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseConversionRequest, convertUnits, spokenNumber } from '../src/workspace/jarvis/voice/kevo-unit-convert';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 
-describe('unit conversion: spelled-out amounts (Kelvin approved, Dec 13, 2026)', () => {
+describe('unit conversion: spelled-out amounts (user approved, Dec 13, 2026)', () => {
   it('reads number words', () => {
     assert.equal(spokenNumber('five'), 5);
     assert.equal(spokenNumber('twenty five'), 25);

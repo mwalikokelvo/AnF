@@ -1757,7 +1757,7 @@ body:has(#app) .music-player:not(.music-full-player) .music-controls>.music-expa
   justify-content: center !important;
 }
 
-/* Music island (Kelvin, Dec 13): smaller, clearable, auto-mini off the Music tab,
+/* Music island (user, Dec 13): smaller, clearable, auto-mini off the Music tab,
    hover/click expands, ambience follows the song's cover art. */
 .music-player:not(.music-full-player){--island-ambience:#234036;padding:8px 14px!important;gap:14px!important;border-radius:22px!important;width:min(calc(100vw - 360px),920px)!important;
  background:linear-gradient(120deg,color-mix(in srgb,var(--island-ambience) 72%,#141a1b),#1d2324f2 68%)!important;

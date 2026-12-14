@@ -123,10 +123,10 @@ describe('instant commands: each cancel reaches its own engine', () => {
     assert.equal(cancel.action, 'timer_cancel');
   });
 
-  it('"how do you spell Mwaliko" spells, it does not define or search', async () => {
-    const o = await say('how do you spell Mwaliko');
+  it('"how do you spell Owner" spells, it does not define or search', async () => {
+    const o = await say('how do you spell Owner');
     assert.equal(o.action, 'spell_word');
-    assert.match(o.reply, /M, W, A, L, I, K, O/);
+    assert.match(o.reply, /O, W, N, E, R/);
   });
 });
 
@@ -160,7 +160,7 @@ describe('instant commands: look-alike questions, mentions and refusals do not a
     "don't start a pomodoro",
     'should I start a pomodoro',
     "don't make a playlist called Road Trip",
-    'should I spell Mwaliko',
+    'should I spell Owner',
     'what happens if I convert 50 dollars to Kenyan shillings',
     // A command verb with nothing to act on.
     'take a note',
@@ -212,7 +212,7 @@ describe('reminders: a day or clock time the fast path cannot place is asked abo
     });
   }
 
-  // Kelvin's decision (Dec 13 2026): a message with its time said after it is set directly.
+  // The user's decision (Dec 13 2026): a message with its time said after it is set directly.
   const messageThenTime: Array<[string, string]> = [
     ['remind me to pray tomorrow', 'createReminder("pray")'],
     ['remind me to pray at 7 am', 'createReminder("pray")'],

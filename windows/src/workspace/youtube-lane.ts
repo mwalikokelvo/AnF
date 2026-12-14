@@ -1,5 +1,5 @@
 /**
- * YouTube embed lane (Dec 13, 2026, Kelvin approved).
+ * YouTube embed lane (Dec 13, 2026, user approved).
  *
  * Outcome: YouTube plays directly inside AnF, no reroute outside the app.
  * Rules kept: visible player (>=200x200, enforced in music-hub.css),
@@ -25,7 +25,7 @@ export interface GenreShelf {
   note: string;
 }
 
-/** Original curation for Kelvin's ear; shelves are searches, not copied lists. */
+/** Original curation for the user's ear; shelves are searches, not copied lists. */
 export const KENYAN_SHELVES: GenreShelf[] = [
   { id: 'gengetone', label: 'Gengetone', query: 'Gengetone mix clean', note: 'Nairobi street sound, clean edits' },
   { id: 'afrobeats', label: 'Afrobeats & Bongo', query: 'Afrobeats Bongo Flava mix clean', note: 'East and West, party-ready' },
@@ -72,7 +72,7 @@ export function parseYouTubePlaylistId(raw: string): string | null {
   }
 }
 
-/** Official embed. autoplay only after Kelvin's tap; ads and controls intact. */
+/** Official embed. autoplay only after the user's tap; ads and controls intact. */
 export function youTubeEmbedUrl(videoId: string, autoplay = true): string {
   if (!VIDEO_ID.test(videoId)) throw new Error('Invalid YouTube video id');
   const params = new URLSearchParams({

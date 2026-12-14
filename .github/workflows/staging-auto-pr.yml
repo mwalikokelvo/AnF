@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Use a PAT (secret STAGING_PR_TOKEN, classic token with `repo` scope)
-      # if Kelvin has added one, so CI triggers on the opened PR.
+      # if the user has added one, so CI triggers on the opened PR.
       # Otherwise fall back to the default token. PRs opened with the
       # default GITHUB_TOKEN do NOT trigger other workflows, so CI on the
       # draft PR may need a nudge (an empty commit, or close/reopen).

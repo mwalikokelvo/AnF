@@ -1,12 +1,12 @@
 # First-run readiness — 0.1.67 release gate
 
-Kelvin's rule (Dec 11, 2026): downloading AnF must result in a fully
+The user's rule (Dec 11, 2026): downloading AnF must result in a fully
 functioning app. 0.1.67 does not ship until this gate passes on a fresh
-profile and Kelvin gives the release tap.
+profile and user gives the release tap.
 
 ## Why
 
-On Kelvin's laptop (8.3 GB RAM, integrated Vulkan) the 9B model download and
+On the user's laptop (8.3 GB RAM, integrated Vulkan) the 9B model download and
 SHA-256 verification passed, but the model could not start as launched:
 Vulkan offload ran out of device memory, and even CPU mode still allocated
 Vulkan compute buffers. A download that verifies but cannot run is not
@@ -26,7 +26,7 @@ Vulkan compute buffers. A download that verifies but cannot run is not
    (`fast`/`balanced`) run the 4B; the 9B remains the escalation brain for
    hard/open/multi-step work and is never silently swapped — the setup card
    states which brain was chosen, why, and whether the other is downloaded.
-   4B quality is not claimed proven until measured on Kelvin's laptop with
+   4B quality is not claimed proven until measured on the user's laptop with
    AnF's own traces (`~/workspace/brain-benchmark/`).
 3. **One setup flow** — the first-run card is the single action: download
    (progress, resume from `.part`, pinned SHA-256, installed only on match),
@@ -51,7 +51,7 @@ Dependency: the Vulkan-failure → CPU fallback (`--device none
 --no-op-offload`) and the extended startup wait land in their own PR; this
 gate's self-test is what proves that fix on real hardware.
 
-## Manual laptop retest (Kelvin's 8.3 GB machine)
+## Manual laptop retest (the user's 8.3 GB machine)
 
 1. Install the fresh portable build; use a clean profile (rename the old
    `AppData\Local\Coucou` folder aside, do not delete it).

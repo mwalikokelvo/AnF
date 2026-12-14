@@ -1,5 +1,5 @@
 /**
- * Kelvin's behaviour decisions, Dec 13 2026 (relayed 11:12 PM PT), Grok Test Writer:
+ * The user's behaviour decisions, Dec 13 2026 (relayed 11:12 PM PT), Grok Test Writer:
  *  1. "remind me to pray at 7 am" (a message plus a time said after it) sets the reminder directly.
  *     A time with no message ("remind me tomorrow", "remind me at 7 AM") still asks when.
  *  2. "half volume" sets the music volume to exactly 50%.

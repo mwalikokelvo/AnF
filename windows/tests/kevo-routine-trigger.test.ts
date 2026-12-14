@@ -23,7 +23,7 @@ describe('Kevo routines: only a request to run one triggers it', () => {
       'add stretching to my morning routine',
       'open the routine',
     ]) {
-      // Since Kelvin approved dropping the 3-word limit (Dec 13), the name check is no longer the guard:
+      // Since the user approved dropping the 3-word limit (Dec 13), the name check is no longer the guard:
       // a phrase runs as a routine only when a saved routine matches it (checked through the agent below).
       const name = routineRequestName(text);
       if (name !== null) assert.ok(!/^(?:morning|study|wrap up|end of day)$/.test(name), text);

@@ -25,7 +25,7 @@ describe('Kevo Phase 7.3: Voice Pack Pipeline & Local Audio Previews', () => {
     assert.strictEqual(reg.profiles.length, 13);
   });
 
-  it('default voice is Kelvin Mwamburi / Kevo (Gentle Bass)', () => {
+  it('default voice is Always&Forever / Kevo (Gentle Bass)', () => {
     // Reset selection to default
     setSelectedVoiceId('kelvin-mwamburi');
     const selectedId = getSelectedVoiceId();

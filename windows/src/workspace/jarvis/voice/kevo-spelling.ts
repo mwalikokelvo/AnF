@@ -97,7 +97,7 @@ export function phoneticSpelling(word: string): PhoneticResult {
  * or "phonetic spelling of bravo", "spell target in nato".
  */
 export function parseSpellingRequest(lower: string): { word: string; phonetic: boolean } | null {
-  // A quoted word is still the word: "spell 'Mwaliko' in the NATO phonetic alphabet".
+  // A quoted word is still the word: "spell 'Owner' in the NATO phonetic alphabet".
   const said = bareRequest(lower).toLowerCase().replace(/(['"])([a-z0-9]+)\1/g, '$2');
   // A pronoun names no word to spell: "spell it" is for the AI, which knows what "it" was.
   const pronoun = new Set(['it', 'that', 'this', 'them', 'those', 'these']);

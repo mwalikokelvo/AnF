@@ -119,7 +119,7 @@ export function listeningState(value:unknown):ListeningState{
  );
  return {positions:numbers(raw.positions,604800),seconds:numbers(raw.seconds,31622400),rate:[.75,1,1.25,1.5,1.75,2].includes(raw.rate!)?raw.rate!:1};
 }
-/** An All time listening total in hours and minutes (Kelvin, Dec 13, 2026): "125 h 30 min", or "45 min" under an hour. Whole minutes, rounded down like "minutes heard". */
+/** An All time listening total in hours and minutes (user, Dec 13, 2026): "125 h 30 min", or "45 min" under an hour. Whole minutes, rounded down like "minutes heard". */
 export function allTimeDurationText(seconds:number):string{const m=Number.isFinite(seconds)?Math.max(0,Math.floor(seconds/60)):0,hrs=Math.floor(m/60);return hrs?hrs+' h '+(m%60)+' min':m+' min';}
 /** The listening recap's All time list: every year's heard seconds added up (keys are `year|trackId`), top songs and artists named only when the library still has the track. Null when nothing was heard. */
 export function allTimeRecap(seconds:Record<string,number>,tracks:{id:string;title:string;artist?:string}[],now=new Date()):{since:number;totalSeconds:number;songs:{title:string;seconds:number}[];artists:{artist:string;seconds:number}[]}|null{
@@ -3641,7 +3641,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    else if(change.kind==='up') v += 0.1;
    else if(change.kind==='down') v -= 0.1;
    else if(change.kind==='relative') v += change.percent/100;
-   else if(change.kind==='half') v = 0.5; // "half volume" is 50%, as Siri and Alexa do (Kelvin, Dec 13 2026)
+   else if(change.kind==='half') v = 0.5; // "half volume" is 50%, as Siri and Alexa do (user, Dec 13 2026)
    const level=Math.max(0,Math.min(1,Math.round(v*100)/100));
    stopFade();audio.muted=false;audio.volume=prefs.volume=level;volume.value=String(level);
    mute.setAttribute('aria-pressed','false');mute.textContent='Mute';volumeLabel.textContent=Math.round(level*100)+'%';save();
@@ -3670,7 +3670,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   /** Kevo's "play something like this": the library as plain track metadata for similar-track recommendations. */
   getLibraryTracks: () => tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album, genre: t.genre })),
   /**
-   * Kevo's "play X on YouTube" / "search YouTube for X" (Kelvin approved Dec 13): the top keyless YouTube search hit
+   * Kevo's "play X on YouTube" / "search YouTube for X" (user approved Dec 13): the top keyless YouTube search hit
    * plays in the hub's own embed, never the browser. No query ("play YouTube", "open YouTube") opens the hub's YouTube lane.
    */
   playYouTube: async (query?: string): Promise<{ ok: boolean; title?: string; reason?: 'offline' | 'not-found' }> => {

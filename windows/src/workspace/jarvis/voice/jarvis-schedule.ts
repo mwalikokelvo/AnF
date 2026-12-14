@@ -132,7 +132,7 @@ const SNOOZE_RECENT_MS = 30 * 60_000;
 
 /**
  * Which reminder "snooze ten minutes" acts on: the one that went off most recently (within the last
- * half hour). Null when none did: a reminder still to come is never moved earlier (Kelvin, Dec 13 2026).
+ * half hour). Null when none did: a reminder still to come is never moved earlier (user, Dec 13 2026).
  */
 export function pickReminderToSnooze(reminders: KevoReminder[], nowMs = Date.now()): KevoReminder | null {
   let recent: KevoReminder | null = null;

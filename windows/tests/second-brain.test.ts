@@ -9,7 +9,7 @@ import {
   type InboxItem,
 } from '../src/workspace/second-brain.js';
 
-// Sample notes only — never Kelvin's. Fresh-profile E2E for the #375 loop:
+// Sample notes only — never the user's. Fresh-profile E2E for the #375 loop:
 // inbox -> compiled wiki (backlinks/provenance) -> cited answer ->
 // saved back -> recompile -> lint.
 const NOW = '2026-12-13T18:35:00.000Z';

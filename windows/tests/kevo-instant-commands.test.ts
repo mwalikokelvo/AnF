@@ -2,7 +2,7 @@
  * Instant-command coverage: the routine (32) and lookalike (12) traces from
  * the brain benchmark, handled deterministically before any model.
  *
- * On Kelvin's 8 GB laptop the always-on 4B model is paging-bound and a
+ * On the user's 8 GB laptop the always-on 4B model is paging-bound and a
  * routine tool call took >900 s, so every routine request the registry can
  * answer deterministically must be caught here. Each case asserts the
  * dispatcher action, the exact arguments where they matter (the wrong twin
@@ -155,7 +155,7 @@ const TRACES: Array<[string, string, string, string]> = [
   ['lookalike-09', 'Play my Sunday Morning playlist', 'playlist_play', 'playPlaylist:sunday morning'],
   ['lookalike-10', 'Make a playlist called Road Trip with Kenyan gospel', 'playlist_create', 'createPlaylist:road trip|kenyan gospel'],
   ['lookalike-11', 'How is the system doing overall - storage, memory, uptime?', 'system_status', 'Battery'],
-  ['lookalike-12', "Spell 'Mwaliko' in the NATO phonetic alphabet", 'spell_word', 'Mike'],
+  ['lookalike-12', "Spell 'Owner' in the NATO phonetic alphabet", 'spell_word', 'Oscar'],
 ];
 
 describe('instant commands: brain-benchmark routine + lookalike traces', () => {
@@ -413,7 +413,7 @@ describe('instant parsers: wrong-twin protection', () => {
   it('quoted words define and spell; pronouns do not', () => {
     assert.equal(parseDefineRequest("what does the word 'acedia' mean"), 'acedia');
     assert.equal(parseDefineRequest('what does this mean'), null);
-    assert.deepEqual(parseSpellingRequest("spell 'mwaliko' in the nato phonetic alphabet"), { word: 'mwaliko', phonetic: true });
+    assert.deepEqual(parseSpellingRequest("spell 'owner' in the nato phonetic alphabet"), { word: 'owner', phonetic: true });
     assert.equal(parseSpellingRequest('spell it'), null);
   });
 

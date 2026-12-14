@@ -30,7 +30,7 @@ test('island wiring: clear, auto-mini, hover expand, reduced motion', () => {
 
 test('cascade: island rules beat the legacy !important pill, mobile included', () => {
   const css = readFileSync(new URL('../src/workspace/music-hub.css', import.meta.url), 'utf8');
-  const island = css.slice(css.indexOf('Music island (Kelvin'));
+  const island = css.slice(css.indexOf('Music island (user'));
   assert.match(island, /music-player-art\{width:44px!important/);
   assert.match(island, /@media\(max-width:767px\)\{[^}]*width:calc\(100vw - 32px\)!important/);
   assert.match(island, /music-island-mini:not\(\.music-full-player\)\{[^}]*bottom:calc\(var\(--mobile-player-bottom/);

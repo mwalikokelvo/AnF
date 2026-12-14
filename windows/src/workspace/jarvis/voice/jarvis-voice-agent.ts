@@ -485,7 +485,7 @@ export function routineRequestName(text: string): string | null {
   const run = ROUTINE_RUN.exec(trimmed);
   // A routine name is a few words and is not another command: "play Morning Routine" is a song, and "remind me
   // about my evening routine" or "add stretching to my morning routine" only mention one.
-  // No word limit (Kelvin approved Dec 13, 2026); runRoutine runs it only when a saved routine matches exactly.
+  // No word limit (user approved Dec 13, 2026); runRoutine runs it only when a saved routine matches exactly.
   if (run && !COMMAND_START.test(run[1].trim())) return run[1].trim();
   const preset = ROUTINE_PRESET.exec(trimmed);
   return preset ? preset[1].trim() : null;
@@ -836,7 +836,7 @@ export class JarvisVoiceAgent {
     const plan = this.context.resolveRoutine
       ? await this.context.resolveRoutine(routineResolveUtterance(text.trim()))
       : await resolveKevoRoutine(routineResolveUtterance(text.trim()));
-    // A phrase is a routine only when it matches a saved routine name (Kelvin approved Dec 13, 2026);
+    // A phrase is a routine only when it matches a saved routine name (user approved Dec 13, 2026);
     // otherwise it goes on to its own command. The Rust resolver matches presets anywhere in the sentence,
     // so the plan's name must be the requested name (or its preset alias).
     if (!plan || !routineNameMatches(name, plan.name)) return null;
@@ -920,7 +920,7 @@ export class JarvisVoiceAgent {
     {
       const lowerNow = text.toLowerCase().replace(/[.!?]+$/, '').trim();
       // A step session ends after 2 minutes idle, or as soon as an unrelated command comes in. Only the bare
-      // step words and a new step-by-step request keep it (Kelvin approved Dec 13, 2026).
+      // step words and a new step-by-step request keep it (user approved Dec 13, 2026).
       if (getSession()) {
         const stepWord = /^(?:next|next step|go on|continue|go back|back|previous step|step back|repeat|repeat (?:that|the|this) step)$/.test(lowerNow);
         const newSteps = /\b(step by step|show the working|explain the steps|steps for)\b/.test(lowerNow);
@@ -1189,7 +1189,7 @@ export class JarvisVoiceAgent {
       const remText = setRemMatch[1].trim().replace(/[.!?]+$/, '');
       if (remText && !/^(?:what|who|where|when|why|how)\b/i.test(remText)) {
         const duration = parseDuration(lower);
-        // Kelvin's decision (Dec 13 2026): a message with its time said after it
+        // The user's decision (Dec 13 2026): a message with its time said after it
         // ("remind me to pray at 7 am", "remind me about the meeting tomorrow") is set
         // for that time. A time with no message still asks, below.
         const after = duration ? null : parseMessageThenTime(remText);
@@ -1501,7 +1501,7 @@ export class JarvisVoiceAgent {
     }
 
     // "play any song in YouTube", "search YouTube for lofi", "play Adele on YouTube": the top YouTube hit plays in
-    // Music Hub's embedded player (Kelvin approved Dec 13); YouTube's search in the browser only where there is no hub.
+    // Music Hub's embedded player (user approved Dec 13); YouTube's search in the browser only where there is no hub.
     const tube = /^(?:play|search|find|look up|watch|put on|show(?: me)?)\s+(.+?)\s+(?:on|in|from)\s+youtube[.!?]*$/.exec(lower)
       ?? /^(?:search|look up)\s+youtube\s+for\s+(.+?)[.!?]*$/.exec(lower);
     if (tube && (this.context.playYouTube || this.context.openUrl || this.context.dryRun)) {
@@ -1520,7 +1520,7 @@ export class JarvisVoiceAgent {
     }
 
     const site = /^(?:open|play|go to|launch|start|show)\s+(?:the\s+)?(youtube|google|gmail)(?:\.com)?(?:\s+(?:website|site|page))?[.!?]*$/.exec(lower);
-    // "play YouTube", "open YouTube": Music Hub's YouTube lane, not the browser (Kelvin approved Dec 13).
+    // "play YouTube", "open YouTube": Music Hub's YouTube lane, not the browser (user approved Dec 13).
     if (site?.[1] === 'youtube' && this.context.playYouTube && !this.context.dryRun) {
       return youTubeInMusicHub(await this.context.playYouTube().catch(() => ({ ok: false })));
     }
@@ -1599,7 +1599,7 @@ export class JarvisVoiceAgent {
       const { rolls, reply } = rollDice(dice.count, dice.sides);
       return { handled: true, actionName: 'roll_dice', speechReply: reply, status: 'success', verified: true, verificationDetails: `Rolled ${rolls.join(', ')} on d${dice.sides}` };
     }
-    // More than 20 dice (Kelvin's limit stays 20): say so, instead of falling through to the AI.
+    // More than 20 dice (the user's limit stays 20): say so, instead of falling through to the AI.
     if (diceOverLimitRequest(lower)) {
       return { handled: true, actionName: 'dice_too_many', speechReply: 'I can roll up to 20 dice at a time.', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
     }
@@ -1981,7 +1981,7 @@ export class JarvisVoiceAgent {
       setSleepTimer(30, () => {
         if (this.context.pauseMusic) this.context.pauseMusic();
       });
-      // Only tomorrow's first alarm, not the whole alarm list (Kelvin approved Dec 13, 2026).
+      // Only tomorrow's first alarm, not the whole alarm list (user approved Dec 13, 2026).
       const alarms = await firstAlarmTomorrow(new Date(this.now()));
       const reply = `Good night, sir. ${volumeLowered ? 'Volume lowered' : 'Volume not lowered (no Music Hub)'}, ${!mixStarted ? 'no calm mix could start (empty library or no Music Hub)' : calmTagged ? 'calm mix started' : 'a shuffle of your library started (no calm genre tags found)'}, with a 30-minute sleep timer. ${alarms || 'No alarms set.'}`;
       return { handled: true, actionName: 'goodnight', speechReply: reply, status: 'success', verified: true };
@@ -2088,7 +2088,7 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'music_queue_add', speechReply: formatQueueAddReply(queueReq.query, queueReq.next, res), status: res.ok ? 'success' : 'failure', verified: res.ok };
       }
       if (queueReq.kind === 'upcoming') {
-        // A bare "what's next" while nothing is playing is about the next reminder, not the music queue (Kelvin, Dec 13, 2026).
+        // A bare "what's next" while nothing is playing is about the next reminder, not the music queue (user, Dec 13, 2026).
         if (!queueReq.list && isBareWhatsNext(lower) && this.context.getCurrentTrack && !this.context.getCurrentTrack()) {
           const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
           return { handled: true, actionName: 'next_reminder', speechReply: formatNextReminderReply(nextReminder(reminders || [])), status: 'success', verified: true };

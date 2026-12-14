@@ -75,7 +75,7 @@ describe('snoozeNextReminder (local store)', () => {
     assert.equal(r.trigger_at, now + 10 * 60_000);
   });
 
-  it('changes nothing when none just fired (Kelvin, Dec 13 2026)', async () => {
+  it('changes nothing when none just fired (user, Dec 13 2026)', async () => {
     const now = Date.now();
     await createReminder('later', now + 3 * 60 * 60_000);
     await createReminder('soon', now + 20 * 60_000);

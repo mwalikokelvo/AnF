@@ -7,7 +7,7 @@ import { createReminder, clearReminders } from '../src/workspace/jarvis/voice/ja
 import { cancelSleepTimer } from '../src/workspace/jarvis/voice/kevo-sleep-timer';
 import type { KevoRoutinePlan } from '../src/workspace/jarvis/voice/kevo-routines';
 
-// Kelvin approved, Dec 13 2026 (Grok, Test Writer):
+// User approved, Dec 13 2026 (Grok, Test Writer):
 //  - step-by-step stays arithmetic-only; anything else is told plainly that it only does maths steps;
 //    a step session ends after 2 minutes idle or as soon as an unrelated command comes in.
 //  - goodnight says only tomorrow's first alarm, not the whole alarm list.

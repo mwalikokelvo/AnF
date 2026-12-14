@@ -105,7 +105,7 @@ describe('Kevo routines: voice', () => {
     assert.equal(res.status, 'failure');
   });
 
-  it('does not treat a request as a routine when no saved routine matches (Kelvin approved Dec 13)', async () => {
+  it('does not treat a request as a routine when no saved routine matches (user approved Dec 13)', async () => {
     const agent = new JarvisVoiceAgent({
       switchView: () => {},
       resolveRoutine: async () => null,

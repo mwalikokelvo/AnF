@@ -158,7 +158,7 @@ export function formatAlarms(alarms: KevoReminder[]): string {
 
 /**
  * Goodnight's alarm line: only the first alarm that rings tomorrow (the next calendar day), never the whole list.
- * A daily alarm counts when its next ring is tomorrow. (Kelvin approved Dec 13, 2026.)
+ * A daily alarm counts when its next ring is tomorrow. (user approved Dec 13, 2026.)
  */
 export async function firstAlarmTomorrow(now = new Date()): Promise<string> {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
