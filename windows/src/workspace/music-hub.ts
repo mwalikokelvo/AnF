@@ -3192,6 +3192,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     playTrack(track,[track]);
    };
    const m3uCounts=m3uSource?presetCounts(m3uSource.channels):null;
+   const m3uHits=m3uSource?searchChannels(m3uSource.channels,m3uQuery,100,m3uPreset):[];
    const m3uPanel=h('section',{class:'music-m3u-source'},
     h('h3',{text:'Add M3U source'}),
     h('p',{class:'music-muted',text:'Paste a playlist link ending in .m3u or .m3u8. Publicly available streams only; nothing is downloaded.'}),
@@ -3207,14 +3208,14 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     ...(m3uSource?[
      h('p',{class:'music-muted',text:m3uSource.channels.length.toLocaleString()+' channels · '+m3uSource.name}),
      button('Remove source',()=>{m3uSource=null;m3uQuery='';m3uPreset='mine';m3uRestoreTried=true;try{localStorage.removeItem('anf-m3u-source');}catch{}render();report('M3U source removed.');}),
-     h('div',{class:'music-m3u-presets',role:'group','aria-label':'Channel filters'},...M3U_PRESETS.map(preset=>{const chip=button(preset.label+' ('+(m3uCounts?.[preset.id]||0).toLocaleString()+')',()=>{m3uPreset=preset.id;render();});chip.className='music-chip'+(m3uPreset===preset.id?' active':'');chip.setAttribute('aria-pressed',String(m3uPreset===preset.id));return chip;})),
-     h('p',{class:'music-muted',text:(M3U_PRESETS.find(preset=>preset.id===m3uPreset)?.basis||'')+' Showing first '+Math.min(100,m3uCounts?.[m3uPreset]||0).toLocaleString()+' — search narrows within this filter.'}),
+     h('div',{class:'music-m3u-presets',role:'group','aria-label':'Channel filters'},...M3U_PRESETS.map(preset=>{const chip=button(preset.label+' ('+(m3uCounts?.[preset.id]||0).toLocaleString()+')',()=>{m3uPreset=preset.id;render();});chip.className='music-chip'+(m3uPreset===preset.id?' active':'');chip.setAttribute('aria-pressed',String(m3uPreset===preset.id));chip.title=preset.basis;return chip;})),
+     h('p',{class:'music-muted',text:(M3U_PRESETS.find(preset=>preset.id===m3uPreset)?.basis||'')+' Showing '+m3uHits.length.toLocaleString()+(m3uQuery.trim()?' matching search':'')+' — search narrows within this filter.'}),
      m3uSearch,
-     h('div',{class:'music-playlists'},...searchChannels(m3uSource.channels,m3uQuery,100,m3uPreset).map(channel=>h('article',{class:'music-card'},
+     h('div',{class:'music-playlists'},...(m3uHits.length?m3uHits.map(channel=>h('article',{class:'music-card'},
       h('strong',{text:channel.name}),
       h('span',{text:(channel.group||'Live stream')+(isHlsStream(channel.streamUrl)?(hlsPlayable(channel.streamUrl)?' · HLS':' · HLS — not playable on this device yet'):'')}),
       button('Play',()=>playChannel(channel))
-     )))
+     )):[h('p',{class:'music-muted',text:'No channels match this filter and search.'})]))
     ]:[])
    );
    content.replaceChildren(

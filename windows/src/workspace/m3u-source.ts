@@ -90,10 +90,10 @@ export async function fetchM3uSource(raw: string, fetchFn?: FetchFn): Promise<M3
 
 export function isHlsStream(url:string):boolean{try{return new URL(url).pathname.toLowerCase().endsWith('.m3u8');}catch{return false;}}
 export function searchChannels(channels: M3uChannel[], query: string, limit = 100, preset: M3uPresetId = 'all'): M3uChannel[] {
-  const q = query.trim().toLowerCase();
+  const q = plain(query.trim());
   const inPreset = channels.filter((c) => channelMatchesPreset(c, preset));
   const hits = q
-    ? inPreset.filter((c) => c.name.toLowerCase().includes(q) || (c.group || '').toLowerCase().includes(q))
+    ? inPreset.filter((c) => plain(c.name).includes(q) || plain(c.group || '').includes(q))
     : inPreset;
   return hits.slice(0, limit);
 }
@@ -109,16 +109,16 @@ export interface M3uPreset { id: M3uPresetId; label: string; basis: string }
 
 export const M3U_PRESETS: M3uPreset[] = [
   { id: 'mine', label: 'My channels', basis: 'English, Spanish, Kenya, Football, Movies & Series and Catholic combined.' },
-  { id: 'english', label: 'English', basis: 'By country where English is primary/official (playlist has no language tag), or “English” in the name.' },
+  { id: 'english', label: 'English', basis: 'By selected countries where English is primary/official (playlist has no language tag), or “English” in the name.' },
   { id: 'spanish', label: 'Spanish', basis: 'By Spanish-speaking country (playlist has no language tag), or Español/Spanish/Latino in the name.' },
   { id: 'kenya', label: 'Kenya', basis: 'Kenyan channels by country code in the playlist id, or Kenya in the name.' },
-  { id: 'football', label: 'Football', basis: 'Football/soccer/fútbol, league and major football-broadcaster names (beIN, SuperSport, Sky Sports, DAZN and similar) in Sports. Pure other-sport channels are excluded.' },
-  { id: 'movies', label: 'Movies & Series', basis: 'Playlist categories Movies and Series (films, TV shows and series).' },
-  { id: 'catholic', label: 'Catholic', basis: 'Religious-category channels with Catholic names (Catholic, EWTN, Vatican, Maria, shrine, cathedral and similar).' },
+  { id: 'football', label: 'Football', basis: 'Football/soccer/fútbol and league/club names anywhere, plus major football broadcasters (beIN, SuperSport, Sky Sports, DAZN and similar) in the Sports category. Other-sport channels are excluded by name.' },
+  { id: 'movies', label: 'Movies & Series', basis: 'Playlist categories Movies and Series, or movie/cinema/film/series in the name.' },
+  { id: 'catholic', label: 'Catholic', basis: 'Catholic-associated names (Catholic/Católica, EWTN, Vatican, Maria, Capuchin, shrine, cathedral and similar), mostly in the Religious category; may include a few other Christian channels.' },
   { id: 'all', label: 'All', basis: 'Every channel in the playlist.' },
 ];
 
-const ENGLISH_COUNTRIES = new Set('us gb ie ca au nz ke ng gh za ug tz zm zw bw na jm tt bb bs bz gy mt sg ph fj pg sb vu ws to mu sc lr sl gm'.split(' '));
+const ENGLISH_COUNTRIES = new Set('us gb ie ca au nz ke ng gh za ug tz zm zw bw na mw ls sz rw jm tt bb bs bz gy ag dm gd kn lc vc mt sg ph fj pg sb vu ws to mu sc lr sl gm'.split(' '));
 const SPANISH_COUNTRIES = new Set('es mx ar co pe ve cl ec gt cu bo do hn py sv ni cr pa uy pr gq'.split(' '));
 
 export function channelCountry(channel: M3uChannel): string {
@@ -132,29 +132,39 @@ function plain(text: string): string {
 
 export function channelMatchesPreset(channel: M3uChannel, preset: M3uPresetId): boolean {
   if (preset === 'all') return true;
-  if (preset === 'mine') return M3U_PRESETS.slice(1, 7).some((p) => channelMatchesPreset(channel, p.id));
+  if (preset === 'mine') return (['english','spanish','kenya','football','movies','catholic'] as M3uPresetId[]).some((id) => channelMatchesPreset(channel, id));
   const country = channelCountry(channel);
   const name = plain(channel.name);
   const groups = plain(channel.group || '').split(';').map((g) => g.trim());
   switch (preset) {
     case 'english': return ENGLISH_COUNTRIES.has(country) || /\benglish\b/.test(name);
     case 'spanish': return SPANISH_COUNTRIES.has(country) || /\b(espanol|spanish|latino|latina)\b/.test(name);
-    case 'kenya': return country === 'ke' || /\bkenya\b/.test(name);
-    case 'football':
-      return /football|soccer|futbol|futsal|premier league|la liga|laliga|champions league|bundesliga|serie a|ligue 1|fifa|uefa|world cup|copa (del rey|america|libertadores)|\bgol\b|bein|supersport|sky sports|tnt sports|dazn|premier sports|arena sport|nova sport|digi sport|canal\+ sport|movistar.*(futbol|deportes)/.test(name) && !/golf|tennis|cricket|rugby|mma|boxing|billiard|cornhole|ninja|combat|darts|motorsport|racing|\bf1\b|\bnfl\b|strongman/.test(name);
+    case 'kenya': return country === 'ke' || /\bkenya(n)?\b/.test(name);
+    case 'football': {
+      const otherSport = /golf|tennis|cricket|rugby|mma|boxing|billiard|cornhole|ninja|combat|darts|motorsport|racing|motogp|nascar|cycling|basketball|baseball|hockey|wrestling|\bf1\b|\bnfl\b|\bnba\b|\bufc\b|strongman/.test(name);
+      if (otherSport) return false;
+      if (/football|soccer|futbol|futebol|futsal|premier league|la liga|laliga|liga mx|champions league|bundesliga|serie a|ligue 1|fifa|uefa|world cup|copa (del rey|america|libertadores)|\bgol\b|arsenal tv|real madrid|barca tv|manchester united|mutv|chelsea tv|lfc tv/.test(name)) return true;
+      return groups.includes('sports') && /bein|supersport|sky sports|tnt sports|dazn|premier sports|arena sport|nova sport|digi sport|canal\+ sport|movistar.*futbol/.test(name);
+    }
     case 'movies':
       return groups.includes('movies') || groups.includes('series') || /\b(movie|movies|cinema|film|series)\b/.test(name);
-    case 'catholic':
-      return country === 'va' || /catholic|ewtn|vatican|vaticano|capuchin|clergy|medjugorje|maria|shrine|basilica|cathedral|our lady|fatima|lourdes|guadalupe|divine mercy|sacred heart|holy (spirit|family|trinity|see)|st\.? (mary|joseph|peter|paul|francis|anthony|patrick)|saint (mary|joseph|peter|paul|francis)/.test(name)
-        && (groups.includes('religious') || /catholic|ewtn|vatican/.test(name));
+    case 'catholic': {
+      if (country === 'va') return true;
+      const catholicName = /catholic|catolic[oa]|catholique|ewtn|vatican|vaticano|capuchin|medjugorje|\bmaria\b|shrine|basilica|cathedral|our lady|fatima|lourdes|guadalupe|divine mercy|sacred heart|holy see/.test(name);
+      return catholicName && (groups.includes('religious') || /catholic|catolic[oa]|ewtn|vatican/.test(name));
+    }
   }
 }
 
+const countsCache = new WeakMap<M3uChannel[], Record<M3uPresetId, number>>();
 export function presetCounts(channels: M3uChannel[]): Record<M3uPresetId, number> {
+  const cached = countsCache.get(channels);
+  if (cached) return cached;
   const counts = {} as Record<M3uPresetId, number>;
   for (const preset of M3U_PRESETS) counts[preset.id] = 0;
   for (const channel of channels) {
     for (const preset of M3U_PRESETS) if (channelMatchesPreset(channel, preset.id)) counts[preset.id]++;
   }
+  countsCache.set(channels, counts);
   return counts;
 }
