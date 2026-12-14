@@ -3178,21 +3178,22 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
 
   // --- TAB: PLAYLISTS ---
   if(tab==='playlists'){
-   if(!m3uSource&&!m3uRestoreTried){m3uRestoreTried=true;let saved='';try{saved=localStorage.getItem('anf-m3u-source')||'';}catch{}if(saved)void fetchM3uSource(saved).then(source=>{m3uSource=source;if(tab==='playlists')render();}).catch(()=>{});}
+   if(!m3uSource&&!m3uRestoreTried&&onlineLookupsEnabled()){m3uRestoreTried=true;let saved='';try{saved=localStorage.getItem('anf-m3u-source')||'';}catch{}if(saved)void fetchM3uSource(saved).then(source=>{m3uSource=source;if(tab==='playlists')render();}).catch(()=>report('Saved M3U source could not be loaded. Verify it again.'));}
    const m3uInput=h('input',{type:'url',placeholder:'https://iptv-org.github.io/iptv/index.m3u','aria-label':'M3U playlist link',value:m3uSource?.url||''});
    const m3uSearch=h('input',{type:'search',placeholder:'Search channels','aria-label':'Search channels',value:m3uQuery});
    m3uSearch.addEventListener('input',()=>{m3uQuery=m3uSearch.value;render();const el=content.querySelector<HTMLInputElement>('[aria-label="Search channels"]');el?.focus();el?.setSelectionRange(el.value.length,el.value.length);});
-   const playChannel=(channel:{name:string;group?:string;logoUrl?:string;streamUrl:string})=>void run(async()=>{
-    const track:AudioTrack={id:'stream:m3u:'+crypto.randomUUID().slice(0,8),title:channel.name,artist:channel.group||'Live stream',name:channel.name,album:m3uSource?.name||'M3U source',kind:'music',blob:new Blob([],{type:'audio/mpeg'}),streamUrl:channel.streamUrl,coverUrl:channel.logoUrl,format:'custom',created:Date.now()};
-    await library.put(track);tracks.push(track);queue=[track.id];prefs.originalQueue=[track.id];
-    await select(track);
-    report('Playing '+channel.name+'. If it stays silent, that channel may not play in this player.');
-   });
+   const playChannel=(channel:{name:string;group?:string;logoUrl?:string;streamUrl:string})=>{
+    if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;}
+    const track:AudioTrack={id:'m3u:'+channel.streamUrl,title:channel.name,artist:channel.group||'Live stream',name:channel.name,album:m3uSource?.name||'M3U source',kind:'music',blob:new Blob([],{type:'audio/mpeg'}),streamUrl:channel.streamUrl,coverUrl:channel.logoUrl,format:'radio',created:Date.now()};
+    playTrack(track,[track]);
+    report('Streaming '+channel.name+' live. Video-only channels may stay silent in this player.');
+   };
    const m3uPanel=h('section',{class:'music-m3u-source'},
     h('h3',{text:'Add M3U source'}),
     h('p',{class:'music-muted',text:'Paste a playlist link ending in .m3u or .m3u8. Publicly available streams only; nothing is downloaded.'}),
     m3uInput,
     button('Verify & add source',()=>void run(async()=>{
+     if(!onlineLookupsEnabled())throw Error(ONLINE_LOOKUPS_OFF);
      m3uSource=await fetchM3uSource(m3uInput.value);
      m3uQuery='';
      try{localStorage.setItem('anf-m3u-source',m3uSource.url);}catch{}
@@ -3201,9 +3202,10 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     })),
     ...(m3uSource?[
      h('p',{class:'music-muted',text:m3uSource.channels.length.toLocaleString()+' channels · '+m3uSource.name}),
+     button('Remove source',()=>{m3uSource=null;m3uQuery='';m3uRestoreTried=true;try{localStorage.removeItem('anf-m3u-source');}catch{}render();report('M3U source removed.');}),
      m3uSearch,
      h('div',{class:'music-playlists'},...searchChannels(m3uSource.channels,m3uQuery).map(channel=>h('article',{class:'music-card'},
-      ...(channel.logoUrl?[h('img',{src:channel.logoUrl,alt:'',loading:'lazy',width:48,height:48})]:[]),
+      ...(channel.logoUrl&&safeHttpsUrl(channel.logoUrl)?[h('img',{src:channel.logoUrl,alt:'',loading:'lazy',width:48,height:48})]:[]),
       h('strong',{text:channel.name}),
       h('span',{text:channel.group||'Live stream'}),
       button('Play',()=>playChannel(channel))

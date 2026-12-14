@@ -2,6 +2,7 @@
 // A playlist URL is a source by itself: no repository manifest is required.
 // Only publicly available streams the user pastes are listed; nothing is downloaded.
 import { parseM3u, type M3uEntry } from './m3u';
+import { hasSafeFetch, safeFetchText } from './safe-fetch';
 
 export interface M3uChannel {
   name: string;
@@ -16,7 +17,7 @@ export interface M3uSource {
   channels: M3uChannel[];
 }
 
-const MAX_BYTES = 20_000_000;
+const MAX_BYTES = 8_000_000;
 const MAX_CHANNELS = 20_000;
 
 /** Pasted URLs often pick up spaces ("index .m3u", ".com /path"). A URL never contains a raw space. */
@@ -33,42 +34,51 @@ export function isM3uSourceUrl(raw: string): boolean {
   } catch {
     return false;
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
   return /\.m3u8?$/i.test(url.pathname);
 }
 
 export function channelsFromM3u(text: string): M3uChannel[] {
   return parseM3u(text)
-    .filter((e: M3uEntry) => e.isStream)
+    .filter((e: M3uEntry) => e.isStream && e.uri.startsWith('https://'))
     .slice(0, MAX_CHANNELS)
     .map((e) => ({
       name: e.artist ? `${e.artist} - ${e.title}` : e.title,
       group: e.group,
-      logoUrl: e.logoUrl,
+      logoUrl: e.logoUrl?.startsWith('https://') ? e.logoUrl : undefined,
       streamUrl: e.uri,
     }));
 }
 
 type FetchFn = (url: string) => Promise<Response>;
 
-/** Fetch and verify a playlist source. Errors are plain language, never raw host messages. */
-export async function fetchM3uSource(raw: string, fetchFn: FetchFn = fetch): Promise<M3uSource> {
+/** Fetch and verify a playlist source. Errors are plain language, never raw host messages.
+ * Desktop goes through Rust safe_fetch (https, public hosts, capped); elsewhere plain fetch with timeout. */
+export async function fetchM3uSource(raw: string, fetchFn?: FetchFn): Promise<M3uSource> {
   const url = normalizeSourceInput(raw);
   if (!isM3uSourceUrl(url)) {
-    throw new Error('Paste a playlist link ending in .m3u or .m3u8, for example https://iptv-org.github.io/iptv/index.m3u');
+    throw new Error('Paste an https playlist link ending in .m3u or .m3u8, for example https://iptv-org.github.io/iptv/index.m3u');
   }
-  let response: Response;
+  let text: string;
   try {
-    response = await fetchFn(url);
-  } catch {
+    if (!fetchFn && hasSafeFetch()) {
+      text = (await safeFetchText(url, 'playlist')).body;
+    } else {
+      const response = await (fetchFn || ((u: string) => fetch(u, { signal: AbortSignal.timeout(30_000) })))(url);
+      if (!response.ok) {
+        throw new Error(response.status === 404
+          ? 'That playlist link was not found. Check it for typos and try again.'
+          : 'That playlist could not be loaded. Try again in a moment.');
+      }
+      if (Number(response.headers.get('content-length') || 0) > MAX_BYTES) {
+        throw new Error('That playlist is too large to add here.');
+      }
+      text = await response.text();
+    }
+  } catch (e) {
+    if (e instanceof Error && /not found|too large|could not be loaded/.test(e.message)) throw e;
     throw new Error('Could not reach that playlist. Check the link and your connection, then try again.');
   }
-  if (!response.ok) {
-    throw new Error(response.status === 404
-      ? 'That playlist link was not found. Check it for typos and try again.'
-      : 'That playlist could not be loaded. Try again in a moment.');
-  }
-  const text = await response.text();
   if (text.length > MAX_BYTES) throw new Error('That playlist is too large to add here.');
   const channels = channelsFromM3u(text);
   if (!channels.length) throw new Error('No channels found in that playlist.');

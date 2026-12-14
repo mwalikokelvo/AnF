@@ -1801,3 +1801,7 @@ iframe.music-drawer-yt{min-width:200px;min-height:200px}
 
 @media(max-width:960px){.music-studio-layout.yt-embed-active .music-now-playing-drawer{display:block}.music-studio-layout.yt-embed-active .music-drawer-art:has(iframe.music-drawer-yt){min-height:200px;min-width:min(200px,100%)}}
 .music-player:not(.music-full-player):hover{box-shadow:0 10px 28px #0006,0 0 42px color-mix(in srgb,var(--island-ambience,#234036) 38%,transparent)!important}
+.music-m3u-source{display:grid;gap:10px;margin-bottom:22px}
+.music-m3u-source input{width:100%;box-sizing:border-box}
+.music-m3u-source .music-playlists{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.music-m3u-source .music-card img{width:48px;height:48px;object-fit:contain}
