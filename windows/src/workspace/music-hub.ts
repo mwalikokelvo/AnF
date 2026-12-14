@@ -91,6 +91,7 @@ import { askConfirm, askText } from './music-dialogs';
 import {KENYAN_SHELVES,PICKS_KEY,addPick,fetchYouTubeTitle,sendYouTubeCommand,syncYouTubeVolume,youTubePlayerStateOf,youTubeTrackMetadata,isExtractedYouTubeUrl,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,searchSubsonic,streamSubsonic,subsonicReady,connectDemoSubsonic,clearSubsonicSettings,type SubsonicTrack} from './subsonic';
 import {parseM3u,serializeM3u} from './m3u';
+import {fetchM3uSource,searchChannels,type M3uSource} from './m3u-source';
 import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RADIO_TAGS,type RadioStation} from './radio';
 import {streamHitKind,type UniversalHit} from './universal-search';
 import {searchAudius,trendingAudius,type AudiusTrack} from './audius';
@@ -385,6 +386,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  let subsonicResults:SubsonicTrack[]=[],subsonicQuery='',subsonicBusy=false;
  let audiusResults:AudiusTrack[]=[],audiusQuery='',audiusBusy=false,audiusAttempted=false,audiusError='';
  let radioResults:RadioStation[]=[],radioQuery='',radioBusy=false,radioAttempted=false,radioError='',radioTag='lofi';
+ let m3uSource:M3uSource|null=null,m3uQuery='',m3uRestoreTried=false;
  let prefs:Preferences={position:0,volume:.7,speed:1,fade:0,autoplay:true,recent:[],favorites:[],queue:[],originalQueue:[],shuffle:false,repeat:'off',sort:'newest'};
  try{const value=JSON.parse(localStorage.getItem('anf-music-player')||'null');if(value){prefs={current:typeof value.current==='string'?value.current:undefined,position:Number.isFinite(value.position)?Math.max(0,value.position):0,volume:Number.isFinite(value.volume)?Math.min(1,Math.max(0,value.volume)):.7,speed:[.75,1,1.25,1.5,1.75,2].includes(value.speed)?value.speed:1,fade:[0,2,4,6,8,12].includes(value.fade)?value.fade:0,autoplay:typeof value.autoplay==='boolean'?value.autoplay:true,recent:Array.isArray(value.recent)?value.recent.filter((s:unknown)=>typeof s==='string').slice(0,40):[],favorites:Array.isArray(value.favorites)?value.favorites.filter((s:unknown)=>typeof s==='string').slice(0,5000):[],queue:Array.isArray(value.queue)?value.queue.filter((s:unknown)=>typeof s==='string').slice(0,10000):[],originalQueue:Array.isArray(value.originalQueue)?value.originalQueue.filter((s:unknown)=>typeof s==='string').slice(0,10000):[],shuffle:value.shuffle===true,repeat:['off','track','all'].includes(value.repeat)?value.repeat:'off',sort:['newest','oldest','title','title-desc','artist','artist-desc','longest','shortest','year','year-desc','random','mostplayed','leastplayed','album','album-desc','genre','genre-desc','recent','trackno','composer','composer-desc','discno','albumartist','albumartist-desc','bitrate','bitrate-desc','size','size-desc','samplerate','samplerate-desc','channels','channels-desc','bpm','bpm-desc','bitdepth','bitdepth-desc','format','format-desc','chapters','chapters-desc','lyrics','lyrics-desc','cover','cover-desc','hasbpm','hasbpm-desc','hasyear','hasyear-desc','hasgenre','hasgenre-desc','hasartist','hasartist-desc','hasalbum','hasalbum-desc','hascomposer','hascomposer-desc','hastrackno','hastrackno-desc','hasdiscno','hasdiscno-desc','hasalbumartist','hasalbumartist-desc','hasbitrate','hasbitrate-desc','hassamplerate','hassamplerate-desc','haschannels','haschannels-desc','hasbitdepth','hasbitdepth-desc','hasformat','hasformat-desc','hasduration','hasduration-desc','hassize','hassize-desc','haschapters','haschapters-desc'].includes(value.sort)?value.sort:'newest',showRemaining:value.showRemaining===true};}}catch{/* Start with a valid empty preference record. */}
  let listening=listeningState(null),mix='all',lastWall=0,lastMedia=0;
@@ -3176,7 +3178,40 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
 
   // --- TAB: PLAYLISTS ---
   if(tab==='playlists'){
+   if(!m3uSource&&!m3uRestoreTried){m3uRestoreTried=true;let saved='';try{saved=localStorage.getItem('anf-m3u-source')||'';}catch{}if(saved)void fetchM3uSource(saved).then(source=>{m3uSource=source;if(tab==='playlists')render();}).catch(()=>{});}
+   const m3uInput=h('input',{type:'url',placeholder:'https://iptv-org.github.io/iptv/index.m3u','aria-label':'M3U playlist link',value:m3uSource?.url||''});
+   const m3uSearch=h('input',{type:'search',placeholder:'Search channels','aria-label':'Search channels',value:m3uQuery});
+   m3uSearch.addEventListener('input',()=>{m3uQuery=m3uSearch.value;render();const el=content.querySelector<HTMLInputElement>('[aria-label="Search channels"]');el?.focus();el?.setSelectionRange(el.value.length,el.value.length);});
+   const playChannel=(channel:{name:string;group?:string;logoUrl?:string;streamUrl:string})=>void run(async()=>{
+    const track:AudioTrack={id:'stream:m3u:'+crypto.randomUUID().slice(0,8),title:channel.name,artist:channel.group||'Live stream',name:channel.name,album:m3uSource?.name||'M3U source',kind:'music',blob:new Blob([],{type:'audio/mpeg'}),streamUrl:channel.streamUrl,coverUrl:channel.logoUrl,format:'custom',created:Date.now()};
+    await library.put(track);tracks.push(track);queue=[track.id];prefs.originalQueue=[track.id];
+    await select(track);
+    report('Playing '+channel.name+'. If it stays silent, that channel may not play in this player.');
+   });
+   const m3uPanel=h('section',{class:'music-m3u-source'},
+    h('h3',{text:'Add M3U source'}),
+    h('p',{class:'music-muted',text:'Paste a playlist link ending in .m3u or .m3u8. Publicly available streams only; nothing is downloaded.'}),
+    m3uInput,
+    button('Verify & add source',()=>void run(async()=>{
+     m3uSource=await fetchM3uSource(m3uInput.value);
+     m3uQuery='';
+     try{localStorage.setItem('anf-m3u-source',m3uSource.url);}catch{}
+     render();
+     report('Added '+m3uSource.channels.length.toLocaleString()+' channels from '+m3uSource.name+'.');
+    })),
+    ...(m3uSource?[
+     h('p',{class:'music-muted',text:m3uSource.channels.length.toLocaleString()+' channels · '+m3uSource.name}),
+     m3uSearch,
+     h('div',{class:'music-playlists'},...searchChannels(m3uSource.channels,m3uQuery).map(channel=>h('article',{class:'music-card'},
+      ...(channel.logoUrl?[h('img',{src:channel.logoUrl,alt:'',loading:'lazy',width:48,height:48})]:[]),
+      h('strong',{text:channel.name}),
+      h('span',{text:channel.group||'Live stream'}),
+      button('Play',()=>playChannel(channel))
+     )))
+    ]:[])
+   );
    content.replaceChildren(
+    m3uPanel,
     button('Import playlist file',()=>playlistFile.click()),
     h('p',{class:'music-muted',text:'Playlist files contain track names, not audio. Each device needs its own files.'}),
     h('div',{class:'music-playlists'},
