@@ -3,5 +3,6 @@ export * as evidence from './answer-evidence';
 export * as reader from './reader-data';
 export * as dashboard from './dashboard-data';
 export * as knowledge from './knowledge-data';
+export * as secondBrain from './second-brain';
 export * as library from './library-data';
 export * as followups from './followups';

@@ -59,7 +59,7 @@ describe('snoozeNextReminder (local store)', () => {
       { id: 'c', message: 'old', trigger_at: now - 3 * 60 * 60_000, created_at: 0, fired: true },
     ];
     assert.equal(pickReminderToSnooze(list, now)?.id, 'a');
-    assert.equal(pickReminderToSnooze(list.slice(1), now)?.id, 'b', 'an hours-old fired reminder is not snoozed');
+    assert.equal(pickReminderToSnooze(list.slice(1), now), null, 'an hours-old fired reminder is not snoozed, and neither is the next one to come');
     assert.equal(pickReminderToSnooze([], now), null);
   });
 
@@ -75,14 +75,15 @@ describe('snoozeNextReminder (local store)', () => {
     assert.equal(r.trigger_at, now + 10 * 60_000);
   });
 
-  it('moves the next upcoming reminder when none just fired', async () => {
+  it('changes nothing when none just fired (Kelvin, Dec 13 2026)', async () => {
     const now = Date.now();
     await createReminder('later', now + 3 * 60 * 60_000);
     await createReminder('soon', now + 20 * 60_000);
     const res = await snoozeNextReminder(5, now);
-    assert.equal(res.message, 'soon');
-    const soon = (await listReminders()).find((r) => r.message === 'soon')!;
-    assert.equal(soon.trigger_at, now + 5 * 60_000);
+    assert.deepEqual(res, { ok: false });
+    const list = await listReminders();
+    assert.equal(list.find((r) => r.message === 'soon')!.trigger_at, now + 20 * 60_000);
+    assert.equal(list.find((r) => r.message === 'later')!.trigger_at, now + 3 * 60 * 60_000);
   });
 
   it('says there is nothing to snooze when there are no reminders', async () => {

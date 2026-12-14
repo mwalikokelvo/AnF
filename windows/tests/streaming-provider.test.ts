@@ -339,7 +339,7 @@ describe('YouTube URL resolution, gate and non-audio refusal', () => {
     assert.equal(res.track.title, 'Real Title');
     assert.equal(res.track.artist, 'Real Artist');
     assert.equal(res.track.id, `yt:${ID}`);
-    assert.equal(res.stream.streamUrl, 'https://rr1.googlevideo.com/high');
+    assert.ok(res.stream.streamUrl.startsWith('https://www.youtube-nocookie.com/embed/')); assert.equal(res.stream.mimeType,'youtube-embed');
     assert.ok(calls.length >= 1 && calls.every(u => PIPED_INSTANCES.some(i => u.startsWith(i + '/streams/'))), calls.join(','));
     assert.ok(calls.every(u => { const h = new URL(u).hostname; return h !== 'youtube.com' && !h.endsWith('.youtube.com'); }), 'must not scrape youtube.com');
     const found = await service.searchMultiSource(`https://youtu.be/${ID}`);
@@ -362,11 +362,11 @@ describe('YouTube URL resolution, gate and non-audio refusal', () => {
     assert.equal(calls.length, PIPED_INSTANCES.length);
   });
 
-  test('a stream URL that is not https is never returned', async () => {
-    setOnlineLookups(true);
-    stubFetch(() => new Response(JSON.stringify({ audioStreams: [{ url: 'http://x.example/a', mimeType: 'audio/mp4' }] })));
+  test('YouTube resolves to the embed only, never an extracted stream', async () => {
     const service = new SpotubeStreamService();
-    assert.equal(await service.resolveYouTubeStream(ID), null);
+    const r = await service.resolveYouTubeStream(ID);
+    assert.ok(r?.streamUrl.startsWith('https://www.youtube-nocookie.com/embed/'));
+    assert.equal(r?.mimeType, 'youtube-embed');
   });
 
   test('pages and non-https links are refused instead of becoming a "Web Audio Stream"', async () => {

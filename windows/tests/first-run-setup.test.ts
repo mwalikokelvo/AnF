@@ -67,6 +67,8 @@ describe('first-run readiness gate: fresh profile to Ready', () => {
     assert.equal(chooseBrainProfileId(16), 'deepseek-v4-pro-qwen3.5-9b');
     assert.match(brainChoiceNote(8_325_648_384, 'qwen3.5-4b'), /7\.8 GB RAM/);
     assert.match(brainChoiceNote(8_325_648_384, 'qwen3.5-4b'), /escalate to the 9B/);
+    assert.match(brainChoiceNote(8_325_648_384, 'qwen3.5-4b'), /under 16 GB/);
+    assert.match(brainChoiceNote(8_325_648_384, 'qwen3.5-4b'), /cost no tokens, but they use this machine's RAM, battery and heat/);
   });
 
   it('clean profile walks setup -> partial -> installed, never Ready early', () => {

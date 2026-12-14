@@ -50,6 +50,7 @@ export type PlaylistRequest =
   | { kind: 'create'; name: string; query?: string }
   | { kind: 'add'; trackQuery: string; playlistName: string }
   | { kind: 'play'; name: string }
+  | { kind: 'play-unnamed' }
   | { kind: 'list' };
 
 /** Playlist names are at most 80 characters, like the hub's playlist-file check. */
@@ -98,6 +99,10 @@ export function parsePlaylistRequest(lower: string): PlaylistRequest | null {
     }
     return null;
   }
+
+  // "play my playlist" / "play the playlist" / "play a playlist" names no
+  // playlist: the word before "playlist" is only an article, not a name.
+  if (/^play (?:my|the|an?) playlists?$/.test(said)) return { kind: 'play-unnamed' };
 
   const play = /^play (?:my |the )?(.+?) playlist$/.exec(said)
     || /^play playlist (.+)$/.exec(said);

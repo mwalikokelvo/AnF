@@ -273,3 +273,19 @@ The full per-branch table is in the appendix.
 | `grok/kevo-volume-control` | 0 | 2026-11-18 | Landed (patch-equivalent or ancestor of main) |
 | `grok/kevo-weather-news-system` | 0 | 2026-11-23 | Landed (patch-equivalent or ancestor of main) |
 | `grok/kevo-weather-openmeteo-v2` | 0 | 2026-11-17 | Landed (patch-equivalent or ancestor of main) |
+
+---
+
+## Dec 13 decisions applied (Grok, Audit and Cleanup)
+
+Applied on `integration/grok-kevo` only. Nothing pushed to main, no force-push, no history rewrite.
+
+| Item | Result | Commit |
+|---|---|---|
+| 1. Delete merged/superseded `grok/*` branches | Not done. `BRANCH-ARCHIVE.md` lists 99 qualifying branches with tip SHAs and 5 kept: `grok/kevo-random-fact-v2`, `grok/kevo-weather-20261120`, `grok/rust-vault-callout-blocks`, `grok/kevo-focus-dj-context-2026-12`, `grok/kevo-briefing-recs-shopping-plus`. Held because the approval arrived only relayed by another bot, not from Kelvin directly. | archive on staging |
+| 2. Dead domain files + one Audius client | 42 dead files removed (of the 47 counted Dec 12: 4 are parked ideas removed in item 3, and the old `audio/streaming-provider.ts` was already gone via 960d302b). `audius.ts` is now the only Audius client; Kevo's `searchAudiusTracks`, `parseAudiusRequest`, `formatAudiusResults` moved there unchanged. | 76136b51, 46347731 |
+| 3. Park six unused files | Branch `parked/unused-ideas-2026-12` at e5c147da holds all six; removed from staging. `audio/audius-provider.ts` was only a one-line re-export of `audius.ts`, so it was parked too. | 9e7f1277 |
+| 4. `.codebase-memory/graph.db.zst` | Removed from the index (`git rm --cached`) and added to `.gitignore`. | c2188ee6 |
+| 5. `build-loop/` | Recommendation only, nothing changed: AnF's copy as source of truth (copies are identical again today). | — |
+
+Checks after rebasing onto f97d54d0: `tsc --noEmit` 0 errors, `vite build` OK, `npm test` 2019 pass / 0 fail.

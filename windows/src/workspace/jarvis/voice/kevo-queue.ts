@@ -122,3 +122,35 @@ export function formatClearReply(removed: number): string {
     ? `Cleared ${removed} track${removed === 1 ? '' : 's'} from the queue, sir. The current song keeps playing.`
     : 'The queue is already empty, sir.';
 }
+
+/**
+ * A bare "what's next" / "what is next" / "what's up next", with no mention of the queue or the song.
+ * Kelvin (Dec 13, 2026): it is about music only while something is playing; otherwise about the next reminder.
+ */
+export function isBareWhatsNext(lower: string): boolean {
+  return /^what(?:'s| is)(?: up)? next$/.test(bareRequest(lower.toLowerCase()));
+}
+
+/**
+ * The next reminder still to go off: the pending one (not fired) with the earliest time, from the same
+ * reminder store "list my reminders" reads. Null when there is none.
+ */
+export function nextReminder(reminders: unknown[]): { message: string; trigger_at: number } | null {
+  const pending = (reminders as { message?: unknown; trigger_at?: unknown; fired?: unknown }[])
+    .filter((r) => r && !r.fired && typeof r.trigger_at === 'number' && Number.isFinite(r.trigger_at))
+    .sort((a, b) => (a.trigger_at as number) - (b.trigger_at as number));
+  const first = pending[0];
+  return first ? { message: String(first.message ?? '').trim(), trigger_at: first.trigger_at as number } : null;
+}
+
+/** "Next up: reminder "call Mum" at 3:00 PM, sir." / "Next up: reminder "call Mum" tomorrow at 9:00 AM, sir." */
+export function formatNextReminderReply(reminder: { message: string; trigger_at: number } | null, now = new Date()): string {
+  if (!reminder) return 'Nothing is playing, and you have no upcoming reminders, sir.';
+  const at = new Date(reminder.trigger_at);
+  const time = at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const sameDay = at.toDateString() === now.toDateString();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toDateString() === at.toDateString();
+  const day = sameDay ? '' : tomorrow ? 'tomorrow ' : `${at.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} `;
+  const what = reminder.message ? `reminder "${reminder.message}"` : 'reminder';
+  return `Nothing is playing. Next up: ${what} ${day}at ${time}, sir.`;
+}

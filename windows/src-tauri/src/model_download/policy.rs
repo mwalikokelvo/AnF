@@ -76,6 +76,19 @@ pub fn slot_of(spec: &ModelSpec) -> &'static str {
 
 pub const MAX_REDIRECTS: usize = 5;
 
+/// Model formats AnF may download: data-only weights, never code. Pickle-family
+/// files (.pkl/.pt/.pth/.bin/.ckpt/.joblib) can execute code when loaded, and
+/// executables/archives are not models, so both are refused outright — a new
+/// manifest entry cannot smuggle one in. `.onnx` is the ears' sherpa format
+/// (protobuf graph, no pickle); LLM weights are `.gguf`/`.safetensors` only.
+pub fn model_format_allowed(file: &str, url: &str) -> bool {
+    let lower = |s: &str| s.to_ascii_lowercase();
+    let (file, url) = (lower(file), lower(url));
+    [".gguf", ".safetensors", ".onnx"].iter().any(|ext| {
+        file.ends_with(ext) && url.split(['?', '#']).next().is_some_and(|u| u.ends_with(ext))
+    }) && !file.contains(['/', '\\'])
+}
+
 pub fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -251,6 +264,23 @@ mod tests {
         assert_eq!(slot_of(&MODELS[1]), "fast");
         assert_ne!(MODELS[0].id, MODELS[1].id);
         assert_ne!(MODELS[0].file, MODELS[1].file);
+    }
+
+    #[test]
+    fn only_data_only_model_formats_are_allowed() {
+        for m in MODELS {
+            assert!(model_format_allowed(m.file, m.url), "{}", m.id);
+        }
+        assert!(model_format_allowed("w.safetensors", "https://huggingface.co/x/w.safetensors"));
+        assert!(model_format_allowed("vad.onnx", "https://huggingface.co/x/vad.onnx"));
+        // Pickle-family, executables and archives are never models here,
+        // however they are dressed up (double extensions, query strings).
+        for bad in ["m.pkl", "m.pt", "m.pth", "m.bin", "m.ckpt", "m.joblib", "m.exe", "m.zip", "m.tar.gz", "m.gguf.exe", "m.GGUF.pkl"] {
+            assert!(!model_format_allowed(bad, &format!("https://huggingface.co/x/{bad}")), "{bad}");
+            assert!(!model_format_allowed("m.gguf", &format!("https://huggingface.co/x/{bad}")), "url {bad}");
+        }
+        assert!(!model_format_allowed("../m.gguf", "https://huggingface.co/x/m.gguf"));
+        assert!(!model_format_allowed("m.gguf", "https://huggingface.co/x/m.gguf.exe?dl=1"));
     }
 
     #[test]

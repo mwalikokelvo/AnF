@@ -4,6 +4,27 @@
  */
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
+const TENS_WORDS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const ONES_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+
+/**
+ * A count said in digits or words: "30", "thirty", "twenty-five", "twenty five", "a hundred".
+ * Null when it is not a number. Shared by the dice limit reply and the skip and snooze amounts.
+ */
+export function parseSpokenCount(word: string): number | null {
+  const w = word.trim().toLowerCase().replace(/-/g, ' ').replace(/\s+/g, ' ');
+  if (/^\d+$/.test(w)) return Number(w);
+  if (w in NUMBER_WORDS && w !== 'a' && w !== 'an') return NUMBER_WORDS[w];
+  if (w === 'a' || w === 'an') return 1;
+  if (/^(?:a |one )?hundred$/.test(w)) return 100;
+  if (w in TENS_WORDS) return TENS_WORDS[w];
+  const parts = w.split(' ');
+  if (parts.length === 2 && parts[0] in TENS_WORDS && parts[1] in ONES_WORDS) return TENS_WORDS[parts[0]] + ONES_WORDS[parts[1]];
+  return null;
+}
+
+/** A count as digits or words, for building command patterns. */
+export const SPOKEN_COUNT = String.raw`(?:\d+|(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|an?|(?:a |one )?hundred))`;
 
 /** Strips "kevo", "please" and "can you" around a request. */
 export function bareRequest(lower: string): string {
@@ -64,4 +85,21 @@ export function isFactRequest(lower: string): boolean {
 export function randomFact(last = '', random: () => number = Math.random): string {
   const pool = FACTS.filter((f) => f !== last);
   return pool[Math.floor(random() * pool.length)] ?? FACTS[0];
+}
+
+/**
+ * A dice request for more than 20 dice ("roll 21 dice", "roll 21d6", "roll twenty-one dice", "roll fifty dice"),
+ * which gets "I can roll up to 20 dice at a time." instead of falling through. The limit itself stays 20.
+ * Not a d1 or d0, 0 dice, sides above 100, or anything that is not a dice request.
+ */
+export function diceOverLimitRequest(lower: string): boolean {
+  const said = bareRequest(lower);
+  const short = new RegExp(String.raw`^(?:roll|throw)(?: me)? (${SPOKEN_COUNT}) ?d(\d+)$`).exec(said);
+  const long = new RegExp(String.raw`^(?:roll|throw)(?: me)? (${SPOKEN_COUNT}) (?:dice|die)(?: with (\d+) sides)?$`).exec(said);
+  const m = short ?? long;
+  if (!m) return false;
+  const count = parseSpokenCount(m[1]);
+  if (count === null || count <= 20) return false;
+  const sides = m[2] === undefined ? 6 : Number(m[2]);
+  return sides >= 2 && sides <= 100;
 }

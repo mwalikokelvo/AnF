@@ -132,19 +132,14 @@ const SNOOZE_RECENT_MS = 30 * 60_000;
 
 /**
  * Which reminder "snooze ten minutes" acts on: the one that went off most recently (within the last
- * half hour), otherwise the next one still to come. Null when there is neither.
+ * half hour). Null when none did: a reminder still to come is never moved earlier (Kelvin, Dec 13 2026).
  */
 export function pickReminderToSnooze(reminders: KevoReminder[], nowMs = Date.now()): KevoReminder | null {
   let recent: KevoReminder | null = null;
-  let next: KevoReminder | null = null;
   for (const r of reminders) {
-    if (r.fired) {
-      if (r.trigger_at <= nowMs && nowMs - r.trigger_at <= SNOOZE_RECENT_MS && (!recent || r.trigger_at > recent.trigger_at)) recent = r;
-    } else if (!next || r.trigger_at < next.trigger_at) {
-      next = r;
-    }
+    if (r.fired && r.trigger_at <= nowMs && nowMs - r.trigger_at <= SNOOZE_RECENT_MS && (!recent || r.trigger_at > recent.trigger_at)) recent = r;
   }
-  return recent ?? next;
+  return recent;
 }
 
 /**

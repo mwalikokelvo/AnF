@@ -255,14 +255,34 @@ fn device_args(use_vulkan: bool) -> &'static [&'static str] {
     }
 }
 
+/// RAM at or below which the routine brain is forced onto the pinned CPU
+/// launch (see `force_cpu_resident`). Matches the first-run brain choice:
+/// <=12 GB machines get the always-on 4B.
+const LOW_RAM_BYTES: u64 = 12 << 30;
+
+/// Whether the routine brain must skip Vulkan and launch CPU + mmap+mlock.
+/// Dec 12, 2026 real-load retest on Kelvin's 8.3 GB integrated-GPU laptop:
+/// the Vulkan launch used plain mmap (pinning is CPU-only, the device copy
+/// was assumed resident), Windows paged the working set to 0-1 MB with
+/// 0.22 GB free, and a cold routine call produced no token in >273 s.
+/// Integrated GPUs share system RAM, so there is no separate resident copy
+/// to rely on; the pinned CPU launch is the resident one. Escalation keeps
+/// Vulkan-first (it is occasional, and the 9B cannot pin on small RAM
+/// anyway); unmeasured RAM never forces anything.
+fn force_cpu_resident(profile: &str, total_ram: u64) -> bool {
+    is_routine_profile(profile) && total_ram > 0 && total_ram <= LOW_RAM_BYTES
+}
+
 /// Launch order as (use_vulkan, residency_args): Vulkan first when present,
 /// then CPU, then CPU with the legacy argument set. The last step means an
 /// older bundled llama-server that does not know the residency flags (or a
 /// load mode this machine rejects) can never break startup — it just runs
 /// the way it did before. A launch that exits or hangs during startup falls
 /// through to the next attempt (Vulkan hang -> CPU, residency -> legacy).
-fn startup_attempts(has_vulkan: bool) -> &'static [(bool, bool)] {
-    if has_vulkan {
+/// `force_cpu` (low-RAM routine brain) skips Vulkan entirely so the first
+/// launch is already the pinned resident one.
+fn startup_attempts(has_vulkan: bool, force_cpu: bool) -> &'static [(bool, bool)] {
+    if has_vulkan && !force_cpu {
         &[(true, true), (false, true), (false, false)]
     } else {
         &[(false, true), (false, false)]
@@ -312,6 +332,21 @@ pub fn tools_context_for(profile: &str, messages: &[Value], tools: Option<&[Valu
             t.iter().map(|v| v.to_string().len()).sum::<usize>()
         });
     if is_routine_profile(profile) && bytes <= 7000 {
+        4096
+    } else {
+        8192
+    }
+}
+
+/// Context for a plain chat turn. A small routine turn gets 4096, matching
+/// the preloaded routine brain, instead of restarting it at 8192 (the
+/// Dec 12 gate launch). The byte cap leaves room for the 1536-token reply
+/// even at dense ~2 bytes/token; long or large turns and the escalation
+/// brain keep their existing sizes.
+fn chat_context_for(profile: &str, input_bytes: usize, long: bool) -> usize {
+    if long || input_bytes > 6200 {
+        16384
+    } else if is_routine_profile(profile) && input_bytes <= 4000 {
         4096
     } else {
         8192
@@ -471,13 +506,14 @@ impl Engine {
         self.process.lock().unwrap().take();
     }
     pub fn device(&self) -> String {
-        self.device.lock().unwrap().clone().unwrap_or_else(|| {
-            if has_vulkan_device() {
-                "GPU (Vulkan)".into()
-            } else {
-                "CPU".into()
-            }
-        })
+        // Only what a launch actually used; never guess from hardware
+        // presence (a low-RAM routine brain runs CPU even with Vulkan
+        // present, and nothing running has no device at all).
+        self.device
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| "Local".into())
     }
 
     /// Measured residency for diagnostics: what is actually running, on
@@ -563,7 +599,16 @@ impl Engine {
         })
         .await;
         let mut last_error = String::new();
-        let attempts = startup_attempts(has_vulkan_device());
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        let force_cpu = force_cpu_resident(profile, system.total_memory());
+        if force_cpu {
+            crate::log::line(format!(
+                "llama-server routine brain forced to pinned CPU launch ({} GiB RAM)",
+                system.total_memory() >> 30
+            ));
+        }
+        let attempts = startup_attempts(has_vulkan_device(), force_cpu);
         for (index, &(use_vulkan, residency_args)) in attempts.iter().enumerate() {
             match self
                 .try_start(
@@ -586,11 +631,13 @@ impl Engine {
                     // flags) falls through to the next attempt; the last
                     // attempt's failure is reported as-is.
                     if !should_try_next_attempt(failure, index, attempts.len()) {
+                        *self.device.lock().unwrap() = None;
                         return Err(last_error);
                     }
                 }
             }
         }
+        *self.device.lock().unwrap() = None;
         Err(last_error)
     }
 
@@ -762,7 +809,7 @@ impl Engine {
         supported_profile(profile)?;
         let _turn = self.reply_lock.lock().await;
         let input_bytes:usize=messages.iter().filter_map(|m|m["content"].as_str()).map(str::len).sum();
-        let context=if long||input_bytes>6200 {16384}else{8192};
+        let context=chat_context_for(profile,input_bytes,long);
         let (url, key) = self.start(profile,context).await?;
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(if long {1200}else{600}))
@@ -872,13 +919,24 @@ impl Engine {
             .map_err(|e| e.to_string())?;
 
         let has_tools = tools.is_some_and(|t| !t.is_empty());
+        let prompt_bytes: usize = messages
+            .iter()
+            .filter_map(|m| m["content"].as_str())
+            .map(str::len)
+            .sum::<usize>()
+            + tools.map_or(0, |t| t.iter().map(|v| v.to_string().len()).sum::<usize>());
+        let started = std::time::Instant::now();
         let mut body = json!({
             "model": "coucou-local",
             "messages": messages,
             "max_tokens": max_tokens,
             "temperature": 0.3,
             "chat_template_kwargs": {"enable_thinking": false},
-            "stream": true
+            "stream": true,
+            // Explicit, not assumed: reuse the cached prompt prefix, and
+            // report usage/timings so each turn's log line can prove it.
+            "cache_prompt": true,
+            "stream_options": {"include_usage": true}
         });
 
         if has_tools {
@@ -898,6 +956,8 @@ impl Engine {
         }
 
         let mut pending = Vec::<u8>::new();
+        let mut first_token_ms: Option<u128> = None;
+        let mut timings: Option<TurnTimings> = None;
         let mut raw_content = String::new();
         let mut tool_acc = Vec::<ToolCallAccumulator>::new();
         let mut filter = StreamToolFilter::default();
@@ -907,6 +967,14 @@ impl Engine {
             while let Some(end) = pending.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = pending.drain(..=end).collect();
                 if let Some(delta) = parse_stream_line(&String::from_utf8_lossy(&line)) {
+                    if delta.timings.is_some() {
+                        timings = delta.timings.clone();
+                    }
+                    if first_token_ms.is_none()
+                        && (delta.content.is_some() || !delta.tool_calls.is_empty())
+                    {
+                        first_token_ms = Some(started.elapsed().as_millis());
+                    }
                     if let Some(content_chunk) = delta.content {
                         raw_content.push_str(&content_chunk);
                         filter.process_chunk(&content_chunk, &mut on_text);
@@ -957,6 +1025,24 @@ impl Engine {
             text: cleaned_text,
             tool_calls,
         };
+
+        // One line per turn in coucou.log (never the query text): the
+        // cache-on proof. cache_n near prompt_n means the warm prefix hit;
+        // cache_n near 0 with a large prompt_n means it did not.
+        let t = timings.as_ref();
+        let show = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |n| n.to_string());
+        let show_ms = |v: Option<f64>| v.map_or_else(|| "-".to_string(), |n| format!("{n:.0}"));
+        crate::log::line(format!(
+            "kevo turn profile={profile} tools={} prompt_bytes={prompt_bytes} ttft_ms={} wall_ms={} cache_n={} prompt_n={} predicted_n={} prompt_ms={} predicted_ms={}",
+            tools.map_or(0, |t| t.len()),
+            first_token_ms.map_or_else(|| "-".to_string(), |n| n.to_string()),
+            started.elapsed().as_millis(),
+            show(t.and_then(|t| t.cache_n)),
+            show(t.and_then(|t| t.prompt_n)),
+            show(t.and_then(|t| t.predicted_n)),
+            show_ms(t.and_then(|t| t.prompt_ms)),
+            show_ms(t.and_then(|t| t.predicted_ms)),
+        ));
 
         if reply.tool_calls.is_empty() && reply.text.is_none() {
             return Err("The offline model returned no text or tool calls. Try asking another way.".into());
@@ -1115,6 +1201,39 @@ fn supported_profile(profile: &str) -> Result<(), String> {
 pub struct StreamChunkDelta {
     pub content: Option<String>,
     pub tool_calls: Vec<StreamToolCallDelta>,
+    pub timings: Option<TurnTimings>,
+}
+
+/// llama-server's own account of one turn, from the final stream chunk.
+/// `cache_n` is how many prompt tokens came from the prompt cache instead
+/// of being read again — the number that proves (or disproves) that the
+/// warm prefix is being reused on the owner's machine.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TurnTimings {
+    pub cache_n: Option<u64>,
+    pub prompt_n: Option<u64>,
+    pub predicted_n: Option<u64>,
+    pub prompt_ms: Option<f64>,
+    pub predicted_ms: Option<f64>,
+}
+
+fn parse_timings(value: &Value) -> Option<TurnTimings> {
+    let t = value.get("timings");
+    let usage = value.get("usage");
+    if t.is_none() && usage.is_none() {
+        return None;
+    }
+    let num = |v: Option<&Value>| v.and_then(Value::as_u64);
+    let ms = |v: Option<&Value>| v.and_then(Value::as_f64);
+    Some(TurnTimings {
+        cache_n: num(t.and_then(|t| t.get("cache_n"))),
+        prompt_n: num(t.and_then(|t| t.get("prompt_n")))
+            .or_else(|| num(usage.and_then(|u| u.get("prompt_tokens")))),
+        predicted_n: num(t.and_then(|t| t.get("predicted_n")))
+            .or_else(|| num(usage.and_then(|u| u.get("completion_tokens")))),
+        prompt_ms: ms(t.and_then(|t| t.get("prompt_ms"))),
+        predicted_ms: ms(t.and_then(|t| t.get("predicted_ms"))),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -1139,7 +1258,9 @@ pub fn parse_stream_line(line: &str) -> Option<StreamChunkDelta> {
         return None;
     }
     let value: Value = serde_json::from_str(data).ok()?;
-    let delta = value.pointer("/choices/0/delta")?;
+    let timings = parse_timings(&value);
+    let empty = json!({});
+    let delta = value.pointer("/choices/0/delta").unwrap_or(&empty);
 
     let content = delta.get("content")
         .and_then(Value::as_str)
@@ -1164,8 +1285,8 @@ pub fn parse_stream_line(line: &str) -> Option<StreamChunkDelta> {
         }
     }
 
-    if content.is_some() || !tool_calls.is_empty() {
-        Some(StreamChunkDelta { content, tool_calls })
+    if content.is_some() || !tool_calls.is_empty() || timings.is_some() {
+        Some(StreamChunkDelta { content, tool_calls, timings })
     } else {
         None
     }
@@ -1405,10 +1526,36 @@ mod tests {
         // Vulkan, then CPU, then CPU with legacy args: an older bundled
         // runtime that rejects the residency flags still starts.
         assert_eq!(
-            startup_attempts(true),
+            startup_attempts(true, false),
             [(true, true), (false, true), (false, false)]
         );
-        assert_eq!(startup_attempts(false), [(false, true), (false, false)]);
+        assert_eq!(startup_attempts(false, false), [(false, true), (false, false)]);
+        // Low-RAM routine brain: Vulkan is skipped even when present, so
+        // the first launch is the pinned CPU one; legacy args still last.
+        assert_eq!(startup_attempts(true, true), [(false, true), (false, false)]);
+    }
+    #[test]
+    fn low_ram_routine_brain_forces_pinned_cpu() {
+        const GIB: u64 = 1 << 30;
+        // Kelvin's laptop (8.3 GB, integrated Vulkan): routine forces CPU,
+        // where launch_plan pins the 4B; escalation keeps Vulkan-first.
+        assert!(force_cpu_resident("balanced", 83 * GIB / 10));
+        assert!(force_cpu_resident("fast", 12 * GIB));
+        assert!(!force_cpu_resident("balanced", 12 * GIB + 1));
+        assert!(!force_cpu_resident("balanced", 16 * GIB));
+        assert!(!force_cpu_resident("deepseek-v4-pro-qwen3.5-9b", 8 * GIB));
+        assert!(!force_cpu_resident("default", 8 * GIB));
+        // Unmeasured RAM never forces a launch change.
+        assert!(!force_cpu_resident("balanced", 0));
+    }
+    #[test]
+    fn routine_chat_gets_preload_context() {
+        assert_eq!(chat_context_for("balanced", 500, false), 4096);
+        assert_eq!(chat_context_for("balanced", 4000, false), 4096);
+        assert_eq!(chat_context_for("balanced", 4001, false), 8192);
+        assert_eq!(chat_context_for("balanced", 6201, false), 16384);
+        assert_eq!(chat_context_for("balanced", 500, true), 16384);
+        assert_eq!(chat_context_for("deepseek-v4-pro-qwen3.5-9b", 500, false), 8192);
     }
     #[test]
     fn residency_plan_pins_only_what_fits() {
@@ -1720,6 +1867,24 @@ mod tests {
 
         let done_line = "data: [DONE]";
         assert!(parse_stream_line(done_line).is_none());
+    }
+    #[test]
+    fn parse_stream_line_extracts_timings_from_final_chunk() {
+        // llama-server's final chunk may carry timings with an empty delta,
+        // or usage with no choices at all; both must survive parsing.
+        let line = r#"data: {"choices":[{"delta":{},"finish_reason":"stop"}],"timings":{"cache_n":612,"prompt_n":701,"predicted_n":18,"prompt_ms":4200.5,"predicted_ms":900.0},"usage":{"prompt_tokens":701,"completion_tokens":18}}"#;
+        let delta = parse_stream_line(line).unwrap();
+        let t = delta.timings.unwrap();
+        assert_eq!(t.cache_n, Some(612));
+        assert_eq!(t.prompt_n, Some(701));
+        assert_eq!(t.predicted_n, Some(18));
+        assert_eq!(t.prompt_ms, Some(4200.5));
+
+        let usage_only = r#"data: {"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":3}}"#;
+        let t2 = parse_stream_line(usage_only).unwrap().timings.unwrap();
+        assert_eq!(t2.cache_n, None);
+        assert_eq!(t2.prompt_n, Some(50));
+        assert_eq!(t2.predicted_n, Some(3));
     }
     #[test]
     fn take_streamable_sentences_guards_against_partial_tags() {

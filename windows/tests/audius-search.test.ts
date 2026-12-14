@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { searchAudiusTracks, formatAudiusResults } from '../src/workspace/jarvis/voice/audius-search';
+import { searchAudiusTracks, formatAudiusResults } from '../src/workspace/audius';
 
 describe('audius-search', () => {
   it('returns empty for empty query', async () => {

@@ -17,6 +17,20 @@ export interface StepByStepSession {
 
 const sessions = new Map<string, StepByStepSession>();
 
+/** A step session ends after this long with no step word (Kelvin approved Dec 13, 2026). */
+export const STEP_SESSION_IDLE_MS = 2 * 60_000;
+let lastTouched = 0;
+
+/** Records when the open session was last used, on the caller's clock. */
+export function touchSession(now: number): void {
+  lastTouched = now;
+}
+
+/** True when a session is open but nothing touched it for 2 minutes. */
+export function sessionIdle(now: number): boolean {
+  return sessions.has('current') && now - lastTouched >= STEP_SESSION_IDLE_MS;
+}
+
 export function startStepByStep(query: string, steps: Step[]): StepByStepSession {
   const session: StepByStepSession = { query, steps, current: 0 };
   sessions.set('current', session);

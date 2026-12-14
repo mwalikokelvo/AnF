@@ -542,7 +542,7 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
     throw new Error(`Failed to load self-test clips: ${String(err)}`);
   }
 
-  const device = (await Bridge.kevoModelDevice?.()) ?? 'CPU';
+  const device = (await Bridge.kevoModelDevice?.()) ?? 'Local';
   let ramUsedMb: number | undefined;
   const sysStats = await Bridge.systemStats();
   if (sysStats) {
