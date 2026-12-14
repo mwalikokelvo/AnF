@@ -302,6 +302,7 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 
 ## In flight
 
+- Builder - Feature Builder (Grok, Dec 14), branch `builder/universal-search`, PR into `integration/grok-kevo`: AnF universal search in the Ctrl+K "Search & commands" box (songs, playlists, audiobooks, podcasts, radio, notes; plays in place) and ad-free sources ranked above YouTube in every "All services" search. Approved by Kelvin via Master Bot-CEO. UNVERIFIED on a device; see Needs attention (Builder, Dec 14).
 
 
   Merge note (Grok Test Writer, Dec 11 evening): main's In flight items are settled: Windows workspace recovery merged as #366 (see Done recently); the music follow-ups patch was pushed to staging as ab9918b4.
@@ -440,6 +441,11 @@ Kelvin-only, Prompt Pyramid gate on every task/PR.
 - #349 merged Dec 9 — local artist radio by voice.
 - #354 merged Dec 9 — 30-second preview-clip playback removed entirely.
 - #356 merged Dec 9 — speech no longer fails silently: watchdog + honest errors on all four speech paths.
+
+## Needs attention (Builder - Feature Builder, Dec 14, universal search)
+
+- UNVERIFIED (needs the real desktop app with network; checked only by unit tests, source checks, `tsc` and `vite build`): press Ctrl+K and type an artist or title; (a) notes still list under Notes and open as before, operator searches (`type:pdf`, `tag:#x`) still show notes only; (b) after about half a second Songs, Playlists, Audiobooks, Podcasts and Radio groups appear, with library, Audius, Internet Archive, LibriVox, Subsonic, podcast and radio hits above any YouTube hit; (c) clicking a song, playlist, audiobook, podcast episode or station starts it in the Music Hub while the box stays open (status says "Sent to the Music Hub"), and YouTube hits play in the hub's existing embed; (d) with online lookups off only library, playlists, subscribed podcasts and Subsonic answer; (e) the Music Hub's "All services" search and Kevo's "play X" now prefer the ad-free hit over YouTube.
+- Behaviour change for Kelvin/Kevo to know: Kevo's "play X" plays the top "All services" hit, which is now an ad-free source before YouTube. "play X on YouTube" is unchanged. The YouTube embed and `media_ad_shield.js` are unchanged. Movies are out of scope (no source).
 
 ## Needs attention (Grok Test Writer, Dec 13 late, 2026)
 

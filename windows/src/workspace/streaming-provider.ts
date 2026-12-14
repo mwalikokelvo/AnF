@@ -7,6 +7,7 @@ import { cleanTitle, primaryArtist } from './lyrics-provider';
 import type { AudioTrack } from './audio-library';
 
 import { gatedFetch, ONLINE_LOOKUPS_OFF, onlineLookupsEnabled, safeHttpsUrl } from './online-lookups';
+import { rankAdFreeFirst } from './universal-search';
 import { loadRemoteAudio, needsRustFetch } from './stream-source';
 import { isExtractedYouTubeUrl, isYouTubeEmbedUrl, parseYouTubeLaneId, youTubeEmbedUrl } from './youtube-lane';
 
@@ -1383,7 +1384,8 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
       add(spItems[i]);
     }
 
-    return merged.slice(0, limit);
+    // Ad-free sources first, YouTube last (Kelvin, Dec 14).
+    return rankAdFreeFirst(merged).slice(0, limit);
   }
 
   
