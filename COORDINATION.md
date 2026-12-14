@@ -173,7 +173,9 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 
 Landed: #398 merged to main. The all-time listening recap and voice-command updates are not new claims; desktop playback and real voice are still unverified. Its third-party player work is outside this queue. The #405 second-brain thin core is also on main; reuse it, and keep the pending approval interface separate. Installed-device proof is unverified.
 
-Active staging: #407 is an omnibus diff; separate listening recap, reminder/voice fixes, and unit conversion for review. The new graph snapshot needs its own provenance and packaging review rather than landing with feature code. Android emulator smoke run 49238177330 failed before tests because Maven Central returned HTTP 429 downloading dependencies; reran only the failed CI job, no workflow or release change. Real voice remains unverified.
+Landed since that check: [#407](https://github.com/mwalikokelvo/AnF/pull/407) is on main, not active staging. Android emulator smoke passed on retry; real microphone and desktop voice are UNVERIFIED.
+
+Landed: [#426](https://github.com/mwalikokelvo/AnF/pull/426) adds direct HTTPS M3U imports in Music Hub → Playlists. Import/parser tests and Android emulator smoke passed; Windows and Linux builds were still running at the post-merge check. Installed playback is UNVERIFIED. For review, use a controlled, licensed continuous MP3/AAC station and a separate audio-only HLS fixture. Import/listing is not proof of playback: unsupported HLS must be labeled accurately, and the player should not report “Streaming” before playback starts. This is a verification note, not a new claim.
 
 ## Proposed — legacy queue intake (not claimable without a complete gate)
 
