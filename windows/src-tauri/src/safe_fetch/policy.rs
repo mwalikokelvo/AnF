@@ -16,6 +16,8 @@ pub enum Kind {
     Document,
     /// M3U/M3U8 playlist text (live TV / radio lists). Text, capped at `PLAYLIST_CAP`.
     Playlist,
+    /// WebVTT/SRT captions from the user's own instance. Text, capped at `TEXT_CAP`.
+    Captions,
 }
 
 pub const TEXT_CAP: usize = 2_000_000;
@@ -33,6 +35,7 @@ impl Kind {
             "image" => Some(Kind::Image),
             "document" => Some(Kind::Document),
             "playlist" => Some(Kind::Playlist),
+            "captions" => Some(Kind::Captions),
             _ => None,
         }
     }
@@ -43,6 +46,7 @@ impl Kind {
             Kind::Image => IMAGE_CAP,
             Kind::Document => DOCUMENT_CAP,
             Kind::Playlist => PLAYLIST_CAP,
+            Kind::Captions => TEXT_CAP,
         }
     }
     pub fn timeout_secs(self) -> u64 {
@@ -52,6 +56,7 @@ impl Kind {
             Kind::Image => 20,
             Kind::Document => 300,
             Kind::Playlist => 30,
+            Kind::Captions => 20,
         }
     }
 }
@@ -209,6 +214,10 @@ pub fn content_type_allowed(kind: Kind, header: Option<&str>, url: Option<&str>)
                     "text/plain" | "application/octet-stream" | "binary/octet-stream"
                 ))
         }
+        Kind::Captions => matches!(
+            essence.as_str(),
+            "text/vtt" | "text/plain" | "application/x-subrip"
+        ),
         Kind::Document => match essence.as_str() {
             "application/epub+zip" | "application/pdf" => true,
             "application/octet-stream" | "binary/octet-stream" => path_has_book_extension(path),

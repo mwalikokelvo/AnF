@@ -2,6 +2,7 @@ import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { SpotubeStreamService, parseYouTubeVideoId, parsePlaylistOrAlbumUrl } from '../src/workspace/streaming-provider.js';
 import { setOnlineLookups } from '../src/workspace/online-lookups.js';
+import { clearUserInvidiousInstance, setUserInvidiousInstance } from '../src/workspace/user-invidious.js';
 
 const ID = 'b8CMDOzLi9Q';
 const MIX = `https://www.youtube.com/watch?v=${ID}&list=RD${ID}&start_radio=1&pp=0gcJCfwAo7VqN5tD`;
@@ -29,14 +30,14 @@ describe('a watch URL with a radio mix list', () => {
 
   describe('searching/pasting it', () => {
     const realFetch = globalThis.fetch;
-    afterEach(() => { setOnlineLookups(false); globalThis.fetch = realFetch; });
+    afterEach(() => { setOnlineLookups(false); clearUserInvidiousInstance(); globalThis.fetch = realFetch; });
     test('resolves the single video, never asks an instance for a playlist', async () => {
-      setOnlineLookups(true);
+      setOnlineLookups(true); setUserInvidiousInstance('https://inv.example.org', true);
       const calls: string[] = [];
       globalThis.fetch = (async (input: any) => {
         calls.push(String(input));
         if (String(input).includes('/playlists/')) return new Response('nope', { status: 500 });
-        return json({ title: 'The Song', uploader: 'The Band', duration: 200, audioStreams: [{ url: 'https://rr1.googlevideo.com/a', mimeType: 'audio/mp4', bitrate: 128000 }] });
+        return json({ title: 'The Song', author: 'The Band', lengthSeconds: 200 });
       }) as typeof fetch;
       const found = await new SpotubeStreamService().searchMultiSource(MIX);
       assert.deepEqual(found.map(t => t.id), [`yt:${ID}`]);
