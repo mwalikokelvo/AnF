@@ -105,6 +105,14 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Real example/taste: the user's calm local lists; short reply "You have 3 to-dos, sir."
 
 
+- (Grok Builder, Dec 15 2026) Spoken current volume level: voice "what is the volume" or "what volume is it at" reports the Music Hub volume as a percentage.
+  - Outcome: Replies with the current volume level from the existing control; muted is stated as muted.
+  - Pass/fail: After setting volume to 40, the query replies "Volume is 40 percent."; muted replies "Music is muted."; no change to the level.
+  - Research: Existing setMusicVolume and volume commands in jarvis-voice-agent.ts; no current read-only query. Alexa "what is the volume".
+  - Interview: none — read-only on existing volume state.
+  - Real example/taste: the user's calm local music control; short reply "Volume is 40 percent."
+
+
 - (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
