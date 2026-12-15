@@ -30,7 +30,7 @@ function message(err: unknown): string {
 }
 
 /** Fetch an https feed (RSS/Atom/JSON) or small JSON document through Rust. */
-export async function safeFetchText(url: string, kind: 'feed' | 'json' | 'playlist' = 'feed'): Promise<SafeTextResponse> {
+export async function safeFetchText(url: string, kind: 'feed' | 'json' | 'playlist' | 'captions' = 'feed'): Promise<SafeTextResponse> {
   const invoke = tauriInvoke();
   if (!invoke) throw new Error('Safe fetch is only available in the desktop app.');
   try {

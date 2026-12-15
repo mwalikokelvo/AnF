@@ -26,7 +26,7 @@ pub async fn safe_fetch_text(url: String, kind: Option<String>) -> Result<TextRe
     let kind = match kind.as_deref() {
         None => Kind::Feed,
         Some(k) => Kind::parse(k)
-            .filter(|k| *k == Kind::Feed || *k == Kind::Playlist)
+            .filter(|k| *k == Kind::Feed || *k == Kind::Playlist || *k == Kind::Captions)
             .ok_or("Unsupported fetch kind.")?,
     };
     let got = fetch(&url, kind).await?;

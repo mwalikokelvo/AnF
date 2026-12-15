@@ -76,7 +76,7 @@ export async function fetchUserInstance(url: string, fetchImpl?: typeof fetch): 
     throw new Error('No Invidious instance is set. Add your own https instance in Music Hub, or paste a YouTube link to play in the official player.');
   }
   if (!fetchImpl && hasSafeFetch()) {
-    const kind = url.includes('/captions/') ? 'feed' : 'json';
+    const kind = url.includes('/captions/') ? 'captions' : 'json';
     const res = await safeFetchText(url, kind);
     return new Response(res.body, { headers: { 'content-type': res.contentType || 'application/json' } });
   }

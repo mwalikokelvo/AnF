@@ -63,6 +63,7 @@ pub async fn open_response(url: &str, kind: Kind) -> Result<Opened, String> {
         Kind::Image => "image/jpeg, image/png, image/webp, image/gif, image/avif, image/*;q=0.8",
         Kind::Document => "application/epub+zip, application/pdf, application/octet-stream;q=0.4",
         Kind::Playlist => "audio/x-mpegurl, application/x-mpegurl, application/vnd.apple.mpegurl, text/plain;q=0.8",
+        Kind::Captions => "text/vtt, text/plain;q=0.8, application/x-subrip;q=0.8",
     };
     for hop in 0..=MAX_REDIRECTS {
         validate_url(&current).map_err(|why| why.to_string())?;
