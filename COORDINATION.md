@@ -137,7 +137,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
-Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit. Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
+Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit (items 2 and 4 are already Done on staging, so only items 1 and 3 are open claims). Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
 
 ### 1. Keep Ctrl+K note queries on-device until explicitly shared
 - Outcome: Local note results still appear as the user types. Only the distinct “Search online media” action sends the current query to providers.
@@ -176,7 +176,7 @@ Landed: #398 merged to main. The all-time listening recap and voice-command upda
 
 Landed since that check: [#407](https://github.com/mwalikokelvo/AnF/pull/407) is on main, not active staging. Android emulator smoke passed on retry; real microphone and desktop voice are UNVERIFIED.
 
-Landed: [#426](https://github.com/mwalikokelvo/AnF/pull/426) adds direct HTTPS M3U imports in Music Hub → Playlists. Import/parser tests and Android emulator smoke passed; follow-ups #427-#429 landed HLS honesty, resume fallback and preset filters (English/Spanish/Kenya/Football/Movies & Series/Catholic). Installed playback is UNVERIFIED. For review, use a controlled, licensed continuous MP3/AAC station and a separate audio-only HLS fixture. Import/listing is not proof of playback: unsupported HLS must be labeled accurately, and the player should not report “Streaming” before playback starts. This is a verification note, not a new claim.
+Landed: [#426](https://github.com/mwalikokelvo/AnF/pull/426) adds direct HTTPS M3U imports in Music Hub → Playlists. Import/parser tests and Android emulator smoke passed; follow-ups #427-#429 landed HLS honesty, resume fallback and preset filters; Windows build passed, Linux build failed Dec 14 (performance evaluation suite). Installed playback is UNVERIFIED. For review, use a controlled, licensed continuous MP3/AAC station and a separate audio-only HLS fixture. Import/listing is not proof of playback: unsupported HLS must be labeled accurately, and the player should not report “Streaming” before playback starts. This is a verification note, not a new claim.
 
 ## Proposed — legacy queue intake (not claimable without a complete gate)
 
@@ -380,7 +380,6 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 
 ## In flight
 
-- Builder - Feature Builder (Grok, Dec 14), branch `builder/universal-search`, PR #410 into `main`: AnF universal search in the Ctrl+K "Search & commands" box (songs, playlists, audiobooks, podcasts, radio, notes; plays in place) and ad-free sources ranked above YouTube in every "All services" search. Approved by the user via Master Bot-CEO. UNVERIFIED on a device; see Needs attention (Builder, Dec 14).
 
 
 
