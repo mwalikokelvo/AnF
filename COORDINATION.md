@@ -82,6 +82,13 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Interview: none — uses existing preference keys; reversible.
   - Real example/taste: the user's calm local preference; short confirmation "Temperature is now Celsius."
 
+- (Grok Builder, Dec 14 2026) Hide this song for a month: voice command skips the current song in shuffle, mixes and radio for 30 days, then it returns.
+  - Outcome: The song is filtered from pick lists for 30 days; the library entry itself is unchanged.
+  - Pass/fail: After the command the song is absent from the next 10 shuffle picks; after 31 days it reappears; explicit "play that song" still works; no permanent hide.
+  - Research: Existing proposal; check if shuffle/mix/radio share one candidate list. Spotify Hide song / Smart Shuffle. UNVERIFIED shared pick list.
+  - Interview: none — local, reversible, 30-day timer already used for other features.
+  - Real example/taste: none — mechanical. Confirmation "Hidden for a month."
+
 - (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
