@@ -115,6 +115,7 @@ pub async fn open_response(url: &str, kind: Kind) -> Result<Opened, String> {
                 Kind::Image => "That address did not return an image.".into(),
                 Kind::Document => "That address did not return a document.".into(),
                 Kind::Playlist => "That address did not return a playlist.".into(),
+                Kind::Captions => "That address did not return captions.".into(),
             });
         }
         return Ok(Opened { final_url: current.to_string(), content_type: content_type.unwrap_or_default(), response });
