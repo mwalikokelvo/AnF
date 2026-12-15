@@ -75,6 +75,13 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Interview: none — mechanical string clean, reversible, no taste or money decision.
   - Real example/taste: none — mechanical. Example input "Summer ☀️ 2026" → spoken "Summer 2026".
 
+- (Grok Builder, Dec 14 2026) Change basic settings by voice: "call me Kel" or "use Celsius" updates the saved display name or temperature unit and confirms the change.
+  - Outcome: Voice command updates the existing preference store and replies with the new value.
+  - Pass/fail: After "use Celsius", subsequent weather replies use °C; "call me Kel" changes the greeting name; invalid values are refused with a clear reply; no settings UI toggle required.
+  - Research: Existing competitor-watch item; check preference storage in the app. Google Home Dec 9 2026. UNVERIFIED which settings are already stored.
+  - Interview: none — uses existing preference keys; reversible.
+  - Real example/taste: the user's calm local preference; short confirmation "Temperature is now Celsius."
+
 - (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
