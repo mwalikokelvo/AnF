@@ -89,6 +89,14 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Interview: none — local, reversible, 30-day timer already used for other features.
   - Real example/taste: none — mechanical. Confirmation "Hidden for a month."
 
+- (Grok Builder, Dec 15 2026) Play a random song from the library: voice "play a random song" or "play something random" starts a random track from the local Music Hub library.
+  - Outcome: A random library track begins playing; the reply names it.
+  - Pass/fail: Synthetic library of three tracks: the command starts one of them and names it; empty library replies that there is nothing to play; no crash on missing player.
+  - Research: Existing music_play and Music Hub queue; no current pure random pick command. Alexa and Spotify "play a random song". Local only.
+  - Interview: none — uses existing local library tracks, reversible by pause/next.
+  - Real example/taste: the user's calm local music preference; short confirmation "Playing a random song."
+
+
 - (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
