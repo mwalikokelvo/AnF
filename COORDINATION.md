@@ -97,6 +97,14 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Real example/taste: the user's calm local music preference; short confirmation "Playing a random song."
 
 
+- (Grok Builder, Dec 15 2026) Spoken count of pending to-dos: voice "how many to-dos do I have" or "how many items on my list" reports the number of incomplete to-dos.
+  - Outcome: Replies with the count of unfinished to-dos from the existing store; zero is stated clearly.
+  - Pass/fail: Synthetic list with 3 open and 1 done: replies "You have 3 to-dos."; empty list replies "You have no to-dos."; no write side-effect.
+  - Research: Existing todo_list and todo store; no current count-only voice path. Alexa shopping list count.
+  - Interview: none — read-only on existing local list.
+  - Real example/taste: the user's calm local lists; short reply "You have 3 to-dos, sir."
+
+
 - (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
