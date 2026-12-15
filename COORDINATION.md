@@ -68,6 +68,51 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 ## Proposed
+- (Grok Builder, Dec 14 2026) Clean spoken titles: when Kevo says a song, playlist or note title aloud, strip emoji and decorative symbols so the words stay separate and clear.
+  - Outcome: Titles spoken by the voice agent omit emoji and non-letter symbols; the stored title is unchanged.
+  - Pass/fail: A synthetic title "🔥 Chill Mix 🎵" is spoken as "Chill Mix"; a plain title is unchanged; no crash on empty or symbol-only titles.
+  - Research: Existing competitor-watch proposal; jarvis-speaker.ts and voice reply paths; Gemini for Home Dec 9 2026 notes. Cite in PR.
+  - Interview: none — mechanical string clean, reversible, no taste or money decision.
+  - Real example/taste: none — mechanical. Example input "Summer ☀️ 2026" → spoken "Summer 2026".
+
+- (Grok Builder, Dec 14 2026) Change basic settings by voice: "call me <name>" or "use Celsius" updates the saved display name or temperature unit and confirms the change.
+  - Outcome: Voice command updates the existing preference store and replies with the new value.
+  - Pass/fail: After "use Celsius", subsequent weather replies use °C; "call me <name>" changes the greeting name; invalid values are refused with a clear reply; no settings UI toggle required.
+  - Research: Existing competitor-watch item; check preference storage in the app. Google Home Dec 9 2026. UNVERIFIED which settings are already stored.
+  - Interview: none — uses existing preference keys; reversible.
+  - Real example/taste: the user's calm local preference; short confirmation "Temperature is now Celsius."
+
+- (Grok Builder, Dec 14 2026) Hide this song for a month: voice command skips the current song in shuffle, mixes and radio for 30 days, then it returns.
+  - Outcome: The song is filtered from pick lists for 30 days; the library entry itself is unchanged.
+  - Pass/fail: After the command the song is absent from the next 10 shuffle picks; after 31 days it reappears; explicit "play that song" still works; no permanent hide.
+  - Research: Existing proposal; check if shuffle/mix/radio share one candidate list. Spotify Hide song / Smart Shuffle. UNVERIFIED shared pick list.
+  - Interview: none — local, reversible, 30-day timer already used for other features.
+  - Real example/taste: none — mechanical. Confirmation "Hidden for a month."
+
+- (Grok Builder, Dec 15 2026) Play a random song from the library: voice "play a random song" or "play something random" starts a random track from the local Music Hub library.
+  - Outcome: A random library track begins playing; the reply names it.
+  - Pass/fail: Synthetic library of three tracks: the command starts one of them and names it; empty library replies that there is nothing to play; no crash on missing player.
+  - Research: Existing music_play and Music Hub queue; no current pure random pick command. Alexa and Spotify "play a random song". Local only.
+  - Interview: none — uses existing local library tracks, reversible by pause/next.
+  - Real example/taste: the user's calm local music preference; short confirmation "Playing a random song."
+
+
+- (Grok Builder, Dec 15 2026) Spoken count of pending to-dos: voice "how many to-dos do I have" or "how many items on my list" reports the number of incomplete to-dos.
+  - Outcome: Replies with the count of unfinished to-dos from the existing store; zero is stated clearly.
+  - Pass/fail: Synthetic list with 3 open and 1 done: replies "You have 3 to-dos."; empty list replies "You have no to-dos."; no write side-effect.
+  - Research: Existing todo_list and todo store; no current count-only voice path. Alexa shopping list count.
+  - Interview: none — read-only on existing local list.
+  - Real example/taste: the user's calm local lists; short reply "You have 3 to-dos, sir."
+
+
+- (Grok Builder, Dec 15 2026) Spoken current volume level: voice "what is the volume" or "what volume is it at" reports the Music Hub volume as a percentage.
+  - Outcome: Replies with the current volume level from the existing control; muted is stated as muted.
+  - Pass/fail: After setting volume to 40, the query replies "Volume is 40 percent."; muted replies "Music is muted."; no change to the level.
+  - Research: Existing setMusicVolume and volume commands in jarvis-voice-agent.ts; no current read-only query. Alexa "what is the volume".
+  - Interview: none — read-only on existing volume state.
+  - Real example/taste: the user's calm local music control; short reply "Volume is 40 percent."
+
+
 - (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
@@ -132,7 +177,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 - "A year ago today" in the listening recap: ask "what was I listening to a year ago?" and hear the top songs from that week last year (seen in Spotify Wrapped 2026's Time Machine, Dec 2; UNVERIFIED: the local `listening.seconds` record is keyed by year, so it needs a per-week count first). (Competitor Watch, Dec 13 AM)
 - Listening style in the recap: one plain label for how you listen (mostly new artists, a few favourites on repeat, or many languages), with the numbers behind it, from AnF's own play history (seen in Spotify Wrapped 2026's Sound Status, Dec 2). (Competitor Watch, Dec 13 PM)
 - "Hide this song for a month" by voice: the song is skipped in shuffle, mixes and radio for 30 days, then comes back (Spotify's Hide song and snooze in Smart Shuffle). UNVERIFIED: whether shuffle, mixes and radio share one pick list to filter. (Competitor Watch, Dec 13 PM)
-- Change basic settings by voice: "call me Kel" or "use Celsius" updates the saved name or temperature unit and says what changed (Google Home release notes, Dec 9, 2026). UNVERIFIED: which of these settings AnF stores today. (Competitor Watch, Dec 13 PM)
+- Change basic settings by voice: "call me <name>" or "use Celsius" updates the saved name or temperature unit and says what changed (Google Home release notes, Dec 9, 2026). UNVERIFIED: which of these settings AnF stores today. (Competitor Watch, Dec 13 PM)
 - Clean spoken titles: Kevo leaves out emoji and decorative symbols when saying a song or playlist name aloud, so the words do not run together (Gemini for Home fix in the Dec 9, 2026 release notes). (Competitor Watch, Dec 13 PM)
 
 ## Queued
@@ -148,6 +193,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: the user's calm local/private preference; packing note: towels / sunscreen / sandals. Keyboard/UI proof; real voice unverified.
 
 ### 2. Expand synced lyrics without changing playback
+- Status: Done on `integration/grok-kevo` (7a0d804, Grok Builder, Dec 14); see Done recently. UNVERIFIED on a real desktop.
 - Outcome: An optional button uses the existing synced lyric timestamps to enlarge the current line with the next line below.
 - Pass/fail: Keyboard open/Esc close restores focus, timing does not restart, and no-timestamp tracks keep the existing lyrics view.
 - Research: Existing sing-along proposal and music-hub.ts; [Apple Music Sing](https://support.apple.com/en-us/105024) for the current-line pattern; [W3C reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html). No extraction or third-party player changes.
