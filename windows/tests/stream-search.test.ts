@@ -2,16 +2,17 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { SpotubeStreamService } from '../src/workspace/streaming-provider.js';
 import { setOnlineLookups } from '../src/workspace/online-lookups.js';
+import { clearUserInvidiousInstance, setUserInvidiousInstance } from '../src/workspace/user-invidious.js';
 
 const realFetch = globalThis.fetch;
-afterEach(() => { setOnlineLookups(false); globalThis.fetch = realFetch; });
+afterEach(() => { setOnlineLookups(false); clearUserInvidiousInstance(); globalThis.fetch = realFetch; });
 
 test('"All services" search lists a video once even when YouTube and the audiobook search both return it', async () => {
-  setOnlineLookups(true);
+  setOnlineLookups(true); setUserInvidiousInstance('https://inv.example.org', true);
   globalThis.fetch = (async (input: any) => {
     const u = new URL(String(input));
-    if (u.hostname === 'pipedapi.kavin.rocks' && u.pathname === '/search') {
-      return new Response(JSON.stringify({ items: [{ url: '/watch?v=zn1FHSWPaTk', title: 'Same Video', uploaderName: 'Band', duration: 100 }] }), { headers: { 'content-type': 'application/json' } });
+    if (u.hostname === 'inv.example.org' && u.pathname === '/api/v1/search') {
+      return new Response(JSON.stringify([{ type: 'video', videoId: 'zn1FHSWPaTk', title: 'Same Video', author: 'Band', lengthSeconds: 100 }]), { headers: { 'content-type': 'application/json' } });
     }
     return new Response('{}', { status: 503 });
   }) as typeof fetch;

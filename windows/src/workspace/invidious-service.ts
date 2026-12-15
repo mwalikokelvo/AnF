@@ -1,13 +1,12 @@
 /**
  * Invidious Service for AnF
  * 
- * Provides privacy-respecting YouTube audio and video transcript extraction
- * via Invidious public/self-hosted API endpoints without tracking or accounts.
- * Inspired by iv-org/invidious.
+ * Captions via the user's own consented Invidious instance only.
+ * AnF bundles no instance; without one this refuses plainly.
  */
 
 import { onlineLookupsEnabled } from './online-lookups';
-import { STREAM_INSTANCES } from './streaming-provider';
+import { fetchUserInstance, userInvidiousInstance } from './user-invidious';
 
 export interface CaptionTrack {
   label: string;
@@ -138,7 +137,7 @@ export function formatTranscriptMarkdown(transcript: VideoTranscript): string {
 export async function fetchInvidiousTranscript(
   videoIdOrUrl: string,
   preferredLang = 'en',
-  fetchImpl: typeof fetch = fetch
+  fetchImpl?: typeof fetch
 ): Promise<VideoTranscript> {
   if (!onlineLookupsEnabled()) {
     throw new Error('Online lookups are disabled. Enable Online lookups to fetch transcripts.');
@@ -149,20 +148,16 @@ export async function fetchInvidiousTranscript(
     throw new Error('Invalid YouTube video URL or ID.');
   }
 
-  // Find Invidious instances or use default
-  const invidiousInstances = STREAM_INSTANCES.filter(i => i.kind === 'invidious');
-  const candidateUrls = invidiousInstances.length > 0
-    ? invidiousInstances.map(i => i.url)
-    : ['https://inv.nadeko.net'];
+  const user = userInvidiousInstance();
+  if (!user) throw new Error('No Invidious instance is set. Add your own https instance in Music Hub first.');
+  const candidateUrls = [user.url];
 
   let lastError: Error | null = null;
 
   for (const instance of candidateUrls) {
     try {
       // 1. Fetch video metadata
-      const metaRes = await fetchImpl(`${instance}/api/v1/videos/${videoId}?fields=title,author,captions`, {
-        signal: AbortSignal.timeout(6000),
-      });
+      const metaRes = await fetchUserInstance(`${instance}/api/v1/videos/${videoId}?fields=title,author,captions`, fetchImpl);
       if (!metaRes.ok) continue;
 
       const meta = await metaRes.json() as {
@@ -184,12 +179,14 @@ export async function fetchInvidiousTranscript(
         throw new Error('Caption track has no download URL.');
       }
 
+      // Captions only from the user's instance itself, never a host it names.
       const captionUrl = selected.url.startsWith('http')
-        ? selected.url
-        : `${instance}${selected.url}`;
+        ? (selected.url.startsWith(instance + '/') ? selected.url : null)
+        : `${instance}${selected.url.startsWith('/') ? '' : '/'}${selected.url}`;
+      if (!captionUrl) throw new Error('Caption track is not on your instance.');
 
       // 2. Fetch the caption track content
-      const capRes = await fetchImpl(captionUrl, { signal: AbortSignal.timeout(6000) });
+      const capRes = await fetchUserInstance(captionUrl, fetchImpl);
       if (!capRes.ok) continue;
 
       const capText = await capRes.text();

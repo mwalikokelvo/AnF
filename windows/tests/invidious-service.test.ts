@@ -7,6 +7,8 @@ import {
   formatTranscriptMarkdown,
   fetchInvidiousTranscript
 } from '../src/workspace/invidious-service';
+import { clearUserInvidiousInstance, setUserInvidiousInstance } from '../src/workspace/user-invidious';
+import { setOnlineLookups } from '../src/workspace/online-lookups';
 
 describe('Invidious Service & Transcript Importer', () => {
   it('extracts video ID from multiple URL styles', () => {
@@ -14,7 +16,7 @@ describe('Invidious Service & Transcript Importer', () => {
     assert.equal(extractVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
     assert.equal(extractVideoId('https://youtu.be/dQw4w9WgXcQ?t=42'), 'dQw4w9WgXcQ');
     assert.equal(extractVideoId('https://youtube.com/embed/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
-    assert.equal(extractVideoId('https://inv.nadeko.net/api/v1/videos/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+    assert.equal(extractVideoId('https://inv.example.org/api/v1/videos/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
     assert.equal(extractVideoId('not-a-valid-id'), null);
   });
 
@@ -84,7 +86,9 @@ Today we examine local-first architectures.
       return { ok: false } as unknown as Response;
     };
 
+    setOnlineLookups(true); setUserInvidiousInstance('https://inv.example.org', true);
     const res = await fetchInvidiousTranscript('xyz12345678', 'en', mockFetch as typeof fetch);
+    clearUserInvidiousInstance(); setOnlineLookups(false);
     assert.equal(res.title, 'Test Lecture');
     assert.equal(res.author, 'Prof. Smith');
     assert.equal(res.fullText, 'Hello class.');

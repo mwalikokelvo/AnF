@@ -1,7 +1,8 @@
 import { searchAudius, audiusStreamUrl } from './audius';
 import { cleanTitle, primaryArtist } from './lyrics-provider';
 /**
- * Decoupled streaming audio provider supporting YouTube / Piped, Spotify / Spotube,
+ * Decoupled streaming audio provider supporting YouTube (official embed; metadata
+ * from the user's own Invidious instance when they add one), Spotify / Spotube,
  * LibriVox / Internet Archive Audiobooks, and Direct Audio Streams.
  */
 import type { AudioTrack } from './audio-library';
@@ -10,6 +11,7 @@ import { gatedFetch, ONLINE_LOOKUPS_OFF, onlineLookupsEnabled, safeHttpsUrl } fr
 import { rankAdFreeFirst } from './universal-search';
 import { loadRemoteAudio, needsRustFetch } from './stream-source';
 import { isExtractedYouTubeUrl, isYouTubeEmbedUrl, parseYouTubeLaneId, youTubeEmbedUrl } from './youtube-lane';
+import { fetchUserInstance, userInvidiousInstance } from './user-invidious';
 
 export type StreamErrorCode = 'lookups-off' | 'youtube-unresolved' | 'not-audio' | 'unsupported-url' | 'invalid-url' | 'youtube-unavailable' | 'youtube-no-audio';
 
@@ -49,7 +51,7 @@ export const YOUTUBE_LOOKUPS_OFF_MESSAGE =
 const FULL_SOURCE_ROUTES = 'paste a direct audio link (MP3, M4A, Opus), or import the audio files into your library.';
 /** Every lookup service failed to answer (down, busy, rate limited or blocked). */
 export const YOUTUBE_UNRESOLVED_MESSAGE =
-  'YouTube stream could not be resolved right now: none of the lookup services answered (public ones are often down or busy). Try again in a moment, ' + FULL_SOURCE_ROUTES;
+  'YouTube metadata could not be loaded: no instance answered (add your own Invidious instance in Music Hub, or check it is up). Playback uses the official player either way. Try again in a moment, ' + FULL_SOURCE_ROUTES;
 /** A lookup service answered that the video itself cannot be played. */
 export const YOUTUBE_UNAVAILABLE_MESSAGE =
   'That YouTube video is unavailable (private, removed, age-restricted or blocked), so there is no audio to play. Try another video, ' + FULL_SOURCE_ROUTES;
@@ -127,7 +129,7 @@ export function parseYouTubeVideoId(input: string): string | null {
   else if (YOUTUBE_HOST.test(host)) {
     if (segs[0] === 'watch') id = u.searchParams.get('v');
     else if (['shorts', 'embed', 'live', 'v'].includes(segs[0])) id = segs[1];
-  } else if (/^piped\./.test(host) && segs[0] === 'watch') id = u.searchParams.get('v');
+  }
   return id && YOUTUBE_ID.test(id) ? id : null;
 }
 
@@ -298,7 +300,7 @@ function titledPreviewClip(title?: string): boolean {
 }
 
 /**
- * Catalogue lengths are seconds. Piped's music filter has also returned milliseconds
+ * Catalogue lengths are seconds. Some catalogues have also returned milliseconds
  * (a 30 s clip as 30000). Scale only when that value is nearer the song than the raw number.
  */
 function durationSeconds(duration: number | undefined, songSeconds?: number): number | undefined {
@@ -420,11 +422,11 @@ export function parsePlaylistOrAlbumUrl(url: string): ParsedCollectionUrl | null
   const raw = url.trim();
   if (!raw) return null;
 
-  // 1. YouTube playlist: list=PL... / UU... / OLAK... on a YouTube (or Piped) host. Auto-generated radio mixes
+  // 1. YouTube playlist: list=PL... / UU... / OLAK... on a YouTube host. Auto-generated radio mixes
   // (list=RD<video id>, RDMM, RDEM ... with start_radio) are endless and not importable, so a watch link carrying one
   // stays a single video. RDCLAK... are real curated YouTube Music playlists and still import.
   const web = parseWebUrl(raw);
-  if (web && (web.protocol === 'https:' || web.protocol === 'http:') && (YOUTUBE_HOST.test(web.hostname) || /^piped\./i.test(web.hostname))) {
+  if (web && (web.protocol === 'https:' || web.protocol === 'http:') && YOUTUBE_HOST.test(web.hostname)) {
     const list = web.searchParams.get('list');
     if (list && /^[a-zA-Z0-9_-]+$/.test(list) && !/^RD(?!CLAK)/.test(list)) {
       return { platform: 'youtube', type: 'playlist', id: list };
@@ -448,34 +450,18 @@ export function parsePlaylistOrAlbumUrl(url: string): ParsedCollectionUrl | null
   return null;
 }
 
-/** Each instance speaks one API: Piped (`/search`, `/streams/ID`, `/playlists/ID`) or Invidious (`/api/v1/...`). */
-export interface StreamInstance { url: string; kind: 'piped' | 'invidious' }
-/**
- * Public instances change often. Checked 2026-11-02 against the Piped documentation's public-instances page and the
- * Invidious documentation's instances list (the hosts below are on those lists); liveness could not be tested from the
- * build sandbox. Every host here must also be in `connect-src` of tauri.conf.json (csp and devCsp); tests/stream-resolution.test.ts pins both.
- */
-export const STREAM_INSTANCES: StreamInstance[] = [
-  { url: 'https://pipedapi.kavin.rocks', kind: 'piped' },
-  { url: 'https://pipedapi.leptons.xyz', kind: 'piped' },
-  { url: 'https://piped-api.privacy.com.de', kind: 'piped' },
-  { url: 'https://pipedapi.adminforge.de', kind: 'piped' },
-  { url: 'https://inv.nadeko.net', kind: 'invidious' },
-  { url: 'https://invidious.nerdvpn.de', kind: 'invidious' },
-];
-/** A failed instance goes to the back of the line for this long (it is still tried when nothing else answers). */
-const INSTANCE_COOLDOWN_MS = 2 * 60_000;
-/** Per-request timeout and the time after which no new instance is started in one lookup. */
-const INSTANCE_TIMEOUT_MS = 4000;
+/** Metadata comes only from the user's own consented Invidious instance; AnF bundles none. */
+export interface StreamInstance { url: string; kind: 'invidious' }
+/** No bundled instances, ever. Kept as an empty export so old imports fail safe (no hosts contacted). */
+export const STREAM_INSTANCES: StreamInstance[] = [];
+export const PIPED_INSTANCES: string[] = [];
 const LOOKUP_BUDGET_MS = 16_000;
 const instanceFailedAt = new Map<string, number>();
 export function resetInstanceHealth(): void { instanceFailedAt.clear(); }
-/** Healthy instances first in list order, then recently failed ones, the longest-failed first. */
+/** The user's instance when they added and acknowledged one; otherwise nothing to ask. */
 function orderedInstances(): StreamInstance[] {
-  const now = Date.now();
-  const cooling = (i: StreamInstance) => { const t = instanceFailedAt.get(i.url); return t !== undefined && now - t < INSTANCE_COOLDOWN_MS; };
-  const failedAt = (i: StreamInstance) => instanceFailedAt.get(i.url) ?? 0;
-  return [...STREAM_INSTANCES.filter(i => !cooling(i)), ...STREAM_INSTANCES.filter(cooling).sort((a, b) => failedAt(a) - failedAt(b))];
+  const user = userInvidiousInstance();
+  return user ? [{ url: user.url, kind: 'invidious' }] : [];
 }
 function noteInstance(i: StreamInstance, answered: boolean): void { if (answered) instanceFailedAt.delete(i.url); else instanceFailedAt.set(i.url, Date.now()); }
 
@@ -489,7 +475,6 @@ async function failureCause(res: Response): Promise<'unavailable' | 'instance'> 
   if (text && BOT_BLOCK.test(text)) return 'instance';
   return text && VIDEO_GONE.test(text) ? 'unavailable' : 'instance';
 }
-export const PIPED_INSTANCES = STREAM_INSTANCES.map(i => i.url);
 
 interface InstanceVideo { videoId: string; title?: string; artist?: string; duration?: number; thumbnail?: string }
 interface InstanceAudio { url: string; mimeType?: string; bitrate: number }
@@ -508,26 +493,24 @@ const videoIdOf = (item: any): string => {
 const ytimgThumb = (u: unknown): string | undefined => { const s = safeHttpsUrl(u); return s && new URL(s).hostname === 'i.ytimg.com' ? s : undefined; };
 const positive = (n: unknown): number | undefined => (typeof n === 'number' && n > 0 ? n : undefined);
 
-function searchUrl(i: StreamInstance, q: string, filter: 'music_songs' | 'all'): string {
-  return i.kind === 'invidious'
-    ? `${i.url}/api/v1/search?q=${encodeURIComponent(q)}&type=video`
-    : `${i.url}/search?q=${encodeURIComponent(q)}&filter=${filter}`;
+function searchUrl(i: StreamInstance, q: string): string {
+  return `${i.url}/api/v1/search?q=${encodeURIComponent(q)}&type=video`;
 }
 function streamsUrl(i: StreamInstance, id: string): string {
-  return i.kind === 'invidious' ? `${i.url}/api/v1/videos/${id}?fields=title,author,lengthSeconds` : `${i.url}/streams/${id}`;
+  return `${i.url}/api/v1/videos/${id}?fields=title,author,lengthSeconds`;
 }
 function playlistUrl(i: StreamInstance, id: string): string {
-  return i.kind === 'invidious' ? `${i.url}/api/v1/playlists/${encodeURIComponent(id)}` : `${i.url}/playlists/${id}`;
+  return `${i.url}/api/v1/playlists/${encodeURIComponent(id)}`;
 }
 /** Search results or playlist videos, in one shape for both APIs. */
-function videosOf(i: StreamInstance, items: unknown): InstanceVideo[] {
+function videosOf(_i: StreamInstance, items: unknown): InstanceVideo[] {
   if (!Array.isArray(items)) return [];
   const out: InstanceVideo[] = [];
   for (const item of items as any[]) {
-    if (i.kind === 'invidious' && item?.type && item.type !== 'video') continue;
+    if (item?.type && item.type !== 'video') continue;
     const videoId = videoIdOf(item);
     if (!videoId) continue;
-    const thumb = i.kind === 'invidious' ? item.videoThumbnails?.find((t: any) => ytimgThumb(t?.url))?.url : item.thumbnail;
+    const thumb = item.videoThumbnails?.find((t: any) => ytimgThumb(t?.url))?.url;
     out.push({
       videoId,
       title: item.title,
@@ -542,11 +525,11 @@ function searchVideos(i: StreamInstance, data: any): InstanceVideo[] {
   return videosOf(i, Array.isArray(data) ? data : (data?.items || []));
 }
 function playlistVideos(i: StreamInstance, data: any): InstanceVideo[] {
-  return videosOf(i, i.kind === 'invidious' ? data?.videos : (Array.isArray(data?.relatedStreams) ? data.relatedStreams : data?.items));
+  return videosOf(i, data?.videos);
 }
-function videoDetails(i: StreamInstance, data: any): { title?: string; uploader?: string; duration?: number; audio: InstanceAudio[] } {
+function videoDetails(_i: StreamInstance, data: any): { title?: string; uploader?: string; duration?: number; audio: InstanceAudio[] } {
   // Metadata only: extracted stream URLs are never parsed or kept.
-  return { title: data?.title, uploader: i.kind === 'invidious' ? data?.author : data?.uploader, duration: positive(data?.duration) ?? positive(data?.lengthSeconds), audio: [] };
+  return { title: data?.title, uploader: data?.author, duration: positive(data?.lengthSeconds), audio: [] };
 }
 
 function getTimeoutSignal(ms = 5000): AbortSignal {
@@ -664,41 +647,21 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
     return cachedMatches.slice(0, limit);
   }
 
-  /** YouTube / Piped Multi-Instance Search. `songDuration` (seconds) asks the general search when the music filter only has clips. */
+  /** YouTube search via the user's own Invidious instance (metadata only); no instance, no search. */
   async searchYouTube(query: string, limit = 20, songDuration?: number): Promise<StreamTrackMetadata[]> {
     const q = query.trim();
     if (!q) return [];
-
     let rawItems: InstanceVideo[] = [];
-    let clipFallback: InstanceVideo[] = [];
-    // Music filter first (Piped only has it); then the general search. Invidious has one search, so it is not asked twice.
-    const failedHere = new Set<string>();
-    const wantFull = typeof songDuration === 'number' && songDuration > PREVIEW_CLIP_MAX_SEC;
-    for (const pass of ['music_songs', 'all'] as const) {
-      let passItems: InstanceVideo[] = [];
-      for (const instance of orderedInstances()) {
-        if (pass === 'all' && (instance.kind === 'invidious' || failedHere.has(instance.url))) continue;
-        try {
-          const res = await gatedFetch(searchUrl(instance, q, pass), { signal: getTimeoutSignal(INSTANCE_TIMEOUT_MS) });
-          noteInstance(instance, res.ok);
-          if (!res.ok) { failedHere.add(instance.url); continue; }
-          const items = searchVideos(instance, await res.json());
-          if (items.length > 0) { passItems = items; break; }
-        } catch {
-          noteInstance(instance, false);
-          failedHere.add(instance.url);
-        }
-      }
-      if (!passItems.length) continue;
-      if (wantFull && pass === 'music_songs' && !rankFullSongCandidates(passItems, songDuration).length) {
-        if (!clipFallback.length) clipFallback = passItems;
-        continue;
-      }
-      rawItems = passItems;
-      break;
+    for (const instance of orderedInstances()) {
+      try {
+        const res = await fetchUserInstance(searchUrl(instance, q));
+        noteInstance(instance, res.ok);
+        if (!res.ok) continue;
+        const items = searchVideos(instance, await res.json());
+        if (items.length > 0) { rawItems = items; break; }
+      } catch { noteInstance(instance, false); }
     }
-    if (!rawItems.length) rawItems = clipFallback;
-
+    void songDuration;
     const results: StreamTrackMetadata[] = [];
     for (const item of rawItems) {
       const videoId = item.videoId;
@@ -733,7 +696,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
     for (const instance of orderedInstances()) {
       if (Date.now() - started > LOOKUP_BUDGET_MS) break;
       try {
-        const res = await gatedFetch(streamsUrl(instance, cleanId), { signal: getTimeoutSignal(INSTANCE_TIMEOUT_MS) });
+        const res = await fetchUserInstance(streamsUrl(instance, cleanId));
         if (!res.ok) {
           const cause = await failureCause(res);
           noteInstance(instance, cause === 'unavailable');
@@ -759,7 +722,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
     return { ok: false, why };
   }
 
-  /** Title, uploader and best audio stream of one video, from the first allow-listed instance that answers. */
+  /** Title and uploader of one video from the user's instance; playback is always the official embed. */
   async lookupYouTube(videoId: string): Promise<{ title?: string; uploader?: string; duration?: number; stream: ResolvedAudioStream } | null> {
     const r = await this.lookupYouTubeDetailed(videoId);
     return r.ok ? r : null;
@@ -1016,17 +979,17 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
   }
 
   /**
-   * Resolve YouTube playlist into a batch collection of tracks using Piped API instances
-   * with fallback to YouTube public initial-state parsing.
+   * Resolve YouTube playlist into tracks: metadata from the user's instance when set,
+   * otherwise YouTube public initial-state parsing. Playback is the official embed.
    */
   async resolveYouTubePlaylist(playlistId: string, limit = 100): Promise<BatchResolvedCollection | null> {
     const cleanId = playlistId.trim().replace(/^yt:playlist:/, '');
     if (!cleanId) return null;
 
-    // 1. Try Piped API instances
+    // 1. The user's own instance, when they added one
     for (const instance of orderedInstances()) {
       try {
-        const res = await gatedFetch(playlistUrl(instance, cleanId), { signal: getTimeoutSignal(INSTANCE_TIMEOUT_MS) });
+        const res = await fetchUserInstance(playlistUrl(instance, cleanId));
         noteInstance(instance, res.ok);
         if (res.ok) {
           const data = await res.json();

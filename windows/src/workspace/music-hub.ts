@@ -88,6 +88,7 @@ import {
   type EqPresetName
 } from './audio-dsp';
 import { askConfirm, askText } from './music-dialogs';
+import { INVIDIOUS_CONSENT_TEXT, clearUserInvidiousInstance, setUserInvidiousInstance, userInvidiousInstance } from './user-invidious';
 import {KENYAN_SHELVES,PICKS_KEY,addPick,fetchYouTubeTitle,sendYouTubeCommand,syncYouTubeVolume,youTubePlayerStateOf,youTubeTrackMetadata,isExtractedYouTubeUrl,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,searchSubsonic,streamSubsonic,subsonicReady,connectDemoSubsonic,clearSubsonicSettings,type SubsonicTrack} from './subsonic';
 import {parseM3u,serializeM3u} from './m3u';
@@ -3171,9 +3172,29 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     queue=list.map(t=>t.id); prefs.originalQueue=[...queue];
     await select(list.find(t=>t.id==='stream:yt:'+pick.videoId)!,true);
    };
+   const invidiousDialog=()=>{
+    const current=userInvidiousInstance();
+    const dialog=h('dialog',{class:'music-dialog','aria-label':'Your Invidious instance'});
+    const input=h('input',{type:'url',placeholder:'https://invidious.example.org','aria-label':'Your Invidious instance address',value:current?.url||''}) as HTMLInputElement;
+    const ack=h('input',{type:'checkbox','aria-label':'I acknowledge the Invidious notice'}) as HTMLInputElement;
+    dialog.append(
+     h('h3',{text:'Your Invidious instance'}),
+     h('p',{text:'AnF provides no instance. Paste your own https instance for search and metadata only; playback stays in the official YouTube player, ads intact.'}),
+     input,
+     h('label',{class:'music-label'},ack,' '+INVIDIOUS_CONSENT_TEXT),
+     h('div',{class:'row',style:'gap:8px;margin-top:12px'},
+      button('Save my instance',()=>{try{setUserInvidiousInstance(input.value,ack.checked);dialog.close();report('Your Invidious instance is saved. Search and metadata will use it; playback stays official.');render();}catch(err){report(err instanceof Error?err.message:String(err));}}),
+      ...(current?[button('Remove my instance',()=>{clearUserInvidiousInstance();dialog.close();report('Your Invidious instance was removed.');render();})]:[]),
+      button('Cancel',()=>dialog.close())
+     )
+    );
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();input.focus();
+   };
    const ytLane=h('section',{class:'music-yt-lane'},
     h('h3',{text:'YouTube in AnF'}),
     h('p',{class:'hint',text:'Plays here, visible player, ads intact. Paste a YouTube link above, search, or pick a shelf. No downloading, no background play.'}),
+    h('p',{class:'hint',text:userInvidiousInstance()?'Search metadata: your instance '+userInvidiousInstance()!.url:'Search metadata: no instance set. Add your own for YouTube search; pasted links still play officially.'}),
+    button(userInvidiousInstance()?'Change my Invidious instance':'Add my Invidious instance',invidiousDialog),
     h('div',{class:'music-yt-shelves'},...KENYAN_SHELVES.map(shelf=>button(shelf.label,()=>void run(async()=>{
       if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;} streamingServiceTab='youtube'; streamingQuery=shelf.query; streamingBusy=true; render();
       try{streamingResults=await searchMultiSource(shelf.query,{service:'youtube',limit:30});}finally{streamingBusy=false;render();}

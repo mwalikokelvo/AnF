@@ -98,26 +98,15 @@ For spoken word and public domain literature, AnF implements dedicated audiobook
 - **YouTube Audiobook Streams with Chapter Awareness**:
   - For long-form audiobooks hosted on YouTube, the stream parser reads video description timestamps (`00:00 Chapter 1`, `14:22 Chapter 2`) and populates `AudioTrack.chapters` with `{ title: string, start: number }`.
 
-### 2.3 Multi-Instance Fallback Matrix
+### 2.3 User Invidious instance (metadata only)
 
-Public extraction instances can face rate limiting, IP bans, or downtime. To ensure uninterrupted service, AnF maintains a dynamic **Multi-Instance Circuit Breaker Matrix**:
-
-| Order | Instance (API root) | API | Source of the entry |
-| :--- | :--- | :--- | :--- |
-| 1 | `https://pipedapi.kavin.rocks` | Piped | Piped docs, official |
-| 2 | `https://pipedapi.leptons.xyz` | Piped | Piped docs |
-| 3 | `https://piped-api.privacy.com.de` | Piped | Piped docs |
-| 4 | `https://pipedapi.adminforge.de` | Piped | Piped docs |
-| 5 | `https://inv.nadeko.net` | Invidious (`/api/v1`) | Invidious docs instance list |
-| 6 | `https://invidious.nerdvpn.de` | Invidious (`/api/v1`) | Invidious docs instance list |
-
-The list is `STREAM_INSTANCES` in `streaming-provider.ts` (checked against both public lists on 2026-11-02; liveness is not guaranteed). Every host must also be in `connect-src` of `tauri.conf.json` (`csp` and `devCsp`); `tests/stream-resolution.test.ts` pins both.
-
-#### Circuit Breaker Logic
-1. **Timeout Threshold**: Each request has a 4,000 ms abort signal; no new instance is started after 16 s in one lookup.
-2. **Health Registry**: An instance that fails to answer (network error, timeout, 5xx, 429, bot check) goes to the back of the order for 2 minutes (in memory only). It is still tried when nothing else answers. A success clears it.
-3. **Automatic Failover**: `resolveYouTubeStream` iterates down the matrix until a valid audio manifest is returned.
-4. **Direct Stream Extraction**: Extracts the direct `.m4a` or `.webm` stream URL and sends it to the player.
+AnF bundles no Invidious or Piped instance. The user may paste their own https
+Invidious instance in Music Hub after an acknowledgement pop (the disclaimer
+does not transfer liability). That instance is asked for metadata only —
+search, titles, playlists, captions — through Rust `safe_fetch` on desktop.
+Playback always stays in the official YouTube embed; no extraction, no
+ad-bypass, no downloading. With no instance set, YouTube search metadata is
+not fetched and pasted links still play officially.
 
 ### 2.4 Offline Caching & The `stream:` Namespace
 
