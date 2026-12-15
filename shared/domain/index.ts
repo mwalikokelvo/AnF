@@ -6,3 +6,4 @@ export * as knowledge from './knowledge-data';
 export * as secondBrain from './second-brain';
 export * as library from './library-data';
 export * as followups from './followups';
+export * as aiTiers from './ai-tiers';

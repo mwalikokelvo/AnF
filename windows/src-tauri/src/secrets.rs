@@ -20,6 +20,7 @@ pub const KNOWN_KEYS: &[&str] = &[
     "calcom-api-key",
     "koreader-userkey",
     "subsonic-password",
+    "freellmapi-key",
 ];
 
 fn entry(key: &str) -> Option<Entry> {

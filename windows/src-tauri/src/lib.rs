@@ -6,6 +6,7 @@ mod screen_help;
 mod addons;
 mod updates;
 mod ai;
+mod ai_tiers;
 mod anf_vault_bridge;
 mod audio_native;
 mod music_native;
@@ -349,6 +350,12 @@ fn secret_clear(key: String) -> Result<(), String> {
     secrets::clear(&key)
 }
 
+/// Tier 2 cloud ask; the key stays native (see ai_tiers.rs).
+#[tauri::command]
+async fn ai_tier_ask(endpoint: String, provider: String, prompt: String) -> Result<String, String> {
+    ai_tiers::ask(endpoint, provider, prompt).await
+}
+
 /// Opens the configured n8n instance — the URL lives in the Credential Manager.
 #[tauri::command]
 fn open_n8n() {
@@ -531,6 +538,7 @@ pub fn run() {
             secret_present,
             secret_set,
             secret_clear,
+            ai_tier_ask,
             refresh_integration,
             open_n8n,
             open_settings_window,
