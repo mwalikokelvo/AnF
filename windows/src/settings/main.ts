@@ -10,6 +10,8 @@ import { BROWSER_APPS } from "../core/ai";
 import { JARVIS_VOICE_PACK, getSelectedVoiceId, setSelectedVoiceId } from "../workspace/jarvis/voice/jarvis-voice-pack";
 import { onlineVoicesAllowed, setOnlineVoicesAllowed } from "../workspace/jarvis/voice/jarvis-speaker";
 import { isRealWorkspaceDataOnly, setRealWorkspaceDataOnly } from "../workspace/jarvis/jarvis-executive";
+import { PROVIDERS, DEFAULT_TIER_CONFIG, endpointAllowed, type TierConfig } from "../../../shared/domain/ai-tiers";
+import { askTier } from "../core/ai-tiers-client";
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
@@ -556,6 +558,86 @@ function generalSection(): HTMLElement {
   );
 }
 
+
+// ── Three-tier AI ─────────────────────────────────────────────────────────────
+// Tier 1 local default; Tier 2 optional BYO-key cloud (A private / B public,
+// failover never A->B); Tier 3 real Claude profile untouched. Non-secret
+// config in localStorage; the key lives only in the OS credential store.
+const TIER_KEY = "freellmapi-key";
+function loadTierConfig(): TierConfig {
+  const base: TierConfig = { ...DEFAULT_TIER_CONFIG, providers: [], acknowledged: { A: false, B: false } };
+  try {
+    const raw = JSON.parse(localStorage.getItem("ai-tiers") ?? "{}");
+    if (typeof raw.cloudEnabled === "boolean") base.cloudEnabled = raw.cloudEnabled;
+    if (typeof raw.endpoint === "string" && endpointAllowed(raw.endpoint)) base.endpoint = raw.endpoint;
+    if (Array.isArray(raw.providers)) base.providers = [...new Set<string>(raw.providers.filter((x: unknown): x is string => typeof x === "string"))];
+    if (raw.acknowledged) base.acknowledged = { A: raw.acknowledged.A === true, B: raw.acknowledged.B === true };
+  } catch { /* defaults */ }
+  return base;
+}
+function tiersSection(hasKey: boolean): HTMLElement {
+  const cfg = loadTierConfig();
+  const persist = () => { localStorage.setItem("ai-tiers", JSON.stringify(cfg)); void Bridge.aiTierConfigSet(JSON.stringify(cfg)).catch(() => {}); };
+  const body = h("div", { style: "display:flex;flex-direction:column;gap:10px" });
+  const status = h("p", { class: "hint" });
+  const refresh = () => {
+    status.textContent = cfg.cloudEnabled
+      ? `Cloud tier on (${cfg.endpoint}). Private requests: Tier A only. Local answers whenever cloud is unavailable.`
+      : "Local-only mode. Kevo answers on this computer, offline, no key needed.";
+  };
+  const enable = toggle(cfg.cloudEnabled, (v) => { cfg.cloudEnabled = v; persist(); refresh(); });
+  const endpoint = h("input", { value: cfg.endpoint, "aria-label": "FreeLLMAPI endpoint", style: "flex:1 1 auto;min-width:0" }) as HTMLInputElement;
+  endpoint.addEventListener("change", () => {
+    if (!endpointAllowed(endpoint.value.trim())) { endpoint.value = cfg.endpoint; status.textContent = "Endpoint must be loopback http (127.0.0.1), no credentials."; return; }
+    cfg.endpoint = endpoint.value.trim(); cfg.acknowledged = { A: false, B: false }; persist(); refresh(); status.textContent = "Endpoint changed — privacy acknowledgement reset. Re-tick to use cloud.";
+  });
+  body.append(
+    h("p", { class: "hint", text: "Tier 1 local Kevo is the default and always works offline. Tier 2 is an optional bring-your-own-key local FreeLLMAPI endpoint. Tier 3, your real Claude profile, is untouched. Note: cloud routing is wired and testable here; using it for chat answers is the next slice." }),
+    h("div", { class: "row" }, h("label", { text: "Cloud tier" }), enable),
+    h("div", { class: "row" }, h("label", { text: "Endpoint" }), endpoint),
+    status,
+  );
+  for (const tier of ["A", "B"] as const) {
+    body.append(h("h3", { text: tier === "A" ? "Tier A — private-ok" : "Tier B — public only" }));
+    for (const p of PROVIDERS.filter((x) => x.tier === tier)) {
+      const box = h("input", { type: "checkbox", "aria-label": `Use ${p.label}` }) as HTMLInputElement;
+      box.checked = cfg.providers.includes(p.id);
+      box.addEventListener("change", () => {
+        cfg.providers = box.checked ? [...cfg.providers, p.id] : cfg.providers.filter((id) => id !== p.id);
+        persist();
+      });
+      body.append(h("div", { class: "row" }, box,
+        h("span", {}, h("strong", { text: p.label }), h("span", { class: "hint", text: ` — ${p.privacyLabel}` }))));
+    }
+    const ack = h("input", { type: "checkbox", "aria-label": `Acknowledge Tier ${tier} privacy` }) as HTMLInputElement;
+    ack.checked = cfg.acknowledged[tier];
+    ack.addEventListener("change", () => { cfg.acknowledged[tier] = ack.checked; persist(); });
+    body.append(h("div", { class: "row" }, ack,
+      h("span", { class: "hint", text: `I understand the Tier ${tier} privacy labels above. Cloud stays off for this tier until ticked.` })));
+  }
+  const keyField = h("input", { type: "password", placeholder: hasKey ? "••••••••••••  (stored)" : "Your FreeLLMAPI key", autocomplete: "off", spellcheck: "false", style: "flex:1 1 auto;min-width:0" }) as HTMLInputElement;
+  const saveKey = h("button", { class: "primary", text: "Save key" });
+  const clearKey = h("button", { class: "danger", text: "Remove key" });
+  saveKey.addEventListener("click", async () => {
+    const v = keyField.value.trim(); if (!v) return;
+    try { await Bridge.secretSet(TIER_KEY, v); keyField.value = "";
+      status.textContent = "Key saved in the OS credential store. It is never bundled, synced or logged.";
+    } catch { status.textContent = "Could not save the key in the OS credential store."; }
+  });
+  clearKey.addEventListener("click", async () => { try { await Bridge.secretClear(TIER_KEY); status.textContent = "Key removed. Local-only mode still works."; } catch { status.textContent = "Could not remove the key."; } });
+  body.append(h("div", { class: "row" }, h("label", { text: "Cloud key" }), keyField, saveKey, clearKey));
+  const testBtn = h("button", { text: "Test cloud tier" });
+  testBtn.addEventListener("click", async () => {
+    status.textContent = "Testing…";
+    const r = await askTier({ prompt: "Reply with the single word: ready", sensitivity: "public", preferCloud: true },
+      cfg, async () => "local fallback");
+    status.textContent = r.tier === "local" ? `Answered locally. ${r.note ?? ""}` : `Cloud tier answered via ${r.servedBy} (Tier ${r.tier}).`;
+  });
+  body.append(h("div", { class: "row" }, testBtn));
+  refresh();
+  return h("section", {}, h("h2", { text: "Three-tier AI" }), body);
+}
+
 // ── Feedback and tip jar ──────────────────────────────────────────────────────
 
 function feedbackSection(): HTMLElement {
@@ -597,6 +679,7 @@ async function main() {
   const hasKey = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
   const hasOpenAI = (await Bridge.secretPresent("openai-api-key")) ?? false;
   const hasGemini = (await Bridge.secretPresent("gemini-api-key")) ?? false;
+  const hasTierKey = (await Bridge.secretPresent("freellmapi-key")) ?? false;
 
   const keys = [
     "stripe-api-key", "github-token", "vercel-token",
@@ -610,9 +693,9 @@ async function main() {
     h("h1", {}, h("span", { text: "AnF" }), h("span", { class: "version", text: version })),
     h("section", {}, h("h2", {text:"Key-free workspace"}), h("p", {class:"hint",text:"Start here: saved projects, local chat, scanned PDFs, source excerpts, Word drafts, and previewed file actions. No API key required."}), (()=>{ const b=h("button",{text:"Open workspace"}); b.addEventListener("click",()=>void Bridge.openWorkspaceWindow()); return b; })()),
     generalSection(),
-    h("details", {},h("summary",{text:"Advanced · optional AI accounts, integrations, and coding hooks"}),
+    h("details", location.hash === "#advanced" ? { open: true } : {},h("summary",{text:"Advanced · optional AI accounts, integrations, and coding hooks"}),
       h("p",{class:"hint",text:"These optional connections are independent of the key-free workspace. Cloud services keep their own charges and limits."}),
-      aiSection(),apiSection(hasKey),apiSection(hasOpenAI,"openai"),apiSection(hasGemini,"gemini"),integrationsSection(present),claudeSection(status)),
+      aiSection(),tiersSection(hasTierKey),apiSection(hasKey),apiSection(hasOpenAI,"openai"),apiSection(hasGemini,"gemini"),integrationsSection(present),claudeSection(status)),
     feedbackSection(),
     h("div", {
       class: "hint",
