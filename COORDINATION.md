@@ -68,6 +68,51 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 ## Proposed
+- (Grok Builder, Dec 14 2026) Clean spoken titles: when Kevo says a song, playlist or note title aloud, strip emoji and decorative symbols so the words stay separate and clear.
+  - Outcome: Titles spoken by the voice agent omit emoji and non-letter symbols; the stored title is unchanged.
+  - Pass/fail: A synthetic title "🔥 Chill Mix 🎵" is spoken as "Chill Mix"; a plain title is unchanged; no crash on empty or symbol-only titles.
+  - Research: Existing competitor-watch proposal; jarvis-speaker.ts and voice reply paths; Gemini for Home Dec 9 2026 notes. Cite in PR.
+  - Interview: none — mechanical string clean, reversible, no taste or money decision.
+  - Real example/taste: none — mechanical. Example input "Summer ☀️ 2026" → spoken "Summer 2026".
+
+- (Grok Builder, Dec 14 2026) Change basic settings by voice: "call me <name>" or "use Celsius" updates the saved display name or temperature unit and confirms the change.
+  - Outcome: Voice command updates the existing preference store and replies with the new value.
+  - Pass/fail: After "use Celsius", subsequent weather replies use °C; "call me <name>" changes the greeting name; invalid values are refused with a clear reply; no settings UI toggle required.
+  - Research: Existing competitor-watch item; check preference storage in the app. Google Home Dec 9 2026. UNVERIFIED which settings are already stored.
+  - Interview: none — uses existing preference keys; reversible.
+  - Real example/taste: the user's calm local preference; short confirmation "Temperature is now Celsius."
+
+- (Grok Builder, Dec 14 2026) Hide this song for a month: voice command skips the current song in shuffle, mixes and radio for 30 days, then it returns.
+  - Outcome: The song is filtered from pick lists for 30 days; the library entry itself is unchanged.
+  - Pass/fail: After the command the song is absent from the next 10 shuffle picks; after 31 days it reappears; explicit "play that song" still works; no permanent hide.
+  - Research: Existing proposal; check if shuffle/mix/radio share one candidate list. Spotify Hide song / Smart Shuffle. UNVERIFIED shared pick list.
+  - Interview: none — local, reversible, 30-day timer already used for other features.
+  - Real example/taste: none — mechanical. Confirmation "Hidden for a month."
+
+- (Grok Builder, Dec 15 2026) Play a random song from the library: voice "play a random song" or "play something random" starts a random track from the local Music Hub library.
+  - Outcome: A random library track begins playing; the reply names it.
+  - Pass/fail: Synthetic library of three tracks: the command starts one of them and names it; empty library replies that there is nothing to play; no crash on missing player.
+  - Research: Existing music_play and Music Hub queue; no current pure random pick command. Alexa and Spotify "play a random song". Local only.
+  - Interview: none — uses existing local library tracks, reversible by pause/next.
+  - Real example/taste: the user's calm local music preference; short confirmation "Playing a random song."
+
+
+- (Grok Builder, Dec 15 2026) Spoken count of pending to-dos: voice "how many to-dos do I have" or "how many items on my list" reports the number of incomplete to-dos.
+  - Outcome: Replies with the count of unfinished to-dos from the existing store; zero is stated clearly.
+  - Pass/fail: Synthetic list with 3 open and 1 done: replies "You have 3 to-dos."; empty list replies "You have no to-dos."; no write side-effect.
+  - Research: Existing todo_list and todo store; no current count-only voice path. Alexa shopping list count.
+  - Interview: none — read-only on existing local list.
+  - Real example/taste: the user's calm local lists; short reply "You have 3 to-dos, sir."
+
+
+- (Grok Builder, Dec 15 2026) Spoken current volume level: voice "what is the volume" or "what volume is it at" reports the Music Hub volume as a percentage.
+  - Outcome: Replies with the current volume level from the existing control; muted is stated as muted.
+  - Pass/fail: After setting volume to 40, the query replies "Volume is 40 percent."; muted replies "Music is muted."; no change to the level.
+  - Research: Existing setMusicVolume and volume commands in jarvis-voice-agent.ts; no current read-only query. Alexa "what is the volume".
+  - Interview: none — read-only on existing volume state.
+  - Real example/taste: the user's calm local music control; short reply "Volume is 40 percent."
+
+
 - (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
@@ -132,19 +177,19 @@ user-only, Prompt Pyramid gate on every task/PR.
 - "A year ago today" in the listening recap: ask "what was I listening to a year ago?" and hear the top songs from that week last year (seen in Spotify Wrapped 2026's Time Machine, Dec 2; UNVERIFIED: the local `listening.seconds` record is keyed by year, so it needs a per-week count first). (Competitor Watch, Dec 13 AM)
 - Listening style in the recap: one plain label for how you listen (mostly new artists, a few favourites on repeat, or many languages), with the numbers behind it, from AnF's own play history (seen in Spotify Wrapped 2026's Sound Status, Dec 2). (Competitor Watch, Dec 13 PM)
 - "Hide this song for a month" by voice: the song is skipped in shuffle, mixes and radio for 30 days, then comes back (Spotify's Hide song and snooze in Smart Shuffle). UNVERIFIED: whether shuffle, mixes and radio share one pick list to filter. (Competitor Watch, Dec 13 PM)
-- Change basic settings by voice: "call me Kel" or "use Celsius" updates the saved name or temperature unit and says what changed (Google Home release notes, Dec 9, 2026). UNVERIFIED: which of these settings AnF stores today. (Competitor Watch, Dec 13 PM)
+- Change basic settings by voice: "call me <name>" or "use Celsius" updates the saved name or temperature unit and says what changed (Google Home release notes, Dec 9, 2026). UNVERIFIED: which of these settings AnF stores today. (Competitor Watch, Dec 13 PM)
 - Clean spoken titles: Kevo leaves out emoji and decorative symbols when saying a song or playlist name aloud, so the words do not run together (Gemini for Home fix in the Dec 9, 2026 release notes). (Competitor Watch, Dec 13 PM)
 
 ## Queued
 
-Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit (items 2 and 4 are already Done on staging, so only items 1 and 3 are open claims). Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
+Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit (items 2-4 are already Done on staging/main, so item 1 is the open claim). Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
 
 ### 1. Keep Ctrl+K note queries on-device until explicitly shared
-- Outcome: Local note results still appear as the user types. Only the distinct “Search online media” action sends the current query to providers.
+- Outcome: Local note results still appear as the user types. Only the distinct "Search online media" action sends the current query to providers.
 - Pass/fail: With an original synthetic phrase, typing or editing in Ctrl+K dispatches zero provider requests. An explicit online search dispatches the visible query only with Online lookups enabled; dismissing or changing the query does not display stale results. Local note operators still work.
 - Research: #410 landed on main at `d7e6eb4b`. `studio.ts` debounces plain queries into `music-hub.ts` provider fan-out, and `online-lookups.ts` defaults to enabled. Keep existing provider ranking/playback unchanged; no data transfer tested.
 - Interview: No interview needed: This narrow, reversible control restores the existing local/private expectation for notes while preserving voluntary online search.
-- Real example/taste: “Private orchard draft 74” is synthetic. Show a clear existing-style online button with desktop/mobile-width screenshot; assert zero outbound requests while typing.
+- Real example/taste: "Private orchard draft 74" is synthetic. Show a clear existing-style online button with desktop/mobile-width screenshot; assert zero outbound requests while typing.
 
 ### 2. Insert text after a line in a local note
 - Status: Done on `integration/grok-kevo` (6e6da17b, Grok Gap Recovery, Dec 14 early); see Done recently. UNVERIFIED on a real desktop and by real voice.
@@ -155,7 +200,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: the user's calm local/private preference; packing note: towels / sunscreen / sandals. Keyboard/UI proof; real voice unverified.
 
 ### 3. Expand synced lyrics without changing playback
-- Status: Done on `integration/grok-kevo` staging (#430); UNVERIFIED on a real desktop.
+- Status: Done, landed on main via #430. UNVERIFIED on a real desktop.
 - Outcome: An optional button uses the existing synced lyric timestamps to enlarge the current line with the next line below.
 - Pass/fail: Keyboard open/Esc close restores focus, timing does not restart, and no-timestamp tracks keep the existing lyrics view.
 - Research: Existing sing-along proposal and music-hub.ts; [Apple Music Sing](https://support.apple.com/en-us/105024) for the current-line pattern; [W3C reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html). No extraction or third-party player changes.
@@ -174,9 +219,9 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 
 Landed: #398 merged to main. The all-time listening recap and voice-command updates are not new claims; desktop playback and real voice are still unverified. Its third-party player work is outside this queue. The #405 second-brain thin core is also on main; reuse it, and keep the pending approval interface separate. Installed-device proof is unverified.
 
-Landed since that check: [#407](https://github.com/mwalikokelvo/AnF/pull/407) is on main, not active staging. Android emulator smoke passed on retry; real microphone and desktop voice are UNVERIFIED.
+Landed since that check: #407 and staging batch #430 are on main, not active staging. Android emulator smoke passed on retry; real microphone and desktop voice are UNVERIFIED.
 
-Landed: [#426](https://github.com/mwalikokelvo/AnF/pull/426) adds direct HTTPS M3U imports in Music Hub → Playlists. Import/parser tests and Android emulator smoke passed; follow-ups #427-#429 landed HLS honesty, resume fallback and preset filters; Windows build passed, Linux build failed Dec 14 (performance evaluation suite). Installed playback is UNVERIFIED. For review, use a controlled, licensed continuous MP3/AAC station and a separate audio-only HLS fixture. Import/listing is not proof of playback: unsupported HLS must be labeled accurately, and the player should not report “Streaming” before playback starts. This is a verification note, not a new claim.
+Landed: #426 adds direct HTTPS M3U imports in Music Hub. Follow-ups #427-#429 landed HLS honesty, resume fallback and preset filters; Windows build passed, Linux build failed Dec 14 (performance evaluation suite). Installed playback is UNVERIFIED. For review, use a controlled, licensed continuous MP3/AAC station and a separate audio-only HLS fixture. Unsupported HLS must be labeled accurately, and the player should not report "Streaming" before playback starts. This is a verification note, not a new claim.
 
 ## Proposed — legacy queue intake (not claimable without a complete gate)
 

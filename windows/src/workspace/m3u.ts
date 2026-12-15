@@ -9,6 +9,7 @@ export interface M3uEntry {
   uri: string;
   group?: string;
   logoUrl?: string;
+  tvgId?: string;
   isStream: boolean;
 }
 
@@ -23,6 +24,7 @@ export function parseM3u(content: string): M3uEntry[] {
   let pendingArtist: string | undefined;
   let pendingGroup: string | undefined;
   let pendingLogo: string | undefined;
+  let pendingTvgId: string | undefined;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -34,7 +36,13 @@ export function parseM3u(content: string): M3uEntry[] {
     // Metadata line: #EXTINF:<duration> [attributes],Title
     if (line.startsWith('#EXTINF:')) {
       const rest = line.slice(8).trim();
-      const commaIdx = rest.indexOf(',');
+      // Title comma is the first comma outside quoted attributes (values may contain commas).
+      let commaIdx = -1;
+      let inQuotes = false;
+      for (let j = 0; j < rest.length; j++) {
+        if (rest[j] === '"') inQuotes = !inQuotes;
+        else if (rest[j] === ',' && !inQuotes) { commaIdx = j; break; }
+      }
 
       let infoPart = rest;
       let titlePart = '';
@@ -57,6 +65,9 @@ export function parseM3u(content: string): M3uEntry[] {
 
       const groupMatch = /group-title="([^"]+)"/i.exec(infoPart);
       if (groupMatch) pendingGroup = groupMatch[1];
+
+      const tvgMatch = /tvg-id="([^"]+)"/i.exec(infoPart);
+      if (tvgMatch) pendingTvgId = tvgMatch[1];
 
       // Parse title and optional artist: "Artist - Title" or just "Title"
       if (titlePart) {
@@ -97,6 +108,7 @@ export function parseM3u(content: string): M3uEntry[] {
       uri,
       group: pendingGroup,
       logoUrl: pendingLogo,
+      tvgId: pendingTvgId,
       isStream,
     });
 
@@ -106,6 +118,7 @@ export function parseM3u(content: string): M3uEntry[] {
     pendingArtist = undefined;
     pendingGroup = undefined;
     pendingLogo = undefined;
+    pendingTvgId = undefined;
   }
 
   return entries;

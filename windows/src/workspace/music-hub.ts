@@ -91,6 +91,7 @@ import { askConfirm, askText } from './music-dialogs';
 import {KENYAN_SHELVES,PICKS_KEY,addPick,fetchYouTubeTitle,sendYouTubeCommand,syncYouTubeVolume,youTubePlayerStateOf,youTubeTrackMetadata,isExtractedYouTubeUrl,isYouTubeEmbedUrl,parsePicks,parseYouTubeLaneId,parseYouTubePlaylistId,removePick,youTubeEmbedUrl,youTubePlaylistEmbedUrl,youTubeVideoIdOf,type YouTubePick} from './youtube-lane';
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,searchSubsonic,streamSubsonic,subsonicReady,connectDemoSubsonic,clearSubsonicSettings,type SubsonicTrack} from './subsonic';
 import {parseM3u,serializeM3u} from './m3u';
+import {fetchM3uSource,isHlsStream,searchChannels,M3U_PRESETS,presetCounts,type M3uPresetId,type M3uSource} from './m3u-source';
 import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RADIO_TAGS,type RadioStation} from './radio';
 import {streamHitKind,type UniversalHit} from './universal-search';
 import {searchAudius,trendingAudius,type AudiusTrack} from './audius';
@@ -189,7 +190,7 @@ export function islandMiniForView(isMusicView:boolean):boolean{return !isMusicVi
 export function trackBadge(t: AudioTrack | StreamTrackMetadata): { label: string; kind: 'youtube' | 'spotify' | 'audiobook' | 'local' | 'custom' | 'audius' | 'subsonic' } {
  const source = (t as StreamTrackMetadata).source;
  const id = t.id || '';
- if ((source as unknown) === 'radio' || id.startsWith('radio:') || (t as AudioTrack).format === 'radio') {
+ if ((source as unknown) === 'radio' || id.startsWith('radio:') || (t as AudioTrack).format === 'radio' || (t as AudioTrack).format === 'hls') {
    return { label: 'Live Radio', kind: 'custom' };
   }
   if (source === 'audius' || id.startsWith('audius:') || id.startsWith('stream:audius:')) {
@@ -385,6 +386,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  let subsonicResults:SubsonicTrack[]=[],subsonicQuery='',subsonicBusy=false;
  let audiusResults:AudiusTrack[]=[],audiusQuery='',audiusBusy=false,audiusAttempted=false,audiusError='';
  let radioResults:RadioStation[]=[],radioQuery='',radioBusy=false,radioAttempted=false,radioError='',radioTag='lofi';
+ let m3uSource:M3uSource|null=null,m3uQuery='',m3uRestoreTried=false,m3uPreset:M3uPresetId='mine';
  let prefs:Preferences={position:0,volume:.7,speed:1,fade:0,autoplay:true,recent:[],favorites:[],queue:[],originalQueue:[],shuffle:false,repeat:'off',sort:'newest'};
  try{const value=JSON.parse(localStorage.getItem('anf-music-player')||'null');if(value){prefs={current:typeof value.current==='string'?value.current:undefined,position:Number.isFinite(value.position)?Math.max(0,value.position):0,volume:Number.isFinite(value.volume)?Math.min(1,Math.max(0,value.volume)):.7,speed:[.75,1,1.25,1.5,1.75,2].includes(value.speed)?value.speed:1,fade:[0,2,4,6,8,12].includes(value.fade)?value.fade:0,autoplay:typeof value.autoplay==='boolean'?value.autoplay:true,recent:Array.isArray(value.recent)?value.recent.filter((s:unknown)=>typeof s==='string').slice(0,40):[],favorites:Array.isArray(value.favorites)?value.favorites.filter((s:unknown)=>typeof s==='string').slice(0,5000):[],queue:Array.isArray(value.queue)?value.queue.filter((s:unknown)=>typeof s==='string').slice(0,10000):[],originalQueue:Array.isArray(value.originalQueue)?value.originalQueue.filter((s:unknown)=>typeof s==='string').slice(0,10000):[],shuffle:value.shuffle===true,repeat:['off','track','all'].includes(value.repeat)?value.repeat:'off',sort:['newest','oldest','title','title-desc','artist','artist-desc','longest','shortest','year','year-desc','random','mostplayed','leastplayed','album','album-desc','genre','genre-desc','recent','trackno','composer','composer-desc','discno','albumartist','albumartist-desc','bitrate','bitrate-desc','size','size-desc','samplerate','samplerate-desc','channels','channels-desc','bpm','bpm-desc','bitdepth','bitdepth-desc','format','format-desc','chapters','chapters-desc','lyrics','lyrics-desc','cover','cover-desc','hasbpm','hasbpm-desc','hasyear','hasyear-desc','hasgenre','hasgenre-desc','hasartist','hasartist-desc','hasalbum','hasalbum-desc','hascomposer','hascomposer-desc','hastrackno','hastrackno-desc','hasdiscno','hasdiscno-desc','hasalbumartist','hasalbumartist-desc','hasbitrate','hasbitrate-desc','hassamplerate','hassamplerate-desc','haschannels','haschannels-desc','hasbitdepth','hasbitdepth-desc','hasformat','hasformat-desc','hasduration','hasduration-desc','hassize','hassize-desc','haschapters','haschapters-desc'].includes(value.sort)?value.sort:'newest',showRemaining:value.showRemaining===true};}}catch{/* Start with a valid empty preference record. */}
  let listening=listeningState(null),mix='all',lastWall=0,lastMedia=0;
@@ -832,7 +834,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    const online=await fetchOnlineLyrics({title:current.title,artist:current.artist,album:current.album,duration:current.duration});
    if(online){
     current.lyrics=online;
-    await library.put(current);
+    if(!current.id.startsWith('m3u:'))await library.put(current);
     renderLyrics();
     paintLyrics();
     report('Synced lyrics loaded from LRCLIB.');
@@ -944,9 +946,40 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    artContainer.append(glyph);
 
    const lyricsHud = h('div', { class: 'music-flow-lyrics-hud' });
-   const currentLine = h('div', { class: 'music-flow-current-line', text: item.title });
-   const nextLine = h('div', { class: 'music-flow-next-line', text: item.artist });
-   lyricsHud.append(currentLine, nextLine);
+   const flowTrack = tracks.find(x => x.id === item.id);
+   const flowLyrics = flowTrack?.lyrics ? parseLyrics(flowTrack.lyrics) : { synced: false, lines: [] };
+   const hasSynced = flowLyrics.synced && flowLyrics.lines.length > 0;
+   const currentLine = h('div', { class: 'music-flow-current-line', text: hasSynced ? flowLyrics.lines[0].text : item.title });
+   const nextLine = h('div', { class: 'music-flow-next-line', text: hasSynced ? (flowLyrics.lines[1]?.text ?? '') : item.artist });
+   if (hasSynced) {
+    const paintFlowLyrics = () => {
+     if (!overlay.isConnected) return;
+     if (current?.id === item.id) {
+      const i = Math.max(0, activeLine(flowLyrics, audio.currentTime || 0));
+      currentLine.textContent = flowLyrics.lines[i]?.text ?? '';
+      nextLine.textContent = flowLyrics.lines[i + 1]?.text ?? '';
+     }
+    };
+    const flowTimer = setInterval(() => {
+     if (!overlay.isConnected) { clearInterval(flowTimer); return; }
+     paintFlowLyrics();
+    }, 500);
+    const expandBtn = h('button', { type: 'button', class: 'music-expand-lyrics', text: 'Expand lyrics', title: 'Enlarge current line and show next', 'aria-expanded': 'false', onclick: () => {
+     const expanded = lyricsHud.classList.toggle('expanded');
+     expandBtn.textContent = expanded ? 'Collapse' : 'Expand lyrics';
+     expandBtn.setAttribute('aria-expanded', String(expanded));
+    }, onkeydown: (e: Event) => {
+     if ((e as KeyboardEvent).key === 'Escape' && lyricsHud.classList.contains('expanded')) {
+      lyricsHud.classList.remove('expanded');
+      expandBtn.textContent = 'Expand lyrics';
+      expandBtn.setAttribute('aria-expanded', 'false');
+      expandBtn.focus();
+     }
+    }});
+    lyricsHud.append(expandBtn, currentLine, nextLine);
+   } else {
+    lyricsHud.append(currentLine, nextLine);
+   }
 
    const meta = h('div', { class: 'music-flow-meta' });
    const title = h('h3', { class: 'music-flow-title', text: item.title });
@@ -1327,7 +1360,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
      return;
     }catch{}
    }
-   if(current.streamUrl&&!source.startsWith('blob:')&&current.format!=='radio'){
+   if(current.streamUrl&&!source.startsWith('blob:')&&current.format!=='radio'&&current.format!=='hls'){
     try{
      report('Connecting audio stream...');
      const fetchedBlob=await loadRemoteAudio(current.streamUrl,current.format||'audio/mp4');
@@ -1474,7 +1507,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
      renderLyrics();
      paintLyrics();
     }
-    if(!track.id.startsWith('stream:'))await library.put(track).catch(()=>{});
+    if(!track.id.startsWith('stream:')&&!track.id.startsWith('m3u:'))await library.put(track).catch(()=>{});
    }
   }).catch(()=>{});
  }
@@ -1520,7 +1553,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   // element and log "Missing decoder: text/html" on Linux. Refuse it here,
   // before it becomes the current track, with the same honest message the
   // pasted-link flow already uses. Inconclusive answers still play, as before.
-  if(track.streamUrl&&!(track.blob&&track.blob.size>0)&&playsDirectInElement(track.streamUrl)&&!(await isPlayableDirectStream(track.streamUrl))){
+  if(track.format!=='hls'&&track.streamUrl&&!(track.blob&&track.blob.size>0)&&playsDirectInElement(track.streamUrl)&&!(await isPlayableDirectStream(track.streamUrl))){
    report(NOT_AUDIO_MESSAGE);
    skipNextFadeIn=false;
    return;
@@ -1558,7 +1591,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
      report('Could not play this station live: '+describeStreamError(err));
      source='';
     }
-   }else if(safe&&(needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))){
+   }else if(safe&&track.format!=='hls'&&(needsRustFetch(safe)||hasHost(safe,'audio-ssl.itunes.apple.com')||hasHost(safe,'googlevideo.com'))){
     try{
      report('Loading audio stream...');
      const fetchedBlob=await loadRemoteAudio(safe,track.format||'audio/mp4');
@@ -3176,7 +3209,48 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
 
   // --- TAB: PLAYLISTS ---
   if(tab==='playlists'){
+   if(!m3uSource&&!m3uRestoreTried&&onlineLookupsEnabled()){m3uRestoreTried=true;let saved='';try{saved=localStorage.getItem('anf-m3u-source')||'';}catch{}if(saved)void fetchM3uSource(saved).then(source=>{m3uSource=source;if(tab==='playlists')render();}).catch(()=>report('Saved M3U source could not be loaded. Verify it again.'));}
+   const m3uInput=h('input',{type:'url',placeholder:'https://iptv-org.github.io/iptv/index.m3u','aria-label':'M3U playlist link',value:m3uSource?.url||''});
+   const m3uSearch=h('input',{type:'search',placeholder:'Search channels','aria-label':'Search channels',value:m3uQuery});
+   m3uSearch.addEventListener('input',()=>{m3uQuery=m3uSearch.value;render();const el=content.querySelector<HTMLInputElement>('[aria-label="Search channels"]');el?.focus();el?.setSelectionRange(el.value.length,el.value.length);});
+   const nativeHls=!!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl');
+   const hlsPlayable=(url:string)=>nativeHls&&!needsRustFetch(url);
+   const playChannel=(channel:{name:string;group?:string;logoUrl?:string;streamUrl:string})=>{
+    if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;}
+    const hls=isHlsStream(channel.streamUrl);
+    if(hls&&!hlsPlayable(channel.streamUrl)){report(channel.name+' is an HLS (.m3u8) channel, which this device cannot play yet. Direct audio channels play normally.');return;}
+    const track:AudioTrack={id:'m3u:'+channel.streamUrl,title:channel.name,artist:channel.group||'Live stream',name:channel.name,album:m3uSource?.name||'M3U source',kind:'music',blob:new Blob([],{type:'audio/mpeg'}),streamUrl:channel.streamUrl,coverUrl:channel.logoUrl,format:hls?'hls':'radio',created:Date.now()};
+    playTrack(track,[track]);
+   };
+   const m3uCounts=m3uSource?presetCounts(m3uSource.channels):null;
+   const m3uHits=m3uSource?searchChannels(m3uSource.channels,m3uQuery,100,m3uPreset):[];
+   const m3uPanel=h('section',{class:'music-m3u-source'},
+    h('h3',{text:'Add M3U source'}),
+    h('p',{class:'music-muted',text:'Paste a playlist link ending in .m3u or .m3u8. Publicly available streams only; nothing is downloaded.'}),
+    m3uInput,
+    button('Verify & add source',()=>void run(async()=>{
+     if(!onlineLookupsEnabled())throw Error(ONLINE_LOOKUPS_OFF);
+     m3uSource=await fetchM3uSource(m3uInput.value);
+     m3uQuery='';m3uPreset='mine';
+     try{localStorage.setItem('anf-m3u-source',m3uSource.url);}catch{}
+     render();
+     report('Added '+m3uSource.channels.length.toLocaleString()+' channels from '+m3uSource.name+'.');
+    })),
+    ...(m3uSource?[
+     h('p',{class:'music-muted',text:m3uSource.channels.length.toLocaleString()+' channels · '+m3uSource.name}),
+     button('Remove source',()=>{m3uSource=null;m3uQuery='';m3uPreset='mine';m3uRestoreTried=true;try{localStorage.removeItem('anf-m3u-source');}catch{}render();report('M3U source removed.');}),
+     h('div',{class:'music-m3u-presets',role:'group','aria-label':'Channel filters'},...M3U_PRESETS.map(preset=>{const chip=button(preset.label+' ('+(m3uCounts?.[preset.id]||0).toLocaleString()+')',()=>{m3uPreset=preset.id;render();});chip.className='music-chip'+(m3uPreset===preset.id?' active':'');chip.setAttribute('aria-pressed',String(m3uPreset===preset.id));chip.title=preset.basis;return chip;})),
+     h('p',{class:'music-muted',text:(M3U_PRESETS.find(preset=>preset.id===m3uPreset)?.basis||'')+' Showing '+m3uHits.length.toLocaleString()+(m3uQuery.trim()?' matching search':'')+' — search narrows within this filter.'}),
+     m3uSearch,
+     h('div',{class:'music-playlists'},...(m3uHits.length?m3uHits.map(channel=>h('article',{class:'music-card'},
+      h('strong',{text:channel.name}),
+      h('span',{text:(channel.group||'Live stream')+(isHlsStream(channel.streamUrl)?(hlsPlayable(channel.streamUrl)?' · HLS':' · HLS — not playable on this device yet'):'')}),
+      button('Play',()=>playChannel(channel))
+     )):[h('p',{class:'music-muted',text:'No channels match this filter and search.'})]))
+    ]:[])
+   );
    content.replaceChildren(
+    m3uPanel,
     button('Import playlist file',()=>playlistFile.click()),
     h('p',{class:'music-muted',text:'Playlist files contain track names, not audio. Each device needs its own files.'}),
     h('div',{class:'music-playlists'},

@@ -1801,3 +1801,15 @@ iframe.music-drawer-yt{min-width:200px;min-height:200px}
 
 @media(max-width:960px){.music-studio-layout.yt-embed-active .music-now-playing-drawer{display:block}.music-studio-layout.yt-embed-active .music-drawer-art:has(iframe.music-drawer-yt){min-height:200px;min-width:min(200px,100%)}}
 .music-player:not(.music-full-player):hover{box-shadow:0 10px 28px #0006,0 0 42px color-mix(in srgb,var(--island-ambience,#234036) 38%,transparent)!important}
+.music-m3u-source{display:grid;gap:10px;margin-bottom:22px}
+.music-m3u-source input{width:100%;box-sizing:border-box}
+.music-m3u-source .music-playlists{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.music-m3u-source .music-card img{width:48px;height:48px;object-fit:contain}
+
+.music-m3u-presets{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.music-m3u-presets .music-chip.active{background:#79e4b4 !important;color:#123327 !important;font-weight:700;border-color:transparent !important}
+
+.music-expand-lyrics{align-self:flex-start;background:none;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;cursor:pointer;font-size:12px;margin-bottom:6px;padding:3px 10px}
+.music-flow-lyrics-hud.expanded .music-flow-current-line { font-size: 1.8em; font-weight: 600; }
+.music-flow-lyrics-hud.expanded .music-flow-next-line { opacity: 0.6; font-size: 1.1em; }
+
