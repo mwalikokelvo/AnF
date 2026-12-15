@@ -1,6 +1,5 @@
-// Production wiring for the three-tier router. The cloud key never reaches
-// the front end: the native ai_tier_ask command reads it from the OS
-// credential store. getKey only reports presence as a sentinel.
+// Production wiring for the three-tier router. Endpoint/providers/ack are
+// pinned native-side; the key never reaches the front end.
 import { routeTier, type TierConfig, type TierRequest, type TierResult } from '../../../shared/domain/ai-tiers';
 import { Bridge } from './bridge';
 
@@ -11,7 +10,7 @@ export function askTier(
 ): Promise<TierResult> {
   return routeTier(request, config, {
     local,
-    cloud: ({ endpoint, provider, prompt }) => Bridge.aiTierAsk(endpoint, provider, prompt),
+    cloud: ({ provider, prompt }) => Bridge.aiTierAsk(provider, prompt, request.sensitivity),
     getKey: async () => ((await Bridge.secretPresent('freellmapi-key')) ? 'os-credential-store' : null),
   });
 }

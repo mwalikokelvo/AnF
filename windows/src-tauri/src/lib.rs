@@ -352,8 +352,13 @@ fn secret_clear(key: String) -> Result<(), String> {
 
 /// Tier 2 cloud ask; the key stays native (see ai_tiers.rs).
 #[tauri::command]
-async fn ai_tier_ask(endpoint: String, provider: String, prompt: String) -> Result<String, String> {
-    ai_tiers::ask(endpoint, provider, prompt).await
+async fn ai_tier_ask(provider: String, prompt: String, sensitivity: String) -> Result<String, String> {
+    ai_tiers::ask(provider, prompt, sensitivity).await
+}
+
+#[tauri::command]
+fn ai_tier_config_set(config: String) -> Result<(), String> {
+    ai_tiers::config_set(config)
 }
 
 /// Opens the configured n8n instance — the URL lives in the Credential Manager.
@@ -539,6 +544,7 @@ pub fn run() {
             secret_set,
             secret_clear,
             ai_tier_ask,
+            ai_tier_config_set,
             refresh_integration,
             open_n8n,
             open_settings_window,

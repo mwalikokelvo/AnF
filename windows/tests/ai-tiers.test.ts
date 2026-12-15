@@ -46,7 +46,7 @@ test('privacy ack gate: unacknowledged tier excluded', async () => {
 });
 
 test('offline / disabled / no key: local answers', async () => {
-  for (const c of [cfg({ cloudEnabled: false }), cfg({ endpoint: 'http://evil.example' })]) {
+  for (const c of [cfg({ cloudEnabled: false }), cfg({ endpoint: 'https://evil.example' })]) {
     const r = await routeTier({ prompt: 'x', sensitivity: 'public', preferCloud: true }, c,
       deps(async () => 'cloud'));
     assert.equal(r.servedBy, 'local');
@@ -58,11 +58,22 @@ test('offline / disabled / no key: local answers', async () => {
 
 test('endpoint rules + key redaction in errors', async () => {
   assert.equal(endpointAllowed('http://127.0.0.1:3001'), true);
-  assert.equal(endpointAllowed('https://example.com'), true);
+  assert.equal(endpointAllowed('https://example.com'), false);
+  assert.equal(endpointAllowed('http://[::1]:3001'), true);
+  assert.equal(endpointAllowed('http://user:pass@127.0.0.1:3001'), false);
   assert.equal(endpointAllowed('http://example.com'), false);
   assert.equal(redactSecrets('bad test-key-123 here', ['test-key-123']), 'bad [redacted] here');
   const r = await routeTier({ prompt: 'x', sensitivity: 'private', preferCloud: true },
     cfg({ providers: ['groq'] }),
     deps(async () => { throw new Error('auth test-key-123 rejected'); }));
   assert.ok(!r.note!.includes('test-key-123'));
+});
+
+test('getKey throw and empty cloud text fall back local', async () => {
+  const r1 = await routeTier({ prompt: 'x', sensitivity: 'public', preferCloud: true }, cfg(),
+    { local, cloud: async () => 'cloud', getKey: async () => { throw new Error('keyring'); } });
+  assert.equal(r1.servedBy, 'local');
+  const r2 = await routeTier({ prompt: 'x', sensitivity: 'private', preferCloud: true },
+    cfg({ providers: ['groq'] }), deps(async () => '  '));
+  assert.equal(r2.servedBy, 'local');
 });

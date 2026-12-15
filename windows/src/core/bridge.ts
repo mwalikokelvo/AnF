@@ -173,7 +173,8 @@ export const Bridge = {
   secretPresent: (key: string) => call<boolean>("secret_present", { key }),
   secretSet: (key: string, value: string) => callOrThrow<void>("secret_set", { key, value }),
   secretClear: (key: string) => callOrThrow<void>("secret_clear", { key }),
-  aiTierAsk: (endpoint: string, provider: string, prompt: string) => callOrThrow<string>("ai_tier_ask", { endpoint, provider, prompt }),
+  aiTierAsk: (provider: string, prompt: string, sensitivity: string) => callOrThrow<string>("ai_tier_ask", { provider, prompt, sensitivity }),
+  aiTierConfigSet: (config: string) => callOrThrow<void>("ai_tier_config_set", { config }),
 
   // ── Integrations ──────────────────────────────────────────────────────────
   refreshIntegration: (id: string) => call<void>("refresh_integration", { id }),

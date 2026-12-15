@@ -79,11 +79,13 @@ export function providerInfo(id: string): ProviderInfo | undefined {
 
 /** Endpoint must be loopback http or any https. Never plain http off-device. */
 export function endpointAllowed(endpoint: string): boolean {
+  // Loopback only: the cloud tier is the user's own local FreeLLMAPI.
+  // No remote endpoint means the OS-store key can never be sent off-device.
   try {
     const url = new URL(endpoint);
-    if (url.protocol === 'https:') return true;
-    return url.protocol === 'http:' &&
-      ['127.0.0.1', 'localhost', '::1'].includes(url.hostname);
+    return url.protocol === 'http:' && !url.username && !url.password &&
+      !url.search && !url.hash &&
+      ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
   } catch {
     return false;
   }
@@ -127,7 +129,8 @@ export async function routeTier(
   if (!eligible.length || !deps.cloud) {
     return local('Cloud unavailable or not acknowledged; answered locally.');
   }
-  const key = deps.getKey ? await deps.getKey() : null;
+  let key: string | null = null;
+  try { key = deps.getKey ? await deps.getKey() : null; } catch { key = null; }
   if (!key) return local('No cloud key in OS credential store; answered locally.');
 
   let lastError = '';
@@ -139,6 +142,7 @@ export async function routeTier(
         prompt: request.prompt,
         key,
       });
+      if (!text.trim()) throw new Error(`cloud ${provider.id} empty reply`);
       return { text, servedBy: provider.id, tier: provider.tier };
     } catch (err) {
       // Failover stays inside the eligible set: A->A, and for public

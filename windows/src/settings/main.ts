@@ -565,12 +565,19 @@ function generalSection(): HTMLElement {
 // config in localStorage; the key lives only in the OS credential store.
 const TIER_KEY = "freellmapi-key";
 function loadTierConfig(): TierConfig {
-  try { return { ...DEFAULT_TIER_CONFIG, ...JSON.parse(localStorage.getItem("ai-tiers") ?? "{}") }; }
-  catch { return { ...DEFAULT_TIER_CONFIG }; }
+  const base: TierConfig = { ...DEFAULT_TIER_CONFIG, providers: [], acknowledged: { A: false, B: false } };
+  try {
+    const raw = JSON.parse(localStorage.getItem("ai-tiers") ?? "{}");
+    if (typeof raw.cloudEnabled === "boolean") base.cloudEnabled = raw.cloudEnabled;
+    if (typeof raw.endpoint === "string" && endpointAllowed(raw.endpoint)) base.endpoint = raw.endpoint;
+    if (Array.isArray(raw.providers)) base.providers = [...new Set<string>(raw.providers.filter((x: unknown): x is string => typeof x === "string"))];
+    if (raw.acknowledged) base.acknowledged = { A: raw.acknowledged.A === true, B: raw.acknowledged.B === true };
+  } catch { /* defaults */ }
+  return base;
 }
 function tiersSection(hasKey: boolean): HTMLElement {
   const cfg = loadTierConfig();
-  const persist = () => localStorage.setItem("ai-tiers", JSON.stringify(cfg));
+  const persist = () => { localStorage.setItem("ai-tiers", JSON.stringify(cfg)); void Bridge.aiTierConfigSet(JSON.stringify(cfg)).catch(() => {}); };
   const body = h("div", { style: "display:flex;flex-direction:column;gap:10px" });
   const status = h("p", { class: "hint" });
   const refresh = () => {
@@ -581,11 +588,11 @@ function tiersSection(hasKey: boolean): HTMLElement {
   const enable = toggle(cfg.cloudEnabled, (v) => { cfg.cloudEnabled = v; persist(); refresh(); });
   const endpoint = h("input", { value: cfg.endpoint, "aria-label": "FreeLLMAPI endpoint", style: "flex:1 1 auto;min-width:0" }) as HTMLInputElement;
   endpoint.addEventListener("change", () => {
-    if (!endpointAllowed(endpoint.value.trim())) { endpoint.value = cfg.endpoint; status.textContent = "Endpoint must be loopback http (127.0.0.1) or https."; return; }
-    cfg.endpoint = endpoint.value.trim(); persist(); refresh();
+    if (!endpointAllowed(endpoint.value.trim())) { endpoint.value = cfg.endpoint; status.textContent = "Endpoint must be loopback http (127.0.0.1), no credentials."; return; }
+    cfg.endpoint = endpoint.value.trim(); cfg.acknowledged = { A: false, B: false }; persist(); refresh(); status.textContent = "Endpoint changed — privacy acknowledgement reset. Re-tick to use cloud.";
   });
   body.append(
-    h("p", { class: "hint", text: "Tier 1 local Kevo is the default and always works offline. Tier 2 is an optional bring-your-own-key cloud endpoint (FreeLLMAPI-compatible). Tier 3, your real Claude profile, is untouched." }),
+    h("p", { class: "hint", text: "Tier 1 local Kevo is the default and always works offline. Tier 2 is an optional bring-your-own-key local FreeLLMAPI endpoint. Tier 3, your real Claude profile, is untouched. Note: cloud routing is wired and testable here; using it for chat answers is the next slice." }),
     h("div", { class: "row" }, h("label", { text: "Cloud tier" }), enable),
     h("div", { class: "row" }, h("label", { text: "Endpoint" }), endpoint),
     status,
@@ -613,10 +620,11 @@ function tiersSection(hasKey: boolean): HTMLElement {
   const clearKey = h("button", { class: "danger", text: "Remove key" });
   saveKey.addEventListener("click", async () => {
     const v = keyField.value.trim(); if (!v) return;
-    await Bridge.secretSet(TIER_KEY, v); keyField.value = "";
-    status.textContent = "Key saved in the OS credential store. It is never bundled, synced or logged.";
+    try { await Bridge.secretSet(TIER_KEY, v); keyField.value = "";
+      status.textContent = "Key saved in the OS credential store. It is never bundled, synced or logged.";
+    } catch { status.textContent = "Could not save the key in the OS credential store."; }
   });
-  clearKey.addEventListener("click", async () => { await Bridge.secretClear(TIER_KEY); status.textContent = "Key removed. Local-only mode still works."; });
+  clearKey.addEventListener("click", async () => { try { await Bridge.secretClear(TIER_KEY); status.textContent = "Key removed. Local-only mode still works."; } catch { status.textContent = "Could not remove the key."; } });
   body.append(h("div", { class: "row" }, h("label", { text: "Cloud key" }), keyField, saveKey, clearKey));
   const testBtn = h("button", { text: "Test cloud tier" });
   testBtn.addEventListener("click", async () => {
