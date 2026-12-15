@@ -8,7 +8,7 @@ test('expand lyrics: synced lines, matching selectors, Esc focus restore', () =>
   assert.match(hub, /parseLyrics\(flowTrack\.lyrics\)/);
   assert.match(hub, /activeLine\(flowLyrics, audio\.currentTime/);
   assert.match(hub, /'aria-expanded': 'false'/);
-  assert.match(hub, /e\.key === 'Escape'/);
+  assert.match(hub, /KeyboardEvent\)\.key === 'Escape'/);
   assert.match(hub, /expandBtn\.focus\(\)/);
   assert.match(css, /\.expanded \.music-flow-current-line/);
   assert.match(css, /\.expanded \.music-flow-next-line/);
