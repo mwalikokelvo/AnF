@@ -148,6 +148,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: the user's calm local/private preference; packing note: towels / sunscreen / sandals. Keyboard/UI proof; real voice unverified.
 
 ### 2. Expand synced lyrics without changing playback
+- Status: Done on `integration/grok-kevo` (7a0d804, Grok Builder, Dec 14); see Done recently. UNVERIFIED on a real desktop.
 - Outcome: An optional button uses the existing synced lyric timestamps to enlarge the current line with the next line below.
 - Pass/fail: Keyboard open/Esc close restores focus, timing does not restart, and no-timestamp tracks keep the existing lyrics view.
 - Research: Existing sing-along proposal and music-hub.ts; [Apple Music Sing](https://support.apple.com/en-us/105024) for the current-line pattern; [W3C reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html). No extraction or third-party player changes.
