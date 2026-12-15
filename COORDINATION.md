@@ -75,9 +75,9 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Interview: none — mechanical string clean, reversible, no taste or money decision.
   - Real example/taste: none — mechanical. Example input "Summer ☀️ 2026" → spoken "Summer 2026".
 
-- (Grok Builder, Dec 14 2026) Change basic settings by voice: "call me Kel" or "use Celsius" updates the saved display name or temperature unit and confirms the change.
+- (Grok Builder, Dec 14 2026) Change basic settings by voice: "call me <name>" or "use Celsius" updates the saved display name or temperature unit and confirms the change.
   - Outcome: Voice command updates the existing preference store and replies with the new value.
-  - Pass/fail: After "use Celsius", subsequent weather replies use °C; "call me Kel" changes the greeting name; invalid values are refused with a clear reply; no settings UI toggle required.
+  - Pass/fail: After "use Celsius", subsequent weather replies use °C; "call me <name>" changes the greeting name; invalid values are refused with a clear reply; no settings UI toggle required.
   - Research: Existing competitor-watch item; check preference storage in the app. Google Home Dec 9 2026. UNVERIFIED which settings are already stored.
   - Interview: none — uses existing preference keys; reversible.
   - Real example/taste: the user's calm local preference; short confirmation "Temperature is now Celsius."
@@ -177,7 +177,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 - "A year ago today" in the listening recap: ask "what was I listening to a year ago?" and hear the top songs from that week last year (seen in Spotify Wrapped 2026's Time Machine, Dec 2; UNVERIFIED: the local `listening.seconds` record is keyed by year, so it needs a per-week count first). (Competitor Watch, Dec 13 AM)
 - Listening style in the recap: one plain label for how you listen (mostly new artists, a few favourites on repeat, or many languages), with the numbers behind it, from AnF's own play history (seen in Spotify Wrapped 2026's Sound Status, Dec 2). (Competitor Watch, Dec 13 PM)
 - "Hide this song for a month" by voice: the song is skipped in shuffle, mixes and radio for 30 days, then comes back (Spotify's Hide song and snooze in Smart Shuffle). UNVERIFIED: whether shuffle, mixes and radio share one pick list to filter. (Competitor Watch, Dec 13 PM)
-- Change basic settings by voice: "call me Kel" or "use Celsius" updates the saved name or temperature unit and says what changed (Google Home release notes, Dec 9, 2026). UNVERIFIED: which of these settings AnF stores today. (Competitor Watch, Dec 13 PM)
+- Change basic settings by voice: "call me <name>" or "use Celsius" updates the saved name or temperature unit and says what changed (Google Home release notes, Dec 9, 2026). UNVERIFIED: which of these settings AnF stores today. (Competitor Watch, Dec 13 PM)
 - Clean spoken titles: Kevo leaves out emoji and decorative symbols when saying a song or playlist name aloud, so the words do not run together (Gemini for Home fix in the Dec 9, 2026 release notes). (Competitor Watch, Dec 13 PM)
 
 ## Queued

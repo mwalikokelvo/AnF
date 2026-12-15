@@ -946,13 +946,40 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    artContainer.append(glyph);
 
    const lyricsHud = h('div', { class: 'music-flow-lyrics-hud' });
-   const currentLine = h('div', { class: 'music-flow-current-line', text: item.title });
-   const nextLine = h('div', { class: 'music-flow-next-line', text: item.artist });
-   const expandBtn = h('button', { class: 'music-expand-lyrics', text: 'Expand lyrics', title: 'Enlarge current line and show next', onclick: () => {
-    lyricsHud.classList.toggle('expanded');
-    expandBtn.textContent = lyricsHud.classList.contains('expanded') ? 'Collapse' : 'Expand lyrics';
-  }});
-  lyricsHud.append(expandBtn, currentLine, nextLine);
+   const flowTrack = tracks.find(x => x.id === item.id);
+   const flowLyrics = flowTrack?.lyrics ? parseLyrics(flowTrack.lyrics) : { synced: false, lines: [] };
+   const hasSynced = flowLyrics.synced && flowLyrics.lines.length > 0;
+   const currentLine = h('div', { class: 'music-flow-current-line', text: hasSynced ? flowLyrics.lines[0].text : item.title });
+   const nextLine = h('div', { class: 'music-flow-next-line', text: hasSynced ? (flowLyrics.lines[1]?.text ?? '') : item.artist });
+   if (hasSynced) {
+    const paintFlowLyrics = () => {
+     if (!overlay.isConnected) return;
+     if (current?.id === item.id) {
+      const i = Math.max(0, activeLine(flowLyrics, audio.currentTime || 0));
+      currentLine.textContent = flowLyrics.lines[i]?.text ?? '';
+      nextLine.textContent = flowLyrics.lines[i + 1]?.text ?? '';
+     }
+    };
+    const flowTimer = setInterval(() => {
+     if (!overlay.isConnected) { clearInterval(flowTimer); return; }
+     paintFlowLyrics();
+    }, 500);
+    const expandBtn = h('button', { type: 'button', class: 'music-expand-lyrics', text: 'Expand lyrics', title: 'Enlarge current line and show next', 'aria-expanded': 'false', onclick: () => {
+     const expanded = lyricsHud.classList.toggle('expanded');
+     expandBtn.textContent = expanded ? 'Collapse' : 'Expand lyrics';
+     expandBtn.setAttribute('aria-expanded', String(expanded));
+    }, onkeydown: (e: Event) => {
+     if ((e as KeyboardEvent).key === 'Escape' && lyricsHud.classList.contains('expanded')) {
+      lyricsHud.classList.remove('expanded');
+      expandBtn.textContent = 'Expand lyrics';
+      expandBtn.setAttribute('aria-expanded', 'false');
+      expandBtn.focus();
+     }
+    }});
+    lyricsHud.append(expandBtn, currentLine, nextLine);
+   } else {
+    lyricsHud.append(currentLine, nextLine);
+   }
 
    const meta = h('div', { class: 'music-flow-meta' });
    const title = h('h3', { class: 'music-flow-title', text: item.title });
