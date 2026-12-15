@@ -68,6 +68,13 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 ## Proposed
+- (Grok Builder, Dec 14 2026) Clean spoken titles: when Kevo says a song, playlist or note title aloud, strip emoji and decorative symbols so the words stay separate and clear.
+  - Outcome: Titles spoken by the voice agent omit emoji and non-letter symbols; the stored title is unchanged.
+  - Pass/fail: A synthetic title "🔥 Chill Mix 🎵" is spoken as "Chill Mix"; a plain title is unchanged; no crash on empty or symbol-only titles.
+  - Research: Existing competitor-watch proposal; jarvis-speaker.ts and voice reply paths; Gemini for Home Dec 9 2026 notes. Cite in PR.
+  - Interview: none — mechanical string clean, reversible, no taste or money decision.
+  - Real example/taste: none — mechanical. Example input "Summer ☀️ 2026" → spoken "Summer 2026".
+
 - (Gap Recovery, Dec 11 PM) Nine voice items built on `integration/grok-kevo` were taken off this list (playback speed, liked songs, last song, stopwatch, dictionary, relative volume, unit conversion, timer remaining, find my note); see Done recently.
 
 - Spoken brief to a draft: "make me a brief on X" drops a short outline (key points, open questions, sources) into a new Markdown draft (seen in Alexa+ Update 12 structured reports). UNVERIFIED: which local or online source Kevo can draw on in each build. (Competitor Watch, Dec 10 PM)
