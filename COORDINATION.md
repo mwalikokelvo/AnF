@@ -155,6 +155,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: the user's calm local/private preference; packing note: towels / sunscreen / sandals. Keyboard/UI proof; real voice unverified.
 
 ### 3. Expand synced lyrics without changing playback
+- Status: Done on `integration/grok-kevo` staging (#430); UNVERIFIED on a real desktop.
 - Outcome: An optional button uses the existing synced lyric timestamps to enlarge the current line with the next line below.
 - Pass/fail: Keyboard open/Esc close restores focus, timing does not restart, and no-timestamp tracks keep the existing lyrics view.
 - Research: Existing sing-along proposal and music-hub.ts; [Apple Music Sing](https://support.apple.com/en-us/105024) for the current-line pattern; [W3C reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html). No extraction or third-party player changes.
@@ -175,7 +176,7 @@ Landed: #398 merged to main. The all-time listening recap and voice-command upda
 
 Landed since that check: [#407](https://github.com/mwalikokelvo/AnF/pull/407) is on main, not active staging. Android emulator smoke passed on retry; real microphone and desktop voice are UNVERIFIED.
 
-Landed: [#426](https://github.com/mwalikokelvo/AnF/pull/426) adds direct HTTPS M3U imports in Music Hub → Playlists. Import/parser tests and Android emulator smoke passed; Windows and Linux builds were still running at the post-merge check. Installed playback is UNVERIFIED. For review, use a controlled, licensed continuous MP3/AAC station and a separate audio-only HLS fixture. Import/listing is not proof of playback: unsupported HLS must be labeled accurately, and the player should not report “Streaming” before playback starts. This is a verification note, not a new claim.
+Landed: [#426](https://github.com/mwalikokelvo/AnF/pull/426) adds direct HTTPS M3U imports in Music Hub → Playlists. Import/parser tests and Android emulator smoke passed; follow-ups #427-#429 landed HLS honesty, resume fallback and preset filters (English/Spanish/Kenya/Football/Movies & Series/Catholic). Installed playback is UNVERIFIED. For review, use a controlled, licensed continuous MP3/AAC station and a separate audio-only HLS fixture. Import/listing is not proof of playback: unsupported HLS must be labeled accurately, and the player should not report “Streaming” before playback starts. This is a verification note, not a new claim.
 
 ## Proposed — legacy queue intake (not claimable without a complete gate)
 
