@@ -215,6 +215,20 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Interview: No interview needed: Mechanical test on current behavior, no UI or tool execution changes.
 - Real example/taste: Actual queue example: duplicate conversation_recap, not a synthetic feature request.
 
+### 5. Preview the local wiki export before downloading
+- Outcome: Export Wiki shows the exact local Markdown bundle in a review step, with honest notice that draft or source text may appear. Download remains explicit.
+- Pass/fail: A synthetic draft and attached text appear in the preview exactly as serialized. Cancel issues no download; Download saves the previewed bytes. Fresh installs stay empty; no network requests or edits to the source notes. Keyboard and narrow-window proof.
+- Research: #405 and dashboard.ts currently serialize lastCompile straight to a download. The [W3C disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) informs keyboard access; [Obsidian attachments](https://obsidian.md/help/Editing%2Band%2Bformatting/Attachments) illustrates source files as distinct from note text. Preview only, not a share-safe export or a new approval system.
+- Interview: No interview needed: a reversible local preview, with no new destination, data policy, or permission.
+- Real example/taste: A small invented “Packing note” with “Private orchard draft 74”; the note remains local, and the label never promises draft exclusion.
+
+### 6. Show a short read-only list of what Kevo can do
+- Outcome: From the existing Kevo desk, open a small guide to actions available on this desktop, derived from the existing capability metadata, without running anything.
+- Pass/fail: A fixture with one available local action and one unavailable action lists the first once and never promises the second. Opening or dismissing makes zero tool/provider calls; keyboard and narrow-window screenshots.
+- Research: This is the discoverability-only slice of the skills/plugins panel queued in #372. Reuse kevo-actions.ts getAllActions/getCapabilitySheet data; no duplicate registry or new launcher. The [VS Code command discovery pattern](https://code.visualstudio.com/docs/configure/keybindings) illustrates readable action names, not execution semantics.
+- Interview: No interview needed: a local help view in the existing desk, no install, permissions or action execution.
+- Real example/taste: “Find my packing note” is shown only if the current desktop can do it, with calm plain language. No claims about unsupported apps or future plugins.
+
 ### Capacity and review notes (Dec. 14)
 
 Landed: #398 merged to main. The all-time listening recap and voice-command updates are not new claims; desktop playback and real voice are still unverified. Its third-party player work is outside this queue. The #405 second-brain thin core is also on main; reuse it, and keep the pending approval interface separate. Installed-device proof is unverified.
