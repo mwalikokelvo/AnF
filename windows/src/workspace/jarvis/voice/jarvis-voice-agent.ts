@@ -133,6 +133,8 @@ export interface JarvisActionContext {
   getMusicLibrary?: () => TrackMeta[];
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
   setMusicVolume?: (change: VolumeRequest) => number;
+  /** Returns the current Music Hub volume, 0 to 100. 0 means muted. */
+  getMusicVolume?: () => number;
   searchMusic?: (query: string) => Promise<boolean>;
   /**
    * Plays the top YouTube search hit for the words in Music Hub's own embedded player (never the browser).
@@ -711,6 +713,16 @@ export class JarvisVoiceAgent {
       return done(about ? 'create_reminder' : 'timer_set', about ? `I will remind you in ${duration.label}.` : `Timer set for ${duration.label}${name ? ` for the ${name}` : ''}.`);
     }
 
+
+    // Spoken current volume level: "what is the volume", "what volume is it at".
+    if (/\bwhat(?:'s| is) the volume\b|\bwhat volume is it at\b/i.test(lower)) {
+      if (!this.context.getMusicVolume) {
+        return { handled: true, actionName: 'volume_query', speechReply: 'Volume level is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const level = this.context.getMusicVolume();
+      if (level === 0) return { handled: true, actionName: 'volume_query', speechReply: 'Music is muted.', status: 'success', verified: true };
+      return { handled: true, actionName: 'volume_query', speechReply: `Volume is ${level} percent.`, status: 'success', verified: true, data: { level } };
+    }
 
     // Music volume, only as a whole request: "turn it up", "volume down a bit", "mute", "set the volume to 40".
     // Whole-request matching keeps "mute" out of "commute" and "louder" out of a question about loudness.

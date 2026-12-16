@@ -108,6 +108,8 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 - (Grok Builder, Dec 15 2026) Spoken current volume level: voice "what is the volume" or "what volume is it at" reports the Music Hub volume as a percentage.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
+
   - Outcome: Replies with the current volume level from the existing control; muted is stated as muted.
   - Pass/fail: After setting volume to 40, the query replies "Volume is 40 percent."; muted replies "Music is muted."; no change to the level.
   - Research: Existing setMusicVolume and volume commands in jarvis-voice-agent.ts; no current read-only query. Alexa "what is the volume".

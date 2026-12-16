@@ -3733,6 +3733,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    mute.setAttribute('aria-pressed','false');mute.textContent='Mute';volumeLabel.textContent=Math.round(level*100)+'%';save();
    return Math.round(level*100);
   },
+  getVolume:():number=> audio.muted ? 0 : Math.round(prefs.volume*100),
   getState:()=>playbackState,
   getError:()=>playbackError,
   step,
