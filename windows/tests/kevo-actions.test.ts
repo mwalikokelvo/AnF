@@ -626,4 +626,12 @@ describe('Kevo Actions (Step 2.1: One action list)', () => {
     assert.equal(result.verified, true);
   });
 
+  it('capability sheet lists available actions without running them', () => {
+    const sheet = getCapabilitySheet();
+    assert.match(sheet, /Capabilities \(what Kevo can do\):/);
+    assert.match(sheet, /- time:/);
+    assert.match(sheet, /- music_play:/);
+    assert.match(sheet, /Limitations \(what Kevo cannot do\):/);
+  });
+
 });

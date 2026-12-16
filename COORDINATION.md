@@ -189,6 +189,14 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Show a short read-only list of what Kevo can do
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 15). UNVERIFIED on a real desktop.
+- Outcome: From the existing Kevo desk, open a small guide to actions available on this desktop, derived from the existing capability metadata, without running anything.
+- Pass/fail: A fixture with one available local action and one unavailable action lists the first once and never promises the second. Opening or dismissing makes zero tool/provider calls; keyboard and narrow-window screenshots.
+- Research: This is the discoverability-only slice of the skills/plugins panel queued in #372. Reuse kevo-actions.ts getCapabilitySheet data; no duplicate registry or new launcher.
+- Interview: No interview needed: a local help view in the existing desk, no install, permissions or action execution.
+- Real example/taste: “Find my packing note” is shown only if the current desktop can do it, with calm plain language. No claims about unsupported apps or future plugins.
+
 ### Preview the local wiki export before downloading
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 15). UNVERIFIED on a real desktop.
 - Outcome: Export Wiki shows the exact local Markdown bundle in a review step, with honest notice that draft or source text may appear. Download remains explicit.

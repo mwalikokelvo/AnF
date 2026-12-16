@@ -25,6 +25,7 @@ import { fetchSystemTelemetry } from './connectors/system-connector';
 import { JarvisVoiceListener, type VoiceListenerOptions } from './voice/jarvis-voice-listener';
 import { KevoEarsListener } from './voice/kevo-ears-listener';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
+import { getCapabilitySheet } from './voice/kevo-actions';
 import { JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
 import { listReminders, cancelReminder, clearReminders, getDailyBriefingSchedule, type KevoReminder } from './voice/jarvis-schedule';
@@ -800,7 +801,27 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   });
 
   const btnRefreshTeam = makeBtn('Refresh telemetry', '', () => void refreshTeamCards());
-  toolbar.append(btnBriefing, realDataToggle, btnRefreshTeam, btnAutoTriage, btnAddTask, btnScoutAngle);
+  const btnWhatCanDo = makeBtn('What can Kevo do', '', () => {
+    openCapabilityGuide();
+  });
+  toolbar.append(btnBriefing, realDataToggle, btnRefreshTeam, btnAutoTriage, btnAddTask, btnScoutAngle, btnWhatCanDo);
+
+  function openCapabilityGuide() {
+    const sheet = getCapabilitySheet();
+    const dialog = document.createElement('dialog');
+    dialog.className = 'music-dialog';
+    dialog.setAttribute('aria-label', 'What Kevo can do');
+    const notice = document.createElement('p');
+    notice.textContent = 'Read-only guide to actions available on this desktop. Nothing runs.';
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'max-height: 50vh; overflow: auto; white-space: pre-wrap; font-family: monospace; font-size: 0.85em;';
+    pre.textContent = sheet;
+    const closeBtn = makeBtn('Close', '', () => { dialog.close(); dialog.remove(); });
+    dialog.append(notice, pre, closeBtn);
+    dialog.addEventListener('cancel', () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+  }
 
   // Action Activity & Verification Card (Phase 5 Step 5.4)
   const actionSection = document.createElement('section');
