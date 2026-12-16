@@ -46,3 +46,8 @@ anf/
 
 # Generated code graph (16 MB); regenerate locally, never commit (user, Dec 13)
 .codebase-memory/graph.db.zst
+
+# Secrets / local environment (never commit; examples stay tracked)
+.env
+.env.*
+!.env.example
