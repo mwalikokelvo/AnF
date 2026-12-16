@@ -1649,7 +1649,7 @@ export class JarvisVoiceAgent {
     const addFeed = parseAddReadingFeed(text);
     if (addFeed) {
       try {
-        const feed = addUserReadingFeed(addFeed.url);
+        const feed = await addUserReadingFeed(addFeed.url);
         return { handled: true, actionName: 'reading_sources', speechReply: `Added ${feed.name} to your reading feeds, sir. Say "morning reading briefing" and I will brief you from it.`, status: 'success', verified: true, data: { feed: { name: feed.name } } };
       } catch (err) {
         return { handled: true, actionName: 'reading_sources', speechReply: err instanceof Error ? err.message : 'I could not add that feed, sir.', status: 'failure', verified: false };

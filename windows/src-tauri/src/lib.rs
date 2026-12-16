@@ -24,6 +24,7 @@ mod book;
 mod web_search;
 mod ocr_endpoint;
 mod safe_fetch;
+mod reading_feeds;
 mod koreader_sync;
 mod subsonic;
 mod workspace_commands;
@@ -517,6 +518,7 @@ pub fn run() {
             audio_native::audio_convert,audio_native::audio_conversion_cancel,audio_native::audio_detect_silence,audio_native::audio_analyze_loudness,audio_native::audio_crossfade_curve,audio_native::audio_region_apply,audio_native::audio_region_undo,audio_native::audio_region_redo,audio_native::audio_queue_push,audio_native::audio_queue_next,audio_native::audio_queue_prev,audio_native::audio_set_item_speed,audio_native::audio_get_item_speed,audio_native::audio_media_session_update,audio_native::audio_media_session_state,audio_native::audio_media_key_dispatch,audio_native::audio_list_presets,audio_native::audio_validate_batch_job,audio_native::audio_plan_gapless,audio_native::audio_audit_clipping,audio_native::audio_waveform_envelope,audio_native::audio_estimate_bpm,audio_native::audio_analyze_dc_offset,audio_native::audio_analyze_stereo_balance,audio_native::audio_preview_fade_envelope,audio_native::audio_pitch_to_rate,
             music_native::music_available,music_native::music_open,music_native::music_hide,music_native::music_pause,music_native::music_control,
             safe_fetch::command::safe_fetch_text,safe_fetch::command::safe_fetch_audio,safe_fetch::command::safe_fetch_image,safe_fetch::command::safe_fetch_document,safe_fetch::command::radio_stream,safe_fetch::command::radio_stream_stop,
+            reading_feeds::reading_feed_add,reading_feeds::reading_feed_list,reading_feeds::reading_feed_remove,reading_feeds::reading_feed_fetch,
             koreader_sync::koreader_sync_request,
             subsonic::subsonic_search,subsonic::subsonic_stream,subsonic::subsonic_test,
             boot,

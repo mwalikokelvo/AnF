@@ -12,8 +12,8 @@
  *   Atom `content`) is deliberately never read, so a paid post stays a
  *   preview and a free post is still opened at its source.
  * - A user feed link can be private (for example an Instapaper list feed),
- *   so feed URLs are stored locally only and are never spoken, logged or
- *   included in an export. Exports carry article metadata and links only.
+ *   so feed URLs live only in the OS credential store (session memory
+ *   off-desktop) and are never spoken, logged or included in an export. Exports carry article metadata and links only.
  * - Desktop fetching goes through Rust `safe_fetch` (https, public hosts,
  *   capped), so no user feed host needs a CSP entry.
  */
@@ -69,7 +69,7 @@ export const READING_SOURCES: readonly ReadingSource[] = [
     what: 'A read-later service: the user saves articles from the web and reads them later as clean text.',
     access: 'Free plan, with an optional paid Premium plan for extras such as full-text search and a permanent archive.',
     feedPattern: 'No public pattern: in Instapaper on the web, open a list or folder, choose the three-dot menu, then Download \u2192 RSS, and paste the feed link it gives you. A whole-account CSV export is under Settings.',
-    terms: 'That feed link is the user\u2019s own and can act like a key to their saved list, so AnF stores it locally, never speaks or exports it, and reads only the metadata of what the user saved. Saved articles remain their publishers\u2019 copyright.',
+    terms: 'That feed link is the user\u2019s own and can act like a key to their saved list, so AnF keeps it in the OS credential store, never speaks or exports it, and reads only the metadata of what the user saved. Saved articles remain their publishers\u2019 copyright.',
     homepage: 'https://www.instapaper.com',
   },
 ];
@@ -120,22 +120,33 @@ export function isReadingBriefingRequest(lower: string): boolean {
 }
 
 // --- User-added feeds -------------------------------------------------------
+//
+// A feed address can be a credential (a private read-later list feed), so it
+// is never persisted by the front end. On desktop the registry lives in the
+// OS credential store behind native commands (`reading_feeds.rs`) and only
+// feed names/ids cross back; elsewhere feeds are session-only memory and are
+// gone when the app closes. Either way nothing is pre-subscribed.
 
+/** What the front end may see of a saved feed: never its address. */
 export interface UserReadingFeed {
+  id: string;
   name: string;
-  url: string;
 }
 
-const FEEDS_KEY = 'anf-reading-feeds-v1';
 export const MAX_USER_READING_FEEDS = 20;
 
-let memoryFeeds: UserReadingFeed[] | undefined;
+interface ReadingFeedBackend {
+  list(): Promise<UserReadingFeed[]>;
+  add(url: string, name: string): Promise<UserReadingFeed>;
+  remove(target: string): Promise<boolean>;
+  fetchXml(feed: UserReadingFeed): Promise<string>;
+}
 
 /**
- * A feed URL AnF may fetch: https only, no embedded credentials, a real
- * dotted host, and never localhost or a private/reserved IP literal. The
- * Rust safe_fetch re-checks the resolved address on desktop; this keeps a
- * bad paste out of the store in the first place.
+ * A feed URL AnF may fetch: https only, standard port, no embedded
+ * credentials, a real dotted host, and never localhost or a
+ * private/reserved IP literal. Rust safe_fetch re-checks the resolved
+ * address on desktop; this keeps a bad paste out of the store.
  */
 export function normalizeUserFeedUrl(input: unknown): string | null {
   if (typeof input !== 'string') return null;
@@ -145,7 +156,7 @@ export function normalizeUserFeedUrl(input: unknown): string | null {
   } catch {
     return null;
   }
-  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return null;
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!host.includes('.') || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return null;
   if (isPrivateIpLiteral(host)) return null;
@@ -164,71 +175,92 @@ function isPrivateIpLiteral(host: string): boolean {
   return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || a >= 224;
 }
 
-/** Feeds the user added, newest last. Empty on a fresh install — nothing is pre-subscribed. */
-export function userReadingFeeds(): UserReadingFeed[] {
-  if (memoryFeeds !== undefined) return [...memoryFeeds];
-  try {
-    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(FEEDS_KEY);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-    memoryFeeds = Array.isArray(parsed)
-      ? parsed
-          .map((f) => {
-            const url = normalizeUserFeedUrl((f as UserReadingFeed)?.url);
-            const name = typeof (f as UserReadingFeed)?.name === 'string' ? (f as UserReadingFeed).name.trim().slice(0, 80) : '';
-            return url ? { name: name || new URL(url).hostname, url } : null;
-          })
-          .filter((f): f is UserReadingFeed => f !== null)
-          .slice(0, MAX_USER_READING_FEEDS)
-      : [];
-  } catch {
-    memoryFeeds = [];
-  }
-  return [...memoryFeeds];
+type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+function tauriInvoke(): Invoke | undefined {
+  const internals = (globalThis as unknown as { __TAURI_INTERNALS__?: { invoke?: Invoke } }).__TAURI_INTERNALS__;
+  return typeof internals?.invoke === 'function' ? internals.invoke.bind(internals) : undefined;
 }
 
-function saveUserReadingFeeds(feeds: UserReadingFeed[]): void {
-  memoryFeeds = feeds;
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(FEEDS_KEY, JSON.stringify(feeds));
-  } catch {
-    /* this session only */
-  }
+function nativeBackend(invoke: Invoke): ReadingFeedBackend {
+  return {
+    list: async () => (await invoke('reading_feed_list')) as UserReadingFeed[],
+    add: async (url, name) => (await invoke('reading_feed_add', { name, url })) as UserReadingFeed,
+    remove: async (target) => (await invoke('reading_feed_remove', { target })) as boolean,
+    fetchXml: async (feed) => (await invoke('reading_feed_fetch', { id: feed.id })) as string,
+  };
 }
 
-/** Add (or rename) a user-chosen feed. Throws with a plain reason on a bad address. */
-export function addUserReadingFeed(urlInput: string, nameInput?: string): UserReadingFeed {
+/** Session-only fallback where there is no credential store: memory, never disk. */
+function memoryBackend(): ReadingFeedBackend {
+  let feeds: Array<UserReadingFeed & { url: string }> = [];
+  return {
+    list: async () => feeds.map(({ id, name }) => ({ id, name })),
+    add: async (url, name) => {
+      const existing = feeds.find((f) => f.url === url);
+      if (existing) {
+        existing.name = name;
+        return { id: existing.id, name };
+      }
+      if (feeds.length >= MAX_USER_READING_FEEDS) {
+        throw new Error(`You already have ${MAX_USER_READING_FEEDS} reading feeds, sir. Remove one before adding another.`);
+      }
+      const next = Math.max(0, ...feeds.map((f) => Number(f.id.replace('feed-', '')) || 0)) + 1;
+      const feed = { id: `feed-${next}`, name, url };
+      feeds.push(feed);
+      return { id: feed.id, name };
+    },
+    remove: async (target) => {
+      const url = normalizeUserFeedUrl(target);
+      const kept = feeds.filter(
+        (f) => f.id !== target && f.url !== url && f.name.toLowerCase() !== target.trim().toLowerCase(),
+      );
+      const removed = kept.length !== feeds.length;
+      feeds = kept;
+      return removed;
+    },
+    fetchXml: async (feed) => {
+      const stored = feeds.find((f) => f.id === feed.id);
+      if (!stored) throw new Error('That reading feed is no longer saved.');
+      return defaultFeedFetch(stored.url);
+    },
+  };
+}
+
+let backendOverride: ReadingFeedBackend | null = null;
+let sessionBackend: ReadingFeedBackend | null = null;
+
+function backend(): ReadingFeedBackend {
+  if (backendOverride) return backendOverride;
+  const invoke = tauriInvoke();
+  if (invoke) return nativeBackend(invoke);
+  sessionBackend ??= memoryBackend();
+  return sessionBackend;
+}
+
+/** Test seam: inject a backend, or null to restore the real one. */
+export function setReadingFeedBackendForTest(next: ReadingFeedBackend | null): void {
+  backendOverride = next;
+}
+
+/** Feeds the user added. Empty on a fresh install — nothing is pre-subscribed. */
+export async function userReadingFeeds(): Promise<UserReadingFeed[]> {
+  return backend().list();
+}
+
+/** Add (or rename) a user-chosen feed. Rejects with a plain reason on a bad address. */
+export async function addUserReadingFeed(urlInput: string, nameInput?: string): Promise<UserReadingFeed> {
   const url = normalizeUserFeedUrl(urlInput);
   if (!url) {
     throw new Error('That is not a feed address I can use, sir. Paste the full https feed address, for example https://aeon.co/feed.rss');
   }
-  const feeds = userReadingFeeds();
   const name = (nameInput?.trim() || new URL(url).hostname).slice(0, 80);
-  const existing = feeds.findIndex((f) => f.url === url);
-  if (existing >= 0) {
-    feeds[existing] = { name, url };
-  } else {
-    if (feeds.length >= MAX_USER_READING_FEEDS) {
-      throw new Error(`You already have ${MAX_USER_READING_FEEDS} reading feeds, sir. Remove one before adding another.`);
-    }
-    feeds.push({ name, url });
-  }
-  saveUserReadingFeeds(feeds);
-  return { name, url };
+  return backend().add(url, name);
 }
 
-/** Remove a feed by exact URL or by name. True when one was removed. */
-export function removeUserReadingFeed(urlOrName: string): boolean {
-  const feeds = userReadingFeeds();
-  const url = normalizeUserFeedUrl(urlOrName);
-  const kept = feeds.filter((f) => (url ? f.url !== url : f.name.toLowerCase() !== urlOrName.trim().toLowerCase()));
-  if (kept.length === feeds.length) return false;
-  saveUserReadingFeeds(kept);
-  return true;
-}
-
-/** Test seam: forget the in-memory copy so the store is re-read. */
-export function resetUserReadingFeedsForTest(): void {
-  memoryFeeds = undefined;
+/** Remove a feed by id, exact address, or name. True when one was removed. */
+export async function removeUserReadingFeed(target: string): Promise<boolean> {
+  return backend().remove(target);
 }
 
 /**
@@ -322,18 +354,26 @@ export function parseReadingFeedXml(xml: string, sourceName?: string, limit = 10
 
   const seen = new Set<string>();
   const items: ReadingItem[] = [];
-  for (const { block } of blocks) {
+  for (const { block: rawBlock } of blocks) {
+    // Full-text fields are removed before any metadata is read, so a
+    // <summary> nested inside XHTML article content can never pose as the
+    // feed's own excerpt.
+    const block = rawBlock
+      .replace(/<content:encoded(?:\s[^>]*)?>[\s\S]*?<\/content:encoded>/gi, '')
+      .replace(/<content(?:\s[^>]*)?>[\s\S]*?<\/content>/gi, '');
     const title = tagText(block, 'title').replace(/\s+/g, ' ');
     // RSS link is element text; Atom/OPDS link is an href. Prefer the
     // human-readable alternate/html link over OPDS acquisition (download) links.
     const atomLinks = [...block.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]);
+    const attr = (tag: string, name: string) =>
+      new RegExp(`\\b${name}=(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag)?.slice(1).find((v) => v !== undefined) ?? '';
     const preferred =
-      atomLinks.find((l) => /\brel="alternate"/i.test(l)) ??
-      atomLinks.find((l) => /\btype="text\/html"/i.test(l)) ??
-      atomLinks.find((l) => !/\brel="http:\/\/opds-spec\.org\/acquisition/i.test(l)) ??
+      atomLinks.find((l) => attr(l, 'rel') === 'alternate') ??
+      atomLinks.find((l) => attr(l, 'type') === 'text/html') ??
+      atomLinks.find((l) => !attr(l, 'rel').startsWith('http://opds-spec.org/acquisition')) ??
       atomLinks[0] ??
       '';
-    const atomLink = /\bhref="([^"]+)"/i.exec(preferred)?.[1] ?? '';
+    const atomLink = attr(preferred, 'href');
     const url = httpsLink(tagText(block, 'link') || decodeXmlEntities(atomLink));
     if (!title || !url || seen.has(url)) continue;
     seen.add(url);
@@ -368,7 +408,8 @@ export function formatReadingBriefing(items: ReadingItem[]): string {
   return `${topLine} Also in your reading: ${rest.map((it, i) => `${i + 2}. ${it.title}`).join('. ')}.`;
 }
 
-export type ReadingFeedFetch = (url: string) => Promise<string>;
+/** Test seam: fetch one saved feed's XML by its summary (id + name, never a URL). */
+export type ReadingFeedFetch = (feed: UserReadingFeed) => Promise<string>;
 
 async function defaultFeedFetch(url: string): Promise<string> {
   if (!hasSafeFetch()) {
@@ -387,28 +428,33 @@ export interface ReadingBriefingResult {
 
 /**
  * Fetch every user-added feed (or one user-supplied feed URL for this
- * request) and shape the briefing. One feed failing never hides the rest.
+ * request, fetched once and not stored) and shape the briefing. One feed
+ * failing never hides the rest.
  */
 export async function fetchReadingBriefing(
   options: { feedUrl?: string; limit?: number; fetchText?: ReadingFeedFetch } = {},
 ): Promise<ReadingBriefingResult> {
-  let feeds = userReadingFeeds();
+  let feeds: UserReadingFeed[];
+  let fetchXml: ReadingFeedFetch;
   if (options.feedUrl) {
     const url = normalizeUserFeedUrl(options.feedUrl);
     if (!url) {
       return { ok: false, speech: 'That is not a feed address I can use, sir. It needs to be a full https address.', items: [], failedFeeds: [] };
     }
-    feeds = [{ name: new URL(url).hostname, url }];
+    feeds = [{ id: 'one-off', name: new URL(url).hostname }];
+    fetchXml = options.fetchText ?? (() => defaultFeedFetch(url));
+  } else {
+    feeds = await userReadingFeeds();
+    fetchXml = options.fetchText ?? ((feed) => backend().fetchXml(feed));
   }
   if (!feeds.length) {
     return { ok: false, speech: formatReadingBriefing([]), items: [], failedFeeds: [] };
   }
-  const fetchText = options.fetchText ?? defaultFeedFetch;
   const limit = options.limit ?? 5;
   const perFeed = await Promise.all(
     feeds.map(async (feed) => {
       try {
-        return { feed, items: parseReadingFeedXml(await fetchText(feed.url), feed.name, limit) };
+        return { feed, items: parseReadingFeedXml(await fetchXml(feed), feed.name, limit) };
       } catch {
         return { feed, items: null as ReadingItem[] | null };
       }

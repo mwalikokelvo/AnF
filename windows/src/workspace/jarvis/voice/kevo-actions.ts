@@ -1467,7 +1467,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           return { handled: true, actionName: 'reading_sources', speechReply: 'Paste the full https feed address you chose, sir, and I will add it.', status: 'failure', verified: false };
         }
         try {
-          const feed = addUserReadingFeed(args.feed_url, args.feed_name);
+          const feed = await addUserReadingFeed(args.feed_url, args.feed_name);
           return {
             handled: true,
             actionName: 'reading_sources',
@@ -1482,7 +1482,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       }
       if (mode === 'remove_feed') {
         const target = args?.feed_url ?? args?.feed_name;
-        const removed = target ? removeUserReadingFeed(target) : false;
+        const removed = target ? await removeUserReadingFeed(target) : false;
         return {
           handled: true,
           actionName: 'reading_sources',
@@ -1492,7 +1492,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         };
       }
       if (mode === 'list_feeds') {
-        const feeds = userReadingFeeds();
+        const feeds = await userReadingFeeds();
         return {
           handled: true,
           actionName: 'reading_sources',

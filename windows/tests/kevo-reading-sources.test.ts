@@ -13,7 +13,6 @@ import {
   parseReadingFeedXml,
   READING_SOURCES,
   removeUserReadingFeed,
-  resetUserReadingFeedsForTest,
   userReadingFeeds,
 } from '../src/workspace/jarvis/voice/kevo-reading-sources';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
@@ -62,9 +61,8 @@ const ATOM = `<?xml version="1.0"?>
   </entry>
 </feed>`;
 
-beforeEach(() => {
-  resetUserReadingFeedsForTest();
-  for (const feed of userReadingFeeds()) removeUserReadingFeed(feed.url);
+beforeEach(async () => {
+  for (const feed of await userReadingFeeds()) await removeUserReadingFeed(feed.id);
 });
 
 describe('reading sources catalogue', () => {
@@ -115,11 +113,12 @@ describe('reading sources catalogue', () => {
 });
 
 describe('user-added feeds only', () => {
-  it('starts empty, adds https feeds, and refuses unsafe addresses', () => {
-    assert.deepEqual(userReadingFeeds(), []);
-    const feed = addUserReadingFeed('https://aeon.co/feed.rss', 'Aeon');
+  it('starts empty, adds https feeds, and refuses unsafe addresses', async () => {
+    assert.deepEqual(await userReadingFeeds(), []);
+    const feed = await addUserReadingFeed('https://aeon.co/feed.rss', 'Aeon');
+    assert.ok(!('url' in feed), 'the saved-feed summary must never carry the address');
     assert.equal(feed.name, 'Aeon');
-    assert.equal(userReadingFeeds().length, 1);
+    assert.equal((await userReadingFeeds()).length, 1);
     for (const bad of [
       'http://aeon.co/feed.rss',
       'https://user:pass@example.com/feed',
@@ -129,13 +128,14 @@ describe('user-added feeds only', () => {
       'https://127.0.0.1/feed',
       'https://192.168.1.10/feed',
       'https://[::1]/feed',
+      'https://example.com:8443/feed',
       'not a url',
     ]) {
       assert.equal(normalizeUserFeedUrl(bad), null, bad);
-      assert.throws(() => addUserReadingFeed(bad), /not a feed address/);
+      await assert.rejects(() => addUserReadingFeed(bad), /not a feed address/);
     }
-    assert.equal(removeUserReadingFeed('Aeon'), true);
-    assert.deepEqual(userReadingFeeds(), []);
+    assert.equal(await removeUserReadingFeed('Aeon'), true);
+    assert.deepEqual(await userReadingFeeds(), []);
   });
 
   it('keeps a case-sensitive private feed token intact when adding by command', () => {
@@ -173,6 +173,24 @@ describe('feed XML parsing: metadata and excerpt only', () => {
     assert.equal(parseReadingFeedXml(xml)[0].url, 'https://www.gutenberg.org/ebooks/1');
   });
 
+  it('reads single-quoted Atom link attributes', () => {
+    const xml = `<feed xmlns='http://www.w3.org/2005/Atom'><entry><title>Quoted</title>` +
+      `<link rel='alternate' href='https://example.com/quoted'/><summary>Preview.</summary></entry></feed>`;
+    const items = parseReadingFeedXml(xml);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].url, 'https://example.com/quoted');
+  });
+
+  it('never takes the excerpt from inside full-text XHTML content', () => {
+    const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Essay</title>` +
+      `<link rel="alternate" href="https://example.com/essay"/>` +
+      `<content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><details><summary>ARTICLE BODY TEXT</summary></details></div></content>` +
+      `<summary>The public preview.</summary></entry></feed>`;
+    const items = parseReadingFeedXml(xml);
+    assert.equal(items[0].excerpt, 'The public preview.');
+    assert.ok(!JSON.stringify(items).includes('ARTICLE BODY TEXT'));
+  });
+
   it('caps the excerpt', () => {
     const xml = `<rss><channel><item><title>Long</title><link>https://example.com/long</link><description>${'word '.repeat(200)}</description></item></channel></rss>`;
     const [item] = parseReadingFeedXml(xml);
@@ -183,11 +201,11 @@ describe('feed XML parsing: metadata and excerpt only', () => {
 
 describe('morning briefing and AnFBooks queue export', () => {
   it('briefs from user feeds, survives one failing feed, and never speaks a feed URL', async () => {
-    addUserReadingFeed('https://example.com/feed.rss', 'Example Essays');
-    addUserReadingFeed('https://private.example.com/rss/SecretToken123', 'Saved List');
+    await addUserReadingFeed('https://example.com/feed.rss', 'Example Essays');
+    await addUserReadingFeed('https://private.example.com/rss/SecretToken123', 'Saved List');
     const result = await fetchReadingBriefing({
-      fetchText: async (url) => {
-        if (url.includes('private.example.com')) throw new Error('down');
+      fetchText: async (feed) => {
+        if (feed.name === 'Saved List') throw new Error('down');
         return RSS;
       },
     });
@@ -240,7 +258,7 @@ describe('wiring: voice dispatcher and tool action', () => {
     const added = await agent.processVoiceInput('add reading feed https://aeon.co/feed.rss');
     assert.equal(added.actionName, 'reading_sources');
     assert.match(added.speechReply, /Added aeon\.co/);
-    assert.equal(userReadingFeeds().length, 1);
+    assert.equal((await userReadingFeeds()).length, 1);
   });
 
   it('briefing with no feeds asks for one instead of inventing essays', async () => {
