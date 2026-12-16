@@ -104,3 +104,15 @@ test('E2E: saved answer recompiles into the wiki with links back', () => {
   assert.ok(answerPage.provenance.some((p) => p.source === 'Garden Notes'));
   assert.match(wikiToMarkdownBundle(second), /<!-- file: wiki\/answer-what-do-tomatoes-need\.md -->/);
 });
+
+test('wiki preview contains exact synthetic draft text', () => {
+  const inbox: InboxItem[] = [
+    { name: 'packing-note.md', text: '# Packing note\n\nPrivate orchard draft 74\nTowels\nSunscreen' },
+  ];
+  const result = compileSecondBrain(inbox, { now: NOW });
+  const bundle = wikiToMarkdownBundle(result);
+  assert.match(bundle, /Private orchard draft 74/);
+  assert.match(bundle, /Towels/);
+  assert.match(bundle, /Sunscreen/);
+  assert.ok(bundle.includes('<!-- file: index.md -->'));
+});

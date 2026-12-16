@@ -189,6 +189,14 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Preview the local wiki export before downloading
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 15). UNVERIFIED on a real desktop.
+- Outcome: Export Wiki shows the exact local Markdown bundle in a review step, with honest notice that draft or source text may appear. Download remains explicit.
+- Pass/fail: A synthetic draft and attached text appear in the preview exactly as serialized. Cancel issues no download; Download saves the previewed bytes. Fresh installs stay empty; no network requests or edits to the source notes. Keyboard and narrow-window proof.
+- Research: #405 and dashboard.ts currently serialize lastCompile straight to a download. The W3C disclosure pattern informs keyboard access. Preview only, not a share-safe export or a new approval system.
+- Interview: No interview needed: a reversible local preview, with no new destination, data policy, or permission.
+- Real example/taste: A small invented “Packing note” with “Private orchard draft 74”; the note remains local, and the label never promises draft exclusion.
+
 Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit (items 2-4 are already Done on staging/main, so item 1 is the open claim). Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
 
 ### 1. Keep Ctrl+K note queries on-device until explicitly shared
