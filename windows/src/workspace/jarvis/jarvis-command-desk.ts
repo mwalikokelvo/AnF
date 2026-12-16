@@ -32,6 +32,7 @@ import { isEchoOf, unspokenRest } from './voice/jarvis-voice-agent';
 import { JARVIS_VOICE_PACK, getSelectedVoiceId, setSelectedVoiceId } from './voice/jarvis-voice-pack';
 import { kevoLinkBus } from './kevo-link-bus';
 import { createKevoLog, type KevoLogStore } from './kevo-log';
+import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
 import { Bridge } from '../../core/bridge';
 import { runKevoSelfTest } from './kevo-selftest';
 import { loadReadingQueue } from '../article-publishing';
@@ -410,7 +411,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   async function handleCommand(request: string, typed = false): Promise<void> {
     // Kevo's own words coming back through the microphone are not a command. Typed text is never an echo.
     if (thinking) return;
-    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: request, reason: 'own_voice' }); return; }
+    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: redactReadingFeedAddress(request), reason: 'own_voice' }); return; }
     const asked = ++turn;
     const heardAt = Date.now();
     let spokenAt = 0;
@@ -425,7 +426,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       const elapsedMs = firstSentenceAt - heardAt;
       const rawModel = options?.activeModel?.() ?? options?.voiceActionContext?.getActiveModel?.() ?? 'Qwen 1.7B Q8';
       const activeModel = formatModelDisplayName(rawModel);
-      log('ttfs', { type: 'ttfs', ms: elapsedMs, model: activeModel, text: request });
+      log('ttfs', { type: 'ttfs', ms: elapsedMs, model: activeModel, text: redactReadingFeedAddress(request) });
       const badge = formatTtfsBadge(elapsedMs, activeModel);
       hud.setBadge(badge);
       if (typeof options?.voiceActionContext?.setFloatBadge === 'function') {
@@ -437,10 +438,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
     // One line per request; a timer that was set shows as actionName "timer_set".
     const record = () => log('request', {
-      text: request, typed, actionName, reply: reply.slice(0, 2000), ms: spokenAt ? spokenAt - heardAt : null,
+      text: redactReadingFeedAddress(request), typed, actionName, reply: reply.slice(0, 2000), ms: spokenAt ? spokenAt - heardAt : null,
     });
-    hud.setHeard(request);
-    hud.pulseMessage(`You: ${request}`);
+    hud.setHeard(redactReadingFeedAddress(request));
+    hud.pulseMessage(`You: ${redactReadingFeedAddress(request)}`);
     thinking = true;
     stopBtn.hidden = false;
     // One command at a time: the microphone rests until Kevo has answered.
@@ -483,7 +484,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const elapsed = Date.now() - heardAt;
     actionHistory.unshift({
       time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      request,
+      request: redactReadingFeedAddress(request),
       actionName,
       status: actionStatus,
       verified: actionVerified,
@@ -631,7 +632,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      if (listener.isAwake()) hud.setHeard(transcript);
+      if (listener.isAwake()) hud.setHeard(redactReadingFeedAddress(transcript));
     },
     onWakeWord: (word) => {
       log('wake', { word });
@@ -655,7 +656,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         refresh();
       }
     },
-    onIgnored: (text, reason) => log('ignored', { text, reason }),
+    onIgnored: (text, reason) => log('ignored', { text: redactReadingFeedAddress(text), reason }),
     onError: (err, code) => {
       log('recognition_error', { code: code ?? null, message: err });
       speechStatusEl.textContent = err;

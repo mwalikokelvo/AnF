@@ -36,6 +36,7 @@
  * - random_advice: life advice and tips (online/offline)
  * - news_headlines: BBC top headlines (online, when online lookups are on)
  * - hacker_news: top stories on Hacker News (online, when online lookups are on)
+ * - reading_sources: reading catalogue (Aeon/Substack/Gutenberg/Instapaper), user-added feeds, morning reading briefing and AnFBooks queue export (briefing/export online, when online lookups are on)
  * - crypto_price: current USD price of a major cryptocurrency via CoinGecko (online, when online lookups are on)
  * - stock_quote: latest stock quote via Yahoo Finance (online, when online lookups are on)
  * - sports_scores: today's Premier League scores via ESPN (online, when online lookups are on)
@@ -90,6 +91,17 @@ import { fetchTrivia } from './kevo-trivia';
 import { geocodePlace, getWeather } from './kevo-weather';
 import { fetchHeadlines } from './kevo-news';
 import { fetchHackerNewsTop } from './kevo-hacker-news';
+import {
+  addUserReadingFeed,
+  buildReadingQueueExport,
+  downloadReadingQueueExport,
+  fetchReadingBriefing,
+  formatReadingSources,
+  READING_SOURCES,
+  removeUserReadingFeed,
+  userReadingFeeds,
+  type ReadingQueueFormat,
+} from './kevo-reading-sources';
 import { getCryptoPrice } from './kevo-crypto';
 import { getStockQuote } from './kevo-stocks';
 import { getSportsScores } from './kevo-sports';
@@ -1419,6 +1431,107 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         verified: result.ok,
         data: result.stories ? { stories: result.stories } : undefined,
       };
+    },
+  },
+  {
+    name: 'reading_sources',
+    description:
+      'Reading catalogue (Aeon/Substack/Gutenberg/Instapaper), user-added reading feeds, morning reading briefing/top essay (metadata+excerpt only), AnFBooks queue export OPML/CSV/JSON. Modes: catalogue, add_feed, remove_feed, list_feeds, briefing, export.',
+    parameters: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['catalogue', 'add_feed', 'remove_feed', 'list_feeds', 'briefing', 'export'], description: 'What to do; default catalogue' },
+        source: { type: 'string', description: 'Catalogue source name, e.g. Aeon or Substack' },
+        feed_url: { type: 'string', description: 'Full https feed address the user chose (add_feed, remove_feed, or one-off briefing/export)' },
+        feed_name: { type: 'string', description: 'Name for the feed, or the feed name to remove' },
+        format: { type: 'string', enum: ['opml', 'csv', 'json'], description: 'Queue export format; default json' },
+      },
+    },
+    execute: async (
+      args: { mode?: string; source?: string; feed_url?: string; feed_name?: string; format?: string },
+      ctx: JarvisActionContext,
+    ) => {
+      const mode = args?.mode ?? 'catalogue';
+      if (mode === 'catalogue') {
+        return {
+          handled: true,
+          actionName: 'reading_sources',
+          speechReply: formatReadingSources(args?.source),
+          status: 'success',
+          verified: true,
+          data: { sources: READING_SOURCES },
+        };
+      }
+      if (mode === 'add_feed') {
+        if (!args?.feed_url) {
+          return { handled: true, actionName: 'reading_sources', speechReply: 'Paste the full https feed address you chose, sir, and I will add it.', status: 'failure', verified: false };
+        }
+        try {
+          const feed = await addUserReadingFeed(args.feed_url, args.feed_name);
+          return {
+            handled: true,
+            actionName: 'reading_sources',
+            speechReply: `Added ${feed.name} to your reading feeds, sir. Say "morning reading briefing" and I will brief you from it.`,
+            status: 'success',
+            verified: true,
+            data: { feed: { name: feed.name } },
+          };
+        } catch (err) {
+          return { handled: true, actionName: 'reading_sources', speechReply: err instanceof Error ? err.message : 'I could not add that feed, sir.', status: 'failure', verified: false };
+        }
+      }
+      if (mode === 'remove_feed') {
+        const target = args?.feed_url ?? args?.feed_name;
+        const removed = target ? await removeUserReadingFeed(target) : false;
+        return {
+          handled: true,
+          actionName: 'reading_sources',
+          speechReply: removed ? 'Removed that reading feed, sir.' : 'I do not have a reading feed by that name, sir.',
+          status: removed ? 'success' : 'failure',
+          verified: removed,
+        };
+      }
+      if (mode === 'list_feeds') {
+        const feeds = await userReadingFeeds();
+        return {
+          handled: true,
+          actionName: 'reading_sources',
+          speechReply: feeds.length
+            ? `Your reading feeds, sir: ${feeds.map((f) => f.name).join(', ')}.`
+            : 'You have no reading feeds yet, sir. Add one you chose, for example an Aeon or Substack feed address.',
+          status: 'success',
+          verified: true,
+          data: { feeds: feeds.map((f) => ({ name: f.name })) },
+        };
+      }
+      if (mode === 'briefing' || mode === 'export') {
+        if (!ctx.onlineLookupsEnabled?.()) return onlineOff('reading_sources');
+        const result = await fetchReadingBriefing({ feedUrl: args?.feed_url });
+        if (mode === 'briefing' || !result.ok) {
+          return {
+            handled: true,
+            actionName: 'reading_sources',
+            speechReply: result.speech,
+            status: result.ok ? 'success' : 'failure',
+            verified: result.ok,
+            data: result.items.length ? { items: result.items } : undefined,
+          };
+        }
+        const format = (['opml', 'csv', 'json'].includes(args?.format ?? '') ? args?.format : 'json') as ReadingQueueFormat;
+        const queue = buildReadingQueueExport(result.items, format);
+        const downloaded = downloadReadingQueueExport(queue);
+        return {
+          handled: true,
+          actionName: 'reading_sources',
+          speechReply: downloaded
+            ? `Your AnFBooks reading queue is ready, sir: ${queue.count} item${queue.count === 1 ? '' : 's'} as ${queue.filename}, metadata and links only. Import it in AnFBooks.`
+            : `Your AnFBooks reading queue is built, sir: ${queue.count} item${queue.count === 1 ? '' : 's'} in ${format.toUpperCase()}, metadata and links only. This platform did not offer it as a download.`,
+          status: 'success',
+          verified: true,
+          data: { items: result.items, export: queue, downloaded },
+        };
+      }
+      return { handled: true, actionName: 'reading_sources', speechReply: 'I can show the reading catalogue, add or remove your feed, brief you from it, or export the queue for AnFBooks, sir.', status: 'failure', verified: false };
     },
   },
   {
@@ -3533,7 +3646,7 @@ const SIBLING_GROUPS: string[][] = [
   ['music_shuffle', 'music_repeat', 'music_playback_modes'],
   ['audius_search', 'discover_music', 'radio_search', 'podcast_search', 'youtube_search', 'recommend_similar', 'dj_mood_queue', 'artist_radio'],
   ['wikipedia_summary', 'define_word', 'web_search', 'today_in_history'],
-  ['news_headlines', 'hacker_news'],
+  ['news_headlines', 'hacker_news', 'reading_sources'],
   ['take_note', 'search_notes'],
   ['remember_fact', 'recall_facts', 'forget_fact'],
   ['battery_status', 'system_status'],
