@@ -632,7 +632,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      if (listener.isAwake()) hud.setHeard(transcript);
+      if (listener.isAwake()) hud.setHeard(redactReadingFeedAddress(transcript));
     },
     onWakeWord: (word) => {
       log('wake', { word });
@@ -656,7 +656,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         refresh();
       }
     },
-    onIgnored: (text, reason) => log('ignored', { text, reason }),
+    onIgnored: (text, reason) => log('ignored', { text: redactReadingFeedAddress(text), reason }),
     onError: (err, code) => {
       log('recognition_error', { code: code ?? null, message: err });
       speechStatusEl.textContent = err;

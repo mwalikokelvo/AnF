@@ -16,6 +16,7 @@ import {
   removeUserReadingFeed,
   userReadingFeeds,
 } from '../src/workspace/jarvis/voice/kevo-reading-sources';
+import { createKevoLog } from '../src/workspace/jarvis/kevo-log';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { executeKevoAction, getActionByName } from '../src/workspace/jarvis/voice/kevo-actions';
 
@@ -148,6 +149,12 @@ describe('user-added feeds only', () => {
       'add reading feed [private feed address]',
     );
     assert.equal(redactReadingFeedAddress('open https://example.com/article'), 'open https://example.com/article');
+    // The log choke point redacts even the listener's ignored-transcript path.
+    const entries: Array<Record<string, unknown>> = [];
+    const log = createKevoLog(async (entry) => { entries.push(entry); });
+    log('ignored', { text: 'add reading feed https://www.instapaper.com/rss/SecretToken123', reason: 'window_closed' });
+    assert.equal(entries[0].text, 'add reading feed [private feed address]');
+    assert.ok(!JSON.stringify(entries).includes('SecretToken123'));
   });
 });
 
