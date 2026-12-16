@@ -79,16 +79,10 @@ def process_image_ocr(data_url_or_base64: str) -> str:
     return ocr_output
 
 class OcrRequestHandler(BaseHTTPRequestHandler):
-    def send_cors_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
-
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_cors_headers()
-        self.end_headers()
-
+    # No CORS headers, deliberately: the only client is the native app
+    # (Rust ocr_request forwards over loopback), never a browser. Sending
+    # Access-Control-Allow-Origin would let any website the user visits
+    # read this unauthenticated local server's responses.
     def do_GET(self):
         path = self.path.split("?")[0]
         if path in ("/v1/models", "/models"):
@@ -105,7 +99,6 @@ class OcrRequestHandler(BaseHTTPRequestHandler):
             }).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_cors_headers()
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -118,7 +111,6 @@ class OcrRequestHandler(BaseHTTPRequestHandler):
             }).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_cors_headers()
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -136,7 +128,6 @@ class OcrRequestHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self.send_response(400)
                 self.send_header("Content-Type", "application/json")
-                self.send_cors_headers()
                 self.end_headers()
                 self.wfile.write(json.dumps({"error": f"Invalid JSON payload: {e}"}).encode("utf-8"))
                 return
@@ -193,7 +184,6 @@ class OcrRequestHandler(BaseHTTPRequestHandler):
             body = json.dumps(response).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_cors_headers()
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
