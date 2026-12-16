@@ -1064,6 +1064,21 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'tell_date', speechReply: speakDate() };
     }
 
+    // Voice settings: "use Celsius" / "call me <name>"
+    const tempMatch = /^(?:please\s+)?(?:use|switch to|set (?:temperature )?to)\s+(celsius|fahrenheit|°c|°f)[.!?]*$/i.exec(text.trim());
+    if (tempMatch) {
+      const unit = tempMatch[1].toLowerCase().replace('°', '');
+      const useF = unit.startsWith('f');
+      try { localStorage.setItem('anf-kevo-use-fahrenheit', useF ? '1' : '0'); } catch {}
+      return { handled: true, actionName: 'set_temperature_unit', speechReply: `Temperature is now ${useF ? 'Fahrenheit' : 'Celsius'}.`, status: 'success', verified: true };
+    }
+    const nameMatch = /^(?:please\s+)?call me\s+([a-zA-Z0-9 ]{1,30})[.!?]*$/i.exec(text.trim());
+    if (nameMatch) {
+      const name = nameMatch[1].trim();
+      try { localStorage.setItem('anf-kevo-display-name', name); } catch {}
+      return { handled: true, actionName: 'set_display_name', speechReply: `I'll call you ${name}.`, status: 'success', verified: true };
+    }
+
     // Answers that need no AI, so they come at once
     const quick = this.quickAnswer(text);
     if (quick) return quick;

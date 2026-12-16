@@ -189,6 +189,14 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Change basic settings by voice
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 15). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Voice command updates the existing preference store and replies with the new value.
+- Pass/fail: After "use Celsius", subsequent weather replies use °C; "call me <name>" changes the greeting name; invalid values are refused with a clear reply; no settings UI toggle required.
+- Research: Existing competitor-watch item; check preference storage in the app. Google Home Dec 9 2026.
+- Interview: none — uses existing preference keys; reversible.
+- Real example/taste: the user's calm local preference; short confirmation "Temperature is now Celsius."
+
 ### Show a short read-only list of what Kevo can do
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 15). UNVERIFIED on a real desktop.
 - Outcome: From the existing Kevo desk, open a small guide to actions available on this desktop, derived from the existing capability metadata, without running anything.

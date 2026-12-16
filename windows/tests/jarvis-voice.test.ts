@@ -144,6 +144,17 @@ describe('JarvisVoiceAgent Intent & Action Processing', () => {
     assert.match(date.speechReply, /Today is /);
   });
 
+  it('sets temperature unit and display name by voice', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {} });
+    const temp = await agent.processVoiceInput('use Celsius');
+    assert.equal(temp.actionName, 'set_temperature_unit');
+    assert.match(temp.speechReply, /Celsius/);
+
+    const name = await agent.processVoiceInput('call me Alex');
+    assert.equal(name.actionName, 'set_display_name');
+    assert.match(name.speechReply, /Alex/);
+  });
+
   it('opens notes via quick capture navigation', async () => {
     let opened = false;
     let view = '';

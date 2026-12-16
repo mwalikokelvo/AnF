@@ -325,7 +325,14 @@ const jarvisActionContext: JarvisActionContext = {
     // by default, the owner's choice of 22 Nov 2026. "turn off weather" / "turn off online lookups" stores '0' and stops them.
     weatherEnabled:kevoWeather.get,
     setWeatherEnabled:kevoWeather.set,
-    useFahrenheit:()=>/-US$/i.test(navigator.language),
+    useFahrenheit:()=>{
+      try {
+        const stored = localStorage.getItem('anf-kevo-use-fahrenheit');
+        if (stored === '1') return true;
+        if (stored === '0') return false;
+      } catch {}
+      return /-US$/i.test(navigator.language);
+    },
     onlineLookupsEnabled:kevoOnline.get,
     setOnlineLookupsEnabled:kevoOnline.set,
     // Weather from Open-Meteo, only when asked. No place named: the last place asked about, kept on this device.
@@ -334,7 +341,7 @@ const jarvisActionContext: JarvisActionContext = {
      let saved:string|null=null;try{saved=localStorage.getItem(key);}catch{/* No saved place. */}
      const where=place?.trim()||saved;
      if(!where)return null;
-     const summary=await fetchWeather(where,{fahrenheit:/-US$/i.test(navigator.language),day});
+     const summary=await fetchWeather(where,{fahrenheit: (typeof localStorage !== 'undefined' && localStorage.getItem('anf-kevo-use-fahrenheit') === '1') || (localStorage.getItem('anf-kevo-use-fahrenheit') !== '0' && /-US$/i.test(navigator.language)), day});
      try{localStorage.setItem(key,where);}catch{/* Next time Kevo asks again. */}
      return summary;
     },
