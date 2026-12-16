@@ -185,6 +185,8 @@ user-only, Prompt Pyramid gate on every task/PR.
 Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit (items 2-4 are already Done on staging/main, so item 1 is the open claim). Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
 
 ### 1. Keep Ctrl+K note queries on-device until explicitly shared
+- Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15); typing never dispatches provider requests; explicit "Search online media" does, only when Online lookups are on. UNVERIFIED on a real desktop.
+
 - Outcome: Local note results still appear as the user types. Only the distinct "Search online media" action sends the current query to providers.
 - Pass/fail: With an original synthetic phrase, typing or editing in Ctrl+K dispatches zero provider requests. An explicit online search dispatches the visible query only with Online lookups enabled; dismissing or changing the query does not display stale results. Local note operators still work.
 - Research: #410 landed on main at `d7e6eb4b`. `studio.ts` debounces plain queries into `music-hub.ts` provider fan-out, and `online-lookups.ts` defaults to enabled. Keep existing provider ranking/playback unchanged; no data transfer tested.
