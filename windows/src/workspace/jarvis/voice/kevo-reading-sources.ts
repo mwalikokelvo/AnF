@@ -354,7 +354,14 @@ function isoDate(raw: string): string | undefined {
  */
 export function parseReadingFeedXml(xml: string, sourceName?: string, limit = 10): ReadingItem[] {
   if (typeof xml !== 'string' || !xml) return [];
-  const capped = xml.slice(0, MAX_FEED_XML_CHARS);
+  // Full-text subtrees are removed before entries are even discovered, so
+  // an <entry>/<item> example embedded in article content can never pose as
+  // a feed item, and a <summary> inside XHTML content can never pose as the
+  // feed's own excerpt.
+  const capped = xml
+    .slice(0, MAX_FEED_XML_CHARS)
+    .replace(/<content:encoded(?:\s[^>]*)?>[\s\S]*?<\/content:encoded>/gi, '')
+    .replace(/<content(?:\s[^>]*)?>[\s\S]*?<\/content>/gi, '');
   const blocks = [
     ...capped.matchAll(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi),
     ...capped.matchAll(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi),
@@ -364,13 +371,7 @@ export function parseReadingFeedXml(xml: string, sourceName?: string, limit = 10
 
   const seen = new Set<string>();
   const items: ReadingItem[] = [];
-  for (const { block: rawBlock } of blocks) {
-    // Full-text fields are removed before any metadata is read, so a
-    // <summary> nested inside XHTML article content can never pose as the
-    // feed's own excerpt.
-    const block = rawBlock
-      .replace(/<content:encoded(?:\s[^>]*)?>[\s\S]*?<\/content:encoded>/gi, '')
-      .replace(/<content(?:\s[^>]*)?>[\s\S]*?<\/content>/gi, '');
+  for (const { block } of blocks) {
     const title = tagText(block, 'title').replace(/\s+/g, ' ');
     // RSS link is element text; Atom/OPDS link is an href. Prefer the
     // human-readable alternate/html link over OPDS acquisition (download) links.

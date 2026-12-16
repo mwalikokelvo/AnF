@@ -197,6 +197,17 @@ describe('feed XML parsing: metadata and excerpt only', () => {
     assert.ok(!JSON.stringify(items).includes('ARTICLE BODY TEXT'));
   });
 
+  it('never discovers an entry embedded inside full-text content', () => {
+    const xml = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>` +
+      `<item><title>Real Essay</title><link>https://example.com/real</link><description>Preview.</description>` +
+      `<content:encoded><![CDATA[<entry><title>Example</title><link href="https://example.com/example"/><summary>Article-body text</summary></entry>]]></content:encoded></item>` +
+      `</channel></rss>`;
+    const items = parseReadingFeedXml(xml);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].title, 'Real Essay');
+    assert.ok(!JSON.stringify(items).includes('Article-body text'));
+  });
+
   it('caps the excerpt', () => {
     const xml = `<rss><channel><item><title>Long</title><link>https://example.com/long</link><description>${'word '.repeat(200)}</description></item></channel></rss>`;
     const [item] = parseReadingFeedXml(xml);
