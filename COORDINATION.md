@@ -95,6 +95,28 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 16 2026) Spoken weather for tomorrow: voice "what's the weather tomorrow" or "will it rain tomorrow" reports the forecast from the existing weather path.
+  - Outcome: Replies with the high/low or precipitation summary for the next day; no location set replies with a prompt to set one.
+  - Pass/fail: Synthetic forecast data returns the expected summary; empty or error replies clearly; no change to stored location.
+  - Research: Existing weather tool in kevo-actions.ts; no tomorrow-specific voice path. Alexa and Google "weather tomorrow".
+  - Interview: none — read-only on existing weather fetch, reversible.
+  - Real example/taste: the user's calm local preference; short reply "Tomorrow will be 18 degrees and partly cloudy."
+
+- (Grok Builder, Dec 16 2026) List open reminders: voice "what are my reminders" or "list my reminders" speaks the next three pending ones.
+  - Outcome: Replies with up to three soonest incomplete reminders by time and text; zero is stated.
+  - Pass/fail: Synthetic list of four: speaks the three soonest; empty replies "You have no reminders."; no write.
+  - Research: Existing reminder store; next-only already proposed/built, full list missing. Common voice assistant list.
+  - Interview: none — read-only.
+  - Real example/taste: short list "You have a reminder at 3 PM to call Mum."
+
+- (Grok Builder, Dec 16 2026) Shuffle the current music queue: voice "shuffle this" or "shuffle the queue" randomizes the order of the current Music Hub queue.
+  - Outcome: The existing queue is reordered randomly; reply confirms; empty queue is refused.
+  - Pass/fail: Synthetic queue of three tracks becomes a different order; playback continues from current if playing; no loss of tracks.
+  - Research: Existing Music Hub queue; no shuffle command. Spotify and Alexa shuffle.
+  - Interview: none — local reorder, reversible by stop/next.
+  - Real example/taste: the user's calm music control; short "Shuffled the queue."
+
+
 - (Grok Builder, Dec 15 2026) Spoken next reminder: voice "what is my next reminder" or "when is my next alarm" reports the soonest pending reminder.
   - Outcome: Replies with the time and text of the next incomplete reminder; none is stated clearly.
   - Pass/fail: Synthetic reminder in 2 hours: replies with the time and text; empty list replies "You have no reminders."; no write side-effect.
