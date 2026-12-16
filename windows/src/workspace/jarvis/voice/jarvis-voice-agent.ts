@@ -39,6 +39,15 @@ import { isStatusRequest, statusReply } from './kevo-status';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { fetchHackerNewsTop, isHackerNewsRequest } from './kevo-hacker-news';
+import {
+  addUserReadingFeed,
+  fetchReadingBriefing,
+  formatReadingSources,
+  isReadingBriefingRequest,
+  isReadingSourcesRequest,
+  parseAddReadingFeed,
+  readingSourceNameFromRequest,
+} from './kevo-reading-sources';
 import { getCryptoPrice, isCryptoRequest } from './kevo-crypto';
 import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { getSportsScores, isSportsRequest } from './kevo-sports';
@@ -1633,6 +1642,28 @@ export class JarvisVoiceAgent {
         () => todayInHistory(),
         (events) => (events ? `On this day in history: ${events}` : 'I could not find any recorded historical events for today, sir.')
       );
+    }
+
+    // Reading sources catalogue (offline) and the morning reading briefing
+    // from feeds the user added themselves (online, behind the switch).
+    const addFeed = parseAddReadingFeed(text);
+    if (addFeed) {
+      try {
+        const feed = addUserReadingFeed(addFeed.url);
+        return { handled: true, actionName: 'reading_sources', speechReply: `Added ${feed.name} to your reading feeds, sir. Say "morning reading briefing" and I will brief you from it.`, status: 'success', verified: true, data: { feed: { name: feed.name } } };
+      } catch (err) {
+        return { handled: true, actionName: 'reading_sources', speechReply: err instanceof Error ? err.message : 'I could not add that feed, sir.', status: 'failure', verified: false };
+      }
+    }
+    if (isReadingSourcesRequest(lower)) {
+      return { handled: true, actionName: 'reading_sources', speechReply: formatReadingSources(readingSourceNameFromRequest(lower)), status: 'success', verified: true };
+    }
+    if (isReadingBriefingRequest(lower)) {
+      if (!this.context.onlineLookupsEnabled?.()) return { handled: true, actionName: 'reading_sources', speechReply: ONLINE_LOOKUPS_OFF, status: 'failure', verified: false, reason: 'ONLINE_LOOKUPS_OFF' };
+      const asked = this.generation;
+      const briefing = await fetchReadingBriefing();
+      if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
+      return { handled: true, actionName: 'reading_sources', speechReply: briefing.speech, status: briefing.ok ? 'success' : 'failure', verified: briefing.ok, data: briefing.items.length ? { items: briefing.items } : undefined };
     }
 
     // Online, behind the online lookups switch: Hacker News top stories.

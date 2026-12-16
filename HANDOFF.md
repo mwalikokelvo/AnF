@@ -2565,3 +2565,7 @@ Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.
 - UNVERIFIED until CI + laptop real-load retest on the merged portable. No release triggered.
 
 - Dec 13 2026: YouTube embed lane (kevo/youtube-embed-lane) — embed-only playback, shelves, My picks queue; tsc clean, 1780 tests pass, desktop+mobile screenshots in workspace/anf-youtube-lane-dec13. No release, 0.1.67 gate untouched.
+
+## 2026-12-16 - Reading sources catalogue + user-feed briefing (Kevo, `kevo/reading-sources`)
+- New `kevo-reading-sources.ts`: Aeon/Substack/Project Gutenberg/Instapaper catalogue (what, free/paid, feed pattern, terms), user-added https feeds only (local store, private feed URLs never spoken/exported), RSS/Atom/OPDS metadata+excerpt parser that never reads full-text fields, morning briefing/top essay, and OPML/CSV/JSON send-to-AnFBooks queue export. Wired into the voice dispatcher and the `reading_sources` tool action; desktop fetch via Rust safe_fetch kind `feed`.
+- Verification: `npx tsc --noEmit` clean; full `npm test` 2113 passed / 0 failed (14 new); `npx vite build` ok; check-release/verify-contracts/check-styles ok. UNVERIFIED on a real desktop/device; no release triggered.
