@@ -1059,7 +1059,9 @@ export class JarvisVoiceAgent {
       lower.includes('what is the date') ||
       lower.includes("what's the date") ||
       lower.includes('tell me the date') ||
-      lower.includes("tell me today's date")
+      lower.includes("tell me today's date") ||
+      lower.includes('date in words') ||
+      lower.includes('date in full')
     ) {
       return { handled: true, actionName: 'tell_date', speechReply: speakDate() };
     }
@@ -2132,6 +2134,24 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'snooze_reminder', speechReply: "There's nothing to snooze.", status: 'failure', verified: false };
       }
       return { handled: true, actionName: 'snooze_reminder', speechReply: 'Snoozing reminders is not available right now, sir.', status: 'failure', verified: false };
+    }
+
+    // Spoken next reminder: "what is my next reminder" or "when is my next alarm".
+    if (/^(?:what(?:'s| is) my next (?:reminder|alarm)|when is my next (?:reminder|alarm))$/i.test(text.trim())) {
+      const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
+      return { handled: true, actionName: 'next_reminder', speechReply: formatNextReminderReply(nextReminder(reminders || [])), status: 'success', verified: true };
+    }
+
+    // Pause music for a spoken number of minutes: "pause for 5 minutes".
+    const pauseFor = /^(?:please\s+)?pause(?: the music)? for (\d+) minutes?$/i.exec(text.trim());
+    if (pauseFor) {
+      const mins = parseInt(pauseFor[1], 10);
+      if (mins > 0 && mins < 120) {
+        if (this.context.pauseMusic) this.context.pauseMusic();
+        setTimeout(() => { if (this.context.resumeMusic) this.context.resumeMusic(); }, mins * 60 * 1000);
+        return { handled: true, actionName: 'pause_for', speechReply: `Paused for ${mins} minutes, sir.`, status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'pause_for', speechReply: 'Please say a number of minutes between 1 and 120, sir.', status: 'failure', verified: false };
     }
 
     // The play queue: "add Hello to the queue", "play Hello next", "what's next", "clear the queue".
