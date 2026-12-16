@@ -264,6 +264,16 @@ export async function removeUserReadingFeed(target: string): Promise<boolean> {
 }
 
 /**
+ * The request as it may be logged or shown: an "add reading feed" address can
+ * be a private credential, so it is replaced before the command desk writes
+ * its request/TTFS log lines or action history. Other text is untouched.
+ */
+export function redactReadingFeedAddress(text: string): string {
+  if (!/add (?:a )?reading feed/i.test(text)) return text;
+  return text.replace(/https:\/\/\S+/gi, '[private feed address]');
+}
+
+/**
  * "add reading feed https://…" from the original (not lower-cased) text, so a
  * case-sensitive feed path or private token survives. Null for anything else.
  */

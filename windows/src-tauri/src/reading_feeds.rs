@@ -1,8 +1,10 @@
 //! The user's reading feeds, stored native-side only.
 //!
 //! A user-added feed address can be a credential in itself (for example a
-//! private read-later list feed), so the whole registry lives in the OS
-//! credential store under one key and the webview never reads it back: it
+//! private read-later list feed), so the registry lives in the OS credential
+//! store — one bounded entry per feed slot, because Windows Credential
+//! Manager caps a single password at 2,560 UTF-16 bytes — and the webview
+//! never reads it back: it
 //! can add a feed, list names/ids, remove one, and ask for a feed's XML by
 //! id. Fetching goes through `safe_fetch` (https, public hosts, capped).
 
@@ -11,9 +13,17 @@ use serde::{Deserialize, Serialize};
 use crate::safe_fetch::{fetch::fetch, policy::Kind};
 use crate::secrets;
 
-const KEY: &str = "reading-feeds";
+/// Legacy single-entry registry key, read once for migration then cleared.
+const LEGACY_KEY: &str = "reading-feeds";
 const MAX_FEEDS: usize = 20;
 const MAX_NAME_CHARS: usize = 80;
+/// One feed's JSON must fit a Windows credential password (1,280 UTF-16
+/// code units); keep a margin and refuse longer addresses plainly.
+const MAX_STORED_CHARS: usize = 1_200;
+
+fn slot_key(slot: usize) -> String {
+    format!("reading-feed-{}", slot + 1)
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 struct StoredFeed {
@@ -30,21 +40,44 @@ pub struct FeedSummary {
 }
 
 fn load() -> Vec<StoredFeed> {
-    secrets::get(KEY)
-        .and_then(|raw| serde_json::from_str::<Vec<StoredFeed>>(&raw).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|f| validate_feed_url(&f.url).is_ok())
-        .take(MAX_FEEDS)
-        .collect()
+    let mut feeds: Vec<StoredFeed> = Vec::new();
+    for slot in 0..MAX_FEEDS {
+        if let Some(feed) = secrets::get(&slot_key(slot))
+            .and_then(|raw| serde_json::from_str::<StoredFeed>(&raw).ok())
+            .filter(|f| validate_feed_url(&f.url).is_ok())
+        {
+            if !feeds.iter().any(|f: &StoredFeed| f.url == feed.url) {
+                feeds.push(feed);
+            }
+        }
+    }
+    // Migrate the legacy single-entry registry if it is still around.
+    if let Some(raw) = secrets::get(LEGACY_KEY) {
+        if let Ok(legacy) = serde_json::from_str::<Vec<StoredFeed>>(&raw) {
+            for feed in legacy.into_iter().filter(|f| validate_feed_url(&f.url).is_ok()) {
+                if feeds.len() < MAX_FEEDS && !feeds.iter().any(|f| f.url == feed.url) {
+                    feeds.push(feed);
+                }
+            }
+        }
+    }
+    feeds
 }
 
 fn save(feeds: &[StoredFeed]) -> Result<(), String> {
-    if feeds.is_empty() {
-        return secrets::clear(KEY);
+    for slot in 0..MAX_FEEDS {
+        match feeds.get(slot) {
+            Some(feed) => {
+                let raw = serde_json::to_string(feed).map_err(|e| e.to_string())?;
+                if raw.chars().count() > MAX_STORED_CHARS {
+                    return Err("That feed address is too long to keep in the credential store.".to_string());
+                }
+                secrets::set(&slot_key(slot), &raw)?;
+            }
+            None => secrets::clear(&slot_key(slot))?,
+        }
     }
-    let raw = serde_json::to_string(feeds).map_err(|e| e.to_string())?;
-    secrets::set(KEY, &raw)
+    secrets::clear(LEGACY_KEY)
 }
 
 fn validate_feed_url(input: &str) -> Result<String, String> {
@@ -87,6 +120,10 @@ fn add_to(feeds: &mut Vec<StoredFeed>, name: Option<String>, url_input: &str) ->
         return Err(format!("You already have {MAX_FEEDS} reading feeds. Remove one before adding another."));
     }
     let feed = StoredFeed { id: next_id(feeds), name, url };
+    let stored = serde_json::to_string(&feed).map_err(|e| e.to_string())?;
+    if stored.chars().count() > MAX_STORED_CHARS {
+        return Err("That feed address is too long to keep in the credential store.".to_string());
+    }
     let summary = FeedSummary { id: feed.id.clone(), name: feed.name.clone() };
     feeds.push(feed);
     Ok(summary)
@@ -170,6 +207,14 @@ mod tests {
         ] {
             assert!(add_to(&mut feeds, None, bad).is_err(), "{bad}");
         }
+        assert!(feeds.is_empty());
+    }
+
+    #[test]
+    fn refuses_addresses_too_long_for_one_credential_entry() {
+        let mut feeds = Vec::new();
+        let long = format!("https://example.com/rss/{}", "a".repeat(1_300));
+        assert!(add_to(&mut feeds, None, &long).is_err());
         assert!(feeds.is_empty());
     }
 

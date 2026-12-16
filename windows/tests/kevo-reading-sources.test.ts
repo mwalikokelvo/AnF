@@ -11,6 +11,7 @@ import {
   normalizeUserFeedUrl,
   parseAddReadingFeed,
   parseReadingFeedXml,
+  redactReadingFeedAddress,
   READING_SOURCES,
   removeUserReadingFeed,
   userReadingFeeds,
@@ -142,6 +143,11 @@ describe('user-added feeds only', () => {
     const parsed = parseAddReadingFeed('Add reading feed https://www.instapaper.com/rss/AbC123xYz');
     assert.equal(parsed?.url, 'https://www.instapaper.com/rss/AbC123xYz');
     assert.equal(parseAddReadingFeed('add reading to my habits'), null);
+    assert.equal(
+      redactReadingFeedAddress('add reading feed https://www.instapaper.com/rss/SecretToken123'),
+      'add reading feed [private feed address]',
+    );
+    assert.equal(redactReadingFeedAddress('open https://example.com/article'), 'open https://example.com/article');
   });
 });
 
