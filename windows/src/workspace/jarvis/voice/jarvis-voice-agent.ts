@@ -77,7 +77,9 @@ import {
   removeFromShoppingList,
 } from './kevo-shopping';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
-import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
+import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList, getTodoItems } from './kevo-todo-list';
+import { cleanSpokenTitle } from './kevo-clean-title';
+import { hideCurrentSong, filterHidden } from './kevo-hide-song';
 import {
   addHabit,
   checkHabit,
@@ -713,6 +715,13 @@ export class JarvisVoiceAgent {
       return done(about ? 'create_reminder' : 'timer_set', about ? `I will remind you in ${duration.label}.` : `Timer set for ${duration.label}${name ? ` for the ${name}` : ''}.`);
     }
 
+
+    // Spoken count of pending to-dos: "how many to-dos do I have", "how many items on my list".
+    if (/\bhow many (?:to-?dos|todos|items) (?:do i have|on my list)\b/i.test(lower)) {
+      const open = getTodoItems(false).length;
+      const reply = open === 0 ? 'You have no to-dos, sir.' : `You have ${open} to-do${open === 1 ? '' : 's'}, sir.`;
+      return { handled: true, actionName: 'todo_count', speechReply: reply, status: 'success', verified: true, data: { count: open } };
+    }
 
     // Spoken current volume level: "what is the volume", "what volume is it at".
     if (/\bwhat(?:'s| is) the volume\b|\bwhat volume is it at\b/i.test(lower)) {
@@ -1938,12 +1947,22 @@ export class JarvisVoiceAgent {
       };
     }
 
+    // Hide this song for a month: skips it in shuffle, mixes and radio for 30 days.
+    if (/\bhide (?:this|the) (?:song|track)\b|\bhide (?:it|this) for a month\b/i.test(lower)) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+      if (!track || !track.title) {
+        return { handled: true, actionName: 'hide_song', speechReply: 'Nothing is playing to hide, sir.', status: 'failure', verified: false };
+      }
+      const reply = hideCurrentSong(track.title, track.artist);
+      return { handled: true, actionName: 'hide_song', speechReply: reply, status: 'success', verified: true, data: { title: track.title } };
+    }
+
     // Play a random song from the library: "play a random song", "play something random".
     if (/\bplay (?:a |an )?random (?:song|track)\b|\bplay something random\b/i.test(lower)) {
       if (!this.context.playTracks || !this.context.getMusicLibrary) {
         return { handled: true, actionName: 'music_random', speechReply: 'A random song needs the Music Hub library, which is not available right now, sir.', status: 'failure', verified: false };
       }
-      const library = this.context.getMusicLibrary();
+      const library = filterHidden(this.context.getMusicLibrary());
       if (!library.length) {
         return { handled: true, actionName: 'music_random', speechReply: 'There is nothing to play in the library, sir.', status: 'failure', verified: false };
       }
@@ -1952,7 +1971,7 @@ export class JarvisVoiceAgent {
       if (!played.ok) {
         return { handled: true, actionName: 'music_random', speechReply: 'I picked a song, sir, but the Music Hub could not play it.', status: 'failure', verified: false };
       }
-      return { handled: true, actionName: 'music_random', speechReply: `Playing a random song: ${pick.title}${pick.artist ? ' by ' + pick.artist : ''}.`, status: 'success', verified: true, data: { title: pick.title } };
+      return { handled: true, actionName: 'music_random', speechReply: `Playing a random song: ${cleanSpokenTitle(pick.title)}${pick.artist ? ' by ' + cleanSpokenTitle(pick.artist) : ''}.`, status: 'success', verified: true, data: { title: pick.title } };
     }
 
     // "Play something like this", "recommend some music like this": similar tracks from the Music Hub library.

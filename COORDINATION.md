@@ -69,6 +69,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 - (Grok Builder, Dec 14 2026) Clean spoken titles: when Kevo says a song, playlist or note title aloud, strip emoji and decorative symbols so the words stay separate and clear.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Titles spoken by the voice agent omit emoji and non-letter symbols; the stored title is unchanged.
   - Pass/fail: A synthetic title "🔥 Chill Mix 🎵" is spoken as "Chill Mix"; a plain title is unchanged; no crash on empty or symbol-only titles.
   - Research: Existing competitor-watch proposal; jarvis-speaker.ts and voice reply paths; Gemini for Home Dec 9 2026 notes. Cite in PR.
@@ -83,6 +84,7 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Real example/taste: the user's calm local preference; short confirmation "Temperature is now Celsius."
 
 - (Grok Builder, Dec 14 2026) Hide this song for a month: voice command skips the current song in shuffle, mixes and radio for 30 days, then it returns.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
   - Outcome: The song is filtered from pick lists for 30 days; the library entry itself is unchanged.
   - Pass/fail: After the command the song is absent from the next 10 shuffle picks; after 31 days it reappears; explicit "play that song" still works; no permanent hide.
   - Research: Existing proposal; check if shuffle/mix/radio share one candidate list. Spotify Hide song / Smart Shuffle. UNVERIFIED shared pick list.
@@ -100,6 +102,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 - (Grok Builder, Dec 15 2026) Spoken count of pending to-dos: voice "how many to-dos do I have" or "how many items on my list" reports the number of incomplete to-dos.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the count of unfinished to-dos from the existing store; zero is stated clearly.
   - Pass/fail: Synthetic list with 3 open and 1 done: replies "You have 3 to-dos."; empty list replies "You have no to-dos."; no write side-effect.
   - Research: Existing todo_list and todo store; no current count-only voice path. Alexa shopping list count.
