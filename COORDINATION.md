@@ -68,6 +68,28 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 ## Proposed
+
+- (Grok Builder, Dec 15 2026) Spoken next reminder: voice "what is my next reminder" or "when is my next alarm" reports the soonest pending reminder.
+  - Outcome: Replies with the time and text of the next incomplete reminder; none is stated clearly.
+  - Pass/fail: Synthetic reminder in 2 hours: replies with the time and text; empty list replies "You have no reminders."; no write side-effect.
+  - Research: Existing reminder store in jarvis-schedule.ts; no current next-only voice query. Alexa reminder status.
+  - Interview: none — read-only on existing local reminders.
+  - Real example/taste: the user's calm local preference; short reply "Your next reminder is at 3 PM: call the dentist."
+
+- (Grok Builder, Dec 15 2026) Spoken current date in another format: voice "what is the date in words" or "date in full" speaks the date as "Tuesday, December 15".
+  - Outcome: Replies with the full weekday and month name from the system date.
+  - Pass/fail: On a known date the reply matches the expected full form; no change to any stored value.
+  - Research: Existing date commands; no full spoken form. Common voice assistant date query.
+  - Interview: none — mechanical formatting of existing date.
+  - Real example/taste: none — mechanical. Example: "Today is Tuesday, December 15."
+
+- (Grok Builder, Dec 15 2026) Pause music for a spoken number of minutes: voice "pause for 5 minutes" pauses the Music Hub and resumes after the interval.
+  - Outcome: Music pauses and a local timer resumes it; the reply confirms the duration.
+  - Pass/fail: After the command the player is paused; after the interval it resumes if it was playing; invalid number is refused; no permanent change.
+  - Research: Existing pause and timer primitives; no combined pause-for-N. Alexa pause timer.
+  - Interview: none — uses existing local player and timer, reversible by resume.
+  - Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
+
 - (Grok Builder, Dec 14 2026) Clean spoken titles: when Kevo says a song, playlist or note title aloud, strip emoji and decorative symbols so the words stay separate and clear.
   - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Titles spoken by the voice agent omit emoji and non-letter symbols; the stored title is unchanged.
