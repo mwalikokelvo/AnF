@@ -90,6 +90,8 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Real example/taste: none — mechanical. Confirmation "Hidden for a month."
 
 - (Grok Builder, Dec 15 2026) Play a random song from the library: voice "play a random song" or "play something random" starts a random track from the local Music Hub library.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
+
   - Outcome: A random library track begins playing; the reply names it.
   - Pass/fail: Synthetic library of three tracks: the command starts one of them and names it; empty library replies that there is nothing to play; no crash on missing player.
   - Research: Existing music_play and Music Hub queue; no current pure random pick command. Alexa and Spotify "play a random song". Local only.

@@ -1926,6 +1926,23 @@ export class JarvisVoiceAgent {
       };
     }
 
+    // Play a random song from the library: "play a random song", "play something random".
+    if (/\bplay (?:a |an )?random (?:song|track)\b|\bplay something random\b/i.test(lower)) {
+      if (!this.context.playTracks || !this.context.getMusicLibrary) {
+        return { handled: true, actionName: 'music_random', speechReply: 'A random song needs the Music Hub library, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const library = this.context.getMusicLibrary();
+      if (!library.length) {
+        return { handled: true, actionName: 'music_random', speechReply: 'There is nothing to play in the library, sir.', status: 'failure', verified: false };
+      }
+      const pick = library[Math.floor(Math.random() * library.length)];
+      const played = await this.context.playTracks([pick]);
+      if (!played.ok) {
+        return { handled: true, actionName: 'music_random', speechReply: 'I picked a song, sir, but the Music Hub could not play it.', status: 'failure', verified: false };
+      }
+      return { handled: true, actionName: 'music_random', speechReply: `Playing a random song: ${pick.title}${pick.artist ? ' by ' + pick.artist : ''}.`, status: 'success', verified: true, data: { title: pick.title } };
+    }
+
     // "Play something like this", "recommend some music like this": similar tracks from the Music Hub library.
     // Before the music commands below, or "play something like this" would be heard as a search for that phrase.
     if (isRecommendRequest(lower)) {
