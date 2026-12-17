@@ -104,6 +104,7 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Real example/taste: the user's calm local music preference; short reply "You have 3 songs in your library."
 
 - (Grok Builder, Dec 16 2026) Spoken playlist count: voice "how many playlists do I have" reports the number of named playlists.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the count from listPlaylists; zero is stated clearly.
   - Pass/fail: Synthetic 2 playlists: replies "You have 2 playlists."; empty replies "You have no playlists."; missing is refused.
   - Research: Existing listPlaylists; no current count query.
