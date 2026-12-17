@@ -56,7 +56,7 @@ pub trait AccessibilityBackend {
     fn snapshot(&self) -> DeskSnapshot;
     /// Invoke one control by id. `expected` is the bounds the user approved;
     /// drift beyond tolerance refuses instead of acting on a moved target.
-    fn invoke(&self, id: &str, expected: &Bounds) -> Result<String, String>;
+    fn invoke(&self, id: &str, name: &str, role: &str, window_id: &str, expected: &Bounds) -> Result<String, String>;
 }
 
 pub fn drifted(a: &Bounds, b: &Bounds, tolerance_px: f64) -> bool {
@@ -67,12 +67,20 @@ pub fn drifted(a: &Bounds, b: &Bounds, tolerance_px: f64) -> bool {
 }
 
 /// Shared invoke guard every backend runs before touching the OS.
-pub fn guard_invoke(controls: &[DeskControl], id: &str, expected: &Bounds) -> Result<DeskControl, String> {
+pub fn guard_invoke(controls: &[DeskControl], id: &str, name: &str, role: &str, window_id: &str, expected: &Bounds) -> Result<DeskControl, String> {
+    if ![expected.x, expected.y, expected.w, expected.h].iter().all(|v| v.is_finite()) {
+        return Err("invalid target bounds; nothing happened".into());
+    }
     let control = controls
         .iter()
         .find(|c| c.id == id)
         .ok_or_else(|| "control no longer present; nothing happened".to_string())?;
-    if !control.eligible() {
+    // Approval is bound to identity, not just position: a same-rect swap
+    // (Cancel -> Delete) must refuse, never invoke the unapproved control.
+    if control.name != name || control.role != role || control.window_id != window_id {
+        return Err("target changed since approval; nothing happened".into());
+    }
+    if !control.eligible() || !control.invokable {
         return Err("control is not an eligible target; nothing happened".into());
     }
     if drifted(&control.bounds, expected, 24.0) {
@@ -97,8 +105,8 @@ impl AccessibilityBackend for MockBackend {
             controls: self.controls.clone(),
         }
     }
-    fn invoke(&self, id: &str, expected: &Bounds) -> Result<String, String> {
-        let control = guard_invoke(&self.controls, id, expected)?;
+    fn invoke(&self, id: &str, name: &str, role: &str, window_id: &str, expected: &Bounds) -> Result<String, String> {
+        let control = guard_invoke(&self.controls, id, name, role, window_id, expected)?;
         Ok(format!("invoked {}", control.name))
     }
 }
@@ -143,7 +151,14 @@ mod native {
 
     fn convert(el: &IUIAutomationElement, index: usize, window_id: &str) -> Option<DeskControl> {
         unsafe {
-            let name = el.CurrentName().ok()?.to_string();
+            let password = el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true);
+            let control_type_pre = el.CurrentControlType().ok()?.0;
+            let editable = matches!(control_type_pre, 50003 | 50004 | 50030);
+            let name = if password || editable {
+                String::new() // never expose typed-field names/content to JS
+            } else {
+                el.CurrentName().ok()?.to_string()
+            };
             let rect = el.CurrentBoundingRectangle().ok()?;
             let control_type = el.CurrentControlType().ok()?.0;
             let invokable = el
@@ -161,8 +176,8 @@ mod native {
                     h: (rect.bottom - rect.top) as f64,
                 },
                 enabled: el.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(false),
-                editable: control_type == 50004,
-                password: el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false),
+                editable,
+                password,
                 invokable,
                 window_id: window_id.into(),
             })
@@ -216,10 +231,10 @@ mod native {
                 },
             }
         }
-        fn invoke(&self, id: &str, expected: &Bounds) -> Result<String, String> {
+        fn invoke(&self, id: &str, name: &str, role: &str, window_id: &str, expected: &Bounds) -> Result<String, String> {
             let pairs = elements()?;
             let controls: Vec<DeskControl> = pairs.iter().map(|(c, _)| c.clone()).collect();
-            let control = guard_invoke(&controls, id, expected)?;
+            let control = guard_invoke(&controls, id, name, role, window_id, expected)?;
             let (_, el) = pairs
                 .into_iter()
                 .find(|(c, _)| c.id == id)
@@ -270,7 +285,7 @@ mod native {
                 controls: Vec::new(),
             }
         }
-        fn invoke(&self, _id: &str, _expected: &Bounds) -> Result<String, String> {
+        fn invoke(&self, _id: &str, _name: &str, _role: &str, _window_id: &str, _expected: &Bounds) -> Result<String, String> {
             Err("AT-SPI invoke not wired yet; nothing happened".into())
         }
     }
@@ -294,25 +309,52 @@ mod native {
                 controls: Vec::new(),
             }
         }
-        fn invoke(&self, _id: &str, _expected: &Bounds) -> Result<String, String> {
+        fn invoke(&self, _id: &str, _name: &str, _role: &str, _window_id: &str, _expected: &Bounds) -> Result<String, String> {
             Err("no native accessibility backend; nothing happened".into())
         }
     }
 }
 
 #[tauri::command]
-pub fn desk_snapshot() -> DeskSnapshot {
-    native::NativeBackend.snapshot()
+pub async fn desk_snapshot() -> DeskSnapshot {
+    tauri::async_runtime::spawn_blocking(|| native::NativeBackend.snapshot())
+        .await
+        .unwrap_or_else(|_| DeskSnapshot {
+            backend: "unavailable".into(),
+            available: false,
+            note: "snapshot task failed; nothing happened".into(),
+            controls: Vec::new(),
+        })
 }
 
-/// Acts only on explicit `approve == true` from the pill confirm; the
-/// shared TS session owns mode/approval-class/countdown policy.
+/// Two independent approvals: pill confirm (`approve`) AND the native HUD
+/// gate (`kevo_approval::ask`, 60 s deny), so JS alone can never click.
+/// Identity (name/role/window) is re-verified natively before acting.
 #[tauri::command]
-pub fn desk_invoke(id: String, approve: bool, x: f64, y: f64, w: f64, h: f64) -> Result<String, String> {
+pub async fn desk_invoke(
+    app: tauri::AppHandle,
+    id: String,
+    approve: bool,
+    name: String,
+    role: String,
+    window_id: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) -> Result<String, String> {
     if !approve {
         return Err("not approved; nothing happened".into());
     }
-    native::NativeBackend.invoke(&id, &Bounds { x, y, w, h })
+    let summary = format!("Desk: invoke \u{201c}{name}\u{201d} ({role}) in the foreground window?");
+    if !crate::kevo_approval::ask(&app, "desk-invoke", &summary).await {
+        return Err("not approved on the HUD card; nothing happened".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        native::NativeBackend.invoke(&id, &name, &role, &window_id, &Bounds { x, y, w, h })
+    })
+    .await
+    .map_err(|e| format!("invoke task failed, not retried: {e}"))?
 }
 
 #[cfg(test)]
@@ -342,11 +384,14 @@ mod tests {
         let snap = backend.snapshot();
         assert!(snap.available && snap.controls.len() == 2);
         let bounds = Bounds { x: 10.0, y: 10.0, w: 80.0, h: 30.0 };
-        assert_eq!(backend.invoke("search", &bounds).unwrap(), "invoked Search");
-        assert!(backend.invoke("pw", &bounds).is_err());
-        assert!(backend.invoke("gone", &bounds).is_err());
-        let moved = Bounds { x: 300.0, ..bounds };
-        assert!(backend.invoke("search", &moved).is_err());
+        assert_eq!(backend.invoke("search", "Search", "button", "w1", &bounds).unwrap(), "invoked Search");
+        assert!(backend.invoke("pw", "", "button", "w1", &bounds).is_err());
+        assert!(backend.invoke("gone", "Gone", "button", "w1", &bounds).is_err());
+        let moved = Bounds { x: 300.0, ..bounds.clone() };
+        assert!(backend.invoke("search", "Search", "button", "w1", &moved).is_err());
+        // Same-rect identity swap refuses.
+        assert!(backend.invoke("search", "Delete", "button", "w1", &bounds).is_err());
+        assert!(backend.invoke("search", "Search", "button", "other", &bounds).is_err());
     }
 
     #[test]

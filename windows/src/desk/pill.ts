@@ -17,7 +17,7 @@ export function nativeDeskBackend(): DeskBackend {
     return {
       snapshot: async () => JSON.parse(android.deskSnapshot()),
       invoke: async (id, approve, c) =>
-        android.deskInvoke(id, approve, c.bounds.x, c.bounds.y, c.bounds.w, c.bounds.h),
+        android.deskInvoke(id, approve, c.name, c.role, c.windowId ?? '', c.bounds.x, c.bounds.y, c.bounds.w, c.bounds.h),
     };
   }
   return {
@@ -28,7 +28,7 @@ export function nativeDeskBackend(): DeskBackend {
     invoke: async (id, approve, c) => {
       const { invoke } = await import('@tauri-apps/api/core');
       return invoke('desk_invoke', {
-        id, approve, x: c.bounds.x, y: c.bounds.y, w: c.bounds.w, h: c.bounds.h,
+        id, approve, name: c.name, role: c.role, windowId: c.windowId ?? '', x: c.bounds.x, y: c.bounds.y, w: c.bounds.w, h: c.bounds.h,
       });
     },
   };
@@ -64,9 +64,14 @@ export function mountDeskPill(root: HTMLElement, backend: DeskBackend = nativeDe
     (el('mode') as HTMLSelectElement).value = snap.mode;
     el('approve').hidden = snap.state !== 'confirm';
     el('deny').hidden = snap.state !== 'confirm';
-    el('badges').innerHTML = snap.badges
-      .map((b) => `<li><button type="button" data-badge="${b.n}">${b.n}. ${b.name.replace(/[<>&"]/g, '')}</button></li>`)
-      .join('');
+    el('badges').replaceChildren(...snap.badges.map((b) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.dataset.badge = String(b.n);
+      btn.textContent = `${b.n}. ${b.name}`;
+      li.appendChild(btn);
+      return li;
+    }));
     el('badges').querySelectorAll<HTMLButtonElement>('[data-badge]').forEach((btn) => {
       btn.onclick = () => {
         const badge = session.selectBadge(Number(btn.dataset.badge));

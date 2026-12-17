@@ -128,6 +128,7 @@ export class DeskSession {
 
   /** Plan one action. Returns the step; approval-class parks in confirm. */
   plan(title: string, controls: DeskControl[], query?: string): DeskStep {
+    if (this.state === 'confirm') return this.steps[0]; // pending approval is never silently replaced
     const target = resolveTarget(controls, query ?? title);
     const step: DeskStep = {
       title, controlId: target.control?.id, kind: target.kind,
@@ -137,9 +138,8 @@ export class DeskSession {
     if (step.approvalClass || this.acts) {
       this.state = 'confirm';
       this.confirmExpiry = this.now() + 30_000;
-      this.note = step.approvalClass
-        ? 'Needs your approval before anything happens.'
-        : 'Check the plan, then approve.';
+      const targetName = target.control?.name ?? 'no matched control';
+      this.note = `Approve: ${title} → ${targetName} (${step.kind})? Nothing happens until you approve.`;
     } else {
       this.state = 'planned';
       this.note = this.mode === 'guide' ? 'Highlighted only.' : 'Dry-run plan only.';

@@ -25,6 +25,7 @@ public class DeskAccessibilityService extends AccessibilityService {
   }
   @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
   @Override public void onInterrupt() { }
+  @Override public void onDestroy() { if (instance == this) instance = null; super.onDestroy(); }
 
   public static String snapshotJson() {
     DeskAccessibilityService service = instance;
@@ -79,13 +80,15 @@ public class DeskAccessibilityService extends AccessibilityService {
   }
 
   /** Approved invoke only; caller (pill confirm) owns approval policy. */
-  public static String invoke(String id, boolean approve, double x, double y, double w, double h) {
+  public static String invoke(String id, boolean approve, String name, String role, String windowId, double x, double y, double w, double h) {
     if (!approve) return "not approved; nothing happened";
+    if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(w) || !Double.isFinite(h)) return "invalid target bounds; nothing happened";
     DeskAccessibilityService service = instance;
     if (service == null || id == null || !id.startsWith("a11y-")) return "desk service unavailable; nothing happened";
     AccessibilityNodeInfo node = service.getRootInActiveWindow();
     if (node == null) return "no active window; nothing happened";
     String[] parts = id.substring(5).split("\\.");
+    if (parts.length < 2) return "root is not a target; nothing happened";
     try {
       for (int i = 1; i < parts.length; i++) {
         node = node.getChild(Integer.parseInt(parts[i]));
@@ -93,6 +96,14 @@ public class DeskAccessibilityService extends AccessibilityService {
       }
     } catch (Exception e) {
       return "control no longer present; nothing happened";
+    }
+    CharSequence desc = node.getContentDescription();
+    CharSequence text = node.getText();
+    String actualName = desc != null && desc.length() > 0 ? desc.toString() : text != null ? text.toString() : "";
+    String actualRole = node.getClassName() == null ? "control" : node.getClassName().toString();
+    if (!actualName.equals(name) || !actualRole.equals(role)
+        || !String.valueOf(node.getWindowId()).equals(windowId)) {
+      return "target changed since approval; nothing happened";
     }
     if (!node.isEnabled() || node.isEditable() || node.isPassword() || !node.isClickable()) {
       return "control is not an eligible target; nothing happened";
