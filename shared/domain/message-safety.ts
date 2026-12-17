@@ -33,7 +33,17 @@ export interface MessageVerdict {
   /** Plain words for the user. Never claims a message is safe. */
   summary: string;
   signals: Signal[];
-  authentication: { spf: AuthResult; dkim: AuthResult; dmarc: AuthResult; source: 'headers-as-provided' | 'not-provided' };
+  authentication: {
+    spf: AuthResult; dkim: AuthResult; dmarc: AuthResult;
+    source: 'headers-as-provided' | 'not-provided';
+    /** How many Authentication-Results headers were provided. This app
+     *  cannot tell which server wrote any of them, so more than one is
+     *  never silently collapsed to the first (or the rosiest). */
+    headerCount: number;
+    /** True when the provided headers disagree about a result. The
+     *  worst result is the one reported above. */
+    conflicting: boolean;
+  };
   /** What was missing, so a thin check cannot look thorough. */
   notChecked: string[];
 }
@@ -91,8 +101,18 @@ function editDistance(a: string, b: string): number {
   return row[b.length];
 }
 
-/** Why a domain looks like an imitation of a known one, or null. */
-export function lookalikeOf(domain: string, knownDomains: string[]): { known: string; why: string } | null {
+// Words a lure domain glues to a borrowed name. A name merely *inside*
+// another word is not borrowing: purchase/jpmorganchase are not chase,
+// pineapple is not apple.
+const LURE_WORDS = new Set(['secure','security','login','signin','verify','verification','support','account','accounts','update','alert','alerts','service','services','online','auth','billing','help','official','portal','my','app','web','mail','recovery','unlock','confirm','center','centre']);
+
+/** Why a domain looks like an imitation of a known one, or null.
+ *  Severity is honest about strength: dressing up letters or hiding the
+ *  real domain is high; a borrowed name at a label boundary is medium
+ *  (high with a lure word); bare letter-distance alone is only ever
+ *  medium/low, because apply is one letter from apple and is nobody's
+ *  imitation. */
+export function lookalikeOf(domain: string, knownDomains: string[]): { known: string; why: string; severity: Severity } | null {
   const d = domain.toLowerCase().replace(/\.$/, '');
   const reg = registrableDomain(d);
   // A domain the user really listed is never an imitation of another listed one.
@@ -103,15 +123,40 @@ export function lookalikeOf(domain: string, knownDomains: string[]): { known: st
     if (reg === known) continue; // the real thing, or a subdomain of it
     if (d === known || d.endsWith('.' + known)) continue;
     if (d.startsWith(known + '.') || d.includes('.' + known + '.'))
-      return { known, why: `"${known}" is only a subdomain label here — the site actually belongs to "${reg}"` };
+      return { known, severity: 'high', why: `"${known}" is only a subdomain label here — the site actually belongs to "${reg}"` };
     if (domainSkeleton(reg) === domainSkeleton(known))
-      return { known, why: `"${reg}" is dressed up to read as "${known}" (lookalike letters or letter swaps)` };
+      return { known, severity: 'high', why: `"${reg}" is dressed up to read as "${known}" (lookalike letters or letter swaps)` };
     const label = known.split('.')[0];
-    if (label.length >= 4 && reg.split('.')[0].includes(label))
-      return { known, why: `"${reg}" borrows the name "${label}" but is not "${known}"` };
-    const dist = editDistance(reg, known);
-    if (dist > 0 && dist <= 2 && known.length >= 6)
-      return { known, why: `"${reg}" is ${dist} letter${dist === 1 ? '' : 's'} away from "${known}"` };
+    const regLabel = reg.split('.')[0];
+    const suffix = reg.slice(regLabel.length);
+    if (label.length >= 4) {
+      if (regLabel === label)
+        return { known, severity: 'medium', why: `"${reg}" uses the exact name "${label}" under a different ending — it is not "${known}"` };
+      // Label boundary only: a whole hyphen segment, or the name glued
+      // to a lure word. Never a substring of an ordinary longer word.
+      const segments = regLabel.split('-');
+      if (segments.length > 1 && segments.includes(label)) {
+        const lure = segments.some((x) => x !== label && LURE_WORDS.has(x));
+        return { known, severity: lure ? 'high' : 'low',
+          why: lure ? `"${reg}" borrows the name "${label}" with a sign-in-style word attached, but is not "${known}"`
+                    : `"${reg}" contains the name "${label}" as one part of a hyphenated name. That can be innocent; it is still not "${known}"` };
+      }
+      const glued = regLabel.startsWith(label) ? regLabel.slice(label.length)
+        : regLabel.endsWith(label) ? regLabel.slice(0, -label.length) : '';
+      if (glued && LURE_WORDS.has(glued))
+        return { known, severity: 'high', why: `"${reg}" glues the name "${label}" to "${glued}", but is not "${known}"` };
+    }
+    // Bare letter-distance, labels only, and only for names long enough
+    // that neighbours are not mostly ordinary words. Same first and last
+    // letter (goggle/google, a transposed exmaple/example) is a medium
+    // hint; anything weaker is low and worded as possibly coincidence.
+    if (label.length >= 5 && suffix === known.slice(label.length)) {
+      const dist = editDistance(regLabel, label);
+      const anchored = regLabel[0] === label[0] && regLabel[regLabel.length - 1] === label[label.length - 1];
+      if (dist === 1 || (dist === 2 && label.length >= 7 && anchored))
+        return { known, severity: anchored ? 'medium' : 'low',
+          why: `"${reg}" is ${dist} letter${dist === 1 ? '' : 's'} away from "${known}"${anchored ? '' : ' — that alone can be coincidence, so read the address itself before trusting it'}` };
+    }
   }
   return null;
 }
@@ -120,23 +165,36 @@ export function lookalikeOf(domain: string, knownDomains: string[]): { known: st
 
 export function parseAuthentication(headers: string): MessageVerdict['authentication'] {
   const h = cap(headers);
-  if (!h.trim()) return { spf: 'unknown', dkim: 'unknown', dmarc: 'unknown', source: 'not-provided' };
+  if (!h.trim()) return { spf: 'unknown', dkim: 'unknown', dmarc: 'unknown', source: 'not-provided', headerCount: 0, conflicting: false };
   // Unfold continuation lines, then read only Authentication-Results /
   // Received-SPF. Anything absent stays 'unknown' — never inferred.
+  // These headers are a CLAIM in text the user pasted: a sender can forge
+  // them, and real mail often carries several from different hops. So
+  // every header is read, the worst result per method is reported (a
+  // forged pass placed first can never mask a fail behind it), and
+  // disagreement is flagged instead of silently picking one.
   const unfolded = h.replace(/\r?\n[ \t]+/g, ' ');
-  const authLines = unfolded.split(/\r?\n/).filter((l) => /^authentication-results\s*:/i.test(l)).join('; ');
-  const pick = (name: string): AuthResult => {
-    const m = authLines.match(new RegExp(`\\b${name}\\s*=\\s*(pass|fail|softfail|neutral|none|temperror|permerror)`, 'i'));
-    if (!m) return 'unknown';
-    const v = m[1].toLowerCase();
-    return v === 'temperror' || v === 'permerror' ? 'unknown' : (v as AuthResult);
+  const lines = unfolded.split(/\r?\n/);
+  const authLines = lines.filter((l) => /^authentication-results\s*:/i.test(l));
+  const WORST: AuthResult[] = ['fail', 'softfail', 'none', 'neutral', 'pass'];
+  let conflicting = false;
+  const combine = (values: AuthResult[]): AuthResult => {
+    const present = [...new Set(values.filter((v) => v !== 'unknown'))];
+    if (present.length > 1) conflicting = true;
+    return WORST.find((w) => present.includes(w)) ?? 'unknown';
   };
-  let spf = pick('spf');
-  if (spf === 'unknown') {
-    const m = unfolded.match(/^received-spf\s*:\s*(pass|fail|softfail|neutral|none)/im);
-    if (m) spf = m[1].toLowerCase() as AuthResult;
-  }
-  return { spf, dkim: pick('dkim'), dmarc: pick('dmarc'), source: 'headers-as-provided' };
+  const fromLine = (line: string, name: string): AuthResult[] =>
+    [...line.matchAll(new RegExp(`\\b${name}\\s*=\\s*(pass|fail|softfail|neutral|none|temperror|permerror)`, 'g'))]
+      .map((m) => { const v = m[1].toLowerCase(); return (v === 'temperror' || v === 'permerror' ? 'unknown' : v) as AuthResult; });
+  const receivedSpf = lines
+    .map((l) => l.match(/^received-spf\s*:\s*(pass|fail|softfail|neutral|none)/i)?.[1].toLowerCase() as AuthResult | undefined)
+    .filter((v): v is AuthResult => Boolean(v));
+  return {
+    spf: combine([...authLines.flatMap((l) => fromLine(l, 'spf')), ...receivedSpf]),
+    dkim: combine(authLines.flatMap((l) => fromLine(l, 'dkim'))),
+    dmarc: combine(authLines.flatMap((l) => fromLine(l, 'dmarc'))),
+    source: 'headers-as-provided', headerCount: authLines.length, conflicting,
+  };
 }
 
 // ---- the checker -----------------------------------------------------------
@@ -149,18 +207,25 @@ const CREDENTIAL_ASK = /\b(password|passcode|verification code|one[- ]time code|
 const MONEY_ASK = /\b(gift cards?|wire transfer|bank transfer|bitcoin|crypto(?:currency)? payment|send (?:me )?money|pay (?:the|this) (?:invoice|fee) (?:now|today)|overdue invoice)\b/i;
 const SECRECY = /\b(don'?t tell (?:anyone|anybody)|keep this (?:between us|secret|confidential)|do not (?:call|phone|mention))\b/i;
 
-function domainSignals(domain: string, where: string, known: string[], out: Signal[]): void {
+function domainSignals(domain: string, where: string, known: string[], out: Signal[], seen: Set<string>): void {
+  // One signal per domain per kind: the same domain as sender AND link
+  // (or in ten links) is one fact, and must not inflate the verdict.
+  const once = (id: string, signal: Signal) => {
+    const key = `${id}:${registrableDomain(domain)}`;
+    if (!seen.has(key)) { seen.add(key); out.push(signal); }
+  };
   if (domain.split('.').some((p) => p.startsWith('xn--')))
-    out.push({ id: 'punycode', severity: 'medium', detail: `The ${where} domain "${domain}" is punycode (xn--), a common way to hide lookalike letters. Read it letter by letter before trusting it.` });
+    once('punycode', { id: 'punycode', severity: 'medium', detail: `The ${where} domain "${domain}" is punycode (xn--), a common way to hide lookalike letters. Read it letter by letter before trusting it.` });
   else if (/[^\x00-\x7F]/.test(domain))
-    out.push({ id: 'non-ascii-domain', severity: 'medium', detail: `The ${where} domain "${domain}" contains non-English letters that can imitate English ones.` });
+    once('non-ascii-domain', { id: 'non-ascii-domain', severity: 'medium', detail: `The ${where} domain "${domain}" contains non-English letters that can imitate English ones.` });
   const like = lookalikeOf(domain, known);
-  if (like) out.push({ id: 'lookalike-domain', severity: 'high', detail: `The ${where} looks like an imitation: ${like.why}.` });
+  if (like) once('lookalike-domain', { id: 'lookalike-domain', severity: like.severity, detail: `The ${where} may be an imitation: ${like.why}.` });
 }
 
 export function checkMessage(input: MessageInput, options: SafetyOptions = {}): MessageVerdict {
   const known = (options.knownDomains ?? []).map((d) => cap(d).trim().toLowerCase()).filter(Boolean).slice(0, 100);
   const signals: Signal[] = [];
+  const seenDomains = new Set<string>();
   const notChecked: string[] = [];
   const from = input.from ? parseMailbox(input.from) : null;
   const replyTo = input.replyTo ? parseMailbox(input.replyTo) : null;
@@ -180,7 +245,7 @@ export function checkMessage(input: MessageInput, options: SafetyOptions = {}): 
   if (!links.length) notChecked.push('links (none provided or found in the text)');
 
   if (from) {
-    domainSignals(from.domain, 'sender', known, signals);
+    domainSignals(from.domain, 'sender', known, signals, seenDomains);
     // Display name carrying a different address/domain than the real one.
     const inName = from.display.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?:[\w-]+\.)+(?:com|net|org|edu|gov|io|co|ke|info|biz)\b/i)?.[0]?.toLowerCase();
     if (inName) {
@@ -196,16 +261,21 @@ export function checkMessage(input: MessageInput, options: SafetyOptions = {}): 
     }
   }
   if (from && replyTo && registrableDomain(replyTo.domain) !== registrableDomain(from.domain)) {
-    domainSignals(replyTo.domain, 'reply-to', known, signals);
+    domainSignals(replyTo.domain, 'reply-to', known, signals, seenDomains);
     signals.push({ id: 'reply-to-mismatch', severity: 'medium', detail: `Replies would go to ${replyTo.address}, not to the sender's domain (${from.domain}). Legitimate mail sometimes does this; phishing relies on it.` });
   }
 
-  for (const [name, result] of Object.entries(authentication).filter(([k]) => k !== 'source') as [string, AuthResult][]) {
-    if (result === 'fail') signals.push({ id: `${name}-fail`, severity: 'high', detail: `${name.toUpperCase()} failed in the headers you pasted: the receiving server could not confirm this really came from the claimed domain.` });
-    else if (result === 'softfail' || result === 'none') signals.push({ id: `${name}-weak`, severity: 'low', detail: `${name.toUpperCase()} was "${result}" in the headers you pasted — weak or missing proof of origin.` });
+  for (const name of ['spf', 'dkim', 'dmarc'] as const) {
+    const result = authentication[name];
+    if (result === 'fail') signals.push({ id: `${name}-fail`, severity: 'high', detail: `The headers as provided say ${name.toUpperCase()} failed: whoever received this could not confirm it really came from the claimed domain.` });
+    else if (result === 'softfail' || result === 'none') signals.push({ id: `${name}-weak`, severity: 'low', detail: `${name.toUpperCase()} was "${result}" in the headers as provided — weak or missing proof of origin.` });
   }
-  if (authentication.spf === 'pass' && authentication.dkim === 'pass' && authentication.dmarc === 'pass')
-    signals.push({ id: 'auth-pass', severity: 'info', detail: 'SPF, DKIM and DMARC all passed in the headers as provided. That proves the domain sent it — not that the domain is the one you think it is, and not that a real account was not taken over.' });
+  if (authentication.conflicting)
+    signals.push({ id: 'auth-headers-conflicting', severity: 'medium', detail: `The provided headers disagree with each other about authentication (${authentication.headerCount} Authentication-Results header${authentication.headerCount === 1 ? '' : 's'}). This app cannot tell which server wrote which, and a sender can add a forged one — so the worst result is the one shown, and no pass here should be trusted.` });
+  else if (authentication.headerCount > 1)
+    signals.push({ id: 'auth-headers-multiple', severity: 'info', detail: `${authentication.headerCount} Authentication-Results headers were provided and they agree. Mail that passed through several servers can look like this; this app still cannot verify who wrote them.` });
+  if (authentication.spf === 'pass' && authentication.dkim === 'pass' && authentication.dmarc === 'pass' && !authentication.conflicting)
+    signals.push({ id: 'auth-pass', severity: 'info', detail: 'The headers as provided claim SPF, DKIM and DMARC all passed. That is a claim in pasted text, not proof this app checked: a sender can forge such headers, and even a genuine pass only ties the message to its actual domain — not to the domain you may think it is, and not to an account that was not taken over.' });
 
   for (const link of links) {
     const href = cap(link.href).trim();
@@ -214,15 +284,16 @@ export function checkMessage(input: MessageInput, options: SafetyOptions = {}): 
     if (!url) { signals.push({ id: 'unparseable-link', severity: 'low', detail: `A link could not be read as a normal web address: ${href.slice(0, 80)}` }); continue; }
     if (!/^https?:$/.test(url.protocol)) { signals.push({ id: 'odd-link-scheme', severity: 'high', detail: `A link uses ${url.protocol} instead of a web address. Do not open it.` }); continue; }
     const host = url.hostname.toLowerCase();
-    if (url.username || url.password) signals.push({ id: 'link-credentials', severity: 'high', detail: `A link hides its real destination before an "@": it actually goes to ${host}, whatever the first part says.` });
-    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':')) signals.push({ id: 'ip-link', severity: 'medium', detail: `A link goes to a raw IP address (${host}) instead of a named site.` });
-    if (SHORTENERS.has(registrableDomain(host))) signals.push({ id: 'shortened-link', severity: 'medium', detail: `A shortened link (${host}) hides where it really goes until you open it.` });
-    if (url.protocol === 'http:') signals.push({ id: 'http-link', severity: 'low', detail: `A link to ${host} is plain http, not encrypted. Never type a password there.` });
-    domainSignals(host, 'link', known, signals);
+    const oncePerHost = (signal: Signal) => { const k = `${signal.id}:${host}`; if (!seenDomains.has(k)) { seenDomains.add(k); signals.push(signal); } };
+    if (url.username || url.password) oncePerHost({ id: 'link-credentials', severity: 'high', detail: `A link hides its real destination before an "@": it actually goes to ${host}, whatever the first part says.` });
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':')) oncePerHost({ id: 'ip-link', severity: 'medium', detail: `A link goes to a raw IP address (${host}) instead of a named site.` });
+    if (SHORTENERS.has(registrableDomain(host))) oncePerHost({ id: 'shortened-link', severity: 'medium', detail: `A shortened link (${host}) hides where it really goes until you open it.` });
+    if (url.protocol === 'http:') oncePerHost({ id: 'http-link', severity: 'low', detail: `A link to ${host} is plain http, not encrypted. Never type a password there.` });
+    domainSignals(host, 'link', known, signals, seenDomains);
     const text = cap(link.text).trim().toLowerCase();
     const textDomain = text.match(/(?:https?:\/\/)?((?:[\w-]+\.)+(?:com|net|org|edu|gov|io|co|ke|info|biz))\b/)?.[1];
     if (textDomain && registrableDomain(textDomain) !== registrableDomain(host))
-      signals.push({ id: 'link-text-mismatch', severity: 'high', detail: `A link says "${link.text}" but actually goes to ${host}.` });
+      oncePerHost({ id: 'link-text-mismatch', severity: 'high', detail: `A link says "${link.text}" but actually goes to ${host}.` });
   }
 
   for (const name of attachments) {
@@ -296,63 +367,188 @@ export type StripResult =
   | { ok: false; reason: string };
 
 /**
- * Remove EXIF/XMP/comments/text chunks from a share copy of a JPEG or PNG.
- * Pixel data is copied byte for byte (no re-encode). Anything malformed or
- * in another format is refused rather than passed through as "cleaned" —
- * the original file is never modified by this function.
+ * Remove metadata from a share copy of a JPEG or PNG, by ALLOWLIST: only
+ * segments/chunks a decoder needs for the pixels (in their exact expected
+ * shape) are copied; everything else — EXIF/XMP/comments, unknown APPn or
+ * ancillary chunks, ICC profiles (arbitrary text tags ride in them, so
+ * colours may shift slightly rather than leak), JFIF thumbnails, segments
+ * between scans, and anything trailing after the end of the image — is
+ * dropped. Pixel/scan data is copied byte for byte (no re-encode), but
+ * scans are parsed (stuffed bytes and restarts only) so a segment hiding
+ * after a scan cannot ride through. A file that is not a complete image
+ * (JPEG: frame + scan + end; PNG: IHDR first + IDAT + IEND, every CRC
+ * checked) is refused rather than passed through as "cleaned". The
+ * original file is never modified by this function.
  */
 export function stripImageMetadata(input: Uint8Array): StripResult {
   const b = input;
+  const refuse = (reason: string): StripResult => ({ ok: false, reason: `${reason} Nothing was changed.` });
   if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
-    const out: number[] = [0xff, 0xd8]; const removed: string[] = [];
-    let i = 2;
-    while (i < b.length) {
-      if (b[i] !== 0xff) return { ok: false, reason: 'Malformed JPEG: expected a marker. Nothing was changed.' };
-      let marker = b[i + 1];
-      while (marker === 0xff) { i++; marker = b[i + 1]; }
-      if (marker === 0xd9) { out.push(0xff, 0xd9); return { ok: true, format: 'jpeg', bytes: Uint8Array.from(out), removed }; }
-      if (marker === 0xda) { // start of scan: the rest is image data + EOI
-        for (; i < b.length; i++) out.push(b[i]);
-        return { ok: true, format: 'jpeg', bytes: Uint8Array.from(out), removed };
+    const out: number[] = [0xff, 0xd8];
+    const removed = new Set<string>();
+    let i = 2, sawFrame = false, sawScan = false;
+    // Frame, tables, restart interval, line count: what pixels need.
+    const STRUCTURAL = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf, 0xc4, 0xcc, 0xdb, 0xdd, 0xdc]);
+    const isFrame = (m: number) => m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
+    for (;;) {
+      if (i + 2 > b.length || b[i] !== 0xff) return refuse('Malformed or truncated JPEG: expected a marker.');
+      while (b[i + 1] === 0xff) i++; // fill bytes
+      const marker = b[i + 1];
+      if (marker === 0xd9) { // end of image: stop here, whatever follows
+        if (!sawFrame || !sawScan) return refuse('JPEG has no complete image (missing frame or scan).');
+        if (i + 2 < b.length) removed.add('trailing data after the image');
+        out.push(0xff, 0xd9);
+        return { ok: true, format: 'jpeg', bytes: Uint8Array.from(out), removed: [...removed] };
       }
-      if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) { out.push(0xff, marker); i += 2; continue; }
-      if (i + 4 > b.length) return { ok: false, reason: 'Truncated JPEG. Nothing was changed.' };
+      if (marker === 0x01) { i += 2; continue; } // TEM, no payload
+      if (marker === 0x00 || marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7))
+        return refuse('Malformed JPEG: a scan-only marker outside a scan.');
+      if (i + 4 > b.length) return refuse('Truncated JPEG.');
       const len = (b[i + 2] << 8) | b[i + 3];
-      if (len < 2 || i + 2 + len > b.length) return { ok: false, reason: 'Malformed JPEG segment length. Nothing was changed.' };
-      const segment = b.slice(i, i + 2 + len);
-      // APP1 = EXIF/XMP, APP12/APP13 = camera/Photoshop notes, COM = comment.
-      // APP0 (JFIF), APP2 (ICC colour) and APP14 (Adobe colour) stay, so the
-      // picture still displays with the right colours.
-      if (marker === 0xe1 || marker === 0xec || marker === 0xed || marker === 0xfe)
-        removed.push(marker === 0xfe ? 'comment' : marker === 0xe1 ? 'EXIF/XMP' : 'camera notes');
-      else for (const byte of segment) out.push(byte);
+      if (len < 2 || i + 2 + len > b.length) return refuse('Malformed JPEG segment length.');
+      const payload = b.slice(i + 4, i + 2 + len);
+      const ascii = (n: number) => String.fromCharCode(...payload.slice(0, n));
+      if (marker === 0xda) { // start of scan, then entropy-coded data
+        if (!sawFrame) return refuse('JPEG scan before any frame.');
+        if (payload.length < 1 || len !== 6 + 2 * payload[0] || payload[0] < 1 || payload[0] > 4)
+          return refuse('Malformed JPEG scan header.');
+        for (let j = i; j < i + 2 + len; j++) out.push(b[j]);
+        i += 2 + len;
+        let entropy = 0;
+        for (;;) { // copy scan bytes; 0xFF only as stuffing, fill or restart
+          if (i >= b.length) return refuse('JPEG scan never ends (no end of image).');
+          if (b[i] !== 0xff) { out.push(b[i++]); entropy++; continue; }
+          if (i + 1 >= b.length) return refuse('Truncated JPEG scan.');
+          const next = b[i + 1];
+          if (next === 0x00) { out.push(0xff, 0x00); i += 2; entropy++; continue; }
+          if (next === 0xff) { i++; continue; } // fill
+          if (next >= 0xd0 && next <= 0xd7) { out.push(0xff, next); i += 2; continue; }
+          break; // a real marker: the segment loop judges it (APP1 here drops)
+        }
+        if (!entropy) return refuse('JPEG scan carries no image data.');
+        sawScan = true;
+        continue;
+      }
+      if (STRUCTURAL.has(marker)) {
+        if (isFrame(marker)) {
+          if (sawFrame) return refuse('JPEG with more than one frame is not cleaned here.');
+          if (payload.length < 6 || len !== 8 + 3 * payload[5] || !payload[5]) return refuse('Malformed JPEG frame header.');
+          sawFrame = true;
+        }
+        if (marker === 0xdd && len !== 4) return refuse('Malformed JPEG restart interval.');
+        if (marker === 0xdc && len !== 4) return refuse('Malformed JPEG line count.');
+        for (let j = i; j < i + 2 + len; j++) out.push(b[j]);
+      } else if (marker === 0xe0 && payload.length >= 14 && ascii(5) === 'JFIF\0') {
+        // JFIF header only, thumbnail dimensions zeroed: an embedded
+        // thumbnail can show the uncropped original.
+        if (payload.length > 14) removed.add('embedded thumbnail');
+        out.push(0xff, 0xe0, 0, 16, ...payload.slice(0, 12), 0, 0);
+      } else if (marker === 0xee && payload.length === 12 && ascii(5) === 'Adobe') {
+        for (let j = i; j < i + 2 + len; j++) out.push(b[j]); // colour transform, fixed shape
+      } else if ((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe) {
+        removed.add(marker === 0xfe ? 'comment' : marker === 0xe1 ? 'EXIF/XMP'
+          : marker === 0xe2 ? 'colour profile (can carry text)' : 'application metadata');
+      } else {
+        return refuse('JPEG carries a segment this cleaner does not understand, so it will not guess.');
+      }
       i += 2 + len;
     }
-    return { ok: false, reason: 'JPEG ended without image data. Nothing was changed.' };
   }
   const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   if (b.length >= 8 && PNG.every((v, i) => b[i] === v)) {
-    const out: number[] = [...PNG]; const removed: string[] = [];
-    let i = 8; let ended = false;
-    while (i + 8 <= b.length) {
-      const len = ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+    // Pixels and fixed-shape colour/layout facts only. Text, EXIF, time,
+    // ICC (text tags), suggested palettes (names) and every unknown chunk
+    // drop. Fixed lengths are checked; a wrong-shaped "safe" chunk is
+    // malformed, not a place to hide bytes.
+    const FIXED: Record<string, number> = { IHDR: 13, IEND: 0, gAMA: 4, cHRM: 32, sRGB: 1, pHYs: 9, cICP: 4, mDCV: 24, cLLI: 8, acTL: 8, fcTL: 26 };
+    const VARIABLE = new Set(['PLTE', 'IDAT', 'tRNS', 'sBIT', 'bKGD', 'hIST', 'fdAT']);
+    const out: number[] = [...PNG];
+    const removed = new Set<string>();
+    let i = 8, chunks = 0, sawIdat = false, idatBytes = 0, ended = false;
+    while (i < b.length) {
+      if (i + 8 > b.length) return refuse('Truncated PNG.');
+      const len = b[i] * 0x1000000 + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
       const type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
-      if (i + 12 + len > b.length) return { ok: false, reason: 'Truncated PNG chunk. Nothing was changed.' };
-      if (['eXIf', 'tEXt', 'iTXt', 'zTXt', 'tIME'].includes(type)) removed.push(type === 'eXIf' ? 'EXIF' : type === 'tIME' ? 'timestamp' : 'text metadata');
-      else for (let j = i; j < i + 12 + len; j++) out.push(b[j]);
+      if (!/^[A-Za-z]{4}$/.test(type) || len > 0x7fffffff) return refuse('Malformed PNG chunk.');
+      if (i + 12 + len > b.length) return refuse('Truncated PNG chunk.');
+      const stated = b[i + 8 + len] * 0x1000000 + (b[i + 9 + len] << 16) + (b[i + 10 + len] << 8) + b[i + 11 + len];
+      if (pngCrc(b.slice(i + 4, i + 8 + len)) !== stated) return refuse(`PNG chunk ${type} fails its checksum, so the file is damaged or tampered with.`);
+      if (chunks === 0 && type !== 'IHDR') return refuse('PNG does not start with its header chunk.');
+      if (type === 'IHDR' && chunks > 0) return refuse('PNG with more than one header chunk.');
+      if (type in FIXED && FIXED[type] !== len) return refuse(`Malformed PNG ${type} chunk.`);
+      if (type === 'IHDR' && (!b.slice(i + 8, i + 12).some(Boolean) || !b.slice(i + 12, i + 16).some(Boolean)))
+        return refuse('PNG header claims a zero-size image.');
+      if (type === 'PLTE' && (len % 3 !== 0 || !len)) return refuse('Malformed PNG palette.');
+      if (type === 'hIST' && len % 2 !== 0) return refuse('Malformed PNG histogram.');
+      if (type === 'sBIT' && (len < 1 || len > 4)) return refuse('Malformed PNG significant-bits chunk.');
+      if (type === 'bKGD' && ![1, 2, 6].includes(len)) return refuse('Malformed PNG background chunk.');
+      if (type === 'IDAT') { sawIdat = true; idatBytes += len; }
+      if (type in FIXED || VARIABLE.has(type)) { for (let j = i; j < i + 12 + len; j++) out.push(b[j]); }
+      else removed.add(type === 'eXIf' ? 'EXIF' : type === 'tIME' ? 'timestamp'
+        : ['tEXt', 'iTXt', 'zTXt'].includes(type) ? 'text metadata'
+        : type === 'iCCP' ? 'colour profile (can carry text)' : `unknown chunk ${type}`);
+      chunks++;
       i += 12 + len;
       if (type === 'IEND') { ended = true; break; }
     }
-    if (!ended) return { ok: false, reason: 'PNG has no end chunk. Nothing was changed.' };
-    return { ok: true, format: 'png', bytes: Uint8Array.from(out), removed };
+    if (!ended) return refuse('PNG has no end chunk.');
+    if (!sawIdat || !idatBytes) return refuse('PNG carries no image data.');
+    if (i < b.length) removed.add('trailing data after the image');
+    return { ok: true, format: 'png', bytes: Uint8Array.from(out), removed: [...removed] };
   }
   return { ok: false, reason: 'Only JPEG and PNG share copies can be cleaned here. This file was not passed through as cleaned.' };
 }
 
-/** Home-folder paths carry the account name; exports should not. */
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function pngCrc(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Home-folder paths carry the account name; exports should not. Covers
+ * Windows in either slash direction and any case (C:\users\, C:/Users/,
+ * Documents and Settings, UNC shares, WSL /mnt/c/), macOS /Users, Linux
+ * /home and /var/home, root's home, file:// URLs, ~name/, and names with
+ * spaces when a separator shows where the name ends. A path may follow
+ * =, [, a quote or a colon, not only whitespace; a web URL's own /home/
+ * page is left alone because a letter or slash sits directly before it.
+ */
 export function redactLocalPaths(text: string): string {
-  return (typeof text === 'string' ? text : '')
-    .replace(/[A-Za-z]:\\Users\\[^\\\s"']+/g, '~')
-    .replace(/(^|[\s"'(])\/(?:home|Users)\/[^/\s"']+/g, '$1~')
-    .replace(/\\\\[^\\\s"']+\\Users\\[^\\\s"']+/g, '~');
+  let s = typeof text === 'string' ? text : '';
+  // An account name: one token, plus up to two more words when a path
+  // separator proves they belong to the name ("Alice Smith\Docs"), or
+  // capitalised words at the end of a bare home path. Ordinary following
+  // prose is not swallowed.
+  const winToken = String.raw`[^\s\\/:*?"<>|,;]+`;
+  const winName = String.raw`(?:${winToken}(?: ${winToken}){0,2}?(?=[\\/])|${winToken}(?: [A-Z][A-Za-z'’-]+){0,2})`;
+  const unixToken = String.raw`[^\s\/:"'\x60,;)\]}]+`;
+  const unixName = String.raw`(?:${unixToken}(?: ${unixToken}){0,2}?(?=\/)|${unixToken}(?: [A-Z][A-Za-z'’-]+){0,2})`;
+  // Folder names match in any case, spelled out per letter so the
+  // patterns themselves can stay case-sensitive (a capitalised second
+  // word of a name must not match ordinary lowercase prose).
+  const ci = (w: string) => [...w].map((c) => (/[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : c)).join('');
+  const homeDirs = `(?:${ci('Users')}|${ci('Documents and Settings')}|${ci('home')})`;
+  // file:// in front of a local home or drive: drop the scheme, let the
+  // rules below judge the path itself.
+  s = s.replace(/file:\/\/(?:localhost)?(?=\/(?:home|users|root|var\/home|var\/root)\/)/gi, '');
+  s = s.replace(/file:\/\/(?:localhost)?\/(?=[A-Za-z]:[\\/])/gi, '');
+  // UNC shares, then drive-letter paths, then a drive-relative \Users\.
+  s = s.replace(new RegExp(String.raw`\\\\[^\s\\/]+[\\/]+${homeDirs}[\\/]+${winName}`, 'g'), '~');
+  s = s.replace(new RegExp(String.raw`(^|[^A-Za-z0-9])[A-Za-z]:[\\/]+${homeDirs}[\\/]+${winName}`, 'g'), '$1~');
+  s = s.replace(new RegExp(String.raw`(^|[\s"'(=[{])\\${homeDirs}\\${winName}`, 'g'), '$1~');
+  // WSL / Cygwin views of a Windows drive.
+  s = s.replace(new RegExp(String.raw`(^|[^\w.\/])\/(?:mnt|cygdrive)\/[A-Za-z]\/${homeDirs}\/${unixName}`, 'g'), '$1~');
+  // Unix homes and root's. The prefix may not be a letter, dot or slash,
+  // which is what keeps https://example.com/home/page untouched.
+  s = s.replace(new RegExp(String.raw`(^|[^\w.\/])\/(?:${ci('home')}|${ci('users')}|var\/${ci('home')}|export\/${ci('home')})\/${unixName}`, 'g'), '$1~');
+  s = s.replace(/(^|[^\w.\/])\/(?:root|var\/root|private\/var\/root)(?=\/|$|[^\w.-])/gi, '$1~');
+  // ~name/ names the account just as plainly.
+  s = s.replace(/(^|[^\w~])~[A-Za-z_][\w.-]*(?=[\/\\])/g, '$1~');
+  return s;
 }

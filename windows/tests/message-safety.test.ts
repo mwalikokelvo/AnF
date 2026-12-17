@@ -116,50 +116,153 @@ test('checklist: own footprint only, official HIBP link with no query, checkable
   for (const i of FOOTPRINT_CHECKLIST) assert.ok(i.title && i.why && i.how);
 });
 
+// Valid-shaped image fixtures: a frame and scan for JPEG, real CRCs for PNG.
+const bytesOf = (s: string) => [...s].map((c) => c.charCodeAt(0));
+const seg = (marker: number, payload: number[]) => [0xff, marker, (payload.length + 2) >> 8, (payload.length + 2) & 0xff, ...payload];
+const JFIF = seg(0xe0, [...bytesOf('JFIF\0'), 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+const SOF = seg(0xc0, [8, 0, 1, 0, 1, 1, 1, 0x11, 0]);          // 1x1, one component
+const SOS = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0];
+const jpegOf = (...parts: number[][]) => Uint8Array.from([0xff, 0xd8, ...parts.flat(), 0xff, 0xd9]);
+const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (data: number[]) => { let c = 0xffffffff; for (const b of data) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const be32 = (n: number) => [n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+const chunk = (type: string, data: number[], badCrc = false) =>
+  [...be32(data.length), ...bytesOf(type), ...data, ...be32(crc32([...bytesOf(type), ...data]) ^ (badCrc ? 1 : 0))];
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const IHDR = chunk('IHDR', [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+const pngOf = (...parts: number[][]) => Uint8Array.from([...PNG_SIG, ...parts.flat()]);
+const textOf = (r: ReturnType<typeof stripImageMetadata>) => (r.ok ? String.fromCharCode(...r.bytes) : '');
+
 test('JPEG share copy: EXIF/comment gone, image data and colour segments kept', () => {
-  const seg = (marker: number, payload: number[]) => [0xff, marker, 0, payload.length + 2, ...payload];
-  const jpeg = Uint8Array.from([
-    0xff, 0xd8,
-    ...seg(0xe0, [0x4a, 0x46, 0x49, 0x46, 0]),        // JFIF, keep
-    ...seg(0xe1, [...'Exif\0\0GPSDATA'].map((c) => c.charCodeAt(0))),
-    ...seg(0xfe, [...'a comment'].map((c) => c.charCodeAt(0))),
-    ...seg(0xee, [1, 2, 3]),                             // Adobe colour, keep
-    0xff, 0xda, 0, 8, 1, 2, 3, 4, 5, 6, 0x11, 0x22, 0xff, 0xd9,
-  ]);
-  const r = stripImageMetadata(jpeg);
+  const r = stripImageMetadata(jpegOf(
+    JFIF,
+    seg(0xe1, bytesOf('Exif\0\0GPSDATA')),
+    seg(0xfe, bytesOf('a comment')),
+    seg(0xee, [...bytesOf('Adobe'), 0, 100, 0, 0, 0, 0, 1]), // colour transform, keep
+    SOF, SOS, [0x11, 0xff, 0x00, 0x22, 0xff, 0xd0, 0x33],      // stuffed byte + restart
+  ));
   assert.ok(r.ok);
   if (r.ok) {
-    const text = String.fromCharCode(...r.bytes);
-    assert.ok(!text.includes('GPSDATA') && !text.includes('a comment'));
-    assert.ok(text.includes('JFIF'));
-    assert.deepEqual([...r.bytes.slice(-4)], [0x11, 0x22, 0xff, 0xd9]);
+    assert.ok(!textOf(r).includes('GPSDATA') && !textOf(r).includes('a comment'));
+    assert.ok(textOf(r).includes('JFIF') && textOf(r).includes('Adobe'));
+    assert.deepEqual([...r.bytes.slice(-9)], [0x11, 0xff, 0x00, 0x22, 0xff, 0xd0, 0x33, 0xff, 0xd9]);
     assert.deepEqual(r.removed.sort(), ['EXIF/XMP', 'comment']);
   }
 });
 
+test('JPEG regression: nothing rides after a scan, past the end, or in unknown segments', () => {
+  // Trailing bytes after EOI are dropped, not copied.
+  const trailing = stripImageMetadata(Uint8Array.from([...jpegOf(JFIF, SOF, SOS, [0x11]), ...bytesOf('Exif GPS-TRAILING /home/alice')]));
+  assert.ok(trailing.ok && !textOf(trailing).includes('GPS-TRAILING') && !textOf(trailing).includes('alice'));
+  // APP1 between two scans (progressive shape) drops; both scans stay.
+  const between = stripImageMetadata(jpegOf(SOF, SOS, [0x11], seg(0xe1, bytesOf('Exif\0\0GPS-AFTER-SOS')), SOS, [0x22]));
+  assert.ok(between.ok && !textOf(between).includes('GPS-AFTER-SOS'));
+  // Unknown APP3, an ICC profile carrying text, and a JFIF thumbnail all drop.
+  const thumb = seg(0xe0, [...bytesOf('JFIF\0'), 1, 1, 0, 0, 1, 0, 1, 1, 1, ...bytesOf('THUMBNAIL')]);
+  const unknown = stripImageMetadata(jpegOf(thumb, seg(0xe3, bytesOf('APP3-SECRET')),
+    seg(0xe2, [...bytesOf('ICC_PROFILE\0'), 1, 1, ...bytesOf('ICC-SECRET')]), SOF, SOS, [0x11]));
+  assert.ok(unknown.ok && !/APP3-SECRET|ICC-SECRET|THUMBNAIL/.test(textOf(unknown)) && textOf(unknown).includes('JFIF'));
+  // Incomplete or unintelligible files are refused, never "cleaned".
+  assert.equal(stripImageMetadata(Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])).ok, false);          // no image
+  assert.equal(stripImageMetadata(jpegOf(SOS, [0x11])).ok, false);                                // scan, no frame
+  assert.equal(stripImageMetadata(jpegOf(SOF)).ok, false);                                        // frame, no scan
+  assert.equal(stripImageMetadata(jpegOf(SOF, SOS, [])).ok, false);                               // empty scan
+  assert.equal(stripImageMetadata(Uint8Array.from([0xff, 0xd8, ...SOF, ...SOS, 0x11, 0x22])).ok, false); // no EOI
+  assert.equal(stripImageMetadata(jpegOf(seg(0xf0, bytesOf('???')), SOF, SOS, [0x11])).ok, false); // unknown structure
+});
+
 test('PNG share copy: eXIf/text gone, pixels kept; other formats refused, not passed through', () => {
-  const chunk = (type: string, data: number[]) => [
-    0, 0, 0, data.length, ...[...type].map((c) => c.charCodeAt(0)), ...data, 0, 0, 0, 0,
-  ];
-  const png = Uint8Array.from([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-    ...chunk('IHDR', [0, 0, 0, 1]), ...chunk('eXIf', [9, 9, 9]),
-    ...chunk('tEXt', [...'Author\0Someone'].map((c) => c.charCodeAt(0))),
-    ...chunk('IDAT', [7, 7, 7]), ...chunk('IEND', []),
-  ]);
-  const r = stripImageMetadata(png);
+  const r = stripImageMetadata(pngOf(IHDR, chunk('eXIf', [9, 9, 9]),
+    chunk('tEXt', bytesOf('Author\0Someone')), chunk('IDAT', [7, 7, 7]), chunk('IEND', [])));
   assert.ok(r.ok);
-  if (r.ok) {
-    const text = String.fromCharCode(...r.bytes);
-    assert.ok(!text.includes('Someone') && !text.includes('eXIf') && text.includes('IDAT'));
-  }
-  const gif = stripImageMetadata(Uint8Array.from([...'GIF89a'].map((c) => c.charCodeAt(0))));
-  assert.equal(gif.ok, false);
+  assert.ok(!textOf(r).includes('Someone') && !textOf(r).includes('eXIf') && textOf(r).includes('IDAT'));
+  assert.equal(stripImageMetadata(Uint8Array.from(bytesOf('GIF89a'))).ok, false);
   assert.equal(stripImageMetadata(Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 99])).ok, false);
+});
+
+test('PNG regression: unknown/ICC/trailing drop; header, pixels and CRCs are required', () => {
+  const ok = stripImageMetadata(Uint8Array.from([...pngOf(IHDR, chunk('vpAg', bytesOf('UNKNOWN-GPS')),
+    chunk('iCCP', bytesOf('PROFILE-SECRET')), chunk('gAMA', [0, 0, 0xb1, 0x8f]),
+    chunk('IDAT', [7]), chunk('IEND', [])), ...bytesOf('TRAILING-PNG')]));
+  assert.ok(ok.ok && !/UNKNOWN-GPS|PROFILE-SECRET|TRAILING-PNG/.test(textOf(ok)));
+  assert.ok(textOf(ok).includes('gAMA') && textOf(ok).includes('IDAT'));
+  assert.equal(stripImageMetadata(pngOf(chunk('IEND', []))).ok, false);                            // no IHDR/IDAT
+  assert.equal(stripImageMetadata(pngOf(IHDR, chunk('IEND', []))).ok, false);                      // no pixels
+  assert.equal(stripImageMetadata(pngOf(IHDR, chunk('IDAT', []), chunk('IEND', []))).ok, false);   // empty pixels
+  assert.equal(stripImageMetadata(pngOf(chunk('gAMA', [0, 0, 0, 1]), IHDR, chunk('IDAT', [7]), chunk('IEND', []))).ok, false);
+  assert.equal(stripImageMetadata(pngOf(IHDR, chunk('IDAT', [7], true), chunk('IEND', []))).ok, false);   // bad CRC
+  assert.equal(stripImageMetadata(pngOf(IHDR, chunk('tEXt', bytesOf('x'), true), chunk('IDAT', [7]), chunk('IEND', []))).ok, false);
+  assert.equal(stripImageMetadata(pngOf(chunk('IHDR', [0, 0, 0, 0, 0, 0, 0, 1, 8, 6, 0, 0, 0]), chunk('IDAT', [7]), chunk('IEND', []))).ok, false);
+  assert.equal(stripImageMetadata(pngOf(IHDR, chunk('gAMA', [...bytesOf('HIDDEN-TEXT!')]), chunk('IDAT', [7]), chunk('IEND', []))).ok, false);
+  assert.equal(stripImageMetadata(pngOf(IHDR, chunk('IDAT', [7]))).ok, false);                     // no IEND
 });
 
 test('export paths lose the account name, keep the rest', () => {
   assert.equal(redactLocalPaths('C:\\Users\\someone\\Docs\\a.md and /home/someone/notes.md and /Users/someone/x'),
     '~\\Docs\\a.md and ~/notes.md and ~/x');
   assert.equal(redactLocalPaths('https://example.com/home/page'), 'https://example.com/home/page');
+});
+
+test('export path regression: every probed shape loses the name', () => {
+  const cases: [string, string][] = [
+    [String.raw`C:\Users\alice\Docs\a.md`, String.raw`~\Docs\a.md`],
+    [String.raw`C:\users\alice\Docs`, String.raw`~\Docs`],
+    ['C:/Users/alice/Docs', '~/Docs'],
+    ['path=/home/alice/notes', 'path=~/notes'],
+    ['file:///home/alice/x', '~/x'],
+    ['file:///C:/Users/alice/x', '~/x'],
+    ['[/home/alice/x]', '[~/x]'],
+    ['/root/.ssh', '~/.ssh'],
+    ['log: /var/home/alice/x', 'log: ~/x'],
+    [String.raw`C:\Users\Alice Smith\Docs`, String.raw`~\Docs`],
+    ['C:/Users/Alice Smith/Docs', '~/Docs'],
+    [String.raw`\\server\Users\alice\share`, String.raw`~\share`],
+    ['"/Users/alice/x"', '"~/x"'],
+    [String.raw`C:\Documents and Settings\alice\Docs`, String.raw`~\Docs`],
+    ['/mnt/c/Users/alice/Docs', '~/Docs'],
+    ['~alice/notes', '~/notes'],
+    ['/home/alice and /etc/hosts', '~ and /etc/hosts'],   // prose is not swallowed
+    ['https://example.com/Users/alice', 'https://example.com/Users/alice'],
+  ];
+  for (const [input, expected] of cases) assert.equal(redactLocalPaths(input), expected, input);
+});
+
+test('auth regression: headers are a claim; conflicts flag and the worst result wins', () => {
+  const pass = 'Authentication-Results: a; spf=pass dkim=pass dmarc=pass';
+  const fail = 'Authentication-Results: b; spf=fail dkim=fail dmarc=fail';
+  for (const headers of [`${pass}\n${fail}`, `${fail}\n${pass}`]) {
+    const a = parseAuthentication(headers);
+    assert.deepEqual([a.spf, a.dkim, a.dmarc, a.headerCount, a.conflicting], ['fail', 'fail', 'fail', 2, true]);
+    const r = checkMessage({ from: 'x@evil.test', body: 'hello', headers });
+    assert.ok(ids(r).includes('auth-headers-conflicting') && !ids(r).includes('auth-pass'));
+  }
+  const forged = checkMessage({ from: 'Support <x@evil.test>', body: 'hello', headers: pass });
+  const detail = forged.signals.find((s) => s.id === 'auth-pass')!.detail;
+  assert.match(detail, /claim/); assert.match(detail, /forge/); assert.doesNotMatch(detail, /proves the domain sent it/);
+  const agreeing = checkMessage({ from: 'x@example.com', body: 'hi', headers: `${pass}\nAuthentication-Results: c; spf=pass` });
+  assert.ok(ids(agreeing).includes('auth-headers-multiple'));
+  // Authentication text in the body is still not headers.
+  assert.equal(checkMessage({ from: 'x@evil.test', body: `${pass}\nhello` }).authentication.spf, 'unknown');
+});
+
+test('lookalike regression: ordinary words are not imitations; real lures still catch', () => {
+  assert.equal(lookalikeOf('purchase.test', ['chase.test']), null);
+  assert.equal(lookalikeOf('jpmorganchase.test', ['chase.test']), null);
+  assert.equal(lookalikeOf('pineapple.test', ['apple.test']), null);
+  assert.equal(lookalikeOf('phase.test', ['chase.test'])?.severity, 'low');
+  assert.equal(lookalikeOf('apply.test', ['apple.test'])?.severity, 'low');
+  assert.equal(lookalikeOf('goggle.test', ['google.test'])?.severity, 'medium');
+  assert.equal(lookalikeOf('exmaple.test', ['example.test'])?.severity, 'medium');       // transposed
+  assert.equal(lookalikeOf('example-secure.test', ['example.com'])?.severity, 'high');
+  assert.equal(lookalikeOf('examplesecure.test', ['example.com'])?.severity, 'high');    // glued lure
+  assert.equal(lookalikeOf('apple-picking.test', ['apple.test'])?.severity, 'low');
+  assert.equal(lookalikeOf('examp1e.test', ['example.test'])?.severity, 'high');         // dressed letters
+  const ordinary = checkMessage({ from: 'receipts@purchase.test', body: 'Your password was changed. See account.',
+    links: [{ href: 'https://purchase.test/account' }] }, { knownDomains: ['chase.test'] });
+  assert.ok(!ids(ordinary).includes('lookalike-domain'));
+  assert.notEqual(ordinary.verdict, 'likely-phishing');
+  // Sender and two links on one domain are one fact, counted once.
+  const dup = checkMessage({ from: 'x@goggle.test', body: 'hi',
+    links: [{ href: 'https://goggle.test/a' }, { href: 'https://goggle.test/b' }] }, { knownDomains: ['google.test'] });
+  assert.equal(dup.signals.filter((s) => s.id === 'lookalike-domain').length, 1);
 });
