@@ -49,6 +49,8 @@ describe('bare "what\'s next" (user approved, Dec 13, 2026)', () => {
     assert.equal(res.actionName, 'next_reminder');
     assert.match(res.speechReply, /reminder "call Mum"/);
   });
+
+  it('answers bare what is next as reminder when nothing playing', async () => {
     const res = await agent(false, reminders).processVoiceInput("what's next?");
     assert.equal(res.actionName, 'next_reminder');
     assert.match(res.speechReply, /Next up: reminder "call Mum"/);
