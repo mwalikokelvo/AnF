@@ -126,7 +126,7 @@ export interface JarvisActionContext {
   /** Skips to the previous music track. */
   previousTrack?: () => void;
   /** Returns the currently playing or loaded music track from Music Hub, or null if nothing is playing. */
-  getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string } | null;
+  getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string; duration?: number; position?: number } | null;
   /** Seeks the current track by a relative number of seconds (positive forward, negative back). Returns true if a track was seeking. */
   seekRelative?: (seconds: number) => boolean;
   /** Seeks the current track to the start. Returns true if done. */
@@ -1113,6 +1113,48 @@ export class JarvisVoiceAgent {
       const n = up.total || 0;
       const reply = n === 0 ? 'There are no songs in the queue.' : `There ${n === 1 ? 'is 1 song' : `are ${n} songs`} in the queue.`;
       return { handled: true, actionName: 'queue_length', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken remaining time: "how much time left" or "how long is left on this song".
+    if (/^(?:how much time (?:is )?left|how long is left(?: on this song)?|time left on this(?: song)?)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'remaining_time', speechReply: 'Remaining time needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || track.duration === undefined || track.position === undefined) {
+        return { handled: true, actionName: 'remaining_time', speechReply: 'Nothing is playing, or the remaining time is unknown.', status: 'success', verified: true };
+      }
+      const remaining = Math.max(0, track.duration - track.position);
+      const mins = Math.floor(remaining / 60);
+      const secs = Math.floor(remaining % 60);
+      const reply = mins > 0 ? `${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} left.` : `${secs} second${secs === 1 ? '' : 's'} left.`;
+      return { handled: true, actionName: 'remaining_time', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken next song in the queue: "what song is next" or "next in the queue".
+    if (/^(?:what song is next|next in the queue|what(?:'s| is) the next song)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming) return { handled: true, actionName: 'next_song', speechReply: 'Next song needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const up = this.context.getUpcoming(1);
+      if (!up.tracks || up.tracks.length === 0) {
+        return { handled: true, actionName: 'next_song', speechReply: 'Nothing is next in the queue.', status: 'success', verified: true };
+      }
+      const next = up.tracks[0];
+      const reply = next.artist ? `Next is ${next.title} by ${next.artist}.` : `Next is ${next.title}.`;
+      return { handled: true, actionName: 'next_song', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Play songs by a named artist: "play songs by Artist" or "play Artist songs".
+    if (/^(?:play songs by|play by) (.+)$/i.test(text.trim())) {
+      const match = text.trim().match(/^(?:play songs by|play by) (.+)$/i);
+      const artist = match ? match[1].trim() : '';
+      if (!artist || artist.length < 2) return { handled: true, actionName: 'play_by_artist', speechReply: 'Please name an artist.', status: 'failure', verified: false };
+      if (!this.context.getMusicLibrary || !this.context.playTracks) return { handled: true, actionName: 'play_by_artist', speechReply: 'Playing by artist needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const library = this.context.getMusicLibrary();
+      const matches = library.filter(t => t.artist && t.artist.toLowerCase().includes(artist.toLowerCase()));
+      if (matches.length === 0) return { handled: true, actionName: 'play_by_artist', speechReply: `No songs by ${artist} in your library.`, status: 'success', verified: true };
+      const result = await this.context.playTracks(matches);
+      if (!result.ok) return { handled: true, actionName: 'play_by_artist', speechReply: 'Could not start the songs.', status: 'failure', verified: false };
+      const first = matches[0];
+      const reply = `Playing ${matches.length} song${matches.length === 1 ? '' : 's'} by ${artist}. Starting with ${first.title}.`;
+      return { handled: true, actionName: 'play_by_artist', speechReply: reply, status: 'success', verified: true };
     }
 
     // Spoken library size: "how many songs do I have" or "how many tracks in my library".

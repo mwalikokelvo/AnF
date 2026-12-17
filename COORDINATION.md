@@ -1060,6 +1060,32 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — read-only.
   - Real example/taste: none — mechanical.
 
+## Queued
+
+### Spoken remaining time on the current track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with remaining time from the existing player position and duration; none playing is stated clearly.
+- Pass/fail: Synthetic track at 1:30 of 3:00 replies "1 minute 30 seconds left."; no track replies that nothing is playing; no change to playback.
+- Research: Existing getCurrentTrack now exposes position and duration in Music Hub; no current remaining-time-only voice path. Common Alexa/Spotify "how much time left". Local only. Sources: Alexa queue/status patterns, Spotify Player API current playback.
+- Interview: none — read-only on existing player state.
+- Real example/taste: the user's calm local music preference; short reply "1 minute 30 seconds left."
+
+### Spoken next song in the queue
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the title and artist of the next track in the existing upcoming queue; empty queue is stated clearly.
+- Pass/fail: Synthetic queue with one upcoming track: replies "Next is Title by Artist."; empty replies "Nothing is next in the queue."; no change to the queue.
+- Research: Existing getUpcoming returns the list; no current first-item voice path. Alexa "what's next". Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Next is Song Title by Artist."
+
+### Play songs by a named artist from the library
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Builds and plays a local queue of tracks matching the artist name; reply names how many and the first track.
+- Pass/fail: Synthetic library with two tracks by the artist: starts them and names the first; no matches replies clearly; empty library refused.
+- Research: Existing artist_radio and library search; no direct "play by artist" voice command that fills the queue from local library only. Spotify "play artist" pattern. Local only, no network.
+- Interview: none — uses existing local library tracks, reversible by pause/next.
+- Real example/taste: the user's calm local music preference; short confirmation "Playing 2 songs by Artist. Starting with Title."
+
 ## Proposed by Grok research Dec 16 2026 (queue empty — waiting for claim)
 
 - (Grok Builder, Dec 16 2026) Spoken remaining time on the current track: voice "how much time left" or "how long is left on this song" reports minutes and seconds remaining.

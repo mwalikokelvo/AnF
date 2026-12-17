@@ -1,4 +1,7 @@
 ## Unreleased
+
+- Kevo voice: remaining time on the current track ("how much time left"), next song in the queue ("what song is next"), and play songs by a named artist from the local library ("play songs by Artist"). Wired into the voice dispatcher. Tests in kevo-remaining-next-playartist.test.ts. UNVERIFIED on a real desktop and by real voice.
+
 - Spoken count of pending to-dos: voice "how many to-dos do I have" reports the number of incomplete to-dos. Zero stated clearly. Wired into the voice dispatcher. Tests in windows/tests/kevo-todo-count-clean-hide.test.ts. UNVERIFIED on a real desktop.
 - Clean spoken titles: when Kevo says a song or artist title, emoji and decorative symbols are stripped so words stay clear. Stored titles unchanged. Applied in random song reply. UNVERIFIED on a real desktop.
 - Hide this song for a month: voice command filters the current song from shuffle/random/mix picks for 30 days. Library unchanged. Tests cover filter. UNVERIFIED on a real desktop.
