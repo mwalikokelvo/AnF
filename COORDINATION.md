@@ -1132,3 +1132,28 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — uses existing local player seek, reversible by seek back or next.
   - Real example/taste: the user's calm local music control; short confirmation "Skipped forward 30 seconds."
 
+
+
+## Proposed by Grok research Dec 17 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken current playback position: voice "where am I in this song" or "what is the current time in the track" reports the position.
+  - Outcome: Replies with the current minutes and seconds from the existing player position; none playing is stated clearly.
+  - Pass/fail: Synthetic track at 1:30 of 3:00 replies "1 minute 30 seconds in."; no track replies that nothing is playing; no change to playback.
+  - Research: Existing getCurrentTrack exposes position; no dedicated position query. Common voice assistant "how far in".
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: the user's calm local music preference; short reply "1 minute 30 seconds in."
+
+- (Grok Builder, Dec 17 2026) Spoken current year: voice "what year is it" reports the current year.
+  - Outcome: Replies with the year from the system date.
+  - Pass/fail: On a known date the reply is the expected year; no change to any stored value.
+  - Research: Existing date commands; no year-only query. Common voice assistant.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "It is 2026."
+
+- (Grok Builder, Dec 17 2026) Spoken day of the week: voice "what day is it" reports the weekday.
+  - Outcome: Replies with the weekday name from the system date.
+  - Pass/fail: On a known date the reply matches the expected weekday; no change.
+  - Research: Existing date commands; no weekday-only query. Common voice assistant.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "Today is Thursday."
+
