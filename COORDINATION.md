@@ -1108,3 +1108,27 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing artist_radio and library search; no direct "play by artist" voice command that fills the queue from local library only. Spotify "play artist" pattern. Local only, no network.
   - Interview: none — uses existing local library tracks, reversible by pause/next.
   - Real example/taste: the user's calm local music preference; short confirmation "Playing 2 songs by Artist. Starting with Title."
+
+## Proposed by Grok research Dec 17 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken queue length: voice "how many songs are in the queue" or "how long is the queue" reports the number of upcoming tracks.
+  - Outcome: Replies with the count of tracks after the current one; zero is stated clearly; no write.
+  - Pass/fail: Synthetic queue with 3 upcoming: replies "There are 3 songs in the queue."; empty replies "The queue is empty."; no change to the queue.
+  - Research: Existing getUpcoming or queue list in Music Hub; no current length-only voice path. Common Alexa/Spotify queue status. Local only.
+  - Interview: none — read-only on existing queue.
+  - Real example/taste: the user's calm local preference; short reply "There are 3 songs in the queue."
+
+- (Grok Builder, Dec 17 2026) Spoken current repeat mode: voice "is repeat on" or "what is the repeat mode" reports the current repeat setting.
+  - Outcome: Replies with the current mode (off, one, all); none set is off.
+  - Pass/fail: Synthetic mode "one" replies "Repeat is on for this song."; "off" replies "Repeat is off."; no change to the mode.
+  - Research: Existing repeat state in Music Hub and kevo-shuffle-repeat; no dedicated "what is the mode" beyond modes query. Common voice assistant status.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Repeat is on for all songs."
+
+- (Grok Builder, Dec 17 2026) Seek forward by spoken seconds: voice "skip forward 30 seconds" or "jump ahead 1 minute" seeks the current track.
+  - Outcome: Advances the playback position by the spoken amount; reply confirms; invalid number refused; no change if nothing playing.
+  - Pass/fail: Synthetic track at 1:00, "skip forward 30 seconds" moves to 1:30 and confirms; over end stops or clamps; no track refuses.
+  - Research: Existing player seek or position set in Music Hub; no voice seek-by-seconds. Spotify seek API pattern. Local only.
+  - Interview: none — uses existing local player seek, reversible by seek back or next.
+  - Real example/taste: the user's calm local music control; short confirmation "Skipped forward 30 seconds."
+
