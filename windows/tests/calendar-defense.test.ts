@@ -267,3 +267,70 @@ test('leave-by blockers include events starting during the drive; horizon is cap
     habits: [{ ...study, windowEnd: h(13) + 32 * 24 * 3_600_000 }],
   })), /31 days/);
 });
+
+test('re-review probes: unknown kind is immovable, touching events do not clash, input may be frozen', () => {
+  // Runtime data can carry a kind TypeScript never saw; anything that is
+  // not exactly 'flexible' must be treated as immovable, never moved.
+  const odd = ev({ id: 'odd', start: h(13), end: h(18) });
+  (odd as { kind: string }).kind = 'tentative';
+  const r = proposeDefense(base({ events: [odd], habits: [study] }));
+  assert.equal(r.proposals.length, 0);
+  assert.deepEqual(r.undefended[0].blockedBy, ['odd']);
+
+  // End-exclusive: back-to-back events are not a conflict, and a block
+  // fits flush between them.
+  assert.deepEqual(detectConflicts([
+    ev({ id: 'a', start: h(9), end: h(10) }), ev({ id: 'b', start: h(10), end: h(11) }),
+  ]), []);
+  const flush = proposeDefense(base({
+    events: [ev({ id: 'a', start: h(12), end: h(13) }), ev({ id: 'b', start: h(14, 30), end: h(18) })],
+    habits: [study],
+  }));
+  assert.equal(flush.proposals[0].start, h(13));
+  assert.equal(flush.proposals[0].end, h(14, 30));
+
+  // Propose-only means propose-only: deeply frozen input works, so nothing
+  // here writes to the caller's events, habits, or the input object.
+  const frozen = base({
+    events: [ev({ id: 'errands', start: h(13), end: h(14), kind: 'flexible' })],
+    habits: [{ ...study }],
+  });
+  Object.freeze(frozen.events[0]); Object.freeze(frozen.events);
+  Object.freeze(frozen.habits[0]); Object.freeze(frozen.habits); Object.freeze(frozen);
+  assert.equal(proposeDefense(frozen).proposals.length, 1);
+  assert.equal(frozen.events[0].start, h(13));
+});
+
+test('re-review probes: DST is elapsed time, leave-by edges and overflow are honest', () => {
+  // 2027-03-14 spring-forward in US zones: 01:30 EST is 06:30Z, and one
+  // real hour later is 07:30Z (03:30 EDT) — the missing wall hour is not
+  // invented back, because all arithmetic is epoch ms.
+  const start = Date.UTC(2027, 2, 14, 6, 30);
+  const r = proposeDefense({
+    events: [], horizonStart: start - 3_600_000, horizonEnd: start + 6 * 3_600_000,
+    habits: [{ id: 'prayer', label: 'Prayer', minutes: 60, windowStart: start, windowEnd: start + 3_600_000 }],
+  });
+  assert.equal(r.proposals[0].end - r.proposals[0].start, 3_600_000);
+  assert.equal(r.proposals[0].end, Date.UTC(2027, 2, 14, 7, 30));
+
+  // No known travel = skipped, never an invented drive. Zero known travel
+  // is a real answer with an empty window nothing can block.
+  assert.deepEqual(leaveByTimes([ev({ id: 'x', start: h(14), end: h(15) })]), []);
+  const [zero] = leaveByTimes([
+    ev({ id: 'x', start: h(14), end: h(15), travelMinutes: 0 }),
+    ev({ id: 'over', start: h(13), end: h(15) }),
+  ]);
+  assert.equal(zero.leaveBy, h(14));
+  assert.deepEqual(zero.blockers, []);
+  // Ending exactly at leave-by, or starting exactly at the event, blocks nothing.
+  const [edge] = leaveByTimes([
+    ev({ id: 'x', start: h(14), end: h(15), travelMinutes: 30 }),
+    ev({ id: 'before', start: h(12), end: h(13, 30) }),
+    ev({ id: 'at', start: h(14), end: h(16) }),
+  ]);
+  assert.deepEqual(edge.blockers, []);
+  // Finite but absurd minutes overflow to Infinity; refused, not reported.
+  assert.throws(
+    () => leaveByTimes([ev({ id: 'x', start: h(14), end: h(15), travelMinutes: 1e308 })]),
+    /not a real duration/);
+});

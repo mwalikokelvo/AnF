@@ -5,6 +5,10 @@
  * and iCalendar (.ics) export.
  */
 import { h } from '../views/dom';
+import {
+  proposeDefense, detectConflicts, leaveByTimes,
+  type Conflict, type DefenseEvent, type DefenseResult, type LeaveBy,
+} from './calendar-defense';
 
 export interface AppointmentSlot {
   time: string; // "09:00", "09:30"
@@ -21,6 +25,91 @@ export interface BookedAppointment {
   durationMinutes: number;
   notes?: string;
   createdAt: number;
+}
+
+/**
+ * Calendar defense wiring: the bookings AnF actually has are the calendar.
+ * There is no Google/Outlook sync in AnF, so none is pretended here — a
+ * day's booked appointments are fixed events (one may be marked flexible by
+ * the user, and then only ever *proposed* for moving), and every answer is
+ * a proposal on screen. Nothing in this section books, moves, or writes.
+ */
+
+/** Local wall time on a date, or null. Local construction keeps DST real;
+ * a wall time that does not exist that day (spring-forward gap) is refused
+ * instead of silently rolled to a different hour. */
+export function localTimeMs(dateStr: string, timeStr: string): number | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  const t = /^(\d{2}):(\d{2})$/.exec(timeStr);
+  if (!d || !t) return null;
+  const [y, mo, day, hh, mm] = [d[1], d[2], d[3], t[1], t[2]].map(Number);
+  const at = new Date(y, mo - 1, day, hh, mm);
+  if (at.getFullYear() !== y || at.getMonth() !== mo - 1 || at.getDate() !== day
+    || at.getHours() !== hh || at.getMinutes() !== mm) return null;
+  return at.getTime();
+}
+
+export function defenseEventsForDate(
+  appointments: BookedAppointment[], dateStr: string, flexibleId?: string,
+): DefenseEvent[] {
+  const events: DefenseEvent[] = [];
+  for (const a of appointments) {
+    if (a.dateStr !== dateStr) continue;
+    const start = localTimeMs(a.dateStr, a.timeStr);
+    if (start === null || !Number.isFinite(a.durationMinutes) || a.durationMinutes <= 0) continue;
+    events.push({
+      id: a.id, title: a.title, start, end: start + a.durationMinutes * 60_000,
+      kind: a.id === flexibleId ? 'flexible' : 'fixed',
+    });
+  }
+  return events;
+}
+
+export interface DefendDayOptions {
+  label: string;
+  minutes: number;
+  windowStartTime: string; // "13:00" local
+  windowEndTime: string; // "18:00" local
+  bufferMinutes?: number;
+  /** One booking the user says may be proposed for moving. */
+  flexibleId?: string;
+}
+
+export function defendDay(
+  appointments: BookedAppointment[], dateStr: string, opts: DefendDayOptions,
+): { events: DefenseEvent[]; result: DefenseResult; conflicts: Conflict[] } {
+  const windowStart = localTimeMs(dateStr, opts.windowStartTime);
+  const windowEnd = localTimeMs(dateStr, opts.windowEndTime);
+  const dayStart = localTimeMs(dateStr, '00:00');
+  if (windowStart === null || windowEnd === null || dayStart === null) {
+    throw new Error('that date or time does not exist on this calendar day');
+  }
+  const d = new Date(dayStart);
+  const dayEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  const events = defenseEventsForDate(appointments, dateStr, opts.flexibleId);
+  return {
+    events,
+    conflicts: detectConflicts(events),
+    result: proposeDefense({
+      events, horizonStart: dayStart, horizonEnd: dayEnd,
+      bufferMinutes: opts.bufferMinutes,
+      habits: [{
+        id: 'defended-block', label: opts.label.trim() || 'Defended time',
+        minutes: opts.minutes, windowStart, windowEnd,
+      }],
+    }),
+  };
+}
+
+/** Leave-by for one booking, from travel minutes the user typed. Other
+ * bookings carry no travel time, so none is guessed for them. */
+export function leaveByForAppointment(
+  appointments: BookedAppointment[], dateStr: string, eventId: string,
+  travelMinutes: number, prepMinutes = 0,
+): LeaveBy | null {
+  const events = defenseEventsForDate(appointments, dateStr)
+    .map((e) => (e.id === eventId ? { ...e, travelMinutes } : e));
+  return leaveByTimes(events, { prepMinutes })[0] ?? null;
 }
 
 const LEGACY_STORAGE_KEY = 'anf-calcom-bookings';
@@ -338,6 +427,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
     selectedTimeSlot = null;
     renderSlots();
     renderAppts();
+    renderDefenseOptions();
   });
 
   confirmBtn.addEventListener('click', () => {
@@ -446,14 +536,103 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
     apptsList
   );
 
+  // Calendar defense: proposals only, over the selected day's real bookings.
+  // No apply button exists on purpose — booking or moving stays the user's act.
+  const defense = h('div', { class: 'cal-defense', style: 'margin-top:20px;' });
+  const defLabel = h('input', { type: 'text', value: 'Study', 'aria-label': 'Block name' }) as HTMLInputElement;
+  const defMinutes = h('input', { type: 'number', value: '90', min: '5', 'aria-label': 'Block minutes' }) as HTMLInputElement;
+  const defFrom = h('input', { type: 'time', value: '13:00', 'aria-label': 'Earliest start' }) as HTMLInputElement;
+  const defTo = h('input', { type: 'time', value: '18:00', 'aria-label': 'Latest end' }) as HTMLInputElement;
+  const defBuffer = h('input', { type: 'number', value: '10', min: '0', 'aria-label': 'Quiet buffer minutes' }) as HTMLInputElement;
+  const defFlexible = h('select', { 'aria-label': 'Booking that may be proposed for moving' }) as HTMLSelectElement;
+  const leaveAppt = h('select', { 'aria-label': 'Appointment to leave for' }) as HTMLSelectElement;
+  const leaveTravel = h('input', { type: 'number', min: '0', placeholder: 'travel minutes you know', 'aria-label': 'Known travel minutes' }) as HTMLInputElement;
+  const leavePrep = h('input', { type: 'number', value: '10', min: '0', 'aria-label': 'Prep minutes' }) as HTMLInputElement;
+  const defOut = h('div', { class: 'cal-defense-out', 'aria-live': 'polite' });
+  const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const say = (lines: string[]) => defOut.replaceChildren(
+    ...lines.map((line) => h('p', { class: 'hint', text: line })));
+
+  function renderDefenseOptions(): void {
+    const day = manager.getAppointments(selectedDate);
+    for (const [select, empty] of [[defFlexible, 'Nothing may move'], [leaveAppt, 'Pick an appointment']] as const) {
+      const keep = select.value;
+      select.replaceChildren(h('option', { value: '', text: empty }),
+        ...day.map((a) => h('option', { value: a.id, text: `${a.timeStr} ${a.title}` })));
+      if ([...select.options].some((o) => o.value === keep)) select.value = keep;
+    }
+    defOut.replaceChildren();
+  }
+
+  const proposeBtn = h('button', {
+    type: 'button', class: 'primary', text: 'Propose a defended block',
+    onclick: () => {
+      try {
+        const { events, result, conflicts } = defendDay(manager.getAppointments(), selectedDate, {
+          label: defLabel.value, minutes: Number(defMinutes.value),
+          windowStartTime: defFrom.value, windowEndTime: defTo.value,
+          bufferMinutes: defBuffer.value === '' ? 0 : Number(defBuffer.value),
+          flexibleId: defFlexible.value || undefined,
+        });
+        const title = (id: string) => events.find((e) => e.id === id)?.title ?? id;
+        const lines = conflicts.map((c) =>
+          `Already overlapping that day: "${title(c.aId)}" and "${title(c.bId)}" (${c.overlapMinutes} minutes).`);
+        for (const p of result.proposals) {
+          lines.push(`${p.label}: ${clock(p.start)}–${clock(p.end)} on ${selectedDate}. ${p.reason}.`);
+          for (const m of p.moves) {
+            lines.push(`Only if you choose it: "${m.title}" would move ${clock(m.fromStart)}–${clock(m.fromEnd)} to ${clock(m.toStart)}–${clock(m.toEnd)}.`);
+          }
+        }
+        for (const u of result.undefended) {
+          lines.push(`No honest room for ${u.label}: ${u.reason}${u.blockedBy.length ? ` — in the way: ${u.blockedBy.map(title).join(', ')}` : ''}.`);
+        }
+        lines.push('A proposal only: nothing was booked, moved, or written anywhere. Book it above yourself if you like it.');
+        say(lines);
+      } catch (e) {
+        say([e instanceof Error ? e.message : 'That request could not be planned.']);
+      }
+    },
+  });
+  const leaveBtn = h('button', {
+    type: 'button', text: 'Work out leave-by',
+    onclick: () => {
+      if (!leaveAppt.value) { say(['Pick an appointment that day first.']); return; }
+      if (leaveTravel.value === '') {
+        say(['Type the travel minutes you actually know — none will be guessed for you.']);
+        return;
+      }
+      try {
+        const l = leaveByForAppointment(manager.getAppointments(), selectedDate, leaveAppt.value,
+          Number(leaveTravel.value), leavePrep.value === '' ? 0 : Number(leavePrep.value));
+        if (!l) { say(['That appointment is no longer on this day.']); return; }
+        const day = manager.getAppointments(selectedDate);
+        const names = l.blockers.map((id) => day.find((a) => a.id === id)?.title ?? id);
+        say([`Leave by ${clock(l.leaveBy)} for "${l.title}".`
+          + (l.atRisk ? ` At risk: ${names.join(', ')} runs into your prep or travel.` : ' Nothing booked runs into your prep or travel.')]);
+      } catch (e) {
+        say([e instanceof Error ? e.message : 'That leave-by could not be worked out.']);
+      }
+    },
+  });
+
+  defense.append(
+    h('span', { class: 'eyebrow', text: 'DEFEND TIME · LEAVE-BY' }),
+    h('p', { class: 'hint', text: 'Over this day\'s bookings in AnF (no calendar sync is pretended). Bookings never move silently; at most one you mark may be proposed for moving, and nothing is applied.' }),
+    h('div', { class: 'row', style: 'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;' }, defLabel, defMinutes, defFrom, defTo, defBuffer, defFlexible, proposeBtn),
+    h('div', { class: 'row', style: 'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;' }, leaveAppt, leaveTravel, leavePrep, leaveBtn),
+    defOut
+  );
+
   mainLayout.append(leftCol, rightCol);
-  container.append(header, mainLayout);
+  container.append(header, mainLayout, defense);
 
   renderSlots();
   renderAppts();
+  renderDefenseOptions();
   manager.subscribe(() => {
     renderSlots();
     renderAppts();
+    renderDefenseOptions();
   });
 
   return container;

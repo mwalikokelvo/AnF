@@ -375,7 +375,11 @@ export function leaveByTimes(
     .filter((e) => e.travelMinutes !== undefined)
     .map((e) => {
       const leaveBy = e.start - e.travelMinutes! * MIN - extra;
-      const blockers = events
+      // Finite fields can still overflow (1e308 minutes * 60_000); a
+      // -Infinity leave-by is a lie, not a time.
+      if (!Number.isFinite(leaveBy)) throw new Error(`event ${e.id}: travel/prep time is not a real duration`);
+      // A zero travel+prep window is empty: nothing can block it.
+      const blockers = leaveBy >= e.start ? [] : events
         .filter((o) => o.id !== e.id && o.start < e.start && o.end > leaveBy)
         .map((o) => o.id);
       return { eventId: e.id, title: e.title, leaveBy, blockers, atRisk: blockers.length > 0 };
