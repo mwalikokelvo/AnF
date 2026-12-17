@@ -229,6 +229,31 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Interview: No interview needed: a local help view in the existing desk, no install, permissions or action execution.
 - Real example/taste: “Find my packing note” is shown only if the current desktop can do it, with calm plain language. No claims about unsupported apps or future plugins.
 
+### Ready reserve — unclaimed while #434 is in review
+
+Tasks 1, 5, and 6 have implementations in [#434](https://github.com/mwalikokelvo/AnF/pull/434), not on main. Do not assign a second implementation. The independent reserve below is ordered by value. Do not claim it until actual feature capacity opens.
+
+### 7. Show the full local compile issue list
+- Outcome: After compiling the second brain, the Vault Health card can reveal all of that compile's existing issues, not only the first three.
+- Pass/fail: Use a synthetic compile with four distinct issues: the fourth is reachable by keyboard and matches the compiler's kind and page label. Recompile a clean fixture: the prior rows disappear and the view reports no issues. No downloads, writes, network calls or changed compile output. Capture desktop and narrow screenshots.
+- Research: #405 and `dashboard.ts` already produce the summary from `CompileResult.lint`; the staged wiki preview in #434 is an export review, not this report. Use the [W3C disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) for the show/hide affordance, not a new scanner.
+- Interview: No interview needed; read-only view of existing local findings, part of the already requested folder-health study.
+- Real example/taste: Use the user's local-first wiki workflow and calm copy: “Show compile issues (4).” No auto-fix or send button.
+
+### 8. Offer a compact Kevo desk layout
+- Outcome: A compact layout for the existing Kevo desk brings the same controls closer together without hiding or moving them.
+- Pass/fail: Switching between default and Compact changes spacing only, persists locally, and keeps button names, focus order, and behavior unchanged. A fresh profile uses the current layout. At 320 CSS pixels the controls wrap without clipping or horizontal scroll. Show desktop and narrow screenshots.
+- Research: The Proposed companion theme/layout study and existing theme tokens in `jarvis-command-desk.ts`; [WCAG reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html). #434 adds an action help panel, not a density setting. No theme editor, new palette, or new workspace.
+- Interview: No interview needed; the existing design stays default and reverting is one click.
+- Real example/taste: Same deep green/gold and labels in Compact; reduce gaps before reducing touch areas or type size.
+
+### 9. Check two theme colors locally
+- Outcome: The proposed AnF Toolbox provides a small read-only contrast check for two entered solid colors without changing the theme.
+- Pass/fail: Black/white shows 21:1, same-color shows 1:1, invalid input has a clear error, and normal-text AA uses the unrounded 4.5:1 threshold. Start blank, do not save inputs or make requests, and show desktop and narrow screenshots.
+- Research: Proposed Toolbox allocation places theme contrast in AnF; `build-loop/scripts/contrast.py` is a development check, not an app control. Use [W3C contrast guidance](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html); check shared color helpers before adding a new pure function. No palette generator.
+- Interview: No interview needed; an optional offline calculator makes no changes and collects nothing.
+- Real example/taste: Check a gold label against deep green, then return to the unchanged theme. Report the ratio in words/numbers, not color alone.
+
 ### Capacity and review notes (Dec. 14)
 
 Landed: #398 merged to main. The all-time listening recap and voice-command updates are not new claims; desktop playback and real voice are still unverified. Its third-party player work is outside this queue. The #405 second-brain thin core is also on main; reuse it, and keep the pending approval interface separate. Installed-device proof is unverified.
