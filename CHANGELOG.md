@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Kevo voice: total duration of the current track ("how long is this song"), current month ("what month is it"), and playing status ("is music playing"). Wired into the voice dispatcher. Tests in kevo-track-duration.test.ts, kevo-current-month.test.ts, kevo-is-playing.test.ts. UNVERIFIED on a real desktop and by real voice.
+
 - Kevo voice: current playback position ("where am I in this song"), current year ("what year is it"), and day of the week ("what day of the week is it"). Wired into the voice dispatcher. UNVERIFIED on a real desktop and by real voice.
 
 - Kevo voice: remaining time on the current track ("how much time left"), next song in the queue ("what song is next"), and play songs by a named artist from the local library ("play songs by Artist"). Wired into the voice dispatcher. Tests in kevo-remaining-next-playartist.test.ts. UNVERIFIED on a real desktop and by real voice.

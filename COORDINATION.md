@@ -1180,3 +1180,29 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing player seek in Music Hub; no voice seek-back path. Alexa rewind/skip back. Local only. Sources: Alexa commands.
   - Interview: none — uses existing seek, reversible.
   - Real example/taste: short confirmation "Skipped back 15 seconds."
+
+## Queued
+
+### Spoken total duration of the current track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the full length of the current track from duration; none playing is stated clearly.
+- Pass/fail: Synthetic track of 185 seconds replies "This song is 3 minutes 5 seconds long."; no track replies that nothing is playing; no change to playback.
+- Research: Existing getCurrentTrack exposes duration; no current total-duration-only voice path. Common Alexa "how long is this song". Local only.
+- Interview: none — read-only on existing player state.
+- Real example/taste: the user's calm local preference; short reply "This song is 3 minutes 5 seconds long."
+
+### Spoken current month
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the full month name from the system date.
+- Pass/fail: On a known date the reply matches the expected month; no change to any stored value.
+- Research: Existing date commands; no month-only query. Common voice assistant.
+- Interview: none — mechanical.
+- Real example/taste: none — mechanical. Example: "It is December."
+
+### Spoken playing status
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies whether music is currently loaded/playing or not; none is stated clearly.
+- Pass/fail: Synthetic track present: replies "Music is playing."; null replies "Nothing is playing."; no write.
+- Research: Existing getCurrentTrack; no current playing-status-only voice path. Common "is music playing". Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Music is playing."

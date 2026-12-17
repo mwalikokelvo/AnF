@@ -1142,10 +1142,39 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'playback_position', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken total duration of the current track: "how long is this song" or "what is the length of this track".
+    if (/^(?:how long is this song|what is the length of this track|how long is this track|track duration)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'track_duration', speechReply: 'Track duration needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || track.duration === undefined) {
+        return { handled: true, actionName: 'track_duration', speechReply: 'Nothing is playing, or the duration is unknown.', status: 'success', verified: true };
+      }
+      const mins = Math.floor(track.duration / 60);
+      const secs = Math.floor(track.duration % 60);
+      const reply = mins > 0 ? `This song is ${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} long.` : `This song is ${secs} second${secs === 1 ? '' : 's'} long.`;
+      return { handled: true, actionName: 'track_duration', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken current year: "what year is it".
     if (/^(?:what year is it|what(?:'s| is) the year)$/i.test(text.trim())) {
       const year = new Date().getFullYear();
       return { handled: true, actionName: 'tell_year', speechReply: `It is ${year}.`, status: 'success', verified: true };
+    }
+
+    // Spoken current month: "what month is it".
+    if (/^(?:what month is it|what(?:'s| is) the month)$/i.test(text.trim())) {
+      const month = new Date().toLocaleString('en-US', { month: 'long' });
+      return { handled: true, actionName: 'tell_month', speechReply: `It is ${month}.`, status: 'success', verified: true };
+    }
+
+    // Spoken playing status: "is music playing" or "is it playing".
+    if (/^(?:is music playing|is it playing|is the music playing|is anything playing)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'is_playing', speechReply: 'Playback status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track) {
+        return { handled: true, actionName: 'is_playing', speechReply: 'Nothing is playing.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'is_playing', speechReply: 'Music is playing.', status: 'success', verified: true };
     }
 
     // Spoken day of the week: "what day of the week is it" or "what weekday is it".
