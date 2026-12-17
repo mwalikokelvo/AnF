@@ -89,10 +89,12 @@ pub fn guard_invoke(controls: &[DeskControl], id: &str, name: &str, role: &str, 
     Ok(control.clone())
 }
 
+#[cfg(test)]
 pub struct MockBackend {
     pub controls: Vec<DeskControl>,
 }
 
+#[cfg(test)]
 impl AccessibilityBackend for MockBackend {
     fn name(&self) -> &'static str {
         "mock"
@@ -285,7 +287,12 @@ mod native {
                 controls: Vec::new(),
             }
         }
-        fn invoke(&self, _id: &str, _name: &str, _role: &str, _window_id: &str, _expected: &Bounds) -> Result<String, String> {
+        fn invoke(&self, id: &str, name: &str, role: &str, window_id: &str, expected: &Bounds) -> Result<String, String> {
+            // Guard first (identity/eligibility/drift), then honest refusal:
+            // AT-SPI tree walk is not wired yet, so snapshot is empty and
+            // this always refuses before any action.
+            let snap = self.snapshot();
+            guard_invoke(&snap.controls, id, name, role, window_id, expected)?;
             Err("AT-SPI invoke not wired yet; nothing happened".into())
         }
     }
@@ -331,6 +338,7 @@ pub async fn desk_snapshot() -> DeskSnapshot {
 /// gate (`kevo_approval::ask`, 60 s deny), so JS alone can never click.
 /// Identity (name/role/window) is re-verified natively before acting.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn desk_invoke(
     app: tauri::AppHandle,
     id: String,
