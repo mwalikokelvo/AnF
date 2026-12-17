@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NotchMachine, currentLyric, submitAsk, AUTO_MINIMIZE_MS } from '../src/notch/notch-core';
+import { currentLyric, greeting, submitAsk } from '../src/notch/notch-core';
 
 const track = (positionSec: number) => ({
   title: 'Test song', playing: true, positionSec,
@@ -9,25 +9,9 @@ const track = (positionSec: number) => ({
   ] },
 });
 
-test('states: idle -> lyric -> expanded -> ask, Escape steps back', () => {
-  const m = new NotchMachine();
-  assert.equal(m.state, 'idle');
-  assert.equal(m.musicChanged(true, 0), 'lyric');
-  assert.equal(m.expand(1), 'expanded');
-  assert.equal(m.musicChanged(false, 2), 'expanded'); // music never yanks the user out
-  assert.equal(m.openAsk(3), 'ask');
-  assert.equal(m.escape(4), 'expanded');
-  assert.equal(m.escape(5), 'idle');
-  m.musicChanged(true, 6); m.expand(7);
-  assert.equal(m.minimize(8), 'lyric');
-});
-
-test('auto-minimize: expanded only, after inactivity, never over a parked approval', () => {
-  const m = new NotchMachine(); m.expand(0);
-  assert.equal(m.tick(AUTO_MINIMIZE_MS - 1), 'expanded');
-  assert.equal(m.tick(AUTO_MINIMIZE_MS, true), 'expanded');
-  assert.equal(m.tick(AUTO_MINIMIZE_MS), 'idle');
-  m.openAsk(0); assert.equal(m.tick(10 * AUTO_MINIMIZE_MS), 'ask');
+test('greeting follows the time of day, no name', () => {
+  assert.equal(greeting(new Date(2026, 11, 17, 9)), 'Good morning');
+  assert.equal(greeting(new Date(2026, 11, 17, 20)), 'Good evening');
 });
 
 test('lyric sync: current line only, honest intro / unsynced / absent / break', () => {

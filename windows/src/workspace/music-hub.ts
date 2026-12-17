@@ -100,6 +100,8 @@ import {listAvailableMixes,generateSmartMix,exportMixToM3u} from './smart-mix';
 import {needsRustFetch,loadRemoteAudio} from './stream-source';
 import {startRadioStream,type RadioStreamHandle} from './radio-stream';
 import {publishNowPlaying} from '../notch/now-playing';
+import {islandExtras} from '../notch/island-extras';
+import {currentLyric} from '../notch/notch-core';
 import './music-hub.css';
 
 // Listening data helpers embedded for local offline tracking
@@ -1076,8 +1078,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  function paintLyrics(){
+  if(current){const glance=currentLyric({title:current.title,playing:!isPaused(),positionSec:isYouTubeEmbedUrl(source)?Number.NaN:audio.currentTime||0,lyrics});dockLyric.textContent=glance.kind==='line'?'♪ '+glance.text:glance.note;}
   if(!lyrics.synced||!lyrics.lines.length){
-   dockLyric.textContent='';
    drawerLyricPrev.textContent='';
    drawerLyricActive.innerHTML='<span class="music-no-lyrics-title">♪ No synchronized lyrics</span><span class="music-no-lyrics-sub">Click "Find lyrics" below to search</span>';
    drawerLyricNext.textContent='';
@@ -1087,12 +1089,10 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   drawerLyricsHud.classList.remove('no-synced-lyrics');
   const i=activeLine(lyrics,audio.currentTime||0);
   if(i>=0&&lyrics.lines[i]){
-   dockLyric.textContent='♪ '+lyrics.lines[i].text;
    drawerLyricPrev.textContent=i>0?lyrics.lines[i-1].text:'';
    drawerLyricActive.textContent=lyrics.lines[i].text;
    drawerLyricNext.textContent=i<lyrics.lines.length-1?lyrics.lines[i+1].text:'';
   }else{
-   dockLyric.textContent='';
    drawerLyricPrev.textContent='';
    drawerLyricActive.innerHTML='<span class="music-no-lyrics-title">♪ No synchronized lyrics</span><span class="music-no-lyrics-sub">Click "Find lyrics" below to search</span>';
    drawerLyricNext.textContent='';
@@ -1110,6 +1110,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  dock.append(
+  islandExtras(),
   h('div',{class:'music-now'},dockArt,h('button',{class:'music-now-info',type:'button','aria-label':'Open full player',onclick:()=>openFullPlayer()},h('div',{style:'display:flex;align-items:center;min-width:0'},dockTitle,dockBadge),dockArtist,dockLyric),miniVis,like),
   h('div',{class:'music-transport'},h('div',{class:'music-controls'},shuffle,button('Previous track',()=>step(-1),'previous'),toggle,button('Next track',()=>step(1),'next'),repeat,Object.assign(button('Equalizer',()=>openEqModal(),'eq'),{className:'music-eq-dock'}),Object.assign(button('Expand player',()=>openFullPlayer(),'expand'),{className:'music-expand-dock'})),h('div',{class:'music-progress'},elapsed,seek,total)),
   h('div',{class:'music-extras'},stopBtn,button('Back 15s',()=>{audio.currentTime=Math.max(0,audio.currentTime-15);save();paint();}),button('Forward 30s',()=>{audio.currentTime=Math.min(duration(),audio.currentTime+30);save();paint();}),button('Show queue',()=>{queuePanel.hidden=!queuePanel.hidden;renderQueue();},'queue'),button('Clear queue',()=>{queue=current?[current.id]:[];save();renderQueue();report('Queue cleared.');}),button('Radio',()=>{if(current)void run(()=>startRadio(current!));}),button('DNA',()=>{if(current)void showMusicDna(current);}),button('Flow',()=>openMusicFlow()),button('Find lyrics',lookupLyrics),button('EQ',()=>openEqModal(),'eq'),button('Lock screen',()=>void run(playOnLockScreen)),h('label',{class:'music-speed'},'Speed',speed),h('label',{class:'music-sleep'},'Sleep',sleep,sleepCountdown),h('label',{class:'music-volume'},'Volume',volume,volumeLabel),mute),
@@ -1122,7 +1123,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  dock.addEventListener('click',e=>{if(!dock.classList.contains('music-island-mini'))return;const t=e.target as HTMLElement;if(t.closest('.music-now-info')){e.preventDefault();e.stopPropagation();dock.classList.toggle('music-island-pinned');dock.setAttribute('aria-expanded',String(dock.classList.contains('music-island-pinned')));}else if(!t.closest('button,input,select,a')){dock.classList.toggle('music-island-pinned');dock.setAttribute('aria-expanded',String(dock.classList.contains('music-island-pinned')));}},true);
  const syncIsland=()=>{const mini=islandMiniForView(document.body.classList.contains('music-view'));dock.classList.toggle('music-island-mini',mini);if(!mini)dock.classList.remove('music-island-pinned');dock.setAttribute('aria-label',mini?'Music player, minimized. Hover or click to expand.':'Music player');dock.setAttribute('aria-expanded',String(!mini||dock.classList.contains('music-island-pinned')));};
  document.addEventListener('anf-view-changed',syncIsland);syncIsland();
- document.body.append(dock);
+ document.body.append(dock);dock.classList.add('music-island-idle');dock.hidden=false; // idle greeting pill until a track is selected
 
  const playerParts=Array.from(dock.children);
  function openFullPlayer(){
@@ -1241,6 +1242,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   repeat.setAttribute('aria-label','Repeat '+prefs.repeat);
   repeat.title='Repeat '+prefs.repeat;
   const playing=!isPaused()&&playbackState==='playing';
+  dock.classList.toggle('music-island-idle',!current);if(!current&&!suspended&&!fullPlayer.open)dock.hidden=false;
   publishNowPlaying(current?{title:current.title,artist:current.artist,playing,positionSec:isYouTubeEmbedUrl(source)?Number.NaN:audio.currentTime||0,durationSec:duration()||undefined,lyrics}:null,notchControls);
   miniVis.classList.toggle('playing',playing);
   fullVis.classList.toggle('playing',playing);if(playing)startVisLoop();else stopVisLoop();

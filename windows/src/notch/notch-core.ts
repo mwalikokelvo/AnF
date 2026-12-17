@@ -1,10 +1,8 @@
-// Always&Forever notch island — pure state and safety core (original).
-// No DOM, no network, no keys. The host injects music, weather, system
-// glances and the existing three-tier router; this file only decides what
-// state the island is in, which lyric line is honestly current, and
-// whether an ask may leave the device at all.
+// Always&Forever island additions — pure safety core (original). No DOM,
+// no network, no keys. The existing music island owns the shell and its
+// mini/pinned states; this file only decides which lyric line is honestly
+// current and whether an ask may leave the device at all.
 
-export type NotchState = 'idle' | 'lyric' | 'expanded' | 'ask';
 export type Sensitivity = 'private' | 'public';
 export type ServedTier = 'local' | 'A' | 'B';
 
@@ -16,53 +14,6 @@ export interface NowPlaying {
 }
 
 export const AUTO_MINIMIZE_MS = 12_000;
-
-/**
- * Deterministic state machine. Music never yanks the user out of the
- * expanded or ask states; an ask (or a parked approval) never
- * auto-minimizes; Escape always steps one level back.
- */
-export class NotchMachine {
-  state: NotchState = 'idle';
-  hasMusic = false;
-  private lastTouch = 0;
-
-  touch(now: number): void { this.lastTouch = now; }
-
-  musicChanged(playing: boolean, now: number): NotchState {
-    this.hasMusic = playing;
-    if (this.state === 'idle' && playing) this.state = 'lyric';
-    else if (this.state === 'lyric' && !playing) this.state = 'idle';
-    this.touch(now);
-    return this.state;
-  }
-
-  expand(now: number): NotchState { this.state = 'expanded'; this.touch(now); return this.state; }
-  openAsk(now: number): NotchState { this.state = 'ask'; this.touch(now); return this.state; }
-
-  minimize(now: number): NotchState {
-    this.state = this.hasMusic ? 'lyric' : 'idle';
-    this.touch(now);
-    return this.state;
-  }
-
-  /** Escape: ask -> expanded -> mini/idle. Never a dead end. */
-  escape(now: number): NotchState {
-    if (this.state === 'ask') { this.state = 'expanded'; this.touch(now); return this.state; }
-    return this.minimize(now);
-  }
-
-  /**
-   * Auto-minimize only the expanded card, only after real inactivity,
-   * and never while an approval is parked waiting for the user.
-   */
-  tick(now: number, approvalParked = false): NotchState {
-    if (this.state === 'expanded' && !approvalParked && now - this.lastTouch >= AUTO_MINIMIZE_MS) {
-      this.state = this.hasMusic ? 'lyric' : 'idle';
-    }
-    return this.state;
-  }
-}
 
 export type LyricGlance =
   | { kind: 'line'; text: string; index: number }

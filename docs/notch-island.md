@@ -33,17 +33,33 @@ battery only what the platform exposes.
 5. **Weather location wiring** — user-chosen place into the existing
    online-lookups setting; off means the honest empty state stays.
 
-## Integration
+## Integration — one island (user, Dec 17)
 
-Mounted in the workspace window from its own entry script
-(`windows/src/notch/host.ts`, so `workspace/main.ts` is untouched);
-Hide leaves one small reopen chip. The music hub publishes now-playing
-plus its own transport in memory on its existing paint path (push, no
-polling, no storage); a YouTube embed reports position unavailable
-rather than a fake lyric line. Ask uses the on-device engine directly
-(`kevo_ask`, answer-only, no tools) through the three-tier router —
-never the provider-dependent chat path. CPU/RAM come from the native
-system stats once on expand; battery only if the platform exposes it.
-Dictation is not wired (typing works, said plainly); weather stays the
-honest empty state until a user-chosen place exists. Device, idle CPU,
-real local answer and real playback are UNVERIFIED until run in the app.
+The existing music island (the dock) is the shell; there is no second
+island. Mapping:
+
+- Existing transport (shuffle/prev/play/next/repeat, seek, volume, mute,
+  speed, sleep, stop, queue, radio, DNA, Flow, EQ, like, clear, expand) —
+  unchanged, in the dock; the additions duplicate no control.
+- Cover-art ambience, mini pill off the Music tab, hover/focus/click-pin
+  expand, clear and suspend hiding, full player dialog, drawer, visualizers,
+  lyrics panel and drawer HUD — all unchanged. The notch section travels
+  with the player parts into the full player and back.
+- New: idle state (nothing selected) rests as a greeting/clock pill in the
+  same shell; the mini pill now carries the live synced lyric line (honest
+  no-lyrics/unsynced/intro/instrumental/position-unavailable); a notch row
+  (clock, greeting, Ask, More) on hover/pin and in the full dock; More =
+  vinyl/cassette visual, honest weather empty state, native CPU/RAM and
+  battery-if-exposed, auto-minimizing after 12 s; Ask = three-tier router,
+  local first and private by default, on-device engine directly
+  (answer-only, no tools), Tier B private refused/discarded, approval-class
+  parked, nothing executed. One minute timeout for the clock, push for
+  music — no polling.
+- Not carried from the staged build: its separate shell, state machine and
+  duplicate transport (the dock already owns those), dictation (not wired,
+  said plainly), weather data (no user-chosen place exists; none guessed),
+  top-of-screen notch position (the island keeps its dock position so
+  search and work are never covered).
+- The native companion island and Kevo float are untouched; this is the
+  workspace island. Device, idle CPU, real playback/lyric sync, real local
+  answer and Android are UNVERIFIED.

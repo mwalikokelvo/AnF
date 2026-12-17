@@ -1776,7 +1776,7 @@ body:has(#app) .music-player:not(.music-full-player) .music-controls>.music-expa
 .music-player.music-island-mini:not(.music-full-player){left:auto!important;right:16px!important;bottom:16px!important;transform:none!important;width:min(300px,calc(100vw - 32px))!important;
  grid-template-columns:minmax(0,1fr)!important;padding:7px 9px!important;border-radius:999px!important;cursor:pointer}
 .music-player.music-island-mini .music-player-art{width:34px!important;height:34px!important;border-radius:50%!important}
-.music-player.music-island-mini .music-now-artist,.music-player.music-island-mini .music-now-lyric,
+.music-player.music-island-mini .music-now-artist,
 .music-player.music-island-mini .music-badge-pill,.music-player.music-island-mini .music-visualizer-mini,
 .music-player.music-island-mini .music-island-like,.music-player.music-island-mini .music-extras,.music-player.music-island-mini .music-queue,
 .music-player.music-island-mini .music-lyrics-panel{display:none!important}
@@ -1813,3 +1813,28 @@ iframe.music-drawer-yt{min-width:200px;min-height:200px}
 .music-flow-lyrics-hud.expanded .music-flow-current-line { font-size: 1.8em; font-weight: 600; }
 .music-flow-lyrics-hud.expanded .music-flow-next-line { opacity: 0.6; font-size: 1.1em; }
 
+
+/* Notch additions inside the existing island (user, Dec 16-17): one island.
+   Idle rests as a greeting/clock pill; the mini pill now carries the live
+   lyric line; Ask/More panels live in the dock and travel to the full player. */
+.island-notch{grid-column:1/-1;color:#f7f2e2;font-size:13px}
+.island-notch-row{display:flex;gap:8px;align-items:center}
+.island-notch-mark{width:12px;height:12px;border-radius:50% 50% 50% 4px;background:#e3b83b;flex:none}
+.island-notch-clock{font-weight:650;white-space:nowrap}
+.island-notch-greet,.island-notch-muted{color:#cfe0d2}
+.island-notch-muted{margin:6px 0}
+.island-notch button{border:1px solid #3d6b52!important;border-radius:999px!important;padding:4px 11px!important;min-height:30px!important;color:#f7f2e2;background:#1b4a34;cursor:pointer;width:auto}
+.island-notch button:focus-visible,.island-notch input:focus-visible{outline:3px solid #e3b83b;outline-offset:2px}
+.island-notch input[type=text]{flex:1;min-width:140px;font:inherit;color:#10241a;background:#f7f2e2;border:2px solid #e3b83b;border-radius:999px;padding:7px 13px}
+.island-notch [data-panel]{padding:10px 2px 4px}
+.island-notch-disc{width:84px;height:84px;border-radius:50%;flex:none;display:grid;place-items:center;background:repeating-radial-gradient(circle,#101410 0 3px,#1d241d 3px 5px)}
+.island-notch-disc i{display:block;width:30px;height:30px;border-radius:50%;background:#e3b83b}
+.island-notch-tape{width:140px;height:84px;border-radius:12px;background:#e8dfc8;color:#173b2a;padding:9px;flex:none;box-sizing:border-box}
+.island-notch-tape i{display:inline-block;width:26px;height:26px;border-radius:50%;border:6px solid #173b2a;margin:6px 10px 0}
+/* Mini pill stays a lyric pill; the notch row returns on hover/focus/pin. */
+.music-player.music-island-mini:not(.music-island-idle) .island-notch{display:none}
+.music-player.music-island-mini:hover .island-notch,.music-player.music-island-mini:focus-within .island-notch,.music-player.music-island-mini.music-island-pinned .island-notch{display:block}
+/* Idle: same shell, greeting/clock pill, player parts rest. */
+.music-player.music-island-idle:not(.music-full-player){left:auto!important;right:16px!important;bottom:16px!important;transform:none!important;width:min(360px,calc(100vw - 32px))!important;grid-template-columns:minmax(0,1fr)!important;border-radius:22px!important}
+.music-player.music-island-idle .music-now,.music-player.music-island-idle .music-transport,.music-player.music-island-idle .music-extras,.music-player.music-island-idle .music-queue,.music-player.music-island-idle .music-lyrics{display:none!important}
+@media(max-width:767px){.music-player.music-island-idle:not(.music-full-player){right:10px!important;bottom:calc(var(--mobile-player-bottom,88px) + 6px)!important}.island-notch-greet{display:none}}
