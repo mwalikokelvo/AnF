@@ -12,6 +12,166 @@ use crate::settings;
 
 const KEEP_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
+/// Upload gate, enforced in Rust behind every frontend accept-list: only the
+/// types a real consumer reads (attachments, workspace sources, pill drop),
+/// content that matches its extension, a size cap per kind, an inbox quota,
+/// and a stored name that can never run. The display name travels separately
+/// in `DroppedFile::name`; nothing downstream needs the original on disk.
+pub(crate) const MAX_DOCUMENT: u64 = 50 * 1024 * 1024;
+const MAX_AUDIO: u64 = 200 * 1024 * 1024;
+const INBOX_QUOTA: u64 = 2 * 1024 * 1024 * 1024;
+const TEXT_EXTS: &[&str] = &[
+    "txt", "md", "markdown", "csv", "json", "log", "js", "ts", "tsx", "jsx", "py", "rs",
+    "html", "css", "java", "c", "cpp", "h", "sql", "yaml", "yml",
+];
+const AUDIO_EXTS: &[&str] = &["mp3", "wav", "m4a", "ogg", "flac", "aac", "webm"];
+
+pub(crate) fn extension_of(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+/// Types the document reader may open. Audio and everything else stay out.
+pub(crate) fn is_document_ext(ext: &str) -> bool {
+    matches!(ext, "pdf" | "epub" | "docx" | "png" | "jpg" | "jpeg") || TEXT_EXTS.contains(&ext)
+}
+
+/// Magic-byte check on the first bytes. Text has no magic, so it must simply
+/// not be a program or binary in disguise (no NUL, no MZ/ELF/Mach-O/ZIP).
+pub(crate) fn content_matches(ext: &str, head: &[u8]) -> bool {
+    let starts = |magic: &[u8]| head.starts_with(magic);
+    match ext {
+        // The header may sit a little way in; readers scan the first KB too.
+        "pdf" => head.windows(5).any(|w| w == b"%PDF-"),
+        "png" => starts(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]),
+        "jpg" | "jpeg" => starts(&[0xff, 0xd8, 0xff]),
+        "epub" | "docx" => starts(b"PK\x03\x04"),
+        "mp3" => starts(b"ID3") || (head.len() > 1 && head[0] == 0xff && head[1] & 0xe0 == 0xe0),
+        "wav" => head.len() >= 12 && starts(b"RIFF") && &head[8..12] == b"WAVE",
+        "m4a" => head.len() >= 8 && &head[4..8] == b"ftyp",
+        "ogg" => starts(b"OggS"),
+        "flac" => starts(b"fLaC"),
+        "aac" => starts(b"ID3") || (head.len() > 1 && head[0] == 0xff && head[1] & 0xf6 == 0xf0),
+        "webm" => starts(&[0x1a, 0x45, 0xdf, 0xa3]),
+        _ if TEXT_EXTS.contains(&ext) => {
+            !head.contains(&0)
+                && !starts(b"MZ")
+                && !starts(&[0x7f, b'E', b'L', b'F'])
+                && !starts(b"PK\x03\x04")
+                && !starts(&[0xfe, 0xed, 0xfa, 0xce])
+                && !starts(&[0xfe, 0xed, 0xfa, 0xcf])
+                && !starts(&[0xca, 0xfe, 0xba, 0xbe])
+        }
+        _ => false,
+    }
+}
+
+/// Validates one upload and returns the extension it is stored under. Code
+/// and HTML become `.txt`: `.js`/`.py`/`.html` on disk are one double-click
+/// from running, and every reader treats them as text anyway.
+fn check_upload(ext: &str, head: &[u8], size: u64) -> Result<&'static str, String> {
+    let audio = AUDIO_EXTS.contains(&ext);
+    if !audio && !is_document_ext(ext) {
+        return Err(
+            "That file type can't be dropped. Documents, images, text, code, EPUB and audio can."
+                .into(),
+        );
+    }
+    let cap = if audio { MAX_AUDIO } else { MAX_DOCUMENT };
+    if size > cap {
+        return Err(format!(
+            "That file is too big to drop ({} MB max).",
+            cap / 1024 / 1024
+        ));
+    }
+    if !content_matches(ext, head) {
+        return Err("That file's contents don't match its type, so it wasn't taken.".into());
+    }
+    Ok(match ext {
+        "pdf" => "pdf",
+        "epub" => "epub",
+        "docx" => "docx",
+        "png" => "png",
+        "jpg" => "jpg",
+        "jpeg" => "jpeg",
+        "md" | "markdown" => "md",
+        "csv" => "csv",
+        "json" => "json",
+        "log" => "log",
+        "mp3" => "mp3",
+        "wav" => "wav",
+        "m4a" => "m4a",
+        "ogg" => "ogg",
+        "flac" => "flac",
+        "aac" => "aac",
+        "webm" => "webm",
+        _ => "txt",
+    })
+}
+
+/// Readable but inert stored name: sanitised stem, random suffix, safe
+/// extension. A neutralised type keeps its own in the stem (`app.js-….txt`).
+fn stored_name(display: &str, ext: &str, stored_ext: &str) -> Result<String, String> {
+    let stem = Path::new(display)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let mut clean: String = stem
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') { c } else { '_' })
+        .take(60)
+        .collect();
+    clean = clean.trim().trim_end_matches(['.', ' ']).to_string();
+    if clean.is_empty() {
+        clean = "file".into();
+    }
+    if ext != stored_ext {
+        clean = format!("{clean}.{ext}");
+    }
+    let random = crate::local_ai::random_key()?;
+    Ok(format!("{clean}-{}.{stored_ext}", &random[..12]))
+}
+
+fn check_quota(dir: &Path, incoming: u64) -> Result<(), String> {
+    let used: u64 = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|e| e.metadata().ok())
+                .filter(|m| m.is_file())
+                .map(|m| m.len())
+                .sum()
+        })
+        .unwrap_or(0);
+    if used.saturating_add(incoming) > INBOX_QUOTA {
+        return Err("The drop inbox is full. Old drops clear after a week.".into());
+    }
+    Ok(())
+}
+
+fn head_of(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(1024);
+    std::fs::File::open(path)
+        .and_then(|f| f.take(1024).read_to_end(&mut head))
+        .map_err(|e| format!("cannot read: {e}"))?;
+    Ok(head)
+}
+
+/// Drops are data, never programs (Unix; Windows has no execute bit and the
+/// stored extension is already inert).
+fn make_inert(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 /// Held while a fresh copy still carries the source's timestamp and while
 /// sweeping, so a sweep for another drop never takes that copy for a week old.
 static INBOX_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -35,19 +195,29 @@ pub fn ingest(source: &str) -> Result<DroppedFile, String> {
         return Err("Folders can't be dropped yet.".into());
     }
 
-    let dir = prepare_inbox()?;
-
     let name = src
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "file".into());
-    let dest = copy_into(&dir, src, &name)?;
+    let ext = extension_of(&name);
+    let stored_ext = check_upload(&ext, &head_of(src)?, meta.len())?;
+    let dir = prepare_inbox()?;
     sweep(&dir);
+    check_quota(&dir, meta.len())?;
+    let dest = copy_into(&dir, src, &stored_name(&name, &ext, stored_ext)?)?;
+    // The source could have changed between the check and the copy; what
+    // landed is what must pass.
+    let landed = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(u64::MAX);
+    if let Err(err) = head_of(&dest).and_then(|head| check_upload(&ext, &head, landed)) {
+        let _ = std::fs::remove_file(&dest);
+        return Err(err);
+    }
+    make_inert(&dest);
 
     Ok(DroppedFile {
         name,
         path: dest.to_string_lossy().to_string(),
-        size: meta.len(),
+        size: landed,
     })
 }
 
@@ -73,9 +243,6 @@ fn copy_into(dir: &Path, src: &Path, name: &str) -> Result<PathBuf, String> {
 /// A file handed over by its contents rather than its path — what WebView2 gives
 /// the page for a browser drag and drop. Lands in the inbox like any other drop.
 pub fn ingest_bytes(name: &str, bytes: &[u8]) -> Result<DroppedFile, String> {
-    if bytes.len() > 200 * 1024 * 1024 {
-        return Err("That file is too big to drop (200 MB max).".into());
-    }
     // Only the last component: a name must never steer the write elsewhere.
     let name = Path::new(name)
         .file_name()
@@ -89,15 +256,19 @@ pub fn ingest_bytes(name: &str, bytes: &[u8]) -> Result<DroppedFile, String> {
     if name.contains([':', '\0', '<', '>', '|', '"', '?', '*']) || name.ends_with(['.', ' ']) || reserved {
         return Err("That file name is not supported on Windows.".into());
     }
+    let ext = extension_of(&name);
+    let stored_ext = check_upload(&ext, &bytes[..bytes.len().min(1024)], bytes.len() as u64)?;
     let dir = prepare_inbox()?;
-    let (dest, mut file) = reserve_dest(&dir, &name)?;
+    sweep(&dir);
+    check_quota(&dir, bytes.len() as u64)?;
+    let (dest, mut file) = reserve_dest(&dir, &stored_name(&name, &ext, stored_ext)?)?;
     if let Err(err) = file.write_all(bytes) {
         drop(file);
         let _ = std::fs::remove_file(&dest);
         return Err(format!("cannot save: {err}"));
     }
     drop(file);
-    sweep(&dir);
+    make_inert(&dest);
 
     Ok(DroppedFile {
         name,
@@ -183,13 +354,13 @@ mod tests {
         let name = format!("concurrent-drop-{}.txt", std::process::id());
         let threads: Vec<_> = (0..12).map(|i| {
             let name = name.clone();
-            std::thread::spawn(move || ingest_bytes(&name, &[i]).unwrap())
+            std::thread::spawn(move || ingest_bytes(&name, &[b'a' + i]).unwrap())
         }).collect();
         let files: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
         let unique: std::collections::HashSet<_> = files.iter().map(|f| &f.path).collect();
         assert_eq!(unique.len(), 12);
         for (i, file) in files.iter().enumerate() {
-            assert_eq!(std::fs::read(&file.path).unwrap(), vec![i as u8]);
+            assert_eq!(std::fs::read(&file.path).unwrap(), vec![b'a' + i as u8]);
             std::fs::remove_file(&file.path).unwrap();
         }
     }
@@ -235,6 +406,66 @@ mod tests {
         let _ = std::fs::remove_file(&first.path);
         let _ = std::fs::remove_file(&second.path);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn upload_gate_refuses_programs_disguises_and_oversize() {
+        // Programs and script-bearing types, whatever their contents.
+        for name in ["a.exe", "a.bat", "a.lnk", "a.svg", "a.ps1", "a.dll", "a.zip", "noext", ".env"] {
+            assert!(ingest_bytes(name, b"hello").is_err(), "{name}");
+        }
+        // Renamed programs and mismatched contents.
+        assert!(ingest_bytes("a.txt", b"MZ\x90\x00program").is_err());
+        assert!(ingest_bytes("a.pdf", b"MZ\x90\x00program").is_err());
+        assert!(ingest_bytes("a.png", b"<svg onload=alert(1)>").is_err());
+        assert!(ingest_bytes("a.epub", b"not a zip").is_err());
+        assert!(ingest_bytes("a.mp3", b"plain text").is_err());
+        assert!(ingest_bytes("a.txt", b"a\0b").is_err());
+        // Size caps per kind, without allocating the files.
+        assert!(check_upload("pdf", b"%PDF-", MAX_DOCUMENT + 1).is_err());
+        assert!(check_upload("mp3", b"ID3", MAX_AUDIO + 1).is_err());
+        assert!(check_upload("mp3", b"ID3", MAX_DOCUMENT + 1).is_ok());
+        // Quota counts what is already in the inbox.
+        let dir = std::env::temp_dir().join(format!("coucou-quota-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("x.txt"), b"12345").unwrap();
+        assert!(check_quota(&dir, INBOX_QUOTA).is_err());
+        assert!(check_quota(&dir, 10).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn normal_files_still_ingest_under_inert_random_names() {
+        let cases: &[(&str, &[u8], &str)] = &[
+            ("notes.txt", b"hello", "txt"),
+            ("book.pdf", b"%PDF-1.7 rest", "pdf"),
+            ("novel.epub", b"PK\x03\x04rest", "epub"),
+            ("scan.png", &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 1], "png"),
+            ("song.mp3", b"ID3\x04\x00rest", "mp3"),
+            ("readme.markdown", b"# Hi", "md"),
+            // Code and HTML keep working, stored as inert text.
+            ("app.js", b"console.log(1)", "txt"),
+            ("page.html", b"<p>hi</p>", "txt"),
+            ("tool.py", b"#!/usr/bin/env python3\nprint(1)", "txt"),
+        ];
+        for (name, bytes, stored) in cases {
+            let dropped = ingest_bytes(name, bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(dropped.name, *name, "display name is preserved");
+            let path = Path::new(&dropped.path);
+            assert_eq!(path.extension().unwrap().to_string_lossy(), *stored, "{name}");
+            assert_ne!(path.file_name().unwrap().to_string_lossy(), *name, "{name} stored name is not the original");
+            assert_eq!(std::fs::read(path).unwrap().as_slice(), *bytes);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o111, 0);
+            }
+            std::fs::remove_file(path).unwrap();
+        }
+        // The neutralised type stays readable in the stem.
+        let dropped = ingest_bytes("app.js", b"x=1").unwrap();
+        assert!(dropped.path.contains("app.js-"), "{}", dropped.path);
+        std::fs::remove_file(&dropped.path).unwrap();
     }
 
     #[test]

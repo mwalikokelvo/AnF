@@ -93,3 +93,19 @@ test('parseM3u and matching against library tracks handles case-insensitivity an
 
   assert.deepEqual(matchedIds, ['track-1', 'track-3']);
 });
+
+test('parseM3u is bounded and serializeM3u cannot be injected', () => {
+  assert.deepEqual(parseM3u('x'.repeat(8_000_001)), []);
+  const many = '#EXTM3U\n' + Array.from({ length: 20_050 }, (_, i) => `https://e.example/${i}.mp3`).join('\n');
+  assert.equal(parseM3u(many).length, 20_000);
+
+  const out = serializeM3u([
+    { title: 'Song\n#EXTINF:-1,Injected\r\nhttps://evil.example/x.mp3', uri: 'song.mp3' },
+    { title: 'Two', uri: 'two.mp3\nhttps://evil.example/y.mp3' },
+    { title: 'Directive', uri: '#EXTINF:-1,nope' },
+  ]);
+  const parsed = parseM3u(out);
+  assert.equal(parsed.length, 2);
+  assert.ok(parsed.every((e) => !e.uri.includes('evil.example/x')));
+  assert.equal(parsed[0].uri, 'song.mp3');
+});

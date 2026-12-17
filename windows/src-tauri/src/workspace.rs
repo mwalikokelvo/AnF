@@ -69,6 +69,23 @@ pub fn read_file_with(
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
+    // The frontend accept-list is a hint, not a boundary: Rust refuses
+    // unknown types (programs, SVG, key/secret files with no document
+    // extension) instead of reading them as text, and the contents must
+    // match the extension before any parser sees them.
+    if !crate::files::is_document_ext(&ext) {
+        return Err("That file type can't be read here. Documents, images, text, code and EPUB can.".into());
+    }
+    {
+        use std::io::Read;
+        let mut head = Vec::with_capacity(1024);
+        std::fs::File::open(path)
+            .and_then(|f| f.take(1024).read_to_end(&mut head))
+            .map_err(|_| "The selected file cannot be read.")?;
+        if !crate::files::content_matches(&ext, &head) {
+            return Err("That file's contents don't match its type, so it wasn't read.".into());
+        }
+    }
     let mut pages = Vec::new();
     let text = if ext == "pdf" {
         let extracted = pdf_extract::extract_text_by_pages(path)
@@ -618,6 +635,28 @@ mod tests {
             "{}",
             source.text
         );
+    }
+    #[test]
+    fn reader_refuses_unknown_types_and_disguised_programs() {
+        let dir = std::env::temp_dir().join(format!("anf-read-gate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, bytes) in [
+            ("a.exe", &b"hello"[..]),
+            ("a.svg", &b"<svg onload=alert(1)>"[..]),
+            ("id_rsa", &b"key material here"[..]),
+            (".env", &b"token=x"[..]),
+            ("a.txt", &b"MZ\x90\x00program"[..]),
+            ("a.pdf", &b"not a pdf"[..]),
+            ("a.mp3", &b"ID3\x04\x00"[..]),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            assert!(read_file(&path.to_string_lossy()).is_err(), "{name}");
+        }
+        let ok = dir.join("note.md");
+        std::fs::write(&ok, b"# Real notes").unwrap();
+        assert!(read_file(&ok.to_string_lossy()).unwrap().text.contains("Real notes"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn private_addresses_are_refused() {
