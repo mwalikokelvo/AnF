@@ -119,7 +119,7 @@ export async function runKevoToolLoop(options: KevoLoopOptions): Promise<KevoLoo
     const joined = `${KEVO_TOOL_DATA_NOTE}\n\n${dataBlocks.join('\n\n')}`;
     return joined.length <= KEVO_TOOL_DATA_TOTAL_CAP
       ? joined
-      : `${joined.slice(0, KEVO_TOOL_DATA_TOTAL_CAP).trimEnd()}\n[earlier tool data truncated to the loop budget]`;
+      : `${joined.slice(0, KEVO_TOOL_DATA_TOTAL_CAP).trimEnd()}\n[later tool data truncated to the loop budget]`;
   };
 
   /** The tools-off final answer, or the real results when the model cannot give one. */

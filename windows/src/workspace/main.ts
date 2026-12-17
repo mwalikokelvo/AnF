@@ -49,7 +49,7 @@ import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/vo
 import {getOpenAITools,selectKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
 import {createKevoLog} from './jarvis/kevo-log';
-import {isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
+import {guardKevoSpeech,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
 import {runKevoToolLoop} from './jarvis/voice/kevo-tool-loop';
 import {listFacts,rememberFact,deleteFact,clearFacts} from './jarvis/voice/jarvis-memory';
 import {
@@ -427,6 +427,10 @@ const jarvisActionContext: JarvisActionContext = {
     askAI:async(query,options)=>{
       const id=++kevoTurn;
       const runId=`run-${Date.now().toString(36)}-${id}`;
+      // The voice agent's spoken yes/no travels with the request: the desk
+      // copies context fields, so this context never sees the agent's own
+      // door, and without these a model-chosen clear would only be refused.
+      const actionContext:JarvisActionContext={...jarvisActionContext,requestApproval:options?.requestApproval,pendingApproval:options?.pendingApproval};
       const trace=(span:string,fields:Record<string,unknown>={})=>kevoTraceLog('trace',{run_id:runId,span,...fields});
       // Parts are buffered per attempt and flushed only for the accepted
       // attempt, so a discarded "I can't" is never spoken before a retry.
@@ -489,7 +493,7 @@ const jarvisActionContext: JarvisActionContext = {
               isCancelled:()=>id!==kevoTurn,
               execute:async call=>{
                 const t=Date.now();
-                const r=await executeKevoAction(call.name,call.arguments,jarvisActionContext);
+                const r=await executeKevoAction(call.name,call.arguments,actionContext);
                 trace('tool',{tool:call.name,risk:kevoActionRisk(call.name),status:r.status,verified:r.verified,ms:Date.now()-t});
                 return r;
               },
@@ -511,16 +515,17 @@ const jarvisActionContext: JarvisActionContext = {
             });
             trace('verdict',{verdict:loop.verdict,rounds:loop.rounds,model_calls:loop.modelCalls,tools:loop.toolNames,unresolved:loop.unresolved});
             if(loop.verdict==='cancelled'||id!==kevoTurn)return {text:'',actionName:'abandoned'};
-            if(loop.text)send(loop.text);
+            const loopText=guardKevoSpeech('ai_conversation',loop.text);
+            if(loopText)send(loopText);
             return {
-              text:sent.join(' ').trim()||loop.text,
+              text:sent.join(' ').trim()||loopText,
               actionName:loop.toolNames.join('+')||'ai_conversation',
               status:loop.results.some(r=>r.status==='failure')?'failure':'success',
               verified:loop.results.length>0&&loop.results.every(r=>r.verified===true),
               reason:loop.verdict==='answered'?undefined:loop.verdict.toUpperCase().replace(/-/g,'_'),
             };
           }
-          const executed = await executeKevoToolCalls(res.tool_calls, jarvisActionContext, send, span=>trace('tool',span));
+          const executed = await executeKevoToolCalls(res.tool_calls, actionContext, send, span=>trace('tool',span));
           trace('verdict',{verdict:'action',tools:res.tool_calls.map(c=>c.name),status:executed.status});
           const fullText = [res.text, executed.speechReply].filter(Boolean).join(' ').trim();
           return {

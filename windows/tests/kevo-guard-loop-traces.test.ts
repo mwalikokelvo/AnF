@@ -14,6 +14,7 @@ import {
   KEVO_SPEECH_CAP, KEVO_TOOL_DATA_CAP,
 } from '../src/workspace/jarvis/voice/kevo-action-guard';
 import { runKevoToolLoop, type KevoLoopCall } from '../src/workspace/jarvis/voice/kevo-tool-loop';
+import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 // @ts-expect-error plain .mjs reader, bundled by the test runner
 import { summarizeKevoTraces } from '../../scripts/kevo-traces.mjs';
 
@@ -86,6 +87,30 @@ describe('guardrail in the real execute path', () => {
     await parked.answer(true);
     const afterYes = await executeKevoAction('todo_list', {}, {} as any);
     assert.doesNotMatch(afterYes.speechReply, /guard test task/, 'the yes runs the exact parked action');
+  });
+
+  it('the spoken yes/no reaches askAI, whose context is not the agent context', async () => {
+    // The real wiring: the desk copies context fields into a new object for
+    // the agent, while askAI executes model tool calls with main's context.
+    // A door lent only to the agent's context would never be seen there, so
+    // the doors must travel with the askAI call — this askAI executes with
+    // nothing but what the call carried, exactly like main does.
+    await executeKevoAction('todo_add', { task: 'door test task' }, {} as any);
+    const agent = new JarvisVoiceAgent({
+      askAI: async (_query: string, options: any) => {
+        const r = await executeKevoAction('todo_clear_all', {}, {
+          requestApproval: options?.requestApproval,
+          pendingApproval: options?.pendingApproval,
+        } as any);
+        return { text: r.speechReply, actionName: r.actionName, status: r.status, verified: r.verified };
+      },
+    } as any);
+    const res = await agent.processVoiceInput('What is the theory of general relativity?');
+    assert.equal(res.actionName, 'approval_requested', 'parked behind the yes/no, not refused for want of a channel');
+    assert.match((await executeKevoAction('todo_list', {}, {} as any)).speechReply, /door test task/);
+    const yes = await agent.processVoiceInput('yes');
+    assert.equal(yes.actionName, 'approval_approved');
+    assert.doesNotMatch((await executeKevoAction('todo_list', {}, {} as any)).speechReply, /door test task/, 'the spoken yes ran the parked clear');
   });
 
   it('with no approval channel a clear is refused, never run quietly', async () => {

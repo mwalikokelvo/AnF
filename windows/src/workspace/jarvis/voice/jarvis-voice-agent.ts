@@ -223,7 +223,12 @@ export interface JarvisActionContext {
    * Asks the AI. `onPart` receives each sentence as soon as it is written. `answerOnly`: Kevo judged the words not to be a
    * command, so the AI answers in words and any tool call it makes is not run.
    */
-  askAI?: (query: string, options?: { history: JarvisTurn[]; onPart?: (text: string) => void; answerOnly?: boolean }) => Promise<JarvisAskAiResult>;
+  askAI?: (query: string, options?: {
+    history: JarvisTurn[]; onPart?: (text: string) => void; answerOnly?: boolean;
+    /** The agent's spoken yes/no doors, per request. The desk copies context fields into a new object, so a door lent to the agent's own context never reaches the context askAI executes model tool calls with; these travel with the call itself. */
+    requestApproval?: (approval: PendingApproval) => void;
+    pendingApproval?: () => PendingApproval | null;
+  }) => Promise<JarvisAskAiResult>;
   /** Stops the answer the AI is writing. */
   cancelAI?: () => void;
   /** Opens a web search for the words in the owner's browser. */
@@ -2665,14 +2670,18 @@ export class JarvisVoiceAgent {
           (REFUSED_COMMAND.test(lower) && !NOT_A_REFUSAL.test(lower)) ||
           isQuotedCommand(lower) ||
           NON_REQUEST_SKIP_QUESTION.test(lower);
-        let aiResult = await this.context.askAI(text, { history: getJarvisHistory(8), onPart: holding(), answerOnly });
+        const approvalDoors = {
+          requestApproval: (approval: PendingApproval) => this.setPendingApproval(approval),
+          pendingApproval: () => this.getPendingApproval(),
+        };
+        let aiResult = await this.context.askAI(text, { history: getJarvisHistory(8), onPart: holding(), answerOnly, ...approvalDoors });
         let aiAnswer = typeof aiResult === 'string' ? aiResult : (aiResult?.text ?? '');
         let aiAction = (typeof aiResult === 'object' && aiResult?.actionName) ? aiResult.actionName : 'ai_conversation';
         if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
         // The same answer as last time means the model is stuck on the history, not answering: ask once more afresh.
         if (previous && squash(aiAnswer) === previous) {
           clearJarvisHistory();
-          aiResult = await this.context.askAI(text, { history: [], onPart: holding(), answerOnly });
+          aiResult = await this.context.askAI(text, { history: [], onPart: holding(), answerOnly, ...approvalDoors });
           aiAnswer = typeof aiResult === 'string' ? aiResult : (aiResult?.text ?? '');
           aiAction = (typeof aiResult === 'object' && aiResult?.actionName) ? aiResult.actionName : 'ai_conversation';
           if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
