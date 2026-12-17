@@ -1095,6 +1095,35 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'query_display_name', speechReply: `I call you ${name}.`, status: 'success', verified: true };
     }
 
+    // Spoken current album: "what album is this" while music is playing.
+    // Spoken current genre: "what genre is this" while music is playing.
+    if (/^(?:what genre is this|what(?:'s| is) the genre)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'current_genre', speechReply: 'Genre lookup needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || !track.genre) {
+        return { handled: true, actionName: 'current_genre', speechReply: 'Nothing is playing, or the genre is unknown.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'current_genre', speechReply: `This is ${track.genre}.`, status: 'success', verified: true };
+    }
+
+    // Spoken queue length: "how many songs in the queue".
+    if (/^(?:how many songs?(?: are)?(?: in the)? queue|how many songs are queued|how many tracks in the queue)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming) return { handled: true, actionName: 'queue_length', speechReply: 'Queue length needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const up = this.context.getUpcoming(1);
+      const n = up.total || 0;
+      const reply = n === 0 ? 'There are no songs in the queue.' : `There ${n === 1 ? 'is 1 song' : `are ${n} songs`} in the queue.`;
+      return { handled: true, actionName: 'queue_length', speechReply: reply, status: 'success', verified: true };
+    }
+
+    if (/^(?:what album is this|what(?:'s| is) the album)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'current_album', speechReply: 'Album lookup needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || !track.album) {
+        return { handled: true, actionName: 'current_album', speechReply: 'Nothing is playing, or the album is unknown.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'current_album', speechReply: `This is from the album ${track.album}.`, status: 'success', verified: true };
+    }
+
     // Spoken current artist: "who is this" or "who is the artist" while music is playing.
     if (/^(?:who is (?:this|singing|the artist)|what(?:'s| is) the artist)$/i.test(text.trim())) {
       const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
