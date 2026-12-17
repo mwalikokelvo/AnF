@@ -27,7 +27,7 @@ available, so it is not assessed.
 | User flows | Filled here | See [Core user flows](#core-user-flows) |
 | Acceptance criteria | Filled here | See [Acceptance criteria](#acceptance-criteria); the release gate itself stays `docs/FIRST-RUN-READINESS.md` |
 | README | Covered | `README.md`, plus `CONTRIBUTING.md`, `CHANGELOG.md` |
-| `.env.example` | Filled here | `.env.example` at the root: names only, empty values. API keys never go in env files (see §7) |
+| `.env.example` | Filled here | `.env.example` at the root: names only, empty values, complete for Rust `env::var`/`var_os` reads in the 16 files that contain them (indirect names resolved; build scripts and other languages not catalogued). API keys never go in env files (see §7) |
 
 ### Tech stack
 
@@ -58,8 +58,12 @@ available, so it is not assessed.
    only the missing/corrupt piece.
 2. **Ask Kevo:** type or speak → local model answers on-device → only if the
    user enabled a cloud tier and the task qualifies does it escalate, with the
-   tier stated honestly. Risky actions go through the approval card
-   (`kevo_approval.rs`); no answer in 60 s means deny.
+   tier stated honestly. The approval card is built, not yet wired to Kevo
+   actions (`kevo_approval.rs`: no answer in 60 s means deny; its own header
+   says no Kevo action uses it yet, and Phase 5 verified actions must go
+   through it). Its only current caller is `desk_invoke` (`desk.rs`, HUD
+   approval before a desk UI invoke) — do not assume other risky actions
+   are gated by it today.
 3. **Workspace:** open a project → chat, writing, reading, vault search
    (FTS5) → versions kept (newest 20 per project) → encrypted `.anfpack`
    export/restore as new copies (`backup-tools.ts`).
@@ -106,7 +110,7 @@ user's own machine; that is the privacy design, not a missing layer.
 | --- | --- | --- |
 | Schema | Covered | `docs/contracts/vault-v1.md`; unsupported schema fails open with a clear error, never auto-migrates by inventing a key |
 | CRUD | Covered | `windows/src-tauri/src/vault.rs`, `projects.rs`, `workspace_commands.rs`; validation failures reject the write and leave the previous row intact |
-| Auth / authz | N/A | Single user, no accounts. The real boundaries are the OS user account, the SQLCipher key in the OS credential store, Tauri capabilities (`windows/src-tauri/capabilities/`), and the approval gate for risky actions |
+| Auth / authz | N/A | Single user, no accounts. The real boundaries are the OS user account, the SQLCipher key in the OS credential store, Tauri capabilities (`windows/src-tauri/capabilities/`), plus the approval gate for `desk_invoke` only so far (built, not yet wired to Kevo actions — see Core user flows) |
 | Row-level security | N/A | No multi-tenant database exists to apply it to. Adding a cloud database to get RLS would create the risk RLS mitigates |
 
 ## 5. APIs and integrations
@@ -134,7 +138,7 @@ and Playwright-core browser QA.
 | E2E | Covered | `windows/tests/e2e/` (feature coverage, boundary, pairwise, real-world workloads), `TEST_INFRA.md`, `TEST_READY.md`, `npm run test:e2e`; Android emulator smoke workflow |
 | Playwright / Vitest | Covered | Playwright-core is already the browser QA driver (`scripts/app-qa/`, 38 probes). Vitest is not used; the existing Node test runner covers the same ground without another dependency |
 | API tests | Covered | `safe_fetch` policy is pure and unit-tested; contract fixtures verified in CI (`contracts.yml`); `tests/fake_local_llm.py` for model-path tests |
-| Auth tests | Covered | Equivalent boundaries are tested: approval-gate timeout/deny, CSP (`csp.test.ts`), secret allowlist. There is no login to test |
+| Auth tests | Covered | Equivalent boundaries are tested: approval-gate timeout/deny (the gate itself; Kevo actions are not wired through it yet), CSP (`csp.test.ts`), secret allowlist. There is no login to test |
 | Edge cases | Covered | E2E tier 2 (boundary/corrupt/stress), first-run fresh-profile walks (`first-run-setup.test.ts`) |
 | DevTools / manual QA | Covered | `scripts/app-qa/` probes plus screenshot proof; `docs/verifier-browser-guide.md` |
 | AI review | Covered | Independent review before merge is a standing rule (§2); CodeQL (`codeql.yml`) and `audit.yml` run in CI |
@@ -148,7 +152,7 @@ Ready on the user's 8 GB laptop cannot run in CI and stays a manual gate
 | Item | Status | Evidence / reason |
 | --- | --- | --- |
 | Input validation | Covered | Contract limits enforced on write (`vault-v1.md`), `safe_fetch` policy, allowlisted secret names, pinned cloud endpoint |
-| Auth | N/A | See §4 — OS account + vault key + capabilities + approval gate |
+| Auth | N/A | See §4 — OS account + vault key + capabilities, and the approval gate for `desk_invoke` only so far |
 | RLS | N/A | See §4 |
 | SQL injection | Gated | `rusqlite` with contract-validated inputs is the design, but no dedicated audit has proven every query is parameterised. Trigger: a focused grep-and-review pass over `vault.rs`/`anf-vault` before any feature that builds SQL from user text (FTS5 query text first) |
 | XSS | Covered | CSP `default-src 'self'; script-src 'self'` with named origins only (`tauri.conf.json`), `csp.test.ts`; remote content arrives through `safe_fetch`, not raw webview navigation |
@@ -209,7 +213,7 @@ Ready on the user's 8 GB laptop cannot run in CI and stays a manual gate
 | Item | Status | Evidence / reason |
 | --- | --- | --- |
 | Resume SaaS | N/A | Not built, deliberately. A hosted SaaS would need accounts, billing, and a server — the opposite of this project's rules |
-| Support chatbot | Covered | In real form: AnF itself is a local AI companion with tiers, memory, voice, and approval gates — harder and more honest than a demo chatbot |
+| Support chatbot | Covered | In real form: AnF itself is a local AI companion with tiers, memory and voice, with an approval gate built but not yet wired to Kevo actions — harder and more honest than a demo chatbot |
 | E-commerce | N/A | No store, no premium upsell, no spending. The theme/addon marketplace is checksum-verified and free (`marketplace/`, `SECURITY.md`) |
 | Finance tracker | N/A | Not a user need here; bolting one on for a checklist would be dead weight in a private app |
 
