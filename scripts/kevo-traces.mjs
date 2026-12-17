@@ -40,7 +40,9 @@ export function summarizeKevoTraces(lines, limit = 20) {
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Name check too: the test runner bundles this file into a test, where
+// import.meta.url is the test itself and the CLI must stay quiet.
+if (process.argv[1]?.endsWith('kevo-traces.mjs') && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [file, limit] = process.argv.slice(2);
   if (!file) {
     console.error('usage: node scripts/kevo-traces.mjs <kevo-log.jsonl> [runs]');
