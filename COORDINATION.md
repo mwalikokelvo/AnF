@@ -1169,6 +1169,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: the user's calm local preference; short reply "Volume is at 60 percent."
 
 - (Grok Builder, Dec 17 2026) Set volume by voice: voice "set volume to 40 percent" or "volume 40" sets the playback volume.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Sets the volume to the spoken percent (0-100); reply confirms; invalid number refused; no change if nothing playing.
   - Pass/fail: Synthetic "set volume to 30" sets it and confirms; over 100 clamps or refuses; no player refuses.
   - Research: Existing volume set in Music Hub; no voice set-volume path. Alexa set volume pattern. Local only.

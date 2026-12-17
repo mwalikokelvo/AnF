@@ -2960,6 +2960,8 @@ const VOLUME_DOWN = new RegExp(`^(?:turn (?:it|${VOLUME_THING}) down|turn down $
 const VOLUME_MUTE = new RegExp(`^(?:mute|silence)(?: it| ${VOLUME_THING})?$`);
 const VOLUME_UNMUTE = new RegExp(`^unmute(?: it| ${VOLUME_THING})?$`);
 const VOLUME_SET = new RegExp(`^(?:(?:set|put|turn|make|change) )?${VOLUME_THING.replace('volume|', '')}? ?volume (?:(?:up|down) )?(?:to |at )?(\\d{1,3})(?: ?(?:percent|%))?$`);
+// Also accept the bare "volume 40" or "volume 40 percent" as a set.
+const VOLUME_BARE = new RegExp(`^volume (\\d{1,3})(?: ?(?:percent|%))?$`);
 
 /** "Can you please turn it up, please" is "turn it up": the polite words around a short request. */
 function withoutPoliteWords(said: string): string {
@@ -2976,7 +2978,7 @@ export function parseVolumeRequest(lower: string): VolumeRequest | null {
   if (VOLUME_DOWN.test(said)) return { kind: 'down' };
   if (VOLUME_MUTE.test(said)) return { kind: 'mute' };
   if (VOLUME_UNMUTE.test(said)) return { kind: 'unmute' };
-  const set = VOLUME_SET.exec(said);
+  const set = VOLUME_SET.exec(said) || VOLUME_BARE.exec(said);
   if (set) return { kind: 'set', level: Math.min(100, Number(set[1])) };
   // "louder by 20%", "turn the volume down by 20 percent", "decrease the volume by 10": down is a negative percent.
   const rel = said.match(/^(?:(?:make it |turn it |turn (?:the )?volume )?(louder|up|quieter|softer|down) by |(increase|raise|decrease|lower) (?:the )?volume by |volume (up|down) by )(\d{1,3})(?: ?(?:percent|%))?$/);
