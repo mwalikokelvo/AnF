@@ -9,3 +9,4 @@ export * as followups from './followups';
 export * as aiTiers from './ai-tiers';
 export * as desk from './desk';
 export * as modelHub from './model-hub';
+export * as markdownVault from './markdown-vault';
