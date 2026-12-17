@@ -229,6 +229,7 @@ pub struct Reply {
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn workspace_ask(
+    app: tauri::AppHandle,
     jobs: State<'_, Jobs>,
     chat: State<'_, Chat>,
     job: u64,
@@ -238,12 +239,27 @@ pub async fn workspace_ask(
     memory: String,
     model: String,
     long_response: Option<bool>,
+    stream_id: Option<u64>,
 ) -> Result<Reply, String> {
+    use tauri::Emitter;
     let mut changed=jobs.changed.subscribe();jobs.token(job)?;
-    let result=tokio::select!{r=ask_local(&chat,query,sources,history,memory,model,long_response)=>r,_=changed.changed()=>{chat.local.shutdown();return Err("Cancelled.".into());}};
+    // Only the chat that asked for a stream gets one: memory refreshes,
+    // draft edits and summaries pass no id and stay silent. Pieces are
+    // gathered to a line or a short run so a fast model cannot flood IPC
+    // with one event per token; the returned reply is always the whole text.
+    let mut unsent = String::new();
+    let on_text = |piece: &str| {
+        if let Some(id) = stream_id.filter(|id| *id != 0) {
+            unsent.push_str(piece);
+            if unsent.len() >= 96 || unsent.contains('\n') {
+                let _ = app.emit("workspace-reply-part", KevoPart { id, text: std::mem::take(&mut unsent) });
+            }
+        }
+    };
+    let result=tokio::select!{r=ask_local(&chat,query,sources,history,memory,model,long_response,on_text)=>r,_=changed.changed()=>{chat.local.shutdown();return Err("Cancelled.".into());}};
     jobs.token(job)?;result
 }
-pub async fn ask_local(chat:&Chat,query:String,sources:Vec<Source>,history:Vec<Value>,memory:String,model:String,long_response:Option<bool>)->Result<Reply,String>{
+pub async fn ask_local(chat:&Chat,query:String,sources:Vec<Source>,history:Vec<Value>,memory:String,model:String,long_response:Option<bool>,on_text:impl FnMut(&str))->Result<Reply,String>{
     if query.trim().is_empty() || query.len() > 10000 {
         return Err(
             "Questions can contain up to 10,000 UTF-8 bytes. Load longer material as a document.".into(),
@@ -308,7 +324,7 @@ pub async fn ask_local(chat:&Chat,query:String,sources:Vec<Source>,history:Vec<V
         }
     }
     let (messages, trimmed) = local_ai::bounded_messages(&history, &prompt);
-    let result = chat.local.reply_sized(&messages,&model,long_response.unwrap_or(false)).await;
+    let result = chat.local.reply_sized_streaming(&messages,&model,long_response.unwrap_or(false),on_text).await;
     let (text, incomplete) = result?;
     // Name the brain that actually served, never the requested profile: on a
     // machine with only the 4B downloaded, a 9B request is served by the 4B

@@ -268,7 +268,7 @@ export async function downloadPodcastEnclosure(
       // Desktop: Rust fetches it (https, public hosts only, size capped); the CSP does not allow arbitrary hosts.
       blob = await safeFetchAudio(episode.audioUrl, episode.enclosureType || 'audio/mpeg');
     } else {
-      const res = await fetch(episode.audioUrl);
+      const res = await fetch(episode.audioUrl, { signal: AbortSignal.timeout(600000) }); // whole episode
       if (!res.ok) throw Error(`Failed to download podcast audio (${res.status})`);
       blob = await res.blob();
     }
@@ -336,7 +336,7 @@ async function fetchFeedText(url: string): Promise<string> {
     return (await safeFetchText(url, 'feed')).body;
   }
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
     if (!response.ok) throw Error(`Feed request failed (${response.status}).`);
     return await response.text();
   } catch {

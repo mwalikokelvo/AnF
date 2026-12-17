@@ -32,6 +32,9 @@ pub struct Entry {
     pub name: String,
     pub updated: u128,
     pub snippet: String,
+    /// Draft size in bytes, so lists that only need sizes (cloud backup)
+    /// never load whole projects — draft plus up to four sources — over IPC.
+    pub draft_bytes: usize,
 }
 #[derive(Default, Clone)]
 pub struct Store(std::sync::Arc<Mutex<SearchCache>>);
@@ -212,6 +215,7 @@ impl Store {
                     name: p.name.clone(),
                     updated,
                     snippet,
+                    draft_bytes: p.draft.len(),
                 });
             }
         }

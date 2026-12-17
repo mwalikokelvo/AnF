@@ -8,6 +8,7 @@
 
 import { knowledgeGraph, type KnowledgeNote, type GraphNode } from './knowledge-data';
 import { h } from '../views/dom';
+import { debounce } from './virtual-list';
 
 export interface LayoutNode {
   id: string;
@@ -268,10 +269,10 @@ export function openVaultGraphModal(
     }
   }
 
-  searchInput.addEventListener('input', () => {
+  searchInput.addEventListener('input', debounce(() => {
     activeSearch = searchInput.value;
     renderGraph();
-  });
+  }, 150));
 
   orphanBtn.addEventListener('click', () => {
     orphansOnly = !orphansOnly;

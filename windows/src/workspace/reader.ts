@@ -7,6 +7,7 @@ import {addToReadingQueue,loadReadingQueue} from './article-publishing';
 import {parseBionicSpans} from './bionic-reading';
 import {createOcrStatusIndicator} from './ocr-client';
 import {koreaderOnReaderClose,koreaderOnReaderOpen,loadKoreaderSettings,scheduleKoreaderPush} from './koreader-bridge';
+import {debounce} from './virtual-list';
 import './reader.css';
 
 export function createReader(changed:()=>void,clip:(text:string,source:string)=>void,notify:(s:string)=>void,ask?:(text:string,source:string)=>void){
@@ -55,8 +56,10 @@ export function createReader(changed:()=>void,clip:(text:string,source:string)=>
       notice.textContent=`Match in ${match.sectionLabel}: ${match.snippet}`;
     }
   }
+  let searchedFor='';
   function executeSearch(){
     if(!source)return;
+    searchedFor=searchInput.value;
     const res=searchDocument(source.text,searchInput.value,parts);
     searchNav.setResult(res);
     searchStatus.textContent=searchNav.statusText();
@@ -71,9 +74,10 @@ export function createReader(changed:()=>void,clip:(text:string,source:string)=>
     searchBar.hidden=!searchBar.hidden;
     if(!searchBar.hidden){searchInput.focus();if(searchInput.value)executeSearch();}
   }
-  searchInput.addEventListener('input',executeSearch);
+  // A source can be 2,000,000 characters; scanning it per keystroke is the lag.
+  searchInput.addEventListener('input',debounce(executeSearch,150));
   searchInput.addEventListener('keydown',e=>{
-    if(e.key==='Enter'){e.preventDefault();stepMatch(e.shiftKey?-1:1);}
+    if(e.key==='Enter'){e.preventDefault();if(searchInput.value!==searchedFor)executeSearch();else stepMatch(e.shiftKey?-1:1);}
     else if(e.key==='Escape'){e.preventDefault();closeSearch();}
   });
   const searchBar=h('div',{class:'reader-search-bar',hidden:true},

@@ -806,6 +806,15 @@ impl Engine {
         self.reply_sized(messages,profile,false).await
     }
     pub async fn reply_sized(&self,messages:&[Value],profile:&str,long:bool)->Result<(String,bool),String>{
+        self.reply_sized_streaming(messages,profile,long,|_|{}).await
+    }
+    /// Workspace-sized answer, streamed: `on_text` receives each piece as
+    /// the model writes it (the voice path's SSE parsing, this path's own
+    /// context, token size, thinking and timeouts — a long answer is not a
+    /// 180-second voice turn). Returns the whole trimmed text and whether
+    /// the model stopped at the token limit, exactly as the non-streaming
+    /// version did, so Continue and the notices keep working.
+    pub async fn reply_sized_streaming(&self,messages:&[Value],profile:&str,long:bool,mut on_text:impl FnMut(&str))->Result<(String,bool),String>{
         supported_profile(profile)?;
         let _turn = self.reply_lock.lock().await;
         let input_bytes:usize=messages.iter().filter_map(|m|m["content"].as_str()).map(str::len).sum();
@@ -817,8 +826,13 @@ impl Engine {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| e.to_string())?;
-        let response = client.post(format!("{url}/v1/chat/completions")).bearer_auth(key)
-            .json(&json!({"model":"coucou-local","messages":messages,"stream":false,"max_tokens":if long{4096}else if profile=="fast"{768}else{1536},
+        let started = std::time::Instant::now();
+        let mut response = client.post(format!("{url}/v1/chat/completions")).bearer_auth(key)
+            .json(&json!({"model":"coucou-local","messages":messages,"stream":true,
+                // Explicit, not assumed (as on the voice path): reuse the
+                // cached prompt prefix and report usage so the log can prove it.
+                "cache_prompt":true,"stream_options":{"include_usage":true},
+                "max_tokens":if long{4096}else if profile=="fast"{768}else{1536},
                 "temperature":0.7,"chat_template_kwargs":{"enable_thinking":long}}))
             .send().await.map_err(|_|"The local model did not respond. Try again or free some memory.".to_string())?;
         if !response.status().is_success() {
@@ -827,26 +841,48 @@ impl Engine {
                 response.status()
             ));
         }
-        let value: Value = response
-            .json()
-            .await
-            .map_err(|_| "Invalid offline model response.".to_string())?;
-        let text = value
-            .pointer("/choices/0/message/content")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let mut pending = Vec::<u8>::new();
+        let mut text = String::new();
+        let mut incomplete = false;
+        let mut first_token_ms: Option<u128> = None;
+        let mut timings: Option<TurnTimings> = None;
+        while let Some(chunk) = response.chunk().await.map_err(|_|"The local model stopped answering.".to_string())? {
+            pending.extend_from_slice(&chunk);
+            while let Some(end) = pending.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = pending.drain(..=end).collect();
+                if let Some(delta) = parse_stream_line(&String::from_utf8_lossy(&line)) {
+                    if delta.timings.is_some() { timings = delta.timings; }
+                    if delta.finish_reason.as_deref() == Some("length") { incomplete = true; }
+                    if let Some(piece) = delta.content {
+                        if first_token_ms.is_none() { first_token_ms = Some(started.elapsed().as_millis()); }
+                        text.push_str(&piece);
+                        on_text(&piece);
+                    }
+                }
+            }
+        }
+        // A final line without its newline still counts.
+        if let Some(delta) = parse_stream_line(&String::from_utf8_lossy(&pending)) {
+            if delta.finish_reason.as_deref() == Some("length") { incomplete = true; }
+            if let Some(piece) = delta.content { text.push_str(&piece); on_text(&piece); }
+        }
+        let text = text.trim().to_string();
         if text.is_empty() {
             return Err("The offline model returned no text. Try a shorter question.".into());
         }
-        Ok((
-            text,
-            value
-                .pointer("/choices/0/finish_reason")
-                .and_then(Value::as_str)
-                == Some("length"),
-        ))
+        // One line per turn (never the question text), same shape as the
+        // voice turn log: ttft is when the person first saw words.
+        let t = timings.as_ref();
+        let show = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |n| n.to_string());
+        crate::log::line(format!(
+            "workspace turn profile={profile} long={long} prompt_bytes={input_bytes} ttft_ms={} wall_ms={} cache_n={} prompt_n={} predicted_n={} incomplete={incomplete}",
+            first_token_ms.map_or_else(|| "-".to_string(), |n| n.to_string()),
+            started.elapsed().as_millis(),
+            show(t.and_then(|t| t.cache_n)),
+            show(t.and_then(|t| t.prompt_n)),
+            show(t.and_then(|t| t.predicted_n)),
+        ));
+        Ok((text, incomplete))
     }
     /// Background preload / keep-alive warm. A no-op (never an error, never
     /// a restart) while a turn is in flight or a different profile/context
@@ -1202,6 +1238,7 @@ pub struct StreamChunkDelta {
     pub content: Option<String>,
     pub tool_calls: Vec<StreamToolCallDelta>,
     pub timings: Option<TurnTimings>,
+    pub finish_reason: Option<String>,
 }
 
 /// llama-server's own account of one turn, from the final stream chunk.
@@ -1285,8 +1322,11 @@ pub fn parse_stream_line(line: &str) -> Option<StreamChunkDelta> {
         }
     }
 
-    if content.is_some() || !tool_calls.is_empty() || timings.is_some() {
-        Some(StreamChunkDelta { content, tool_calls, timings })
+    let finish_reason = value.pointer("/choices/0/finish_reason")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string());
+    if content.is_some() || !tool_calls.is_empty() || timings.is_some() || finish_reason.is_some() {
+        Some(StreamChunkDelta { content, tool_calls, timings, finish_reason })
     } else {
         None
     }
@@ -1867,6 +1907,17 @@ mod tests {
 
         let done_line = "data: [DONE]";
         assert!(parse_stream_line(done_line).is_none());
+    }
+    #[test]
+    fn parse_stream_line_carries_finish_reason_for_continue() {
+        // The token-limit chunk often has no content at all; dropping it
+        // would silently lose "Use Continue for the next part."
+        let d = parse_stream_line(r#"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#).unwrap();
+        assert_eq!(d.finish_reason.as_deref(), Some("length"));
+        assert!(d.content.is_none());
+        let d = parse_stream_line(r#"data: {"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}"#).unwrap();
+        assert_eq!(d.content.as_deref(), Some("hi"));
+        assert!(d.finish_reason.is_none());
     }
     #[test]
     fn parse_stream_line_extracts_timings_from_final_chunk() {

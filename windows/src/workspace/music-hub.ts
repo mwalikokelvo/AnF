@@ -1583,7 +1583,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }else if(track.streamUrl){
    let safe=safeHttpsUrl(track.streamUrl)||'';
    if(safe.includes('audius.co')&&safe.includes('/stream')){
-    try{const probeRes=await fetch(safe,{method:'HEAD',redirect:'follow'});if(probeRes.ok&&probeRes.url&&probeRes.url!==safe){safe=probeRes.url;}}catch{}
+    try{const probeRes=await fetch(safe,{method:'HEAD',redirect:'follow',signal:AbortSignal.timeout(6000)});if(probeRes.ok&&probeRes.url&&probeRes.url!==safe){safe=probeRes.url;}}catch{}
    }
    if(safe&&track.format==='radio'){
     // A live station never ends, so the Rust whole-file download below can never play it: stream it chunk by chunk into a MediaSource instead.
@@ -3239,7 +3239,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    if(!m3uSource&&!m3uRestoreTried&&onlineLookupsEnabled()){m3uRestoreTried=true;let saved='';try{saved=localStorage.getItem('anf-m3u-source')||'';}catch{}if(saved)void fetchM3uSource(saved).then(source=>{m3uSource=source;if(tab==='playlists')render();}).catch(()=>report('Saved M3U source could not be loaded. Verify it again.'));}
    const m3uInput=h('input',{type:'url',placeholder:'https://iptv-org.github.io/iptv/index.m3u','aria-label':'M3U playlist link',value:m3uSource?.url||''});
    const m3uSearch=h('input',{type:'search',placeholder:'Search channels','aria-label':'Search channels',value:m3uQuery});
-   m3uSearch.addEventListener('input',()=>{m3uQuery=m3uSearch.value;render();const el=content.querySelector<HTMLInputElement>('[aria-label="Search channels"]');el?.focus();el?.setSelectionRange(el.value.length,el.value.length);});
+   m3uSearch.addEventListener('input',debounce(()=>{m3uQuery=m3uSearch.value;render();const el=content.querySelector<HTMLInputElement>('[aria-label="Search channels"]');el?.focus();el?.setSelectionRange(el.value.length,el.value.length);},150));
    const nativeHls=!!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl');
    const hlsPlayable=(url:string)=>nativeHls&&!needsRustFetch(url);
    const playChannel=(channel:{name:string;group?:string;logoUrl?:string;streamUrl:string})=>{
