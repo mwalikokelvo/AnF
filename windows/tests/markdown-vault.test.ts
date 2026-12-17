@@ -208,3 +208,177 @@ test('templates: variables substituted, nothing personal, no plugin syntax', () 
     assert.ok(!/dataview|templater|<%/i.test(text));
   }
 });
+
+// ------------------------------------------------------- review BLOCK holes
+const decide = (plan: ReturnType<typeof planImport>, path: string, decision: unknown) =>
+  applyPlan(plan, { [path]: decision } as never);
+const withId = (id: string, body: string, extra = '') => `---\nanf_id: "${id}"\n${extra}---\n${body}`;
+
+test('BLOCK 1: a deterministic create id already in the store is never a create', () => {
+  const file = { path: 'Notes/Field Notes.md', text: 'First version.\n' };
+  const created = applyPlan(planImport([file], {}, { hasher }), { [file.path]: 'approve' }).notes[0];
+
+  // Renamed and edited since: name no longer matches, but the file would
+  // recreate the exact id the edited note holds. Conflict, not an overwrite.
+  const renamed = { ...created, name: 'Renamed In The App', draft: 'Edited in the app.\n' };
+  const again = planImport([file], { notes: [renamed] }, { hasher });
+  assert.equal(again.entries[0].action, 'conflict');
+  assert.match(again.entries[0].reason!, /already in the store with different text/);
+  assert.deepEqual(applyPlan(again, { [file.path]: 'approve' }).notes, []);
+  // A forged anf_hash claiming a shared base does not buy a fast-forward.
+  const forged = { ...file, text: `---\nanf_hash: "${hasher(renamed.draft)}"\n---\n${file.text}` };
+  assert.equal(planImport([forged], { notes: [renamed] }, { hasher }).entries[0].action, 'conflict');
+  // Renamed but not edited: unchanged, and no write renames it back.
+  const same = planImport([file], { notes: [{ ...created, name: 'Renamed Only' }] }, { hasher });
+  assert.equal(same.entries[0].action, 'unchanged');
+  assert.deepEqual(applyPlan(same, { [file.path]: 'approve' }).notes, []);
+
+  // Same for a fact with no anf_id, and an id held by the other kind skips.
+  const factFile = { path: 'Memory/home/x.md', text: '---\nanf_kind: "fact"\n---\nWater on Saturday.' };
+  const factCreated = applyPlan(planImport([factFile], {}, { hasher }), { [factFile.path]: 'approve' }).facts[0];
+  assert.equal(planImport([factFile], { facts: [{ ...factCreated, fact: 'Water on Sunday.' }] }, { hasher })
+    .entries[0].action, 'conflict');
+  assert.equal(planImport([{ path: 'Notes/Stolen.md', text: withId(fact.id, 'note body\n') }],
+    { facts: [fact] }, { hasher }).entries[0].action, 'skip');
+  assert.equal(planImport([{ path: 'Memory/x.md', text: withId(garden.id, 'fact body', 'anf_kind: "fact"\n') }],
+    { notes: [garden] }, { hasher }).entries[0].action, 'skip');
+});
+
+test('BLOCK 1: keep-both cannot overwrite the copy it made last time', () => {
+  const { files } = out({ notes: [garden] });
+  const exported = files.find((f) => f.path === 'Notes/Garden Notes.md')!;
+  const edited = { ...exported, text: exported.text.replace('full sun', 'morning sun') };
+  const movedOn = { ...garden, draft: garden.draft.replace('full sun', 'shade cloth') };
+  const first = planImport([edited], { notes: [movedOn] }, { hasher });
+  const copy = applyPlan(first, { [edited.path]: 'keep-both' }).notes[0];
+  // The copy was then renamed and edited; re-importing the same conflict
+  // proposes the same copy id, so keep-both must be unavailable, not a write.
+  const store = [movedOn, { ...copy, name: 'My Own Copy', draft: 'Copy edits worth keeping.\n' }];
+  const second = planImport([edited], { notes: store }, { hasher });
+  assert.equal(second.entries[0].action, 'conflict');
+  assert.equal(second.entries[0].copyId, undefined);
+  assert.match(second.entries[0].copyUnavailable!, /already taken/);
+  assert.deepEqual(applyPlan(second, { [edited.path]: 'keep-both' }).notes, []);
+  assert.equal(applyPlan(second, { [edited.path]: 'take-file' }).notes[0].id, garden.id);
+});
+
+test('BLOCK 2: duplicate paths and target ids in one plan are skipped', () => {
+  const plan = planImport([
+    { path: 'Notes/A.md', text: 'one\n' },
+    { path: 'notes\\A.md', text: 'case and backslash twin\n' },
+    { path: 'Notes//./A.md', text: 'slash and dot twin\n' },
+    { path: 'Notes/A.md.', text: 'windows trailing dot twin\n' },
+    { path: 'Notes/caf\u00e9.md', text: 'nfc\n' },
+    { path: 'Notes/cafe\u0301.md', text: 'nfd twin\n' },
+    { path: 'Notes/B.md', text: withId('e'.repeat(64), 'bee\n') },
+    { path: 'Notes/C.md', text: withId('e'.repeat(64), 'same id, other text\n') },
+    { path: 'Memory/x.md', text: withId('e'.repeat(64), 'fact claiming the note id', 'anf_kind: "fact"\n') },
+  ], {}, { hasher });
+  assert.deepEqual(plan.entries.map((e) => e.action),
+    ['create', 'skip', 'skip', 'skip', 'create', 'skip', 'create', 'skip', 'skip']);
+  assert.match(plan.entries[1].reason!, /duplicate path/);
+  assert.match(plan.entries[7].reason!, /duplicate target id/);
+  const writes = applyPlan(plan, Object.fromEntries(plan.entries.map((e) => [e.path, 'approve'])));
+  assert.equal(writes.notes.length, 3);
+  assert.equal(new Set(writes.notes.map((n) => n.id)).size, 3);
+
+  // A later file may not claim an earlier conflict's keep-both copy id.
+  const conflictFile = { path: 'Notes/Garden Notes.md', text: 'Different text, same name.\n' };
+  const copyId = planImport([conflictFile], { notes: [garden] }, { hasher }).entries[0].copyId!;
+  const claimed = planImport([conflictFile,
+    { path: 'Notes/Sneak.md', text: withId(copyId, 'claiming the copy id\n') }],
+  { notes: [garden] }, { hasher });
+  assert.deepEqual(claimed.entries.map((e) => e.action), ['conflict', 'skip']);
+  assert.match(claimed.entries[1].reason!, /duplicate target id/);
+});
+
+test('BLOCK 3: only the exact decision for an action writes; garbage is not consent', () => {
+  const { files } = out({ notes: [garden] });
+  const exported = files.find((f) => f.path === 'Notes/Garden Notes.md')!;
+  const edited = { ...exported, text: exported.text.replace('full sun', 'morning sun') };
+  const movedOn = { ...garden, draft: garden.draft.replace('full sun', 'shade cloth') };
+  const plans = {
+    create: planImport([{ path: 'Notes/New.md', text: 'new\n' }], {}, { hasher }),
+    update: planImport([edited], { notes: [garden] }, { hasher }),
+    conflict: planImport([edited], { notes: [movedOn] }, { hasher }),
+    unchanged: planImport([exported], { notes: [garden] }, { hasher }),
+  };
+  assert.deepEqual(Object.values(plans).map((p) => p.entries[0].action),
+    ['create', 'update', 'conflict', 'unchanged']);
+  const garbage = ['yes', 'APPROVE', 'approve ', 'keep_both', 'take', '', true, 1, null, {}, ['approve']];
+  for (const [action, plan] of Object.entries(plans)) {
+    for (const decision of garbage) {
+      assert.deepEqual(decide(plan, plan.entries[0].path, decision), { notes: [], facts: [] },
+        `${action} + ${JSON.stringify(decision)} writes nothing`);
+    }
+  }
+  // A real decision meant for another action is not consent either.
+  for (const decision of ['take-file', 'keep-both', 'keep-mine']) {
+    assert.deepEqual(decide(plans.create, 'Notes/New.md', decision).notes, []);
+    assert.deepEqual(decide(plans.update, edited.path, decision).notes, []);
+  }
+  for (const decision of ['approve', 'keep-mine']) {
+    assert.deepEqual(decide(plans.conflict, edited.path, decision).notes, []);
+  }
+  for (const decision of ['approve', 'take-file', 'keep-both']) {
+    assert.deepEqual(decide(plans.unchanged, exported.path, decision).notes, []);
+  }
+  // The exact words still work.
+  assert.equal(decide(plans.create, 'Notes/New.md', 'approve').notes.length, 1);
+  assert.equal(decide(plans.update, edited.path, 'approve').notes.length, 1);
+  assert.equal(decide(plans.conflict, edited.path, 'take-file').notes.length, 1);
+  assert.equal(decide(plans.conflict, edited.path, 'keep-both').notes.length, 1);
+});
+
+test('scope flags are exact booleans: truthy JSON never opts a private slice in', () => {
+  const sneaky = out({ notes: [garden], facts: [fact] },
+    { memory: 'yes', sources: 1, history: 'true', templates: {} } as never);
+  assert.deepEqual(
+    [sneaky.counts.facts, sneaky.counts.sources, sneaky.counts.history, sneaky.counts.templates],
+    [0, 0, 0, 0]);
+  assert.ok(!sneaky.files.map((f) => f.text).join('\n').includes('SENTINEL'));
+  assert.equal(out({ notes: [garden] }, { notes: 'yes' } as never).counts.notes, 0);
+  assert.equal(out({ notes: [garden] }, { notes: true }).counts.notes, 1);
+});
+
+test('whole-import caps and hidden names', () => {
+  const many = ['A', 'B', 'C', 'D'].map((n) => ({ path: `Notes/${n}.md`, text: `${n}\n` }));
+  const capped = planImport(many, {}, { hasher, limits: { files: 2 } });
+  assert.deepEqual(capped.entries.map((e) => e.action), ['create', 'create', 'skip']);
+  assert.match(capped.entries[2].reason!, /2 file\(s\) beyond the 2-file import limit/);
+  const heavy = planImport(many.map((f) => ({ ...f, text: 'x'.repeat(10) })), {},
+    { hasher, limits: { bytes: 15 } });
+  assert.deepEqual(heavy.entries.map((e) => e.action), ['create', 'skip', 'skip', 'skip']);
+  assert.match(heavy.entries[1].reason!, /total import size limit/);
+
+  // A note named ".hidden" exports to a visible file that round-trips,
+  // instead of a hidden file our own import would skip.
+  const hidden: VaultNote = { id: 'f'.repeat(64), name: '.hidden', draft: 'still mine\n' };
+  const { files } = out({ notes: [hidden] });
+  assert.ok(files.every((f) => !f.path.split('/').some((part) => part.startsWith('.'))));
+  const back = planImport(files, {}, { hasher });
+  assert.equal(back.entries.find((e) => e.action === 'create')!.note!.name, '.hidden');
+  assert.equal(planImport([{ path: './Notes/A.md', text: 'dot segment\n' }], {}, { hasher })
+    .entries[0].action, 'create');
+});
+
+test('a plan assembled elsewhere cannot smuggle a duplicate or garbage copy id', () => {
+  const conflict = (path: string, id: string, copyId: unknown) => ({
+    path, action: 'conflict', itemKind: 'note', id, copyId,
+    note: { id, name: path, draft: 'incoming\n' },
+  });
+  const crafted = {
+    entries: [
+      conflict('Notes/A.md', 'a'.repeat(64), 'c'.repeat(64)),
+      conflict('Notes/B.md', 'b'.repeat(64), 'c'.repeat(64)), // same copy id
+      conflict('Notes/C.md', 'd'.repeat(64), 42),
+      conflict('Notes/D.md', 'e'.repeat(64), ''),
+      conflict('Notes/E.md', 'f'.repeat(64), 'f'.repeat(64)), // its own id
+    ],
+    counts: { create: 0, update: 0, unchanged: 0, conflict: 5, skip: 0 },
+    report: '',
+  } as never;
+  const writes = applyPlan(crafted, Object.fromEntries(
+    ['A', 'B', 'C', 'D', 'E'].map((n) => [`Notes/${n}.md`, 'keep-both'])));
+  assert.deepEqual(writes.notes.map((n) => n.id), ['c'.repeat(64)]);
+});

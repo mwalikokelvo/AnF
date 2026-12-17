@@ -47,6 +47,14 @@ export const PLAINTEXT_WARNING =
 /** Draft size limit already enforced by the project store (2 MB). */
 export const MAX_NOTE_BYTES = 2_000_000;
 
+/**
+ * Whole-import caps, on top of the per-file one: a folder is not trusted
+ * just because each file in it is small. A caller may lower these (see
+ * `planImport` limits); nothing can raise them.
+ */
+export const MAX_IMPORT_FILES = 20_000;
+export const MAX_IMPORT_BYTES = 256_000_000;
+
 export interface VaultFile { path: string; text: string }
 export interface ProvenanceEntry { source: string; hash?: string; at?: string }
 export type Hasher = (text: string) => string;
@@ -212,6 +220,10 @@ const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 /** Filesystem-legal basename. Never slugified: links resolve by basename. */
 export function safeBasename(name: string): string {
   let base = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim().replace(/[. ]+$/, '');
+  // A leading dot makes a hidden file: other apps hide it and our own
+  // import skips it, so a note named ".hidden" would export into a hole.
+  // The original name still rides along in anf_name and aliases.
+  base = base.replace(/^\.+/, '-');
   if (base.length > 120) base = base.slice(0, 120).trim().replace(/[. ]+$/, '');
   if (!base) base = 'Untitled';
   if (RESERVED.test(base)) base = `${base}_`;
@@ -237,7 +249,18 @@ export function exportVault(
   input: { notes?: VaultNote[]; facts?: VaultFact[] },
   options: { now: string; hasher: Hasher; scope?: Partial<ExportScope> },
 ): ExportResult {
-  const scope: ExportScope = { ...DEFAULT_SCOPE, ...options.scope };
+  // Scope flags are exact booleans, never truthiness: this input can arrive
+  // as JSON from an adapter, and a stray "yes"/1 must not opt private
+  // slices in. A flag left out keeps its default; a flag given counts only
+  // when it is exactly true.
+  const given = options.scope ?? {};
+  const flag = (value: boolean | undefined, fallback: boolean) =>
+    value === undefined ? fallback : value === true;
+  const scope: ExportScope = {
+    notes: flag(given.notes, true), daily: flag(given.daily, true),
+    memory: given.memory === true, templates: given.templates === true,
+    history: given.history === true, sources: given.sources === true,
+  };
   const { hasher, now } = options;
   const files: VaultFile[] = [];
   const paths = new PathAllocator();
@@ -441,8 +464,14 @@ export interface PlanEntry {
   diff?: LineDiff;
   note?: VaultNote;
   fact?: VaultFact;
-  /** Id a keep-both copy would get, so the plan is fully inspectable. */
+  /**
+   * Id a keep-both copy would get, so the plan is fully inspectable.
+   * Absent when that id is already taken — keep-both then writes nothing
+   * rather than overwriting whoever holds it.
+   */
   copyId?: string;
+  /** Why keep-both is unavailable, when it is. */
+  copyUnavailable?: string;
 }
 export interface ImportPlan {
   entries: PlanEntry[];
@@ -451,17 +480,47 @@ export interface ImportPlan {
   report: string;
 }
 
-function skipReason(path: string, text: string): string | null {
-  const normalized = path.replace(/\\/g, '/');
-  if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized) || normalized.split('/').includes('..')) {
+/**
+ * One spelling per file. Backslashes, repeated slashes, and `.` segments
+ * collapse, and the path is NFC-normalized, so the same file cannot enter
+ * a plan twice under two spellings. `..` and hidden segments are kept on
+ * purpose: they are what `skipReason` has to see.
+ */
+function normalizePath(path: string): string {
+  return path.replace(/\\/g, '/').normalize('NFC')
+    .split('/').filter((part) => part !== '' && part !== '.').join('/');
+}
+
+/**
+ * Duplicate key, blunter than the path itself: case folds (Windows and
+ * macOS folders are case-insensitive) and trailing dots/spaces per segment
+ * drop, because Windows drops them too — `Notes/A.md.` is `Notes/A.md`
+ * there, not a second note.
+ */
+function pathKey(path: string): string {
+  return path.split('/').map((part) => part.replace(/[. ]+$/, '')).join('/').toLowerCase();
+}
+
+function skipReason(rawPath: string, path: string, text: string, bytes: number): string | null {
+  const raw = rawPath.replace(/\\/g, '/');
+  if (raw.startsWith('/') || /^[A-Za-z]:/.test(raw) || path.split('/').includes('..')) {
     return 'path escapes the vault folder';
   }
-  if (normalized.split('/').some((part) => part.startsWith('.'))) return 'hidden or app-config folder';
-  if (!/\.md$/i.test(normalized)) return 'not a Markdown file';
+  if (path.split('/').some((part) => part.startsWith('.'))) return 'hidden or app-config folder';
+  if (!/\.md$/i.test(path)) return 'not a Markdown file';
   if (text.includes('\u0000')) return 'binary content';
-  if (new TextEncoder().encode(text).length > MAX_NOTE_BYTES) return 'larger than the 2 MB note limit';
-  if (normalized === 'AnF Vault.md') return 'export index, not a note';
+  if (bytes > MAX_NOTE_BYTES) return 'larger than the 2 MB note limit';
+  if (pathKey(path) === pathKey('AnF Vault.md')) return 'export index, not a note';
   return null;
+}
+
+/**
+ * UTF-8 size without encoding a huge file just to refuse it: UTF-8 bytes
+ * are never fewer than UTF-16 units, so an over-long text is already over
+ * any cap its length alone breaks.
+ */
+function byteSize(text: string, cap: number): number {
+  return text.length > cap ? text.length : new TextEncoder().encode(text).length;
 }
 
 /**
@@ -469,26 +528,92 @@ function skipReason(path: string, text: string): string | null {
  * folder (no `anf_id` anywhere) imports as creates; a foreign file whose
  * name matches a different current note is a conflict, never an overwrite.
  * Nothing here writes, and no entry is ever a delete.
+ *
+ * Deterministic ids are checked against the store, never trusted. A create
+ * id is a hash of path and text, so re-importing a file whose note was
+ * since renamed and edited would propose the very id that note now holds;
+ * calling that a create would overwrite the edit on apply. A proposed id
+ * already in the store is unchanged (same text) or a conflict (different),
+ * an id held by the other kind is skipped, and a keep-both copy id already
+ * taken makes keep-both unavailable for that file. Within one plan the
+ * first file to claim a normalized path or a target id (primary or copy)
+ * wins and later claimants are skipped, so one import can never write the
+ * same item twice. Whole-import file and byte caps apply on top of the
+ * per-file limit; `limits` may lower them, never raise them.
  */
 export function planImport(
   files: VaultFile[],
   current: { notes?: VaultNote[]; facts?: VaultFact[] },
-  options: { hasher: Hasher },
+  options: { hasher: Hasher; limits?: { files?: number; bytes?: number } },
 ): ImportPlan {
   const { hasher } = options;
   const notes = current.notes ?? [];
   const facts = current.facts ?? [];
   const entries: PlanEntry[] = [];
+  const limit = (value: number | undefined, max: number) =>
+    value === undefined || !Number.isFinite(value) ? max : Math.max(0, Math.min(max, Math.floor(value)));
+  const filesCap = limit(options.limits?.files, MAX_IMPORT_FILES);
+  const bytesCap = limit(options.limits?.bytes, MAX_IMPORT_BYTES);
+  const seenPaths = new Set<string>();
+  const seenIds = new Set<string>();
+  const idInStore = (id: string) => notes.some((n) => n.id === id) || facts.some((f) => f.id === id);
+  const copyFields = (id: string, copyId: string) =>
+    copyId === id || idInStore(copyId)
+      ? { copyUnavailable: 'the keep-both copy id is already taken, so keep-both would overwrite it' }
+      : { copyId };
+  /** Last gate before an entry joins the plan: no target id is claimed twice. */
+  const admit = (entry: PlanEntry, derivedMatch: boolean) => {
+    if (derivedMatch) {
+      entry.reason = entry.action === 'unchanged'
+        ? 'already in the store under the id this file would create'
+        : 'the id this file would create is already in the store with different text';
+    }
+    const targets = [entry.id, entry.copyId].filter((id): id is string => Boolean(id));
+    if (targets.some((id) => seenIds.has(id))) {
+      entries.push({
+        path: entry.path, action: 'skip', itemKind: entry.itemKind, name: entry.name,
+        reason: 'duplicate target id in this import — an earlier file already claims it',
+      });
+      return;
+    }
+    for (const id of targets) seenIds.add(id);
+    entries.push(entry);
+  };
+  let totalBytes = 0;
+  let bytesFull = false;
 
-  for (const file of files) {
-    const path = file.path.replace(/\\/g, '/');
-    const skip = skipReason(file.path, file.text);
+  for (let index = 0; index < files.length; index++) {
+    if (index >= filesCap) {
+      entries.push({
+        path: '(import)', action: 'skip', itemKind: 'note',
+        reason: `${files.length - index} file(s) beyond the ${filesCap}-file import limit, not read`,
+      });
+      break;
+    }
+    const file = files[index];
+    const path = normalizePath(file.path);
+    const bytes = bytesFull ? 0 : byteSize(file.text, MAX_NOTE_BYTES);
+    if (bytesFull || totalBytes + bytes > bytesCap) {
+      bytesFull = true;
+      entries.push({ path, action: 'skip', itemKind: 'note', reason: 'beyond the total import size limit, not read' });
+      continue;
+    }
+    totalBytes += bytes;
+    if (seenPaths.has(pathKey(path))) {
+      entries.push({
+        path, action: 'skip', itemKind: 'note',
+        reason: 'duplicate path in this import — an earlier file already claims it',
+      });
+      continue;
+    }
+    seenPaths.add(pathKey(path));
+    const skip = skipReason(file.path, path, file.text, bytes);
     if (skip) { entries.push({ path, action: 'skip', itemKind: 'note', reason: skip }); continue; }
 
     const parsed = parseFrontmatter(file.text);
     const blocks = parsed.blocks ?? [];
     const kind = blockScalar(find(blocks, 'anf_kind'));
-    if (kind === 'source' || kind === 'history' || kind === 'template' || path.startsWith('Templates/')) {
+    if (kind === 'source' || kind === 'history' || kind === 'template' || pathKey(path).startsWith('templates/')) {
       entries.push({ path, action: 'skip', itemKind: 'note', reason: `${kind ?? 'template'} file, not imported as a note` });
       continue;
     }
@@ -497,9 +622,17 @@ export function planImport(
 
     if (kind === 'fact') {
       const factText = parsed.body.replace(/\n+$/, '');
-      const existing = anfId ? facts.find((f) => f.id === anfId) : undefined;
+      const proposedId = anfId ?? hasher(`anf-import-fact:${path}\n${factText}`);
+      const existing = facts.find((f) => f.id === proposedId);
+      if (!existing && notes.some((n) => n.id === proposedId)) {
+        entries.push({ path, action: 'skip', itemKind: 'fact', reason: 'id already used by a note' });
+        continue;
+      }
+      // Matched only by the id this file would create: no shared base may
+      // be claimed, whatever hash the file carries — unchanged or conflict.
+      const derivedMatch = !anfId && Boolean(existing);
       const fact: VaultFact = {
-        id: anfId ?? hasher(`anf-import-fact:${path}\n${factText}`),
+        id: proposedId,
         fact: factText,
         category: blockScalar(find(blocks, 'anf_category')) ?? 'general',
         created_at: blockScalar(find(blocks, 'created')),
@@ -507,10 +640,10 @@ export function planImport(
         source: blockScalar(find(blocks, 'anf_source')),
         origin: blockScalar(find(blocks, 'anf_origin')) ?? `import:${path}`,
       };
-      entries.push(classify({
+      admit(classify({
         path, itemKind: 'fact', id: fact.id, name: fact.category, fact,
-        copyId: hasher(`anf-copy:${path}\n${factText}`),
-      }, existing?.fact, factText, baseHash, hasher, Boolean(existing)));
+        ...copyFields(fact.id, hasher(`anf-copy:${path}\n${factText}`)),
+      }, existing?.fact, factText, derivedMatch ? undefined : baseHash, hasher, Boolean(existing)), derivedMatch);
       continue;
     }
 
@@ -524,23 +657,30 @@ export function planImport(
     const name = blockScalar(find(blocks, 'anf_name'))
       ?? (dailyFile && !anfId ? `Daily · ${dailyFile[1]}` : basename);
     const byName = notes.filter((n) => n.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase());
-    const existing = (anfId ? notes.find((n) => n.id === anfId) : undefined)
+    const matched = (anfId ? notes.find((n) => n.id === anfId) : undefined)
       ?? (!anfId && byName.length === 1 ? byName[0] : undefined);
     if (!anfId && byName.length > 1) {
       entries.push({ path, action: 'skip', itemKind: 'note', name, reason: 'name matches more than one current note' });
       continue;
     }
+    const proposedId = matched?.id ?? anfId ?? hasher(`anf-import:${path}\n${draft}`);
+    const existing = matched ?? notes.find((n) => n.id === proposedId);
+    if (!existing && facts.some((f) => f.id === proposedId)) {
+      entries.push({ path, action: 'skip', itemKind: 'note', name, reason: 'id already used by a memory fact' });
+      continue;
+    }
+    const derivedMatch = !matched && Boolean(existing);
     const note: VaultNote = {
-      id: existing?.id ?? anfId ?? hasher(`anf-import:${path}\n${draft}`),
+      id: proposedId,
       name, draft,
       created: blockScalar(find(blocks, 'created')),
       updated: blockScalar(find(blocks, 'updated')),
       provenance: [...blockProvenance(find(blocks, 'anf_provenance')), { source: `import:${path}` }],
     };
-    entries.push(classify({
+    admit(classify({
       path, itemKind: 'note', id: note.id, name, note,
-      copyId: hasher(`anf-copy:${path}\n${draft}`),
-    }, existing?.draft, draft, baseHash, hasher, Boolean(existing)));
+      ...copyFields(note.id, hasher(`anf-copy:${path}\n${draft}`)),
+    }, existing?.draft, draft, derivedMatch ? undefined : baseHash, hasher, Boolean(existing)), derivedMatch);
   }
 
   const counts: Record<PlanAction, number> = { create: 0, update: 0, unchanged: 0, conflict: 0, skip: 0 };
@@ -583,6 +723,13 @@ export type ImportDecision = 'approve' | 'keep-mine' | 'take-file' | 'keep-both'
  * The exact writes the user approved, and nothing else. No decisions means
  * no writes. A plain `approve` on a conflict still keeps the current copy:
  * taking the file or keeping both must be said out loud, per file.
+ *
+ * Decisions are an exact allowlist per action, checked at runtime because
+ * they can arrive as JSON the types never saw: create/update write only on
+ * `approve`, a conflict only on `take-file` or `keep-both` (and keep-both
+ * only with a copy id the plan could still claim), unchanged/skip never.
+ * Anything else — a typo, `true`, "yes", a decision meant for another
+ * action — writes nothing. Unrecognised must never read as consent.
  */
 export function applyPlan(
   plan: ImportPlan,
@@ -590,20 +737,29 @@ export function applyPlan(
 ): { notes: VaultNote[]; facts: VaultFact[] } {
   const notes: VaultNote[] = [];
   const facts: VaultFact[] = [];
+  // planImport already refuses duplicate targets; refuse them again here,
+  // so even a plan assembled elsewhere cannot write one item twice.
+  const written = new Set<string>();
   for (const entry of plan.entries) {
     const decision = decisions[entry.path];
-    if (!decision || decision === 'keep-mine') continue;
-    const writable = entry.action === 'create' || entry.action === 'update'
-      || (entry.action === 'conflict' && decision !== 'approve');
+    // A plan can come back through JSON too: a copy id that is not a
+    // non-empty string distinct from the item's own id is no copy id.
+    const both = entry.action === 'conflict' && decision === 'keep-both'
+      && typeof entry.copyId === 'string' && entry.copyId.length > 0 && entry.copyId !== entry.id;
+    const writable = ((entry.action === 'create' || entry.action === 'update') && decision === 'approve')
+      || (entry.action === 'conflict' && decision === 'take-file')
+      || both;
     if (!writable) continue;
-    const both = entry.action === 'conflict' && decision === 'keep-both';
-    if (entry.note) {
-      notes.push(both
-        ? { ...entry.note, id: entry.copyId!, name: `${entry.note.name} (imported copy)` }
-        : entry.note);
-    } else if (entry.fact) {
-      facts.push(both ? { ...entry.fact, id: entry.copyId! } : entry.fact);
-    }
+    const note = entry.note
+      ? (both ? { ...entry.note, id: entry.copyId!, name: `${entry.note.name} (imported copy)` } : entry.note)
+      : undefined;
+    const fact = !note && entry.fact
+      ? (both ? { ...entry.fact, id: entry.copyId! } : entry.fact)
+      : undefined;
+    const writeId = note?.id ?? fact?.id;
+    if (typeof writeId !== 'string' || !writeId || written.has(writeId)) continue;
+    written.add(writeId);
+    if (note) notes.push(note); else if (fact) facts.push(fact);
   }
   return { notes, facts };
 }
