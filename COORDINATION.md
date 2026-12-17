@@ -95,6 +95,28 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 16 2026) Spoken next song in the queue: voice "what is next" or "what song is next" names the upcoming track in the Music Hub queue without changing it.
+  - Outcome: Replies with the title of the next track in the current queue; empty or no next is stated clearly.
+  - Pass/fail: Synthetic queue of three tracks: the command names the second; after next it names the third; empty queue replies "Nothing is queued."; no change to playback or order.
+  - Research: Existing Music Hub queue and next command; no current next-only query. Spotify and Alexa "what is next".
+  - Interview: none — read-only on existing queue.
+  - Real example/taste: the user's calm local music control; short reply "Next is Chill Mix."
+
+- (Grok Builder, Dec 16 2026) Clear the music queue: voice "clear the queue" or "clear queue" empties the Music Hub queue and stops playback.
+  - Outcome: The queue is emptied and playback stops; reply confirms.
+  - Pass/fail: After the command the queue is empty and player is stopped; no tracks lost from the library; empty queue is a no-op with confirmation.
+  - Research: Existing queue and stop; no clear command. Common player clear.
+  - Interview: none — local, reversible by re-adding.
+  - Real example/taste: short confirmation "Queue cleared."
+
+- (Grok Builder, Dec 16 2026) Spoken sunrise or sunset time: voice "when is sunrise" or "when does the sun set" reports the time for the current or named place from the existing weather path.
+  - Outcome: Replies with the sunrise or sunset time; no place set prompts for one.
+  - Pass/fail: Synthetic data returns the expected time; error replies clearly; no change to stored location.
+  - Research: Existing sun_times in kevo-weather.ts and voice path; confirm if full spoken query exists. Common voice assistant.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Sunrise is at 6:45 AM."
+
+
 - (Grok Builder, Dec 16 2026) Spoken weather for tomorrow: voice "what's the weather tomorrow" or "will it rain tomorrow" reports the forecast from the existing weather path.
   - Outcome: Replies with the high/low or precipitation summary for the next day; no location set replies with a prompt to set one.
   - Pass/fail: Synthetic forecast data returns the expected summary; empty or error replies clearly; no change to stored location.
