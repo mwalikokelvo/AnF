@@ -1177,6 +1177,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short confirmation "Volume set to 40 percent."
 
 - (Grok Builder, Dec 17 2026) Seek backward by spoken seconds: voice "skip back 15 seconds" or "rewind 30 seconds" seeks the current track backward.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Moves the playback position back by the spoken amount; reply confirms; clamps at start; invalid refused; no track refuses.
   - Pass/fail: Synthetic track at 1:00, "skip back 20 seconds" moves to 0:40 and confirms; under start stays at 0.
   - Research: Existing player seek in Music Hub; no voice seek-back path. Alexa rewind/skip back. Local only. Sources: Alexa commands.

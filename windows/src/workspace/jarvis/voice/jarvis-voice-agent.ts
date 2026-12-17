@@ -2943,7 +2943,7 @@ export function normalizeCommandText(text: string): string {
 // Skip and snooze amounts in digits or words ("30", "thirty", "twenty-five"), from the dice number words.
 const SEEK_UNIT = String.raw`seconds?|secs?|s|minutes?|mins?`;
 const SEEK_AHEAD = new RegExp(String.raw`^(?:skip(?: ahead| forward)?|go forward|jump ahead|forward)\s+(${SPOKEN_COUNT})\s*(${SEEK_UNIT})?$`);
-const SEEK_BACK = new RegExp(String.raw`^(?:go back|skip back|back)\s+(${SPOKEN_COUNT})\s*(${SEEK_UNIT})?$`);
+const SEEK_BACK = new RegExp(String.raw`^(?:go back|skip back|back|rewind)\s+(${SPOKEN_COUNT})\s*(${SEEK_UNIT})?$`);
 const SNOOZE = new RegExp(String.raw`^snooze(?: (?:it|that|this|the reminder|my reminder))?(?: for)?(?: (${SPOKEN_COUNT}) minutes?)?$`);
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, 'forty five': 45, fifty: 50, sixty: 60, ninety: 90, half: 0.5 };
