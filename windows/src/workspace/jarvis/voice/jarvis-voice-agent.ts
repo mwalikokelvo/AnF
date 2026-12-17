@@ -1115,6 +1115,15 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'queue_length', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken library size: "how many songs do I have" or "how many tracks in my library".
+    if (/^(?:how many songs do I have|how many tracks in my library|how many songs in my library)$/i.test(text.trim())) {
+      if (!this.context.getMusicLibrary) return { handled: true, actionName: 'library_count', speechReply: 'Library size needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const tracks = this.context.getMusicLibrary();
+      const n = Array.isArray(tracks) ? tracks.length : 0;
+      const reply = n === 0 ? 'You have no songs in your library.' : `You have ${n} song${n === 1 ? '' : 's'} in your library.`;
+      return { handled: true, actionName: 'library_count', speechReply: reply, status: 'success', verified: true };
+    }
+
     if (/^(?:what album is this|what(?:'s| is) the album)$/i.test(text.trim())) {
       if (!this.context.getCurrentTrack) return { handled: true, actionName: 'current_album', speechReply: 'Album lookup needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
       const track = this.context.getCurrentTrack();

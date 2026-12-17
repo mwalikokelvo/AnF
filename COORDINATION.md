@@ -95,6 +95,29 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 16 2026) Spoken library size: voice "how many songs do I have" reports the number of tracks in the Music Hub library.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the count from getMusicLibrary; zero is stated clearly.
+  - Pass/fail: Synthetic library of 3 tracks: replies "You have 3 songs in your library."; empty replies "You have no songs in your library."; missing hub is refused.
+  - Research: Existing getMusicLibrary; no current count-only voice path. Common voice assistant library query.
+  - Interview: none — read-only on existing local library.
+  - Real example/taste: the user's calm local music preference; short reply "You have 3 songs in your library."
+
+- (Grok Builder, Dec 16 2026) Spoken playlist count: voice "how many playlists do I have" reports the number of named playlists.
+  - Outcome: Replies with the count from listPlaylists; zero is stated clearly.
+  - Pass/fail: Synthetic 2 playlists: replies "You have 2 playlists."; empty replies "You have no playlists."; missing is refused.
+  - Research: Existing listPlaylists; no current count query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 2 playlists."
+
+- (Grok Builder, Dec 16 2026) Spoken shuffle status: voice "is shuffle on" reports whether Music Hub shuffle is enabled.
+  - Outcome: Replies with the current shuffle state from getPlaybackModes.
+  - Pass/fail: When shuffle is true: "Shuffle is on."; false: "Shuffle is off."; missing is refused; no change to the mode.
+  - Research: Existing getPlaybackModes and setShuffle; no current status query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Shuffle is on."
+
+
 - (Grok Builder, Dec 16 2026) Query temperature unit: voice "what temperature unit" reports Celsius or Fahrenheit.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the current unit.
