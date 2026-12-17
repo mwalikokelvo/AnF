@@ -99,6 +99,7 @@ import {searchAudius,trendingAudius,type AudiusTrack} from './audius';
 import {listAvailableMixes,generateSmartMix,exportMixToM3u} from './smart-mix';
 import {needsRustFetch,loadRemoteAudio} from './stream-source';
 import {startRadioStream,type RadioStreamHandle} from './radio-stream';
+import {publishNowPlaying} from '../notch/now-playing';
 import './music-hub.css';
 
 // Listening data helpers embedded for local offline tracking
@@ -401,6 +402,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  function ytFrameEl(){return drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement|null;}
  /** Paused as the listener hears it: for a YouTube item the audio element always stays paused, so the embed's state (playbackState) decides. */
  function isPaused(){return isYouTubeEmbedUrl(source)?playbackState!=='playing':audio.paused;}
+ // Island controls: the hub's own transport, registered with each publish.
+ const notchControls={previous:()=>run(()=>step(-1)),next:()=>run(()=>step(1)),toggle:()=>{if(!current)return;if(isPaused())run(resume);else pause();}};
 
  function sample(){const now=performance.now();if(current&&!audio.paused&&!audio.seeking&&!audio.ended&&lastWall)recordListening(listening,current.id,heardSeconds((now-lastWall)/1000,audio.currentTime-lastMedia,audio.playbackRate));lastWall=now;lastMedia=audio.currentTime;}
  function resetClock(){lastWall=performance.now();lastMedia=audio.currentTime;}
@@ -1238,6 +1241,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   repeat.setAttribute('aria-label','Repeat '+prefs.repeat);
   repeat.title='Repeat '+prefs.repeat;
   const playing=!isPaused()&&playbackState==='playing';
+  publishNowPlaying(current?{title:current.title,artist:current.artist,playing,positionSec:isYouTubeEmbedUrl(source)?Number.NaN:audio.currentTime||0,durationSec:duration()||undefined,lyrics}:null,notchControls);
   miniVis.classList.toggle('playing',playing);
   fullVis.classList.toggle('playing',playing);if(playing)startVisLoop();else stopVisLoop();
   updateChips();
