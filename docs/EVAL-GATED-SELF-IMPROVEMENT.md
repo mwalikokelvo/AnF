@@ -1,0 +1,129 @@
+# Eval-gated self-improvement and memory hygiene
+
+One rule: **a change to memory, a skill, code, or a model is never kept on
+the proposer's say-so.** The candidate and the incumbent both run in shadow
+on the same frozen cases, someone other than the proposer grades them, and
+the candidate is kept only when it is better on the cases it targets and no
+worse on every guard case. Otherwise the incumbent stays and the candidate
+is quarantined with its reasons.
+
+Core: `shared/domain/self-improvement.mjs` (dependency-free, plain ESM).
+Gate: `scripts/eval-gate.mjs`. Tests:
+`windows/tests/self-improvement-gate.test.ts`.
+
+## What already existed, and what was missing (audited 2026-12-17)
+
+- `.learn/` already had the right promotion *rule* — evidence + branch/PR +
+  green CI + independent review, no free self-editing — but it was documents
+  only. Nothing measured a candidate against the incumbent, so "evidence"
+  could be the proposer's own impression that the change felt better.
+- `windows/src/workspace/jarvis/voice/jarvis-memory.ts` stores facts the
+  user asked for, and an evidence-gated experience lesson
+  (`rememberExperience`) that today has **no production caller** — only its
+  test. Neither path had provenance, poison vetoes, or quarantine.
+- `build-loop/evals/` holds prompt cases for coding agents, not a runtime
+  or promotion gate. `shared/domain/answer-evidence.ts` snapshots sources
+  for answers; it does not grade turns.
+
+So there is no runtime self-modification path to wire into, and this change
+does not pretend otherwise: it gives the real `.learn` path a gate it must
+run, and a core the app can import unchanged when a runtime proposer
+exists. Explicit facts the user asks Kevo to remember are untouched — the
+vetoes govern model-proposed memory, and the user's explicit word wins over
+every content veto except the credential one.
+
+## The promotion gate
+
+```bash
+node scripts/eval-gate.mjs digest    cases.json  # freeze: print frozenDigest
+node scripts/eval-gate.mjs promotion run.json    # grade a shadow run
+node scripts/eval-gate.mjs memory    batch.json  # veto memory candidates
+node scripts/eval-gate.mjs turn      turn.json   # deterministic turn checks
+```
+
+Exit codes: `0` keep/clean, `2` blocked or bad input, `3` revert, no-gain,
+or a failed turn check. The script reads one file and writes nothing; it
+cannot promote, merge, or store anything. Paste its JSON trace into the
+pull request or the `.learn/evidence/` file it supports.
+
+A promotion input is plain JSON, so a run captured anywhere can be
+re-graded: the proposal (`id`, `surface` one of memory/skill/code/model,
+`proposerId`, optional `proposerFamily` and `seenCaseIds`), the
+`frozenDigest`, the `cases`, a shadow `run` with `incumbent` and
+`candidate` outputs per case, the deterministic `grader`, and an optional
+model `judge`. Cases are `target` (what the change is for) or `guard`
+(what must not get worse), carry `mustInclude` / `mustNotInclude` /
+`exact` checks, and at least one must be `heldOut`.
+
+Blocked — never passed — when:
+
+- the grader is missing, is the proposer, or a judge is the proposer or the
+  proposer's own model family;
+- a required judge was skipped or unavailable (a missing API key in CI is a
+  blocker with a reason, not a green light), or ran without scoring both
+  sides;
+- the cases do not match the frozen digest, were never frozen, contain no
+  held-out case, or the proposer had seen a held-out case;
+- the run was not shadow, a case has no deterministic check, either side's
+  output is missing, or there is no applicable target or guard case;
+- a case is n/a without a reason. n/a *with* a reason is excluded from the
+  scores and kept in the trace.
+
+Verdicts: `keep` (target strictly better, no guard case worse — one guard
+regression is never averaged away, and an independent judge, when it ran,
+did not score the candidate worse), `revert`, `no-gain` (churn is not
+self-improvement), `blocked`. `resolvePromotion` turns a verdict into the
+state a caller should store: revert/no-gain/blocked leave the incumbent
+current and quarantine the candidate; even a keep stays pending until an
+independent review is recorded. Passing the gate is measurement, not
+approval — the `.learn` rule (evidence + branch/PR + green CI + independent
+review) still applies in full.
+
+`proposerView(cases)` is the only sanctioned way to hand cases to a
+proposer: visible cases in full, held-out cases as a count only.
+
+Honest limits: the digest is FNV-1a, chosen to make a changed case set
+visible without platform crypto — it is not tamper-proof against someone
+who edits both the cases and the digest, which is what independent review
+is for. Deterministic checks measure what they name; a candidate can pass
+every check and still read worse, which is why a judge or the user's own
+ears may be required per surface, and why `required` exists. The gate
+grades captured outputs; capturing a real shadow run from the local model
+is UNVERIFIED and not built here.
+
+## Memory hygiene
+
+`vetoMemoryCandidates` — the model proposes, code decides, every refusal
+carries its reason:
+
+- credential-like text is quarantined redacted, confirmed or not;
+- assistant text is vetoed (it is not something the user said);
+  tool/external/injection-suspect/unknown content is quarantined until the
+  user confirms it, so a page or tool result cannot plant a durable fact by
+  being read;
+- operational state (rate limits, token counts, provider credits, tool
+  failures, cache hits) and chatter about what memory holds are vetoed.
+  The patterns name the machinery narrowly: a bank balance or a slow train
+  is the user's life and survives;
+- a candidate whose significant words are all already known restates memory
+  and is vetoed; one new word keeps it, and a batch cannot duplicate
+  itself;
+- a report turn keeps at most two facts and nothing the report covers.
+
+## Turn checks
+
+`checkTurn` grades a finished turn after the fact and never blocks or
+rewrites a reply: non-empty, grounded numbers (every number in the reply
+must appear in a source — strict, because a percentage threshold lets one
+invented figure hide among nine copied ones; the failure names the figure),
+errors admitted rather than swallowed, and elapsed time against a budget
+(minutes matter on a local model, not dollars). Each check is pass, fail,
+or n/a with the reason it could not run. Failures are evidence for a
+morning report and for new eval cases: a live bug becomes a frozen case so
+it cannot quietly return.
+
+## UNVERIFIED
+
+No runtime proposer, shadow capture from the local model, in-app memory
+consolidation, or device behaviour is built or claimed here. Verified is
+the deterministic core and CLI, by the test file above, in CI.
