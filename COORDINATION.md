@@ -1157,3 +1157,26 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — mechanical.
   - Real example/taste: none — mechanical. Example: "Today is Thursday."
 
+
+## Proposed by Grok research Dec 17 2026 late (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken current volume: voice "what is the volume" or "how loud is it" reports the current playback volume percent.
+  - Outcome: Replies with the volume level from the existing Music Hub player; none playing is stated clearly; no write.
+  - Pass/fail: Synthetic volume at 60: replies "Volume is at 60 percent."; no player replies clearly; no change to volume.
+  - Research: Existing volume control in Music Hub player; no current volume-query voice path. Alexa volume status. Local only. Sources: Alexa music commands lists.
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: the user's calm local preference; short reply "Volume is at 60 percent."
+
+- (Grok Builder, Dec 17 2026) Set volume by voice: voice "set volume to 40 percent" or "volume 40" sets the playback volume.
+  - Outcome: Sets the volume to the spoken percent (0-100); reply confirms; invalid number refused; no change if nothing playing.
+  - Pass/fail: Synthetic "set volume to 30" sets it and confirms; over 100 clamps or refuses; no player refuses.
+  - Research: Existing volume set in Music Hub; no voice set-volume path. Alexa set volume pattern. Local only.
+  - Interview: none — uses existing local player volume, reversible.
+  - Real example/taste: short confirmation "Volume set to 40 percent."
+
+- (Grok Builder, Dec 17 2026) Seek backward by spoken seconds: voice "skip back 15 seconds" or "rewind 30 seconds" seeks the current track backward.
+  - Outcome: Moves the playback position back by the spoken amount; reply confirms; clamps at start; invalid refused; no track refuses.
+  - Pass/fail: Synthetic track at 1:00, "skip back 20 seconds" moves to 0:40 and confirms; under start stays at 0.
+  - Research: Existing player seek in Music Hub; no voice seek-back path. Alexa rewind/skip back. Local only. Sources: Alexa commands.
+  - Interview: none — uses existing seek, reversible.
+  - Real example/taste: short confirmation "Skipped back 15 seconds."
