@@ -111,12 +111,13 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Interview: none — read-only.
   - Real example/taste: short reply "You have 2 playlists."
 
-- (Grok Builder, Dec 16 2026) Spoken shuffle status: voice "is shuffle on" reports whether Music Hub shuffle is enabled.
-  - Outcome: Replies with the current shuffle state from getPlaybackModes.
-  - Pass/fail: When shuffle is true: "Shuffle is on."; false: "Shuffle is off."; missing is refused; no change to the mode.
-  - Research: Existing getPlaybackModes and setShuffle; no current status query.
-  - Interview: none — read-only.
-  - Real example/taste: short reply "Shuffle is on."
+- (Grok Builder, Dec 16 2026) Spoken notes count: voice "how many notes do I have" reports the number of saved notes.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the count from getVaultNoteCount; zero is stated clearly.
+  - Pass/fail: Synthetic 5 notes: replies "You have 5 notes."; empty replies "You have no notes."; missing is refused.
+  - Research: Existing getVaultNoteCount; no current count query.
+  - Interview: none — read-only on local vault.
+  - Real example/taste: short reply "You have 5 notes."
 
 
 - (Grok Builder, Dec 16 2026) Query temperature unit: voice "what temperature unit" reports Celsius or Fahrenheit.

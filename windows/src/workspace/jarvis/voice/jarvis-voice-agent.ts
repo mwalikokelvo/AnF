@@ -1133,6 +1133,15 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'playlist_count', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken notes count: "how many notes do I have".
+    if (/^(?:how many notes do I have|how many notes)$/i.test(text.trim())) {
+      if (!this.context.getVaultNoteCount) return { handled: true, actionName: 'notes_count', speechReply: 'Note count is not available right now, sir.', status: 'failure', verified: false };
+      const countPromise = this.context.getVaultNoteCount();
+      const n = typeof countPromise === 'number' ? countPromise : await countPromise;
+      const reply = n === 0 ? 'You have no notes.' : `You have ${n} note${n === 1 ? '' : 's'}.`;
+      return { handled: true, actionName: 'notes_count', speechReply: reply, status: 'success', verified: true };
+    }
+
     if (/^(?:what album is this|what(?:'s| is) the album)$/i.test(text.trim())) {
       if (!this.context.getCurrentTrack) return { handled: true, actionName: 'current_album', speechReply: 'Album lookup needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
       const track = this.context.getCurrentTrack();
