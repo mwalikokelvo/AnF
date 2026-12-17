@@ -723,8 +723,8 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'todo_count', speechReply: reply, status: 'success', verified: true, data: { count: open } };
     }
 
-    // Spoken current volume level: "what is the volume", "what volume is it at".
-    if (/\bwhat(?:'s| is) the volume\b|\bwhat volume is it at\b/i.test(lower)) {
+    // Spoken current volume level: "what is the volume", "what volume is it at", "how loud is it".
+    if (/\bwhat(?:'s| is) the volume\b|\bwhat volume is it at\b|\bhow loud is it\b|\bhow loud is the (?:music|volume)\b/i.test(lower)) {
       if (!this.context.getMusicVolume) {
         return { handled: true, actionName: 'volume_query', speechReply: 'Volume level is not available right now, sir.', status: 'failure', verified: false };
       }

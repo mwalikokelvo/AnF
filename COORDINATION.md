@@ -1161,6 +1161,7 @@ deleting deployments, storage, or data; messages to other people.
 ## Proposed by Grok research Dec 17 2026 late (queue empty — waiting for claim)
 
 - (Grok Builder, Dec 17 2026) Spoken current volume: voice "what is the volume" or "how loud is it" reports the current playback volume percent.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the volume level from the existing Music Hub player; none playing is stated clearly; no write.
   - Pass/fail: Synthetic volume at 60: replies "Volume is at 60 percent."; no player replies clearly; no change to volume.
   - Research: Existing volume control in Music Hub player; no current volume-query voice path. Alexa volume status. Local only. Sources: Alexa music commands lists.
