@@ -1081,6 +1081,15 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'set_display_name', speechReply: `I'll call you ${name}.`, status: 'success', verified: true };
     }
 
+    // Spoken current artist: "who is this" or "who is the artist" while music is playing.
+    if (/^(?:who is (?:this|singing|the artist)|what(?:'s| is) the artist)$/i.test(text.trim())) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+      if (!track || !track.artist) {
+        return { handled: true, actionName: 'current_artist', speechReply: 'Nothing is playing, or the artist is unknown.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'current_artist', speechReply: `This is ${track.artist}.`, status: 'success', verified: true };
+    }
+
     // Answers that need no AI, so they come at once
     const quick = this.quickAnswer(text);
     if (quick) return quick;

@@ -95,6 +95,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 16 2026) Spoken current artist: voice "who is this" or "who is the artist" names the artist of the playing track.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the artist name; none playing is stated clearly.
+  - Pass/fail: Synthetic track with artist Adele: replies "This is Adele."; no track replies that nothing is playing; no change to playback.
+  - Research: Existing getCurrentTrack; no current artist-only query. Common voice assistant.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "This is Adele."
+
+
 - (Grok Builder, Dec 16 2026) Spoken next song in the queue: voice "what is next" or "what song is next" names the upcoming track in the Music Hub queue without changing it.
   - Outcome: Replies with the title of the next track in the current queue; empty or no next is stated clearly.
   - Pass/fail: Synthetic queue of three tracks: the command names the second; after next it names the third; empty queue replies "Nothing is queued."; no change to playback or order.
