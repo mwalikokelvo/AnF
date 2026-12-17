@@ -259,6 +259,8 @@ export interface JarvisActionContext {
   notify?: (msg: string) => void;
   /** Currently pending approval request (H.4b). */
   pendingApproval?: () => PendingApproval | null;
+  /** Parks an approval behind the spoken yes/no. Set by the voice agent itself, so the model path in kevo-actions confirms destructive clears through the same card the fast paths use. */
+  requestApproval?: (approval: PendingApproval) => void;
   answerApproval?: (id: number | string, approved: boolean) => Promise<unknown> | void;
   /** When true, actions are simulated without performing real side effects (Phase 0 step 0.4b). */
   dryRun?: boolean;
@@ -514,10 +516,14 @@ export class JarvisVoiceAgent {
 
   constructor(context: JarvisActionContext) {
     this.context = context;
+    // The agent owns the spoken yes/no, so it lends the context the door:
+    // a model-chosen clear parks here instead of running unconfirmed.
+    context.requestApproval = (approval) => this.setPendingApproval(approval);
   }
 
   setContext(context: JarvisActionContext): void {
     this.context = context;
+    context.requestApproval = (approval) => this.setPendingApproval(approval);
   }
 
   /** Running countdown timers, with when each ends, for "how much time is left on the timer". */

@@ -128,8 +128,11 @@ export function scanTextForSecrets(text: string, entropyThreshold = 4.6): Secret
 /**
  * Redacts secrets from the given text safely, replacing them with a redacted placeholder.
  */
-export function redactSecrets(text: string): string {
-  const findings = scanTextForSecrets(text);
+export function redactSecrets(text: string, entropyThreshold = 4.6): string {
+  // Callers speaking a reply pass Infinity: known secret shapes only, so a
+  // long URL or note title is never mangled by the entropy pass. Callers
+  // putting text in a model prompt keep the default, entropy included.
+  const findings = scanTextForSecrets(text, entropyThreshold);
   if (findings.length === 0) return text;
 
   let offset = 0;
