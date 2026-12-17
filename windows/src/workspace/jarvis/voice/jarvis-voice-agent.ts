@@ -1081,6 +1081,13 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'set_display_name', speechReply: `I'll call you ${name}.`, status: 'success', verified: true };
     }
 
+    // Query display name: "what do you call me" or "what is my name".
+    if (/^(?:what (?:do you call me|is my name)|who am i)$/i.test(text.trim())) {
+      let name = 'sir';
+      try { name = localStorage.getItem('anf-kevo-display-name') || 'sir'; } catch {}
+      return { handled: true, actionName: 'query_display_name', speechReply: `I call you ${name}.`, status: 'success', verified: true };
+    }
+
     // Spoken current artist: "who is this" or "who is the artist" while music is playing.
     if (/^(?:who is (?:this|singing|the artist)|what(?:'s| is) the artist)$/i.test(text.trim())) {
       const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;

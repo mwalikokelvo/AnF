@@ -95,6 +95,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 16 2026) Query display name: voice "what do you call me" reports the saved name.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the stored display name or "sir".
+  - Pass/fail: After setting name, the query returns it; default is sir; no write.
+  - Research: Existing set_display_name; no query path.
+  - Interview: none — read-only on localStorage.
+  - Real example/taste: short reply "I call you Alex."
+
+
 - (Grok Builder, Dec 16 2026) Spoken current artist: voice "who is this" or "who is the artist" names the artist of the playing track.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the artist name; none playing is stated clearly.
