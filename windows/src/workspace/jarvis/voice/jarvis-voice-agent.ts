@@ -1129,6 +1129,31 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'remaining_time', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken current playback position: "where am I in this song" or "what is the current time in the track".
+    if (/^(?:where am I in this song|what is the current time in the track|how far in is this song)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'playback_position', speechReply: 'Playback position needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || track.position === undefined) {
+        return { handled: true, actionName: 'playback_position', speechReply: 'Nothing is playing, or the position is unknown.', status: 'success', verified: true };
+      }
+      const mins = Math.floor(track.position / 60);
+      const secs = Math.floor(track.position % 60);
+      const reply = mins > 0 ? `${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} in.` : `${secs} second${secs === 1 ? '' : 's'} in.`;
+      return { handled: true, actionName: 'playback_position', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken current year: "what year is it".
+    if (/^(?:what year is it|what(?:'s| is) the year)$/i.test(text.trim())) {
+      const year = new Date().getFullYear();
+      return { handled: true, actionName: 'tell_year', speechReply: `It is ${year}.`, status: 'success', verified: true };
+    }
+
+    // Spoken day of the week: "what day of the week is it" or "what weekday is it".
+    if (/^(?:what day of the week is it|what weekday is it|what(?:'s| is) the weekday)$/i.test(text.trim())) {
+      const weekday = new Date().toLocaleDateString(undefined, { weekday: 'long' });
+      return { handled: true, actionName: 'tell_weekday', speechReply: `Today is ${weekday}.`, status: 'success', verified: true };
+    }
+
     // Spoken next song in the queue: "what song is next" or "next in the queue".
     if (/^(?:what song is next|next in the queue|what(?:'s| is) the next song)$/i.test(text.trim())) {
       if (!this.context.getUpcoming) return { handled: true, actionName: 'next_song', speechReply: 'Next song needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };

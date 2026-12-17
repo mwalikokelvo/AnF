@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Kevo voice: current playback position ("where am I in this song"), current year ("what year is it"), and day of the week ("what day of the week is it"). Wired into the voice dispatcher. UNVERIFIED on a real desktop and by real voice.
+
 - Kevo voice: remaining time on the current track ("how much time left"), next song in the queue ("what song is next"), and play songs by a named artist from the local library ("play songs by Artist"). Wired into the voice dispatcher. Tests in kevo-remaining-next-playartist.test.ts. UNVERIFIED on a real desktop and by real voice.
 
 - Spoken count of pending to-dos: voice "how many to-dos do I have" reports the number of incomplete to-dos. Zero stated clearly. Wired into the voice dispatcher. Tests in windows/tests/kevo-todo-count-clean-hide.test.ts. UNVERIFIED on a real desktop.
