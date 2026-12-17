@@ -186,7 +186,7 @@ fn open_url(url: String) {
     {
         return;
     }
-    platform::open_url(&url);
+    let _ = platform::open_url(&url);
 }
 
 #[tauri::command]

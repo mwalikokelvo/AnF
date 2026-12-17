@@ -97,7 +97,8 @@ fn pick_latest(releases: &[Value], current: &str, os: &str, arch: &str) -> Resul
     let have = parse_version(current).ok_or("This app's version number is not recognised.")?;
     let mut found: Vec<((u64, u64, u64), String, &Value)> = Vec::new();
     for r in releases {
-        if r["draft"] == true { continue; }
+        // Explicitly not a draft: a missing or mistyped field is off contract, not a release.
+        if r["draft"] != false { continue; }
         let (Some(tag), Some(url)) = (r["tag_name"].as_str(), r["html_url"].as_str()) else { continue };
         let Some(version) = tag_version(tag) else { continue };
         // The page address must be this project's own release page for exactly this tag.
@@ -166,9 +167,14 @@ pub async fn update_check() -> Result<UpdateInfo, String> { check(&fetch_release
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() }
 
-/// A full disk is said plainly, not as an OS error number. 28 is ENOSPC, 112 is Windows disk-full.
+/// A full disk is said plainly, not as an OS error number. The codes are not shared between
+/// systems (28 on Windows is a printer error), so each system only ever sees its own.
 fn write_error(e: &std::io::Error) -> String {
-    if matches!(e.raw_os_error(), Some(28) | Some(112)) {
+    #[cfg(windows)]
+    let disk_full = matches!(e.raw_os_error(), Some(39) | Some(112)); // ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL
+    #[cfg(not(windows))]
+    let disk_full = e.raw_os_error() == Some(28); // ENOSPC
+    if disk_full {
         "There is not enough free space in your Downloads folder for this file. Nothing was kept.".into()
     } else {
         format!("The download could not be saved: {e}")
@@ -176,7 +182,7 @@ fn write_error(e: &std::io::Error) -> String {
 }
 
 /// Streams into a versioned `.part` file under a hard cap at the asset's exact size, hashing as it
-/// goes. The final name is only ever created by renaming a `.part` whose size and SHA-256 both
+/// goes. The final name is only ever created by hard-linking a `.part` whose size and SHA-256 both
 /// match; every failure deletes the `.part` and offers nothing. No resume in v1 — installers are
 /// around 100 MB, and a fresh tap is simpler and safer than trusting a leftover partial.
 struct VerifiedDownload {
@@ -215,35 +221,52 @@ impl VerifiedDownload {
     }
 
     fn finish(mut self) -> Result<PathBuf, String> {
-        self.file = None; // close before hashing is judged and the rename happens
+        self.file = None; // close before hashing is judged and the file is placed
         if self.written != self.size || hex(&self.hasher.clone().finalize()) != self.digest {
             let _ = std::fs::remove_file(&self.part);
             return Err("The downloaded file did not match the release's SHA-256, so it was deleted and nothing was offered to open. Check your connection and try again.".into());
         }
-        if self.target.exists() { // appeared while downloading: still never overwritten
-            let _ = std::fs::remove_file(&self.part);
-            return Err("That installer appeared in your Downloads folder while downloading, so it was not overwritten.".into());
+        // Hard-link, never rename: a Unix rename silently replaces a target that appeared
+        // while downloading (and an exists() check first would still leave a race between
+        // the check and the rename). Linking fails with AlreadyExists instead, atomically,
+        // on both systems; the `.part` name is then dropped, leaving the one verified file.
+        match std::fs::hard_link(&self.part, &self.target) {
+            Ok(()) => { let _ = std::fs::remove_file(&self.part); Ok(self.target.clone()) }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = std::fs::remove_file(&self.part);
+                Err("That installer appeared in your Downloads folder while downloading, so it was not overwritten.".into())
+            }
+            Err(e) => { let _ = std::fs::remove_file(&self.part); Err(write_error(&e)) }
         }
-        std::fs::rename(&self.part, &self.target).map_err(|e| write_error(&e))?;
-        Ok(self.target.clone())
     }
+}
+
+/// Whether the file at `path` is, right now, exactly `size` bytes hashing to `digest`.
+/// Missing, unreadable, grown, shrunk or changed all answer no.
+fn file_matches(path: &Path, size: u64, digest: &str) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    if file.metadata().map(|m| m.len()).ok() != Some(size) { return false; }
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut read: u64 = 0;
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => {
+                read += n as u64;
+                if read > size { return false; } // grew while hashing
+                hasher.update(&buffer[..n]);
+            }
+            Err(_) => return false,
+        }
+    }
+    read == size && hex(&hasher.finalize()) == digest
 }
 
 /// An installer already in Downloads is only offered if it hashes to exactly this release's file.
 fn already_verified(dir: &Path, asset: &UpdateAsset) -> Option<PathBuf> {
     let target = dir.join(&asset.name);
-    let mut file = std::fs::File::open(&target).ok()?;
-    if file.metadata().ok()?.len() != asset.size { return None; }
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        match file.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(n) => hasher.update(&buffer[..n]),
-            Err(_) => return None,
-        }
-    }
-    if hex(&hasher.finalize()) == asset.digest { Some(target) } else { None }
+    if file_matches(&target, asset.size, &asset.digest) { Some(target) } else { None }
 }
 
 /// GitHub serves release files by redirecting to its own asset storage, so the download follows
@@ -252,11 +275,13 @@ fn redirect_allowed(url: &reqwest::Url) -> bool {
     url.scheme() == "https" && url.host_str().is_some_and(|h| h == "github.com" || h.ends_with(".githubusercontent.com"))
 }
 
-/// The verified file from this run, and only that file, is what "Open installer" may open.
-/// The front end never hands this code a path to run.
-static VERIFIED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+/// The verified file from this run — path, exact size and SHA-256 together — and only that
+/// file, is what "Open installer" may open. The front end never hands this code a path to run,
+/// and a remembered path alone is never trusted: Downloads is writable by anything, so the
+/// bytes are re-hashed immediately before opening (see `checked_verified`).
+static VERIFIED: std::sync::Mutex<Option<(PathBuf, u64, String)>> = std::sync::Mutex::new(None);
 
-fn remember_verified(path: &Path) {
+fn remember_verified(path: &Path, asset: &UpdateAsset) {
     // An AppImage has to be executable before the user can open it; the hash already matched.
     #[cfg(unix)]
     {
@@ -265,7 +290,22 @@ fn remember_verified(path: &Path) {
             let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
         }
     }
-    if let Ok(mut slot) = VERIFIED.lock() { *slot = Some(path.to_path_buf()); }
+    if let Ok(mut slot) = VERIFIED.lock() { *slot = Some((path.to_path_buf(), asset.size, asset.digest.clone())); }
+}
+
+/// The remembered installer, only if the file on disk still hashes to exactly what was
+/// verified. Anything else — swapped, edited, truncated, gone — fails closed in plain words
+/// and opens nothing. The re-hash runs immediately before the file is handed to the system
+/// opener; no lock can be held across that opener, so this closes the verify-to-open gap to
+/// the moment of the tap rather than the whole time the panel sat open.
+fn checked_verified(slot: Option<(PathBuf, u64, String)>) -> Result<PathBuf, String> {
+    let (path, size, digest) = slot
+        .ok_or("There is no verified installer from this session to open. Check for updates and download it first.")?;
+    if file_matches(&path, size, &digest) {
+        Ok(path)
+    } else {
+        Err("The installer in your Downloads folder is no longer the file that was verified, so AnF will not open it. Delete it yourself, then check for updates and download it again.".into())
+    }
 }
 
 /// Second explicit tap. The front end says which file, size and digest the user saw and agreed to;
@@ -279,7 +319,7 @@ pub async fn update_download(app: tauri::AppHandle, name: String, size: u64, dig
         .ok_or("The release changed since you checked. Tap Check for updates again so you see exactly what would be downloaded.")?;
     let dir = app.path().download_dir().map_err(|_| "The Downloads folder was not found.")?;
     if let Some(existing) = already_verified(&dir, &asset) {
-        remember_verified(&existing);
+        remember_verified(&existing, &asset);
         return Ok(existing.to_string_lossy().into_owned());
     }
     let mut download = VerifiedDownload::begin(&dir, &asset)?;
@@ -306,7 +346,7 @@ pub async fn update_download(app: tauri::AppHandle, name: String, size: u64, dig
         }
     }
     let path = download.finish()?;
-    remember_verified(&path);
+    remember_verified(&path, &asset);
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -314,11 +354,9 @@ pub async fn update_download(app: tauri::AppHandle, name: String, size: u64, dig
 /// installer they just had verified. The app never starts it by itself.
 #[tauri::command]
 pub fn update_open_installer() -> Result<(), String> {
-    let path = VERIFIED.lock().ok().and_then(|slot| slot.clone())
-        .filter(|p| p.is_file())
-        .ok_or("There is no verified installer from this session to open. Check for updates and download it first.")?;
-    crate::platform::open_url(&path.to_string_lossy());
-    Ok(())
+    let path = checked_verified(VERIFIED.lock().ok().and_then(|slot| slot.clone()))?;
+    crate::platform::open_url(&path.to_string_lossy())
+        .map_err(|e| format!("The verified installer could not be opened ({e}). It is still in your Downloads folder: {}", path.display()))
 }
 
 #[cfg(test)]
@@ -377,7 +415,7 @@ mod tests {
         assert!(linux.newer && linux.asset.is_none() && linux.url.is_some() && linux.platform == "Linux");
     }
     #[test] fn ten_is_newer_than_nine_and_ahead_is_named() {
-        let info = pick_latest(&list(&[release("v0.1.10", &page("v0.1.10"), r#","prerelease":true"#)]), "0.1.9", "windows", "x86_64").unwrap();
+        let info = pick_latest(&list(&[release("v0.1.10", &page("v0.1.10"), r#","draft":false,"prerelease":true"#)]), "0.1.9", "windows", "x86_64").unwrap();
         assert!(info.newer);
         assert_eq!(info.latest.as_deref(), Some("0.1.10"));
         let same = pick_latest(&list(&[real_v0_1_66()]), "0.1.66", "windows", "x86_64").unwrap();
@@ -389,12 +427,14 @@ mod tests {
     #[test] fn only_contract_releases_from_this_project_count() {
         let items = [
             release("v9.0.0", &page("v9.0.0"), r#","draft":true,"prerelease":true"#),
-            release("kevo-test-v9.0.1", &page("kevo-test-v9.0.1"), r#","prerelease":true"#),
-            release("windows-v9.0.2", &page("windows-v9.0.2"), ""),
-            release("v9.0.3", "https://evil.example/releases/tag/v9.0.3", r#","prerelease":true"#),
-            release("v9.0.4", &format!("{}?next=https://evil.example", page("v9.0.4")), r#","prerelease":true"#),
-            release("v9.0.5", &page("v0.1.66"), r#","prerelease":true"#), // tag and page disagree
-            release("v9.0.6-beta", &page("v9.0.6-beta"), r#","prerelease":true"#),
+            release("kevo-test-v9.0.1", &page("kevo-test-v9.0.1"), r#","draft":false,"prerelease":true"#),
+            release("windows-v9.0.2", &page("windows-v9.0.2"), r#","draft":false"#),
+            release("v9.0.3", "https://evil.example/releases/tag/v9.0.3", r#","draft":false,"prerelease":true"#),
+            release("v9.0.4", &format!("{}?next=https://evil.example", page("v9.0.4")), r#","draft":false,"prerelease":true"#),
+            release("v9.0.5", &page("v0.1.66"), r#","draft":false,"prerelease":true"#), // tag and page disagree
+            release("v9.0.6-beta", &page("v9.0.6-beta"), r#","draft":false,"prerelease":true"#),
+            release("v9.0.7", &page("v9.0.7"), r#","prerelease":true"#), // no draft field at all
+            release("v9.0.8", &page("v9.0.8"), r#","draft":"false","prerelease":true"#), // mistyped draft
             real_v0_1_66(),
             release("v0.1.65", &page("v0.1.65"), r#","draft":false,"prerelease":true"#),
         ];
@@ -468,7 +508,7 @@ mod tests {
         UpdateAsset { name: "AnF-Windows-0.1.67-setup.exe".into(), size: bytes.len() as u64,
                       digest: hex(&Sha256::digest(bytes)), url: format!("{DOWNLOAD_PREFIX}v0.1.67/AnF-Windows-0.1.67-setup.exe") }
     }
-    #[test] fn a_correct_download_is_renamed_into_place() {
+    #[test] fn a_correct_download_is_placed_into_place() {
         let dir = temp_dir("ok");
         let asset = tiny_asset(b"installer bytes");
         std::fs::write(dir.join("AnF-Windows-0.1.66-setup.exe"), b"the previous installer").unwrap();
@@ -503,8 +543,46 @@ mod tests {
         assert_eq!(std::fs::read(dir.join(&asset.name)).unwrap(), b"someone else's file");
         assert_eq!(already_verified(&dir, &asset), None, "a same-named stranger is not offered");
     }
+    #[test] fn an_installer_that_appears_while_downloading_is_not_overwritten() {
+        // The Linux trap: rename would have silently replaced this file. Hard-linking refuses.
+        let dir = temp_dir("appears");
+        let asset = tiny_asset(b"installer bytes");
+        let mut d = VerifiedDownload::begin(&dir, &asset).unwrap();
+        d.write_chunk(b"installer bytes").unwrap();
+        std::fs::write(dir.join(&asset.name), b"someone else's file, arrived mid-download").unwrap();
+        assert!(d.finish().unwrap_err().contains("not overwritten"));
+        assert_eq!(std::fs::read(dir.join(&asset.name)).unwrap(), b"someone else's file, arrived mid-download");
+        assert!(!dir.join("AnF-Windows-0.1.67-setup.exe.part").exists(), "the .part is not left behind");
+    }
+    #[test] fn a_file_changed_after_verification_is_never_opened() {
+        let dir = temp_dir("tampered");
+        let asset = tiny_asset(b"installer bytes");
+        let mut d = VerifiedDownload::begin(&dir, &asset).unwrap();
+        d.write_chunk(b"installer bytes").unwrap();
+        let path = d.finish().unwrap();
+        let slot = || Some((path.clone(), asset.size, asset.digest.clone()));
+        assert_eq!(checked_verified(slot()), Ok(path.clone()), "untouched, it may open");
+        // Same size, different bytes: only the re-hash can tell, and it must refuse.
+        std::fs::write(&path, b"tampered! bytes").unwrap();
+        assert!(checked_verified(slot()).unwrap_err().contains("no longer the file that was verified"));
+        std::fs::write(&path, b"installer bytes and more").unwrap();
+        assert!(checked_verified(slot()).is_err(), "grown");
+        std::fs::remove_file(&path).unwrap();
+        assert!(checked_verified(slot()).is_err(), "gone");
+        assert!(checked_verified(None).unwrap_err().contains("no verified installer"));
+    }
     #[cfg(unix)]
     #[test] fn a_full_disk_is_said_plainly() {
         assert!(write_error(&std::io::Error::from_raw_os_error(28)).contains("not enough free space"));
+        // 112 is a Windows code; on Unix it is not a full disk and must not be called one.
+        assert!(!write_error(&std::io::Error::from_raw_os_error(112)).contains("not enough free space"));
+    }
+    #[cfg(windows)]
+    #[test] fn a_full_disk_is_said_plainly() {
+        for code in [39, 112] { // ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL
+            assert!(write_error(&std::io::Error::from_raw_os_error(code)).contains("not enough free space"), "{code}");
+        }
+        // 28 is ENOSPC only on Unix; on Windows it is a printer error.
+        assert!(!write_error(&std::io::Error::from_raw_os_error(28)).contains("not enough free space"));
     }
 }

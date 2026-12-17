@@ -45,4 +45,6 @@ test('the panel is three explicit taps and never runs anything by itself', () =>
   assert.doesNotMatch(panel, /setInterval|setTimeout/);
   assert.doesNotMatch(rust, /windows-v\{|strip_prefix\("windows-/);
   assert.match(rust, /docs\/UPDATE-CONTRACT\.md/);
+  // Keep-previous is not gated on a newer release existing.
+  assert.match(panel, /previous\.hidden=!info\.previous_url;/);
 });

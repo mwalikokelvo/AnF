@@ -203,7 +203,7 @@ impl Plans {
             }
             Operation::Open(p) => {
                 safe_file(&p.to_string_lossy())?;
-                platform::open_url(&p.to_string_lossy());
+                let _ = platform::open_url(&p.to_string_lossy());
                 Ok(format!("Opened {}", p.display()))
             }
             Operation::Notepad(p, text) => {

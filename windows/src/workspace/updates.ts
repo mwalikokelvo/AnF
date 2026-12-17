@@ -41,7 +41,7 @@ export function updatesPanel(){
  previous.onclick=()=>{if(info?.previous_url)void invoke('open_url',{url:info.previous_url});};
  openInstaller.onclick=async()=>{
   try{await invoke('update_open_installer');}
-  catch(e){status.textContent=String(e);openInstaller.hidden=true;}
+  catch(e){status.textContent=String(e);} // button stays: Rust re-hashes on every tap, so a retry is safe
  };
  download.onclick=async()=>{
   const asset=info?.asset;if(!asset||!info)return;
@@ -62,7 +62,7 @@ export function updatesPanel(){
    status.textContent=updateMessage(info);
    if(info.newer&&info.asset){download.textContent=`Download ${info.latest} (${formatSize(info.asset.size)})`;download.hidden=false;}
    open.hidden=!(info.newer&&info.url);
-   previous.hidden=!(info.newer&&info.previous_url);
+   previous.hidden=!info.previous_url; // keep-previous stays reachable even when already current
   }
   catch(e){info=null;status.textContent=String(e);}
   finally{check.disabled=false;}

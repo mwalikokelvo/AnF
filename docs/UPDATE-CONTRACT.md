@@ -34,9 +34,15 @@ the workflow, is the fix that keeps that from recurring silently.
 7. **SHA-256 is verified before the file is offered to open.** Stream to a
    versioned `.part` under a hard cap at the asset's exact size, hash while
    streaming, delete the `.part` and say so on any size or hash mismatch, and
-   only then rename into place. An existing versioned installer is never
-   overwritten; a same-named file already on disk is offered only if it hashes
-   to exactly this release's file.
+   only then place it under its final name by hard-linking, never renaming: a
+   Unix rename silently replaces a target that appeared mid-download, and an
+   exists-check first still leaves a race. Linking refuses atomically if the
+   name is taken. An existing versioned installer is never overwritten; a
+   same-named file already on disk is offered only if it hashes to exactly
+   this release's file. What is remembered is path, exact size and digest
+   together, and the bytes are re-hashed immediately before opening — a file
+   changed, swapped or deleted after verification is refused in plain words,
+   because the Downloads folder is writable by anything.
 8. **Say what the hash proves.** A checksum fetched from the same GitHub
    release as the file proves the download was not truncated or corrupted. It
    does not prove the repo or account was not compromised, and an unsigned
@@ -84,7 +90,7 @@ starts again, and the panel says so), and no progress bar yet.
   The download command re-asks GitHub and proceeds only if the contract pick is
   still exactly the file, size and digest the user saw, so no address is ever
   taken on the front end's word; "Open installer" can open only the file
-  verified in that session.
+  verified in that session, re-hashed at the moment of the tap.
 
 ## Not yet, deliberately
 
