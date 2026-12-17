@@ -144,3 +144,126 @@ test('deterministic, and bad input is refused plainly', () => {
   const tooShort = proposeDefense(base({ habits: [{ ...study, minutes: 600 }] }));
   assert.match(tooShort.undefended[0].reason, /shorter/);
 });
+
+test('non-finite and negative numerics are refused everywhere, not just in ranges', () => {
+  // NaN buffer used to pass `< 0` and then hide protected blocks from the
+  // overlap test (every NaN comparison is false).
+  assert.throws(() => proposeDefense(base({
+    events: [ev({ id: 'prayer', start: h(13), end: h(18), kind: 'protected' })],
+    habits: [study], bufferMinutes: NaN,
+  })), /bufferMinutes must be a finite number/);
+  assert.throws(() => proposeDefense(base({ habits: [study], bufferMinutes: Infinity })), /finite/);
+  assert.throws(() => proposeDefense(base({ habits: [study], bufferMinutes: -5 })), /cannot be negative/);
+  assert.throws(() => proposeDefense(base({ habits: [{ ...study, minutes: NaN }] })), /finite/);
+  assert.throws(() => proposeDefense(base({ habits: [{ ...study, minutes: Infinity }] })), /finite/);
+  assert.throws(() => proposeDefense(base({ habits: [{ ...study, minutes: -30 }] })), /minutes must be positive/);
+  assert.throws(() => proposeDefense(base({ habits: [{ ...study, priority: NaN }] })), /priority must be a finite/);
+  assert.throws(() => proposeDefense(base({ habits: [{ ...study, preferredStart: Infinity }] })), /preferredStart must be a finite/);
+  assert.throws(() => proposeDefense(base({
+    events: [ev({ id: 'x', start: h(9), end: h(10), kind: 'flexible', earliest: NaN })],
+  })), /earliest must be a finite/);
+  assert.throws(() => proposeDefense(base({
+    events: [ev({ id: 'x', start: h(9), end: h(10), travelMinutes: NaN })],
+  })), /travelMinutes must be a finite/);
+  assert.throws(() => proposeDefense(base({
+    events: [ev({ id: 'x', start: h(9), end: h(10), travelMinutes: -1 })],
+  })), /cannot be negative/);
+  // leaveByTimes and detectConflicts validate their own inputs too: NaN
+  // travel must never come back as a calm atRisk: false.
+  assert.throws(() => leaveByTimes([ev({ id: 'x', start: h(14), end: h(15), travelMinutes: NaN })]), /finite/);
+  assert.throws(() => leaveByTimes([ev({ id: 'x', start: h(14), end: h(15), travelMinutes: Infinity })]), /finite/);
+  assert.throws(() => leaveByTimes([], { prepMinutes: NaN }), /prepMinutes must be a finite/);
+  assert.throws(() => leaveByTimes([], { bufferMinutes: Infinity }), /finite/);
+  // A negative prep hidden inside a larger buffer is still negative.
+  assert.throws(() => leaveByTimes([], { prepMinutes: -10, bufferMinutes: 30 }), /prepMinutes cannot be negative/);
+  assert.throws(() => detectConflicts([ev({ id: 'x', start: NaN, end: h(10) })]), /end must be after start/);
+  assert.throws(() => detectConflicts([
+    ev({ id: 'x', start: h(9), end: h(10) }), ev({ id: 'x', start: h(11), end: h(12) }),
+  ]), /duplicated/);
+});
+
+test('the same flexible event displaced twice collapses to one original-to-final move', () => {
+  const r = proposeDefense(base({
+    events: [
+      ev({ id: 'class', start: h(15), end: h(18) }),
+      ev({ id: 'errands', start: h(13), end: h(14), kind: 'flexible' }),
+    ],
+    habits: [
+      { ...study, priority: 1 },
+      { id: 'focus', label: 'Focus', minutes: 60, windowStart: h(12, 30), windowEnd: h(13, 30), priority: 2 },
+    ],
+  }));
+  // Study pushes errands 13:00 -> 12:30; Focus then takes 12:30 and pushes
+  // it again to 11:30. Both proposals honestly show their own step...
+  assert.equal(r.proposals.length, 2);
+  assert.equal(r.proposals[0].moves[0].toStart, h(12, 30));
+  assert.equal(r.proposals[1].moves[0].eventId, 'errands');
+  assert.match(r.proposals[0].reason, /later proposal moves "errands" again.*final destination/);
+  // ...but the approved plan moves it once, original to final.
+  const plan = approvedPlan(r, r.proposals.map((p) => p.id));
+  assert.deepEqual(plan.moves, [{
+    eventId: 'errands', title: 'errands',
+    fromStart: h(13), fromEnd: h(14), toStart: h(11, 30), toEnd: h(12, 30),
+  }]);
+});
+
+test('a collapsed move that ends where it started is dropped as a no-op', () => {
+  const proposal = (id: string, dependsOn: string[], from: number, to: number) => ({
+    id, habitId: id, label: id, start: h(9), end: h(10), dependsOn,
+    status: 'proposed' as const, requiresApproval: true as const, reason: '',
+    moves: [{ eventId: 'flex', title: 'flex', fromStart: from, fromEnd: from + 3_600_000, toStart: to, toEnd: to + 3_600_000 }],
+  });
+  const r = {
+    proposals: [proposal('p1', [], h(13), h(11)), proposal('p2', ['p1'], h(11), h(13))],
+    alreadyDefended: [], undefended: [],
+  };
+  assert.deepEqual(approvedPlan(r, ['p1', 'p2']).moves, []);
+  assert.equal(approvedPlan(r, ['p1']).moves.length, 1);
+});
+
+test('protected-vs-protected is an invasion; relocation keeps earlier buffers and finds flush slots', () => {
+  const c = detectConflicts([
+    ev({ id: 'study', start: h(9), end: h(10), kind: 'protected' }),
+    ev({ id: 'prayer', start: h(9, 30), end: h(10, 30), kind: 'protected' }),
+  ]);
+  assert.equal(c[0].invadesProtected, true);
+
+  // Earlier defended block's 15-minute buffer is not erased by a later
+  // relocation: the only slot for the flexible event was flush against it.
+  const r = proposeDefense({
+    horizonStart: h(9), horizonEnd: h(13), bufferMinutes: 15,
+    events: [
+      ev({ id: 'fixed', start: h(11, 15), end: h(11, 45) }),
+      ev({ id: 'flex', start: h(12), end: h(13), kind: 'flexible' }),
+    ],
+    habits: [
+      { id: 'a', label: 'A', minutes: 60, windowStart: h(10), windowEnd: h(11), priority: 1 },
+      { id: 'b', label: 'B', minutes: 60, windowStart: h(12), windowEnd: h(13), priority: 2 },
+    ],
+  });
+  assert.equal(r.proposals.length, 1);
+  assert.equal(r.undefended[0].habitId, 'b');
+  assert.match(r.undefended[0].reason, /not proof/);
+
+  // Exact fit flush against an off-grid defended block is considered.
+  const flush = proposeDefense({
+    horizonStart: h(9, 1), horizonEnd: h(11, 1),
+    events: [ev({ id: 'flex', start: h(9, 1), end: h(10, 1), kind: 'flexible' })],
+    habits: [{ id: 'a', label: 'A', minutes: 60, windowStart: h(9, 1), windowEnd: h(10, 1) }],
+  });
+  assert.equal(flush.proposals[0].moves[0].toStart, h(10, 1));
+  assert.equal(flush.proposals[0].moves[0].toEnd, h(11, 1));
+});
+
+test('leave-by blockers include events starting during the drive; horizon is capped', () => {
+  const [l] = leaveByTimes([
+    ev({ id: 'parish', start: h(14), end: h(16), travelMinutes: 45 }),
+    ev({ id: 'call', start: h(13, 30), end: h(13, 45) }), // starts after leave-by 13:15
+  ]);
+  assert.deepEqual(l.blockers, ['call']);
+  assert.equal(l.atRisk, true);
+  assert.throws(() => proposeDefense(base({ horizonEnd: h(6) + 32 * 24 * 3_600_000 })), /31 days/);
+  assert.throws(() => proposeDefense(base({
+    habits: [{ ...study, windowEnd: h(13) + 32 * 24 * 3_600_000 }],
+  })), /31 days/);
+});

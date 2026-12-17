@@ -106,13 +106,22 @@ export interface LeaveBy {
   eventId: string;
   title: string;
   leaveBy: number;
-  /** Events still running at leave-by time. */
+  /**
+   * Events overlapping the travel/prep window [leaveBy, start): still
+   * running at leave-by, or starting during the drive. Not only the former.
+   */
   blockers: string[];
   atRisk: boolean;
 }
 
 const MIN = 60_000;
 const GRID = 5 * MIN;
+/**
+ * Horizon and habit windows are capped: the candidate search walks a
+ * 5-minute grid, so an unbounded span is a hang, not a plan. Callers
+ * planning further out chunk the work (a month at a time is plenty).
+ */
+const MAX_SPAN_MS = 31 * 24 * 60 * MIN;
 
 function checkRange(what: string, start: number, end: number): void {
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
@@ -120,39 +129,79 @@ function checkRange(what: string, start: number, end: number): void {
   }
 }
 
-function validate(input: DefenseInput): void {
-  checkRange('horizon', input.horizonStart, input.horizonEnd);
+function checkFinite(what: string, value: number): void {
+  if (!Number.isFinite(value)) throw new Error(`${what} must be a finite number`);
+}
+
+/**
+ * Every minutes field goes through here. A bare `< 0` check lets NaN
+ * through (NaN < 0 is false), and NaN then silently poisons comparisons
+ * downstream: a NaN buffer hid protected blocks from the overlap test,
+ * and a NaN travel time reported atRisk: false. Refuse it up front.
+ */
+function checkMinutes(what: string, value: number, positive = false): void {
+  checkFinite(what, value);
+  if (positive ? value <= 0 : value < 0) {
+    throw new Error(positive ? `${what} must be positive` : `${what} cannot be negative`);
+  }
+}
+
+function checkSpan(what: string, start: number, end: number): void {
+  checkRange(what, start, end);
+  if (end - start > MAX_SPAN_MS) {
+    throw new Error(`${what}: span over 31 days; plan in chunks of a month or less`);
+  }
+}
+
+function validateEvents(events: DefenseEvent[]): void {
   const ids = new Set<string>();
-  for (const e of input.events) {
+  for (const e of events) {
     if (!e.id || ids.has(e.id)) throw new Error(`event id missing or duplicated: ${e.id}`);
     ids.add(e.id);
     checkRange(`event ${e.id}`, e.start, e.end);
-    if (e.travelMinutes !== undefined && e.travelMinutes < 0) {
-      throw new Error(`event ${e.id}: travelMinutes cannot be negative`);
+    if (e.earliest !== undefined) checkFinite(`event ${e.id}: earliest`, e.earliest);
+    if (e.latest !== undefined) checkFinite(`event ${e.id}: latest`, e.latest);
+    if (e.earliest !== undefined && e.latest !== undefined && e.latest <= e.earliest) {
+      throw new Error(`event ${e.id}: latest must be after earliest`);
     }
+    if (e.travelMinutes !== undefined) checkMinutes(`event ${e.id}: travelMinutes`, e.travelMinutes);
   }
+}
+
+function validate(input: DefenseInput): void {
+  checkSpan('horizon', input.horizonStart, input.horizonEnd);
+  validateEvents(input.events);
   const habitIds = new Set<string>();
   for (const h of input.habits) {
     if (!h.id || habitIds.has(h.id)) throw new Error(`habit id missing or duplicated: ${h.id}`);
     habitIds.add(h.id);
-    checkRange(`habit ${h.id} window`, h.windowStart, h.windowEnd);
-    if (!(h.minutes > 0)) throw new Error(`habit ${h.id}: minutes must be positive`);
+    checkSpan(`habit ${h.id} window`, h.windowStart, h.windowEnd);
+    checkMinutes(`habit ${h.id}: minutes`, h.minutes, true);
+    if (h.priority !== undefined) checkFinite(`habit ${h.id}: priority`, h.priority);
+    if (h.preferredStart !== undefined) checkFinite(`habit ${h.id}: preferredStart`, h.preferredStart);
   }
-  if ((input.bufferMinutes ?? 0) < 0) throw new Error('bufferMinutes cannot be negative');
+  if (input.bufferMinutes !== undefined) checkMinutes('bufferMinutes', input.bufferMinutes);
 }
 
-const overlaps = (s: number, e: number, o: DefenseEvent, pad = 0): boolean =>
+interface Span { start: number; end: number }
+
+const overlaps = (s: number, e: number, o: Span, pad = 0): boolean =>
   s < o.end + pad && o.start - pad < e;
 
-/** Candidate starts: window edge, a 5-minute grid, and flush against events. */
-function candidates(
-  lo: number, hi: number, dur: number, events: DefenseEvent[], pad: number,
-): number[] {
+const padded = (o: Span, pad: number): Span => ({ start: o.start - pad, end: o.end + pad });
+
+/**
+ * Candidate starts: window edge, a 5-minute grid, and flush against the
+ * given obstacles. Obstacles arrive already padded by whoever knows what
+ * quiet time each one is owed, so an exact-fit slot flush against a buffer
+ * (or against the block being defended, off-grid) is still considered.
+ */
+function candidates(lo: number, hi: number, dur: number, obstacles: Span[]): number[] {
   const set = new Set<number>();
   const add = (t: number) => { if (t >= lo && t + dur <= hi) set.add(t); };
   add(lo);
   for (let t = Math.ceil(lo / GRID) * GRID; t + dur <= hi; t += GRID) add(t);
-  for (const e of events) { add(e.end + pad); add(e.start - pad - dur); }
+  for (const o of obstacles) { add(o.end); add(o.start - dur); }
   return [...set].sort((a, b) => a - b);
 }
 
@@ -165,13 +214,22 @@ function relocate(
   const lo = Math.max(input.horizonStart, ev.earliest ?? -Infinity);
   const hi = Math.min(input.horizonEnd, ev.latest ?? Infinity);
   if (hi - lo < dur) return null;
-  const free = candidates(lo, hi, dur, others, 0).filter((t) =>
-    t !== ev.start
-    && !overlaps(t, t + dur, { ...ev, start: reserved.start, end: reserved.end }, reserved.pad)
-    && others.every((o) => !overlaps(t, t + dur, o)));
+  // The block being defended and every protected block (including ones
+  // defended earlier in this same plan) keep their buffer; a relocation
+  // must not erase quiet time an earlier proposal promised. Fixed and
+  // flexible events are owed no buffer, only their own span.
+  const obstacles: Span[] = [
+    padded(reserved, reserved.pad),
+    ...others.map((o) => (o.kind === 'protected' ? padded(o, reserved.pad) : o)),
+  ];
+  const free = candidates(lo, hi, dur, obstacles).filter((t) =>
+    t !== ev.start && obstacles.every((o) => !overlaps(t, t + dur, o)));
   if (!free.length) return null;
   return free.sort((a, b) => Math.abs(a - ev.start) - Math.abs(b - ev.start) || a - b)[0];
 }
+
+const iso = (t: number): string =>
+  Math.abs(t) <= 8.64e15 ? new Date(t).toISOString() : String(t);
 
 export function proposeDefense(input: DefenseInput): DefenseResult {
   validate(input);
@@ -198,7 +256,7 @@ export function proposeDefense(input: DefenseInput): DefenseResult {
 
     type Option = { start: number; moves: ProposedMove[]; cost: number };
     const options: Option[] = [];
-    for (const start of candidates(habit.windowStart, habit.windowEnd, dur, state, pad)) {
+    for (const start of candidates(habit.windowStart, habit.windowEnd, dur, state.map((e) => padded(e, pad)))) {
       const hit = state.filter((e) => overlaps(start, start + dur, e, pad));
       if (hit.some((e) => e.kind !== 'flexible')) continue; // fixed/protected never move
       const moves: ProposedMove[] = [];
@@ -226,9 +284,12 @@ export function proposeDefense(input: DefenseInput): DefenseResult {
         .map((e) => e.id);
       result.undefended.push({
         habitId: habit.id, label: habit.label, blockedBy,
+        // Honest wording: this search is greedy (each flexible event takes
+        // its nearest free slot, no backtracking), so failing to find a
+        // plan is not proof that none exists.
         reason: blockedBy.length
-          ? 'no room without moving something fixed or protected, which this never does'
-          : 'flexible events in the way have nowhere else to go in the horizon',
+          ? 'could not find room without moving something fixed or protected, which this never does'
+          : 'could not find anywhere else in the horizon for the flexible events in the way (greedy search, not proof no arrangement exists)',
       });
       continue;
     }
@@ -259,11 +320,26 @@ export function proposeDefense(input: DefenseInput): DefenseResult {
       kind: 'protected', habitId: habit.id,
     });
   }
+  // The same flexible event can be displaced again by a later proposal.
+  // Say so on the earlier proposal, with the final destination, so nobody
+  // approves an intermediate slot thinking it is where the event ends up.
+  // approvedPlan collapses the chain into one original-to-final move.
+  const finalMove = new Map<string, ProposedMove>();
+  for (const p of result.proposals) for (const m of p.moves) finalMove.set(m.eventId, m);
+  for (const p of result.proposals) {
+    for (const m of p.moves) {
+      const f = finalMove.get(m.eventId)!;
+      if (f !== m) {
+        p.reason += `; note: a later proposal moves "${m.title}" again — if all are approved its final destination is ${iso(f.toStart)} (UTC), as one collapsed move`;
+      }
+    }
+  }
   return result;
 }
 
 /** Overlaps already on the calendar, protected invasions flagged. */
 export function detectConflicts(events: DefenseEvent[]): Conflict[] {
+  validateEvents(events);
   const sorted = [...events].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   const out: Conflict[] = [];
   for (let i = 0; i < sorted.length; i++) {
@@ -272,7 +348,8 @@ export function detectConflicts(events: DefenseEvent[]): Conflict[] {
       out.push({
         aId: a.id, bId: b.id,
         overlapMinutes: (Math.min(a.end, b.end) - b.start) / MIN,
-        invadesProtected: (a.kind === 'protected') !== (b.kind === 'protected'),
+        // Protected-vs-protected invades protected time too.
+        invadesProtected: a.kind === 'protected' || b.kind === 'protected',
       });
     }
   }
@@ -282,12 +359,18 @@ export function detectConflicts(events: DefenseEvent[]): Conflict[] {
 /**
  * When to leave, from travel the caller actually knows. Events without
  * travelMinutes are skipped rather than assigned an invented drive.
+ * Blockers are anything overlapping [leaveBy, start) — still running at
+ * leave-by, or starting during prep/travel — and any blocker means atRisk.
  */
 export function leaveByTimes(
   events: DefenseEvent[], opts: { prepMinutes?: number; bufferMinutes?: number } = {},
 ): LeaveBy[] {
+  validateEvents(events);
+  // Each field on its own: a negative prep hidden inside a larger buffer,
+  // or NaN anywhere, must not slip through a check on the sum.
+  if (opts.prepMinutes !== undefined) checkMinutes('prepMinutes', opts.prepMinutes);
+  if (opts.bufferMinutes !== undefined) checkMinutes('bufferMinutes', opts.bufferMinutes);
   const extra = ((opts.prepMinutes ?? 0) + (opts.bufferMinutes ?? 0)) * MIN;
-  if (extra < 0) throw new Error('prep/buffer minutes cannot be negative');
   return events
     .filter((e) => e.travelMinutes !== undefined)
     .map((e) => {
@@ -323,9 +406,24 @@ export function approvedPlan(result: DefenseResult, approvedIds: string[]): Appr
       throw new Error(`"${p.label}" was planned on top of ${missing.join(', ')}; approve those first or re-plan`);
     }
   }
+  // One instruction per event, however many proposals displaced it:
+  // original position to final destination, in first-displaced order.
+  // Handing a calendar writer the raw chain would move the same event
+  // twice (and a chain that ends where it started would move it for
+  // nothing), so no-ops are dropped.
+  const collapsed = new Map<string, ProposedMove>();
+  for (const p of chosen) {
+    checkRange(`proposal ${p.id}`, p.start, p.end);
+    for (const m of p.moves) {
+      checkRange(`move ${m.eventId} from`, m.fromStart, m.fromEnd);
+      checkRange(`move ${m.eventId} to`, m.toStart, m.toEnd);
+      const seen = collapsed.get(m.eventId);
+      collapsed.set(m.eventId, seen ? { ...seen, toStart: m.toStart, toEnd: m.toEnd } : { ...m });
+    }
+  }
   return {
     creates: chosen.map((p) => ({ habitId: p.habitId, label: p.label, start: p.start, end: p.end })),
-    moves: chosen.flatMap((p) => p.moves),
+    moves: [...collapsed.values()].filter((m) => m.toStart !== m.fromStart || m.toEnd !== m.fromEnd),
     requiresExplicitCalendarWrite: true,
   };
 }
