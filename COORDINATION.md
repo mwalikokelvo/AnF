@@ -1013,3 +1013,24 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 Releases; merging to main (Kevo only); workflow files; secrets, keys, and accounts;
 money (subscriptions, trials, purchases); licensing, pricing, and monetizing;
 deleting deployments, storage, or data; messages to other people.
+
+- (Grok Builder, Dec 16 2026) Spoken current album: voice "what album is this" names the album of the playing track.
+  - Outcome: Replies with the album name; none playing or unknown is stated clearly.
+  - Pass/fail: Synthetic track with album 25: replies "This is from the album 25."; no track replies that nothing is playing; no change to playback.
+  - Research: Existing getCurrentTrack already exposes album; no current album-only query. Common voice assistant "what album".
+  - Interview: none — read-only on existing track data.
+  - Real example/taste: the user's calm local music preference; short reply "This is from the album 25."
+
+- (Grok Builder, Dec 16 2026) Spoken queue length: voice "how many songs in the queue" reports the number of tracks waiting.
+  - Outcome: Replies with the count from the existing upcoming queue; zero is stated clearly.
+  - Pass/fail: Synthetic queue of 3: replies "There are 3 songs in the queue."; empty replies "There are no songs in the queue."; no change to the queue.
+  - Research: Existing getUpcoming returns total; no current count-only voice path. Alexa queue status.
+  - Interview: none — read-only.
+  - Real example/taste: none — mechanical.
+
+- (Grok Builder, Dec 16 2026) Spoken current genre: voice "what genre is this" names the genre of the playing track.
+  - Outcome: Replies with the genre; none playing or unknown is stated clearly.
+  - Pass/fail: Synthetic track with genre Pop: replies "This is Pop."; no track replies that nothing is playing; no change to playback.
+  - Research: Existing getCurrentTrack exposes genre; no current genre-only query.
+  - Interview: none — read-only.
+  - Real example/taste: none — mechanical.
