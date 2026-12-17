@@ -4030,6 +4030,17 @@ async function executeGuardedKevoAction(
         reason: 'CONFIRMATION_UNAVAILABLE',
       };
     }
+    if (context.pendingApproval?.()) {
+      return {
+        handled: false,
+        actionName: name,
+        speechReply: 'I am already waiting on a yes or no from you, sir. Answer that one first.',
+        status: 'failure',
+        verified: false,
+        error: 'Another approval is already pending',
+        reason: 'APPROVAL_ALREADY_PENDING',
+      };
+    }
     context.requestApproval({
       id: `kevo-${name}-${Date.now()}`,
       action: name,

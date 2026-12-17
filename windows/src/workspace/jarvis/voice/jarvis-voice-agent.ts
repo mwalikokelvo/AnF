@@ -519,11 +519,13 @@ export class JarvisVoiceAgent {
     // The agent owns the spoken yes/no, so it lends the context the door:
     // a model-chosen clear parks here instead of running unconfirmed.
     context.requestApproval = (approval) => this.setPendingApproval(approval);
+    context.pendingApproval = () => this.currentApproval;
   }
 
   setContext(context: JarvisActionContext): void {
     this.context = context;
     context.requestApproval = (approval) => this.setPendingApproval(approval);
+    context.pendingApproval = () => this.currentApproval;
   }
 
   /** Running countdown timers, with when each ends, for "how much time is left on the timer". */

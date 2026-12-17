@@ -98,6 +98,17 @@ describe('guardrail in the real execute path', () => {
     await executeKevoAction('todo_clear_completed', {}, {} as any);
   });
 
+  it('a second clear never overwrites the approval already waiting', async () => {
+    let parked: any;
+    const ctx = { requestApproval: (a: any) => { parked = a; }, pendingApproval: () => parked ?? null } as any;
+    assert.equal((await executeKevoAction('todo_clear_all', {}, ctx)).actionName, 'approval_requested');
+    const second = await executeKevoAction('clear_shopping_list', {}, ctx);
+    assert.equal(second.handled, false);
+    assert.equal(second.reason, 'APPROVAL_ALREADY_PENDING');
+    assert.equal(parked.action, 'todo_clear_all', 'the first approval is still the one waiting');
+    await parked.answer(false);
+  });
+
   it('dry runs still simulate, so the self-test is unchanged', async () => {
     const res = await executeKevoAction('todo_clear_all', {}, { dryRun: true } as any);
     assert.equal(res.handled, true);
