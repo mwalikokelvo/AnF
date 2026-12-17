@@ -259,6 +259,7 @@ pub async fn workspace_ask(
     let result=tokio::select!{r=ask_local(&chat,query,sources,history,memory,model,long_response,on_text)=>r,_=changed.changed()=>{chat.local.shutdown();return Err("Cancelled.".into());}};
     jobs.token(job)?;result
 }
+#[allow(clippy::too_many_arguments)]
 pub async fn ask_local(chat:&Chat,query:String,sources:Vec<Source>,history:Vec<Value>,memory:String,model:String,long_response:Option<bool>,on_text:impl FnMut(&str))->Result<Reply,String>{
     if query.trim().is_empty() || query.len() > 10000 {
         return Err(
