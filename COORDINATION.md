@@ -95,6 +95,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 16 2026) Query temperature unit: voice "what temperature unit" reports Celsius or Fahrenheit.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the current unit.
+  - Pass/fail: After setting Fahrenheit, the query says Fahrenheit; default Celsius; no write.
+  - Research: Existing set_temperature_unit; no query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "I am using Fahrenheit."
+
+
 - (Grok Builder, Dec 16 2026) Query display name: voice "what do you call me" reports the saved name.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the stored display name or "sir".

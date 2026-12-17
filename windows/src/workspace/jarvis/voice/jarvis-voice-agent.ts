@@ -1074,6 +1074,13 @@ export class JarvisVoiceAgent {
       try { localStorage.setItem('anf-kevo-use-fahrenheit', useF ? '1' : '0'); } catch {}
       return { handled: true, actionName: 'set_temperature_unit', speechReply: `Temperature is now ${useF ? 'Fahrenheit' : 'Celsius'}.`, status: 'success', verified: true };
     }
+
+    // Query temperature unit: "what temperature unit" or "are you using Celsius".
+    if (/^(?:what (?:temperature unit|unit are you using)|are you using (celsius|fahrenheit))$/i.test(text.trim())) {
+      let useF = false;
+      try { useF = localStorage.getItem('anf-kevo-use-fahrenheit') === '1'; } catch {}
+      return { handled: true, actionName: 'query_temperature_unit', speechReply: `I am using ${useF ? 'Fahrenheit' : 'Celsius'}.`, status: 'success', verified: true };
+    }
     const nameMatch = /^(?:please\s+)?call me\s+([a-zA-Z0-9 ]{1,30})[.!?]*$/i.exec(text.trim());
     if (nameMatch) {
       const name = nameMatch[1].trim();
