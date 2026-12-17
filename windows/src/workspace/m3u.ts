@@ -13,9 +13,13 @@ export interface M3uEntry {
   isStream: boolean;
 }
 
+/** Same bounds as the remote playlist fetch, so a local file can't be bigger. */
+export const MAX_M3U_CHARS = 8_000_000;
+export const MAX_M3U_ENTRIES = 20_000;
+
 /** Parses standard or extended M3U / M3U8 playlist text into typed M3uEntry items. */
 export function parseM3u(content: string): M3uEntry[] {
-  if (typeof content !== 'string') return [];
+  if (typeof content !== 'string' || content.length > MAX_M3U_CHARS) return [];
   const lines = content.split(/\r?\n/).map((l) => l.trim());
   const entries: M3uEntry[] = [];
 
@@ -112,6 +116,8 @@ export function parseM3u(content: string): M3uEntry[] {
       isStream,
     });
 
+    if (entries.length >= MAX_M3U_ENTRIES) break;
+
     // Reset pending state for next entry
     pendingDuration = undefined;
     pendingTitle = undefined;
@@ -130,13 +136,18 @@ export function serializeM3u(
 ): string {
   const lines: string[] = ['#EXTM3U'];
 
-  for (const entry of entries) {
+  // A title or URI carrying CR/LF would inject extra playlist entries on
+  // export; controls have no place in either line.
+  const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+  for (const entry of entries.slice(0, MAX_M3U_ENTRIES)) {
+    const uri = oneLine(entry.uri);
+    if (!uri || uri.startsWith('#')) continue;
     const dur = typeof entry.duration === 'number' && Number.isFinite(entry.duration) && entry.duration > 0
       ? Math.round(entry.duration)
       : -1;
-    const title = entry.artist ? `${entry.artist} - ${entry.title}` : entry.title;
+    const title = oneLine(entry.artist ? `${entry.artist} - ${entry.title}` : entry.title);
     lines.push(`#EXTINF:${dur},${title}`);
-    lines.push(entry.uri);
+    lines.push(uri);
   }
 
   return lines.join('\n') + '\n';
