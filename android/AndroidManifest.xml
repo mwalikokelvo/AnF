@@ -15,6 +15,10 @@
     <service android:name=".PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback">
       <intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter>
     </service>
+    <service android:name=".DeskAccessibilityService" android:label="AnF Desk" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+      <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/desk_accessibility"/>
+    </service>
   </application>
 </manifest>
 

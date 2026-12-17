@@ -101,6 +101,9 @@ public class MainActivity extends Activity {
         }catch(Exception|LinkageError e){reply.accept("","Embedded Spotube is unavailable in this build.");}
       });
     }
+    @JavascriptInterface public String deskSnapshot(){return DeskAccessibilityService.snapshotJson();}
+    @JavascriptInterface public String deskInvoke(String id,boolean approve,String name,String role,String windowId,double x,double y,double w,double h){return DeskAccessibilityService.invoke(id,approve,name,role,windowId,x,y,w,h);}
+    @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
     @JavascriptInterface public void mediaRequest(String id,String operation,String json){if(media!=null)media.request(id,operation,json);}
     @JavascriptInterface public void addonRequest(String id,String operation,String json){if(addons!=null)addons.request(id,operation,json);}
     @JavascriptInterface public void vaultRequest(String id,String operation,String json){

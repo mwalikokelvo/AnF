@@ -1,1 +1,2 @@
-<resources><string name="quick_note">Quick AnF note</string></resources>
+<resources><string name="quick_note">Quick AnF note</string>  <string name="desk_accessibility_description">Lets Kevo read on-screen controls and tap only what you approve in the desk pill. Off until you enable it.</string>
+</resources>
