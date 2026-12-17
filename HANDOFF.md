@@ -2574,3 +2574,6 @@ Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.
 - `ocr/serve.py`: all CORS headers and the OPTIONS handler removed — the only client is Rust `ocr_request` over loopback (webview never fetches the OCR port, per `windows/src/workspace/ocr-client.ts`), so no browser origin needs granting. New `ocr/test_serve.py` (2 tests, ephemeral loopback port): health/models/chat-completions 200 with no `Access-Control-Allow-Origin` even when an `Origin` header is sent.
 - Queued, not in this PR (different files, not Ponytail-small here): Android `usesCleartextTraffic="true"` in `android/AndroidManifest.xml`, n8n key sent to unvalidated URL, log redactor coverage.
 - UNVERIFIED on the user's device; no release triggered.
+
+## 2026-12-17 - Update-contract fix (Kevo, `kevo/update-contract-fix`)
+- Dead checker fixed to the real release contract (plain `vX.Y.Z` prereleases), exact OS/arch artifact pick, second-tap size-labelled SHA-256-verified download, third tap to open; `docs/UPDATE-CONTRACT.md` for Books/Spanish later; contract test reads `release.yml`. No background/silent/auto-run, `--prerelease` untouched (user's call), no resume or progress bar in v1. UNVERIFIED on real devices; no release triggered.

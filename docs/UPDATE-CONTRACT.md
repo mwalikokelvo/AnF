@@ -1,0 +1,101 @@
+# Update contract
+
+How an Always&Forever app may notice, fetch and offer a newer release. Written
+in AnF first, to be copied into AnFBooks and AnFSpanish when they grow an update
+check — the point is that no app ever invents its own shapes again.
+
+Why this file exists: AnF's checker filtered for `windows-v*` tags and skipped
+prereleases, while `.github/workflows/release.yml` has always published plain
+`vX.Y.Z` prereleases. The checker was well built, well tested against invented
+fixtures, and could never find a release. A contract, plus a test that reads
+the workflow, is the fix that keeps that from recurring silently.
+
+## The rules, every app
+
+1. **The user's tap is the only trigger**, in CI and in the app. No background
+   checks, no silent download, no auto-install, no new permissions, no
+   telemetry, no account. GitHub's public API only.
+2. **Three separate taps, never fewer**: check; download (the button carries
+   the size); open the installer. The app never runs what it downloaded.
+3. **Tag is exactly `vX.Y.Z`** — three numeric parts, no prefix, no suffix, no
+   leading zeros. Drafts are never offered. Prefixed tags (`kevo-test-v*` and
+   any legacy shape) are never offered, whatever their numbers say.
+4. **Prerelease policy is stated per app**, below, and follows what the
+   workflow actually publishes. Changing publishing semantics is the user's
+   call, never a side effect of a checker fix.
+5. **Asset names are a contract.** The checker matches exact templates per
+   OS/arch, never substring or glob guessing, and never offers `-debug`,
+   `-unsigned`, `-debug-signed` or portable files. Any other OS/arch, a missing
+   file, an unfinished upload, a missing or malformed digest, or a download
+   address that is not exactly the project's own for that tag and file degrades
+   honestly to "open download page" — never a guessed file.
+6. **Size is shown before any download tap.** Installers are 100 MB to
+   hundreds of MB; a silent or unlabelled download is a data-plan incident.
+7. **SHA-256 is verified before the file is offered to open.** Stream to a
+   versioned `.part` under a hard cap at the asset's exact size, hash while
+   streaming, delete the `.part` and say so on any size or hash mismatch, and
+   only then rename into place. An existing versioned installer is never
+   overwritten; a same-named file already on disk is offered only if it hashes
+   to exactly this release's file.
+8. **Say what the hash proves.** A checksum fetched from the same GitHub
+   release as the file proves the download was not truncated or corrupted. It
+   does not prove the repo or account was not compromised, and an unsigned
+   Windows installer has no publisher identity to check. The words are
+   "verified complete", never "safe". On Android, install-over's same-signer
+   rule is the stronger identity check.
+9. **Install-over guidance in the app, at the moment it matters** — not only in
+   release notes the user may never open — and correct for the system asking.
+10. **Keep-previous, honestly scoped.** Versioned filenames mean the prior
+    installer stays on disk, and the panel links the previous release page. No
+    app promises that downgrading preserves data; that is untested everywhere.
+11. **Ahead is named.** An installed version newer than the latest release is
+    told so ("You have 0.1.67; the latest published release is 0.1.66"), never
+    called "the latest published version".
+12. **A contract test reads the release workflow** and asserts the tag and
+    asset-name templates the checker expects still appear in it. Drift fails in
+    CI, not on the user's machine. Fixtures use the real published shapes.
+
+Deliberate shortcuts, named: no download resume in v1 (an interrupted download
+starts again, and the panel says so), and no progress bar yet.
+
+## AnF
+
+- Workflow: `gh release create "v$VERSION" … --prerelease`. So for AnF a
+  strict `vX.Y.Z` **prerelease is the release channel** and is accepted. If the
+  user would rather drop `--prerelease`, that is one line in the workflow, one
+  line here, and the contract test updated in the same PR — flagged, not
+  decided here.
+- Files the desktop app may offer, exact names from `release.yml`:
+  - Windows x86_64: `AnF-Windows-{version}-setup.exe`
+  - Linux x86_64: `AnF-Linux-{version}-x86_64.AppImage`
+  - Anything else: download page only. The `.deb`, `.rpm`, portable zip and
+    Android APK stay page choices; the Android app has no update check yet.
+- Verified against reality on Dec 17, 2026: live `v0.1.66` and `v0.1.65` are
+  published prereleases carrying `AnF-Windows-0.1.66-setup.exe` (99,757,037
+  bytes, with GitHub's `sha256:` digest), a portable zip, a debug APK beside the
+  real APK, and no Linux file at all — so Linux honestly gets the page for that
+  release. The Linux names above come from the workflow's matrix check and
+  publish list, not from a release that has shipped yet.
+- Guidance: Windows — quit from the tray first, the installer keeps data, do
+  not uninstall first, SmartScreen will warn because the installer is unsigned.
+  Linux — quit first, open the AppImage, data kept.
+- Implementation: `windows/src-tauri/src/updates.rs` (selection, artifact pick,
+  verified download, contract test) and `windows/src/workspace/updates.ts`.
+  The download command re-asks GitHub and proceeds only if the contract pick is
+  still exactly the file, size and digest the user saw, so no address is ever
+  taken on the front end's word; "Open installer" can open only the file
+  verified in that session.
+
+## Not yet, deliberately
+
+- AnFBooks Android in-app install (install permission, unknown-sources flow, a
+  private library at stake — device-only verdict; do it second, on the existing
+  verified-model-download pattern, with the install-over warning in-app).
+- AnFSpanish native updates (a ~342 MB APK argues for content packs first).
+- Pinned Android certificate fingerprints in CI (small separate PR, all repos).
+- KevoRoom: no releases, the PWA already picks up fixes on reload.
+
+UNVERIFIED until real devices say so: a real Windows install over the existing
+app (tray quit, SmartScreen, data kept), the Linux AppImage path, Downloads
+resolution on the user's laptop, full-disk wording in the wild, and a future
+release carrying a digest on every asset (observed on the current ones).
