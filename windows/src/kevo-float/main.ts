@@ -2,6 +2,7 @@ import './kevo-float.css';
 import { createKevoFloat, type KevoStateEvent } from './float';
 import { handlePillDrop } from './drop';
 import { onDragDrop } from '../core/bridge';
+import { mountDeskPill } from '../desk/pill';
 
 export * from './float';
 export * from './drop';
@@ -28,6 +29,10 @@ if (root) {
       }
     },
   });
+
+  const deskRoot = document.createElement('div');
+  root.appendChild(deskRoot);
+  mountDeskPill(deskRoot);
 
   // Wire file drop through the HTML5 onDragDrop bridge
   void onDragDrop((payload) => {
