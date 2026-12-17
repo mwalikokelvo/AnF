@@ -227,6 +227,29 @@ pub fn content_type_allowed(kind: Kind, header: Option<&str>, url: Option<&str>)
     }
 }
 
+/// Content-Type is the server's claim; the bytes must back it up before a
+/// document or image reaches a parser or the webview. Text kinds and audio
+/// (too many containers, bounded downstream) are not sniffed here.
+pub fn bytes_match_kind(kind: Kind, body: &[u8]) -> bool {
+    let head = &body[..body.len().min(1024)];
+    match kind {
+        Kind::Document => {
+            head.windows(5).any(|w| w == b"%PDF-") || head.starts_with(b"PK\x03\x04")
+        }
+        Kind::Image => {
+            head.starts_with(&[0xff, 0xd8, 0xff]) // JPEG
+                || head.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
+                || (head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP")
+                || head.starts_with(b"GIF87a")
+                || head.starts_with(b"GIF89a")
+                || (head.len() >= 12
+                    && &head[4..8] == b"ftyp"
+                    && (&head[8..12] == b"avif" || &head[8..12] == b"avis"))
+        }
+        _ => true,
+    }
+}
+
 pub fn is_redirect(status: u16) -> bool {
     matches!(status, 301 | 302 | 303 | 307 | 308)
 }
@@ -398,6 +421,21 @@ mod tests {
         assert_eq!(Kind::Document.timeout_secs(), 300);
         assert_eq!(Kind::Image.timeout_secs(), 20);
         assert_eq!(MAX_REDIRECTS, 3);
+    }
+
+    #[test]
+    fn fetched_bytes_must_match_the_claimed_kind() {
+        assert!(bytes_match_kind(Kind::Document, b"%PDF-1.7"));
+        assert!(bytes_match_kind(Kind::Document, b"PK\x03\x04epub"));
+        assert!(!bytes_match_kind(Kind::Document, b"MZ\x90\x00program"));
+        assert!(!bytes_match_kind(Kind::Document, b"<html>login page</html>"));
+        assert!(bytes_match_kind(Kind::Image, &[0xff, 0xd8, 0xff, 0xe0]));
+        assert!(bytes_match_kind(Kind::Image, b"RIFF\x00\x00\x00\x00WEBP"));
+        assert!(bytes_match_kind(Kind::Image, b"\x00\x00\x00\x18ftypavif"));
+        assert!(!bytes_match_kind(Kind::Image, b"<svg onload=alert(1)>"));
+        assert!(!bytes_match_kind(Kind::Image, b"MZ\x90\x00"));
+        assert!(!bytes_match_kind(Kind::Image, b""));
+        assert!(bytes_match_kind(Kind::Feed, b"<rss/>"));
     }
 
     #[test]

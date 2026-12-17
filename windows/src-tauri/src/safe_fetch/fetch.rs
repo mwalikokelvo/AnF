@@ -1,6 +1,6 @@
 //! The network half of `safe_fetch`: manual redirects, DNS pinning, size and
 //! time limits. Depends only on reqwest/tokio so it builds without Tauri.
-use super::policy::{check_url_parts, content_type_allowed, is_public_ip, is_redirect, Kind, MAX_REDIRECTS};
+use super::policy::{bytes_match_kind, check_url_parts, content_type_allowed, is_public_ip, is_redirect, Kind, MAX_REDIRECTS};
 use reqwest::Url;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -142,6 +142,9 @@ async fn fetch_inner(url: &str, kind: Kind) -> Result<Fetched, String> {
             return Err("The file is larger than the allowed size.".into());
         }
         body.extend_from_slice(&chunk);
+    }
+    if !bytes_match_kind(kind, &body) {
+        return Err("The download's contents don't match what the server said it was.".into());
     }
     Ok(Fetched { final_url: opened.final_url, content_type: opened.content_type, body })
 }
