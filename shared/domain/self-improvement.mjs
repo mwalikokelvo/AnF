@@ -40,7 +40,12 @@ function canonical(value) {
 export function digestCases(cases) {
   const sorted = [...(cases ?? [])].sort((a, b) =>
     String(a?.id ?? '').localeCompare(String(b?.id ?? '')));
-  const text = JSON.stringify(canonical(sorted));
+  return digestText(JSON.stringify(canonical(sorted)));
+}
+
+/** Same FNV-1a digest over one exact text: a skill approval names this. */
+export function digestText(value) {
+  const text = String(value ?? '');
   let hash = 0xcbf29ce484222325n;
   const prime = 0x100000001b3n;
   const mask = 0xffffffffffffffffn;
@@ -105,7 +110,10 @@ const round = (n) => Math.round(n * 1e6) / 1e6;
  * Input (all plain JSON, so a run captured anywhere can be re-graded):
  * {
  *   at,                                   // caller-supplied timestamp
- *   proposal: { id, surface, proposerId, proposerFamily?, seenCaseIds? },
+ *   proposal: { id, surface, proposerId, proposerFamily?, seenCaseIds?,
+ *               kind?, authorKind?, candidateText?, sourceCaseIds?,
+ *               humanSource?: { pinned }, humanApproval?: { textHash, at } },
+ *               // skill/lesson only: see the authorship gate below
  *   frozenDigest,                         // digestCases(cases) at freeze time
  *   cases: [{ id, split: 'target'|'guard', heldOut?, prompt?,
  *             mustInclude?, mustNotInclude?, exact?, na?, naReason? }],
@@ -175,6 +183,56 @@ export function evaluatePromotion(input = {}) {
     if (!Number.isFinite(judge.incumbentScore) || !Number.isFinite(judge.candidateScore)) {
       blockers.push('judge ran but did not score both incumbent and candidate');
     }
+  }
+
+
+  // Skill / lesson authorship, surface-scoped: code and model proposals,
+  // and ordinary memory facts, are unchanged. Evidence (SkillsBench,
+  // arXiv:2602.12670): curated skills helped (+16.2pp), skills an agent
+  // wrote cold, before the task, hurt (-1.3pp). That refutes cold
+  // self-authoring, not drafting from real failed traces — so the gate is
+  // not "a human types it" but "no agent skill from nothing": grounded in
+  // real correction cases or a pinned human source, eval on held-out
+  // cases, and the user's tap on the exact text hash, batched. This does
+  // not overturn AGENTS.md section 14 (Skill Creator by default): that is
+  // a standing rule and needs the user's word. It only refuses to promote
+  // a skill/lesson through THIS gate without authorship evidence.
+  if (proposal.surface === 'skill' || (proposal.surface === 'memory' && proposal.kind === 'lesson')) {
+    const authors = ['human', 'agent', 'vendored-pinned'];
+    if (!authors.includes(proposal.authorKind)) {
+      blockers.push(`proposal.authorKind must be one of ${authors.join(', ')} for a skill/lesson: unrecorded authorship is blocked, not assumed human`);
+    }
+    const candidateText = typeof proposal.candidateText === 'string' ? proposal.candidateText : '';
+    if (!candidateText.trim()) blockers.push('proposal.candidateText is missing: an approval cannot name text nobody recorded');
+    const sourceIds = proposal.sourceCaseIds ?? [];
+    const pinned = typeof proposal.humanSource?.pinned === 'string' && proposal.humanSource.pinned.trim();
+    if (proposal.authorKind === 'agent' && !sourceIds.length && !pinned) {
+      blockers.push('agent-authored skill from nothing: it needs sourceCaseIds (real correction cases) or a pinned humanSource');
+    }
+    if (proposal.authorKind === 'vendored-pinned' && !pinned) {
+      blockers.push('vendored-pinned without humanSource.pinned: an unpinned copy is not provenance');
+    }
+    for (const id of sourceIds) {
+      const found = cases.find((c) => c.id === id);
+      if (!found) blockers.push(`sourceCaseIds names ${id}, which is not in the frozen cases`);
+      else if (found.heldOut) blockers.push(`sourceCaseIds names held-out case ${id}: grounding in it means it was seen`);
+    }
+    const GENERIC = [
+      /\bTODO\b/, /lorem ipsum/i, /<skill[ -]?name>/i, /\[describe[^\]]*\]/i,
+      /replace this (text|section|template)/i, /your (skill|instructions) here/i,
+      /follow best practices/i, /be careful and thorough/i,
+    ];
+    if (candidateText && GENERIC.some((p) => p.test(candidateText))) {
+      blockers.push('candidate text carries generic-scaffold markers: a template is not a skill');
+    }
+    if (!proposal.humanApproval?.textHash) {
+      blockers.push('humanApproval is missing: the user taps the exact skill/lesson text (batched, never a drip) before it can be kept');
+    } else if (candidateText && proposal.humanApproval.textHash !== digestText(candidateText)) {
+      blockers.push('humanApproval.textHash does not match candidateText: the text changed after the tap');
+    }
+    // Authorship is never a pass: human and vendored skills still run the
+    // same frozen cases below, because even curated skills made some
+    // tasks worse in the study above.
   }
 
   // Frozen means frozen, shadow means shadow, held-out means unseen.
@@ -326,6 +384,11 @@ const CREDENTIAL_LIKE = [
   /\b(sk|ghp|gho|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{8,}/,
   /\bBearer\s+[A-Za-z0-9._-]{12,}/,
 ];
+
+/** The veto shapes above, for eval capture: credential-like text never freezes. */
+export function credentialLike(value) {
+  return CREDENTIAL_LIKE.some((p) => p.test(String(value ?? '')));
+}
 
 /**
  * Deterministic vetoes over memory candidates a model proposed. The model

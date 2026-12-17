@@ -6,6 +6,7 @@
 
 import { appendJarvisTurn, clearJarvisHistory, getJarvisHistory, rememberFact, listFacts, deleteFact, clearFacts, type JarvisTurn } from './jarvis-memory';
 import type { KevoActionStatus } from './kevo-actions';
+import { recordCorrection } from '../../eval-case-store';
 import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFetch } from './kevo-online';
 import { fetchJoke, isJokeRequest } from './kevo-joke';
 import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
@@ -2688,6 +2689,16 @@ export class JarvisVoiceAgent {
           if (squash(aiAnswer) === previous) {
             return { handled: true, actionName: 'ai_stuck', speechReply: 'I am not sure how to answer that. Try asking it another way.' };
           }
+        }
+        // An explicit correction ("that's wrong") keeps the previous pair as a
+        // local draft eval record before history rolls off. Draft only: no
+        // expected output is invented, it never blocks or delays the reply,
+        // and anything that is not an explicit correction records nothing.
+        {
+          const history = getJarvisHistory();
+          const bad = [...history].reverse().find((t) => t.role === 'assistant');
+          const askedBefore = bad ? [...history.slice(0, history.indexOf(bad))].reverse().find((t) => t.role === 'user') : undefined;
+          if (bad && askedBefore) recordCorrection(text, askedBefore.text, bad.text);
         }
         // Saved only once answered, so a question that was stopped never steers later answers.
         appendJarvisTurn('user', text);
