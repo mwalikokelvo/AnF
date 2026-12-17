@@ -149,6 +149,7 @@ import { advancedCalc } from './kevo-advanced-calc';
 import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession } from "./kevo-steps";
 import { getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
+import { CONFIRM_ACTIONS, guardKevoActionCall, guardKevoSpeech, kevoActionRisk } from './kevo-action-guard';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -3955,6 +3956,23 @@ export async function executeKevoAction(
   args: any,
   context: JarvisActionContext
 ): Promise<KevoActionExecutionResult> {
+  return executeGuardedKevoAction(name, args, context, false);
+}
+
+/**
+ * Every model-chosen action passes the guardrail (kevo-action-guard.ts):
+ * unclassified actions and non-web schemes fail closed, whole-list clears
+ * park behind the same spoken yes/no the voice fast paths use, and the
+ * spoken result is secret-redacted and capped. `confirmed` is only ever
+ * true from a parked approval the user answered yes to — it is not part of
+ * the exported call, so no caller can waive the confirmation.
+ */
+async function executeGuardedKevoAction(
+  name: string,
+  args: any,
+  context: JarvisActionContext,
+  confirmed: boolean
+): Promise<KevoActionExecutionResult> {
   const action = getActionByName(name);
   if (!action) {
     return {
@@ -3965,6 +3983,19 @@ export async function executeKevoAction(
       verified: false,
       error: `Action ${name} is not recognized.`,
       reason: 'NOT_FOUND',
+    };
+  }
+
+  const guard = guardKevoActionCall(name, args);
+  if (!guard.ok) {
+    return {
+      handled: false,
+      actionName: name,
+      speechReply: guard.speechReply,
+      status: 'failure',
+      verified: false,
+      error: guard.speechReply,
+      reason: guard.reason,
     };
   }
 
@@ -3986,6 +4017,47 @@ export async function executeKevoAction(
     }
   }
 
+  if (guard.risk === 'confirm' && !confirmed && !context.dryRun) {
+    const summary = CONFIRM_ACTIONS[name] ?? name;
+    if (!context.requestApproval) {
+      return {
+        handled: false,
+        actionName: name,
+        speechReply: `I will not do that without asking you first, sir, and I have no way to ask here. Say "${summary.toLowerCase()}" and I will confirm it with you.`,
+        status: 'failure',
+        verified: false,
+        error: 'Confirmation channel unavailable',
+        reason: 'CONFIRMATION_UNAVAILABLE',
+      };
+    }
+    if (context.pendingApproval?.()) {
+      return {
+        handled: false,
+        actionName: name,
+        speechReply: 'I am already waiting on a yes or no from you, sir. Answer that one first.',
+        status: 'failure',
+        verified: false,
+        error: 'Another approval is already pending',
+        reason: 'APPROVAL_ALREADY_PENDING',
+      };
+    }
+    context.requestApproval({
+      id: `kevo-${name}-${Date.now()}`,
+      action: name,
+      summary,
+      answer: async (approved) => {
+        if (approved) await executeGuardedKevoAction(name, args, context, true);
+      },
+    });
+    return {
+      handled: true,
+      actionName: 'approval_requested',
+      speechReply: `${summary}? Say yes to confirm or no to cancel.`,
+      status: 'success',
+      verified: true,
+    };
+  }
+
   try {
     const rawRes = await action.execute(args, context);
     const handled = rawRes.handled ?? true;
@@ -3994,16 +4066,16 @@ export async function executeKevoAction(
     return {
       handled,
       actionName: rawRes.actionName || name,
-      speechReply: rawRes.speechReply,
+      speechReply: guardKevoSpeech(name, rawRes.speechReply),
       data: rawRes.data,
       status,
       verified,
-      error: rawRes.error,
+      error: rawRes.error ? guardKevoSpeech(name, rawRes.error) : rawRes.error,
       reason: rawRes.reason,
       verificationDetails: rawRes.verificationDetails,
     };
   } catch (err: any) {
-    const errMsg = err?.message || String(err);
+    const errMsg = guardKevoSpeech(name, err?.message || String(err));
     return {
       handled: false,
       actionName: name,
@@ -4032,11 +4104,15 @@ export interface KevoAskReply {
  */
 export const ANSWER_ONLY_NOTE = '\n\n(This is not a request to act. Reply in words and call no tool.)';
 
+/** One tool trace span: name, risk class, status and milliseconds. Never arguments or results. */
+export type KevoToolSpan = (span: Record<string, unknown>) => void;
+
 /** Executes a sequence of tool calls in order against a JarvisActionContext. */
 export async function executeKevoToolCalls(
   toolCalls: KevoToolCall[],
   context: JarvisActionContext,
-  onPart?: (text: string) => void
+  onPart?: (text: string) => void,
+  onSpan?: KevoToolSpan
 ): Promise<KevoActionExecutionResult> {
   const replies: string[] = [];
   const actionNames: string[] = [];
@@ -4044,7 +4120,9 @@ export async function executeKevoToolCalls(
   let allHandled = true;
 
   for (const call of toolCalls) {
+    const started = Date.now();
     const res = await executeKevoAction(call.name, call.arguments, context);
+    onSpan?.({ tool: call.name, risk: kevoActionRisk(call.name), status: res.status, verified: res.verified, ms: Date.now() - started });
     results.push(res);
     if (!res.handled) allHandled = false;
     actionNames.push(res.actionName || call.name);

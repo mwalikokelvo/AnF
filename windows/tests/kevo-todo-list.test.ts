@@ -72,9 +72,11 @@ describe('Kevo to-do list capability', () => {
     assert.equal(clearDoneRes.handled, true);
     assert.match(clearDoneRes.speechReply, /Cleared 1 completed task/);
 
-    const clearRes = await executeKevoAction('todo_clear_all', {}, {} as any);
-    assert.equal(clearRes.handled, true);
-    assert.match(clearRes.speechReply, /Cleared 0 tasks/);
+    // A model-chosen whole-list clear confirms first, like the voice path.
+    let parked: any;
+    const clearRes = await executeKevoAction('todo_clear_all', {}, { requestApproval: (a: any) => { parked = a; } } as any);
+    assert.equal(clearRes.actionName, 'approval_requested');
+    await parked.answer(true);
   });
 
   it('handles voice instructions via JarvisVoiceAgent', async () => {

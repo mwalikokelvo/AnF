@@ -145,12 +145,12 @@ describe('Kevo Action Verification Suite (Phase 5 Step 5.5)', () => {
       assert.ok(hasExpectedOrigin(res.verificationDetails, 'https://news.ycombinator.com'));
     });
 
-    it('open_site: fails with EXECUTION_FAILED on invalid URL or launch error', async () => {
+    it('open_site: the guardrail refuses a non-web scheme before anything opens', async () => {
       const ctx = createMockContext();
       const res = await executeKevoAction('open_site', { url: 'bad-protocol://xyz' }, ctx);
       assert.strictEqual(res.status, 'failure');
       assert.strictEqual(res.verified, false);
-      assert.strictEqual(res.reason, 'EXECUTION_FAILED');
+      assert.strictEqual(res.reason, 'BLOCKED_URL_SCHEME');
     });
   });
 

@@ -43,9 +43,11 @@ describe('Kevo shopping list capability', () => {
     assert.equal(removeRes.handled, true);
     assert.match(removeRes.speechReply, /Removed coffee/);
 
-    const clearRes = await executeKevoAction('clear_shopping_list', {}, {} as any);
-    assert.equal(clearRes.handled, true);
-    assert.match(clearRes.speechReply, /Cleared 0 items/);
+    // A model-chosen whole-list clear confirms first, like the voice path.
+    let parked: any;
+    const clearRes = await executeKevoAction('clear_shopping_list', {}, { requestApproval: (a: any) => { parked = a; } } as any);
+    assert.equal(clearRes.actionName, 'approval_requested');
+    await parked.answer(true);
   });
 
   it('handles voice instructions via JarvisVoiceAgent', async () => {

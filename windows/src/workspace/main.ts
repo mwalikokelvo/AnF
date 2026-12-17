@@ -46,8 +46,11 @@ import {paginatedResponse} from './response-pages';
 import {createZimReader,extractZimArticleText} from './zim-reader';
 import {createJarvisCommandDesk} from './jarvis/jarvis-command-desk';
 import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
-import {getOpenAITools,selectKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
+import {getOpenAITools,selectKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
+import {createKevoLog} from './jarvis/kevo-log';
+import {guardKevoSpeech,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
+import {runKevoToolLoop} from './jarvis/voice/kevo-tool-loop';
 import {listFacts,rememberFact,deleteFact,clearFacts} from './jarvis/voice/jarvis-memory';
 import {
   createReminder,
@@ -63,6 +66,10 @@ import {
 import {createCloudBackupPanel} from './cloud-backup-panel';
 
 const workspaceStartTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+// Run traces go to the same local Kevo log the desk writes: one run_id per
+// model request, model/tool/verdict spans with timings and names only —
+// never the question, tool arguments or results. Read with scripts/kevo-traces.mjs.
+const kevoTraceLog=createKevoLog(entry=>invoke('kevo_log_append',{entry}));
 
 type Turn={role:'user'|'assistant';content:{text:string}[]};
 type Source={reading?:ReadingState|null;name:string;text:string;pages:{number:number;text:string;ocr:boolean}[];path:string|null};
@@ -419,13 +426,24 @@ const jarvisActionContext: JarvisActionContext = {
     // so it is quick and never interrupts (or is interrupted by) work in the other views.
     askAI:async(query,options)=>{
       const id=++kevoTurn;
+      const runId=`run-${Date.now().toString(36)}-${id}`;
+      // The voice agent's spoken yes/no travels with the request: the desk
+      // copies context fields, so this context never sees the agent's own
+      // door, and without these a model-chosen clear would only be refused.
+      const actionContext:JarvisActionContext={...jarvisActionContext,requestApproval:options?.requestApproval,pendingApproval:options?.pendingApproval};
+      const trace=(span:string,fields:Record<string,unknown>={})=>kevoTraceLog('trace',{run_id:runId,span,...fields});
       // Parts are buffered per attempt and flushed only for the accepted
       // attempt, so a discarded "I can't" is never spoken before a retry.
+      // Everything actually sent is remembered: the desk speaks only the
+      // unspoken rest of the final text, so a loop answer must be sent
+      // once and the returned text must start with what was already said.
       let parts:string[]=[];
+      const sent:string[]=[];
+      const send=(part:string)=>{sent.push(part);options?.onPart?.(part);};
       let streaming=false;
       const off=await listen<{id:number;text:string}>('kevo-reply-part',e=>{
         if(e.payload.id!==id)return;
-        if(streaming)options?.onPart?.(e.payload.text);else parts.push(e.payload.text);
+        if(streaming)send(e.payload.text);else parts.push(e.payload.text);
       });
       try{
         // Pruned tools first (~800 tokens, not the full ~7,800): only a reply
@@ -434,18 +452,21 @@ const jarvisActionContext: JarvisActionContext = {
         // A request matching almost nothing starts broad instead of guessing.
         let res:KevoAskReply|string='';
         const first=await kevoPrompt(query,options?.history??[],KEVO_TOOL_LIMIT);
+        let accepted=first;
         const limits=options?.answerOnly
           ?[KEVO_TOOL_LIMIT]
           :first.topScore<12
             ?[KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY]
             :[KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY];
         for(const [attempt,limit] of limits.entries()){
-          if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
+          if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
           parts=[];
           // Last attempt (or answer-only) cannot retry, so stream it live.
           streaming=attempt===limits.length-1;
           const prompt=limit===KEVO_TOOL_LIMIT?first:await kevoPrompt(query,options?.history??[],limit);
-          if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
+          if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
+          accepted=prompt;
+          const modelStarted=Date.now();
           res = await invoke<KevoAskReply | string>('kevo_ask',{
             id,
             query:options?.answerOnly?query+ANSWER_ONLY_NOTE:query,
@@ -453,13 +474,59 @@ const jarvisActionContext: JarvisActionContext = {
             model:model.value,
             tools:prompt.tools,system:prompt.system,memory:prompt.memory,
           });
+          trace('model',{attempt,tools:prompt.tools.length,ms:Date.now()-modelStarted,tool_calls:typeof res==='string'?0:(res.tool_calls?.length??0)});
           if(typeof res==='string'||options?.answerOnly||!needsBroaderTools(res))break;
         }
-        if(id!==kevoTurn)return {text:'',actionName:'abandoned'};
-        for(const part of parts)options?.onPart?.(part);
-        if (typeof res === 'string') return res;
+        if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
+        for(const part of parts)send(part);
+        parts=[];
+        if (typeof res === 'string'){trace('verdict',{verdict:'answered'});return res;}
         if (res.tool_calls && res.tool_calls.length > 0 && !options?.answerOnly) {
-          const executed = await executeKevoToolCalls(res.tool_calls, jarvisActionContext, options?.onPart);
+          // The bounded tool-result loop, only where it earns its extra
+          // local-model calls: the words ask for synthesis and every first
+          // call is a data tool. Commands and plain lookups keep the
+          // speak-and-stop path below and pay nothing (kevo-tool-loop.ts).
+          if(wantsKevoToolLoop(query)&&res.tool_calls.every(c=>isLoopDataTool(c.name))){
+            streaming=false;
+            const loop=await runKevoToolLoop({
+              firstCalls:res.tool_calls,
+              isCancelled:()=>id!==kevoTurn,
+              execute:async call=>{
+                const t=Date.now();
+                const r=await executeKevoAction(call.name,call.arguments,actionContext);
+                trace('tool',{tool:call.name,risk:kevoActionRisk(call.name),status:r.status,verified:r.verified,ms:Date.now()-t});
+                return r;
+              },
+              ask:async({toolData,toolsOff,step})=>{
+                parts=[];
+                // Only the data tools already in this request's pruned set:
+                // no bigger prompt, and no action tool is even offered.
+                const dataTools=accepted.tools.filter(t=>isLoopDataTool(t.function.name));
+                const tools=toolsOff||dataTools.length===0?undefined:dataTools;
+                const t=Date.now();
+                const reply=await invoke<KevoAskReply|string>('kevo_ask',{
+                  id,query,history:options?.history??[],model:model.value,
+                  tools,system:accepted.system,memory:accepted.memory,toolData,
+                });
+                trace('model',{step,tools:tools?.length??0,tools_off:toolsOff,ms:Date.now()-t,tool_calls:typeof reply==='string'?0:(reply.tool_calls?.length??0)});
+                parts=[]; // intermediate sentences are never spoken; the final text is sent once
+                return reply;
+              },
+            });
+            trace('verdict',{verdict:loop.verdict,rounds:loop.rounds,model_calls:loop.modelCalls,tools:loop.toolNames,unresolved:loop.unresolved});
+            if(loop.verdict==='cancelled'||id!==kevoTurn)return {text:'',actionName:'abandoned'};
+            const loopText=guardKevoSpeech('ai_conversation',loop.text);
+            if(loopText)send(loopText);
+            return {
+              text:sent.join(' ').trim()||loopText,
+              actionName:loop.toolNames.join('+')||'ai_conversation',
+              status:loop.results.some(r=>r.status==='failure')?'failure':'success',
+              verified:loop.results.length>0&&loop.results.every(r=>r.verified===true),
+              reason:loop.verdict==='answered'?undefined:loop.verdict.toUpperCase().replace(/-/g,'_'),
+            };
+          }
+          const executed = await executeKevoToolCalls(res.tool_calls, actionContext, send, span=>trace('tool',span));
+          trace('verdict',{verdict:'action',tools:res.tool_calls.map(c=>c.name),status:executed.status});
           const fullText = [res.text, executed.speechReply].filter(Boolean).join(' ').trim();
           return {
             text: fullText || executed.speechReply || res.text || '',
@@ -470,6 +537,7 @@ const jarvisActionContext: JarvisActionContext = {
             error: executed.error,
           };
         }
+        trace('verdict',{verdict:'answered'});
         return { text: res.text || '', actionName: 'ai_conversation' };
       }
       finally{off();}
