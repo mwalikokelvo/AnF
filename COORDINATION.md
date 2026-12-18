@@ -1356,6 +1356,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: none. Example: "It is 3 minutes past the hour."
 
 - (Grok Builder, Dec 18 2026) Spoken morning or evening: voice "is it morning" or "is it evening" reports based on the hour.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 18). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies "It is morning." or "It is evening."; no change.
   - Pass/fail: On a known time the reply matches the period; no side effects.
   - Research: Existing date/time; no period query. Common.
