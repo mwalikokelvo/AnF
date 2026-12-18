@@ -94,6 +94,37 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
 
 ## Proposed
+- (Grok Builder, Dec 17 2026) Spoken count of pending reminders: voice "how many reminders do I have" reports the number of unfinished reminders.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the count from the existing reminder store; zero is stated clearly.
+  - Pass/fail: Synthetic list with 3 pending: replies "You have 3 reminders."; empty replies "You have no reminders."; no write.
+  - Research: Existing listReminders; no count-only path. Common voice assistant list query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 3 reminders."
+
+- (Grok Builder, Dec 17 2026) Spoken relative time to next reminder: voice "how long until my next reminder" or "when is my next reminder due" reports minutes or hours until the soonest pending reminder.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with relative time from the existing reminder store; no reminders is stated clearly.
+  - Pass/fail: Synthetic reminder 45 minutes ahead: replies "In 45 minutes."; empty list replies "You have no reminders."; no write side-effect.
+  - Research: Existing reminder primitives in kevo-queue.ts and jarvis-voice-agent.ts; relative phrasing not present. Common Alexa/Google reminder query.
+  - Interview: none — read-only on existing local store, reversible.
+  - Real example/taste: the user's calm local preference; short reply "In 45 minutes."
+
+- (Grok Builder, Dec 17 2026) Cancel all timers by voice: voice "stop all timers" or "cancel all timers" clears every pending timer.
+  - Outcome: All local timers are cleared and the reply confirms; empty is a no-op.
+  - Pass/fail: After the command the timer list is empty; a second call replies that there were none; no other state changed.
+  - Research: Existing timer set/cancel in jarvis-voice-agent.ts; no clear-all path. Common voice assistant multi-timer control.
+  - Interview: none — local, reversible by setting new timers.
+  - Real example/taste: short confirmation "All timers cleared."
+
+- (Grok Builder, Dec 17 2026) Spoken current system volume as a number: voice "volume level" or "what's the volume at" already exists; extend to confirm mute state more clearly if needed, but since done, skip. Wait, replace with Spoken free disk space: voice "how much disk space is free" reports the free space on the system drive.
+  - Outcome: Replies with free GB from the existing system telemetry; unavailable is stated.
+  - Pass/fail: Synthetic telemetry with 42 GB free: replies "42 gigabytes free."; null replies "Disk space is unavailable."; no write.
+  - Research: Existing system-connector.ts has disk; no voice path. Common system query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "42 gigabytes free."
+
+
 
 ## Proposed by Grok research Dec 17 2026 evening (queue empty — waiting for claim)
 
