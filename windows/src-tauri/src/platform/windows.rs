@@ -115,9 +115,12 @@ pub fn release_child_guard(guard: isize) {
     }
 }
 
-pub fn open_url(url: &str) {
-    let _ = no_console(Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]))
-        .spawn();
+/// Hands a link or file to the system opener. A spawn failure is returned, not swallowed:
+/// callers opening something the user is waiting for (the verified installer) say so plainly.
+pub fn open_url(url: &str) -> std::io::Result<()> {
+    no_console(Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]))
+        .spawn()
+        .map(|_| ())
 }
 
 /// Open the installed Spotify app, or the official website if it is not installed.
@@ -135,7 +138,7 @@ pub fn open_spotify() -> &'static str {
             return "Opened the Spotify app. Sign in there. AnF does not see the password.";
         }
     }
-    open_url("https://open.spotify.com");
+    let _ = open_url("https://open.spotify.com");
     "Spotify is not installed, so the Spotify website was opened. Sign in there."
 }
 
