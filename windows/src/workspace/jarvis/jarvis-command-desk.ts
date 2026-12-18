@@ -27,8 +27,8 @@ import { KevoEarsListener } from './voice/kevo-ears-listener';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
 import { JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
-import { listReminders, cancelReminder, clearReminders, getDailyBriefingSchedule, type KevoReminder } from './voice/jarvis-schedule';
-import { getTodoItems, type TodoItem } from './voice/kevo-todo-list';
+import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, getDailyBriefingSchedule, type KevoReminder } from './voice/jarvis-schedule';
+import { getTodoItemsWithHealth, type TodoItem } from './voice/kevo-todo-list';
 import { buildLocalDailySignalPreview } from './daily-signal-preview';
 import { isEchoOf, unspokenRest } from './voice/jarvis-voice-agent';
 import { JARVIS_VOICE_PACK, getSelectedVoiceId, setSelectedVoiceId } from './voice/jarvis-voice-pack';
@@ -266,9 +266,21 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     try {
       const errors: string[] = [];
       let reminders: KevoReminder[] = [];
-      try { reminders = await listReminders(); } catch { errors.push('Kevo reminders'); }
+      // Read-health variants: the plain loaders never throw (a failed
+      // native read returns the stale cache, a corrupt to-do store an
+      // empty memory list), so catching alone named nothing and a
+      // corrupt store read as an empty day.
+      try {
+        const read = await listRemindersWithHealth();
+        reminders = read.items;
+        if (read.problem) errors.push(read.problem);
+      } catch { errors.push('Kevo reminders'); }
       let todos: TodoItem[] = [];
-      try { todos = getTodoItems(); } catch { errors.push('Kevo to-do list'); }
+      try {
+        const read = getTodoItemsWithHealth();
+        todos = read.items;
+        if (read.problem) errors.push(read.problem);
+      } catch { errors.push('Kevo to-do list'); }
       const brief = buildLocalDailySignalPreview(reminders, todos, errors);
       const card = document.createElement('div');
       card.className = 'jarvis-briefing-card';

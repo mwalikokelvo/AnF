@@ -177,6 +177,14 @@ function normalize(title: string): string {
   return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
+/** UTC midnight for a real calendar date, or null: Date.UTC rolls
+ * 2026-02-30 over to March, so the components must round-trip. */
+function utcDate(y: number, m: number, d: number): number | null {
+  const t = Date.UTC(y, m - 1, d);
+  const back = new Date(t);
+  return back.getUTCFullYear() === y && back.getUTCMonth() === m - 1 && back.getUTCDate() === d ? t : null;
+}
+
 function deadlineKey(deadline: string | undefined): number {
   // Explicit policy, never the host timezone: only a bare ISO date
   // (read as UTC midnight) or a date-time carrying its own offset
@@ -184,16 +192,23 @@ function deadlineKey(deadline: string | undefined): number {
   // or anything with trailing text stays text and sorts last, so the
   // same brief ranks identically on every machine. Date.parse on a
   // naive date-time would silently use the host zone and flip order.
+  // Impossible components are text too, never a rolled-over guess:
+  // Date.parse turns 2026-02-30T10:00Z into March 2, 2026-04-31 into
+  // May 1 and 24:00 into the next day, which ranked a made-up instant
+  // first. 24:00 is therefore explicitly unsortable, as are minutes
+  // or seconds past 59 (no leap-second guessing) and offsets past
+  // the real 14-hour maximum.
   if (!deadline) return Number.POSITIVE_INFINITY;
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(deadline);
   if (dateOnly) {
-    const [y, m, d] = [Number(dateOnly[1]), Number(dateOnly[2]), Number(dateOnly[3])];
-    const t = Date.UTC(y, m - 1, d);
-    const back = new Date(t);
-    return back.getUTCFullYear() === y && back.getUTCMonth() === m - 1 && back.getUTCDate() === d
-      ? t : Number.POSITIVE_INFINITY;
+    return utcDate(Number(dateOnly[1]), Number(dateOnly[2]), Number(dateOnly[3])) ?? Number.POSITIVE_INFINITY;
   }
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(deadline)) {
+  const zoned = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.exec(deadline);
+  if (!zoned) return Number.POSITIVE_INFINITY;
+  if (utcDate(Number(zoned[1]), Number(zoned[2]), Number(zoned[3])) === null) return Number.POSITIVE_INFINITY;
+  if (Number(zoned[4]) > 23 || Number(zoned[5]) > 59 || Number(zoned[6] ?? 0) > 59) return Number.POSITIVE_INFINITY;
+  const offset = /^[+-](\d{2}):?(\d{2})$/.exec(zoned[7]);
+  if (offset && (Number(offset[2]) > 59 || Number(offset[1]) * 60 + Number(offset[2]) > 14 * 60)) {
     return Number.POSITIVE_INFINITY;
   }
   const t = Date.parse(deadline);

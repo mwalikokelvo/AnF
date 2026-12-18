@@ -77,7 +77,9 @@ export function buildLocalDailySignalPreview(
     coverage: {
       scanned: reminders.length + todos.length,
       sources: Math.max(0, 2 - errors.length),
-      truncated: false,
+      // A source that failed or came back stale may be missing items,
+      // so "truncated: no" is only claimed on a clean read of both.
+      truncated: errors.length > 0,
       window: 'open reminders and to-do items on this device',
     },
   });

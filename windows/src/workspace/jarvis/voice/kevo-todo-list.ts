@@ -32,18 +32,33 @@ function isTodoItem(value: unknown): value is TodoItem {
     && typeof item.createdAt === 'number';
 }
 
-function getStoredList(): TodoItem[] {
-  if (storageWriteFailed) return memoryList;
+/**
+ * The stored list plus, when it could not actually be read, an honest
+ * problem label. The plain helpers below swallow storage/JSON/shape
+ * errors and fall back to memory (usually empty), which is fine for a
+ * voice reply but must never let a brief call a corrupt store an empty
+ * day — callers that report coverage use this and name the problem.
+ * A missing key and headless memory are a genuinely empty store, and
+ * after a failed write memory IS the current list, so neither is a
+ * problem.
+ */
+function readStoredList(): { list: TodoItem[]; problem?: string } {
+  if (storageWriteFailed) return { list: memoryList };
+  let saved: string | null = null;
   try {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.every(isTodoItem)) return parsed;
-      }
-    }
-  } catch {}
-  return memoryList;
+    if (typeof localStorage !== 'undefined') saved = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return { list: memoryList, problem: 'Kevo to-do list (storage unreadable)' };
+  }
+  if (!saved) return { list: memoryList };
+  let parsed: unknown;
+  try { parsed = JSON.parse(saved); } catch { parsed = null; }
+  if (Array.isArray(parsed) && parsed.every(isTodoItem)) return { list: parsed };
+  return { list: memoryList, problem: 'Kevo to-do list (stored list corrupt)' };
+}
+
+function getStoredList(): TodoItem[] {
+  return readStoredList().list;
 }
 
 function setStoredList(list: TodoItem[]): void {
@@ -61,6 +76,12 @@ function setStoredList(list: TodoItem[]): void {
 export function getTodoItems(includeDone = false): TodoItem[] {
   const items = getStoredList();
   return includeDone ? [...items] : items.filter((t) => !t.done);
+}
+
+/** getTodoItems, but a store that could not be read says so (see readStoredList). */
+export function getTodoItemsWithHealth(includeDone = false): { items: TodoItem[]; problem?: string } {
+  const { list, problem } = readStoredList();
+  return { items: includeDone ? [...list] : list.filter((t) => !t.done), problem };
 }
 
 export function formatTodos(): string {

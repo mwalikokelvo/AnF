@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { buildDailySignal, validSourceUrl, RANKING_CRITERIA, type SignalItem } from '../../shared/domain/daily-signal.js';
 import { readFileSync } from 'node:fs';
 import { buildLocalDailySignalPreview, isoWithLocalOffset, localSignalItems } from '../src/workspace/jarvis/daily-signal-preview.js';
+import { listRemindersWithHealth } from '../src/workspace/jarvis/voice/jarvis-schedule.js';
+import { getTodoItemsWithHealth } from '../src/workspace/jarvis/voice/kevo-todo-list.js';
+import { Bridge } from '../src/core/bridge.js';
 
 const base: SignalItem[] = [
   { kind: 'signal', title: 'Library hours changed', sourceLabel: 'notice' },
@@ -314,4 +317,97 @@ test('wired in: the command desk preview button calls the local adapter', () => 
   assert.match(desk, /buildLocalDailySignalPreview\(reminders, todos, errors\)/);
   assert.match(desk, /toolbar\.append\(btnBriefing, btnDailySignal,/);
   assert.match(desk, /body\.textContent = brief\.text/);
+  // The wired path reads health, not just throws: the plain loaders never throw.
+  assert.match(desk, /listRemindersWithHealth\(\)/);
+  assert.match(desk, /getTodoItemsWithHealth\(\)/);
+});
+
+test('impossible zoned date-times are unsortable text, never rolled over', () => {
+  // Date.parse rolls every one of these to a real earlier instant
+  // (2026-02-30T10:00Z becomes March 2, 24:00 the next day), which
+  // ranked a made-up deadline first. 24:00 is explicitly unsortable.
+  const impossible = [
+    '2026-02-30T10:00:00Z', '2026-04-31T10:00:00+02:00', '2026-02-29T10:00:00Z',
+    '2026-12-18T24:00:00Z', '2026-12-18T10:60:00Z', '2026-12-18T10:00:60Z',
+    '2026-12-18T10:00:00+15:00', '2026-12-18T10:00:00+14:01', '2026-12-18T10:00:00+02:60',
+  ];
+  for (const deadline of impossible) {
+    const brief = buildDailySignal([
+      { kind: 'action', title: 'Real', deadline: '2026-12-20' },
+      { kind: 'action', title: 'Aardvark impossible', deadline },
+    ]);
+    assert.equal(brief.top[0], 'Real', deadline);
+    assert.ok(brief.text.includes(deadline), deadline); // kept as source text
+  }
+  // Real edge cases still sort: a leap day, the 14-hour offset, fractions.
+  const edges = buildDailySignal([
+    { kind: 'action', title: 'March', deadline: '2024-03-01' },
+    { kind: 'action', title: 'Leap', deadline: '2024-02-29T23:59:59.999Z' },
+    { kind: 'action', title: 'Far east', deadline: '2024-03-01T10:00:00+14:00' }, // Feb 29 20:00Z
+  ]);
+  assert.deepEqual(edges.top, ['Far east', 'Leap', 'March']);
+});
+
+test('wired path names failed/stale sources: throwing bridge, corrupt store', async () => {
+  const g = globalThis as any;
+  const origWindow = g.window, origStorage = g.localStorage, origList = Bridge.kevoScheduleListReminders;
+  const now = Date.parse('2026-12-17T12:00:00Z');
+  try {
+    // Reminders: a clean native read, then the native read throws and
+    // then returns null (Bridge.call swallows IPC failures into null).
+    // Both must come back as the stale cache, labelled — never clean.
+    g.window = { __TAURI__: {} };
+    Bridge.kevoScheduleListReminders = async () => [
+      { id: 'r1', message: 'Cached reminder', trigger_at: now + 3_600_000, created_at: now, fired: false },
+    ];
+    assert.equal((await listRemindersWithHealth()).problem, undefined);
+    for (const fail of [async () => { throw new Error('IPC down'); }, async () => null]) {
+      Bridge.kevoScheduleListReminders = fail as typeof origList;
+      const stale = await listRemindersWithHealth();
+      assert.equal(stale.problem, 'Kevo reminders (native failed; stale cache shown)');
+      assert.deepEqual(stale.items.map((r) => r.message), ['Cached reminder']);
+      const brief = buildLocalDailySignalPreview(stale.items, [], [stale.problem as string], now);
+      assert.equal(brief.state, 'partial');
+      assert.match(brief.text, /Sources not checked: Kevo reminders \(native failed; stale cache shown\)\./);
+      assert.match(brief.text, /truncated: yes, items may be missing/);
+      assert.equal(brief.text.includes('truncated: no'), false);
+    }
+    delete g.window;
+
+    // To-dos: corrupt JSON, wrong shape and throwing storage are each a
+    // named failure, not an empty day; missing and valid stores are clean.
+    const store = (getItem: () => string | null) => { g.localStorage = { getItem, setItem: () => {} }; };
+    store(() => '{not json');
+    assert.equal(getTodoItemsWithHealth().problem, 'Kevo to-do list (stored list corrupt)');
+    store(() => JSON.stringify([{ id: 7, task: 'x' }]));
+    assert.equal(getTodoItemsWithHealth().problem, 'Kevo to-do list (stored list corrupt)');
+    store(() => { throw new Error('denied'); });
+    assert.equal(getTodoItemsWithHealth().problem, 'Kevo to-do list (storage unreadable)');
+    store(() => null);
+    assert.deepEqual(getTodoItemsWithHealth(), { items: [], problem: undefined });
+    store(() => JSON.stringify([{ id: 't1', task: 'Real task', done: false, createdAt: now }]));
+    const clean = getTodoItemsWithHealth();
+    assert.equal(clean.problem, undefined);
+    assert.deepEqual(clean.items.map((t) => t.task), ['Real task']);
+
+    // The reviewer's case end to end: a corrupt store with nothing else
+    // is a failed run naming the source — no "2 sources", no
+    // "truncated: no", no "No material updates."
+    store(() => '{not json');
+    const corrupt = getTodoItemsWithHealth();
+    const failed = buildLocalDailySignalPreview([], corrupt.items, [corrupt.problem as string], now);
+    assert.equal(failed.state, 'error');
+    assert.match(failed.text, /Kevo to-do list \(stored list corrupt\)/);
+    assert.equal(failed.text.includes('No material updates'), false);
+    assert.equal(failed.text.includes('truncated: no'), false);
+    // Both sources failed: still never "truncated: no".
+    const both = buildLocalDailySignalPreview([], [], ['Kevo reminders (native and cache unreadable)', corrupt.problem as string], now);
+    assert.equal(both.state, 'error');
+    assert.match(both.text, /0 sources/);
+    assert.match(both.text, /truncated: yes, items may be missing/);
+  } finally {
+    Bridge.kevoScheduleListReminders = origList;
+    if (origWindow === undefined) delete g.window; else g.window = origWindow;
+    if (origStorage === undefined) delete g.localStorage; else g.localStorage = origStorage;
+  }
 });
