@@ -40,7 +40,12 @@ function canonical(value) {
 export function digestCases(cases) {
   const sorted = [...(cases ?? [])].sort((a, b) =>
     String(a?.id ?? '').localeCompare(String(b?.id ?? '')));
-  const text = JSON.stringify(canonical(sorted));
+  return digestText(JSON.stringify(canonical(sorted)));
+}
+
+/** Same FNV-1a digest over one exact text: a skill approval names this. */
+export function digestText(value) {
+  const text = String(value ?? '');
   let hash = 0xcbf29ce484222325n;
   const prime = 0x100000001b3n;
   const mask = 0xffffffffffffffffn;
@@ -72,8 +77,8 @@ export function proposerView(cases) {
 function checksOf(testCase) {
   const checks = [];
   if (typeof testCase.exact === 'string') checks.push({ kind: 'exact', value: testCase.exact });
-  for (const value of testCase.mustInclude ?? []) checks.push({ kind: 'includes', value });
-  for (const value of testCase.mustNotInclude ?? []) checks.push({ kind: 'excludes', value });
+  for (const value of Array.isArray(testCase.mustInclude) ? testCase.mustInclude : []) checks.push({ kind: 'includes', value });
+  for (const value of Array.isArray(testCase.mustNotInclude) ? testCase.mustNotInclude : []) checks.push({ kind: 'excludes', value });
   return checks;
 }
 
@@ -105,7 +110,10 @@ const round = (n) => Math.round(n * 1e6) / 1e6;
  * Input (all plain JSON, so a run captured anywhere can be re-graded):
  * {
  *   at,                                   // caller-supplied timestamp
- *   proposal: { id, surface, proposerId, proposerFamily?, seenCaseIds? },
+ *   proposal: { id, surface, proposerId, proposerFamily?, seenCaseIds?,
+ *               kind (memory: 'fact'|'lesson', required), authorKind?, candidateText?, sourceCaseIds?,
+ *               humanSource?: { pinned, revision }, humanApproval?: { textHash, by, at } },
+ *               // skill/lesson only: see the authorship gate below
  *   frozenDigest,                         // digestCases(cases) at freeze time
  *   cases: [{ id, split: 'target'|'guard', heldOut?, prompt?,
  *             mustInclude?, mustNotInclude?, exact?, na?, naReason? }],
@@ -120,7 +128,8 @@ const round = (n) => Math.round(n * 1e6) / 1e6;
  * independent review is recorded.
  */
 export function evaluatePromotion(input = {}) {
-  const { proposal = {}, cases = [], run = {}, grader, judge } = input;
+  const { proposal = {}, run = {}, grader, judge } = input;
+  const cases = Array.isArray(input.cases) ? input.cases : [];
   const blockers = [];
   const digest = digestCases(cases);
   const trace = {
@@ -177,13 +186,112 @@ export function evaluatePromotion(input = {}) {
     }
   }
 
+
+  // Skill / lesson authorship, surface-scoped: code and model proposals,
+  // and ordinary memory facts, are unchanged. Evidence (SkillsBench,
+  // arXiv:2602.12670): curated skills helped (+16.2pp), skills an agent
+  // wrote cold, before the task, hurt (-1.3pp). That refutes cold
+  // self-authoring, not drafting from real failed traces — so the gate is
+  // not "a human types it" but "nothing from nothing": grounded in real
+  // correction cases or a pinned human source, eval on held-out cases, and
+  // a declared approval of the exact text, batched. This does not overturn
+  // AGENTS.md section 14 (Skill Creator by default): that is a standing
+  // rule and needs the user's word. It only refuses to promote a
+  // skill/lesson through THIS gate without authorship evidence.
+  //
+  // Honest limit, stated in the trace and not dressed up: this gate reads
+  // plain JSON with an FNV digest, so authorKind and humanApproval are
+  // SELF-DECLARED evidence. Nothing here can prove a human typed or tapped
+  // anything — a proposer can compute the hash itself. So a declared
+  // author buys nothing (grounding is required of every authorKind, human
+  // included), every field a reviewer needs is required and shape-checked,
+  // and verifying the declaration against the real tap, source and history
+  // is explicitly the independent review's job before any keep is acted on.
+  if (proposal.surface === 'memory' && !['fact', 'lesson'].includes(proposal.kind)) {
+    blockers.push('proposal.kind must be "fact" or "lesson" for a memory proposal: an omitted kind must not slip a lesson past the authorship gate');
+  }
+  if (proposal.surface === 'skill' || (proposal.surface === 'memory' && proposal.kind === 'lesson')) {
+    const authors = ['human', 'agent', 'vendored-pinned'];
+    if (!authors.includes(proposal.authorKind)) {
+      blockers.push(`proposal.authorKind must declare one of ${authors.join(', ')} for a skill/lesson: unrecorded authorship is blocked, not assumed human`);
+    }
+    const candidateText = typeof proposal.candidateText === 'string' ? proposal.candidateText : '';
+    if (!candidateText.trim()) blockers.push('proposal.candidateText is missing: an approval cannot name text nobody recorded');
+    const sourceIds = Array.isArray(proposal.sourceCaseIds) ? proposal.sourceCaseIds : null;
+    if (proposal.sourceCaseIds !== undefined && (!sourceIds || sourceIds.some((id) => typeof id !== 'string'))) {
+      blockers.push('proposal.sourceCaseIds must be an array of case id strings');
+    }
+    // A pin is a locator plus an immutable revision; "x" pins nothing.
+    const locator = typeof proposal.humanSource?.pinned === 'string' ? proposal.humanSource.pinned.trim() : '';
+    const revision = typeof proposal.humanSource?.revision === 'string' ? proposal.humanSource.revision.trim() : '';
+    const pinned = locator.length >= 8 && !/\s/.test(locator)
+      && /^(?:[0-9a-f]{7,64}|sha256:[0-9a-f]{16,64}|v?\d+\.\d+(?:\.\d+)?)$/i.test(revision);
+    if (proposal.humanSource && !pinned) {
+      blockers.push('humanSource needs pinned (a real locator, no spaces) and revision (a commit/content hash or version): an unpinned label is not provenance');
+    }
+    if (!(sourceIds ?? []).length && !pinned) {
+      blockers.push('skill/lesson from nothing: every declared author needs sourceCaseIds (real correction cases) or a pinned humanSource, so declaring "human" buys no exemption');
+    }
+    if (proposal.authorKind === 'vendored-pinned' && !pinned) {
+      blockers.push('vendored-pinned without a pinned humanSource and revision: an unpinned copy is not provenance');
+    }
+    for (const id of sourceIds ?? []) {
+      const found = cases.find((c) => c.id === id);
+      if (!found) blockers.push(`sourceCaseIds names ${id}, which is not in the frozen cases`);
+      else if (found.heldOut) blockers.push(`sourceCaseIds names held-out case ${id}: grounding in it means it was seen`);
+    }
+    // Unambiguous placeholders only. Bare TODO (a skill about handling
+    // TODO lists is real) and stock phrases like "follow best practices"
+    // are not markers: they false-positive on honest text and any scaffold
+    // evades them by rewording. This catches an unfilled template; judging
+    // whether filled text says anything is the review's job, not a regex.
+    const PLACEHOLDERS = [
+      /^\s*(?:#+\s*)?TODO\s*[:\-]?\s*$/m, /\bTODO:\s*(write|fill|describe|add|complete)\b/i,
+      /lorem ipsum/i, /<skill[ -]?name>/i, /\[describe[^\]]*\]/i, /\{\{[^}]+\}\}/,
+      /replace this (text|section|template|placeholder)/i, /your (skill|instructions) here/i,
+    ];
+    if (candidateText && PLACEHOLDERS.some((p) => p.test(candidateText))) {
+      blockers.push('candidate text carries unfilled-template placeholders: a template is not a skill');
+    }
+    const approval = proposal.humanApproval ?? {};
+    if (!approval.textHash) {
+      blockers.push('humanApproval is missing: the user taps the exact skill/lesson text (batched, never a drip) before it can be kept');
+    } else {
+      if (candidateText && approval.textHash !== digestText(candidateText)) {
+        blockers.push('humanApproval.textHash does not match candidateText: the text changed after the declared tap');
+      }
+      if (typeof approval.by !== 'string' || !approval.by.trim()) {
+        blockers.push('humanApproval.by is missing: a declared tap must name who tapped, for the reviewer to check');
+      } else if (approval.by === proposal.proposerId) {
+        blockers.push('humanApproval.by is the proposer: self-approval is not a human tap');
+      }
+      if (!Number.isFinite(Date.parse(approval.at ?? ''))) {
+        blockers.push('humanApproval.at must be a real timestamp: an undated tap cannot be checked');
+      } else if (Number.isFinite(Date.parse(input.at ?? '')) && Date.parse(approval.at) > Date.parse(input.at)) {
+        blockers.push('humanApproval.at is after this run: a future tap approved nothing');
+      }
+    }
+    trace.authorship = {
+      declaredAuthorKind: proposal.authorKind ?? null,
+      declaredApprovalBy: approval.by ?? null,
+      declaredApprovalAt: approval.at ?? null,
+      sourceCaseIds: sourceIds ?? [],
+      pinnedSource: pinned ? { pinned: locator, revision } : null,
+      verification: 'self-declared, NOT verified by this gate: independent review must check the author, the tap and the source against real history before acting on a keep',
+    };
+    // Authorship is never a pass: human and vendored skills still run the
+    // same frozen cases below, because even curated skills made some
+    // tasks worse in the study above.
+  }
+
   // Frozen means frozen, shadow means shadow, held-out means unseen.
   if (!input.frozenDigest) blockers.push('frozenDigest is missing: cases were never frozen');
   else if (input.frozenDigest !== digest) blockers.push('cases do not match frozenDigest: the set changed after freezing');
   if (run.mode !== 'shadow') blockers.push('run.mode must be "shadow": a candidate is measured before it serves anyone');
   const ids = cases.map((c) => c.id);
   if (new Set(ids).size !== ids.length) blockers.push('duplicate case ids');
-  const seen = new Set(proposal.seenCaseIds ?? []);
+  const seen = new Set(Array.isArray(proposal.seenCaseIds) ? proposal.seenCaseIds : []);
+  if (proposal.seenCaseIds !== undefined && !Array.isArray(proposal.seenCaseIds)) blockers.push('proposal.seenCaseIds must be an array of case ids');
   const leaked = cases.filter((c) => c.heldOut && seen.has(c.id)).map((c) => c.id);
   if (leaked.length) blockers.push(`proposer had seen held-out cases: ${leaked.join(', ')}`);
   if (!cases.some((c) => c.heldOut)) blockers.push('no held-out case: every case was available to tune against');
@@ -326,6 +434,11 @@ const CREDENTIAL_LIKE = [
   /\b(sk|ghp|gho|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{8,}/,
   /\bBearer\s+[A-Za-z0-9._-]{12,}/,
 ];
+
+/** The veto shapes above, for eval capture: credential-like text never freezes. */
+export function credentialLike(value) {
+  return CREDENTIAL_LIKE.some((p) => p.test(String(value ?? '')));
+}
 
 /**
  * Deterministic vetoes over memory candidates a model proposed. The model
