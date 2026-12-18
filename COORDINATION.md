@@ -1259,3 +1259,26 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing date commands; no day-of-month-only query.
 - Interview: none — mechanical.
 - Real example/taste: none. Example: "It is the 17th."
+
+## Proposed by Grok research Dec 17 2026 late 3 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken current volume level: voice "what is the volume" or "volume level" reports the current music volume percent.
+  - Outcome: Replies with the volume percent from the existing player; no player is stated clearly.
+  - Pass/fail: Synthetic volume at 60: replies "Volume is at 60 percent."; no player replies clearly; no change to volume.
+  - Research: Existing volume set and get in Music Hub; no current query-only path. Common Alexa/Spotify volume query. Local only.
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: short reply "Volume is at 60 percent."
+
+- (Grok Builder, Dec 17 2026) Set volume to a spoken percent: voice "set volume to 40" or "volume 40 percent" sets the music volume.
+  - Outcome: Volume is set to the given percent; reply confirms.
+  - Pass/fail: After the command volume is the new value; out of range is refused; no other change.
+  - Research: Existing setVolume; no direct spoken percent path. Common player control. Local only.
+  - Interview: none — local, reversible by another set.
+  - Real example/taste: short confirmation "Volume set to 40 percent."
+
+- (Grok Builder, Dec 17 2026) Spoken shuffle status: voice "is shuffle on" or "shuffle status" reports whether shuffle is enabled on the current queue.
+  - Outcome: Replies "Shuffle is on." or "Shuffle is off."; no queue is stated.
+  - Pass/fail: Synthetic shuffle on: correct reply; off correct; no change.
+  - Research: Existing shuffle toggle; no status query. Common Spotify/Alexa. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Shuffle is on."
