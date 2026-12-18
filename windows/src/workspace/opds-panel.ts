@@ -82,7 +82,7 @@ async function fetchCatalogText(url: string): Promise<string> {
   if (hasSafeFetch()) {
     return (await safeFetchText(url, 'feed')).body;
   }
-  const response = await fetch(url, { headers: { Accept: 'application/atom+xml, application/xml, application/json, */*' } });
+  const response = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { Accept: 'application/atom+xml, application/xml, application/json, */*' } });
   if (!response.ok) throw new Error(`Catalog returned ${response.status}.`);
   return response.text();
 }

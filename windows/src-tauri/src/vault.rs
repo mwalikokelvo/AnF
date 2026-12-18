@@ -69,7 +69,7 @@ pub fn connect(file: &Path, key: &str, create: bool) -> Result<Connection, Strin
     Ok(db)
 }
 fn schema(db: &Connection) -> Result<(), String> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,json TEXT NOT NULL,updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS versions(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL,json TEXT NOT NULL,updated INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS versions_id ON versions(id,seq); CREATE VIRTUAL TABLE IF NOT EXISTS project_search USING fts5(id UNINDEXED,title,body,tokenize='unicode61');").map_err(error)
+    db.execute_batch("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,json TEXT NOT NULL,updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS versions(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL,json TEXT NOT NULL,updated INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS versions_id ON versions(id,seq); CREATE INDEX IF NOT EXISTS projects_updated ON projects(updated DESC); CREATE VIRTUAL TABLE IF NOT EXISTS project_search USING fts5(id UNINDEXED,title,body,tokenize='unicode61');").map_err(error)
 }
 fn open() -> Result<Connection, String> {
     open_at(&path(), &key(false)?)
@@ -84,6 +84,12 @@ fn open_at(file: &Path, key: &str) -> Result<Connection, String> {
     if version != "1" {
         return Err("Unsupported vault schema. Update AnF.".into());
     }
+    // Vaults created before the index existed get it on first open; the
+    // project list orders by updated on every refresh. IF NOT EXISTS makes
+    // later opens a catalogue check, and the schema version stays 1 — an
+    // index changes no data and older builds ignore it.
+    db.execute_batch("CREATE INDEX IF NOT EXISTS projects_updated ON projects(updated DESC);")
+        .map_err(error)?;
     Ok(db)
 }
 fn now() -> i64 {
@@ -181,11 +187,11 @@ pub fn list(query: &str) -> Result<Vec<Entry>, String> {
 }
 fn search(db: &Connection, query: &str) -> Result<Vec<Entry>, String> {
     let sql = if query.trim().is_empty() {
-        "SELECT id,json_extract(json,'$.name'),updated,substr(json_extract(json,'$.draft'),1,160) FROM projects ORDER BY updated DESC"
+        "SELECT id,json_extract(json,'$.name'),updated,substr(json_extract(json,'$.draft'),1,160),length(CAST(json_extract(json,'$.draft') AS BLOB)) FROM projects ORDER BY updated DESC"
     } else {
         // The 100 best matches only: snippets cost about 0.1 ms each, and the list shows every result as a button.
         // Ties keep the most recently saved: each save re-inserts the index row, so a higher rowid is newer.
-        "SELECT p.id,project_search.title,p.updated,snippet(project_search,2,'','', '…',24) FROM project_search JOIN projects p ON p.id=project_search.id WHERE project_search MATCH ?1 AND project_search.rowid IN (SELECT rowid FROM project_search WHERE project_search MATCH ?1 ORDER BY rank,rowid DESC LIMIT 100) ORDER BY rank,p.updated DESC"
+        "SELECT p.id,project_search.title,p.updated,snippet(project_search,2,'','', '…',24),length(CAST(json_extract(p.json,'$.draft') AS BLOB)) FROM project_search JOIN projects p ON p.id=project_search.id WHERE project_search MATCH ?1 AND project_search.rowid IN (SELECT rowid FROM project_search WHERE project_search MATCH ?1 ORDER BY rank,rowid DESC LIMIT 100) ORDER BY rank,p.updated DESC"
     };
     let term = query
         .split_whitespace()
@@ -199,6 +205,7 @@ fn search(db: &Connection, query: &str) -> Result<Vec<Entry>, String> {
             name: r.get(1)?,
             updated: r.get::<_, i64>(2)?.max(0) as u128,
             snippet: r.get(3)?,
+            draft_bytes: r.get::<_, i64>(4)?.max(0) as usize,
         })
     };
     if term.is_empty() {
@@ -440,6 +447,24 @@ mod tests {
         assert!(!bytes
             .windows(b"private-token-74328 ".len())
             .any(|b| b == b"private-token-74328 "));
+        std::fs::remove_file(file).unwrap();
+    }
+    #[test]
+    fn list_is_indexed_and_carries_draft_bytes() {
+        let file =
+            std::env::temp_dir().join(format!("coucou-vault-index-{}.db", random_key().unwrap()));
+        let db = connect(&file, &random_key().unwrap(), true).unwrap();
+        schema(&db).unwrap();
+        let p = project(); // draft contains a multi-byte word
+        write_at(&db, &p, 1).unwrap();
+        let index: i64 = db.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='projects_updated'",
+            [], |r| r.get(0)).unwrap();
+        assert_eq!(index, 1, "the every-refresh ORDER BY updated has its index");
+        // Bytes, not characters, on both the plain list and the FTS path.
+        assert_eq!(search(&db, "").unwrap()[0].draft_bytes, p.draft.len());
+        assert_eq!(search(&db, "café").unwrap()[0].draft_bytes, p.draft.len());
+        drop(db);
         std::fs::remove_file(file).unwrap();
     }
     #[test]

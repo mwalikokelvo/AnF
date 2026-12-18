@@ -13,7 +13,7 @@ const audioSampleCache = new Map<string, number[]>();
 /** Decodes audio from a URL into 16 kHz mono Float32 samples for the echo canceller. */
 export async function fetchAndDecodeTo16kMono(url: string): Promise<number[]> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) return [];
     const buf = await res.arrayBuffer();
     const AudioCtx = typeof window !== 'undefined' && (window.AudioContext || (window as any).webkitAudioContext);

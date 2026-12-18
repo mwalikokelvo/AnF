@@ -75,7 +75,7 @@ type Turn={role:'user'|'assistant';content:{text:string}[]};
 type Source={reading?:ReadingState|null;name:string;text:string;pages:{number:number;text:string;ocr:boolean}[];path:string|null};
 type Evidence={id:number;sourceName:string;page:number|null;text:string;ocr:boolean};
 type Project={revision?:string;id:string;name:string;title:string;question:string;draft:string;history:Turn[];sources:Source[];memory:string;model:string};
-type Entry={id:string;name:string;updated:number;snippet?:string};
+type Entry={id:string;name:string;updated:number;snippet?:string;draft_bytes?:number};
 let writing:ReturnType<typeof createWritingEditor>|undefined;
 let searchRequest=0;
 const progress=h('span',{class:'progress-text'}),diagnosticDetails=h('pre',{class:'diagnostic-details'});
@@ -193,7 +193,26 @@ async function refreshRelatedNotes(entries:Entry[]){
     renderRelatedNotes(relatedSection,[],()=>{});
   }
 }
-async function refreshProjects(){const entries=await invoke<Entry[]>('workspace_list_projects',{query:''});selector.replaceChildren(h('option',{value:'',text:'Choose a saved project…'}),...entries.map(e=>h('option',{value:e.id,text:e.name})));selector.value=projectId;if(searchHistory.value.trim())await searchProjects();else renderProjectHistory(entries);void refreshRelatedNotes(entries);}
+let refreshInFlight:Promise<void>|undefined,refreshAgain=false;
+function refreshProjects():Promise<void>{
+  // Autosave, dashboard, studio and backup all ask for the same list, often
+  // in the same breath. One list at a time; a call that arrives during one
+  // schedules exactly one more, so the list still ends up current.
+  if(refreshInFlight){refreshAgain=true;return refreshInFlight;}
+  refreshInFlight=(async()=>{
+    try{
+      do{
+        refreshAgain=false;
+        const entries=await invoke<Entry[]>('workspace_list_projects',{query:''});
+        selector.replaceChildren(h('option',{value:'',text:'Choose a saved project…'}),...entries.map(e=>h('option',{value:e.id,text:e.name})));
+        selector.value=projectId;
+        if(searchHistory.value.trim())await searchProjects();else renderProjectHistory(entries);
+        void refreshRelatedNotes(entries);
+      }while(refreshAgain);
+    }finally{refreshInFlight=undefined;}
+  })();
+  return refreshInFlight;
+}
 function renderProjectHistory(entries:Entry[]){
   if(!entries.length){
     virtualHistoryList.setItems([]);
@@ -246,7 +265,47 @@ function printDraftPdf(){
   status.textContent='Choose Microsoft Print to PDF in the print dialog to save a PDF copy.';
 }
 function compact(text:string,max=1900){const encoded=new TextEncoder();let result='';let n=0;for(const char of Array.from(text).reverse()){const size=encoded.encode(char).length;if(n+size>max)break;result=char+result;n+=size;}return result;}
-async function ask(active:number,continuePart=false){const query=question.value.trim();if(!query){status.textContent='Enter a question first.';return;}updateQuestionCount();if(new TextEncoder().encode(query).length>10000)throw Error('This question exceeds 10,000 bytes. Attach longer background material as a document.');if(needsClarification(query)){status.textContent='What would you like to do with this material: summarize it, explain a section, compare sources, or draft something? Please include your audience or purpose.';return;}if(!history.length&&['My project','New project'].includes(name.value))name.value=Array.from(query).slice(0,35).join('');await saveProject();const recent=history.slice(-10).map(t=>({role:t.role,content:[{text:compact(t.content[0].text)}]}));const askModel=replyLength.value==='long'?ESCALATION_PROFILE_ID:workingEngineProfile;let reply:{text:string;notice:string;evidence:Evidence[]};try{reply=await invoke<{text:string;notice:string;evidence:Evidence[]}>('workspace_ask',{job,query,sources:contextScope.value==='none'?[]:contextScope.value==='draft'?[{name:title.value||'Active draft',text:draft.value,pages:[],path:null}]:contextScope.value==='document'?sources.slice(0,1):sources,history:contextScope.value==='none'?[]:recent,memory:contextScope.value==='none'?'':memory.value,model:askModel,longResponse:replyLength.value==='long'});}catch(err){reply=await invoke<{text:string;notice:string;evidence:Evidence[]}>('workspace_ask',{job,query,sources:contextScope.value==='none'?[]:contextScope.value==='draft'?[{name:title.value||'Active draft',text:draft.value,pages:[],path:null}]:contextScope.value==='document'?sources.slice(0,1):sources,history:contextScope.value==='none'?[]:recent,memory:contextScope.value==='none'?'':memory.value,model:askModel,longResponse:replyLength.value==='long'});}if(active!==operation)return;const combined=continuePart?draft.value+'\n\n## Part '+(history.filter(t=>t.role==='assistant').length+1)+'\n\n'+reply.text:reply.text;const draftFull=new TextEncoder().encode(combined).length>200000;
+async function ask(active:number,continuePart=false){
+  const query=question.value.trim();
+  if(!query){status.textContent='Enter a question first.';return;}
+  updateQuestionCount();
+  if(new TextEncoder().encode(query).length>10000)throw Error('This question exceeds 10,000 bytes. Attach longer background material as a document.');
+  if(needsClarification(query)){status.textContent='What would you like to do with this material: summarize it, explain a section, compare sources, or draft something? Please include your audience or purpose.';return;}
+  if(!history.length&&['My project','New project'].includes(name.value))name.value=Array.from(query).slice(0,35).join('');
+  await saveProject();
+  const recent=history.slice(-10).map(t=>({role:t.role,content:[{text:compact(t.content[0].text)}]}));
+  const askModel=replyLength.value==='long'?ESCALATION_PROFILE_ID:workingEngineProfile;
+  // Show the question at once and the answer as it is written. A local
+  // answer can take minutes; a blank conversation for all of it reads as a
+  // hang. These two articles are display only — history (and the draft)
+  // change exactly as before, once the whole reply returns, and
+  // renderHistory() then replaces them with the saved turns.
+  const liveBody=h('pre',{text:'Writing…'});
+  const liveNote=h('p',{class:'hint',text:''});
+  conversation.append(
+    h('article',{class:'message user'},h('h3',{text:'You'}),h('pre',{text:query})),
+    h('article',{class:'message assistant'},h('h3',{text:'AnF · Offline'}),liveBody,liveNote));
+  liveBody.scrollIntoView({block:'nearest'});
+  let streamed='';
+  const off=await listen<{id:number;text:string}>('workspace-reply-part',e=>{
+    if(e.payload.id!==active||active!==operation)return;
+    streamed+=e.payload.text;
+    liveBody.textContent=streamed;
+  });
+  let reply:{text:string;notice:string;evidence:Evidence[]};
+  try{
+    // One run, never a blind identical retry: re-invoking on any error made
+    // a validation or timeout failure run the model a second time.
+    reply=await invoke<{text:string;notice:string;evidence:Evidence[]}>('workspace_ask',{job,query,sources:contextScope.value==='none'?[]:contextScope.value==='draft'?[{name:title.value||'Active draft',text:draft.value,pages:[],path:null}]:contextScope.value==='document'?sources.slice(0,1):sources,history:contextScope.value==='none'?[]:recent,memory:contextScope.value==='none'?'':memory.value,model:askModel,longResponse:replyLength.value==='long',streamId:active});
+  }catch(e){
+    // Keep whatever arrived, labelled for what it is; it is not in history.
+    if(!streamed)liveBody.textContent='';
+    liveNote.textContent=streamed?'Stopped here. This part was not saved — copy it if you need it, then ask again when ready.':'Not answered. Your question is still in the box below.';
+    throw e;
+  }finally{off();}
+  if(active!==operation){liveNote.textContent='Cancelled. This part was not saved.';return;}
+  const combined=continuePart?draft.value+'\n\n## Part '+(history.filter(t=>t.role==='assistant').length+1)+'\n\n'+reply.text:reply.text;
+  const draftFull=new TextEncoder().encode(combined).length>200000;
   // An answer fills an empty draft, or continues a long answer; it never overwrites writing the person already has.
   const intoDraft=!draftFull&&(continuePart||!draft.value.trim());if(intoDraft){draft.value=combined;writing?.refresh(projectId);}history.push({role:'user',content:[{text:query}]},{role:'assistant',content:[{text:reply.text}]});renderHistory();renderEvidence(reply.evidence);status.textContent=reply.notice+(draftFull?" This part is saved in conversation history; the writing draft has reached its size limit.":intoDraft?"":" Your draft was left as it is; use Add to draft under the answer to include it.");await saveProject();
   if(contextScope.value!=='none'&&history.length>=10&&history.length%10===0){
@@ -382,7 +441,21 @@ const jarvisActionContext: JarvisActionContext = {
     // Lyrics for the current track (or a named song) from LRCLIB, the Music Hub's provider. Null when it has none.
     getLyricsForTrack:async (track)=> (await fetchOnlineLyrics(track)) ?? null,
     searchVault:async (query:string)=>{
-      const {summarizeVaultSearch}=await import('./vault-search');
+      const {summarizeVaultSearch,summarizeVaultNames,hasSearchOperators}=await import('./vault-search');
+      showView('home');
+      void studio.open();
+      // Indexed first: the vault FTS5 index (draft, history and source text)
+      // or the legacy list search answers in one call. The old path loaded
+      // up to 200 whole projects over IPC — draft plus sources — and built
+      // a BM25 index in JS for every question. That full scan stays only
+      // where the index cannot answer: operator filters (tag:, read:> …),
+      // or no indexed hit at all (legacy list search is whole-phrase and
+      // does not see source text, so a miss there is not proof).
+      if(query.trim()&&!hasSearchOperators(query)){
+        await saveProject().catch(()=>{/* search what is saved */});
+        const hits=await invoke<Entry[]>('workspace_list_projects',{query}).catch(()=>[] as Entry[]);
+        if(hits.length)return summarizeVaultNames(hits.map(e=>e.name),query,5);
+      }
       const list=await invoke<Entry[]>('workspace_list_projects',{query:''});
       const notes:{id:string;name:string;draft:string;sources:{name:string;text:string;reading?:{offset:number}|null}[]}[]=[];
       let chars=0;
@@ -394,8 +467,6 @@ const jarvisActionContext: JarvisActionContext = {
         chars+=p.draft.length;
         if(chars>4_000_000)break;
       }
-      showView('home');
-      void studio.open();
       return summarizeVaultSearch(notes,query,5);
     },
     openQuickCapture:()=>{
@@ -792,20 +863,14 @@ lazySection('settings','Settings',panel=>{
   const cloudBackup=createCloudBackupPanel({
     notify:msg=>{status.textContent=msg;},
     listVaultFiles:async()=>{
+      // Sizes come with the list now; this used to load up to 200 whole
+      // projects over IPC just to measure each draft.
       const entries=await invoke<Entry[]>('workspace_list_projects',{query:''});
-      const files:{path:string;size:number;mtime:number}[]=[];
-      for(const entry of entries.slice(0,200)){
-        const p=entry.id===projectId
-          ?{id:projectId,name:name.value,draft:draft.value,updated:Date.now()}
-          :await invoke<Project&{updated?:number}>('workspace_load_project',{id:entry.id});
-        const bytes=new TextEncoder().encode(p.draft||'').length;
-        files.push({
-          path:`notes/${(p.name||entry.name||entry.id).replace(/[\\/:*?"<>|]/g,'_')}.md`,
-          size:bytes,
-          mtime:typeof (p as {updated?:number}).updated==='number'?(p as {updated:number}).updated:entry.updated||Date.now(),
-        });
-      }
-      return files;
+      return entries.slice(0,200).map(entry=>({
+        path:`notes/${(entry.id===projectId?name.value:entry.name||entry.id).replace(/[\\/:*?"<>|]/g,'_')}.md`,
+        size:entry.id===projectId?new TextEncoder().encode(draft.value).length:entry.draft_bytes??0,
+        mtime:entry.id===projectId?Date.now():entry.updated||Date.now(),
+      }));
     },
   });
   const vaultPanelEl=h('div',{class:'settings-panel-view',hidden:true},

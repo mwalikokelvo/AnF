@@ -1,6 +1,7 @@
 // Open-source apps that pair well with AnF. A built-in list: nothing is fetched, downloaded or installed by AnF.
 // Each card opens the project's own releases page in the browser, so people always get the author's build.
 import {h} from '../views/dom';
+import {debounce} from './virtual-list';
 import './apps-catalog.css';
 
 type Platform = 'Windows'|'Android'|'macOS'|'Linux';
@@ -235,7 +236,7 @@ export function appCatalogPanel(open:(url:string)=>Promise<unknown>, here:Platfo
     }));
     if (!shown.length) list.append(h('p',{class:'hint',text:'No apps match. Try another category or Every platform.'}));
   }
-  search.addEventListener('input',()=>{query=search.value;draw();});
+  search.addEventListener('input',debounce(()=>{query=search.value;draw();},150));
   draw();
   return h('details',{class:'addons app-catalog'},h('summary',{text:'Open-source apps & native workspace tools'}),
     h('p',{class:'hint',text:'Open-source companion applications and built-in workspace tools. Click the action buttons to launch incorporated capabilities (Screen recording, 9:16 Video clipping, Kanban & Databases, Scheduling, Support Inbox, and Music streaming) directly within AnF.'}),

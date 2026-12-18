@@ -75,6 +75,16 @@ export function vaultSearchHits(
   return buildVaultIndex(notes).search(q, { limit });
 }
 
+/** Same spoken summary, from names the indexed search already ranked. */
+export function summarizeVaultNames(names: string[], query: string, limit = 5): string {
+  const q = query.trim();
+  if (!q) return 'Say what to search for in your vault, sir.';
+  const found = names.slice(0, limit);
+  if (!found.length) return `No vault matches for "${q}".`;
+  const more = names.length > found.length || found.length >= limit ? ' Top results only.' : '';
+  return `Found ${found.length} note${found.length === 1 ? '' : 's'}: ${found.join(', ')}.${more}`;
+}
+
 export function summarizeVaultSearch(
   notes: KnowledgeNote[],
   query: string,
@@ -82,9 +92,5 @@ export function summarizeVaultSearch(
 ): string {
   const q = query.trim();
   if (!q) return 'Say what to search for in your vault, sir.';
-  const found = searchVaultNotes(notes, q, limit);
-  if (!found.length) return `No vault matches for "${q}".`;
-  const names = found.map((n) => n.name).join(', ');
-  const more = found.length >= limit ? ' Top results only.' : '';
-  return `Found ${found.length} note${found.length === 1 ? '' : 's'}: ${names}.${more}`;
+  return summarizeVaultNames(searchVaultNotes(notes, q, limit).map((n) => n.name), q, limit);
 }
