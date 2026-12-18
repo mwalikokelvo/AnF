@@ -1,54 +1,121 @@
 /**
- * Kevo System Telemetry Connector
- * Polls real-time CPU, memory, battery, network, and audio engine status.
- * Falls back gracefully in Node test environments (all APIs shimmed).
+ * Kevo system status connector — real measurements or nothing.
+ *
+ * What this replaced (Dec 17, 2026): network throughput from a random
+ * number generator ("synthetic data that moves realistically"), processor
+ * load guessed by spinning a loop for 10 ms, "memory" that was the
+ * JavaScript heap with a hardcoded 64/512 MB fallback, and a process count
+ * that was really the core count. The memory figure then fed the morning
+ * briefing under its real-data-only setting, so a briefing that promised
+ * verified local data spoke an invented number.
+ *
+ * Now the only source is the native Rust `system_stats` command (sampled
+ * processor use, real memory, real volumes), plus the Web Battery API and
+ * AnF's own audio/session state. Anything the platform does not expose is
+ * `undefined` here and "not available" where it is shown — never 0 dressed
+ * as a measurement, never a fallback figure. There is no network throughput
+ * and no temperature: neither is measured, so neither is claimed. Memory
+ * and processor pressure is the honest signal on a small laptop, and it is
+ * the one that decides whether the local model pages.
  */
+import type { NativeDiskInfo, NativeSystemStats } from '../../../core/bridge';
+
+export type { NativeDiskInfo, NativeSystemStats };
 
 export interface SystemTelemetry {
-  cpuLoadPct: number;          // 0-100
-  memoryUsedMb: number;
-  memoryTotalMb: number;
-  memoryUsedPct: number;       // 0-100
-  networkRxKbps: number;
-  networkTxKbps: number;
-  batteryPct: number | null;   // null if unavailable
+  /** Sampled processor use, 0-100. Undefined when not measured. */
+  cpuLoadPct?: number;
+  memoryUsedMb?: number;
+  memoryTotalMb?: number;
+  memoryAvailableMb?: number;
+  memoryUsedPct?: number;
+  /** Real volumes the OS reported with a size; empty when none were. */
+  disks: NativeDiskInfo[];
+  batteryPct: number | null;
   isCharging: boolean | null;
-  audioEngineStatus: 'idle' | 'playing' | 'processing';
-  activeProcesses: number;
+  /** Only when a player actually reported it; undefined = never measured. */
+  audioEngineStatus?: 'idle' | 'playing' | 'processing';
+  activeProcesses?: number;
+  /** Propose-only pressure verdict, when memory or processor is tight. */
+  pressure?: string;
   uptimeSeconds: number;
   timestamp: number;
 }
 
-// Lightweight CPU estimation using scheduler yielding
-async function estimateCpuLoad(): Promise<number> {
-  const now = performance.now();
-  const start = now;
-  let count = 0;
-  // Spin for 10ms, count how many iterations we complete
-  while (performance.now() - start < 10) count++;
-  // Baseline calibration: ~5000 iterations = very low load, ~500 = very busy
-  // Clamp to 0-95
-  const pct = Math.max(0, Math.min(95, Math.round(100 - (count / 5000) * 100)));
-  return pct;
+/** Injectable native source, so tests supply real-shaped stats or none. */
+export type SystemStatsProvider = () => Promise<NativeSystemStats | null>;
+
+/**
+ * The native stats, or null outside the desktop app. The bridge is imported
+ * only after the Tauri check, so a plain browser and the Node tests never
+ * load Tauri code just to be told there is nothing to measure.
+ */
+export async function fetchNativeSystemStats(): Promise<NativeSystemStats | null> {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return null;
+  try {
+    const { Bridge } = await import('../../../core/bridge');
+    return await Bridge.systemStats();
+  } catch {
+    return null;
+  }
 }
 
-let _prevNetworkStats: { rx: number; tx: number; ts: number } | null = null;
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** A percentage only when it is a real one. */
+const percent = (v: unknown): number | undefined => (finite(v) && v >= 0 && v <= 100 ? v : undefined);
+/** Bytes only when positive; zero from the OS means "not exposed". */
+const bytes = (v: unknown): number | undefined => (finite(v) && v > 0 ? v : undefined);
+/** Free space may really be zero — that is the most important reading there is. */
+const freeBytes = (v: unknown): number | undefined => (finite(v) && v >= 0 ? v : undefined);
+const mb = (v: number | undefined): number | undefined =>
+  (v === undefined ? undefined : Math.round(v / 1_048_576));
 
-async function getNetworkKbps(): Promise<{ rx: number; tx: number }> {
-  // navigator.connection exists in some browsers; for desktop Tauri we fall back to 0
-  const now = Date.now();
-  if (_prevNetworkStats === null) {
-    _prevNetworkStats = { rx: 0, tx: 0, ts: now };
-    return { rx: 0, tx: 0 };
+export const TIGHT_MEMORY_BYTES = 2 * 1024 ** 3;
+export const VERY_TIGHT_MEMORY_BYTES = 1024 ** 3;
+
+/**
+ * One plain verdict when the machine is under pressure, otherwise undefined.
+ * Propose-only by construction: it suggests the user close something and
+ * says Kevo will not. Nothing here kills, closes or downsizes anything —
+ * the apps open on a small laptop are usually open on purpose, and a
+ * companion that closes them to make room for itself has the job backwards.
+ */
+export function systemPressureVerdict(stats: NativeSystemStats | null | undefined): string | undefined {
+  if (!stats) return undefined;
+  const available = freeBytes(stats.memoryAvailableBytes);
+  const total = bytes(stats.memoryTotalBytes);
+  const cpu = percent(stats.cpuUsagePercent);
+  const lines: string[] = [];
+  if (available !== undefined && total !== undefined && available <= total) {
+    if (available < VERY_TIGHT_MEMORY_BYTES) {
+      lines.push('Memory is very tight, so the local model may page and answer slowly.');
+    } else if (available < TIGHT_MEMORY_BYTES) {
+      lines.push('Memory is tight, so the local model has little room.');
+    }
   }
-  const elapsed = (now - _prevNetworkStats.ts) / 1000;
-  if (elapsed < 0.5) return { rx: _prevNetworkStats.rx, tx: _prevNetworkStats.tx };
-  // In a real app, integrate with Tauri system-info plugin
-  // Here we return synthetic data that moves realistically
-  const rx = Math.round(50 + Math.random() * 200);
-  const tx = Math.round(10 + Math.random() * 50);
-  _prevNetworkStats = { rx, tx, ts: now };
-  return { rx, tx };
+  if (cpu !== undefined && cpu >= 90) lines.push('The processor is nearly fully busy.');
+  if (lines.length === 0) return undefined;
+  lines.push('Closing something you are not using would help; I will not close anything myself.');
+  return lines.join(' ');
+}
+
+/** Volumes the OS really sized, in its own order. */
+export function realDisks(stats: NativeSystemStats | null | undefined): NativeDiskInfo[] {
+  if (!Array.isArray(stats?.disks)) return [];
+  return stats.disks.filter((d) => d && bytes(d.totalBytes) !== undefined
+    && finite(d.availableBytes) && d.availableBytes >= 0 && d.availableBytes <= d.totalBytes
+    && typeof d.mountPoint === 'string' && d.mountPoint.length > 0);
+}
+
+/**
+ * The volume a status line should name: the system volume when the OS lists
+ * one (`C:\\` or `/`), otherwise the largest real one. Undefined when no
+ * volume was measured.
+ */
+export function mainDisk(stats: NativeSystemStats | null | undefined): NativeDiskInfo | undefined {
+  const disks = realDisks(stats);
+  return disks.find((d) => /^c:[\\/]?$/i.test(d.mountPoint) || d.mountPoint === '/')
+    ?? [...disks].sort((a, b) => b.totalBytes - a.totalBytes)[0];
 }
 
 async function getBatteryInfo(): Promise<{ pct: number | null; charging: boolean | null }> {
@@ -57,84 +124,74 @@ async function getBatteryInfo(): Promise<{ pct: number | null; charging: boolean
   }
   try {
     const batt = await (navigator as any).getBattery();
-    return {
-      pct: Math.round(batt.level * 100),
-      charging: batt.charging,
-    };
+    if (!finite(batt?.level)) return { pct: null, charging: null };
+    return { pct: Math.round(batt.level * 100), charging: typeof batt.charging === 'boolean' ? batt.charging : null };
   } catch {
     return { pct: null, charging: null };
   }
 }
 
-function getMemoryInfo(): { usedMb: number; totalMb: number } {
-  if (typeof performance !== 'undefined' && (performance as any).memory) {
-    const mem = (performance as any).memory;
-    return {
-      usedMb: Math.round(mem.usedJSHeapSize / 1_048_576),
-      totalMb: Math.round(mem.jsHeapSizeLimit / 1_048_576),
-    };
-  }
-  // Node.js fallback (access via globalThis without type errors in browser tsconfig)
-  const proc = (globalThis as any).process;
-  if (proc && typeof proc.memoryUsage === 'function') {
-    const mu = proc.memoryUsage();
-    return {
-      usedMb: Math.round(mu.heapUsed / 1_048_576),
-      totalMb: Math.round(mu.heapTotal / 1_048_576),
-    };
-  }
-  return { usedMb: 64, totalMb: 512 };
-}
-
-/** Check audio engine status by inspecting any active AudioContext. */
+/**
+ * Audio status only from a flag a player actually set. Nothing in
+ * production sets it today, so an unset (or unknown) flag is undefined —
+ * "idle" here used to be invented, then spoken as "No audio is playing"
+ * under a Verified badge even when nothing at all had been measured.
+ */
 function detectAudioEngineStatus(): SystemTelemetry['audioEngineStatus'] {
-  // Check the shared flag first — set by setAudioEngineStatus() / music-hub.
-  // This works in both browser and Node environments.
   const flag = (globalThis as any).__anfAudioEngineStatus as string | undefined;
-  if (flag === 'playing' || flag === 'processing') return flag;
-  // In environments without AudioContext there's nothing else to inspect.
-  if (typeof AudioContext === 'undefined') return 'idle';
-  return 'idle';
+  return flag === 'idle' || flag === 'playing' || flag === 'processing' ? flag : undefined;
 }
 
-let _startTime = Date.now();
+const _startTime = Date.now();
 
-/** Fetch a snapshot of system telemetry. Async due to battery API. */
-export async function fetchSystemTelemetry(): Promise<SystemTelemetry> {
-  const [cpuLoadPct, network, battery] = await Promise.all([
-    estimateCpuLoad(),
-    getNetworkKbps(),
+/**
+ * A snapshot of what was really measured. A failed or absent native source
+ * leaves every host field undefined rather than filling the shape in.
+ */
+export async function fetchSystemTelemetry(
+  provider: SystemStatsProvider = fetchNativeSystemStats,
+): Promise<SystemTelemetry> {
+  const [stats, battery] = await Promise.all([
+    provider().catch(() => null),
     getBatteryInfo(),
   ]);
-  const mem = getMemoryInfo();
+  const total = bytes(stats?.memoryTotalBytes);
+  const used = bytes(stats?.memoryUsedBytes);
+  const available = freeBytes(stats?.memoryAvailableBytes);
+  const within = (v: number | undefined) =>
+    (v !== undefined && total !== undefined && v <= total ? v : undefined);
   return {
-    cpuLoadPct,
-    memoryUsedMb: mem.usedMb,
-    memoryTotalMb: mem.totalMb,
-    memoryUsedPct: mem.totalMb > 0 ? Math.round((mem.usedMb / mem.totalMb) * 100) : 0,
-    networkRxKbps: network.rx,
-    networkTxKbps: network.tx,
+    cpuLoadPct: percent(stats?.cpuUsagePercent),
+    memoryUsedMb: mb(within(used)),
+    memoryTotalMb: mb(total),
+    memoryAvailableMb: mb(within(available)),
+    memoryUsedPct: total === undefined ? undefined : percent(stats?.memoryUsagePercent),
+    disks: realDisks(stats),
     batteryPct: battery.pct,
     isCharging: battery.charging,
     audioEngineStatus: detectAudioEngineStatus(),
-    activeProcesses: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 4 : 4,
+    activeProcesses: finite(stats?.processCount) && stats.processCount > 0 ? stats.processCount : undefined,
+    pressure: systemPressureVerdict(stats),
     uptimeSeconds: Math.round((Date.now() - _startTime) / 1000),
     timestamp: Date.now(),
   };
 }
 
-/** Convenience: set audio engine status from outside (called by music-hub). */
+/** A player reports its real status here; undefined clears it back to unmeasured. */
 export function setAudioEngineStatus(status: SystemTelemetry['audioEngineStatus']): void {
-  (globalThis as any).__anfAudioEngineStatus = status;
+  if (status === undefined) delete (globalThis as any).__anfAudioEngineStatus;
+  else (globalThis as any).__anfAudioEngineStatus = status;
 }
 
 /**
- * Event-gated telemetry updates. Pauses while the document is hidden or the
- * optional visibility target is off-screen — avoids forever polling (Gemini audit).
+ * Event-gated status updates. Pauses while the document is hidden or the
+ * optional visibility target is off-screen — avoids forever polling (Gemini
+ * audit). The default is 5 s: a real native sample is not free, and a status
+ * line nobody is watching change does not need to change twice a second.
  */
 export function startTelemetryPolling(
   onUpdate: (t: SystemTelemetry) => void,
-  intervalMs = 2000,
+  intervalMs = 5000,
   visibilityTarget?: HTMLElement | null,
 ): () => void {
   let active = true;

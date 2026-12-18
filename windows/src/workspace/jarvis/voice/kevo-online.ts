@@ -37,3 +37,43 @@ export function parseOnlineLookupsSwitch(lower: string): boolean | null {
   const word = m[1] ?? m[2] ?? m[3];
   return word === 'on' || word === 'enable' || word === 'allow';
 }
+
+/**
+ * The line every price carries. AnF has no buy, sell, trade, order or
+ * transfer tool, the guard refuses those names outright, and price results
+ * are kept out of the model tool loop — so a price can never come back as a
+ * synthesised "you should sell". This says the same thing to the user, in
+ * the answer itself, where a reel's Jarvis would have given the call.
+ */
+export const FINANCIAL_PRICE_BOUNDARY =
+  'Read-only price only: I do not buy, sell or trade, and I do not recommend buying or selling.';
+
+/**
+ * When a price is from, in UTC so it means the same thing everywhere: the
+ * source's own timestamp when it sent a plausible one, otherwise the moment
+ * AnF checked, labelled as such. A price with no time invites being read as
+ * live forever.
+ */
+export function priceTimeLine(source: string, sourceUnixSeconds: unknown, nowMs: number): string {
+  const stamp = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const ms = typeof sourceUnixSeconds === 'number' && Number.isFinite(sourceUnixSeconds)
+    ? sourceUnixSeconds * 1000 : NaN;
+  // Plausible: after 2000 and not from the future beyond a clock's slack.
+  return Number.isFinite(ms) && ms > 946_684_800_000 && ms <= nowMs + 300_000
+    ? `Source: ${source}, as of ${stamp(ms)}.`
+    : `Source: ${source}, checked ${stamp(nowMs)}.`;
+}
+
+/**
+ * A price change as it will actually be spoken, or undefined when it is not
+ * one. The guard is on the ROUNDED value, not only the raw one: a price above
+ * zero cannot have fallen 100% or more, and -99.99% passed a raw `> -100`
+ * check only to be read out as "-100.0%". A change that rounds to zero is
+ * spoken as plain zero, never "+0.0" or "-0.0".
+ */
+export function spokenPriceChangePct(value: unknown, digits: number): string | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= -100) return undefined;
+  const rounded = Number(value.toFixed(digits));
+  if (rounded <= -100) return undefined;
+  return rounded === 0 ? (0).toFixed(digits) : `${rounded > 0 ? '+' : ''}${rounded.toFixed(digits)}`;
+}

@@ -63,7 +63,7 @@ describe('Kevo Phase 7.1: Real Workspace Data & Elimination of Fabricated Metric
 
     const vaultChunk = briefing.chunks.find(c => c.agentName === 'Knowledge (Vault)');
     assert.ok(vaultChunk);
-    assert.ok(vaultChunk.greeting.includes('42 notes indexed'));
+    assert.ok(vaultChunk.greeting.includes('42 notes.'));
     assert.ok(vaultChunk.details.some(d => d.includes('5 notes modified')));
     assert.ok(vaultChunk.details.some(d => d.includes('encrypted')));
 

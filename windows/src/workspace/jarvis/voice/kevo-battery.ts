@@ -2,9 +2,15 @@
  * Battery / system status by voice: "how much battery?", "battery level",
  * "system status", "how much free space".
  *
- * Local only: the Web Battery API, `navigator.storage.estimate()`,
- * `navigator.deviceMemory`, and AnF's own session uptime. Anything the
- * platform does not expose is reported as not available — never invented.
+ * Local only: in the desktop app the native Rust stats (sampled processor
+ * use, real memory free, the real system volume), the Web Battery API and
+ * AnF's own session uptime. In a plain browser, where none of that is
+ * exposed, it says so and falls back to the labelled approximations
+ * (`navigator.storage.estimate()`, `navigator.deviceMemory`). Anything the
+ * platform does not expose is reported as not available — never invented,
+ * and no temperature is claimed: none is trustworthy on the target laptop.
+ * Tight memory gets a propose-only verdict; Kevo never closes the user's
+ * apps to make room for itself.
  *
  * Canonical pick: `grok/kevo-news-battery-pomodoro` (its `kevo-battery.ts`
  * used the real Web Battery API). The `kevo-system-status.ts` from
@@ -15,6 +21,9 @@
  * free space, because the browser exposes nothing else.
  */
 import { bareRequest } from './kevo-fun';
+import {
+  fetchNativeSystemStats, mainDisk, systemPressureVerdict, type NativeSystemStats,
+} from '../connectors/system-connector';
 
 /** Injectable platform surface, so tests can supply real-shaped fakes. */
 export interface SystemEnv {
@@ -24,6 +33,8 @@ export interface SystemEnv {
   storageEstimate?: () => Promise<{ quota?: number; usage?: number } | null>;
   /** `navigator.deviceMemory`: approximate RAM in GB, or undefined. */
   deviceMemory?: number;
+  /** Native host stats, or null where the platform exposes none. */
+  systemStats?: () => Promise<NativeSystemStats | null>;
   /** Milliseconds the app session started; used for the honest session-uptime line. */
   sessionStartedAtMs?: number;
   nowMs?: () => number;
@@ -38,6 +49,7 @@ function defaultEnv(): SystemEnv {
     getBattery: typeof nav?.getBattery === 'function' ? () => nav.getBattery() : undefined,
     storageEstimate: typeof nav?.storage?.estimate === 'function' ? () => nav.storage.estimate() : undefined,
     deviceMemory: typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : undefined,
+    systemStats: fetchNativeSystemStats,
     sessionStartedAtMs: sessionStartedAt,
     nowMs: () => Date.now(),
   };
@@ -92,25 +104,72 @@ export async function getBatteryStatus(env: SystemEnv = defaultEnv()): Promise<s
   }
 }
 
+/** "C:" from `C:\\`, "the main disk" for `/`, the mount point otherwise. */
+function diskName(mountPoint: string): string {
+  if (mountPoint === '/') return 'the main disk';
+  const drive = /^([a-z]):[\\/]?$/i.exec(mountPoint);
+  return drive ? `${drive[1].toUpperCase()}:` : mountPoint;
+}
+
 /**
- * Full status: battery, storage free for AnF, approximate memory, session
- * uptime. Each part is included only when the platform really exposes it;
- * battery always gets a line (available or not), so a status answer never
- * silently omits it.
+ * The measured lines, or the honest absence of each. A partial reading stays
+ * partial: memory without a processor sample says the processor is not
+ * available rather than quietly dropping it, so silence is never mistaken
+ * for "fine".
+ */
+function nativeStatusLines(stats: NativeSystemStats): string[] {
+  const lines: string[] = [];
+  const total = stats.memoryTotalBytes;
+  const available = stats.memoryAvailableBytes;
+  if (Number.isFinite(total) && total > 0 && Number.isFinite(available) && available >= 0 && available <= total) {
+    lines.push(`${formatGb(available)} of memory free, out of ${formatGb(total)}.`);
+  } else {
+    lines.push('Memory use is not available.');
+  }
+  const cpu = stats.cpuUsagePercent;
+  lines.push(typeof cpu === 'number' && Number.isFinite(cpu) && cpu >= 0 && cpu <= 100
+    ? `Processor ${Math.round(cpu)} percent busy.`
+    : 'Processor use is not available.');
+  const disk = mainDisk(stats);
+  lines.push(disk
+    ? `${formatGb(disk.availableBytes)} free on ${diskName(disk.mountPoint)}.`
+    : 'Disk space is not available.');
+  const pressure = systemPressureVerdict(stats);
+  if (pressure) lines.push(pressure);
+  return lines;
+}
+
+/**
+ * Full status: battery, then measured memory/processor/disk with a
+ * propose-only pressure verdict, then session uptime. Where no native
+ * measurement exists it says exactly that and only then adds the labelled
+ * browser approximations — the two are never mixed, because "storage free
+ * for AnF" beside a real volume reads as a second, contradicting disk.
  */
 export async function getSystemStatus(env: SystemEnv = defaultEnv()): Promise<string> {
   const parts: string[] = [];
   parts.push(await getBatteryStatus(env));
+  let stats: NativeSystemStats | null = null;
   try {
-    const est = await env.storageEstimate?.();
-    if (est && typeof est.quota === 'number' && typeof est.usage === 'number' && est.quota > est.usage) {
-      parts.push(`About ${formatGb(est.quota - est.usage)} of storage free for AnF.`);
-    }
+    stats = (await env.systemStats?.()) ?? null;
   } catch {
-    // Storage estimate failing is not an error to speak: the line is just omitted.
+    stats = null;
   }
-  if (typeof env.deviceMemory === 'number' && env.deviceMemory > 0) {
-    parts.push(`About ${env.deviceMemory} gigabytes of memory.`);
+  if (stats) {
+    parts.push(...nativeStatusLines(stats));
+  } else {
+    parts.push('Real memory, processor and disk use are not available here.');
+    try {
+      const est = await env.storageEstimate?.();
+      if (est && typeof est.quota === 'number' && typeof est.usage === 'number' && est.quota > est.usage) {
+        parts.push(`About ${formatGb(est.quota - est.usage)} of storage free for AnF.`);
+      }
+    } catch {
+      // Storage estimate failing is not an error to speak: the line is just omitted.
+    }
+    if (typeof env.deviceMemory === 'number' && env.deviceMemory > 0) {
+      parts.push(`About ${env.deviceMemory} gigabytes of memory.`);
+    }
   }
   if (typeof env.sessionStartedAtMs === 'number' && env.nowMs) {
     parts.push(`AnF has been open for ${formatUptime(env.nowMs() - env.sessionStartedAtMs)}.`);

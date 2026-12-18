@@ -7,7 +7,7 @@ import type { LookupFetch } from '../src/workspace/jarvis/voice/kevo-online';
 
 const mockFetch = (body: unknown, ok = true, status = 200): LookupFetch =>
   async (url: string) => {
-    assert.match(url, /^https:\/\/api\.coingecko\.com\/api\/v3\/simple\/price\?ids=(bitcoin|ethereum|solana|cardano|dogecoin|ripple)&vs_currencies=usd&include_24hr_change=true$/);
+    assert.match(url, /^https:\/\/api\.coingecko\.com\/api\/v3\/simple\/price\?ids=(bitcoin|ethereum|solana|cardano|dogecoin|ripple)&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true$/);
     return { ok, status, json: async () => body };
   };
 
@@ -23,7 +23,7 @@ describe('Kevo crypto prices: lookup', () => {
     assert.equal(eth.ok, true);
     assert.match(eth.speech, /Ethereum is currently \$1,441\.38 \(-1\.1% in 24h\), sir\./);
     const sol = await getCryptoPrice('solana', mockFetch({ solana: { usd: 120 } }));
-    assert.equal(sol.speech, 'Solana is currently $120, sir.');
+    assert.match(sol.speech, /^Solana is currently \$120, sir\. Source: CoinGecko, checked .* UTC\. Read-only price only:/);
   });
 
   it('refuses unknown coins honestly instead of guessing', async () => {

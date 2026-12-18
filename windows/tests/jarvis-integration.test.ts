@@ -70,8 +70,8 @@ describe('Kevo Full Integration', () => {
     const telemetry = await fetchSystemTelemetry();
     const exec = new JarvisExecutive();
     const briefing = await exec.generateBriefing();
-    // Verify telemetry is sane
-    assert.ok(telemetry.cpuLoadPct >= 0);
+    // No native source in Node: unavailable, never an invented figure.
+    assert.equal(telemetry.cpuLoadPct, undefined);
     // Verify briefing references key metrics
     assert.ok(briefing.fullText.length > 50);
     // Combined pipeline didn't throw

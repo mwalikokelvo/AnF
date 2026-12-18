@@ -3,7 +3,7 @@
  * Local only, from the recent turn history. No network.
  */
 
-import { getJarvisHistory, type JarvisTurn } from './jarvis-memory';
+import { getJarvisHistory, redactPriceTurns, type JarvisTurn } from './jarvis-memory';
 import { bareRequest } from './kevo-fun';
 
 /** Detects a request for a short spoken summary of the last few turns. */
@@ -17,7 +17,8 @@ export function isRecapRequest(lower: string): boolean {
 /** Builds a short spoken summary of the most recent user and assistant turns. */
 export function formatRecap(turns: JarvisTurn[] = getJarvisHistory(8)): string {
   if (!turns.length) return 'We have not said anything yet, sir.';
-  const recent = turns.slice(-6);
+  // A loop tool reads this into the model prompt: never a price, even an old stored one.
+  const recent = redactPriceTurns(turns).slice(-6);
   const lines = recent.map((t) => {
     const who = t.role === 'user' ? 'You' : 'I';
     const text = t.text.replace(/\s+/g, ' ').trim().replace(/[.]+$/, '');

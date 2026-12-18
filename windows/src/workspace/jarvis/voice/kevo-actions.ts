@@ -969,22 +969,18 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       properties: {},
     },
     execute: async (_args: unknown, ctx: JarvisActionContext) => {
-      if (ctx.getBriefing) {
-        const b = await ctx.getBriefing();
-        return {
-          handled: true,
-          actionName: 'briefing',
-          speechReply: b || 'All systems are operating normally, sir.',
-          status: 'success',
-          verified: true,
-        };
+      const b = ctx.getBriefing ? await ctx.getBriefing() : '';
+      if (b) {
+        return { handled: true, actionName: 'briefing', speechReply: b, status: 'success', verified: true };
       }
+      // Nothing measured is said as such, never dressed as "nominal".
       return {
         handled: true,
         actionName: 'briefing',
-        speechReply: 'Good morning, sir. All systems nominal.',
-        status: 'success',
-        verified: true,
+        speechReply: 'The briefing is not available, sir. Nothing was measured for it.',
+        status: 'failure',
+        verified: false,
+        reason: 'BRIEFING_UNAVAILABLE',
       };
     },
   },
@@ -1537,7 +1533,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'crypto_price',
-    description: 'Reports the current USD price of a major cryptocurrency via CoinGecko (online, when online lookups are on).',
+    description: 'Reports the current USD price of a major cryptocurrency via CoinGecko, with source and time (online, when online lookups are on). Read-only: never buys, sells, trades or recommends a trade.',
     parameters: {
       type: 'object',
       properties: {
@@ -1568,7 +1564,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'stock_quote',
-    description: 'Reports the latest stock quote for a ticker symbol via Yahoo Finance (online, when online lookups are on).',
+    description: 'Reports the latest stock quote for a ticker symbol via Yahoo Finance, with source and time (online, when online lookups are on). Read-only: never buys, sells, trades or recommends a trade.',
     parameters: {
       type: 'object',
       properties: {

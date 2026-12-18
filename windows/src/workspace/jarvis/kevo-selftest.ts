@@ -9,7 +9,7 @@
  * - Output saved to ~/AnF-Kevo/selftest-<version>.json with home paths as ~
  */
 
-import { Bridge } from '../../core/bridge';
+import { Bridge, type NativeSystemStats } from '../../core/bridge';
 import type { JarvisVoiceAgent } from './voice/jarvis-voice-agent';
 import type { JarvisVoiceListener } from './voice/jarvis-voice-listener';
 import { KevoEarsListener } from './voice/kevo-ears-listener';
@@ -70,7 +70,7 @@ export interface KevoSelfTestReport {
   version: string;
   timestamp: string;
   result: 'pass' | 'fail' | 'could_not_start';
-  systemStats: Record<string, unknown> | null;
+  systemStats: NativeSystemStats | null;
   graphicsCard: string;
   device?: string;
   ramUsedMb?: number;
@@ -546,10 +546,12 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
   let ramUsedMb: number | undefined;
   const sysStats = await Bridge.systemStats();
   if (sysStats) {
-    const total = Number(sysStats.memory_total_bytes ?? 0);
-    const avail = Number(sysStats.memory_available_bytes ?? 0);
-    if (total > 0 && avail > 0) {
-      ramUsedMb = Math.round((total - avail) / (1024 * 1024));
+    // Rust sends camelCase; this read snake_case names that never existed, so
+    // the self-test's RAM figure was always silently missing. Used memory is
+    // measured natively now, not derived from total minus available.
+    const { memoryTotalBytes: total, memoryUsedBytes: used } = sysStats;
+    if (Number.isFinite(total) && total > 0 && Number.isFinite(used) && used > 0 && used <= total) {
+      ramUsedMb = Math.round(used / (1024 * 1024));
     }
   }
 

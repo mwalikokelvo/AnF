@@ -106,11 +106,19 @@ export function kevoActionRisk(name: string): KevoActionRisk | undefined {
  * and not ours to re-prompt), no dice or jokes (a second model call to
  * summarise a coin flip is latency for nothing), no clock. These are the
  * tools a "search my notes and summarise" request actually needs.
+ *
+ * No prices either (Dec 17, 2026): `crypto_price` and `stock_quote` used to
+ * be here, which meant a read-only price went back to the local model and
+ * could return as "you should sell" — a personalised trade call nobody
+ * qualified reviewed, synthesised from one number. A price is now spoken
+ * exactly as the deterministic lookup wrote it, with its source, its time
+ * and the no-trades boundary, and a synthesis request naming one simply
+ * does not open the loop.
  */
 const LOOP_DATA_TOOLS = new Set([
   'search_notes', 'recall_facts', 'briefing', 'wikipedia_summary',
   'define_word', 'convert_currency', 'today_in_history', 'news_headlines',
-  'hacker_news', 'crypto_price', 'stock_quote', 'sports_scores',
+  'hacker_news', 'sports_scores',
   'recommend_similar', 'playlist_list', 'listening_stats', 'audius_search',
   'podcast_search', 'radio_search', 'discover_music', 'battery_status',
   'system_status', 'list_reminders', 'list_shopping_list', 'list_alarms',
@@ -120,6 +128,53 @@ const LOOP_DATA_TOOLS = new Set([
 
 export function isLoopDataTool(name: string): boolean {
   return LOOP_DATA_TOOLS.has(name);
+}
+
+/**
+ * The read-only price lookups. Keeping them out of the tool loop was not
+ * enough on its own (independent review, Dec 17, 2026): the spoken price
+ * was recorded in conversation history, so the next turn fed it to the
+ * local model anyway, and `conversation_recap` — a loop tool — could read
+ * it back into the prompt. A price now never enters history at all: the
+ * turn is recorded as the placeholders below, which keep the shape of the
+ * exchange ("a price was asked for and read out") with no number, no
+ * asset and no model words. Short on purpose, so two lookups in a row
+ * never look like the stuck repeated answer history healing drops.
+ */
+const PRICE_ACTIONS = new Set(['crypto_price', 'stock_quote']);
+
+export function isKevoPriceAction(name: string): boolean {
+  return PRICE_ACTIONS.has(name);
+}
+
+/** Joined action names too: "crypto_price+tell_time" still carried a price. */
+export function kevoActionIncludesPrice(actionName: string): boolean {
+  return actionName.split('+').some((n) => PRICE_ACTIONS.has(n.trim()));
+}
+
+/**
+ * The deterministic price shapes themselves, with or without the boundary
+ * line. Action names alone were not enough (re-review, Dec 17, 2026): a
+ * routine wrapping a price is `run_routine`, "say that again" is `repeat`,
+ * and both carry the number. Anything that persists speech — history, the
+ * on-disk log — checks the words, not just the name of the action.
+ */
+const PRICE_SPEECH = /Read-only price only:|\bis (?:currently|trading at) \$[\d,]+(?:\.\d+)?/;
+
+export function containsKevoPriceSpeech(text: string): boolean {
+  return PRICE_SPEECH.test(text);
+}
+
+export const KEVO_PRICE_HISTORY_USER = 'Asked for a price lookup.';
+export const KEVO_PRICE_HISTORY_ASSISTANT = 'Price read out; not kept in history.';
+
+/** What may be recorded for one answered turn: itself, or the placeholders. */
+export function kevoTurnForHistory(
+  actionName: string, userText: string, assistantText: string,
+): { user: string; assistant: string } {
+  return kevoActionIncludesPrice(actionName) || containsKevoPriceSpeech(assistantText)
+    ? { user: KEVO_PRICE_HISTORY_USER, assistant: KEVO_PRICE_HISTORY_ASSISTANT }
+    : { user: userText, assistant: assistantText };
 }
 
 export type KevoGuardVerdict =
@@ -133,7 +188,22 @@ export type KevoGuardVerdict =
  * host ("github.com") and a host with a port ("localhost:8765") still work
  * exactly as before.
  */
+/**
+ * Trading is not merely unclassified, it is refused by name, so a model that
+ * invents `sell_bitcoin` gets the real reason instead of a safety-class
+ * message, and a future tool with a trading name cannot be classified into
+ * existence without deleting this rule on purpose.
+ */
+const TRADE_ACTION = /(?:^|_)(?:buy|sell|trade|place_order|execute_order)(?:_|$)/i;
+
 export function guardKevoActionCall(name: string, args: unknown): KevoGuardVerdict {
+  if (TRADE_ACTION.test(name)) {
+    return {
+      ok: false,
+      reason: 'FINANCIAL_TRADE_REFUSED',
+      speechReply: 'I do not buy, sell or trade, sir, and I do not recommend buying or selling. I can read you a price with its source and time.',
+    };
+  }
   const risk = kevoActionRisk(name);
   if (!risk) {
     return {

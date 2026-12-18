@@ -37,6 +37,7 @@ import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isRecapRequest, formatRecap } from './kevo-recap';
 import { isRepeatRequest, lastAssistantReply } from './kevo-repeat';
 import { isStatusRequest, statusReply } from './kevo-status';
+import { kevoTurnForHistory } from './kevo-action-guard';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { fetchHackerNewsTop, isHackerNewsRequest } from './kevo-hacker-news';
@@ -189,7 +190,8 @@ export interface JarvisActionContext {
   searchVault?: (query: string) => Promise<string>;
   /** Optional access to workspace notes for vault telemetry. */
   notes?: any[];
-  getVaultNoteCount?: () => Promise<number> | number;
+  /** Null when the vault could not be read — never a measured zero. */
+  getVaultNoteCount?: () => Promise<number | null> | number | null;
   /** Opens an installed app by name; resolves to the name of the app it opened. */
   openApp?: (name: string) => Promise<string>;
   openQuickCapture?: () => void;
@@ -1956,18 +1958,19 @@ export class JarvisVoiceAgent {
 
     // 1. Briefing command
     if (lower.includes('briefing') || lower.includes('morning update') || lower.includes('status report')) {
-      if (this.context.getBriefing) {
-        const briefingSummary = await this.context.getBriefing();
-        return {
-          handled: true,
-          actionName: 'briefing',
-          speechReply: briefingSummary || 'Executive briefing ready, sir.',
-        };
+      const briefingSummary = this.context.getBriefing ? await this.context.getBriefing() : '';
+      if (briefingSummary) {
+        return { handled: true, actionName: 'briefing', speechReply: briefingSummary, status: 'success', verified: true };
       }
+      // No briefing source, or an empty one: nothing was measured, so no
+      // "nominal" and no "ready" — those were claims nobody had checked.
       return {
         handled: true,
         actionName: 'briefing',
-        speechReply: 'Good morning, sir. All systems nominal. Ready for your command.',
+        speechReply: 'The briefing is not available, sir. Nothing was measured for it.',
+        status: 'failure',
+        verified: false,
+        reason: 'BRIEFING_UNAVAILABLE',
       };
     }
 
@@ -2703,8 +2706,11 @@ export class JarvisVoiceAgent {
           // Evidence only: a broken local store must never cost the reply.
         }
         // Saved only once answered, so a question that was stopped never steers later answers.
-        appendJarvisTurn('user', text);
-        appendJarvisTurn('assistant', aiAnswer);
+        // A price turn is saved as placeholders only: history is the next
+        // turn's prompt and the recap's source, and a price belongs in neither.
+        const recorded = kevoTurnForHistory(aiAction, text, aiAnswer);
+        appendJarvisTurn('user', recorded.user);
+        appendJarvisTurn('assistant', recorded.assistant);
         const objResult = typeof aiResult === 'object' && aiResult ? aiResult : null;
         return {
           handled: objResult?.status ? objResult.status !== 'failure' : true,

@@ -74,8 +74,20 @@ export interface WorkspaceBriefingData {
   // Local workspace capabilities (real, verified)
   vault?: { totalNotes: number; recentNotes7d?: number; status?: string };
   reading?: { pendingItems: number; inProgress?: number; estimatedMinutesRemaining?: number };
-  schedule?: { remindersToday: number; nextReminderTime?: string; dailyBriefingScheduled?: boolean; dailyBriefingTime?: string };
-  system?: { audioEngineStatus?: string; activeTrack?: string; volume?: number; memoryUsedMb?: number };
+  /**
+   * `undefined` means nobody checked; `null` means checked and there is
+   * none (or, for the daily briefing, the read failed). The two must never
+   * be spoken the same way: an absent next reminder used to come out as
+   * "No immediate alarms pending" when no caller had looked at alarms.
+   */
+  schedule?: {
+    remindersToday: number;
+    nextReminderTime?: string | null;
+    nextAlarmTime?: string | null;
+    dailyBriefingScheduled?: boolean | null;
+    dailyBriefingTime?: string;
+  };
+  system?: { audioEngineStatus?: string; activeTrack?: string; volume?: number; memoryUsedMb?: number; cpuLoadPct?: number };
 
   // External telemetry (rendered only if provided and not demo, unless includeDemo is explicitly true)
   revenue?: { mrr: number; newCustomers7d: number; activeSubscribers: number; isDemo?: boolean };
@@ -83,6 +95,45 @@ export interface WorkspaceBriefingData {
   support?: { greeting: string; summary: { open: number; autoResolved: number; satisfactionScore: number }; recommendation: string; isDemo?: boolean };
   developer?: { greeting: string; health: { buildStatus: string; testsPassing: number; testsTotal: number }; recommendation: string; isDemo?: boolean };
   content?: { greeting: string; metrics: { videosPostedThisWeek: number; organicReachEstimate: number }; recommendation: string; isDemo?: boolean };
+}
+
+/** "7:00 AM today", "7:00 AM tomorrow", "7:00 AM on December 21" — an alarm's day is the point. */
+function whenLabel(at: number, now: number): string {
+  const day = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const time = new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  if (days === 0) return `${time} today`;
+  if (days === 1) return `${time} tomorrow`;
+  return `${time} on ${new Date(at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;
+}
+
+/**
+ * The schedule part of a briefing, measured from the reminders actually
+ * read — alarms included (a reminder whose message starts with "Alarm: ",
+ * see kevo-alarm.ts) and the daily briefing from the same read, so there is
+ * no second read to fail quietly into "not scheduled". `null` in means the
+ * read failed or was stale: no schedule at all, never a measured zero.
+ */
+export function scheduleBriefingData(
+  reminders: Array<{ message: string; trigger_at: number; fired?: boolean; recurring?: string }> | null,
+  now = Date.now(),
+): WorkspaceBriefingData['schedule'] {
+  if (reminders == null) return undefined;
+  const open = reminders.filter((r) => !r.fired);
+  const start = new Date(now); start.setHours(0, 0, 0, 0);
+  const end = new Date(now); end.setHours(23, 59, 59, 999);
+  const next = (list: typeof open) => {
+    const at = list.filter((r) => r.trigger_at >= now).sort((a, b) => a.trigger_at - b.trigger_at)[0]?.trigger_at;
+    return at == null ? null : whenLabel(at, now);
+  };
+  const briefing = open.find((r) => r.recurring === 'daily' && r.message.toLowerCase().includes('briefing'));
+  return {
+    remindersToday: open.filter((r) => r.trigger_at >= start.getTime() && r.trigger_at <= end.getTime()).length,
+    nextReminderTime: next(open.filter((r) => !r.message.startsWith('Alarm: '))),
+    nextAlarmTime: next(open.filter((r) => r.message.startsWith('Alarm: '))),
+    dailyBriefingScheduled: !!briefing,
+    dailyBriefingTime: briefing?.message.match(/\(([^)]+)\)/)?.[1],
+  };
 }
 
 function formatTime(): string {
@@ -105,7 +156,7 @@ function formatDate(): string {
 function buildFullText(greeting: string, chunks: AgentBriefingChunk[]): string {
   const parts = [greeting, ''];
   if (chunks.length === 0) {
-    parts.push('All systems nominal. No pending alerts or tasks.');
+    parts.push('Nothing was measured for this briefing.');
   } else {
     for (const chunk of chunks) {
       parts.push(chunk.greeting);
@@ -114,7 +165,7 @@ function buildFullText(greeting: string, chunks: AgentBriefingChunk[]): string {
       parts.push('');
     }
   }
-  parts.push('All systems standing by. What would you like me to handle first, sir?');
+  parts.push('What would you like me to handle first, sir?');
   return parts.filter(Boolean).join(' ');
 }
 
@@ -129,23 +180,32 @@ function buildSummary(chunks: AgentBriefingChunk[]): string {
       parts.push(`Vault: ${m ? m[1] : (chunk.verified ? '0' : 'not available')}`);
     } else if (chunk.agentName.includes('Reading')) {
       const m = chunk.greeting.match(/(\d+)\s+items?/i);
-      parts.push(`Reading: ${m ? m[1] : '0'}`);
+      parts.push(`Reading: ${m ? m[1] : (chunk.verified ? '0' : 'not available')}`);
     } else if (chunk.agentName.includes('Schedule')) {
       const m = chunk.greeting.match(/(\d+)\s+reminders?/i);
-      parts.push(`Reminders: ${m ? m[1] : '0'}`);
+      parts.push(`Reminders: ${m ? m[1] : (chunk.verified ? '0' : 'not available')}`);
     } else if (chunk.agentName.includes('System')) {
-      const m = chunk.greeting.match(/is\s+([a-z]+)/i);
-      parts.push(`System: ${chunk.verified ? (m ? m[1] : 'OK') : 'not available'}`);
+      // Only what the chunk measured: a track playing is "playing", never
+      // an unmeasured "OK" because no status word was found.
+      const m = chunk.greeting.match(/^Audio engine is (.+)\.$/);
+      const mem = `${chunk.greeting} ${chunk.details.join(' ')}`.match(/System memory used: (\d+) MB/);
+      const cpu = `${chunk.greeting} ${chunk.details.join(' ')}`.match(/Processor use: (\d+)%/);
+      parts.push(`System: ${!chunk.verified ? 'not available' : m ? m[1]
+        : chunk.greeting.startsWith('Now playing:') ? 'playing'
+        : mem ? `${mem[1]} MB used` : cpu ? `processor ${cpu[1]}%` : 'not available'}`);
     } else if (chunk.agentName === 'Revenue') {
       const m = chunk.greeting.match(/MRR at (\$[0-9,]+)/i);
       parts.push(m ? `MRR ${m[1]}` : 'Revenue');
     } else if (chunk.agentName === 'Developer') {
-      parts.push('Build ✅');
+      // The build's own status, failing included — never a tick by default.
+      const m = chunk.details.join(' ').match(/Build status: ([^.]+)\./);
+      parts.push(`Build: ${m ? m[1] : 'not available'}`);
     } else {
       parts.push(chunk.agentName);
     }
   }
-  return parts.length > 0 ? parts.join(' · ') : 'Workspace operational · All clear';
+  // The summary says what the full text says: nothing measured, not "all clear".
+  return parts.length > 0 ? parts.join(' · ') : 'Nothing was measured for this briefing';
 }
 
 export class JarvisExecutive {
@@ -198,28 +258,28 @@ export class JarvisExecutive {
       if (v?.totalNotes != null) {
         const totalNotes = v.totalNotes;
         const recent = v?.recentNotes7d;
-        const status = v?.status ?? 'operational';
+        const status = v?.status;
         chunks.push({
           agentName: 'Knowledge (Vault)',
-          greeting: totalNotes > 0
-            ? `Vault status: ${totalNotes} note${totalNotes === 1 ? '' : 's'} indexed.`
-            : 'Vault status: 0 notes indexed.',
+          // A count is all that was measured: not "indexed", no index
+          // ready, no knowledge base current.
+          greeting: `Vault: ${totalNotes} note${totalNotes === 1 ? '' : 's'}.`,
           details: [
-            recent != null
-              ? `${recent} note${recent === 1 ? '' : 's'} modified in the last 7 days.`
-              : 'Vault index is ready for search.',
-            `Vault health: ${status}.`,
+            ...(recent != null
+              ? [`${recent} note${recent === 1 ? '' : 's'} modified in the last 7 days.`]
+              : []),
+            ...(status ? [`Vault health: ${status}.`] : []),
           ],
           recommendation: totalNotes === 0
             ? 'Start by creating or importing your first knowledge note.'
-            : 'Knowledge base is current.',
+            : 'Ask me to search your notes when you need one.',
           verified: true,
         });
       } else {
         chunks.push({
           agentName: 'Knowledge (Vault)',
           greeting: 'Vault status: not available.',
-          details: ['Vault index not available.'],
+          details: ['Notes could not be counted.'],
           recommendation: 'Start by creating or importing your first knowledge note.',
           verified: false,
         });
@@ -227,7 +287,15 @@ export class JarvisExecutive {
     }
 
     // 2. Reading Queue Chunk (Verified Local Workspace Capability)
-    if (opts.includeReading) {
+    if (opts.includeReading && agentData?.reading?.pendingItems == null) {
+      chunks.push({
+        agentName: 'Reading Queue',
+        greeting: 'Reading queue: not available.',
+        details: ['Reading queue not available.'],
+        recommendation: 'Add new articles or books to build your queue.',
+        verified: false,
+      });
+    } else if (opts.includeReading) {
       const q = agentData?.reading;
       const pending = q?.pendingItems ?? 0;
       const inProgress = q?.inProgress ?? 0;
@@ -241,23 +309,32 @@ export class JarvisExecutive {
           inProgress > 0
             ? `${inProgress} item${inProgress === 1 ? '' : 's'} currently in progress.`
             : (pending > 0 ? 'Articles and books queued for offline reading.' : 'All reading queues are clear.'),
-          estMins != null
-            ? `Estimated reading time: ${estMins} minute${estMins === 1 ? '' : 's'}.`
-            : 'Queue is synchronized.',
+          ...(estMins != null
+            ? [`Estimated reading time: ${estMins} minute${estMins === 1 ? '' : 's'}.`]
+            : []),
         ],
         recommendation: pending > 0
-          ? 'Ready to resume your active reading session.'
+          ? 'Say read my queue when you want one read out.'
           : 'Add new articles or books to build your queue.',
         verified: true,
       });
     }
 
     // 3. Schedule & Reminders Chunk (Verified Local Workspace Capability)
-    if (opts.includeSchedule) {
+    if (opts.includeSchedule && agentData?.schedule?.remindersToday == null) {
+      chunks.push({
+        agentName: 'Schedule',
+        greeting: 'Schedule: not available.',
+        details: ['Reminders not available.'],
+        recommendation: 'Ask me to remind you about something and I will keep it here.',
+        verified: false,
+      });
+    } else if (opts.includeSchedule) {
       const s = agentData?.schedule;
       const remindersToday = s?.remindersToday ?? 0;
       const nextTime = s?.nextReminderTime;
-      const briefingScheduled = s?.dailyBriefingScheduled ?? false;
+      const nextAlarm = s?.nextAlarmTime;
+      const briefingScheduled = s?.dailyBriefingScheduled;
       const briefingTime = s?.dailyBriefingTime;
       chunks.push({
         agentName: 'Schedule',
@@ -265,38 +342,66 @@ export class JarvisExecutive {
           ? `Schedule: ${remindersToday} reminder${remindersToday === 1 ? '' : 's'} scheduled for today.`
           : 'Schedule: No reminders scheduled for today.',
         details: [
-          nextTime ? `Next reminder at ${nextTime}.` : 'No immediate alarms pending.',
-          briefingScheduled
-            ? `Daily briefing active for ${briefingTime || 'morning'}.`
-            : 'Daily briefing is not scheduled.',
+          nextTime === undefined ? 'Upcoming reminders: not checked.'
+            : nextTime ? `Next reminder at ${nextTime}.` : 'No upcoming reminders.',
+          nextAlarm === undefined ? 'Alarms: not checked.'
+            : nextAlarm ? `Next alarm at ${nextAlarm}.` : 'No alarms pending.',
+          briefingScheduled == null ? 'Daily briefing schedule: not available.'
+            : briefingScheduled
+              ? `Daily briefing active for ${briefingTime || 'morning'}.`
+              : 'Daily briefing is not scheduled.',
         ],
         recommendation: remindersToday > 0
           ? 'Stay on track with today’s commitments.'
-          : 'Schedule is clear for focused work.',
-        verified: true,
+          : 'Ask me to remind you about something and I will keep it here.',
+        // Verified only when every line above was actually measured.
+        verified: nextTime !== undefined && nextAlarm !== undefined && briefingScheduled != null,
       });
     }
 
-    // 4. System & Audio Chunk (Verified Local Workspace Capability)
+    // 4. System & Audio Chunk — whatever was really measured, and only that.
+    // Audio used to gate the whole chunk and arrive as an invented "idle",
+    // so unmeasured audio was spoken as "No audio is playing" under a
+    // Verified badge, and measured memory would have been dropped with it.
     if (opts.includeSystem) {
       const sys = agentData?.system;
-      if (sys?.audioEngineStatus != null || sys?.activeTrack != null) {
-        const audioStatus = sys.audioEngineStatus ?? 'idle';
-        const activeTrack = sys.activeTrack;
-        const vol = sys.volume;
-        const mem = sys.memoryUsedMb;
+      // Guarded here too, not only at the connector: an unknown status word
+      // or a NaN reading handed straight in is unmeasured, never Verified.
+      const audioStatus = ['idle', 'playing', 'processing'].includes(sys?.audioEngineStatus ?? '')
+        ? sys?.audioEngineStatus : undefined;
+      const activeTrack = sys?.activeTrack;
+      const reading = (v: number | undefined, max: number) =>
+        typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : undefined;
+      const vol = reading(sys?.volume, 1);
+      const mem = reading(sys?.memoryUsedMb, Number.MAX_SAFE_INTEGER);
+      const cpu = reading(sys?.cpuLoadPct, 100);
+      const measured = Boolean(audioStatus || activeTrack)
+        || mem != null || cpu != null || vol != null;
+      if (measured) {
+        const greeting = activeTrack
+          ? `Now playing: ${activeTrack}.`
+          : audioStatus ? `Audio engine is ${audioStatus}.`
+          : mem != null ? `System memory used: ${Math.round(mem)} MB.`
+          : cpu != null ? `Processor use: ${Math.round(cpu)}%.`
+          : `Playback volume: ${Math.round((vol ?? 0) * 100)}%.`;
         chunks.push({
           agentName: 'System & Audio',
-          greeting: activeTrack
-            ? `Now playing: ${activeTrack}.`
-            : `Audio engine is ${audioStatus}.`,
+          greeting,
           details: [
-            vol != null ? `Playback volume: ${Math.round(vol * 100)}%.` : 'Audio output ready.',
-            mem != null ? `Memory footprint: ${mem} MB.` : 'System resources operational.',
-          ],
-          recommendation: audioStatus === 'playing'
+            // Unmeasured audio is named, never "idle" or "no audio".
+            ...(!audioStatus && !activeTrack ? ['Audio status: not available.'] : []),
+            ...(vol != null ? [`Playback volume: ${Math.round(vol * 100)}%.`] : []),
+            // Real readings, measured natively, or said to be unavailable.
+            mem != null ? `System memory used: ${Math.round(mem)} MB.` : 'System memory: not available.',
+            ...(cpu != null ? [`Processor use: ${Math.round(cpu)}%.`] : []),
+          ].filter((d) => d !== greeting), // the card leads with it; do not speak it twice
+          recommendation: activeTrack || audioStatus === 'playing'
             ? 'Background audio active.'
-            : 'Speech and hearing subsystems standing by.',
+            : audioStatus === 'idle' ? 'No audio is playing.'
+            : audioStatus === 'processing' ? 'Audio processing is under way.'
+            : audioStatus ? 'Audio status as reported.'
+            : 'Audio status was not measured.',
+          // Something above was actually measured; the rest says so plainly.
           verified: true,
         });
       } else {
@@ -304,7 +409,7 @@ export class JarvisExecutive {
           agentName: 'System & Audio',
           greeting: 'System status: not available.',
           details: ['Telemetry data not available.'],
-          recommendation: 'Desktop audio and system services are standing by.',
+          recommendation: 'Say system status and I will measure what I can.',
           verified: false,
         });
       }
