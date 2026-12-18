@@ -1,0 +1,112 @@
+{
+  "tasks": [
+    {
+      "id": "spanish-launch-relaunch",
+      "intent": "AnFSpanish installs as a real Android app, reaches the foreground, shows named UI, and survives a relaunch without crashing.",
+      "oracle": {
+        "foreground_package": true,
+        "min_informative_nodes": 1,
+        "no_crash_since_start": true,
+        "pid_alive": true
+      },
+      "package": "com.alwaysnforever.anfspanish",
+      "steps": [
+        {
+          "do": "launch"
+        },
+        {
+          "do": "wait_foreground",
+          "timeout_s": 30
+        },
+        {
+          "do": "screenshot",
+          "label": "launch"
+        },
+        {
+          "do": "ui_dump",
+          "label": "launch"
+        },
+        {
+          "do": "relaunch"
+        },
+        {
+          "do": "wait_foreground",
+          "timeout_s": 30
+        },
+        {
+          "do": "screenshot",
+          "label": "relaunch"
+        },
+        {
+          "do": "ui_dump",
+          "label": "relaunch"
+        },
+        {
+          "do": "assert_no_crash"
+        }
+      ]
+    },
+    {
+      "id": "books-test-launch",
+      "intent": "The AnFBooks side-by-side test app reaches the foreground with named UI and no crash, without touching the real library.",
+      "oracle": {
+        "foreground_package": true,
+        "min_informative_nodes": 1,
+        "no_crash_since_start": true,
+        "pid_alive": true
+      },
+      "package": "com.thingsbook.library.test",
+      "steps": [
+        {
+          "do": "launch"
+        },
+        {
+          "do": "wait_foreground",
+          "timeout_s": 30
+        },
+        {
+          "do": "screenshot",
+          "label": "launch"
+        },
+        {
+          "do": "ui_dump",
+          "label": "launch"
+        },
+        {
+          "do": "assert_no_crash"
+        }
+      ]
+    },
+    {
+      "id": "anf-launch",
+      "intent": "Control task: AnF, whose emulator launch CI already proves, also passes this harness on a named device.",
+      "oracle": {
+        "foreground_package": true,
+        "min_informative_nodes": 1,
+        "no_crash_since_start": true,
+        "pid_alive": true
+      },
+      "package": "com.coucou.workspace",
+      "steps": [
+        {
+          "do": "launch"
+        },
+        {
+          "do": "wait_foreground",
+          "timeout_s": 30
+        },
+        {
+          "do": "screenshot",
+          "label": "launch"
+        },
+        {
+          "do": "ui_dump",
+          "label": "launch"
+        },
+        {
+          "do": "assert_no_crash"
+        }
+      ]
+    }
+  ]
+}
