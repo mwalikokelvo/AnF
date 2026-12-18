@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // @ts-expect-error plain ESM on purpose: the .learn CLI runs it with no build step
 import {
-  checkTurn, digestCases, evaluatePromotion, proposerView,
+  checkTurn, digestCases, digestText, evaluatePromotion, proposerView,
   resolvePromotion, vetoMemoryCandidates,
 } from '../../shared/domain/self-improvement.mjs';
 
@@ -18,9 +18,19 @@ const cases = [
   { id: 'plain-greeting', split: 'guard', exact: 'Morning.' },
 ];
 
+const lessonText = 'Subtract the drive and a ten minute buffer from the arrival time, then state the leave-by time first.';
+
 const good = (over: any = {}) => ({
   at: '2026-12-17T20:00:00Z',
-  proposal: { id: 'wake-lesson-1', surface: 'memory', proposerId: 'local-model', proposerFamily: 'qwen', seenCaseIds: ['wake-time'] },
+  // A lesson, so it carries the declared authorship evidence the gate now
+  // requires of every author: grounded in the visible case, exact text,
+  // named and dated approval (self-declared; review verifies it).
+  proposal: {
+    id: 'wake-lesson-1', surface: 'memory', kind: 'lesson', proposerId: 'local-model', proposerFamily: 'qwen',
+    seenCaseIds: ['wake-time'], authorKind: 'agent', sourceCaseIds: ['wake-time'],
+    candidateText: lessonText,
+    humanApproval: { textHash: digestText(lessonText), by: 'user', at: '2026-12-17T19:00:00Z' },
+  },
   frozenDigest: digestCases(cases),
   cases,
   run: {
