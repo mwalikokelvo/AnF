@@ -40,8 +40,9 @@ export async function getCryptoPrice(coin: string, fetchFn?: LookupFetch, timeou
     if (!res.ok) return { ok: false, speech: `The price service answered ${res.status}, sir.` };
     const data = (await res.json()) as Record<string, { usd?: number; usd_24h_change?: number; last_updated_at?: number }>;
     const info = data[id];
-    if (typeof info?.usd !== 'number') return { ok: false, speech: `No price data for ${id} right now, sir.` };
-    const change = info.usd_24h_change != null
+    // Finite and above zero, or it is not a price: -5 and 0 used to be read out as one.
+    if (typeof info?.usd !== 'number' || !Number.isFinite(info.usd) || info.usd <= 0) return { ok: false, speech: `No price data for ${id} right now, sir.` };
+    const change = typeof info.usd_24h_change === 'number' && Number.isFinite(info.usd_24h_change)
       ? ` (${info.usd_24h_change > 0 ? '+' : ''}${info.usd_24h_change.toFixed(1)}% in 24h)`
       : '';
     return {

@@ -41,11 +41,12 @@ export async function getStockQuote(symbol: string, fetchFn?: LookupFetch, timeo
       };
     };
     const meta = data.chart?.result?.[0]?.meta;
-    if (!meta || typeof meta.regularMarketPrice !== 'number') {
+    // Finite and above zero, or it is not a quote: 0 used to be read out as one.
+    if (!meta || typeof meta.regularMarketPrice !== 'number' || !Number.isFinite(meta.regularMarketPrice) || meta.regularMarketPrice <= 0) {
       return { ok: false, speech: `I could not find a quote for ${ticker}, sir. Check the ticker symbol.` };
     }
     const price = meta.regularMarketPrice;
-    const change = typeof meta.regularMarketChangePercent === 'number'
+    const change = typeof meta.regularMarketChangePercent === 'number' && Number.isFinite(meta.regularMarketChangePercent)
       ? ` (${meta.regularMarketChangePercent > 0 ? '+' : ''}${meta.regularMarketChangePercent.toFixed(2)}% today)`
       : '';
     const currency = meta.currency && meta.currency !== 'USD' ? ` ${meta.currency}` : '';

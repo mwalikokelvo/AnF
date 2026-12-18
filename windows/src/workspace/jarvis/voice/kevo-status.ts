@@ -10,5 +10,6 @@ export function isStatusRequest(lower: string): boolean {
 }
 
 export function statusReply(): string {
-  return 'I am running well and ready to help, sir.';
+  // Answering proves presence, not health: no measurement, no "running well".
+  return 'I am here and ready to help, sir. Say system status for the measured memory and processor.';
 }

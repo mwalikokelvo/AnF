@@ -653,12 +653,13 @@ mod open_app_tests {
         // either way a reported value is a real percentage, never a guess.
         for _ in 0..2 {
             let stats = build_system_stats();
+            // Not vacuous: the machine running this has processors and
+            // memory, so a reading that measured neither must fail here
+            // instead of passing every conditional below.
+            assert!(stats.cpu_cores > 0, "no processors measured");
+            assert!(stats.memory_total_bytes > 0, "no memory measured");
             if let Some(cpu) = stats.cpu_usage_percent {
                 assert!((0.0..=100.0).contains(&cpu), "cpu {cpu}");
-                assert!(stats.cpu_cores > 0);
-            }
-            if stats.memory_total_bytes == 0 {
-                assert_eq!(stats.memory_usage_percent, None);
             }
             for disk in &stats.disks {
                 if disk.total_bytes == 0 {

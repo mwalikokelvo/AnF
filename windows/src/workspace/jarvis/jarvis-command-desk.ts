@@ -131,17 +131,17 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
   async function refreshTeamCards(): Promise<void> {
     const [allReminders, telemetry, device] = await Promise.all([
-      listReminders().catch(() => []),
+      listReminders().catch(() => null),
       fetchSystemTelemetry().catch(() => null),
       Bridge.kevoModelDevice().catch(() => null),
     ]);
-    let pendingReading = 0;
+    let pendingReading: number | null = null;
     try { pendingReading = loadReadingQueue().length; } catch {}
     const vaultCount = options?.voiceActionContext?.getVaultNoteCount
       ? await options.voiceActionContext.getVaultNoteCount()
       : (options?.voiceActionContext?.notes?.length ?? 0);
-    const remindersCount = (allReminders as KevoReminder[]).length;
-    const sysStatus = telemetry?.audioEngineStatus ?? 'idle';
+    const remindersCount = allReminders == null ? null : (allReminders as KevoReminder[]).length;
+    const sysStatus = telemetry?.audioEngineStatus ?? 'not available';
 
     const cards = [
       createWorkspaceTeamCard({
@@ -158,7 +158,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         role: 'Queue & Reader',
         badge: '✓ Verified Local Data',
         metrics: [
-          { label: 'Queued', value: `${pendingReading}` },
+          { label: 'Queued', value: pendingReading == null ? 'not available' : `${pendingReading}` },
           { label: 'Format', value: 'Offline' },
         ],
       }),
@@ -167,7 +167,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         role: 'Reminders & Alarms',
         badge: '✓ Verified Local Data',
         metrics: [
-          { label: 'Active', value: `${remindersCount}` },
+          { label: 'Active', value: remindersCount == null ? 'not available' : `${remindersCount}` },
           { label: 'Store', value: 'Persistent' },
         ],
       }),
@@ -204,7 +204,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
   async function collectWorkspaceBriefingData(): Promise<WorkspaceBriefingData> {
     const [allReminders, dailySched, telemetry] = await Promise.all([
-      listReminders().catch(() => []),
+      listReminders().catch(() => null),
       getDailyBriefingSchedule().catch(() => null),
       fetchSystemTelemetry().catch(() => null),
     ]);
@@ -212,11 +212,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     startOfDay.setHours(0, 0, 0, 0);
     const endOfDay = new Date();
     endOfDay.setHours(23, 59, 59, 999);
-    const remindersToday = (allReminders as KevoReminder[]).filter(
+    const remindersToday = allReminders == null ? null : (allReminders as KevoReminder[]).filter(
       (r) => r.trigger_at >= startOfDay.getTime() && r.trigger_at <= endOfDay.getTime()
     ).length;
 
-    let pendingReading = 0;
+    let pendingReading: number | null = null;
     try {
       pendingReading = loadReadingQueue().length;
     } catch {}
@@ -225,8 +225,9 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
     return {
       vault: notes != null ? { totalNotes: notes.length, status: 'operational' } : undefined,
-      reading: { pendingItems: pendingReading },
-      schedule: {
+      // A failed read is not available, never a measured zero.
+      reading: pendingReading == null ? undefined : { pendingItems: pendingReading },
+      schedule: remindersToday == null ? undefined : {
         remindersToday,
         dailyBriefingScheduled: !!dailySched,
         dailyBriefingTime: dailySched?.message.match(/\(([^)]+)\)/)?.[1],

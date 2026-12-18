@@ -4,6 +4,7 @@
  * Backed by native Rust storage (`Bridge.kevoMemory*`) with localStorage fallback.
  */
 import { Bridge } from '../../../core/bridge';
+import { KEVO_PRICE_HISTORY_ASSISTANT, KEVO_PRICE_HISTORY_USER } from './kevo-action-guard';
 
 export type JarvisTurn = { role: 'user' | 'assistant'; text: string; at: number };
 
@@ -36,12 +37,33 @@ let memory: JarvisTurn[] = loadTurns();
 let localFacts: KevoFact[] = loadFacts();
 
 /**
+ * Prices recorded before they were kept out of history (Dec 17, 2026):
+ * the deterministic lookup shapes, with or without the boundary line.
+ * The price turn and the question before it become the same placeholders
+ * a new lookup records, so stored history, the recap and the next model
+ * prompt can none of them carry an old price.
+ */
+const PRICE_REPLY = /Read-only price only:|\bis (?:currently|trading at) \$[\d,]+(?:\.\d+)?/;
+
+export function redactPriceTurns(turns: JarvisTurn[]): JarvisTurn[] {
+  if (!turns.some((t) => t.role === 'assistant' && PRICE_REPLY.test(t.text))) return turns;
+  const out = turns.map((t) => ({ ...t }));
+  out.forEach((t, i) => {
+    if (t.role !== 'assistant' || !PRICE_REPLY.test(t.text)) return;
+    t.text = KEVO_PRICE_HISTORY_ASSISTANT;
+    if (out[i - 1]?.role === 'user') out[i - 1].text = KEVO_PRICE_HISTORY_USER;
+  });
+  return out;
+}
+
+/**
  * Kevo giving the same long answer twice in a row came from Kevo hearing itself (fixed 14 Nov 2026).
  * Such a history would steer every new answer, so it is dropped. Short repeated answers are normal.
  */
 export function healHistory(turns: JarvisTurn[]): JarvisTurn[] {
-  const answers = turns.filter((t) => t.role === 'assistant').map((t) => t.text);
-  return answers.some((text, i) => i > 0 && text.length > 80 && text === answers[i - 1]) ? [] : turns;
+  const safe = redactPriceTurns(turns);
+  const answers = safe.filter((t) => t.role === 'assistant').map((t) => t.text);
+  return answers.some((text, i) => i > 0 && text.length > 80 && text === answers[i - 1]) ? [] : safe;
 }
 
 function loadTurns(): JarvisTurn[] {

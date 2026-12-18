@@ -6,11 +6,18 @@ import {
 } from '../src/workspace/jarvis/connectors/system-connector';
 import { getSystemStatus } from '../src/workspace/jarvis/voice/kevo-battery';
 import { JarvisExecutive } from '../src/workspace/jarvis/jarvis-executive';
-import { guardKevoActionCall, isLoopDataTool } from '../src/workspace/jarvis/voice/kevo-action-guard';
+import {
+  guardKevoActionCall, isKevoPriceAction, isLoopDataTool, kevoActionIncludesPrice,
+  kevoTurnForHistory, KEVO_PRICE_HISTORY_ASSISTANT, KEVO_PRICE_HISTORY_USER,
+} from '../src/workspace/jarvis/voice/kevo-action-guard';
+import { clearJarvisHistory, getJarvisHistory, healHistory } from '../src/workspace/jarvis/voice/jarvis-memory';
+import { formatRecap } from '../src/workspace/jarvis/voice/kevo-recap';
+import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
+import { statusReply } from '../src/workspace/jarvis/voice/kevo-status';
 import { getCryptoPrice } from '../src/workspace/jarvis/voice/kevo-crypto';
 import { getStockQuote } from '../src/workspace/jarvis/voice/kevo-stocks';
 import { FINANCIAL_PRICE_BOUNDARY, priceTimeLine } from '../src/workspace/jarvis/voice/kevo-online';
-import { KEVO_ACTIONS } from '../src/workspace/jarvis/voice/kevo-actions';
+import { executeKevoAction, KEVO_ACTIONS } from '../src/workspace/jarvis/voice/kevo-actions';
 
 const MiB = 1_048_576;
 const GiB = 1024 ** 3;
@@ -227,5 +234,139 @@ describe('prices are read-only and never reach the model', () => {
     assert.equal(priceTimeLine('CoinGecko', asOf + 86_400, now), 'Source: CoinGecko, checked 2026-12-17 20:00 UTC.');
     assert.equal(priceTimeLine('CoinGecko', 0, now), 'Source: CoinGecko, checked 2026-12-17 20:00 UTC.');
     assert.match(FINANCIAL_PRICE_BOUNDARY, /do not buy, sell or trade.*do not recommend buying or selling/);
+  });
+});
+
+describe('review blockers: history, nominal claims, impossible prices', () => {
+  const priceSpeech = `Bitcoin is currently $47,424 (+1.5% in 24h), sir. Source: CoinGecko, as of 2026-12-17 19:14 UTC. ${FINANCIAL_PRICE_BOUNDARY}`;
+  const agent = (extra: object = {}) => new JarvisVoiceAgent({
+    switchView: () => {}, openApp: async (n: string) => n, openUrl: async () => {},
+    searchMusic: async () => true, ...extra,
+  } as any);
+
+  it('a price turn is placeholders in history, the next prompt and the recap', async () => {
+    clearJarvisHistory();
+    const histories: string[] = [];
+    let turn = 0;
+    const a = agent({
+      askAI: async (_q: string, o: any) => {
+        histories.push(JSON.stringify(o.history));
+        turn += 1;
+        return turn === 1
+          ? { text: priceSpeech, actionName: 'crypto_price+tell_time', status: 'success', verified: true }
+          : 'Black holes are very dense.';
+      },
+    });
+    const spoken = await a.processVoiceInput('Tell me about black holes.');
+    assert.equal(spoken.speechReply, priceSpeech, 'the user still hears the price');
+    assert.deepEqual(getJarvisHistory().map((t) => t.text), [KEVO_PRICE_HISTORY_USER, KEVO_PRICE_HISTORY_ASSISTANT]);
+    await a.processVoiceInput('Tell me about black holes please.');
+    assert.doesNotMatch(histories[1], /47,424|CoinGecko|\$/, 'next model prompt carries no price');
+    assert.doesNotMatch(formatRecap(), /47,424|CoinGecko/, 'recap loop tool carries no price');
+    clearJarvisHistory();
+  });
+
+  it('old stored price turns are redacted on heal and in a recap handed them directly', () => {
+    const old = [
+      { role: 'user' as const, text: 'bitcoin was $47,424, check it', at: 1 },
+      { role: 'assistant' as const, text: 'Bitcoin is currently $47,424, sir.', at: 2 },
+      { role: 'user' as const, text: 'and AAPL?', at: 3 },
+      { role: 'assistant' as const, text: `AAPL is trading at $349.46, sir. ${FINANCIAL_PRICE_BOUNDARY}`, at: 4 },
+      { role: 'user' as const, text: 'thanks, the note costs $5', at: 5 },
+      { role: 'assistant' as const, text: 'Noted, sir.', at: 6 },
+    ];
+    const healed = healHistory(old);
+    assert.deepEqual(healed.slice(0, 4).map((t) => t.text),
+      [KEVO_PRICE_HISTORY_USER, KEVO_PRICE_HISTORY_ASSISTANT, KEVO_PRICE_HISTORY_USER, KEVO_PRICE_HISTORY_ASSISTANT]);
+    assert.equal(healed[4].text, 'thanks, the note costs $5', 'ordinary money talk is not a lookup');
+    assert.doesNotMatch(formatRecap(old), /47,424|349\.46/);
+    assert.equal(kevoActionIncludesPrice('tell_time+stock_quote'), true);
+    assert.equal(kevoActionIncludesPrice('crypto_news'), false);
+    assert.equal(isKevoPriceAction('stock_quote'), true);
+    assert.deepEqual(kevoTurnForHistory('tell_time', 'q', 'a'), { user: 'q', assistant: 'a' });
+  });
+
+  it('model words beside a price are held, then dropped, in main', () => {
+    const main = readFileSync(new URL('../src/workspace/main.ts', import.meta.url), 'utf8');
+    assert.match(main, /streaming=attempt===limits\.length-1&&!prompt\.tools\.some\(t=>isKevoPriceAction/,
+      'no live streaming while a price lookup is on offer');
+    assert.match(main, /res\.tool_calls=res\.tool_calls\.filter\(c=>!isKevoPriceAction\(c\.name\)\|\|accepted\.tools\.some/,
+      'an unoffered price call never runs');
+    assert.match(main, /if\(!priceCall\)for\(const part of parts\)send\(part\);/);
+    assert.match(main, /const fullText = priceCall \? executed\.speechReply :/);
+    assert.match(main, /text: priceCall \? executed\.speechReply :/);
+  });
+
+  it('no briefing source, or an empty one, is unavailable and unverified in both paths', async () => {
+    for (const extra of [{}, { getBriefing: async () => '' }]) {
+      const voice = await agent(extra).processVoiceInput('Give me the briefing');
+      assert.match(voice.speechReply, /briefing is not available.*Nothing was measured/);
+      assert.equal(voice.verified, false);
+      assert.equal(voice.status, 'failure');
+      const action = await executeKevoAction('briefing', {}, { switchView: () => {}, ...extra } as any);
+      assert.match(action.speechReply, /briefing is not available.*Nothing was measured/);
+      assert.equal(action.verified, false);
+      assert.doesNotMatch(`${voice.speechReply} ${action.speechReply}`, /nominal|operating normally|all clear/i);
+    }
+    const real = await executeKevoAction('briefing', {}, { switchView: () => {}, getBriefing: async () => 'Vault: 3' } as any);
+    assert.equal(real.speechReply, 'Vault: 3');
+    assert.equal(real.verified, true);
+  });
+
+  it('empty and missing briefing data: summary matches full text, no invented zero', async () => {
+    const exec = new JarvisExecutive();
+    const empty = await exec.generateBriefing(
+      { includeVault: false, includeReading: false, includeSchedule: false, includeSystem: false }, {});
+    assert.equal(empty.summary, 'Nothing was measured for this briefing');
+    assert.match(empty.fullText, /Nothing was measured for this briefing\./);
+    const missing = await exec.generateBriefing({}, {});
+    assert.match(missing.fullText, /Reading queue: not available\./);
+    assert.match(missing.fullText, /Schedule: not available\./);
+    assert.match(missing.summary, /Reading: not available/);
+    assert.match(missing.summary, /Reminders: not available/);
+    for (const b of [empty, missing]) {
+      assert.doesNotMatch(`${b.fullText} ${b.summary}`,
+        /nominal|all clear|operational|operating normally|standing by|synchronized|queues are clear|No reminders|No pending/i);
+    }
+    assert.ok(missing.chunks.every((c) => c.verified === false));
+    const zero = await exec.generateBriefing({}, { reading: { pendingItems: 0 }, schedule: { remindersToday: 0 } });
+    assert.match(zero.fullText, /No pending items/);
+    assert.match(zero.summary, /Reading: 0/);
+    assert.doesNotMatch(statusReply(), /running well|nominal|healthy/i);
+  });
+
+  it('impossible prices are no data; an impossible change is simply left out', async () => {
+    for (const usd of [-5, 0, Number.NaN, Number.POSITIVE_INFINITY, '47424']) {
+      const r = await getCryptoPrice('bitcoin', (async () => ({
+        ok: true, status: 200, json: async () => ({ bitcoin: { usd } }),
+      })) as any);
+      assert.equal(r.ok, false, String(usd));
+      assert.doesNotMatch(r.speech, /\$/);
+    }
+    for (const price of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const r = await getStockQuote('AAPL', (async () => ({
+        ok: true, status: 200,
+        json: async () => ({ chart: { result: [{ meta: { regularMarketPrice: price } }], error: null } }),
+      })) as any);
+      assert.equal(r.ok, false, String(price));
+      assert.equal(r.price, undefined);
+    }
+    const crypto = await getCryptoPrice('bitcoin', (async () => ({
+      ok: true, status: 200, json: async () => ({ bitcoin: { usd: 47424, usd_24h_change: Number.NaN } }),
+    })) as any);
+    assert.equal(crypto.ok, true);
+    assert.doesNotMatch(crypto.speech, /NaN|24h/);
+    const stock = await getStockQuote('AAPL', (async () => ({
+      ok: true, status: 200,
+      json: async () => ({ chart: { result: [{ meta: { regularMarketPrice: 10, regularMarketChangePercent: Number.POSITIVE_INFINITY } }], error: null } }),
+    })) as any);
+    assert.equal(stock.ok, true);
+    assert.doesNotMatch(stock.speech, /Infinity|today\)/);
+  });
+
+  it('the Rust stats test cannot pass on a machine it measured nothing on', () => {
+    const rust = readFileSync(new URL('../src-tauri/src/kevo_system.rs', import.meta.url), 'utf8');
+    assert.match(rust, /assert!\(stats\.cpu_cores > 0, "no processors measured"\);/);
+    assert.match(rust, /assert!\(stats\.memory_total_bytes > 0, "no memory measured"\);/);
   });
 });

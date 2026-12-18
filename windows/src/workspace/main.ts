@@ -49,7 +49,7 @@ import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/vo
 import {getOpenAITools,selectKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
 import {createKevoLog} from './jarvis/kevo-log';
-import {guardKevoSpeech,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
+import {guardKevoSpeech,isKevoPriceAction,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
 import {runKevoToolLoop} from './jarvis/voice/kevo-tool-loop';
 import {kevoRunStatus,type KevoRunStatus} from './jarvis/kevo-run-status';
 import {listFacts,rememberFact,deleteFact,clearFacts} from './jarvis/voice/jarvis-memory';
@@ -540,9 +540,13 @@ const jarvisActionContext: JarvisActionContext = {
         for(const [attempt,limit] of limits.entries()){
           if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
           parts=[];
-          // Last attempt (or answer-only) cannot retry, so stream it live.
-          streaming=attempt===limits.length-1;
           const prompt=limit===KEVO_TOOL_LIMIT?first:await kevoPrompt(query,options?.history??[],limit);
+          // Last attempt (or answer-only) cannot retry, so stream it live —
+          // unless a price lookup is on offer. Model words spoken beside a
+          // price were never boundary-checked ("good time to sell" could
+          // land right before the number), so they are held until the calls
+          // are known and dropped if a price ran: deterministic speech only.
+          streaming=attempt===limits.length-1&&!prompt.tools.some(t=>isKevoPriceAction(t.function.name));
           if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
           accepted=prompt;
           const modelStarted=Date.now();
@@ -558,7 +562,11 @@ const jarvisActionContext: JarvisActionContext = {
           if(typeof res==='string'||options?.answerOnly||!needsBroaderTools(res))break;
         }
         if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
-        for(const part of parts)send(part);
+        // A price call nobody offered never runs: its model words may
+        // already have streamed, so no deterministic price may follow them.
+        if(typeof res!=='string'&&res.tool_calls)res.tool_calls=res.tool_calls.filter(c=>!isKevoPriceAction(c.name)||accepted.tools.some(t=>t.function.name===c.name));
+        const priceCall=typeof res!=='string'&&!options?.answerOnly&&!!res.tool_calls?.some(c=>isKevoPriceAction(c.name));
+        if(!priceCall)for(const part of parts)send(part);
         parts=[];
         if (typeof res === 'string'){trace('verdict',{verdict:'answered'});return res;}
         if (res.tool_calls && res.tool_calls.length > 0 && !options?.answerOnly) {
@@ -611,9 +619,9 @@ const jarvisActionContext: JarvisActionContext = {
           hudTool(res.tool_calls.map(c=>c.name).join(' + '));
           const executed = await executeKevoToolCalls(res.tool_calls, actionContext, send, span=>trace('tool',span));
           trace('verdict',{verdict:'action',tools:res.tool_calls.map(c=>c.name),status:executed.status});
-          const fullText = [res.text, executed.speechReply].filter(Boolean).join(' ').trim();
+          const fullText = priceCall ? executed.speechReply : [res.text, executed.speechReply].filter(Boolean).join(' ').trim();
           return {
-            text: fullText || executed.speechReply || res.text || '',
+            text: priceCall ? executed.speechReply : fullText || executed.speechReply || res.text || '',
             actionName: executed.actionName,
             status: executed.status,
             verified: executed.verified,
@@ -640,21 +648,22 @@ const jarvisActionContext: JarvisActionContext = {
       const {JarvisExecutive}=await import('./jarvis/jarvis-executive');
       const {loadReadingQueue}=await import('./article-publishing');
       const {fetchSystemTelemetry}=await import('./jarvis/connectors/system-connector');
-      const allReminders=await listReminders().catch(()=>[]);
+      const allReminders=await listReminders().catch(()=>null);
       const startOfDay=new Date();startOfDay.setHours(0,0,0,0);
       const endOfDay=new Date();endOfDay.setHours(23,59,59,999);
-      const remindersToday=allReminders.filter((r:KevoReminder)=>r.trigger_at>=startOfDay.getTime()&&r.trigger_at<=endOfDay.getTime()).length;
+      const remindersToday=allReminders==null?null:allReminders.filter((r:KevoReminder)=>r.trigger_at>=startOfDay.getTime()&&r.trigger_at<=endOfDay.getTime()).length;
       const dailySched=await getDailyBriefingSchedule().catch(()=>null);
-      let pendingReading=0;
+      let pendingReading:number|null=null;
       try{pendingReading=loadReadingQueue().length;}catch{}
-      const projectList=await invoke<Entry[]>('workspace_list_projects',{query:''}).catch(()=>[]);
+      const projectList=await invoke<Entry[]>('workspace_list_projects',{query:''}).catch(()=>null);
       const telemetry=await fetchSystemTelemetry().catch(()=>null);
       const exec=new JarvisExecutive();
       const b=await exec.generateBriefing({voiceEnabled:false},{
-        vault:{totalNotes:projectList.length,status:'operational'},
-        reading:{pendingItems:pendingReading},
-        schedule:{remindersToday,dailyBriefingScheduled:!!dailySched,dailyBriefingTime:dailySched?.message.match(/\(([^)]+)\)/)?.[1]},
-        system:{audioEngineStatus:telemetry?.audioEngineStatus??'idle',memoryUsedMb:telemetry?.memoryUsedMb}
+        // A failed read is not available, never a measured zero or "operational".
+        vault:projectList==null?undefined:{totalNotes:projectList.length},
+        reading:pendingReading==null?undefined:{pendingItems:pendingReading},
+        schedule:remindersToday==null?undefined:{remindersToday,dailyBriefingScheduled:!!dailySched,dailyBriefingTime:dailySched?.message.match(/\(([^)]+)\)/)?.[1]},
+        system:telemetry==null?undefined:{audioEngineStatus:telemetry.audioEngineStatus,memoryUsedMb:telemetry.memoryUsedMb}
       });
       return `${b.greeting} ${b.summary}`;
     },

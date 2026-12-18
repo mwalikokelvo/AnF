@@ -130,6 +130,40 @@ export function isLoopDataTool(name: string): boolean {
   return LOOP_DATA_TOOLS.has(name);
 }
 
+/**
+ * The read-only price lookups. Keeping them out of the tool loop was not
+ * enough on its own (independent review, Dec 17, 2026): the spoken price
+ * was recorded in conversation history, so the next turn fed it to the
+ * local model anyway, and `conversation_recap` — a loop tool — could read
+ * it back into the prompt. A price now never enters history at all: the
+ * turn is recorded as the placeholders below, which keep the shape of the
+ * exchange ("a price was asked for and read out") with no number, no
+ * asset and no model words. Short on purpose, so two lookups in a row
+ * never look like the stuck repeated answer history healing drops.
+ */
+const PRICE_ACTIONS = new Set(['crypto_price', 'stock_quote']);
+
+export function isKevoPriceAction(name: string): boolean {
+  return PRICE_ACTIONS.has(name);
+}
+
+/** Joined action names too: "crypto_price+tell_time" still carried a price. */
+export function kevoActionIncludesPrice(actionName: string): boolean {
+  return actionName.split('+').some((n) => PRICE_ACTIONS.has(n.trim()));
+}
+
+export const KEVO_PRICE_HISTORY_USER = 'Asked for a price lookup.';
+export const KEVO_PRICE_HISTORY_ASSISTANT = 'Price read out; not kept in history.';
+
+/** What may be recorded for one answered turn: itself, or the placeholders. */
+export function kevoTurnForHistory(
+  actionName: string, userText: string, assistantText: string,
+): { user: string; assistant: string } {
+  return kevoActionIncludesPrice(actionName)
+    ? { user: KEVO_PRICE_HISTORY_USER, assistant: KEVO_PRICE_HISTORY_ASSISTANT }
+    : { user: userText, assistant: assistantText };
+}
+
 export type KevoGuardVerdict =
   | { ok: true; risk: KevoActionRisk }
   | { ok: false; reason: string; speechReply: string };

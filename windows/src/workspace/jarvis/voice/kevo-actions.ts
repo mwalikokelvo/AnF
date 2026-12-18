@@ -969,22 +969,18 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       properties: {},
     },
     execute: async (_args: unknown, ctx: JarvisActionContext) => {
-      if (ctx.getBriefing) {
-        const b = await ctx.getBriefing();
-        return {
-          handled: true,
-          actionName: 'briefing',
-          speechReply: b || 'All systems are operating normally, sir.',
-          status: 'success',
-          verified: true,
-        };
+      const b = ctx.getBriefing ? await ctx.getBriefing() : '';
+      if (b) {
+        return { handled: true, actionName: 'briefing', speechReply: b, status: 'success', verified: true };
       }
+      // Nothing measured is said as such, never dressed as "nominal".
       return {
         handled: true,
         actionName: 'briefing',
-        speechReply: 'Good morning, sir. All systems nominal.',
-        status: 'success',
-        verified: true,
+        speechReply: 'The briefing is not available, sir. Nothing was measured for it.',
+        status: 'failure',
+        verified: false,
+        reason: 'BRIEFING_UNAVAILABLE',
       };
     },
   },

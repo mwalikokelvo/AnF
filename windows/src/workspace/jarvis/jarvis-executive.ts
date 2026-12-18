@@ -114,7 +114,7 @@ function buildFullText(greeting: string, chunks: AgentBriefingChunk[]): string {
       parts.push('');
     }
   }
-  parts.push('All systems standing by. What would you like me to handle first, sir?');
+  parts.push('What would you like me to handle first, sir?');
   return parts.filter(Boolean).join(' ');
 }
 
@@ -129,10 +129,10 @@ function buildSummary(chunks: AgentBriefingChunk[]): string {
       parts.push(`Vault: ${m ? m[1] : (chunk.verified ? '0' : 'not available')}`);
     } else if (chunk.agentName.includes('Reading')) {
       const m = chunk.greeting.match(/(\d+)\s+items?/i);
-      parts.push(`Reading: ${m ? m[1] : '0'}`);
+      parts.push(`Reading: ${m ? m[1] : (chunk.verified ? '0' : 'not available')}`);
     } else if (chunk.agentName.includes('Schedule')) {
       const m = chunk.greeting.match(/(\d+)\s+reminders?/i);
-      parts.push(`Reminders: ${m ? m[1] : '0'}`);
+      parts.push(`Reminders: ${m ? m[1] : (chunk.verified ? '0' : 'not available')}`);
     } else if (chunk.agentName.includes('System')) {
       const m = chunk.greeting.match(/is\s+([a-z]+)/i);
       parts.push(`System: ${chunk.verified ? (m ? m[1] : 'OK') : 'not available'}`);
@@ -145,7 +145,8 @@ function buildSummary(chunks: AgentBriefingChunk[]): string {
       parts.push(chunk.agentName);
     }
   }
-  return parts.length > 0 ? parts.join(' · ') : 'Workspace operational · All clear';
+  // The summary says what the full text says: nothing measured, not "all clear".
+  return parts.length > 0 ? parts.join(' · ') : 'Nothing was measured for this briefing';
 }
 
 export class JarvisExecutive {
@@ -198,7 +199,7 @@ export class JarvisExecutive {
       if (v?.totalNotes != null) {
         const totalNotes = v.totalNotes;
         const recent = v?.recentNotes7d;
-        const status = v?.status ?? 'operational';
+        const status = v?.status;
         chunks.push({
           agentName: 'Knowledge (Vault)',
           greeting: totalNotes > 0
@@ -208,7 +209,7 @@ export class JarvisExecutive {
             recent != null
               ? `${recent} note${recent === 1 ? '' : 's'} modified in the last 7 days.`
               : 'Vault index is ready for search.',
-            `Vault health: ${status}.`,
+            ...(status ? [`Vault health: ${status}.`] : []),
           ],
           recommendation: totalNotes === 0
             ? 'Start by creating or importing your first knowledge note.'
@@ -227,7 +228,15 @@ export class JarvisExecutive {
     }
 
     // 2. Reading Queue Chunk (Verified Local Workspace Capability)
-    if (opts.includeReading) {
+    if (opts.includeReading && agentData?.reading?.pendingItems == null) {
+      chunks.push({
+        agentName: 'Reading Queue',
+        greeting: 'Reading queue: not available.',
+        details: ['Reading queue not available.'],
+        recommendation: 'Add new articles or books to build your queue.',
+        verified: false,
+      });
+    } else if (opts.includeReading) {
       const q = agentData?.reading;
       const pending = q?.pendingItems ?? 0;
       const inProgress = q?.inProgress ?? 0;
@@ -241,9 +250,9 @@ export class JarvisExecutive {
           inProgress > 0
             ? `${inProgress} item${inProgress === 1 ? '' : 's'} currently in progress.`
             : (pending > 0 ? 'Articles and books queued for offline reading.' : 'All reading queues are clear.'),
-          estMins != null
-            ? `Estimated reading time: ${estMins} minute${estMins === 1 ? '' : 's'}.`
-            : 'Queue is synchronized.',
+          ...(estMins != null
+            ? [`Estimated reading time: ${estMins} minute${estMins === 1 ? '' : 's'}.`]
+            : []),
         ],
         recommendation: pending > 0
           ? 'Ready to resume your active reading session.'
@@ -253,7 +262,15 @@ export class JarvisExecutive {
     }
 
     // 3. Schedule & Reminders Chunk (Verified Local Workspace Capability)
-    if (opts.includeSchedule) {
+    if (opts.includeSchedule && agentData?.schedule?.remindersToday == null) {
+      chunks.push({
+        agentName: 'Schedule',
+        greeting: 'Schedule: not available.',
+        details: ['Reminders not available.'],
+        recommendation: 'Ask me to remind you about something and I will keep it here.',
+        verified: false,
+      });
+    } else if (opts.includeSchedule) {
       const s = agentData?.schedule;
       const remindersToday = s?.remindersToday ?? 0;
       const nextTime = s?.nextReminderTime;
@@ -297,9 +314,9 @@ export class JarvisExecutive {
             // measured, and the figure used to be the JavaScript heap.
             mem != null ? `System memory used: ${mem} MB.` : 'System memory: not available.',
           ],
-          recommendation: audioStatus === 'playing'
+          recommendation: activeTrack || audioStatus === 'playing'
             ? 'Background audio active.'
-            : 'Speech and hearing subsystems standing by.',
+            : 'No audio is playing.',
           verified: true,
         });
       } else {
@@ -307,7 +324,7 @@ export class JarvisExecutive {
           agentName: 'System & Audio',
           greeting: 'System status: not available.',
           details: ['Telemetry data not available.'],
-          recommendation: 'Desktop audio and system services are standing by.',
+          recommendation: 'Say system status and I will measure what I can.',
           verified: false,
         });
       }
