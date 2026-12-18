@@ -49,6 +49,8 @@ export async function transcribeAudio(request: TranscriptionRequest): Promise<Tr
   const res = await fetch(`${serverUrl}/v1/audio/transcriptions`, {
     method: 'POST',
     body: formData,
+    // Local transcription of a long recording is slow, but not endless.
+    signal: AbortSignal.timeout(600000),
   });
 
   if (!res.ok) {

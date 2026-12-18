@@ -94,7 +94,7 @@ export class AdsConnector {
     const fields = 'spend,impressions,clicks,ctr,cpm,actions,cost_per_action_type';
     const url = `https://graph.facebook.com/v19.0/act_${this.adAccountId}/insights?fields=${fields}&date_preset=${datePreset}&access_token=${this.accessToken}`;
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (!res.ok) throw new Error(`Meta API ${res.status}`);
       const data = await res.json() as { data?: Array<Record<string, unknown>> };
       const row = data.data?.[0] ?? {};

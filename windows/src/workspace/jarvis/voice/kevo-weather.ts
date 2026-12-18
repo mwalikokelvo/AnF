@@ -72,7 +72,7 @@ export async function getWeather(lat: number, lon: number, locationName = 'your 
 
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) }); // voice path: never hang an answer
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     const current = json.current;
@@ -102,7 +102,7 @@ export async function getAirQuality(lat: number, lon: number, locationName = 'yo
 
   try {
     const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,european_aqi&timezone=auto`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     const aqi = json.current?.us_aqi ?? json.current?.european_aqi ?? 0;

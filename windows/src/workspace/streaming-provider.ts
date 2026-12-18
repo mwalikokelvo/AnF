@@ -1510,7 +1510,7 @@ export class SpotubeStreamService implements StreamingMetadataProvider, StreamRe
         if (!onlineLookupsEnabled()) throw new Error(ONLINE_LOOKUPS_OFF);
         blob = await loadRemoteAudio(safe);
       } else {
-        const res = await gatedFetch(safe);
+        const res = await gatedFetch(safe, { signal: AbortSignal.timeout(180000) }); // whole-track download, not a lookup
         if (!res.ok) throw Error(`Stream audio download failed (${res.status})`);
         if (!isAudioContentType(res.headers.get('content-type'))) throw new StreamResolutionError('not-audio', NOT_AUDIO_MESSAGE);
         blob = await res.blob();
