@@ -16,6 +16,8 @@ export interface KevoReminder {
 
 const STORAGE_KEY_REMINDERS = 'kevo_schedule_reminders';
 let localReminders: KevoReminder[] = [];
+/** The local store was present but unreadable/corrupt at load; cleared by a successful persist. */
+let localStoreUnreadable = false;
 
 function hasTauri(): boolean {
   return typeof window !== 'undefined' && Boolean((window as any).__TAURI__);
@@ -28,10 +30,11 @@ function loadLocalStore(): void {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) localReminders = parsed;
+        else localStoreUnreadable = true;
       }
     }
   } catch {
-    /* fallback to memory */
+    localStoreUnreadable = true; /* fallback to memory, but never call it a clean read */
   }
 }
 
@@ -39,6 +42,7 @@ function persistLocalStore(): void {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY_REMINDERS, JSON.stringify(localReminders));
+      localStoreUnreadable = false;
     }
   } catch {
     /* ignore storage quota errors */
@@ -84,21 +88,46 @@ export async function createReminder(
 }
 
 export async function listReminders(include_fired = false): Promise<KevoReminder[]> {
+  return (await listRemindersWithHealth(include_fired)).items;
+}
+
+/**
+ * listReminders, but a read that did not actually happen says so. The
+ * plain helper catches a failed native (Tauri IPC) read and quietly
+ * returns the local cache, which keeps voice replies working but must
+ * never let a brief present stale or unreadable data as a clean,
+ * complete check. `problem` is the honest label for that: stale cache
+ * shown, or nothing readable at all. Outside Tauri the local store is
+ * the store, so only an unreadable one is a problem.
+ */
+export async function listRemindersWithHealth(
+  include_fired = false
+): Promise<{ items: KevoReminder[]; problem?: string }> {
+  const cached = () => (include_fired ? [...localReminders] : localReminders.filter((r) => !r.fired));
+  if (!hasTauri()) {
+    return localStoreUnreadable
+      ? { items: cached(), problem: 'Kevo reminders (local store unreadable)' }
+      : { items: cached() };
+  }
   try {
-    if (hasTauri() && typeof Bridge.kevoScheduleListReminders === 'function') {
+    if (typeof Bridge.kevoScheduleListReminders === 'function') {
       const res = await Bridge.kevoScheduleListReminders(include_fired);
       if (Array.isArray(res)) {
         localReminders = res;
         persistLocalStore();
-        return res;
+        return { items: res };
       }
     }
   } catch {
-    /* fallback to localReminders */
+    /* native read threw; a non-array (Bridge.call returns null on an
+       IPC failure) falls through the same way, to the labelled cache */
   }
-
-  if (include_fired) return [...localReminders];
-  return localReminders.filter((r) => !r.fired);
+  return {
+    items: cached(),
+    problem: localStoreUnreadable
+      ? 'Kevo reminders (native and cache unreadable)'
+      : 'Kevo reminders (native failed; stale cache shown)',
+  };
 }
 
 export async function cancelReminder(idOrQuery: string): Promise<boolean> {

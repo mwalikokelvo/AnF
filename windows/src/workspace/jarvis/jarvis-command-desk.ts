@@ -27,7 +27,9 @@ import { KevoEarsListener } from './voice/kevo-ears-listener';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
 import { JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
-import { listReminders, cancelReminder, clearReminders, getDailyBriefingSchedule, type KevoReminder } from './voice/jarvis-schedule';
+import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, getDailyBriefingSchedule, type KevoReminder } from './voice/jarvis-schedule';
+import { getTodoItemsWithHealth, type TodoItem } from './voice/kevo-todo-list';
+import { buildLocalDailySignalPreview } from './daily-signal-preview';
 import { isEchoOf, unspokenRest } from './voice/jarvis-voice-agent';
 import { JARVIS_VOICE_PACK, getSelectedVoiceId, setSelectedVoiceId } from './voice/jarvis-voice-pack';
 import { kevoLinkBus } from './kevo-link-bus';
@@ -253,6 +255,47 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     } finally {
       btnBriefing.disabled = false;
       btnBriefing.textContent = 'Morning briefing';
+    }
+  });
+
+  // Daily Signal preview: open reminders + to-do items already on this
+  // device, through the pure brief core. Preview only — nothing sent,
+  // scheduled, or fetched; a source that cannot be read is named.
+  const btnDailySignal = makeBtn('Daily signal preview', '', async () => {
+    btnDailySignal.disabled = true;
+    try {
+      const errors: string[] = [];
+      let reminders: KevoReminder[] = [];
+      // Read-health variants: the plain loaders never throw (a failed
+      // native read returns the stale cache, a corrupt to-do store an
+      // empty memory list), so catching alone named nothing and a
+      // corrupt store read as an empty day.
+      try {
+        const read = await listRemindersWithHealth();
+        reminders = read.items;
+        if (read.problem) errors.push(read.problem);
+      } catch { errors.push('Kevo reminders'); }
+      let todos: TodoItem[] = [];
+      try {
+        const read = getTodoItemsWithHealth();
+        todos = read.items;
+        if (read.problem) errors.push(read.problem);
+      } catch { errors.push('Kevo to-do list'); }
+      const brief = buildLocalDailySignalPreview(reminders, todos, errors);
+      const card = document.createElement('div');
+      card.className = 'jarvis-briefing-card';
+      const body = document.createElement('pre');
+      body.className = 'jarvis-daily-signal';
+      body.textContent = brief.text; // text only: local titles never become markup
+      card.appendChild(body);
+      briefingPanel.replaceChildren(card);
+      notify(brief.state === 'partial' || brief.state === 'error'
+        ? 'Daily signal preview written, with sources not checked named in it.'
+        : 'Daily signal preview written. Nothing was sent.');
+    } catch (err) {
+      notify('Daily signal preview error: ' + String(err));
+    } finally {
+      btnDailySignal.disabled = false;
     }
   });
 
@@ -801,7 +844,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   });
 
   const btnRefreshTeam = makeBtn('Refresh telemetry', '', () => void refreshTeamCards());
-  toolbar.append(btnBriefing, realDataToggle, btnRefreshTeam, btnAutoTriage, btnAddTask, btnScoutAngle);
+  toolbar.append(btnBriefing, btnDailySignal, realDataToggle, btnRefreshTeam, btnAutoTriage, btnAddTask, btnScoutAngle);
 
   // Action Activity & Verification Card (Phase 5 Step 5.4)
   const actionSection = document.createElement('section');
@@ -1094,6 +1137,7 @@ function injectDeskStyles(): void {
     .agent-metric { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
     .agent-metric span { color: var(--muted, #b0c4bd); }
     .jarvis-dim { color: var(--muted, #b0c4bd); }
+    .jarvis-daily-signal { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
     .jarvis-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
     .jarvis-memory-card { background: var(--surface, #1e2522); border: 1px solid var(--border, #2a3530); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
     .jarvis-panel-header { display: flex; justify-content: space-between; align-items: center; }
