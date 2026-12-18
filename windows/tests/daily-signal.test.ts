@@ -140,3 +140,77 @@ test('coverage counts only when supplied; invalid items refused', () => {
   assert.equal(dirty.invalidDropped, 2);
   assert.equal(dirty.itemCount, base.length);
 });
+
+test('cross-source id collision loses nothing; identity is never truncated', () => {
+  const collision = buildDailySignal([
+    { kind: 'action', title: 'Pay the invoice', sourceId: '1', sourceLabel: 'mail' },
+    { kind: 'blocker', title: 'Room double-booked', sourceId: '1', sourceLabel: 'calendar' },
+    { kind: 'action', title: 'Book the hall', sourceId: '1', sourceLabel: 'rooms' },
+  ]);
+  assert.equal(collision.itemCount, 3);
+  assert.equal(collision.duplicatesFolded, 0);
+  for (const t of ['Pay the invoice', 'Room double-booked', 'Book the hall']) assert.ok(collision.text.includes(t), t);
+  const opening = 'Review the proposal '.repeat(20);
+  const long = buildDailySignal([
+    { kind: 'action', title: `${opening}approve the budget`, deadline: '2026-12-20' },
+    { kind: 'action', title: `${opening}reject the budget`, deadline: '2026-12-20' },
+  ]);
+  assert.equal(long.itemCount, 2);
+});
+
+test('unchecked sources beyond six are counted, never discarded', () => {
+  const seven = buildDailySignal(base, { errors: ['mail', 'calendar', 'chat', 'reminders', 'notes', 'rooms', 'tickets'] });
+  assert.equal(seven.state, 'partial');
+  assert.match(seven.text, /\+1 more unchecked sources/);
+  const failed = buildDailySignal([], { errors: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] });
+  assert.equal(failed.state, 'error');
+  assert.match(failed.text, /\+2 more unchecked sources/);
+});
+
+test('configured word cap is enforced even when metadata cannot fit', () => {
+  const wordy: SignalItem[] = ['One', 'Two', 'Three'].map((title) => ({
+    kind: 'action' as const, title,
+    owner: 'a b c d e f g h', deadline: 'i j k l m n o p',
+    status: 'q r s t u v w x', sourceLabel: 'y z a b c d e f',
+  }));
+  const capped = buildDailySignal(wordy, { maxWords: 100 });
+  assert.ok(capped.wordCount <= 100, String(capped.wordCount));
+  const crowded = buildDailySignal(
+    Array.from({ length: 40 }, (_, i) => ({ kind: 'signal' as const, title: `Item ${i} with extra words here`, owner: 'a b c d e f g h', status: 'i j k l m n o p', sourceLabel: 'feed' })),
+    { maxWords: 100, errors: ['mail', 'calendar', 'chat', 'rooms', 'notes', 'tickets', 'forms'], coverage: { scanned: 999, sources: 9, truncated: true, window: 'since the last successful morning run finished' } },
+  );
+  assert.ok(crowded.wordCount <= 100, String(crowded.wordCount));
+  assert.equal(crowded.state, 'partial');
+  assert.ok(buildDailySignal([], { maxWords: 100, errors: Array.from({ length: 30 }, (_, i) => `source ${i} a b c d e f`) }).wordCount <= 100);
+});
+
+test('deterministic whatever the adapter order: ties, copies, errors', () => {
+  const undated: SignalItem[] = [
+    { kind: 'action', title: 'Call back', deadline: 'Tuesday' },
+    { kind: 'action', title: 'Call back', deadline: 'Monday' },
+  ];
+  assert.equal(buildDailySignal(undated).text, buildDailySignal([...undated].reverse()).text);
+  assert.ok(buildDailySignal(undated).text.indexOf('Monday') < buildDailySignal(undated).text.indexOf('Tuesday'));
+  const copies: SignalItem[] = [
+    { kind: 'action', title: 'Send it', sourceId: 'm1', owner: 'zeta', status: 'open', sourceLabel: 'room', sourceUrl: 'https://example.com/z' },
+    { kind: 'action', title: 'Send it', sourceId: 'm1', owner: 'alpha', status: 'done', sourceLabel: 'mail', sourceUrl: 'https://example.com/a' },
+    ...base,
+  ];
+  const opts = { errors: ['rooms', 'calendar', 'mail'] };
+  assert.equal(
+    buildDailySignal(copies, opts).text,
+    buildDailySignal([...copies].reverse(), { errors: [...opts.errors].reverse() }).text,
+  );
+});
+
+test('all-invalid is a failed run, not an empty day; refused items stated', () => {
+  const bad = buildDailySignal([
+    { kind: 'nope', title: 'x' } as unknown as SignalItem,
+    { kind: 'action', title: '   ' },
+  ]);
+  assert.equal(bad.state, 'error');
+  assert.match(bad.text, /all 2 supplied items were invalid/);
+  assert.equal(bad.text.includes('No material updates'), false);
+  const mixed = buildDailySignal([...base, { kind: 'action', title: '' }]);
+  assert.match(mixed.text, /1 invalid items refused\./);
+});

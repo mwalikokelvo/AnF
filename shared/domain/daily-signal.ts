@@ -92,7 +92,7 @@ export const RANKING_CRITERIA = [
   'items that directly ask the user, before items that do not',
   'kind: blocker, then decision, then unanswered, then action, then signal',
   'earlier ISO deadline first; no deadline (or an unparseable one) last',
-  'title, then source id, so equal items always order the same way',
+  'title, raw deadline, source id, then full identity, so distinct items never tie',
 ] as const;
 
 export const NOT_SPECIFIED = 'Not specified';
@@ -122,19 +122,26 @@ interface Merged {
   labels: string[];
   /** Field names whose copies disagreed; flagged, never silently resolved. */
   conflicts: string[];
+  /** Full, untruncated dedupe identity; final deterministic tie-breaker. */
+  identity: string;
 }
 
-function clean(value: unknown, limit: number): string {
+function flat(value: unknown): string {
   if (typeof value !== 'string') return '';
   // One line only: newlines, controls and bidi overrides cannot break out
-  // of the row they belong to or reorder what the user reads.
-  const flat = value
+  // of the row they belong to or reorder what the user reads. No truncation
+  // here: identity and dedupe must see the whole string.
+  return value
     .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  const words = flat.split(' ').filter(Boolean);
+}
+
+function clean(value: unknown, limit: number): string {
+  const flattened = flat(value);
+  const words = flattened.split(' ').filter(Boolean);
   const wordCap = Math.max(2, Math.ceil(limit / 8));
-  const bounded = words.length > wordCap ? `${words.slice(0, wordCap).join(' ')}…` : flat;
+  const bounded = words.length > wordCap ? `${words.slice(0, wordCap).join(' ')}…` : flattened;
   return bounded.length > limit ? `${bounded.slice(0, Math.max(0, limit - 1)).trimEnd()}…` : bounded;
 }
 
@@ -177,33 +184,56 @@ function deadlineKey(deadline: string | undefined): number {
   return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY;
 }
 
+/** Code-unit order, not locale order, so every machine agrees. */
+function cmpStr(a: string, b: string): number { return a < b ? -1 : a > b ? 1 : 0; }
+
 function compare(a: Merged, b: Merged): number {
   if (a.priority !== b.priority) return b.priority - a.priority;
   if (a.asksUser !== b.asksUser) return a.asksUser ? -1 : 1;
   if (KIND_RANK[a.kind] !== KIND_RANK[b.kind]) return KIND_RANK[a.kind] - KIND_RANK[b.kind];
   const da = deadlineKey(a.deadline), db = deadlineKey(b.deadline);
   if (da !== db) return da - db;
-  const byTitle = normalize(a.title).localeCompare(normalize(b.title));
-  if (byTitle) return byTitle;
-  return (a.sourceId ?? '').localeCompare(b.sourceId ?? '');
+  // Distinct items must never tie: raw deadline (Monday vs Tuesday),
+  // source id, then the full identity decide, whatever the adapter order.
+  return cmpStr(normalize(a.title), normalize(b.title))
+    || cmpStr(a.deadline ?? '', b.deadline ?? '')
+    || cmpStr(a.sourceId ?? '', b.sourceId ?? '')
+    || cmpStr(a.identity, b.identity);
 }
 
 const MERGE_FIELDS = ['owner', 'deadline', 'status', 'askedBy', 'askedAt'] as const;
 
 function merge(items: SignalItem[]): { merged: Merged[]; folded: number; invalid: number } {
-  const byKey = new Map<string, Merged>();
   let folded = 0, invalid = 0;
+  // Canonically order copies before merging, so which copy supplies a
+  // field, link order and conflict order never depend on adapter order.
+  const records: Array<{ item: SignalItem; titleFlat: string; priority: number; canonical: string }> = [];
   for (const item of items) {
-    const title = clean(item?.title, 300);
-    if (!item || !KINDS.includes(item.kind) || !title) { invalid++; continue; }
-    const sourceId = clean(item.sourceId, 200) || undefined;
-    // Same source id is the same item however many channels repeat it;
-    // otherwise same kind + normalized title + deadline. Distinct
-    // decisions that merely share words keep distinct deadlines/ids.
-    const key = sourceId ? `id:${sourceId}` : `${item.kind}|${normalize(title)}|${clean(item.deadline, 60).toLowerCase()}`;
+    const titleFlat = flat(item?.title);
+    if (!item || !KINDS.includes(item.kind) || !titleFlat) { invalid++; continue; }
+    const priority = Number.isFinite(item.priority) ? Math.max(-1000, Math.min(1000, item.priority as number)) : 0;
+    const canonical = JSON.stringify([
+      item.kind, titleFlat, flat(item.owner), flat(item.deadline), flat(item.status),
+      flat(item.sourceLabel), flat(item.sourceUrl), flat(item.sourceId), priority,
+      item.asksUser === true, flat(item.askedBy), flat(item.askedAt),
+    ]);
+    records.push({ item, titleFlat, priority, canonical });
+  }
+  records.sort((a, b) => cmpStr(a.canonical, b.canonical));
+  const byKey = new Map<string, Merged>();
+  for (const { item, titleFlat, priority } of records) {
+    const title = clean(titleFlat, 300);
+    const sourceId = flat(item.sourceId) || undefined;
+    // A source id alone is NOT identity: different sources reuse ids like
+    // "1", and merging on the id alone silently lost the second item. An
+    // id only folds copies that also agree on kind and full title;
+    // otherwise kind + full normalized title + deadline. Identity is
+    // never truncated, so long titles sharing an opening stay distinct.
+    const key = sourceId
+      ? `id:${sourceId}|${item.kind}|${normalize(titleFlat)}`
+      : `${item.kind}|${normalize(titleFlat)}|${flat(item.deadline).toLowerCase()}`;
     const url = validSourceUrl(item.sourceUrl);
     const label = clean(item.sourceLabel, 60);
-    const priority = Number.isFinite(item.priority) ? Math.max(-1000, Math.min(1000, item.priority as number)) : 0;
     const existing = byKey.get(key);
     if (!existing) {
       byKey.set(key, {
@@ -215,7 +245,7 @@ function merge(items: SignalItem[]): { merged: Merged[]; folded: number; invalid
         askedAt: clean(item.askedAt, 60) || undefined,
         links: url ? [{ label: label || 'source', url }] : [],
         labels: !url && label ? [label] : [],
-        conflicts: [],
+        conflicts: [], identity: key,
       });
       continue;
     }
@@ -233,10 +263,16 @@ function merge(items: SignalItem[]): { merged: Merged[]; folded: number; invalid
     if (url && !existing.links.some((l) => l.url === url)) existing.links.push({ label: label || 'source', url });
     if (!url && label && !existing.labels.includes(label)) existing.labels.push(label);
   }
-  return { merged: [...byKey.values()].sort(compare), folded, invalid };
+  const merged = [...byKey.values()];
+  for (const item of merged) {
+    item.links.sort((a, b) => cmpStr(a.url, b.url) || cmpStr(a.label, b.label));
+    item.labels.sort(cmpStr);
+    item.conflicts.sort((a, b) => MERGE_FIELDS.indexOf(a as typeof MERGE_FIELDS[number]) - MERGE_FIELDS.indexOf(b as typeof MERGE_FIELDS[number]));
+  }
+  return { merged: merged.sort(compare), folded, invalid };
 }
 
-function sourceText(item: Merged): string {
+function sourceText(item: Merged, cap = 4): string {
   const parts = [
     ...item.links.map((l) => `[${inert(l.label)}](${l.url})`),
     ...item.labels.map((l) => inert(l)),
@@ -244,16 +280,16 @@ function sourceText(item: Merged): string {
   if (!parts.length) return NOT_SPECIFIED;
   // Provenance is kept in the merged item; rendering is capped so a
   // hundred repeats cannot blow the word spec, and the rest is counted.
-  return parts.length > 4 ? `${parts.slice(0, 4).join(', ')} (+${parts.length - 4} more sources)` : parts.join(', ');
+  return parts.length > cap ? `${parts.slice(0, cap).join(', ')} (+${parts.length - cap} more sources)` : parts.join(', ');
 }
 
-function row(item: Merged, titleLimit: number): string {
+function row(item: Merged, titleLimit: number, fieldLimit = 60, sourceCap = 4): string {
   const title = inert(clean(item.title, titleLimit));
   const conflict = item.conflicts.length ? ` · conflict: ${item.conflicts.join('/')} differs across sources` : '';
   if (item.kind === 'unanswered') {
-    return `- ${title} · asked by: ${field(item.askedBy)} · since: ${field(item.askedAt)} · status: ${field(item.status)} · source: ${sourceText(item)}${conflict}`;
+    return `- ${title} · asked by: ${field(item.askedBy, fieldLimit)} · since: ${field(item.askedAt, fieldLimit)} · status: ${field(item.status, fieldLimit)} · source: ${sourceText(item, sourceCap)}${conflict}`;
   }
-  return `- ${title} · owner: ${field(item.owner)} · deadline: ${field(item.deadline)} · status: ${field(item.status)} · source: ${sourceText(item)}${conflict}`;
+  return `- ${title} · owner: ${field(item.owner, fieldLimit)} · deadline: ${field(item.deadline, fieldLimit)} · status: ${field(item.status, fieldLimit)} · source: ${sourceText(item, sourceCap)}${conflict}`;
 }
 
 function countWords(text: string): number {
@@ -278,7 +314,12 @@ export function buildDailySignal(items: SignalItem[], options: DailySignalOption
     throw new RangeError('maxWords must be an integer of at least 100');
   }
   const preview = options.preview !== false;
-  const errors = (options.errors ?? []).slice(0, 6).map((e) => clean(e, 60)).filter(Boolean);
+  // Every unchecked source is kept; rendering names the first six and
+  // counts the rest, never silently discarding a failure.
+  const errors = [...new Set((Array.isArray(options.errors) ? options.errors : []).map((e) => clean(e, 60)).filter(Boolean))].sort(cmpStr);
+  const unchecked = errors.length > 6
+    ? `${errors.slice(0, 6).map(inert).join(', ')} (+${errors.length - 6} more unchecked sources)`
+    : errors.map(inert).join(', ');
   const { merged, folded, invalid } = merge(Array.isArray(items) ? items : []);
   const header = [
     ...(preview ? ['[Test preview — not sent]'] : []),
@@ -291,24 +332,35 @@ export function buildDailySignal(items: SignalItem[], options: DailySignalOption
   });
 
   if (!merged.length) {
-    // Silence must be distinguishable from a broken run.
-    if (errors.length) {
-      return finish([...header, `Brief could not be built — sources not checked: ${errors.map(inert).join(', ')}. This is a failed run, not an empty day.`].join('\n'), 'error', [], 0);
+    // Silence must be distinguishable from a broken run — and a run whose
+    // items were all invalid is broken, not an empty day.
+    const compact = (line: string) => [...(preview ? ['[Test preview — not sent]'] : []), 'Daily Signal Brief', line].join('\n');
+    const capped = (text: string, line: string) => (countWords(text) <= maxWords ? text : compact(line));
+    if (invalid > 0) {
+      const line = `Brief could not be built — all ${invalid} supplied items were invalid and refused${errors.length ? `; ${errors.length} sources not checked` : ''}. This is a failed run, not an empty day.`;
+      const full = errors.length ? `${line} Sources not checked: ${unchecked}.` : line;
+      return finish(capped([...header, full].join('\n'), line), 'error', [], 0);
     }
-    return finish([...header, 'No material updates.'].join('\n'), 'no-material', [], 0);
+    if (errors.length) {
+      const line = `Brief could not be built — ${errors.length} sources not checked. This is a failed run, not an empty day.`;
+      return finish(capped([...header, `Brief could not be built — sources not checked: ${unchecked}. This is a failed run, not an empty day.`].join('\n'), line), 'error', [], 0);
+    }
+    return finish(capped([...header, 'No material updates.'].join('\n'), 'No material updates.'), 'no-material', [], 0);
   }
 
   const top = merged.slice(0, 3);
   const topSet = new Set(top);
-  const errorLine = errors.length ? `Sources not checked: ${errors.map(inert).join(', ')}.` : null;
+  const errorLine = errors.length ? `Sources not checked: ${unchecked}.` : null;
+  const invalidLine = invalid ? `${invalid} invalid items refused.` : null;
 
-  const render = (kept: Merged[], omitted: number, titleLimit: number): string => {
+  const render = (kept: Merged[], omitted: number, titleLimit: number, fieldLimit = 60, sourceCap = 4): string => {
     const lines = [...header, '', 'Top 3', ...top.map((item, i) => `${i + 1}. ${inert(clean(item.title, titleLimit))}`)];
     for (const { kind, heading } of SECTIONS) {
       const section = kept.filter((item) => item.kind === kind);
-      if (section.length) lines.push('', heading, ...section.map((item) => row(item, titleLimit)));
+      if (section.length) lines.push('', heading, ...section.map((item) => row(item, titleLimit, fieldLimit, sourceCap)));
     }
     if (errorLine) lines.push('', errorLine);
+    if (invalidLine) lines.push('', invalidLine);
     if (omitted) lines.push('', `+${omitted} lower items omitted`);
     return lines.join('\n');
   };
@@ -328,5 +380,25 @@ export function buildDailySignal(items: SignalItem[], options: DailySignalOption
     if (countWords(text) <= maxWords) break;
     text = render(kept, merged.length - kept.length, limit);
   }
-  return finish(text, errors.length ? 'partial' : 'ok', top.map((i) => clean(i.title, 160)), merged.length - kept.length);
+  if (countWords(text) > maxWords) text = render(kept, merged.length - kept.length, 32, 24, 1);
+  let omitted = merged.length - kept.length;
+  if (countWords(text) > maxWords) {
+    // A configured ceiling is enforced, never silently exceeded: metadata
+    // that cannot fit is dropped openly, counts stay, Top 3 titles stay.
+    // This form is bounded well under the 100-word minimum.
+    omitted = merged.length - top.length;
+    const lines = [
+      ...(preview ? ['[Test preview — not sent]'] : []),
+      'Daily Signal Brief',
+      ...(options.coverage?.truncated === true ? ['Coverage truncated: items may be missing.'] : []),
+      '', 'Top 3',
+      ...top.map((item, i) => `${i + 1}. ${inert(clean(item.title, 24))}`),
+      '', 'Item details omitted to meet the configured word cap.',
+    ];
+    if (omitted) lines.push(`+${omitted} lower items omitted`);
+    if (errors.length) lines.push(`Sources not checked: ${errors.length} (names omitted for the word cap).`);
+    if (invalidLine) lines.push(invalidLine);
+    text = lines.join('\n');
+  }
+  return finish(text, errors.length ? 'partial' : 'ok', top.map((i) => clean(i.title, 160)), omitted);
 }
