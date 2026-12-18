@@ -2565,3 +2565,10 @@ Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.
 - UNVERIFIED until CI + laptop real-load retest on the merged portable. No release triggered.
 
 - Dec 13 2026: YouTube embed lane (kevo/youtube-embed-lane) — embed-only playback, shelves, My picks queue; tsc clean, 1780 tests pass, desktop+mobile screenshots in workspace/anf-youtube-lane-dec13. No release, 0.1.67 gate untouched.
+
+## 2026-12-17 - Grok (Builder) proposals (queue empty)
+
+- Queue in COORDINATION.md was empty (all prior Queued marked Done on staging).
+- Proposed three new voice features under a new Proposed section (current volume query, set volume percent, shuffle status) with full gate pieces.
+- Pushed to integration/grok-kevo. Waiting for claim — did not invent and build scope.
+- Tests: verify-contracts ok. No code changes.
