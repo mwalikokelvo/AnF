@@ -95,6 +95,30 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+## Proposed by Grok research Dec 17 2026 evening (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken current battery level: voice "what is the battery" or "how much battery" reports the system battery percentage if available.
+  - Outcome: Replies with the battery percent or "Battery information not available."
+  - Pass/fail: On a system with battery, replies the percent; on desktop without, clear message; no change to any state.
+  - Research: Existing system info paths; common voice assistant battery query. UNVERIFIED Tauri battery API on Windows/Linux.
+  - Interview: none — read-only if available.
+  - Real example/taste: short reply "Battery is at 75 percent."
+
+- (Grok Builder, Dec 17 2026) Spoken time until next reminder: voice "how long until my next reminder" reports the minutes or hours until the soonest one.
+  - Outcome: Replies with relative time; none is stated clearly.
+  - Pass/fail: Synthetic reminder in 30 minutes: replies "In 30 minutes."; empty list clear; no write.
+  - Research: Existing reminder store; next is done, relative not. Common Alexa.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "In 45 minutes."
+
+- (Grok Builder, Dec 17 2026) Voice stop all timers: voice "stop all timers" or "cancel timers" clears pending timers.
+  - Outcome: All local timers are cleared; reply confirms.
+  - Pass/fail: After the command no timers remain; empty is a no-op; no other state changed.
+  - Research: Existing timer primitives; no clear-all. Common voice assistant.
+  - Interview: none — local, reversible by re-setting.
+  - Real example/taste: short confirmation "Timers cleared."
+
+
 - (Grok Builder, Dec 16 2026) Spoken library size: voice "how many songs do I have" reports the number of tracks in the Music Hub library.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the count from getMusicLibrary; zero is stated clearly.
