@@ -44,7 +44,7 @@ import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { getSportsScores, isSportsRequest } from './kevo-sports';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
-import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, isBareWhatsNext, nextReminder, formatNextReminderReply, type QueueVoiceResult } from './kevo-queue';
+import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, isBareWhatsNext, nextReminder, formatNextReminderReply, formatRelativeNextReminder, type QueueVoiceResult } from './kevo-queue';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
 import { parseLikedRequest } from "./kevo-liked";
@@ -2336,6 +2336,18 @@ export class JarvisVoiceAgent {
     if (/^(?:what(?:'s| is) my next (?:reminder|alarm)|when is my next (?:reminder|alarm))$/i.test(text.trim())) {
       const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
       return { handled: true, actionName: 'next_reminder', speechReply: formatNextReminderReply(nextReminder(reminders || [])), status: 'success', verified: true };
+    }
+
+    // Spoken relative time to next reminder: "how long until my next reminder".
+    if (/^(?:how long until my next reminder|when is my next reminder due)$/i.test(text.trim())) {
+      const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
+      return { handled: true, actionName: 'next_reminder_relative', speechReply: formatRelativeNextReminder(reminders || []), status: 'success', verified: true };
+    }
+
+    // Spoken count of pending reminders: "how many reminders do I have".
+    if (/^(?:how many reminders do I have|how many reminders)$/i.test(text.trim())) {
+      const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
+      return { handled: true, actionName: 'reminder_count', speechReply: formatReminderCount(countPendingReminders(reminders || [])), status: 'success', verified: true };
     }
 
     // Pause music for a spoken number of minutes: "pause for 5 minutes".
