@@ -342,10 +342,16 @@ class Adb:
         self.adb_path = adb_path
         self.serial = serial
         self.transport = transport or _subprocess_transport
+        self.remaining = None  # set by a run: seconds of wall-clock budget left
 
     def run(self, argv: list[str], timeout: int = ADB_TIMEOUT_SECONDS) -> AdbResult:
         if not adb_argv_allowed(argv):
             raise BlockedError(BLOCKED, f"refused a command outside the adb allowlist: {argv[:3]}...")
+        if self.remaining is not None:
+            left = self.remaining()
+            if left <= 0:
+                raise BlockedError(FAIL, "run wall-clock cap reached; stopping, not retrying")
+            timeout = min(timeout, max(1, int(left + 0.999)))
         full = [self.adb_path]
         if self.serial and argv != ["devices"]:
             full += ["-s", self.serial]
@@ -412,7 +418,14 @@ class Adb:
         return self.run(["exec-out", "screencap", "-p"]).stdout
 
     def logcat(self) -> str:
-        return self.run(["logcat", "-d", "-t", str(LOGCAT_LINES), "-v", "epoch"]).text
+        result = self.run(["logcat", "-d", "-t", str(LOGCAT_LINES), "-v", "epoch"])
+        if result.returncode != 0:
+            raise BlockedError(
+                FAIL,
+                f"logcat could not be read (adb exit {result.returncode}); "
+                "an unread log is not proof that nothing crashed",
+            )
+        return result.text
 
     # -- the few actions ----------------------------------------------------
     def start(self, component: str) -> AdbResult:
@@ -521,8 +534,12 @@ def tap_refusal(node: dict) -> str | None:
     return None
 
 
-def sanitized_xml(xml_text: str) -> str:
-    """Blank password/editable text before a dump is written to disk."""
+def sanitized_xml(xml_text: str, package: str | None = None) -> str:
+    """Blank password/editable and other apps' text before a dump is saved.
+
+    A dump also carries the status bar, and the foreground could in
+    principle change mid-dump, so only our own package keeps its words.
+    """
     if not xml_text:
         return ""
     try:
@@ -530,7 +547,8 @@ def sanitized_xml(xml_text: str) -> str:
     except ET.ParseError:
         return "<!-- unparseable ui dump withheld -->\n"
     for node in root.iter("node"):
-        if node.get("password") == "true" or node.get("class", "").endswith("EditText"):
+        if (node.get("password") == "true" or node.get("class", "").endswith("EditText")
+                or (package is not None and node.get("package") != package)):
             node.set("text", "")
             node.set("content-desc", "")
     return ET.tostring(root, encoding="unicode", xml_declaration=True)
@@ -539,6 +557,11 @@ def sanitized_xml(xml_text: str) -> str:
 # --------------------------------------------------------------------------
 # Crash scan (package-filtered, since the run started)
 # --------------------------------------------------------------------------
+
+
+def _mentions_package(text: str, package: str) -> bool:
+    """The package as a whole token (a :subprocess suffix is still ours)."""
+    return bool(re.search(rf"(?<![\w.]){re.escape(package)}(?::[\w.]+)?(?![\w.])", text))
 
 
 def crash_lines(logcat: str, package: str, since_epoch: int | None) -> tuple[list[str], int, bool]:
@@ -563,12 +586,11 @@ def crash_lines(logcat: str, package: str, since_epoch: int | None) -> tuple[lis
             if stamp and int(stamp.group(1)) < since_epoch - 1:
                 continue
         window = "\n".join(lines[index : index + 4])
-        hit = (
-            f"ANR in {package}" in line
-            or re.search(rf"Process {re.escape(package)} \(pid \d+\) has died", line)
-            or ("FATAL EXCEPTION" in line and package in window)
-            or (f"Process: {package}" in line and "FATAL" in "\n".join(lines[max(0, index - 3) : index + 1]))
-        )
+        hit = _mentions_package(line, package) and (
+            "ANR in " in line
+            or bool(re.search(r"Process \S+ \(pid \d+\) has died", line))
+            or ("Process:" in line and "FATAL" in "\n".join(lines[max(0, index - 3) : index + 1]))
+        ) or ("FATAL EXCEPTION" in line and _mentions_package(window, package))
         if hit:
             kept.append(line.strip()[:300])
     return kept[:MAX_CRASH_LINES], len(lines), truncated
@@ -756,6 +778,7 @@ class Harness:
         if not MIN_MAX_SECONDS <= self.max_seconds <= MAX_MAX_SECONDS:
             raise BlockedError(BLOCKED, f"--max-seconds must be {MIN_MAX_SECONDS}-{MAX_MAX_SECONDS}")
         self._started = self.monotonic()
+        self.adb.remaining = lambda: self.max_seconds - (self.monotonic() - self._started)
         package = task["package"]
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         bundle = refuse_repo_output(out or Path.home() / "anf-device-evidence" / f"{stamp}-{task['id']}")
@@ -808,26 +831,35 @@ class Harness:
         }
         since = self.adb.device_epoch()
         verdict, reason = PASS, "steps finished; oracle decides"
+        in_step = False
         try:
             for index, step in enumerate(task["steps"]):
                 self._check_clock()
                 began = self.monotonic()
                 entry = {"index": index, "do": step["do"], "verdict": PASS, "reason": "", "evidence": []}
                 manifest["steps"].append(entry)
+                in_step = True
                 try:
                     self._step(task, step, index, component, since, bundle, entry)
+                    self._check_clock()  # a blocking call may have eaten the cap
                 finally:
                     entry["duration_ms"] = int((self.monotonic() - began) * 1000)
+                in_step = False
+            verdict, reason = self._oracle(task, since, bundle, manifest)
+            self._check_clock()
         except BlockedError as exc:
             verdict, reason = exc.verdict, exc.reason
-            if manifest["steps"]:
+            if in_step and manifest["steps"]:
                 manifest["steps"][-1]["verdict"] = verdict
                 manifest["steps"][-1]["reason"] = reason
-        else:
-            verdict, reason = self._oracle(task, since, bundle, manifest)
 
-        crashes, scanned, truncated = crash_lines(self.adb.logcat(), package, since)
-        manifest["logcat"] = {"lines_scanned": scanned, "truncated": truncated, "crash_lines": len(crashes)}
+        try:
+            crashes, scanned, truncated = crash_lines(self.adb.logcat(), package, since)
+            manifest["logcat"] = {"lines_scanned": scanned, "truncated": truncated,
+                                  "crash_lines": len(crashes)}
+        except BlockedError as exc:  # the bundle is still written, honestly
+            crashes = []
+            manifest["logcat"] = {"error": exc.reason}
         _write_private(bundle / "crash-excerpt.txt", "\n".join(crashes) + ("\n" if crashes else ""))
         manifest["verdict"] = verdict
         manifest["reason"] = reason
@@ -872,7 +904,7 @@ class Harness:
                 "the harness acts only inside its own app",
             )
 
-    def _fresh_tree(self, bundle: Path, name: str, entry: dict) -> list[dict]:
+    def _fresh_tree(self, bundle: Path, name: str, entry: dict, package: str) -> list[dict]:
         raw = self.adb.ui_xml()
         if len(raw) > MAX_DUMP_BYTES:
             raise BlockedError(FAIL, f"UI dump over the {MAX_DUMP_BYTES}-byte cap")
@@ -881,18 +913,22 @@ class Harness:
             # uiautomator refuses while the window is still animating. One
             # bounded re-observation; actions are never retried.
             self.sleep(1.0)
+            self._require_foreground(package, "before the one UI re-dump")
             raw = self.adb.ui_xml()
             if len(raw) > MAX_DUMP_BYTES:
                 raise BlockedError(FAIL, f"UI dump over the {MAX_DUMP_BYTES}-byte cap")
             xml_text = extract_hierarchy(raw)
-        _write_private(bundle / name, sanitized_xml(xml_text))
+        _write_private(bundle / name, sanitized_xml(xml_text, package))
         entry["evidence"].append(name)
         return parse_nodes(xml_text)
 
     def _no_crash(self, package: str, since: int | None) -> str | None:
         if since is None:
             return "the device clock could not be read, so 'no crash since the run started' cannot be proven"
-        crashes, _scanned, truncated = crash_lines(self.adb.logcat(), package, since)
+        try:
+            crashes, _scanned, truncated = crash_lines(self.adb.logcat(), package, since)
+        except BlockedError as exc:
+            return exc.reason
         if crashes:
             return f"{len(crashes)} crash/ANR line(s) for {package} since the run started (crash-excerpt.txt)"
         if truncated:
@@ -910,7 +946,9 @@ class Harness:
             if result.returncode != 0 or "Error" in result.text:
                 raise BlockedError(FAIL, f"launch failed: {result.text.strip()[:300]}")
         elif name == "relaunch":
-            self.adb.force_stop(package)
+            stopped = self.adb.force_stop(package)
+            if stopped.returncode != 0:
+                raise BlockedError(FAIL, "force-stop failed, so a relaunch cannot be claimed")
             result = self.adb.start(component)
             if result.returncode != 0 or "Error" in result.text:
                 raise BlockedError(FAIL, f"relaunch failed: {result.text.strip()[:300]}")
@@ -931,7 +969,7 @@ class Harness:
             _write_private(bundle / filename, data)
             entry["evidence"].append(filename)
         elif name == "ui_dump":
-            nodes = self._fresh_tree(bundle, f"{index:02d}-{step.get('label', 'ui')}.xml", entry)
+            nodes = self._fresh_tree(bundle, f"{index:02d}-{step.get('label', 'ui')}.xml", entry, package)
             informative = informative_nodes(nodes, package)
             entry["nodes"] = len(nodes)
             entry["informative_nodes"] = len(informative)
@@ -945,7 +983,7 @@ class Harness:
         elif name in ("assert_node", "tap_node"):
             # Stale-index guard: a brand-new dump, every time. An earlier
             # step's tree is evidence, never a targeting source.
-            nodes = self._fresh_tree(bundle, f"{index:02d}-{name}.xml", entry)
+            nodes = self._fresh_tree(bundle, f"{index:02d}-{name}.xml", entry, package)
             if not informative_nodes(nodes, package):
                 raise BlockedError(BLOCKED_TREE, "no named UI nodes to match against")
             matches = find_nodes(nodes, package, step["by"], step["equals"])
@@ -967,7 +1005,8 @@ class Harness:
                 self.sleep(0.5)
                 self._require_foreground(package, "after the tap (the app lock is enforced)")
         elif name == "back":
-            self.adb.back()
+            if self.adb.back().returncode != 0:
+                raise BlockedError(FAIL, "adb Back failed")
             self.sleep(0.5)
             # Back may legitimately leave the app; the next foreground step
             # or the oracle will say so honestly instead of guessing here.
@@ -996,7 +1035,7 @@ class Harness:
             # Only dump a tree we have proved is our own app's.
             in_front = self.adb.foreground_package() == package
             if in_front:
-                nodes = self._fresh_tree(bundle, "oracle-ui.xml", entry)
+                nodes = self._fresh_tree(bundle, "oracle-ui.xml", entry, package)
                 count = len(informative_nodes(nodes, package))
             else:
                 count = 0

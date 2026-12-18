@@ -74,6 +74,10 @@ class FakeDevice:
         self.calls = []
         self.start_sets_foreground = True
         self.on_tap = None
+        self.fail_logcat = False
+        self.fail_force_stop = False
+        self.on_screenshot = None
+        self.on_dump = None
         self.launcher_override = None
 
     def transport(self, argv, timeout):
@@ -105,6 +109,8 @@ class FakeDevice:
                 self.foreground = rest[5].split("/")[0]
             return ok("Status: ok\n")
         if rest[:3] == ["shell", "am", "force-stop"]:
+            if self.fail_force_stop:
+                return ok("Error", 1)
             self.foreground = None
             return ok()
         if rest[:3] == ["shell", "input", "tap"]:
@@ -114,11 +120,15 @@ class FakeDevice:
         if rest == ["shell", "input", "keyevent", "4"]:
             return ok()
         if rest == ["exec-out", "uiautomator", "dump", "/dev/tty"]:
+            if self.on_dump:
+                self.on_dump(self)
             return ok(self.xml_queue.pop(0) if self.xml_queue else self.xml)
         if rest == ["exec-out", "screencap", "-p"]:
+            if self.on_screenshot:
+                self.on_screenshot(self)
             return ok(b"\x89PNG\r\n\x1a\nfake")
         if rest[0] == "logcat":
-            return ok(self.logcat)
+            return ok("", 124) if self.fail_logcat else ok(self.logcat)
         if rest[:2] == ["install", "-r"]:
             return ok("Performing Streamed Install\nSuccess\n")
         raise AssertionError(f"fake device got an unexpected command: {rest}")
@@ -315,7 +325,7 @@ class Runs(HarnessCase):
         manifest = self.run_task(task([{"do": "launch"},
                                        {"do": "wait_foreground", "timeout_s": 60}]), max_seconds=10)
         self.assertEqual(manifest["verdict"], e2e.FAIL)
-        self.assertIn("cap of 10s", manifest["reason"])
+        self.assertIn("cap", manifest["reason"])
 
     def test_password_and_editable_text_blanked_in_saved_xml(self):
         self.fake.xml = tree(
@@ -336,6 +346,67 @@ class Runs(HarnessCase):
             self.run_task(task(LAUNCH), out=repo / "evidence")
         self.assertEqual(caught.exception.verdict, e2e.BLOCKED)
         self.assertFalse(self.fake.calls)  # refused before touching a device
+
+
+class ReviewRegressions(HarnessCase):
+    """The independent review of the first version, as tests."""
+
+    def test_unread_logcat_is_not_proof_of_no_crash(self):
+        self.fake.fail_logcat = True
+        manifest = self.run_task(task(LAUNCH))
+        self.assertEqual(manifest["verdict"], e2e.FAIL)
+        self.assertIn("logcat could not be read", manifest["reason"])
+        self.assertTrue((self.out / "manifest.json").exists())
+
+    def test_oracle_failure_still_finalises_the_bundle(self):
+        big = tree(node(text="Hola")) + " " * (e2e.MAX_DUMP_BYTES + 1)
+        self.fake.xml_queue = [big]  # only the oracle dumps in this task
+        manifest = self.run_task(task(LAUNCH))
+        self.assertEqual(manifest["verdict"], e2e.FAIL)
+        self.assertIn("cap", manifest["reason"])
+        for name in ("manifest.json", "report.md", "crash-excerpt.txt"):
+            self.assertTrue((self.out / name).exists(), name)
+
+    def test_failed_force_stop_is_not_a_relaunch(self):
+        self.fake.fail_force_stop = True
+        manifest = self.run_task(task(LAUNCH + [{"do": "relaunch"}]))
+        self.assertEqual(manifest["verdict"], e2e.FAIL)
+        self.assertIn("relaunch cannot be claimed", manifest["reason"])
+
+    def test_blocking_call_that_eats_the_cap_cannot_pass(self):
+        self.fake.on_screenshot = lambda device: setattr(self.clock, "t", 20.0)
+        manifest = self.run_task(task(LAUNCH + [{"do": "screenshot", "label": "slow"}]),
+                                 max_seconds=10)
+        self.assertEqual(manifest["verdict"], e2e.FAIL)
+        self.assertIn("cap", manifest["reason"])
+
+    def test_redump_rechecks_the_lock_and_foreign_text_is_blanked(self):
+        def switch(device):
+            device.on_dump = None
+            device.foreground = OTHER
+        self.fake.on_dump = switch
+        self.fake.xml_queue = ["ERROR: could not get idle state.",
+                               tree(node(package=OTHER, text="private-chat"))]
+        manifest = self.run_task(task(LAUNCH + [{"do": "ui_dump", "label": "x"}]))
+        self.assertEqual(manifest["verdict"], e2e.FAIL)
+        self.assertNotIn("private-chat", "".join(
+            f.read_text(errors="replace") for f in self.out.iterdir() if f.suffix in (".xml", ".md", ".json")))
+        # Even a dump that races a switch saves no other app's words.
+        saved = e2e.sanitized_xml(e2e.extract_hierarchy(
+            tree(node(text="Hola"), node(package=OTHER, text="private-chat")).encode()), SPANISH)
+        self.assertIn("Hola", saved)
+        self.assertNotIn("private-chat", saved)
+
+    def test_similar_package_crash_is_not_ours(self):
+        other = SPANISH + ".other"
+        self.fake.logcat = (f"{NOW + 5}.000 9 9 E AndroidRuntime: FATAL EXCEPTION: main\n"
+                            f"{NOW + 5}.100 9 9 E AndroidRuntime: Process: {other}, PID: 9\n"
+                            f"{NOW + 6}.000 9 9 E ActivityManager: ANR in {other}\n")
+        self.assertEqual(self.run_task(task(LAUNCH + [{"do": "assert_no_crash"}]))["verdict"], e2e.PASS)
+        # Our own subprocess still counts.
+        crashes, _n, _t = e2e.crash_lines(
+            f"{NOW + 5}.000 9 9 E ActivityManager: ANR in {SPANISH}:remote\n", SPANISH, NOW)
+        self.assertEqual(len(crashes), 1)
 
 
 class Taps(HarnessCase):
