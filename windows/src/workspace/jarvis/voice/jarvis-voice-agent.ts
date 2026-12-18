@@ -1204,6 +1204,12 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'tell_weekday', speechReply: `Today is ${weekday}.`, status: 'success', verified: true };
     }
 
+    // Spoken current hour: "what hour is it" or "what is the hour".
+    if (/^(?:what hour is it|what(?:'s| is) the hour|what is the current hour)$/i.test(text.trim())) {
+      const hour = new Date().getHours() % 12 || 12;
+      return { handled: true, actionName: 'tell_hour', speechReply: `It is ${hour} o'clock.`, status: 'success', verified: true };
+    }
+
     // Spoken next song in the queue: "what song is next" or "next in the queue".
     if (/^(?:what song is next|next in the queue|what(?:'s| is) the next song)$/i.test(text.trim())) {
       if (!this.context.getUpcoming) return { handled: true, actionName: 'next_song', speechReply: 'Next song needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };

@@ -1336,3 +1336,27 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing repeat toggle if present; no status query. Common. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply "Repeat is on."
+
+## Proposed by Grok research Dec 18 2026 late (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 18 2026) Spoken current hour: voice "what hour is it" or "what is the hour" reports the current hour.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 18). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the hour, e.g. "It is 1 o'clock."; no change to any stored value.
+  - Pass/fail: On a known time the reply matches the expected hour; no side effects.
+  - Research: Existing tell_time; no hour-only query. Common voice assistant.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "It is 1 o'clock."
+
+- (Grok Builder, Dec 18 2026) Spoken current minute: voice "what minute is it" reports the current minute.
+  - Outcome: Replies with the minute, e.g. "It is 3 minutes past the hour."; no change.
+  - Pass/fail: On a known time the reply matches; no side effects.
+  - Research: Existing time commands; no minute-only query.
+  - Interview: none — mechanical.
+  - Real example/taste: none. Example: "It is 3 minutes past the hour."
+
+- (Grok Builder, Dec 18 2026) Spoken morning or evening: voice "is it morning" or "is it evening" reports based on the hour.
+  - Outcome: Replies "It is morning." or "It is evening."; no change.
+  - Pass/fail: On a known time the reply matches the period; no side effects.
+  - Research: Existing date/time; no period query. Common.
+  - Interview: none — mechanical.
+  - Real example/taste: short reply "It is morning."
