@@ -1,7 +1,7 @@
 import './writing-layout.css';
 import {h} from '../views/dom';
 import {createOcrStatusIndicator} from './ocr-client';
-import {deleteAllEvalRecords,evalRecordCount,exportEvalRecordsJson,recordDraftDecision} from './eval-case-store';
+import {deleteAllEvalRecords,evalRecordCount,evalRecordDrops,exportEvalRecordsJson,recordDraftDecision} from './eval-case-store';
 
 /** Deliberately limited Markdown: generated HTML and links are never executed. */
 export function renderWriting(text:string):HTMLElement {
@@ -337,7 +337,7 @@ export function createWritingEditor(draft:HTMLTextAreaElement,changed:()=>void,n
   const redoButton=secondaryTool('Redo',()=>{if(!redo.length)return;undo.push(draft.value);draft.value=redo.pop()!;previous=draft.value;refresh();changed();});
   // Eval evidence stays on this device: export is the user's tap, delete is beside it.
   secondaryTool('Export eval records',()=>{
-    if(!evalRecordCount()){notify('No eval records yet. Accept or keep a suggested revision first.');return;}
+    if(!evalRecordCount()){const d=evalRecordDrops();notify(d.oversize||d.credentialShaped?`No eval records kept: ${d.oversize} dropped as over 4,000 characters, ${d.credentialShaped} as credential-shaped (counts only, no text).`:'No eval records yet. Accept or keep a suggested revision first.');return;}
     const url=URL.createObjectURL(new Blob([exportEvalRecordsJson()],{type:'application/json'}));
     const a=h('a',{href:url,download:'anf-eval-records.json'});document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -384,9 +384,9 @@ export function createWritingEditor(draft:HTMLTextAreaElement,changed:()=>void,n
   return {root,refresh,setNoteProvider(provider:()=>Promise<{name:string}[]>){noteNames=provider;},reveal(offset:number){draft.focus();draft.setSelectionRange(offset,offset);live?.focusSelection();},setReadOnly(value:boolean){live?.setReadOnly(value);},offer(original:string,next:string,review:boolean){
     pending=review?undefined:{original,next};proposal.hidden=false;
     const close=h('button',{text:review?'Close review':'Keep original'});
-    close.addEventListener('click',()=>{if(!review)recordDraftDecision('kept-original',original,next);pending=undefined;proposal.hidden=true;notify('Original draft kept.');});
+    close.addEventListener('click',()=>{pending=undefined;proposal.hidden=true;notify('Original draft kept.');if(!review){try{recordDraftDecision('kept-original',original,next);}catch{/* evidence only */}}});
     const actions=h('div',{class:'row'},close);
-    if(!review){const accept=h('button',{text:'Accept changes',class:'primary'});accept.addEventListener('click',()=>{if(!pending)return;if(draft.value!==pending.original){notify('The draft has changed. Request a new suggestion before accepting.');return;}recordDraftDecision('accepted',pending.original,pending.next);commit(pending.next);pending=undefined;proposal.hidden=true;notify('Revision accepted. Use Undo to restore the previous draft.');});actions.append(accept);}
+    if(!review){const accept=h('button',{text:'Accept changes',class:'primary'});accept.addEventListener('click',()=>{if(!pending)return;if(draft.value!==pending.original){notify('The draft has changed. Request a new suggestion before accepting.');return;}const accepted=pending;commit(accepted.next);try{recordDraftDecision('accepted',accepted.original,accepted.next);}catch{/* evidence only */}pending=undefined;proposal.hidden=true;notify('Revision accepted. Use Undo to restore the previous draft.');});actions.append(accept);}
     proposal.replaceChildren(h('div',{class:'revision-header'},h('h3',{text:review?'Writing feedback':'Review suggested changes'}),h('p',{class:'hint',text:review?'AI feedback on your draft':'Review side-by-side comparison before accepting.'})),h('div',{class:'revision-columns'},h('div',{class:'diff-card diff-original'},h('h4',{text:'Current draft'}),h('pre',{text:original})),h('div',{class:'diff-card diff-proposal'},h('h4',{text:review?'Feedback':'Proposed revision'}),h('pre',{text:next}))),actions);
   }};
 }

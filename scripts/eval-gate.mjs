@@ -8,8 +8,11 @@
 //   node scripts/eval-gate.mjs cases     records.json # local records/cases -> freezable + digest
 //   node scripts/eval-gate.mjs score <tests|fsrs|reviews|voice|drafts|traces> <file>
 //
-// `score tests` reads TAP text (node --test --test-reporter=tap ... > run.tap;
-// a JSON {tap, baseline} also works), `score traces` reads the JSONL run log,
+// `score tests run.tap <baseline>` reads TAP text (node --test
+// --test-reporter=tap ... > run.tap) and REQUIRES the previous run's total,
+// as a number, a {total} file, or an earlier score JSON: without it the
+// score is n/a, because deleted tests must not read as perfection (a JSON
+// {tap, baseline} input also works). `score traces` reads the JSONL run log,
 // the rest read JSON. Scores are n/a with a reason below their evidence
 // floor — that is an honest answer, exit 0, not a failure to retry away.
 //
@@ -79,7 +82,21 @@ if (kind === 'digest') {
     ? casesFromRecords(list) : list;
   result = freezeable(cases);
 } else if (scoreKind === 'tests') {
-  result = input ? scoreTestRun(input.tap ?? '', input.baseline ?? null, input.at ?? null) : scoreTestRun(raw);
+  let baseline = input?.baseline ?? null;
+  const given = rest[2];
+  if (!baseline && given !== undefined) {
+    if (/^\d+$/.test(given)) baseline = { total: Number(given) };
+    else {
+      try {
+        const parsed = JSON.parse(readFileSync(given, 'utf8'));
+        baseline = { total: parsed.total ?? parsed.details?.total ?? parsed.baseline?.total ?? null };
+      } catch (error) {
+        console.log(JSON.stringify({ verdict: 'blocked', reasons: [`cannot read baseline ${given}: ${error.message}`] }, null, 2));
+        process.exit(2);
+      }
+    }
+  }
+  result = input ? scoreTestRun(input.tap ?? '', baseline, input.at ?? null) : scoreTestRun(raw, baseline);
 } else if (scoreKind === 'traces') {
   result = scoreTraces(raw.split('\n'));
 } else if (scoreKind === 'fsrs') {

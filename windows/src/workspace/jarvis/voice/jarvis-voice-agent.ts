@@ -2694,11 +2694,13 @@ export class JarvisVoiceAgent {
         // local draft eval record before history rolls off. Draft only: no
         // expected output is invented, it never blocks or delays the reply,
         // and anything that is not an explicit correction records nothing.
-        {
+        try {
           const history = getJarvisHistory();
           const bad = [...history].reverse().find((t) => t.role === 'assistant');
           const askedBefore = bad ? [...history.slice(0, history.indexOf(bad))].reverse().find((t) => t.role === 'user') : undefined;
           if (bad && askedBefore) recordCorrection(text, askedBefore.text, bad.text);
+        } catch {
+          // Evidence only: a broken local store must never cost the reply.
         }
         // Saved only once answered, so a question that was stopped never steers later answers.
         appendJarvisTurn('user', text);

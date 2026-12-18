@@ -139,9 +139,18 @@ builds and freezes them: kept-original is a target case whose expected is
 the original, accepted a guard, accepted-then-edited a target whose
 expected is the user's final. **Expected output is never model-invented**
 (`user | user-edit | original | rule` only); a rejection with no correction
-stays a draft, named in `dropped`, and can never freeze. Held-out is marked
-deterministically so re-freezing cannot move a case into the proposer's
-view. Eval cases and the grader stay outside any proposer loop's writable
+stays a draft, named in `dropped`, and can never freeze. `expectedSource`
+is required — absent is refused, never assumed, though in a JSON file it
+remains a declaration the reviewer checks when a case did not come from
+the local store. Case identity and held-out are a digest of the grading
+content alone, so renaming, reordering or padding a case cannot grind it
+into the proposer's view, and a `mustNotInclude` must name the specific
+wrong claim, never the whole reply. Corrections must be aimed at the
+reply: "actually, it's a nice day", "say that again please" and "the
+homily was too long" record nothing. Credential-shaped text
+(`api_key=`, `password:`, `Bearer`, `github_pat_`, the scanner's shapes)
+and fields over 4,000 chars are dropped whole, with text-free counters in
+the export so no drop is silent. Eval cases and the grader stay outside any proposer loop's writable
 tree: an agent that can reach its measuring instrument will edit the
 instrument (the Darwin Godel Machine removed the logging its own detector
 depended on). Gate releases on whole journeys passing, not check counts.
@@ -149,14 +158,20 @@ depended on). Gate releases on whole journeys passing, not check counts.
 **Scores** (`eval-gate.mjs score <kind> <file>`), one shape, n/a with a
 reason below the evidence floor, never 0, never averaged across kinds, and
 never applied automatically — a score informs a gated proposal:
-tests from TAP with a baseline total floor (deleting tests blocks, skips
-are not passes); a Spanish scheduler snapshot labelled a **proxy, not
+tests from TAP with a required baseline total, an executed floor and a
+skip cap (deleting or skipping the suite is n/a, indented subtests never
+double-count, a plan mismatch is a truncated run); a Spanish scheduler snapshot labelled a **proxy, not
 retention**, plus true retention ready for per-review events (due reviews
 only, learning steps excluded, floor 30); voice ears verdicts categorical
 forever, resolved engine only, device fallback never counts for the pack,
 no ASR or similarity substitute; draft acceptance with accepted-text
-retention (do-nothing revisions excluded, so distance zero cannot win);
-trace completion, which says runs finish, never that answers were right.
+retention (do-nothing and whitespace-only revisions excluded, so
+distance zero cannot win); trace completion, where only `answered`
+counts and unfinished or unknown verdicts stay in the denominator
+(cancelled runs are counted but not judged), which says runs finish,
+never that answers were right. Retention events must record both elapsed
+time and due; voice verdicts need a pack engine from an allowlist and a
+model hash; a corrupt scheduler export clamps inside 0..1.
 There is no composite health percentage.
 
 **Skill authorship, surface-scoped** (skill, and lesson-type memory; code,
@@ -164,10 +179,17 @@ model and ordinary facts unchanged). SkillsBench (arXiv:2602.12670,
 verified): curated skills +16.2pp, skills an agent wrote cold before the
 task -1.3pp, and even curated skills made 16 of 84 tasks worse. That
 refutes cold self-authoring, not drafting from real failed traces, so the
-gate is not "a human types it" but "no agent skill from nothing":
-`authorKind` recorded, an agent skill needs real `sourceCaseIds` (never
-held-out ones) or a pinned human source, generic scaffolds are blocked,
-and the user's tap must name the exact text hash — batched, never a drip.
+gate is not "a human types it" but "nothing from nothing":
+`authorKind` recorded, **every** declared author needs real
+`sourceCaseIds` (never held-out ones) or a pinned human source with an
+immutable revision, unfilled templates are blocked (honest text about
+TODO lists is not), a memory proposal must declare fact or lesson, and
+the declared tap must name the exact text hash, who tapped and when —
+batched, never a drip. Honest limit: the gate reads plain JSON with an
+FNV digest, so authorship and approval are **self-declared evidence,
+not verified** — a proposer can compute the hash, which is exactly why
+declaring "human" buys no exemption and why the trace hands verification
+against real history to the independent review.
 Human and vendored skills still run the same frozen cases; authorship is
 not a pass. **This does not overturn `AGENTS.md` section 14** (Skill
 Creator by default, do not hand-write `SKILL.md`): that is a standing rule

@@ -8,10 +8,12 @@
 // cases in the gate's exact shape and (b) one score shape per source.
 //
 // Hard rules, enforced here rather than documented and hoped for:
-// - Expected output is never model-invented. `expectedSource` must be
-//   user | user-edit | original | rule. A rejection with no correction
-//   stays a draft case and can never be frozen.
-// - Scores are n/a with a reason below their evidence floor, never 0 and
+// - Expected output is never model-invented. `expectedSource` is required
+//   and must be user | user-edit | original | rule; absent is refused, not
+//   assumed. It is still a declaration in a JSON file, so where a case did
+//   not come from the local store, independent review checks the claim.
+//   A rejection with no correction stays a draft and can never be frozen.
+// - Scores are n/a with a reason below their evidence floor (not 0) and
 //   never averaged across kinds. A scheduler snapshot is labelled a proxy,
 //   not retention; ears verdicts stay categorical and are never averaged;
 //   there is no voice quality score and no composite "health %".
@@ -23,10 +25,16 @@
 //   its measuring instrument will edit the instrument.
 import { credentialLike, digestCases, digestText } from './self-improvement.mjs';
 
+export { credentialLike }; // the local store drops the same shapes the freeze drops
+
 export const EXPECTED_SOURCES = ['user', 'user-edit', 'original', 'rule'];
 export const MAX_CASE_CHARS = 4000;
 
 const text = (v) => (typeof v === 'string' ? v : '');
+// Whitespace-only "changes" are do-nothing revisions, and whitespace must
+// not be a dial for grinding a content digest either.
+export const normalizeText = (v) => text(v).trim().replace(/\s+/g, ' ');
+const sameText = (a, b) => normalizeText(a) === normalizeText(b);
 const round = (n) => Math.round(n * 1e6) / 1e6;
 const caseId = (prefix, ...parts) => `${prefix}-${digestText(parts.join('\u0000')).split(':')[1].slice(0, 12)}`;
 
@@ -52,7 +60,7 @@ export function caseFromDraftDecision(record = {}) {
   const proposed = text(record.proposed);
   const final = text(record.final);
   const decision = record.decision;
-  if (!original || !proposed || original === proposed) return null;
+  if (!original || !proposed || sameText(original, proposed)) return null;
   const base = {
     prompt: `Revise this draft:\n${original}`,
     status: 'complete', source: 'draft', at: record.at ?? null,
@@ -65,7 +73,7 @@ export function caseFromDraftDecision(record = {}) {
     return { ...base, id: caseId('draft-ok', original, proposed), split: 'guard',
       exact: proposed, expected: proposed, expectedSource: 'user' };
   }
-  if (decision === 'accepted-then-edited' && final && final !== proposed) {
+  if (decision === 'accepted-then-edited' && final && !sameText(final, proposed)) {
     return { ...base, id: caseId('draft-edit', original, proposed, final), split: 'target',
       exact: final, expected: final, expectedSource: 'user-edit', badOutput: proposed };
   }
@@ -75,12 +83,17 @@ export function caseFromDraftDecision(record = {}) {
 // Five small explicit categories. Narrow on purpose: only a correction the
 // user actually said becomes a draft case — no mining chat for vibes, and
 // a plain new question must never be captured as a complaint.
+// Each pattern needs the correction aimed at the reply, not at the world:
+// "actually, it's a nice day", "say that again please" (a repeat request)
+// and "the homily was too long" are conversation, and capturing them would
+// store a private pair nobody complained about. Bare "actually ..." is
+// deliberately not a correction; the negative tests pin these.
 const CORRECTIONS = [
-  ['wrong', /\b(that'?s|that is|it'?s|you'?re) (wrong|incorrect|not right|not true)\b|\bwrong (answer|date|time|number|one)\b|\bactually,? (it'?s|it is|the|that)\b/i],
-  ['redo', /\b(try|do|say|answer) (that |it )?again\b|\bstart over\b|\bredo (that|it)\b/i],
+  ['wrong', /\b(that'?s|that is|it'?s|you'?re) (wrong|incorrect|not right|not true)\b|\bwrong (answer|date|time|number)\b|\bno,? (that'?s|it'?s) not\b|\bactually,? (no\b|it'?s not|that'?s not)/i],
+  ['redo', /\btry (that |it )?again\b|\bstart over\b|\bredo (that|it)\b|\b(do|answer) (that|it) again (properly|correctly|but)\b/i],
   ['dont', /\b(don'?t|do not|never) (do|say|add|include|mention|use) that\b|\bstop (doing|saying|adding)\b/i],
-  ['missing', /\byou (missed|forgot|left out|skipped)\b|\bwhat about the\b.*\byou (missed|forgot)\b/i],
-  ['style', /\b(too long|too short|too formal|too vague)\b|\b(shorter|simpler|plainer),? please\b|\bjust the answer\b/i],
+  ['missing', /\byou (missed|forgot|left out|skipped)\b/i],
+  ['style', /^\s*too (long|short|formal|vague)\s*[.!]?\s*$|\b(that|this|it|your (answer|reply|response)) (was|is) too (long|short|formal|vague)\b|\b(make it )?(shorter|simpler|plainer),? please\b|\bjust the answer\b/i],
 ];
 
 export function detectCorrection(value) {
@@ -100,6 +113,18 @@ export function detectCorrection(value) {
  * specific wrong claim, never the whole reply, and only from the same
  * allowed sources. A model-supplied expected is refused by name.
  */
+/**
+ * A mustNotInclude names one specific wrong claim. The whole reply (or
+ * near enough of it), and any paragraph-length needle, would pass on any
+ * different wording at all, so it is not a check.
+ */
+function specificClaim(needle, badOutput) {
+  const n = normalizeText(needle).toLowerCase();
+  const bad = normalizeText(badOutput).toLowerCase();
+  if (!n || n.length > 240) return false;
+  return !(bad && bad.includes(n) && n.length >= Math.ceil(bad.length * 0.8));
+}
+
 export function caseFromCorrection(record = {}) {
   const input = text(record.input);
   const badOutput = text(record.badOutput);
@@ -111,14 +136,18 @@ export function caseFromCorrection(record = {}) {
     source: 'correction', at: record.at ?? null,
   };
   const expected = text(record.expected);
-  const mustNot = (record.mustNotInclude ?? []).filter((v) => typeof v === 'string' && v.trim());
+  const offered = (Array.isArray(record.mustNotInclude) ? record.mustNotInclude : [])
+    .filter((v) => typeof v === 'string' && v.trim());
+  const mustNot = offered.filter((v) => specificClaim(v, badOutput));
   if ((expected || mustNot.length) && !EXPECTED_SOURCES.includes(record.expectedSource)) {
     return { ...base, status: 'draft', missing: ['expected'],
       reason: `expectedSource ${JSON.stringify(record.expectedSource ?? null)} refused: expected output is never model-invented` };
   }
   if (!expected && !mustNot.length) {
     return { ...base, status: 'draft', missing: ['expected'],
-      reason: 'rejection without a correction: nothing legitimate to grade against yet' };
+      reason: offered.length
+        ? 'mustNotInclude was the whole reply or paragraph-length: name the specific wrong claim'
+        : 'rejection without a correction: nothing legitimate to grade against yet' };
   }
   return { ...base, status: 'complete', expectedSource: record.expectedSource,
     ...(expected ? { exact: expected, expected } : {}),
@@ -137,34 +166,62 @@ export function casesFromRecords(records = []) {
 }
 
 /**
- * The freezable subset, with every drop named. Drafts, credential-like
- * text, oversize fields and duplicates never freeze. Held-out is marked
- * deterministically from the case id (about a third, at least one when
- * there are two or more, never all), so re-freezing the same set cannot
- * quietly move a case into the proposer's view. `proposerView` in the
- * gate core is still the only sanctioned way to hand cases to a proposer.
+ * The freezable subset, with every drop named. Drafts, a missing or
+ * unlisted `expectedSource` (an absent source is not a trusted one: a
+ * model-invented exact with the field simply left out must not freeze),
+ * credential-like text, oversize fields, whole-reply needles and
+ * duplicates never freeze.
+ *
+ * Identity and held-out come from a digest of the grading content alone
+ * (split, prompt, checks; whitespace-normalized), never from a supplied
+ * id, timestamp or correction wording, so renaming a case, reordering
+ * the list or padding a field cannot grind it into the proposer's view.
+ * The same content is the same case, and a duplicate however it is
+ * labelled. Honest limit: FNV over content is not a secret lottery — a
+ * genuinely reworded prompt is a genuinely different case, which is why
+ * the frozen set still goes through independent review.
  */
 export function freezeable(cases = [], { cap = 200 } = {}) {
-  const kept = [];
+  const valid = [];
   const dropped = [];
   const seen = new Set();
-  for (const c of cases ?? []) {
-    const id = c?.id ?? null;
-    const drop = (reason) => dropped.push({ id, reason });
-    if (!id || !['target', 'guard'].includes(c.split)) { drop('no id or target/guard split'); continue; }
-    if (c.status === 'draft' || (c.missing ?? []).length) { drop('draft: expected output is still missing'); continue; }
-    if (!c.exact && !(c.mustInclude ?? []).length && !(c.mustNotInclude ?? []).length) { drop('no deterministic check'); continue; }
-    if (c.expectedSource && !EXPECTED_SOURCES.includes(c.expectedSource)) { drop('expected was not supplied by the user, an edit, the original, or a rule'); continue; }
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []);
+  for (const c of Array.isArray(cases) ? cases : []) {
+    const drop = (reason) => dropped.push({ id: c?.id ?? null, reason });
+    if (!['target', 'guard'].includes(c?.split)) { drop('no target/guard split'); continue; }
+    if (c.status === 'draft' || (Array.isArray(c.missing) && c.missing.length)) { drop('draft: expected output is still missing'); continue; }
+    if (!EXPECTED_SOURCES.includes(c.expectedSource)) {
+      drop('expectedSource is missing or unlisted: expected output must be declared user, user-edit, original, or rule, never assumed');
+      continue;
+    }
+    const mustInclude = list(c.mustInclude);
+    const mustNotInclude = list(c.mustNotInclude);
+    if (!text(c.exact) && !mustInclude.length && !mustNotInclude.length) { drop('no deterministic check'); continue; }
+    if (mustNotInclude.some((v) => !specificClaim(v, c.badOutput))) {
+      drop('mustNotInclude is the whole reply or paragraph-length, not the specific wrong claim');
+      continue;
+    }
     const fields = [c.prompt, c.exact, c.expected, c.badOutput, c.correction,
-      ...(c.mustInclude ?? []), ...(c.mustNotInclude ?? [])].filter((v) => typeof v === 'string');
+      ...mustInclude, ...mustNotInclude].filter((v) => typeof v === 'string');
     if (fields.some((v) => credentialLike(v))) { drop('credential-like text never freezes'); continue; }
     if (fields.some((v) => v.length > MAX_CASE_CHARS)) { drop(`a field exceeds ${MAX_CASE_CHARS} chars: truncating an expected output would fake the check`); continue; }
-    if (seen.has(id)) { drop('duplicate of a case already kept'); continue; }
-    if (kept.length >= cap) { drop(`case cap ${cap} reached`); continue; }
+    const content = JSON.stringify([c.split, normalizeText(c.prompt), normalizeText(c.exact),
+      mustInclude.map(normalizeText), mustNotInclude.map(normalizeText)]);
+    const id = `case-${digestText(content).split(':')[1]}`;
+    if (seen.has(id)) { drop('duplicate content of a case already kept, whatever id it arrived with'); continue; }
     seen.add(id);
-    kept.push({ ...c });
+    const keptCase = { ...c, id };
+    delete keptCase.mustInclude; delete keptCase.mustNotInclude; // a non-array needle field never rides along
+    if (mustInclude.length) keptCase.mustInclude = mustInclude;
+    if (mustNotInclude.length) keptCase.mustNotInclude = mustNotInclude;
+    valid.push(keptCase);
   }
-  for (const c of kept) c.heldOut = parseInt(digestText(c.id).split(':')[1].slice(0, 8), 16) % 3 === 0;
+  // Deterministic order before the cap and the held-out edges, so input
+  // order cannot choose which cases survive or which one is forced out.
+  valid.sort((a, b) => a.id.localeCompare(b.id));
+  const kept = valid.slice(0, Math.max(0, cap));
+  for (const c of valid.slice(kept.length)) dropped.push({ id: c.id, reason: `case cap ${cap} reached` });
+  for (const c of kept) c.heldOut = parseInt(c.id.slice(5, 13), 16) % 3 === 0;
   if (kept.length >= 2 && !kept.some((c) => c.heldOut)) kept[kept.length - 1].heldOut = true;
   if (kept.length >= 2 && kept.every((c) => c.heldOut)) kept[0].heldOut = false;
   return { cases: kept, dropped, frozenDigest: digestCases(kept) };
@@ -178,27 +235,38 @@ const score = (id, source, at, n, value, naReason, details = {}, window = null) 
 
 /**
  * Test run from TAP text (`node --test --test-reporter=tap ... > run.tap`).
- * Pass rate alone is gameable by deleting tests, so a baseline total is a
- * floor: below it the score is n/a-blocked, not a shiny 100%. Skips and
- * todos are counted separately and are never passes.
+ * A pass rate is gameable three ways, and all three are n/a here, never a
+ * shiny 100%: deleting tests (a baseline total is required, and the run
+ * must reach it), skipping the suite (at least 10 tests must actually
+ * execute and skips may not exceed a quarter of the run — 1 pass and 99
+ * skips is not 1.0), and a truncated file (a TAP plan, when present, must
+ * match the points seen). Only column-0 points count: indented subtests
+ * are already inside their parent point, so counting both double-counts.
+ * The baseline is caller-declared evidence, checked at independent review
+ * against the previous run; this function cannot know it was honest.
  */
 export function scoreTestRun(tapText, baseline = null, at = null) {
-  let pass = 0, fail = 0, skip = 0;
+  let pass = 0, fail = 0, skip = 0, plan = null;
   for (const line of text(tapText).split('\n')) {
-    const m = /^(not )?ok\b(.*)$/.exec(line.trim());
+    const planned = /^1\.\.(\d+)\s*\r?$/.exec(line);
+    if (planned) { plan = Number(planned[1]); continue; }
+    const m = /^(not )?ok\b(.*)$/.exec(line); // no trim: indented = subtest
     if (!m) continue;
     if (/#\s*(SKIP|TODO)\b/i.test(m[2])) skip++;
     else if (m[1]) fail++;
     else pass++;
   }
   const total = pass + fail + skip;
-  const details = { pass, fail, skip, total, baselineTotal: baseline?.total ?? null };
-  if (!total) return score('tests', 'tap', at, 0, null, 'no TAP test points in the input', details);
-  if (Number.isFinite(baseline?.total) && total < baseline.total) {
-    return score('tests', 'tap', at, total, null,
-      `total ${total} is below the baseline floor ${baseline.total}: tests were deleted or not run, so a pass rate would lie`, details);
+  const details = { pass, fail, skip, total, plan, baselineTotal: baseline?.total ?? null };
+  const na = (reason) => score('tests', 'tap', at, total, null, reason, details);
+  if (!total) return na('no TAP test points in the input');
+  if (plan !== null && plan !== total) return na(`TAP plan says ${plan} tests but ${total} points were seen: a truncated or spliced run is not a score`);
+  if (!Number.isFinite(baseline?.total) || baseline.total <= 0) {
+    return na('no baseline total: without the previous run to compare against, deleted tests would look like a perfect score');
   }
-  if (!(pass + fail)) return score('tests', 'tap', at, total, null, 'every test was skipped: skip is not pass', details);
+  if (total < baseline.total) return na(`total ${total} is below the baseline floor ${baseline.total}: tests were deleted or not run, so a pass rate would lie`);
+  if (pass + fail < 10) return na(`only ${pass + fail} tests actually executed (floor 10): skip is not pass`);
+  if (skip / total > 0.25) return na(`${skip} of ${total} tests skipped (over a quarter): the suite that ran is not the suite being claimed`);
   return score('tests', 'tap', at, total, round(pass / (pass + fail)), null, details);
 }
 
@@ -220,7 +288,9 @@ export function scoreFsrsExport(backup, now = null, at = null) {
   const cards = cardsOf(backup);
   const seasoned = cards.filter((c) => c.reps >= 2);
   const reps = seasoned.reduce((a, c) => a + c.reps, 0);
-  const lapses = seasoned.reduce((a, c) => a + (Number(c.lapses) || 0), 0);
+  // A corrupt or hand-edited export (lapses past reps, negative lapses)
+  // clamps per card, so the proxy can never leave 0..1.
+  const lapses = seasoned.reduce((a, c) => a + Math.min(c.reps, Math.max(0, Number(c.lapses) || 0)), 0);
   const when = Number.isFinite(now) ? now : Date.parse(now ?? at ?? '');
   const details = {
     label: 'snapshot proxy, not retention', cards: cards.length, seasonedCards: seasoned.length,
@@ -243,14 +313,21 @@ export function scoreFsrsExport(backup, now = null, at = null) {
  * scheduler — a score informs a gated proposal, it never applies one.
  */
 export function scoreReviewEvents(events = [], at = null) {
-  const due = (events ?? []).filter((e) => e && !e.learningStep && !e.seeded
-    && (!Number.isFinite(e.elapsedDays) || e.elapsedDays >= 1)
+  // Elapsed AND due must both be recorded. An event with no elapsedDays
+  // used to sail in as a due review, so 30 bare grades read as perfect
+  // retention; unknown timing is excluded, never assumed due. Due is the
+  // log's own flag, or a dueAt the review actually reached.
+  const isDue = (e) => e.due === true
+    || (Number.isFinite(Date.parse(e.dueAt ?? '')) && Number.isFinite(Date.parse(e.reviewedAt ?? ''))
+      && Date.parse(e.reviewedAt) >= Date.parse(e.dueAt));
+  const due = (Array.isArray(events) ? events : []).filter((e) => e && !e.learningStep && !e.seeded
+    && Number.isFinite(e.elapsedDays) && e.elapsedDays >= 1 && isDue(e)
     && ['again', 'hard', 'good', 'easy'].includes(String(e.grade).toLowerCase()));
   const recalled = due.filter((e) => String(e.grade).toLowerCase() !== 'again').length;
   const predicted = due.filter((e) => Number.isFinite(e.predictedR));
   const details = {
-    excluded: (events ?? []).length - due.length,
-    predictedR: predicted.length ? round(predicted.reduce((a, e) => a + e.predictedR, 0) / predicted.length) : null,
+    excluded: (Array.isArray(events) ? events : []).length - due.length,
+    predictedR: predicted.length ? round(predicted.reduce((a, e) => a + Math.min(1, Math.max(0, e.predictedR)), 0) / predicted.length) : null,
   };
   if (due.length < 30) {
     return score('spanish-retention', 'review-events', at, due.length, null,
@@ -270,13 +347,18 @@ export function scoreVoiceVerdicts(records = [], at = null) {
   const latest = new Map();
   let excluded = 0;
   for (const r of records ?? []) {
-    if (!r?.profile || !r.resolvedEngine || r.resolvedEngine === 'device'
+    // Allowlist, not a denylist: 'Device', 'system' or any future fallback
+    // spelling must not count for the pack, and a verdict with no model
+    // hash cannot say which model the ears heard.
+    const engine = typeof r?.resolvedEngine === 'string' ? r.resolvedEngine.trim().toLowerCase() : '';
+    if (!r?.profile || !['pocket', 'chatterbox'].includes(engine)
+      || typeof r.modelHash !== 'string' || !r.modelHash.trim()
       || r.verdict === 'device-fallback-heard' || !['original', 'close', 'not-it'].includes(r.verdict)) {
       excluded++;
       continue;
     }
-    const key = `${r.profile}\u0000${r.resolvedEngine}\u0000${r.modelHash ?? 'unknown-hash'}`;
-    if (!latest.has(key) || String(r.at ?? '') >= String(latest.get(key).at ?? '')) latest.set(key, r);
+    const key = `${r.profile}\u0000${engine}\u0000${r.modelHash}`;
+    if (!latest.has(key) || String(r.at ?? '') >= String(latest.get(key).at ?? '')) latest.set(key, { ...r, resolvedEngine: engine });
   }
   const verdicts = [...latest.values()].map((r) => ({
     profile: r.profile, resolvedEngine: r.resolvedEngine, modelHash: r.modelHash ?? null,
@@ -299,7 +381,7 @@ const words = (v) => text(v).toLowerCase().split(/\s+/).filter(Boolean);
  */
 export function scoreDraftDecisions(records = [], at = null) {
   const real = (records ?? []).filter((r) => ['accepted', 'kept-original', 'accepted-then-edited'].includes(r?.decision)
-    && text(r.original) && text(r.proposed) && r.original !== r.proposed);
+    && text(r.original) && text(r.proposed) && !sameText(r.original, r.proposed));
   const accepted = real.filter((r) => r.decision !== 'kept-original');
   const survivals = accepted.filter((r) => text(r.final)).map((r) => {
     const kept = new Set(words(r.final));
@@ -339,17 +421,27 @@ export function scoreTraces(lines = [], at = null) {
     }
     runs.set(entry.run_id, run);
   }
-  const finished = [...runs.values()].filter((r) => r.verdict);
-  const failed = finished.filter((r) => ['model-failed', 'blocked', 'exhausted', 'time-capped'].includes(r.verdict));
+  // Only 'answered' is a completion. Every other verdict the loop can
+  // emit (kevo-tool-loop KevoLoopVerdict), any verdict this code does not
+  // know, and a run that never finished all stay in the denominator as
+  // not-answered: unknown is not success, and cancelled-plus-unfinished
+  // used to read 1.0. Cancelled alone leaves the denominator, because
+  // the user stopping a run is not the run failing; it is still counted.
+  const all = [...runs.values()];
+  const cancelled = all.filter((r) => r.verdict === 'cancelled').length;
+  const judged = all.filter((r) => r.verdict !== 'cancelled');
+  const answered = judged.filter((r) => r.verdict === 'answered').length;
+  const KNOWN = ['answered', 'exhausted', 'repeat-stopped', 'blocked', 'time-capped', 'cancelled', 'model-failed'];
   const details = {
-    runs: runs.size, unfinished: runs.size - finished.length,
-    verdicts: Object.fromEntries([...new Set(finished.map((r) => r.verdict))]
-      .map((v) => [v, finished.filter((r) => r.verdict === v).length])),
-    unresolvedRuns: finished.filter((r) => r.unresolved > 0).length,
-    meanMs: finished.length ? Math.round(finished.reduce((a, r) => a + r.ms, 0) / finished.length) : null,
+    runs: runs.size, answered, cancelled,
+    unfinished: all.filter((r) => !r.verdict).length,
+    unknownVerdicts: all.filter((r) => r.verdict && !KNOWN.includes(r.verdict)).length,
+    verdicts: Object.fromEntries([...new Set(all.map((r) => r.verdict).filter(Boolean))]
+      .map((v) => [v, all.filter((r) => r.verdict === v).length])),
+    unresolvedRuns: all.filter((r) => r.unresolved > 0).length,
+    meanMs: judged.length ? Math.round(judged.reduce((a, r) => a + r.ms, 0) / judged.length) : null,
     label: 'operational completion only, not correctness',
   };
-  if (!finished.length) return score('trace-completion', 'run-traces', at, 0, null, 'no finished trace runs yet', details);
-  return score('trace-completion', 'run-traces', at, finished.length,
-    round((finished.length - failed.length) / finished.length), null, details);
+  if (!judged.length) return score('trace-completion', 'run-traces', at, 0, null, 'no trace runs to judge yet (none seen, or every run was cancelled)', details);
+  return score('trace-completion', 'run-traces', at, judged.length, round(answered / judged.length), null, details);
 }
