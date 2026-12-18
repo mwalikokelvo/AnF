@@ -661,7 +661,7 @@ const jarvisActionContext: JarvisActionContext = {
         vault:projectList==null?undefined:{totalNotes:projectList.length},
         reading:pendingReading==null?undefined:{pendingItems:pendingReading},
         schedule:scheduleBriefingData(reminderRead==null||reminderRead.problem?null:reminderRead.items),
-        system:telemetry==null?undefined:{audioEngineStatus:telemetry.audioEngineStatus,memoryUsedMb:telemetry.memoryUsedMb}
+        system:telemetry==null?undefined:{audioEngineStatus:telemetry.audioEngineStatus,memoryUsedMb:telemetry.memoryUsedMb,cpuLoadPct:telemetry.cpuLoadPct}
       });
       return `${b.greeting} ${b.summary}`;
     },

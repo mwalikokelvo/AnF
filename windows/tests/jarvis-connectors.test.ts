@@ -15,7 +15,7 @@ describe('SystemTelemetry Connector', () => {
     assert.equal(t.memoryTotalMb, undefined);
     assert.equal(t.activeProcesses, undefined);
     assert.deepEqual(t.disks, []);
-    assert.ok(['idle', 'playing', 'processing'].includes(t.audioEngineStatus), 'valid audio status');
+    assert.equal(t.audioEngineStatus, undefined, 'no player reported audio, so no idle is invented');
     assert.ok(t.timestamp > 0, 'timestamp > 0');
   });
 

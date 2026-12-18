@@ -10,7 +10,7 @@
  * service all say so plainly.
  */
 
-import { FINANCIAL_PRICE_BOUNDARY, onlineGet, priceTimeLine, type LookupFetch } from './kevo-online';
+import { FINANCIAL_PRICE_BOUNDARY, onlineGet, priceTimeLine, spokenPriceChangePct, type LookupFetch } from './kevo-online';
 
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
 
@@ -46,10 +46,9 @@ export async function getStockQuote(symbol: string, fetchFn?: LookupFetch, timeo
       return { ok: false, speech: `I could not find a quote for ${ticker}, sir. Check the ticker symbol.` };
     }
     const price = meta.regularMarketPrice;
-    // A price above zero cannot have fallen 100% or more: an impossible change is left out.
-    const change = typeof meta.regularMarketChangePercent === 'number' && Number.isFinite(meta.regularMarketChangePercent) && meta.regularMarketChangePercent > -100
-      ? ` (${meta.regularMarketChangePercent > 0 ? '+' : ''}${meta.regularMarketChangePercent.toFixed(2)}% today)`
-      : '';
+    // Impossible as spoken (rounding included) is left out: see spokenPriceChangePct.
+    const pct = spokenPriceChangePct(meta.regularMarketChangePercent, 2);
+    const change = pct === undefined ? '' : ` (${pct}% today)`;
     const currency = meta.currency && meta.currency !== 'USD' ? ` ${meta.currency}` : '';
     return {
       ok: true,

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  fetchSystemTelemetry, mainDisk, systemPressureVerdict, type NativeSystemStats,
+  fetchSystemTelemetry, mainDisk, setAudioEngineStatus, systemPressureVerdict, type NativeSystemStats,
 } from '../src/workspace/jarvis/connectors/system-connector';
 import { getSystemStatus } from '../src/workspace/jarvis/voice/kevo-battery';
 import { JarvisExecutive, scheduleBriefingData } from '../src/workspace/jarvis/jarvis-executive';
@@ -491,11 +491,103 @@ describe('re-review: the log, failed reads, measured alarms, nominal summaries',
     assert.doesNotMatch((await crypto(-150)).speech, /% in 24h/);
     assert.doesNotMatch((await crypto(-100)).speech, /% in 24h/);
     assert.match((await crypto(-99)).speech, /-99\.0% in 24h/);
-    const stock = await getStockQuote('AAPL', (async () => ({
+    // The guard is on the spoken value: -99.99 passed a raw > -100 check and
+    // was read out as "-100.0%". Anything rounding to -100 or below is left
+    // out; what still speaks as a real fall is kept.
+    for (const chg of [-99.99, -99.95, -99.951]) {
+      assert.doesNotMatch((await crypto(chg)).speech, /% in 24h|-100/, String(chg));
+    }
+    assert.match((await crypto(-99.94)).speech, /-99\.9% in 24h/);
+    assert.match((await crypto(0.04)).speech, /\(0\.0% in 24h\)/, 'no signed zero');
+    const stockQuote = (chg: number) => getStockQuote('AAPL', (async () => ({
       ok: true, status: 200,
-      json: async () => ({ chart: { result: [{ meta: { regularMarketPrice: 10, regularMarketChangePercent: -101 } }], error: null } }),
+      json: async () => ({ chart: { result: [{ meta: { regularMarketPrice: 10, regularMarketChangePercent: chg } }], error: null } }),
     })) as any);
+    const stock = await stockQuote(-101);
     assert.equal(stock.ok, true);
     assert.doesNotMatch(stock.speech, /% today/);
+    assert.doesNotMatch((await stockQuote(-99.999)).speech, /% today|-100/, 'rounds to -100.00');
+    assert.match((await stockQuote(-99.99)).speech, /-99\.99% today/, 'two digits: still a real fall');
+  });
+});
+
+describe('unmeasured audio is unavailable, never idle', () => {
+  const only = { includeVault: false, includeReading: false, includeSchedule: false };
+  // The exact shape both production callers assemble from telemetry.
+  const asProduction = (t: Awaited<ReturnType<typeof fetchSystemTelemetry>>) =>
+    ({ system: { audioEngineStatus: t.audioEngineStatus, memoryUsedMb: t.memoryUsedMb, cpuLoadPct: t.cpuLoadPct } });
+
+  it('production state — no native source, flag unset — measures and claims nothing', async () => {
+    setAudioEngineStatus(undefined); // nothing in production sets it
+    const t = await fetchSystemTelemetry(async () => null);
+    assert.equal(t.audioEngineStatus, undefined);
+    const exec = new JarvisExecutive();
+    const b = await exec.generateBriefing(only, asProduction(t));
+    assert.equal(b.chunks[0].verified, false, 'zero measured fields wear no Verified');
+    assert.match(b.fullText, /System status: not available\./);
+    assert.match(b.summary, /System: not available/);
+    assert.doesNotMatch(`${b.fullText} ${b.summary}`, /idle|No audio is playing/);
+    assert.doesNotMatch(exec.renderSummaryCard(b).innerHTML, /Verified|idle/);
+    const card = workspaceTeamCards({
+      vaultCount: null, pendingReading: null, remindersCount: null,
+      audioEngineStatus: t.audioEngineStatus ?? null,
+    })[3];
+    assert.equal(card.badge, undefined);
+    assert.equal(card.metrics[0].value, 'not available');
+  });
+
+  it('measured memory and processor survive unmeasured audio', async () => {
+    setAudioEngineStatus(undefined);
+    const t = await fetchSystemTelemetry(async () => stats());
+    assert.deepEqual([t.audioEngineStatus, t.memoryUsedMb, t.cpuLoadPct], [undefined, 6144, 63]);
+    const exec = new JarvisExecutive();
+    const b = await exec.generateBriefing(only, asProduction(t));
+    assert.equal(b.chunks[0].verified, true, 'something was actually measured');
+    assert.match(b.fullText, /System memory used: 6144 MB\./);
+    assert.match(b.fullText, /Processor use: 63%\./);
+    assert.match(b.fullText, /Audio status: not available\./);
+    assert.doesNotMatch(`${b.fullText} ${b.summary}`, /idle|No audio is playing/);
+    assert.match(b.summary, /System: 6144 MB used/);
+    const card = exec.renderSummaryCard(b).innerHTML;
+    assert.match(card, /Verified Local Data/);
+    assert.match(card, /6144 MB/);
+    assert.doesNotMatch(card, /idle|No audio is playing/);
+    // Processor alone is still a measurement, not "not available".
+    const cpuOnly = await exec.generateBriefing(only, { system: { cpuLoadPct: 63.4 } });
+    assert.equal(cpuOnly.chunks[0].verified, true);
+    assert.match(cpuOnly.summary, /System: processor 63%/);
+    assert.match(cpuOnly.fullText, /Audio status: not available\./);
+    // Junk handed straight to the briefing is unmeasured, not Verified.
+    const junk = await exec.generateBriefing(only,
+      { system: { audioEngineStatus: 'banana', memoryUsedMb: Number.NaN, cpuLoadPct: 140, volume: 9 } });
+    assert.equal(junk.chunks[0].verified, false);
+    assert.doesNotMatch(junk.fullText, /banana|NaN|140|idle/);
+  });
+
+  it('a status a player really reported is kept — and clearing unmeasures it', async () => {
+    const exec = new JarvisExecutive();
+    try {
+      for (const status of ['playing', 'processing', 'idle'] as const) {
+        setAudioEngineStatus(status);
+        assert.equal((await fetchSystemTelemetry(async () => null)).audioEngineStatus, status);
+      }
+      setAudioEngineStatus('idle');
+      const idle = await exec.generateBriefing(only,
+        asProduction(await fetchSystemTelemetry(async () => null)));
+      assert.equal(idle.chunks[0].verified, true, 'reported idle is a measurement');
+      assert.match(idle.fullText, /Audio engine is idle\. .*No audio is playing\./s);
+      setAudioEngineStatus('playing');
+      const playing = await exec.generateBriefing(only,
+        asProduction(await fetchSystemTelemetry(async () => stats())));
+      assert.match(playing.summary, /System: playing/);
+      assert.match(playing.fullText, /System memory used: 6144 MB\./);
+      assert.doesNotMatch(playing.fullText, /Audio status: not available/);
+      (globalThis as any).__anfAudioEngineStatus = 'banana';
+      assert.equal((await fetchSystemTelemetry(async () => null)).audioEngineStatus, undefined,
+        'an unknown flag is unmeasured, not idle');
+    } finally {
+      setAudioEngineStatus(undefined);
+    }
+    assert.equal((await fetchSystemTelemetry(async () => null)).audioEngineStatus, undefined);
   });
 });

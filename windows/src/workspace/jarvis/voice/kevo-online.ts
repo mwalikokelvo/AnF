@@ -63,3 +63,17 @@ export function priceTimeLine(source: string, sourceUnixSeconds: unknown, nowMs:
     ? `Source: ${source}, as of ${stamp(ms)}.`
     : `Source: ${source}, checked ${stamp(nowMs)}.`;
 }
+
+/**
+ * A price change as it will actually be spoken, or undefined when it is not
+ * one. The guard is on the ROUNDED value, not only the raw one: a price above
+ * zero cannot have fallen 100% or more, and -99.99% passed a raw `> -100`
+ * check only to be read out as "-100.0%". A change that rounds to zero is
+ * spoken as plain zero, never "+0.0" or "-0.0".
+ */
+export function spokenPriceChangePct(value: unknown, digits: number): string | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= -100) return undefined;
+  const rounded = Number(value.toFixed(digits));
+  if (rounded <= -100) return undefined;
+  return rounded === 0 ? (0).toFixed(digits) : `${rounded > 0 ? '+' : ''}${rounded.toFixed(digits)}`;
+}

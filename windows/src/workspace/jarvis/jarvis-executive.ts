@@ -87,7 +87,7 @@ export interface WorkspaceBriefingData {
     dailyBriefingScheduled?: boolean | null;
     dailyBriefingTime?: string;
   };
-  system?: { audioEngineStatus?: string; activeTrack?: string; volume?: number; memoryUsedMb?: number };
+  system?: { audioEngineStatus?: string; activeTrack?: string; volume?: number; memoryUsedMb?: number; cpuLoadPct?: number };
 
   // External telemetry (rendered only if provided and not demo, unless includeDemo is explicitly true)
   revenue?: { mrr: number; newCustomers7d: number; activeSubscribers: number; isDemo?: boolean };
@@ -188,7 +188,11 @@ function buildSummary(chunks: AgentBriefingChunk[]): string {
       // Only what the chunk measured: a track playing is "playing", never
       // an unmeasured "OK" because no status word was found.
       const m = chunk.greeting.match(/^Audio engine is (.+)\.$/);
-      parts.push(`System: ${!chunk.verified ? 'not available' : m ? m[1] : chunk.greeting.startsWith('Now playing:') ? 'playing' : 'not available'}`);
+      const mem = `${chunk.greeting} ${chunk.details.join(' ')}`.match(/System memory used: (\d+) MB/);
+      const cpu = `${chunk.greeting} ${chunk.details.join(' ')}`.match(/Processor use: (\d+)%/);
+      parts.push(`System: ${!chunk.verified ? 'not available' : m ? m[1]
+        : chunk.greeting.startsWith('Now playing:') ? 'playing'
+        : mem ? `${mem[1]} MB used` : cpu ? `processor ${cpu[1]}%` : 'not available'}`);
     } else if (chunk.agentName === 'Revenue') {
       const m = chunk.greeting.match(/MRR at (\$[0-9,]+)/i);
       parts.push(m ? `MRR ${m[1]}` : 'Revenue');
@@ -355,29 +359,49 @@ export class JarvisExecutive {
       });
     }
 
-    // 4. System & Audio Chunk (Verified Local Workspace Capability)
+    // 4. System & Audio Chunk — whatever was really measured, and only that.
+    // Audio used to gate the whole chunk and arrive as an invented "idle",
+    // so unmeasured audio was spoken as "No audio is playing" under a
+    // Verified badge, and measured memory would have been dropped with it.
     if (opts.includeSystem) {
       const sys = agentData?.system;
-      if (sys?.audioEngineStatus || sys?.activeTrack) {
-        const audioStatus = sys.audioEngineStatus;
-        const activeTrack = sys.activeTrack;
-        const vol = sys.volume;
-        const mem = sys.memoryUsedMb;
+      // Guarded here too, not only at the connector: an unknown status word
+      // or a NaN reading handed straight in is unmeasured, never Verified.
+      const audioStatus = ['idle', 'playing', 'processing'].includes(sys?.audioEngineStatus ?? '')
+        ? sys?.audioEngineStatus : undefined;
+      const activeTrack = sys?.activeTrack;
+      const reading = (v: number | undefined, max: number) =>
+        typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : undefined;
+      const vol = reading(sys?.volume, 1);
+      const mem = reading(sys?.memoryUsedMb, Number.MAX_SAFE_INTEGER);
+      const cpu = reading(sys?.cpuLoadPct, 100);
+      const measured = Boolean(audioStatus || activeTrack)
+        || mem != null || cpu != null || vol != null;
+      if (measured) {
+        const greeting = activeTrack
+          ? `Now playing: ${activeTrack}.`
+          : audioStatus ? `Audio engine is ${audioStatus}.`
+          : mem != null ? `System memory used: ${Math.round(mem)} MB.`
+          : cpu != null ? `Processor use: ${Math.round(cpu)}%.`
+          : `Playback volume: ${Math.round((vol ?? 0) * 100)}%.`;
         chunks.push({
           agentName: 'System & Audio',
-          greeting: activeTrack
-            ? `Now playing: ${activeTrack}.`
-            : `Audio engine is ${audioStatus}.`,
+          greeting,
           details: [
-            vol != null ? `Playback volume: ${Math.round(vol * 100)}%.` : 'Playback volume: not available.',
-            // Real system memory used, measured natively, or said to be
-            // unavailable. "Operational" here used to be a claim nobody had
-            // measured, and the figure used to be the JavaScript heap.
-            mem != null ? `System memory used: ${mem} MB.` : 'System memory: not available.',
-          ],
+            // Unmeasured audio is named, never "idle" or "no audio".
+            ...(!audioStatus && !activeTrack ? ['Audio status: not available.'] : []),
+            ...(vol != null ? [`Playback volume: ${Math.round(vol * 100)}%.`] : []),
+            // Real readings, measured natively, or said to be unavailable.
+            mem != null ? `System memory used: ${Math.round(mem)} MB.` : 'System memory: not available.',
+            ...(cpu != null ? [`Processor use: ${Math.round(cpu)}%.`] : []),
+          ].filter((d) => d !== greeting), // the card leads with it; do not speak it twice
           recommendation: activeTrack || audioStatus === 'playing'
             ? 'Background audio active.'
-            : 'No audio is playing.',
+            : audioStatus === 'idle' ? 'No audio is playing.'
+            : audioStatus === 'processing' ? 'Audio processing is under way.'
+            : audioStatus ? 'Audio status as reported.'
+            : 'Audio status was not measured.',
+          // Something above was actually measured; the rest says so plainly.
           verified: true,
         });
       } else {

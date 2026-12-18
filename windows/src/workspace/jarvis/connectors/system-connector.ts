@@ -33,7 +33,8 @@ export interface SystemTelemetry {
   disks: NativeDiskInfo[];
   batteryPct: number | null;
   isCharging: boolean | null;
-  audioEngineStatus: 'idle' | 'playing' | 'processing';
+  /** Only when a player actually reported it; undefined = never measured. */
+  audioEngineStatus?: 'idle' | 'playing' | 'processing';
   activeProcesses?: number;
   /** Propose-only pressure verdict, when memory or processor is tight. */
   pressure?: string;
@@ -130,10 +131,15 @@ async function getBatteryInfo(): Promise<{ pct: number | null; charging: boolean
   }
 }
 
-/** Check audio engine status from the flag music-hub sets. */
+/**
+ * Audio status only from a flag a player actually set. Nothing in
+ * production sets it today, so an unset (or unknown) flag is undefined —
+ * "idle" here used to be invented, then spoken as "No audio is playing"
+ * under a Verified badge even when nothing at all had been measured.
+ */
 function detectAudioEngineStatus(): SystemTelemetry['audioEngineStatus'] {
   const flag = (globalThis as any).__anfAudioEngineStatus as string | undefined;
-  return flag === 'playing' || flag === 'processing' ? flag : 'idle';
+  return flag === 'idle' || flag === 'playing' || flag === 'processing' ? flag : undefined;
 }
 
 const _startTime = Date.now();
@@ -171,9 +177,10 @@ export async function fetchSystemTelemetry(
   };
 }
 
-/** Convenience: set audio engine status from outside (called by music-hub). */
+/** A player reports its real status here; undefined clears it back to unmeasured. */
 export function setAudioEngineStatus(status: SystemTelemetry['audioEngineStatus']): void {
-  (globalThis as any).__anfAudioEngineStatus = status;
+  if (status === undefined) delete (globalThis as any).__anfAudioEngineStatus;
+  else (globalThis as any).__anfAudioEngineStatus = status;
 }
 
 /**

@@ -243,6 +243,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         ? {
             audioEngineStatus: telemetry.audioEngineStatus,
             memoryUsedMb: telemetry.memoryUsedMb,
+            cpuLoadPct: telemetry.cpuLoadPct,
           }
         : undefined,
     };

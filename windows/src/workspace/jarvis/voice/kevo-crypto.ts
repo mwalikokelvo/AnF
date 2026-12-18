@@ -8,7 +8,7 @@
  * answer or an unreachable service all say so plainly.
  */
 
-import { FINANCIAL_PRICE_BOUNDARY, onlineGet, priceTimeLine, type LookupFetch } from './kevo-online';
+import { FINANCIAL_PRICE_BOUNDARY, onlineGet, priceTimeLine, spokenPriceChangePct, type LookupFetch } from './kevo-online';
 
 const COINGECKO = 'https://api.coingecko.com/api/v3/simple/price';
 
@@ -42,10 +42,9 @@ export async function getCryptoPrice(coin: string, fetchFn?: LookupFetch, timeou
     const info = data[id];
     // Finite and above zero, or it is not a price: -5 and 0 used to be read out as one.
     if (typeof info?.usd !== 'number' || !Number.isFinite(info.usd) || info.usd <= 0) return { ok: false, speech: `No price data for ${id} right now, sir.` };
-    // A price above zero cannot have fallen 100% or more: an impossible change is left out.
-    const change = typeof info.usd_24h_change === 'number' && Number.isFinite(info.usd_24h_change) && info.usd_24h_change > -100
-      ? ` (${info.usd_24h_change > 0 ? '+' : ''}${info.usd_24h_change.toFixed(1)}% in 24h)`
-      : '';
+    // Impossible as spoken (rounding included) is left out: see spokenPriceChangePct.
+    const pct = spokenPriceChangePct(info.usd_24h_change, 1);
+    const change = pct === undefined ? '' : ` (${pct}% in 24h)`;
     return {
       ok: true,
       speech: `${id.charAt(0).toUpperCase() + id.slice(1)} is currently $${info.usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}${change}, sir. ${priceTimeLine('CoinGecko', info.last_updated_at, nowMs)} ${FINANCIAL_PRICE_BOUNDARY}`,
