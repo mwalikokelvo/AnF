@@ -1313,3 +1313,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing shuffle toggle; no status query. Common Spotify/Alexa. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply "Shuffle is on."
+
+## Proposed by Grok research Dec 18 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 18 2026) Spoken current battery level: voice "what's the battery" or "battery level" reports the system battery percent.
+  - Outcome: Replies with the percent from existing system telemetry; unavailable is stated.
+  - Pass/fail: Synthetic 75%: replies "Battery is at 75 percent."; null clear; no write.
+  - Research: Existing system-connector telemetry; no current battery voice. Common. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Battery is at 75 percent."
+
+- (Grok Builder, Dec 18 2026) Mute music by voice: voice "mute" or "mute the music" sets volume to 0 or toggles mute.
+  - Outcome: Music is muted; reply confirms; unmute restores previous.
+  - Pass/fail: After mute volume is 0 or muted; unmute restores; no player clear.
+  - Research: Existing volume set; no current mute command. Common player. Local only.
+  - Interview: none — reversible.
+  - Real example/taste: short "Muted."
+
+- (Grok Builder, Dec 18 2026) Spoken repeat status: voice "is repeat on" reports whether repeat is enabled.
+  - Outcome: Replies "Repeat is on." or "Repeat is off."; no queue stated.
+  - Pass/fail: Synthetic on: correct; off correct; no change.
+  - Research: Existing repeat toggle if present; no status query. Common. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Repeat is on."
