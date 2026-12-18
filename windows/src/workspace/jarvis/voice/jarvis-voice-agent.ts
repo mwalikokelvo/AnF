@@ -1040,6 +1040,13 @@ export class JarvisVoiceAgent {
       }
     }
 
+
+    // Spoken current local timezone: "what timezone am I in".
+    if (/^(?:what timezone am I in|what(?:'s| is) my timezone|what timezone is it)$/i.test(text.trim())) {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown";
+      return { handled: true, actionName: "tell_timezone", speechReply: `You are in the ${tz} timezone.`, status: "success", verified: true };
+    }
+
     // Clock / calendar (Phase 2B)
     if (
       lower.includes('what time') ||
@@ -1159,6 +1166,20 @@ export class JarvisVoiceAgent {
     if (/^(?:what year is it|what(?:'s| is) the year)$/i.test(text.trim())) {
       const year = new Date().getFullYear();
       return { handled: true, actionName: 'tell_year', speechReply: `It is ${year}.`, status: 'success', verified: true };
+    }
+
+    // Spoken days in the current month: "how many days are in this month".
+    if (/^(?:how many days are in this month|how many days in this month|days in this month)$/i.test(text.trim())) {
+      const now = new Date();
+      const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      return { handled: true, actionName: 'tell_days_in_month', speechReply: `There are ${days} days in this month.`, status: 'success', verified: true };
+    }
+
+
+    // Spoken current day of the month: "what day of the month is it".
+    if (/^(?:what day of the month is it|what(?:'s| is) the day of the month)$/i.test(text.trim())) {
+      const day = new Date().getDate();
+      return { handled: true, actionName: 'tell_day_of_month', speechReply: `It is the ${day}${day === 1 || day === 21 || day === 31 ? "st" : day === 2 || day === 22 ? "nd" : day === 3 || day === 23 ? "rd" : "th"}.`, status: 'success', verified: true };
     }
 
     // Spoken current month: "what month is it".
