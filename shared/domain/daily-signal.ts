@@ -91,7 +91,7 @@ export const RANKING_CRITERIA = [
   'caller-supplied priority, higher first',
   'items that directly ask the user, before items that do not',
   'kind: blocker, then decision, then unanswered, then action, then signal',
-  'earlier ISO deadline first; no deadline (or an unparseable one) last',
+  'earlier sortable deadline first (ISO date, or date-time with an explicit offset); no, unparseable, or timezone-less deadline last',
   'title, raw deadline, source id, then full identity, so distinct items never tie',
 ] as const;
 
@@ -178,8 +178,24 @@ function normalize(title: string): string {
 }
 
 function deadlineKey(deadline: string | undefined): number {
-  // Only an ISO-looking date is sortable; "Friday" stays text, not a guess.
-  if (!deadline || !/^\d{4}-\d{2}-\d{2}/.test(deadline)) return Number.POSITIVE_INFINITY;
+  // Explicit policy, never the host timezone: only a bare ISO date
+  // (read as UTC midnight) or a date-time carrying its own offset
+  // (Z or +HH:MM) is sortable. A timezone-less date-time, "Friday",
+  // or anything with trailing text stays text and sorts last, so the
+  // same brief ranks identically on every machine. Date.parse on a
+  // naive date-time would silently use the host zone and flip order.
+  if (!deadline) return Number.POSITIVE_INFINITY;
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(deadline);
+  if (dateOnly) {
+    const [y, m, d] = [Number(dateOnly[1]), Number(dateOnly[2]), Number(dateOnly[3])];
+    const t = Date.UTC(y, m - 1, d);
+    const back = new Date(t);
+    return back.getUTCFullYear() === y && back.getUTCMonth() === m - 1 && back.getUTCDate() === d
+      ? t : Number.POSITIVE_INFINITY;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(deadline)) {
+    return Number.POSITIVE_INFINITY;
+  }
   const t = Date.parse(deadline);
   return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY;
 }
@@ -222,7 +238,9 @@ function merge(items: SignalItem[]): { merged: Merged[]; folded: number; invalid
   records.sort((a, b) => cmpStr(a.canonical, b.canonical));
   const byKey = new Map<string, Merged>();
   for (const { item, titleFlat, priority } of records) {
-    const title = clean(titleFlat, 300);
+    // Full flattened strings are stored; truncation happens only at
+    // render, so conflict detection sees differences past any cap.
+    const title = titleFlat;
     const sourceId = flat(item.sourceId) || undefined;
     // A source id alone is NOT identity: different sources reuse ids like
     // "1", and merging on the id alone silently lost the second item. An
@@ -233,16 +251,16 @@ function merge(items: SignalItem[]): { merged: Merged[]; folded: number; invalid
       ? `id:${sourceId}|${item.kind}|${normalize(titleFlat)}`
       : `${item.kind}|${normalize(titleFlat)}|${flat(item.deadline).toLowerCase()}`;
     const url = validSourceUrl(item.sourceUrl);
-    const label = clean(item.sourceLabel, 60);
+    const label = flat(item.sourceLabel);
     const existing = byKey.get(key);
     if (!existing) {
       byKey.set(key, {
         kind: item.kind, title, sourceId, priority, asksUser: item.asksUser === true,
-        owner: clean(item.owner, 60) || undefined,
-        deadline: clean(item.deadline, 60) || undefined,
-        status: clean(item.status, 60) || undefined,
-        askedBy: clean(item.askedBy, 60) || undefined,
-        askedAt: clean(item.askedAt, 60) || undefined,
+        owner: flat(item.owner) || undefined,
+        deadline: flat(item.deadline) || undefined,
+        status: flat(item.status) || undefined,
+        askedBy: flat(item.askedBy) || undefined,
+        askedAt: flat(item.askedAt) || undefined,
         links: url ? [{ label: label || 'source', url }] : [],
         labels: !url && label ? [label] : [],
         conflicts: [], identity: key,
@@ -253,7 +271,7 @@ function merge(items: SignalItem[]): { merged: Merged[]; folded: number; invalid
     existing.priority = Math.max(existing.priority, priority);
     existing.asksUser = existing.asksUser || item.asksUser === true;
     for (const name of MERGE_FIELDS) {
-      const incoming = clean(item[name], 60) || undefined;
+      const incoming = flat(item[name]) || undefined; // full value: a difference past the render cap is still a conflict
       if (!existing[name] && incoming) existing[name] = incoming;
       else if (existing[name] && incoming && existing[name] !== incoming && !existing.conflicts.includes(name)) {
         existing.conflicts.push(name);
@@ -274,8 +292,8 @@ function merge(items: SignalItem[]): { merged: Merged[]; folded: number; invalid
 
 function sourceText(item: Merged, cap = 4): string {
   const parts = [
-    ...item.links.map((l) => `[${inert(l.label)}](${l.url})`),
-    ...item.labels.map((l) => inert(l)),
+    ...item.links.map((l) => `[${inert(clean(l.label, 60))}](${l.url})`),
+    ...item.labels.map((l) => inert(clean(l, 60))),
   ];
   if (!parts.length) return NOT_SPECIFIED;
   // Provenance is kept in the merged item; rendering is capped so a
@@ -316,10 +334,10 @@ export function buildDailySignal(items: SignalItem[], options: DailySignalOption
   const preview = options.preview !== false;
   // Every unchecked source is kept; rendering names the first six and
   // counts the rest, never silently discarding a failure.
-  const errors = [...new Set((Array.isArray(options.errors) ? options.errors : []).map((e) => clean(e, 60)).filter(Boolean))].sort(cmpStr);
+  const errors = [...new Set((Array.isArray(options.errors) ? options.errors : []).map((e) => flat(e)).filter(Boolean))].sort(cmpStr);
   const unchecked = errors.length > 6
-    ? `${errors.slice(0, 6).map(inert).join(', ')} (+${errors.length - 6} more unchecked sources)`
-    : errors.map(inert).join(', ');
+    ? `${errors.slice(0, 6).map((e) => inert(clean(e, 60))).join(', ')} (+${errors.length - 6} more unchecked sources)`
+    : errors.map((e) => inert(clean(e, 60))).join(', ');
   const { merged, folded, invalid } = merge(Array.isArray(items) ? items : []);
   const header = [
     ...(preview ? ['[Test preview — not sent]'] : []),
@@ -349,7 +367,6 @@ export function buildDailySignal(items: SignalItem[], options: DailySignalOption
   }
 
   const top = merged.slice(0, 3);
-  const topSet = new Set(top);
   const errorLine = errors.length ? `Sources not checked: ${unchecked}.` : null;
   const invalidLine = invalid ? `${invalid} invalid items refused.` : null;
 
@@ -368,14 +385,31 @@ export function buildDailySignal(items: SignalItem[], options: DailySignalOption
   // Word cap is a spec, not a hope: drop lowest-ranked non-Top-3 items
   // first (Top 3 rows always stay), then shorten titles if even that
   // will not fit. The omitted count is stated, never hidden.
-  let kept = [...merged];
-  let text = render(kept, 0, 160);
-  while (countWords(text) > maxWords) {
-    const droppable = [...kept].reverse().find((item) => !topSet.has(item));
-    if (!droppable) break;
-    kept = kept.filter((item) => item !== droppable);
-    text = render(kept, merged.length - kept.length, 160);
+  // Linear, not re-render-per-drop (2,000 items took minutes that way):
+  // kept items are always a prefix of the ranked list, each row is
+  // rendered once to price it, and prefix sums pick the largest prefix
+  // that fits. Headings are priced at the first item of their kind;
+  // the omitted line is a fixed four words whenever anything is omitted.
+  const baseWords = countWords([
+    ...header, 'Top 3',
+    ...top.map((item, i) => `${i + 1}. ${inert(clean(item.title, 160))}`),
+    ...(errorLine ? [errorLine] : []), ...(invalidLine ? [invalidLine] : []),
+  ].join('\n'));
+  const headingWords = new Map(SECTIONS.map(({ kind, heading }) => [kind, countWords(heading)]));
+  const seenKinds = new Set<SignalKind>();
+  const prefixWords: number[] = [];
+  let running = 0;
+  for (const item of merged) {
+    if (!seenKinds.has(item.kind)) { seenKinds.add(item.kind); running += headingWords.get(item.kind) ?? 0; }
+    running += countWords(row(item, 160));
+    prefixWords.push(running);
   }
+  let keepCount = top.length;
+  for (let k = merged.length; k >= top.length; k--) {
+    if (baseWords + prefixWords[k - 1] + (k < merged.length ? 4 : 0) <= maxWords) { keepCount = k; break; }
+  }
+  const kept = merged.slice(0, keepCount);
+  let text = render(kept, merged.length - kept.length, 160);
   for (const limit of [100, 60, 32]) {
     if (countWords(text) <= maxWords) break;
     text = render(kept, merged.length - kept.length, limit);

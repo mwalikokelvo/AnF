@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDailySignal, validSourceUrl, RANKING_CRITERIA, type SignalItem } from '../../shared/domain/daily-signal.js';
+import { readFileSync } from 'node:fs';
+import { buildLocalDailySignalPreview, isoWithLocalOffset, localSignalItems } from '../src/workspace/jarvis/daily-signal-preview.js';
 
 const base: SignalItem[] = [
   { kind: 'signal', title: 'Library hours changed', sourceLabel: 'notice' },
@@ -213,4 +215,103 @@ test('all-invalid is a failed run, not an empty day; refused items stated', () =
   assert.equal(bad.text.includes('No material updates'), false);
   const mixed = buildDailySignal([...base, { kind: 'action', title: '' }]);
   assert.match(mixed.text, /1 invalid items refused\./);
+});
+
+
+test('conflict past the render cap is still flagged, never hidden by truncation', () => {
+  const opening = 'waiting on final written approval from the security team';
+  const brief = buildDailySignal([
+    { kind: 'action', title: 'Ship it', sourceId: 'm1', status: `${opening} before release`, sourceLabel: 'mail' },
+    { kind: 'action', title: 'Ship it', sourceId: 'm1', status: `${opening} after release`, sourceLabel: 'room' },
+  ]);
+  assert.equal(brief.itemCount, 1);
+  assert.match(brief.text, /conflict: status differs across sources/);
+  // Distinct unchecked sources sharing a long opening stay distinct too.
+  const errors = buildDailySignal(base, { errors: [`${opening} mailbox one`, `${opening} mailbox two`] });
+  assert.match(errors.text, /Sources not checked:/);
+  assert.equal(errors.text.includes(','), true);
+});
+
+test('timezone-less date-times are unsortable; ranking never uses the host zone', () => {
+  const items: SignalItem[] = [
+    { kind: 'action', title: 'Naive nine', deadline: '2026-12-20T09:00:00' },
+    { kind: 'action', title: 'Zulu ten', deadline: '2026-12-20T10:00:00Z' },
+    { kind: 'action', title: 'Offset noon', deadline: '2026-12-20T12:00:00+02:00' },
+  ];
+  const original = process.env.TZ;
+  try {
+    for (const tz of ['UTC', 'America/Los_Angeles', 'Pacific/Auckland']) {
+      process.env.TZ = tz;
+      const brief = buildDailySignal(items);
+      // 10:00Z and 12:00+02:00 are the same instant (title breaks the
+      // tie); the naive 09:00 sorts last in every zone, never first.
+      assert.deepEqual(brief.top, ['Offset noon', 'Zulu ten', 'Naive nine'], tz);
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
+  }
+  // An impossible date is text, not a rolled-over guess.
+  assert.equal(buildDailySignal([
+    { kind: 'action', title: 'Real', deadline: '2026-12-20' },
+    { kind: 'action', title: 'Aardvark impossible', deadline: '2026-02-30' },
+  ]).top[0], 'Real');
+});
+
+test('word-cap pruning is linear: 2,000 items stay fast and capped', () => {
+  const many: SignalItem[] = Array.from({ length: 2000 }, (_, i) => ({
+    kind: (['decision', 'blocker', 'action', 'unanswered', 'signal'] as const)[i % 5],
+    title: `Item ${i} with several extra words to price`,
+    owner: 'someone', status: 'open', sourceLabel: 'feed',
+    deadline: '2026-12-20',
+  }));
+  const started = Date.now();
+  const brief = buildDailySignal(many);
+  const elapsed = Date.now() - started;
+  // Generous CI bound: the re-render-per-drop version took about two
+  // minutes here; prefix pricing is well under a second locally.
+  assert.ok(elapsed < 10_000, `${elapsed}ms`);
+  assert.ok(brief.wordCount <= 499, String(brief.wordCount));
+  assert.equal(brief.itemCount, 2000);
+  assert.ok(brief.omitted > 1900);
+  assert.match(brief.text, new RegExp(`\\+${brief.omitted} lower items omitted`));
+});
+
+test('local preview adapter: real reminder/to-do shapes, honest gaps, no send', () => {
+  const now = Date.parse('2026-12-17T12:00:00Z');
+  const reminders = [
+    { id: 'r2', message: 'Call the office', trigger_at: now + 3_600_000, created_at: now, fired: false },
+    { id: 'r1', message: 'Send the form', trigger_at: now - 3_600_000, created_at: now, fired: false, recurring: 'daily' },
+    { id: 'r3', message: 'Already fired', trigger_at: now - 7_200_000, created_at: now, fired: true },
+  ];
+  const todos = [
+    { id: 't1', task: 'Pack the bag', done: false, createdAt: now },
+    { id: 't2', task: 'Done thing', done: true, createdAt: now },
+  ];
+  const brief = buildLocalDailySignalPreview(reminders, todos, [], now);
+  assert.equal(brief.preview, true);
+  assert.equal(brief.sent, false);
+  assert.equal(brief.itemCount, 3); // fired and done stay out
+  assert.equal(brief.top[0], 'Send the form'); // earliest real deadline first
+  assert.match(brief.text, /overdue, recurring daily/);
+  assert.match(brief.text, /Pack the bag · owner: Not specified · deadline: Not specified/);
+  assert.match(brief.text, /scanned 5 · 2 sources · window: open reminders and to-do items on this device · truncated: no/);
+  assert.equal(brief.text.includes('Already fired'), false);
+  // Stored epoch survives as an explicit-offset ISO instant.
+  const [first] = localSignalItems([reminders[0]], [], now);
+  assert.match(first.deadline ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  assert.equal(Date.parse(first.deadline as string), now + 3_600_000);
+  assert.equal(isoWithLocalOffset(Number.NaN), undefined);
+  // Empty device is an empty day; an unread source is named, not hidden.
+  assert.equal(buildLocalDailySignalPreview([], [], [], now).state, 'no-material');
+  const partial = buildLocalDailySignalPreview([], todos, ['Kevo reminders'], now);
+  assert.equal(partial.state, 'partial');
+  assert.match(partial.text, /Sources not checked: Kevo reminders\./);
+});
+
+test('wired in: the command desk preview button calls the local adapter', () => {
+  const desk = readFileSync(new URL('../src/workspace/jarvis/jarvis-command-desk.ts', import.meta.url), 'utf8');
+  assert.match(desk, /makeBtn\('Daily signal preview'/);
+  assert.match(desk, /buildLocalDailySignalPreview\(reminders, todos, errors\)/);
+  assert.match(desk, /toolbar\.append\(btnBriefing, btnDailySignal,/);
+  assert.match(desk, /body\.textContent = brief\.text/);
 });
