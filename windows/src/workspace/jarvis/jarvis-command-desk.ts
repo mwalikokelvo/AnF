@@ -18,7 +18,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { createJarvisHud, kevoHudReporter, kevoState } from './jarvis-hud';
 import { kevoRunEnding, kevoRunStatus } from './kevo-run-status';
-import { JarvisExecutive, isRealWorkspaceDataOnly, setRealWorkspaceDataOnly, type WorkspaceBriefingData } from './jarvis-executive';
+import { JarvisExecutive, isRealWorkspaceDataOnly, scheduleBriefingData, setRealWorkspaceDataOnly, type WorkspaceBriefingData } from './jarvis-executive';
 import { TomDeveloperAgent } from './agents/tom-developer';
 import { ScoutGrowthAgent } from './agents/scout-growth';
 import { SupportOperationsAgent } from './agents/support-agent';
@@ -28,7 +28,7 @@ import { KevoEarsListener } from './voice/kevo-ears-listener';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
 import { JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
-import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, getDailyBriefingSchedule, type KevoReminder } from './voice/jarvis-schedule';
+import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, type KevoReminder } from './voice/jarvis-schedule';
 import { getTodoItemsWithHealth, type TodoItem } from './voice/kevo-todo-list';
 import { buildLocalDailySignalPreview } from './daily-signal-preview';
 import { isEchoOf, unspokenRest } from './voice/jarvis-voice-agent';
@@ -99,6 +99,51 @@ export function createWorkspaceTeamCard(options: {
   return card;
 }
 
+/**
+ * The team cards from what was actually read. `null` is a failed read:
+ * "not available" and no Verified badge — a failed vault read used to
+ * arrive as 0 and wear the badge.
+ */
+export function workspaceTeamCards(data: {
+  vaultCount: number | null;
+  pendingReading: number | null;
+  remindersCount: number | null;
+  audioEngineStatus: string | null;
+  device?: string | null;
+}): Array<Parameters<typeof createWorkspaceTeamCard>[0]> {
+  const verified = (ok: boolean) => (ok ? '✓ Verified Local Data' : undefined);
+  return [
+    {
+      title: 'Knowledge', role: 'Vault & Notes', badge: verified(data.vaultCount != null),
+      metrics: [
+        { label: 'Notes', value: data.vaultCount == null ? 'not available' : `${data.vaultCount}` },
+        { label: 'Store', value: 'Local' },
+      ],
+    },
+    {
+      title: 'Reading', role: 'Queue & Reader', badge: verified(data.pendingReading != null),
+      metrics: [
+        { label: 'Queued', value: data.pendingReading == null ? 'not available' : `${data.pendingReading}` },
+        { label: 'Format', value: 'Offline' },
+      ],
+    },
+    {
+      title: 'Schedule', role: 'Reminders & Alarms', badge: verified(data.remindersCount != null),
+      metrics: [
+        { label: 'Active', value: data.remindersCount == null ? 'not available' : `${data.remindersCount}` },
+        { label: 'Store', value: 'Persistent' },
+      ],
+    },
+    {
+      title: 'System', role: 'Audio & Model', badge: verified(data.audioEngineStatus != null),
+      metrics: [
+        { label: 'Engine', value: data.audioEngineStatus ?? 'not available' },
+        { label: 'Inference', value: inferenceLabel(data.device) },
+      ],
+    },
+  ];
+}
+
 export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   root: HTMLElement;
   destroy: () => void;
@@ -130,57 +175,28 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   agentRow.className = 'jarvis-agent-row';
 
   async function refreshTeamCards(): Promise<void> {
-    const [allReminders, telemetry, device] = await Promise.all([
-      listReminders().catch(() => null),
+    const [reminderRead, telemetry, device] = await Promise.all([
+      // Read-health: a failed native read returns a stale cache, which
+      // must not wear a Verified badge.
+      listRemindersWithHealth().catch(() => null),
       fetchSystemTelemetry().catch(() => null),
       Bridge.kevoModelDevice().catch(() => null),
     ]);
     let pendingReading: number | null = null;
     try { pendingReading = loadReadingQueue().length; } catch {}
-    const vaultCount = options?.voiceActionContext?.getVaultNoteCount
-      ? await options.voiceActionContext.getVaultNoteCount()
-      : (options?.voiceActionContext?.notes?.length ?? 0);
-    const remindersCount = allReminders == null ? null : (allReminders as KevoReminder[]).length;
-    const sysStatus = telemetry?.audioEngineStatus ?? 'not available';
-
-    const cards = [
-      createWorkspaceTeamCard({
-        title: 'Knowledge',
-        role: 'Vault & Notes',
-        badge: '✓ Verified Local Data',
-        metrics: [
-          { label: 'Notes', value: `${vaultCount}` },
-          { label: 'Index', value: 'BM25' },
-        ],
-      }),
-      createWorkspaceTeamCard({
-        title: 'Reading',
-        role: 'Queue & Reader',
-        badge: '✓ Verified Local Data',
-        metrics: [
-          { label: 'Queued', value: pendingReading == null ? 'not available' : `${pendingReading}` },
-          { label: 'Format', value: 'Offline' },
-        ],
-      }),
-      createWorkspaceTeamCard({
-        title: 'Schedule',
-        role: 'Reminders & Alarms',
-        badge: '✓ Verified Local Data',
-        metrics: [
-          { label: 'Active', value: remindersCount == null ? 'not available' : `${remindersCount}` },
-          { label: 'Store', value: 'Persistent' },
-        ],
-      }),
-      createWorkspaceTeamCard({
-        title: 'System',
-        role: 'Audio & Model',
-        badge: '✓ Verified Local Data',
-        metrics: [
-          { label: 'Engine', value: sysStatus },
-          { label: 'Inference', value: inferenceLabel(device) },
-        ],
-      }),
-    ];
+    let vaultCount: number | null = null;
+    try {
+      vaultCount = options?.voiceActionContext?.getVaultNoteCount
+        ? await options.voiceActionContext.getVaultNoteCount()
+        : (options?.voiceActionContext?.notes?.length ?? null);
+    } catch { vaultCount = null; }
+    const cards = workspaceTeamCards({
+      vaultCount,
+      pendingReading,
+      remindersCount: reminderRead == null || reminderRead.problem ? null : reminderRead.items.length,
+      audioEngineStatus: telemetry?.audioEngineStatus ?? null,
+      device,
+    }).map(createWorkspaceTeamCard);
 
     if (typeof agentRow.replaceChildren === 'function') {
       agentRow.replaceChildren(...cards);
@@ -203,19 +219,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   toolbar.className = 'jarvis-toolbar';
 
   async function collectWorkspaceBriefingData(): Promise<WorkspaceBriefingData> {
-    const [allReminders, dailySched, telemetry] = await Promise.all([
-      listReminders().catch(() => null),
-      getDailyBriefingSchedule().catch(() => null),
+    const [reminderRead, telemetry] = await Promise.all([
+      listRemindersWithHealth().catch(() => null),
       fetchSystemTelemetry().catch(() => null),
     ]);
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 59, 999);
-    const remindersToday = allReminders == null ? null : (allReminders as KevoReminder[]).filter(
-      (r) => r.trigger_at >= startOfDay.getTime() && r.trigger_at <= endOfDay.getTime()
-    ).length;
-
     let pendingReading: number | null = null;
     try {
       pendingReading = loadReadingQueue().length;
@@ -224,14 +231,14 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const notes = options?.voiceActionContext?.notes;
 
     return {
-      vault: notes != null ? { totalNotes: notes.length, status: 'operational' } : undefined,
+      // A count, and nothing the count does not prove ("operational").
+      vault: notes != null ? { totalNotes: notes.length } : undefined,
       // A failed read is not available, never a measured zero.
       reading: pendingReading == null ? undefined : { pendingItems: pendingReading },
-      schedule: remindersToday == null ? undefined : {
-        remindersToday,
-        dailyBriefingScheduled: !!dailySched,
-        dailyBriefingTime: dailySched?.message.match(/\(([^)]+)\)/)?.[1],
-      },
+      // Alarms and the daily briefing measured from the same read; a
+      // failed or stale read is no schedule, not "not scheduled".
+      schedule: scheduleBriefingData(
+        reminderRead == null || reminderRead.problem ? null : reminderRead.items),
       system: telemetry != null
         ? {
             audioEngineStatus: telemetry.audioEngineStatus,

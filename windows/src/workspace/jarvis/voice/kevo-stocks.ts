@@ -46,7 +46,8 @@ export async function getStockQuote(symbol: string, fetchFn?: LookupFetch, timeo
       return { ok: false, speech: `I could not find a quote for ${ticker}, sir. Check the ticker symbol.` };
     }
     const price = meta.regularMarketPrice;
-    const change = typeof meta.regularMarketChangePercent === 'number' && Number.isFinite(meta.regularMarketChangePercent)
+    // A price above zero cannot have fallen 100% or more: an impossible change is left out.
+    const change = typeof meta.regularMarketChangePercent === 'number' && Number.isFinite(meta.regularMarketChangePercent) && meta.regularMarketChangePercent > -100
       ? ` (${meta.regularMarketChangePercent > 0 ? '+' : ''}${meta.regularMarketChangePercent.toFixed(2)}% today)`
       : '';
     const currency = meta.currency && meta.currency !== 'USD' ? ` ${meta.currency}` : '';

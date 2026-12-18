@@ -4,7 +4,7 @@
  * Backed by native Rust storage (`Bridge.kevoMemory*`) with localStorage fallback.
  */
 import { Bridge } from '../../../core/bridge';
-import { KEVO_PRICE_HISTORY_ASSISTANT, KEVO_PRICE_HISTORY_USER } from './kevo-action-guard';
+import { containsKevoPriceSpeech, KEVO_PRICE_HISTORY_ASSISTANT, KEVO_PRICE_HISTORY_USER } from './kevo-action-guard';
 
 export type JarvisTurn = { role: 'user' | 'assistant'; text: string; at: number };
 
@@ -43,13 +43,11 @@ let localFacts: KevoFact[] = loadFacts();
  * a new lookup records, so stored history, the recap and the next model
  * prompt can none of them carry an old price.
  */
-const PRICE_REPLY = /Read-only price only:|\bis (?:currently|trading at) \$[\d,]+(?:\.\d+)?/;
-
 export function redactPriceTurns(turns: JarvisTurn[]): JarvisTurn[] {
-  if (!turns.some((t) => t.role === 'assistant' && PRICE_REPLY.test(t.text))) return turns;
+  if (!turns.some((t) => t.role === 'assistant' && containsKevoPriceSpeech(t.text))) return turns;
   const out = turns.map((t) => ({ ...t }));
   out.forEach((t, i) => {
-    if (t.role !== 'assistant' || !PRICE_REPLY.test(t.text)) return;
+    if (t.role !== 'assistant' || !containsKevoPriceSpeech(t.text)) return;
     t.text = KEVO_PRICE_HISTORY_ASSISTANT;
     if (out[i - 1]?.role === 'user') out[i - 1].text = KEVO_PRICE_HISTORY_USER;
   });

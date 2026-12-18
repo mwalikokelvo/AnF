@@ -42,7 +42,8 @@ export async function getCryptoPrice(coin: string, fetchFn?: LookupFetch, timeou
     const info = data[id];
     // Finite and above zero, or it is not a price: -5 and 0 used to be read out as one.
     if (typeof info?.usd !== 'number' || !Number.isFinite(info.usd) || info.usd <= 0) return { ok: false, speech: `No price data for ${id} right now, sir.` };
-    const change = typeof info.usd_24h_change === 'number' && Number.isFinite(info.usd_24h_change)
+    // A price above zero cannot have fallen 100% or more: an impossible change is left out.
+    const change = typeof info.usd_24h_change === 'number' && Number.isFinite(info.usd_24h_change) && info.usd_24h_change > -100
       ? ` (${info.usd_24h_change > 0 ? '+' : ''}${info.usd_24h_change.toFixed(1)}% in 24h)`
       : '';
     return {

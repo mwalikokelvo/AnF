@@ -5,7 +5,9 @@ import {
   fetchSystemTelemetry, mainDisk, systemPressureVerdict, type NativeSystemStats,
 } from '../src/workspace/jarvis/connectors/system-connector';
 import { getSystemStatus } from '../src/workspace/jarvis/voice/kevo-battery';
-import { JarvisExecutive } from '../src/workspace/jarvis/jarvis-executive';
+import { JarvisExecutive, scheduleBriefingData } from '../src/workspace/jarvis/jarvis-executive';
+import { workspaceTeamCards } from '../src/workspace/jarvis/jarvis-command-desk';
+import { createKevoLog } from '../src/workspace/jarvis/kevo-log';
 import {
   guardKevoActionCall, isKevoPriceAction, isLoopDataTool, kevoActionIncludesPrice,
   kevoTurnForHistory, KEVO_PRICE_HISTORY_ASSISTANT, KEVO_PRICE_HISTORY_USER,
@@ -368,5 +370,132 @@ describe('review blockers: history, nominal claims, impossible prices', () => {
     const rust = readFileSync(new URL('../src-tauri/src/kevo_system.rs', import.meta.url), 'utf8');
     assert.match(rust, /assert!\(stats\.cpu_cores > 0, "no processors measured"\);/);
     assert.match(rust, /assert!\(stats\.memory_total_bytes > 0, "no memory measured"\);/);
+  });
+});
+
+describe('re-review: the log, failed reads, measured alarms, nominal summaries', () => {
+  const price = `Bitcoin is currently $47,424 (+1.5% in 24h), sir. Source: CoinGecko, as of 2026-12-17 19:14 UTC. ${FINANCIAL_PRICE_BOUNDARY}`;
+
+  it('a fetched price never reaches the on-disk log, whatever the action was called', () => {
+    const lines: Record<string, unknown>[] = [];
+    const log = createKevoLog(async (e) => { lines.push(e); });
+    // Direct lookup, a routine wrapping one, and "say that again" repeating it.
+    log('request', { text: 'bitcoin price', actionName: 'crypto_price', reply: price });
+    log('request', { text: 'run my morning routine', actionName: 'run_routine', reply: `Morning routine: It is 7 AM. ${price}` });
+    log('request', { text: 'say that again', actionName: 'repeat', reply: price });
+    // The stock shape without the boundary line, and a nested field.
+    log('request', { text: 'AAPL stock price', actionName: 'repeat', reply: 'AAPL is trading at $349.46, sir.' });
+    log('run', { detail: { reply: price } });
+    log('request', { text: 'what time is it', actionName: 'tell_time', reply: 'It is 7 PM, sir.' });
+    const disk = JSON.stringify(lines);
+    assert.doesNotMatch(disk, /47,424|349\.46|Bitcoin|AAPL|CoinGecko/);
+    for (const line of lines.slice(0, 4)) {
+      assert.equal(line.reply, KEVO_PRICE_HISTORY_ASSISTANT);
+      assert.equal(line.text, KEVO_PRICE_HISTORY_USER);
+    }
+    assert.equal(lines[5].reply, 'It is 7 PM, sir.'); // an ordinary answer is logged as itself
+    assert.equal(lines[5].text, 'what time is it');
+    // History checks the words too, not only the action name.
+    for (const name of ['run_routine', 'repeat']) {
+      assert.deepEqual(kevoTurnForHistory(name, 'again', price),
+        { user: KEVO_PRICE_HISTORY_USER, assistant: KEVO_PRICE_HISTORY_ASSISTANT });
+    }
+  });
+
+  it('failed reads are not available and wear no Verified badge; measured zeros do', () => {
+    const failed = workspaceTeamCards({
+      vaultCount: null, pendingReading: null, remindersCount: null, audioEngineStatus: null,
+    });
+    assert.equal(failed.length, 4);
+    for (const card of failed) {
+      assert.equal(card.badge, undefined, card.title);
+      assert.equal(card.metrics[0].value, 'not available', card.title);
+    }
+    const zero = workspaceTeamCards({
+      vaultCount: 0, pendingReading: 0, remindersCount: 0, audioEngineStatus: 'idle',
+    });
+    for (const card of zero) assert.match(card.badge ?? '', /Verified/, card.title);
+    assert.equal(zero[0].metrics[0].value, '0');
+    // The wiring: a failed vault read is null in main, and the desk invents no status.
+    const main = readFileSync(new URL('../src/workspace/main.ts', import.meta.url), 'utf8');
+    assert.doesNotMatch(main, /workspace_list_projects[^\n]*catch\(\(\)=>\[\]\)/);
+    const desk = readFileSync(new URL('../src/workspace/jarvis/jarvis-command-desk.ts', import.meta.url), 'utf8');
+    assert.doesNotMatch(desk, /status: 'operational'|notes\?\.length \?\? 0/);
+  });
+
+  it('alarms are measured from the reminders read: today, tomorrow, none, failed', async () => {
+    const now = new Date(2026, 11, 17, 9, 0).getTime();
+    const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
+    const today = scheduleBriefingData([
+      { message: 'Alarm: Wake up', trigger_at: at(17, 22) },
+      { message: 'Alarm: old', trigger_at: at(17, 7), fired: true },
+      { message: 'Call the office', trigger_at: at(17, 14, 30) },
+      { message: 'Daily briefing (8:00 AM)', trigger_at: at(18, 8), recurring: 'daily' },
+    ], now)!;
+    assert.equal(today.nextAlarmTime, '10:00 PM today');
+    assert.equal(today.nextReminderTime, '2:30 PM today');
+    assert.equal(today.dailyBriefingScheduled, true);
+    assert.equal(today.dailyBriefingTime, '8:00 AM');
+    const tomorrow = scheduleBriefingData([{ message: 'Alarm: Wake up', trigger_at: at(18, 7) }], now)!;
+    assert.equal(tomorrow.nextAlarmTime, '7:00 AM tomorrow');
+    assert.equal(tomorrow.dailyBriefingScheduled, false); // read, and there is none
+    const none = scheduleBriefingData([], now)!;
+    assert.deepEqual([none.remindersToday, none.nextAlarmTime, none.nextReminderTime], [0, null, null]);
+    assert.equal(scheduleBriefingData(null, now), undefined); // a failed read is no schedule
+
+    const exec = new JarvisExecutive();
+    const only = { includeVault: false, includeReading: false, includeSystem: false };
+    const measured = await exec.generateBriefing(only, { schedule: tomorrow });
+    assert.match(measured.fullText, /Next alarm at 7:00 AM tomorrow\./);
+    assert.equal(measured.chunks[0].verified, true);
+    // Nobody checked: said so, unverified, never "no alarms" or "not scheduled".
+    const unchecked = await exec.generateBriefing(only, { schedule: { remindersToday: 0 } });
+    assert.match(unchecked.fullText, /Alarms: not checked\./);
+    assert.match(unchecked.fullText, /Daily briefing schedule: not available\./);
+    assert.doesNotMatch(unchecked.fullText, /No immediate alarms|No alarms pending|not scheduled/);
+    assert.equal(unchecked.chunks[0].verified, false);
+    // A failed daily-briefing read (null) is unavailable, not "not scheduled".
+    const failed = await exec.generateBriefing(only,
+      { schedule: { remindersToday: 1, nextReminderTime: null, nextAlarmTime: null, dailyBriefingScheduled: null } });
+    assert.match(failed.fullText, /Daily briefing schedule: not available\./);
+    assert.doesNotMatch(failed.fullText, /not scheduled/);
+    assert.equal(failed.chunks[0].verified, false);
+  });
+
+  it('a count proves a count; a failing build and a playing track say so', async () => {
+    const exec = new JarvisExecutive();
+    const vault = await exec.generateBriefing(
+      { includeReading: false, includeSchedule: false, includeSystem: false }, { vault: { totalNotes: 42 } });
+    assert.match(vault.fullText, /Vault: 42 notes\./);
+    assert.doesNotMatch(vault.fullText, /indexed|index is ready|base is current|operational|nominal/i);
+    const dev = await exec.generateBriefing(
+      { includeVault: false, includeReading: false, includeSchedule: false, includeSystem: false },
+      { developer: { greeting: 'Tom', health: { buildStatus: 'failing', testsPassing: 3, testsTotal: 9 }, recommendation: 'Fix it', isDemo: false } });
+    assert.match(dev.summary, /Build: failing/);
+    assert.doesNotMatch(dev.summary, /✅/);
+    const track = await exec.generateBriefing(
+      { includeVault: false, includeReading: false, includeSchedule: false },
+      { system: { activeTrack: 'Miles Davis - So What' } });
+    assert.match(track.summary, /System: playing/);
+    assert.doesNotMatch(`${track.summary} ${track.fullText}`, /System: OK|engine is idle/);
+    const idle = await exec.generateBriefing(
+      { includeVault: false, includeReading: false, includeSchedule: false },
+      { system: { audioEngineStatus: 'idle' } });
+    assert.match(idle.summary, /System: idle/);
+  });
+
+  it('a change below -100% is impossible and left out; -99% is kept', async () => {
+    const crypto = (chg: number) => getCryptoPrice('bitcoin', (async () => ({
+      ok: true, status: 200, json: async () => ({ bitcoin: { usd: 10, usd_24h_change: chg } }),
+    })) as any);
+    assert.doesNotMatch((await crypto(-150)).speech, /% in 24h/);
+    assert.doesNotMatch((await crypto(-100)).speech, /% in 24h/);
+    assert.match((await crypto(-99)).speech, /-99\.0% in 24h/);
+    const stock = await getStockQuote('AAPL', (async () => ({
+      ok: true, status: 200,
+      json: async () => ({ chart: { result: [{ meta: { regularMarketPrice: 10, regularMarketChangePercent: -101 } }], error: null } }),
+    })) as any);
+    assert.equal(stock.ok, true);
+    assert.doesNotMatch(stock.speech, /% today/);
   });
 });

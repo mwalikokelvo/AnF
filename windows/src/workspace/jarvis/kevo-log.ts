@@ -3,8 +3,15 @@
  * `kevo/kevo-log.jsonl` in AnF's data folder, written by the `kevo_log_append` command. Nothing leaves the PC.
  * Every string field passes through the reading-feed redaction first, so a
  * private feed address in any heard/ignored/request phrase never reaches disk.
+ * A fetched price never reaches it either: any field carrying the
+ * deterministic price speech becomes the same placeholder history keeps
+ * (and the request that asked for it the user placeholder), whatever the
+ * action was called — a routine or a repeat carries the number too.
  */
 import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
+import {
+  containsKevoPriceSpeech, KEVO_PRICE_HISTORY_ASSISTANT, KEVO_PRICE_HISTORY_USER,
+} from './voice/kevo-action-guard';
 
 /** Why a phrase that was heard did not become a request. */
 export type KevoIgnoredReason = 'no_wake_word' | 'window_closed' | 'muted' | 'own_voice';
@@ -21,7 +28,9 @@ export interface KevoLogStore {
 export type KevoLog = (event: string, fields?: Record<string, unknown>) => void;
 
 function redactValue(value: unknown): unknown {
-  if (typeof value === 'string') return redactReadingFeedAddress(value);
+  if (typeof value === 'string') {
+    return containsKevoPriceSpeech(value) ? KEVO_PRICE_HISTORY_ASSISTANT : redactReadingFeedAddress(value);
+  }
   if (Array.isArray(value)) return value.map(redactValue);
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactValue(v)]));
@@ -34,6 +43,12 @@ export function createKevoLog(append?: KevoLogStore['append']): KevoLog {
     if (!append) return;
     try {
       const safe = fields ? (redactValue(fields) as Record<string, unknown>) : {};
+      // A price was in this event: the phrase that asked for it names the
+      // asset, so it becomes the placeholder too, as in history.
+      if (Object.values(safe).includes(KEVO_PRICE_HISTORY_ASSISTANT) && typeof safe.text === 'string'
+        && safe.text !== KEVO_PRICE_HISTORY_ASSISTANT) {
+        safe.text = KEVO_PRICE_HISTORY_USER;
+      }
       void append({ t: new Date().toISOString(), event, ...safe }).catch(() => {});
     } catch { /* never breaks Kevo */ }
   };

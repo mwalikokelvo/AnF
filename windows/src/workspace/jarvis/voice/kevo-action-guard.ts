@@ -152,6 +152,19 @@ export function kevoActionIncludesPrice(actionName: string): boolean {
   return actionName.split('+').some((n) => PRICE_ACTIONS.has(n.trim()));
 }
 
+/**
+ * The deterministic price shapes themselves, with or without the boundary
+ * line. Action names alone were not enough (re-review, Dec 17, 2026): a
+ * routine wrapping a price is `run_routine`, "say that again" is `repeat`,
+ * and both carry the number. Anything that persists speech — history, the
+ * on-disk log — checks the words, not just the name of the action.
+ */
+const PRICE_SPEECH = /Read-only price only:|\bis (?:currently|trading at) \$[\d,]+(?:\.\d+)?/;
+
+export function containsKevoPriceSpeech(text: string): boolean {
+  return PRICE_SPEECH.test(text);
+}
+
 export const KEVO_PRICE_HISTORY_USER = 'Asked for a price lookup.';
 export const KEVO_PRICE_HISTORY_ASSISTANT = 'Price read out; not kept in history.';
 
@@ -159,7 +172,7 @@ export const KEVO_PRICE_HISTORY_ASSISTANT = 'Price read out; not kept in history
 export function kevoTurnForHistory(
   actionName: string, userText: string, assistantText: string,
 ): { user: string; assistant: string } {
-  return kevoActionIncludesPrice(actionName)
+  return kevoActionIncludesPrice(actionName) || containsKevoPriceSpeech(assistantText)
     ? { user: KEVO_PRICE_HISTORY_USER, assistant: KEVO_PRICE_HISTORY_ASSISTANT }
     : { user: userText, assistant: assistantText };
 }

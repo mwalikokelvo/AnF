@@ -56,6 +56,7 @@ import {listFacts,rememberFact,deleteFact,clearFacts} from './jarvis/voice/jarvi
 import {
   createReminder,
   listReminders,
+  listRemindersWithHealth,
   cancelReminder,
   clearReminders,
   snoozeNextReminder,
@@ -645,14 +646,11 @@ const jarvisActionContext: JarvisActionContext = {
     snoozeNextReminder:async minutes=>snoozeNextReminder(minutes),
     clearReminders:async()=>clearReminders(),
     getBriefing:async()=>{
-      const {JarvisExecutive}=await import('./jarvis/jarvis-executive');
+      const {JarvisExecutive,scheduleBriefingData}=await import('./jarvis/jarvis-executive');
       const {loadReadingQueue}=await import('./article-publishing');
       const {fetchSystemTelemetry}=await import('./jarvis/connectors/system-connector');
-      const allReminders=await listReminders().catch(()=>null);
-      const startOfDay=new Date();startOfDay.setHours(0,0,0,0);
-      const endOfDay=new Date();endOfDay.setHours(23,59,59,999);
-      const remindersToday=allReminders==null?null:allReminders.filter((r:KevoReminder)=>r.trigger_at>=startOfDay.getTime()&&r.trigger_at<=endOfDay.getTime()).length;
-      const dailySched=await getDailyBriefingSchedule().catch(()=>null);
+      // Read-health, alarms and daily briefing from the same read: a failed or stale read is no schedule, not "not scheduled".
+      const reminderRead=await listRemindersWithHealth().catch(()=>null);
       let pendingReading:number|null=null;
       try{pendingReading=loadReadingQueue().length;}catch{}
       const projectList=await invoke<Entry[]>('workspace_list_projects',{query:''}).catch(()=>null);
@@ -662,14 +660,15 @@ const jarvisActionContext: JarvisActionContext = {
         // A failed read is not available, never a measured zero or "operational".
         vault:projectList==null?undefined:{totalNotes:projectList.length},
         reading:pendingReading==null?undefined:{pendingItems:pendingReading},
-        schedule:remindersToday==null?undefined:{remindersToday,dailyBriefingScheduled:!!dailySched,dailyBriefingTime:dailySched?.message.match(/\(([^)]+)\)/)?.[1]},
+        schedule:scheduleBriefingData(reminderRead==null||reminderRead.problem?null:reminderRead.items),
         system:telemetry==null?undefined:{audioEngineStatus:telemetry.audioEngineStatus,memoryUsedMb:telemetry.memoryUsedMb}
       });
       return `${b.greeting} ${b.summary}`;
     },
     getVaultNoteCount:async()=>{
-      const list=await invoke<Entry[]>('workspace_list_projects',{query:''}).catch(()=>[]);
-      return list.length;
+      // A failed read is not available, never a verified zero.
+      const list=await invoke<Entry[]>('workspace_list_projects',{query:''}).catch(()=>null);
+      return list==null?null:list.length;
     },
     scheduleDailyBriefing:async(timeStr:string)=>scheduleDailyBriefing(timeStr),
     getDailyBriefingSchedule:async()=>getDailyBriefingSchedule(),

@@ -190,7 +190,8 @@ export interface JarvisActionContext {
   searchVault?: (query: string) => Promise<string>;
   /** Optional access to workspace notes for vault telemetry. */
   notes?: any[];
-  getVaultNoteCount?: () => Promise<number> | number;
+  /** Null when the vault could not be read — never a measured zero. */
+  getVaultNoteCount?: () => Promise<number | null> | number | null;
   /** Opens an installed app by name; resolves to the name of the app it opened. */
   openApp?: (name: string) => Promise<string>;
   openQuickCapture?: () => void;
