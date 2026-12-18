@@ -74,6 +74,13 @@ export function registrableDomain(host: string): string {
   return TWO_PART_SUFFIXES.has(parts.slice(-2).join('.')) ? parts.slice(-3).join('.') : parts.slice(-2).join('.');
 }
 
+// A domain as it appears in visible text (link text, a display name).
+// Two-part endings are tried BEFORE one-part ones and the match may not
+// stop in front of another label: example.co.uk is example.co.uk, never
+// "example.co" (which once made a link to itself look like a mismatch),
+// and example.com.evil.test does not read as example.com.
+const DOMAIN_IN_TEXT = String.raw`(?:[\w-]+\.)+(?:${[...TWO_PART_SUFFIXES].map((s) => s.replace('.', String.raw`\.`)).join('|')}|com|net|org|edu|gov|io|co|ke|info|biz)\b(?!\.[\w-])`;
+
 // Letters that look Latin but are not (Cyrillic/Greek lookalikes, plus a few
 // digit/letter swaps attackers use). Skeleton only — never "corrects" input.
 const CONFUSABLES: Record<string, string> = {
@@ -183,11 +190,36 @@ export function parseAuthentication(headers: string): MessageVerdict['authentica
     if (present.length > 1) conflicting = true;
     return WORST.find((w) => present.includes(w)) ?? 'unknown';
   };
+  // Quoted strings and comments are prose, not results: a header saying
+  // spf=fail reason="dkim=pass" (or (dmarc=pass)) must not mint a pass.
+  // They are removed before anything is read, honouring \" escapes and
+  // nested comments; an unterminated quote/comment drops the rest of the
+  // line rather than letting it speak.
+  const unquoted = (line: string): string => {
+    let out = '', depth = 0, quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quoted || depth) {
+        if (ch === '\\') i++;                                    // escaped char stays inside
+        else if (quoted && ch === '"') quoted = false;
+        else if (depth && ch === '(') depth++;
+        else if (depth && ch === ')') depth--;
+        continue;
+      }
+      if (ch === '"') { quoted = true; out += ' '; }
+      else if (ch === '(') { depth = 1; out += ' '; }
+      else out += ch;
+    }
+    return out;
+  };
+  // Method and result are case-insensitive in the wild (SPF=FAIL, Spf=Pass);
+  // the method must stand at a separator, so x-spf= or spf=passing is not a
+  // result either.
   const fromLine = (line: string, name: string): AuthResult[] =>
-    [...line.matchAll(new RegExp(`\\b${name}\\s*=\\s*(pass|fail|softfail|neutral|none|temperror|permerror)`, 'g'))]
+    [...unquoted(line).matchAll(new RegExp(`(?:^|[;:\\s])${name}\\s*=\\s*(pass|fail|softfail|neutral|none|temperror|permerror)(?![\\w-])`, 'gi'))]
       .map((m) => { const v = m[1].toLowerCase(); return (v === 'temperror' || v === 'permerror' ? 'unknown' : v) as AuthResult; });
   const receivedSpf = lines
-    .map((l) => l.match(/^received-spf\s*:\s*(pass|fail|softfail|neutral|none)/i)?.[1].toLowerCase() as AuthResult | undefined)
+    .map((l) => unquoted(l).match(/^received-spf\s*:\s*(pass|fail|softfail|neutral|none)(?![\w-])/i)?.[1].toLowerCase() as AuthResult | undefined)
     .filter((v): v is AuthResult => Boolean(v));
   return {
     spf: combine([...authLines.flatMap((l) => fromLine(l, 'spf')), ...receivedSpf]),
@@ -223,19 +255,42 @@ function domainSignals(domain: string, where: string, known: string[], out: Sign
 }
 
 export function checkMessage(input: MessageInput, options: SafetyOptions = {}): MessageVerdict {
-  const known = (options.knownDomains ?? []).map((d) => cap(d).trim().toLowerCase()).filter(Boolean).slice(0, 100);
   const signals: Signal[] = [];
   const seenDomains = new Set<string>();
   const notChecked: string[] = [];
+  // Limits keep a hostile paste cheap to check, but they are never
+  // silent: whatever a limit cut off is named in notChecked and in the
+  // summary, so a truncated check cannot read as a clean one. A lure
+  // parked past character 50,000, or as the 51st attachment, is exactly
+  // what the user must be told was not looked at.
+  const truncated: string[] = [];
+  const limit = (what: string, total: number, kept: number, unit: string) => {
+    if (total > kept) truncated.push(`${what} beyond the first ${kept} (of ${total} ${unit} — the rest was not checked)`);
+  };
+  for (const [what, value] of [['sender', input.from], ['reply-to', input.replyTo], ['subject', input.subject],
+    ['body', input.body], ['headers', input.headers]] as const)
+    if (typeof value === 'string') limit(what, value.length, MAX_TEXT, 'characters');
+  const knownAll = (options.knownDomains ?? []).map((d) => cap(d).trim().toLowerCase()).filter(Boolean);
+  limit('known domains', knownAll.length, 100, 'domains');
+  const known = knownAll.slice(0, 100);
   const from = input.from ? parseMailbox(input.from) : null;
   const replyTo = input.replyTo ? parseMailbox(input.replyTo) : null;
   const body = cap(input.body);
   const subject = cap(input.subject);
+  limit('links', (input.links ?? []).length, 100, 'links');
   const links: MessageLink[] = [...(input.links ?? []).slice(0, 100)];
   if (!links.length && body) {
-    for (const m of body.matchAll(/https?:\/\/[^\s<>"')\]]+/gi)) links.push({ href: m[0] });
+    const found = [...body.matchAll(/https?:\/\/[^\s<>"')\]]+/gi)].map((m) => ({ href: m[0] }));
+    limit('links in the body', found.length, 100, 'links');
+    links.push(...found.slice(0, 100));
   }
+  limit('attachments', (input.attachments ?? []).length, 50, 'attachments');
   const attachments = (input.attachments ?? []).slice(0, 50).map((a) => cap(a).trim()).filter(Boolean);
+  if (links.some((l) => (l.href?.length ?? 0) > MAX_TEXT || (l.text?.length ?? 0) > MAX_TEXT)
+    || (input.attachments ?? []).slice(0, 50).some((a) => (a?.length ?? 0) > MAX_TEXT)
+    || (options.knownDomains ?? []).some((d) => (d?.length ?? 0) > MAX_TEXT))
+    truncated.push(`the end of an oversized link, attachment name or known domain (over ${MAX_TEXT} characters — not checked)`);
+  notChecked.push(...truncated);
   const authentication = parseAuthentication(input.headers ?? '');
 
   if (input.from && !from) signals.push({ id: 'unparseable-from', severity: 'medium', detail: 'The sender address could not be read as a normal email address. That alone is worth a pause.' });
@@ -247,7 +302,7 @@ export function checkMessage(input: MessageInput, options: SafetyOptions = {}): 
   if (from) {
     domainSignals(from.domain, 'sender', known, signals, seenDomains);
     // Display name carrying a different address/domain than the real one.
-    const inName = from.display.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?:[\w-]+\.)+(?:com|net|org|edu|gov|io|co|ke|info|biz)\b/i)?.[0]?.toLowerCase();
+    const inName = from.display.match(new RegExp(String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+|${DOMAIN_IN_TEXT}`, 'i'))?.[0]?.toLowerCase();
     if (inName) {
       const nameDomain = registrableDomain(inName.includes('@') ? inName.slice(inName.lastIndexOf('@') + 1) : inName);
       if (nameDomain !== registrableDomain(from.domain))
@@ -291,7 +346,7 @@ export function checkMessage(input: MessageInput, options: SafetyOptions = {}): 
     if (url.protocol === 'http:') oncePerHost({ id: 'http-link', severity: 'low', detail: `A link to ${host} is plain http, not encrypted. Never type a password there.` });
     domainSignals(host, 'link', known, signals, seenDomains);
     const text = cap(link.text).trim().toLowerCase();
-    const textDomain = text.match(/(?:https?:\/\/)?((?:[\w-]+\.)+(?:com|net|org|edu|gov|io|co|ke|info|biz))\b/)?.[1];
+    const textDomain = text.match(new RegExp(String.raw`(?:https?:\/\/)?(${DOMAIN_IN_TEXT})`))?.[1];
     if (textDomain && registrableDomain(textDomain) !== registrableDomain(host))
       oncePerHost({ id: 'link-text-mismatch', severity: 'high', detail: `A link says "${link.text}" but actually goes to ${host}.` });
   }
@@ -316,17 +371,29 @@ export function checkMessage(input: MessageInput, options: SafetyOptions = {}): 
     signals.push({ id: 'urgency-pressure', severity: 'medium', detail: 'It pressures you to act fast and gives you something to click, open or pay. Hurry is the trick: a real deadline survives ten minutes of checking.' });
   else if (urgent) signals.push({ id: 'urgency', severity: 'low', detail: 'The wording is urgent. On its own that proves nothing; it is a reason to slow down, not speed up.' });
 
-  const score = signals.reduce((n, s) => n + (s.severity === 'high' ? 3 : s.severity === 'medium' ? 2 : s.severity === 'low' ? 1 : 0), 0);
+  // A low lookalike is a coincidence-grade resemblance (apply/apple,
+  // phase/chase, apple-picking). It stays visible as a note and it
+  // counts once something real corroborates it, but it never makes a
+  // message "suspicious" on its own — however many such neighbours a
+  // benign message happens to contain.
+  const coincidence = (s: Signal) => s.id === 'lookalike-domain' && s.severity === 'low';
+  const corroborated = signals.some((s) => s.severity !== 'info' && !coincidence(s));
+  const score = signals.reduce((n, s) => n + (coincidence(s) && !corroborated ? 0
+    : s.severity === 'high' ? 3 : s.severity === 'medium' ? 2 : s.severity === 'low' ? 1 : 0), 0);
   const anything = Boolean(from || links.length || attachments.length || authentication.source !== 'not-provided' || body.trim() || subject.trim());
   const verdict: MessageVerdict['verdict'] = !anything ? 'unknown'
     : signals.some((s) => s.severity === 'high') && score >= 5 ? 'likely-phishing'
-    : score >= 2 ? 'suspicious'
-    : score === 1 ? 'suspicious'
+    : score >= 1 ? 'suspicious'
     : 'no-signals-found';
-  const summary = verdict === 'unknown' ? 'Not enough was provided to check anything. Unknown is not safe.'
+  const base = verdict === 'unknown' ? 'Not enough was provided to check anything. Unknown is not safe.'
     : verdict === 'likely-phishing' ? 'Likely phishing. Do not click, open, reply or pay. If it might be real, reach the sender through a contact you already had.'
     : verdict === 'suspicious' ? 'Suspicious. Slow down and confirm through a contact you already had before clicking, opening or paying anything.'
-    : 'No warning signs were found in what was provided. That is not a promise it is safe — a taken-over real account passes every check here.';
+    : signals.some(coincidence)
+      ? 'Nothing here is a warning sign on its own — an address merely resembles one you know, which alone can be coincidence (see the note). That is not a promise it is safe — a taken-over real account passes every check here.'
+      : 'No warning signs were found in what was provided. That is not a promise it is safe — a taken-over real account passes every check here.';
+  const summary = truncated.length
+    ? `${base} Part of the input was beyond this checker's limits and was not checked — see what was not checked.`
+    : base;
   return { verdict, summary, signals, authentication, notChecked };
 }
 
@@ -550,5 +617,19 @@ export function redactLocalPaths(text: string): string {
   s = s.replace(/(^|[^\w.\/])\/(?:root|var\/root|private\/var\/root)(?=\/|$|[^\w.-])/gi, '$1~');
   // ~name/ names the account just as plainly.
   s = s.replace(/(^|[^\w~])~[A-Za-z_][\w.-]*(?=[\/\\])/g, '$1~');
+  // The same paths URL-encoded (a query value, a redirect, a log line):
+  // %2Fhome%2Falice, C%3A%5CUsers%5Calice, double-encoded %252F too.
+  // Only an encoded home shape is touched, so a plain web address and
+  // ordinary encoded text stay as they were.
+  const eSlash = '%(?:25)?2[fF]', eBack = '%(?:25)?5[cC]', eSep = `(?:${eSlash}|${eBack})`;
+  const eToken = String.raw`[^\s\\/:*?"<>|,;%]+`;
+  const eName = String.raw`(?:${eToken}(?:%20${eToken}){0,2}?(?=${eSep})|${eToken}(?:%20[A-Z][A-Za-z'’-]+){0,2})`;
+  const eHomeDirs = `(?:${ci('Users')}|${ci('Documents')}(?:%20| )${ci('and')}(?:%20| )${ci('Settings')}|${ci('home')})`;
+  s = s.replace(new RegExp(String.raw`${eBack}${eBack}[^\s\\/%]+${eSep}+${eHomeDirs}${eSep}+${eName}`, 'g'), '~');
+  s = s.replace(new RegExp(String.raw`(^|[^A-Za-z0-9])[A-Za-z](?:%(?:25)?3[aA]|:)${eSep}+${eHomeDirs}${eSep}+${eName}`, 'g'), '$1~');
+  s = s.replace(new RegExp(String.raw`${eSlash}(?:${ci('mnt')}|${ci('cygdrive')})${eSlash}[A-Za-z]${eSlash}${eHomeDirs}${eSlash}${eName}`, 'g'), '~');
+  s = s.replace(new RegExp(String.raw`${eSlash}(?:${ci('home')}|${ci('users')}|${ci('var')}${eSlash}${ci('home')}|${ci('export')}${eSlash}${ci('home')})${eSlash}${eName}`, 'g'), '~');
+  s = s.replace(new RegExp(String.raw`${eSlash}(?:${ci('root')}|${ci('var')}${eSlash}${ci('root')}|${ci('private')}${eSlash}${ci('var')}${eSlash}${ci('root')})(?=${eSlash}|$|[^\w.-])`, 'g'), '~');
+  s = s.replace(new RegExp(String.raw`(^|[^\w~])(?:~|%(?:25)?7[eE])[A-Za-z_][\w.-]*(?=${eSep})`, 'g'), '$1~');
   return s;
 }

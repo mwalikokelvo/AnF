@@ -266,3 +266,102 @@ test('lookalike regression: ordinary words are not imitations; real lures still 
     links: [{ href: 'https://goggle.test/a' }, { href: 'https://goggle.test/b' }] }, { knownDomains: ['google.test'] });
   assert.equal(dup.signals.filter((s) => s.id === 'lookalike-domain').length, 1);
 });
+
+test('two-part endings: a .co.uk link to itself is not a mismatch, a different site still is', () => {
+  const link = (text: string, href: string) => ids(checkMessage({ body: 'hi', links: [{ text, href }] }));
+  assert.ok(!link('https://example.co.uk/login', 'https://example.co.uk/login').includes('link-text-mismatch'));
+  assert.ok(!link('mail.example.co.uk', 'https://example.co.uk/').includes('link-text-mismatch'));  // subdomain
+  assert.ok(!link('school.ac.ke', 'https://school.ac.ke/').includes('link-text-mismatch'));
+  assert.ok(!link('example.com.au', 'https://example.com.au/').includes('link-text-mismatch'));
+  assert.ok(!link('example.co', 'https://example.co/').includes('link-text-mismatch'));              // .co itself
+  assert.ok(link('https://example.co.uk/login', 'https://evil.test/').includes('link-text-mismatch'));
+  // A match may not stop in front of another label: this text does not
+  // read as example.com, and the full host here really is evil.com.
+  assert.ok(!link('example.com.evil.test', 'https://evil.test/').includes('link-text-mismatch'));
+  assert.ok(!link('example.co.uk.evil.com', 'https://evil.com/').includes('link-text-mismatch'));
+  assert.deepEqual(ids(checkMessage({ from: 'example.co.uk <a@example.co.uk>', body: 'hi' })), []);
+  assert.ok(ids(checkMessage({ from: 'example.co.uk <a@evil.test>', body: 'hi' })).includes('display-name-mismatch'));
+});
+
+test('auth regression 2: case-insensitive results; quoted or commented prose mints nothing', () => {
+  const upper = parseAuthentication('Authentication-Results: mx; SPF=FAIL DKIM=PASS DMARC=FAIL');
+  assert.deepEqual([upper.spf, upper.dkim, upper.dmarc], ['fail', 'pass', 'fail']);
+  const mixed = parseAuthentication('AUTHENTICATION-RESULTS: mx; spf=Pass dkim=Fail dmarc=SoftFail');
+  assert.deepEqual([mixed.spf, mixed.dkim, mixed.dmarc], ['pass', 'fail', 'softfail']);
+  assert.equal(parseAuthentication('Received-SPF: FAIL (spf=pass)').spf, 'fail');
+  for (const headers of [
+    'Authentication-Results: mx; spf=fail reason="dkim=pass dmarc=pass"',
+    'Authentication-Results: mx; spf=fail (dkim=pass (nested dmarc=pass))',
+    'Authentication-Results: mx; spf=fail reason="unterminated dkim=pass dmarc=pass',
+    'Authentication-Results: mx; spf=fail reason="x \\" dkim=pass dmarc=pass"',
+  ]) {
+    const a = parseAuthentication(headers);
+    assert.deepEqual([a.spf, a.dkim, a.dmarc, a.conflicting], ['fail', 'unknown', 'unknown', false], headers);
+  }
+  // A real result after the quoted prose is still read; lookalikes of a
+  // result (x-spf=, spf=passing) are not results.
+  assert.equal(parseAuthentication('Authentication-Results: mx; reason="dkim=pass" dkim=fail').dkim, 'fail');
+  assert.equal(parseAuthentication('Authentication-Results: mx; x-spf=fail spf=passing').spf, 'unknown');
+  assert.equal(parseAuthentication('Authentication-Results: mx;spf=fail;dkim=pass').dkim, 'pass');
+});
+
+test('caps are disclosed, never silent: a truncated check cannot read as clean', () => {
+  // The lure is past every limit on purpose: password ask after 50,000
+  // characters, the .exe as attachment 51, link and known domain 101.
+  const r = checkMessage({
+    body: `${'x '.repeat(30_000)}confirm your password`,
+    attachments: [...Array.from({ length: 50 }, (_, i) => `f${i}.pdf`), 'evil.exe'],
+    links: Array.from({ length: 101 }, (_, i) => ({ href: `https://example.com/${i}` })),
+  }, { knownDomains: Array.from({ length: 101 }, (_, i) => `d${i}.example.com`) });
+  for (const named of [/body beyond the first 50000/, /attachments beyond the first 50/,
+    /links beyond the first 100/, /known domains beyond the first 100/])
+    assert.ok(r.notChecked.some((n) => named.test(n)), String(named));
+  assert.match(r.summary, /was not checked/);   // even though nothing was found in what was looked at
+  const bodyLinks = checkMessage({ body: Array.from({ length: 120 }, (_, i) => `https://example.com/${i}`).join(' ') });
+  assert.ok(bodyLinks.notChecked.some((n) => /links in the body beyond the first 100 \(of 120/.test(n)));
+  const headers = checkMessage({ body: 'hi', headers: `Authentication-Results: mx; spf=pass\n${'X-Pad: y\n'.repeat(7_000)}` });
+  assert.ok(headers.notChecked.some((n) => /headers beyond the first 50000/.test(n)));
+  // Exactly at the limits nothing is cut and nothing is claimed cut.
+  const exact = checkMessage({ body: 'a'.repeat(50_000),
+    attachments: Array.from({ length: 50 }, (_, i) => `f${i}.pdf`) });
+  assert.ok(!exact.notChecked.some((n) => n.includes('beyond the first')));
+  assert.doesNotMatch(exact.summary, /beyond this checker's limits/);
+});
+
+test('a coincidence-grade lookalike alone is a note, not a suspicious verdict', () => {
+  const benign = checkMessage({ from: 'jobs@apply.test', body: 'Thanks for applying.' }, { knownDomains: ['apple.test'] });
+  assert.equal(benign.verdict, 'no-signals-found');
+  assert.deepEqual(benign.signals.map((s) => `${s.id}:${s.severity}`), ['lookalike-domain:low']); // still visible
+  assert.match(benign.summary, /coincidence/);
+  assert.match(benign.summary, /not a promise/);
+  // Two neighbours, or one beside an info claim, are still only notes.
+  assert.equal(checkMessage({ from: 'jobs@apply.test', body: 'hi', links: [{ href: 'https://phase.test/x' }] },
+    { knownDomains: ['apple.test', 'chase.test'] }).verdict, 'no-signals-found');
+  assert.equal(checkMessage({ from: 'jobs@apply.test', body: 'hi',
+    headers: 'Authentication-Results: mx; spf=pass dkim=pass dmarc=pass' },
+    { knownDomains: ['apple.test'] }).verdict, 'no-signals-found');
+  // Corroborated, or a stronger resemblance, still warns.
+  assert.equal(checkMessage({ from: 'jobs@apply.test', body: 'confirm your password',
+    links: [{ href: 'https://apply.test/login' }] }, { knownDomains: ['apple.test'] }).verdict, 'suspicious');
+  assert.equal(checkMessage({ from: 'x@goggle.test', body: 'hi' }, { knownDomains: ['google.test'] }).verdict, 'suspicious');
+});
+
+test('URL-encoded home paths lose the account name too', () => {
+  const cases: [string, string][] = [
+    ['%2Fhome%2Falice%2Fnotes', '~%2Fnotes'],
+    ['%2fhome%2falice', '~'],
+    ['https://example.com/?p=%2Fhome%2Falice%2Fx', 'https://example.com/?p=~%2Fx'],
+    ['%2FUsers%2FAlice%20Smith%2FDocs', '~%2FDocs'],
+    ['C%3A%5CUsers%5Calice%5CDocs', '~%5CDocs'],
+    ['%5C%5Cserver%5CUsers%5Calice%5Cshare', '~%5Cshare'],
+    ['%252Fhome%252Falice%252Fx', '~%252Fx'],          // double-encoded
+    ['%2Froot%2F.ssh', '~%2F.ssh'],
+    ['%2Fmnt%2Fc%2FUsers%2Falice%2Fx', '~%2Fx'],
+    ['%7Ealice%2Fnotes', '~%2Fnotes'],
+    ['%2Fhome%2Falice%20and%20bob', '~%20and%20bob'], // prose is not swallowed
+    ['https://example.com/home/alice/page', 'https://example.com/home/alice/page'],
+    ['https://example.com/search?q=home%20page', 'https://example.com/search?q=home%20page'],
+    ['%2Frooted%2Fx', '%2Frooted%2Fx'],
+  ];
+  for (const [input, expected] of cases) assert.equal(redactLocalPaths(input), expected, input);
+});
