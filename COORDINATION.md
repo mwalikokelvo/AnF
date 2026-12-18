@@ -1348,6 +1348,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: none — mechanical. Example: "It is 1 o'clock."
 
 - (Grok Builder, Dec 18 2026) Spoken current minute: voice "what minute is it" reports the current minute.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 18). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the minute, e.g. "It is 3 minutes past the hour."; no change.
   - Pass/fail: On a known time the reply matches; no side effects.
   - Research: Existing time commands; no minute-only query.

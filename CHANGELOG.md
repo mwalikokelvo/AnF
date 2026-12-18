@@ -1,4 +1,6 @@
 ## Unreleased
+- Spoken current minute by voice ("what minute is it"). Wired into the voice dispatcher. Tests in kevo-current-minute-voice.test.ts. UNVERIFIED on a real desktop and by real voice.
+
 - Spoken current hour by voice ("what hour is it"). Wired into the voice dispatcher. Tests in kevo-current-hour-voice.test.ts. UNVERIFIED on a real desktop and by real voice.
 
 - Spoken relative time to next reminder and count of pending reminders by voice ("how long until my next reminder", "how many reminders do I have"). Tests in kevo-relative-reminder.test.ts and kevo-reminder-count.test.ts. UNVERIFIED on a real desktop.
