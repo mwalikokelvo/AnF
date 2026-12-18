@@ -4,6 +4,8 @@
  * Colours come from the workspace tokens (anf-design.css), so it follows the light, dark and theme-pack looks.
  */
 
+import { formatKevoRunStatus, isKevoRunRunning, kevoRunStatus } from './kevo-run-status';
+
 export type KevoState = 'off' | 'idle' | 'listening' | 'thinking' | 'speaking';
 
 export interface JarvisHudOptions {
@@ -114,6 +116,10 @@ function injectHudStyles(): void {
       gap: 4px;
       max-width: fit-content;
     }
+    /* Live run status: measured facts only, static text (no animation to
+       reduce), tabular figures so the seconds do not jitter the line. */
+    .kevo-run-status { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--muted, #b0c4bd); font-variant-numeric: tabular-nums; max-width: 46ch; overflow-wrap: anywhere; }
+    .kevo-run-status[data-phase=error] { color: var(--danger, #e5a3a3); font-weight: 600; }
     .kevo-heard, .kevo-reply { margin: 0; max-width: 46ch; overflow-wrap: anywhere; }
     /* A long answer stays readable without pushing the controls off the screen */
     .kevo-reply { max-height: 7.3em; overflow-y: auto; }
@@ -209,10 +215,36 @@ export function createJarvisHud(options?: JarvisHudOptions): {
   stateEl.setAttribute('role', 'status');
   const badgeEl = el('span', 'kevo-badge');
   badgeEl.hidden = true;
+  // Not a live region: a screen reader must not hear the seconds tick.
+  const runEl = el('p', 'kevo-run-status');
+  runEl.hidden = true;
   const heardEl = el('p', 'kevo-heard');
   const replyEl = el('p', 'kevo-reply', 'Turn the microphone on and say “Kevo”, or type what you need.');
   replyEl.setAttribute('aria-live', 'polite');
-  stage.append(orb, stateEl, badgeEl, heardEl, replyEl);
+  stage.append(orb, stateEl, runEl, badgeEl, heardEl, replyEl);
+
+  // The one timer: redraw the elapsed seconds once a second, only while a
+  // request runs and the view is visible. It checks no backend state —
+  // the run itself pushes every fact (kevo-run-status.ts) — so a hidden
+  // or resting HUD costs nothing.
+  let runTimer: ReturnType<typeof setInterval> | null = null;
+  function drawRun(): void {
+    const status = kevoRunStatus.get();
+    const line = formatKevoRunStatus(status, Date.now());
+    runEl.textContent = line;
+    runEl.hidden = !line;
+    runEl.dataset.phase = status.phase;
+    // Hidden means the window is hidden OR another workspace view is
+    // showing (showView sets panel.hidden; document.hidden stays false).
+    let panelHidden = false;
+    for (let n: HTMLElement | null = root; n; n = n.parentElement ?? null) if (n.hidden) { panelHidden = true; break; }
+    const ticking = isKevoRunRunning(status) && !document.hidden && !panelHidden;
+    if (ticking && !runTimer) runTimer = setInterval(drawRun, 1000);
+    if (!ticking && runTimer) { clearInterval(runTimer); runTimer = null; }
+  }
+  const offRun = kevoRunStatus.subscribe(drawRun);
+  document.addEventListener('visibilitychange', drawRun);
+  document.addEventListener('anf-view-changed', drawRun); // stop on leaving Kevo, restart on return
 
   // ── Activity: what Kevo heard and did, newest first
   const activity = el('section', 'jarvis-panel kevo-activity');
@@ -280,6 +312,10 @@ export function createJarvisHud(options?: JarvisHudOptions): {
 
   function destroy(): void {
     if (wakeTimer) clearTimeout(wakeTimer);
+    if (runTimer) clearInterval(runTimer);
+    offRun();
+    document.removeEventListener('visibilitychange', drawRun);
+    document.removeEventListener('anf-view-changed', drawRun);
     root.remove();
   }
 
