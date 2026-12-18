@@ -1233,3 +1233,29 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing getCurrentTrack; no current playing-status-only voice path. Common "is music playing". Local only.
 - Interview: none — read-only.
 - Real example/taste: short reply "Music is playing."
+
+## Queued
+
+### Spoken days in the current month
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the number of days in the current month.
+- Pass/fail: On a known date the reply matches the expected days; no change to any stored value.
+- Research: Existing date commands; no days-in-month query. Common voice assistant.
+- Interview: none — mechanical.
+- Real example/taste: none — mechanical. Example: "There are 31 days in this month."
+
+### Spoken current local timezone
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the local timezone name.
+- Pass/fail: The reply matches the system timezone; no change.
+- Research: Existing timezone for other cities; no local timezone query. Common.
+- Interview: none — mechanical.
+- Real example/taste: short reply "You are in the America/New_York timezone."
+
+### Spoken current day of the month
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the day of the month with ordinal.
+- Pass/fail: On a known date the reply matches; no change.
+- Research: Existing date commands; no day-of-month-only query.
+- Interview: none — mechanical.
+- Real example/taste: none. Example: "It is the 17th."
