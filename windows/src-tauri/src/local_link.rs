@@ -104,7 +104,7 @@ fn ask(v:Value,s:&Session,app:Option<&tauri::AppHandle>)->Result<Value,String>{
     let result=tauri::async_runtime::block_on(async{
         let cancelled=async{loop{if s.stop.load(Ordering::SeqCst){break;}tokio::time::sleep(Duration::from_millis(200)).await;}};
         tokio::select!{
-            r=crate::workspace_commands::ask_local(&chat,query,sources,history,memory,model,v["longResponse"].as_bool())=>r,
+            r=crate::workspace_commands::ask_local(&chat,query,sources,history,memory,model,v["longResponse"].as_bool(),|_|{})=>r,
             _=cancelled=>Err("Windows sharing stopped.".into()),
             _=tokio::time::sleep(Duration::from_secs(900))=>Err("Offline reply timed out. Try a shorter question.".into())
         }

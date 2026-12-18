@@ -22,7 +22,9 @@ export const ONLINE_LOOKUPS_OFF = 'Online lookups are off. Turn on "Online looku
 /** fetch() that refuses to run while the user has online lookups off. */
 export function gatedFetch(input: string | URL, init?: RequestInit): Promise<Response> {
   if (!onlineLookupsEnabled()) return Promise.reject(new Error(ONLINE_LOOKUPS_OFF));
-  return fetch(input, init);
+  // A default deadline, so a hung lookup can never hang the app. A caller
+  // signal always wins — audio downloads pass their own, longer one.
+  return fetch(input, init?.signal ? init : { ...init, signal: AbortSignal.timeout(15000) });
 }
 
 /** Returns the normalised URL only if it is a plain https URL, otherwise undefined. */

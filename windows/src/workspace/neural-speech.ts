@@ -57,7 +57,7 @@ export class VoiceStudioTtsProvider implements TtsProvider {
 
   async isHealthy(): Promise<boolean> {
     try {
-      const res = await fetch(`${this.serverUrl}/health`);
+      const res = await fetch(`${this.serverUrl}/health`, { signal: AbortSignal.timeout(3000) });
       return res.ok;
     } catch {
       return false;

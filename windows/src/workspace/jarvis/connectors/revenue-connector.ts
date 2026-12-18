@@ -90,6 +90,7 @@ export class RevenueConnector {
     try {
       // RevenueCat v1 overview endpoint (widely documented)
       const res = await fetch('https://api.revenuecat.com/v1/subscribers/overview', {
+        signal: AbortSignal.timeout(15000),
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           'Content-Type': 'application/json',
