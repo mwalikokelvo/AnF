@@ -9,8 +9,10 @@
 // Depends on the `sysinfo` crate for cross-platform system information.
 
 use serde::{Deserialize, Serialize};
-use sysinfo::{Disks, System};
+use sysinfo::{Disks, ProcessesToUpdate, System};
 use std::process::Command as StdCommand;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 // ── Response types ────────────────────────────────────────────────────────────
 
@@ -23,7 +25,8 @@ pub struct DiskInfo {
     pub mount_point: String,
     pub total_bytes: u64,
     pub available_bytes: u64,
-    pub usage_percent: f32,
+    /// None when the OS reports no size for the volume — never 0 as a measurement.
+    pub usage_percent: Option<f32>,
 }
 
 /// Aggregate host metrics.
@@ -35,10 +38,12 @@ pub struct SystemStats {
     pub os_version: String,
     pub arch: String,
     pub cpu_cores: u32,
-    pub cpu_usage_percent: f32,
+    /// None when no processor could be sampled — never an invented number.
+    pub cpu_usage_percent: Option<f32>,
     pub memory_total_bytes: u64,
     pub memory_available_bytes: u64,
-    pub memory_usage_percent: f32,
+    pub memory_used_bytes: u64,
+    pub memory_usage_percent: Option<f32>,
     pub process_count: u64,
     pub disks: Vec<DiskInfo>,
 }
@@ -73,10 +78,12 @@ pub struct Diagnostics {
     pub os_version: String,
     pub arch: String,
     pub cpu_cores: u32,
-    pub cpu_usage_percent: f32,
+    /// None when no processor could be sampled — never an invented number.
+    pub cpu_usage_percent: Option<f32>,
     pub memory_total_bytes: u64,
     pub memory_available_bytes: u64,
-    pub memory_usage_percent: f32,
+    pub memory_used_bytes: u64,
+    pub memory_usage_percent: Option<f32>,
     pub process_count: u64,
     pub disks: Vec<DiskInfo>,
 }
@@ -108,41 +115,78 @@ fn to_string_path(s: &std::path::Path) -> String {
     s.to_string_lossy().into_owned()
 }
 
+/// How far apart the two processor samples must be. sysinfo computes usage
+/// from the difference between refreshes, so a fresh `System` refreshed once
+/// (what this did before) reports a meaningless value, commonly 0.
+const CPU_SAMPLE_INTERVAL: Duration = Duration::from_millis(250);
+/// A baseline older than this describes the time since the last status check,
+/// not the processor now, so it is taken again instead of reused.
+const CPU_BASELINE_MAX_AGE: Duration = Duration::from_secs(10);
+
+struct CpuSampler {
+    system: System,
+    sampled_at: Option<Instant>,
+}
+
+static CPU_SAMPLER: OnceLock<Mutex<CpuSampler>> = OnceLock::new();
+
+/// A percentage only when it is a real one: finite and inside 0..=100.
+fn real_percent(value: f32) -> Option<f32> {
+    (value.is_finite() && (0.0..=100.0).contains(&value)).then_some(value)
+}
+
 /// Builds a `SystemStats` snapshot from sysinfo.
+///
+/// The `System` is kept between calls so processor usage is a real difference
+/// between two samples. The first call, a call too soon after the last one,
+/// and a call long after it take a fresh baseline and wait one sample
+/// interval; the commands below run off the main thread, so that wait never
+/// freezes the window. Only processor, memory and processes are refreshed —
+/// `refresh_all` on every status check is needless work on a small laptop.
+/// No temperature is reported: the OS does not expose a trustworthy one here,
+/// and a guessed degree would be worse than none.
 fn build_system_stats() -> SystemStats {
-    let mut system = System::new_all();
-    system.refresh_all();
+    let sampler = CPU_SAMPLER.get_or_init(|| {
+        Mutex::new(CpuSampler {
+            system: System::new(),
+            sampled_at: None,
+        })
+    });
+    let mut guard = sampler.lock().unwrap_or_else(|e| e.into_inner());
+    let reusable = guard
+        .sampled_at
+        .map(|at| at.elapsed())
+        .is_some_and(|age| age >= CPU_SAMPLE_INTERVAL && age <= CPU_BASELINE_MAX_AGE);
+    if !reusable {
+        guard.system.refresh_cpu_all();
+        std::thread::sleep(CPU_SAMPLE_INTERVAL);
+    }
+    guard.system.refresh_cpu_all();
+    guard.sampled_at = Some(Instant::now());
+    guard.system.refresh_memory();
+    guard.system.refresh_processes(ProcessesToUpdate::All);
+    let system = &guard.system;
 
     let disks = Disks::new_with_refreshed_list();
     let mut disk_infos = Vec::new();
     for disk in disks.list() {
         let total = disk.total_space();
         let available = disk.available_space();
-        let usage = if total > 0 {
-            ((total - available) as f32 / total as f32) * 100.0
-        } else {
-            0.0
-        };
         disk_infos.push(DiskInfo {
             name: to_string_os_str(disk.name()),
             file_system: to_string_os_str(disk.file_system()),
             mount_point: to_string_path(disk.mount_point()),
             total_bytes: total,
             available_bytes: available,
-            usage_percent: usage,
+            usage_percent: (total > 0 && available <= total)
+                .then(|| ((total - available) as f32 / total as f32) * 100.0)
+                .and_then(real_percent),
         });
     }
 
     let cpu_cores = system.cpus().len() as u32;
-    let cpu_usage = system.global_cpu_usage();
     let memory_total = system.total_memory();
-    let memory_available = system.available_memory();
     let memory_used = system.used_memory();
-    let memory_usage = if memory_total > 0 {
-        (memory_used as f32 / memory_total as f32) * 100.0
-    } else {
-        0.0
-    };
 
     SystemStats {
         host_name: System::host_name().unwrap_or_else(|| "-".to_string()),
@@ -150,10 +194,15 @@ fn build_system_stats() -> SystemStats {
         os_version: System::long_os_version().unwrap_or_else(|| "-".to_string()),
         arch: System::cpu_arch().unwrap_or_else(|| "-".to_string()),
         cpu_cores,
-        cpu_usage_percent: cpu_usage,
+        cpu_usage_percent: (cpu_cores > 0)
+            .then(|| system.global_cpu_usage())
+            .and_then(real_percent),
         memory_total_bytes: memory_total,
-        memory_available_bytes: memory_available,
-        memory_usage_percent: memory_usage,
+        memory_available_bytes: system.available_memory(),
+        memory_used_bytes: memory_used,
+        memory_usage_percent: (memory_total > 0 && memory_used <= memory_total)
+            .then(|| (memory_used as f32 / memory_total as f32) * 100.0)
+            .and_then(real_percent),
         process_count: system.processes().len() as u64,
         disks: disk_infos,
     }
@@ -319,14 +368,15 @@ fn app_control_stop(target: &str) -> Result<AppControlResult, String> {
     })
 }
 
-/// Returns aggregate host metrics.
-#[tauri::command]
+/// Returns aggregate host metrics. Off the main thread: a first processor
+/// sample waits one sample interval, and the window must not freeze for it.
+#[tauri::command(async)]
 pub fn system_stats() -> Result<SystemStats, String> {
     Ok(build_system_stats())
 }
 
 /// Returns a timestamped, self-report diagnostic snapshot.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn diagnostics() -> Result<Diagnostics, String> {
     let generated_at_unix = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
@@ -344,6 +394,7 @@ pub fn diagnostics() -> Result<Diagnostics, String> {
         cpu_usage_percent: stats.cpu_usage_percent,
         memory_total_bytes: stats.memory_total_bytes,
         memory_available_bytes: stats.memory_available_bytes,
+        memory_used_bytes: stats.memory_used_bytes,
         memory_usage_percent: stats.memory_usage_percent,
         process_count: stats.process_count,
         disks: stats.disks,
@@ -588,5 +639,32 @@ mod open_app_tests {
         // High RAM without AVX2 falls back to balanced tier
         let high_no_avx = compute_hardware_profile(32.0, 20.0, 8, "x86_64".into(), false);
         assert_eq!(high_no_avx.recommended_tier, "balanced");
+    }
+
+    #[test]
+    fn system_stats_never_invent_a_measurement() {
+        use super::{build_system_stats, real_percent};
+        assert_eq!(real_percent(0.0), Some(0.0));
+        assert_eq!(real_percent(100.0), Some(100.0));
+        assert_eq!(real_percent(f32::NAN), None);
+        assert_eq!(real_percent(-1.0), None);
+        assert_eq!(real_percent(101.0), None);
+        // Two calls in a row: the second reuses or re-takes a baseline, and
+        // either way a reported value is a real percentage, never a guess.
+        for _ in 0..2 {
+            let stats = build_system_stats();
+            if let Some(cpu) = stats.cpu_usage_percent {
+                assert!((0.0..=100.0).contains(&cpu), "cpu {cpu}");
+                assert!(stats.cpu_cores > 0);
+            }
+            if stats.memory_total_bytes == 0 {
+                assert_eq!(stats.memory_usage_percent, None);
+            }
+            for disk in &stats.disks {
+                if disk.total_bytes == 0 {
+                    assert_eq!(disk.usage_percent, None);
+                }
+            }
+        }
     }
 }

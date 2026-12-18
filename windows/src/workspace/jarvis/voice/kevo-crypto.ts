@@ -8,7 +8,7 @@
  * answer or an unreachable service all say so plainly.
  */
 
-import { onlineGet, type LookupFetch } from './kevo-online';
+import { FINANCIAL_PRICE_BOUNDARY, onlineGet, priceTimeLine, type LookupFetch } from './kevo-online';
 
 const COINGECKO = 'https://api.coingecko.com/api/v3/simple/price';
 
@@ -31,14 +31,14 @@ export function normalizeCoin(raw: string): string | null {
   return KNOWN[key] || null;
 }
 
-export async function getCryptoPrice(coin: string, fetchFn?: LookupFetch, timeoutMs = 8000): Promise<CryptoResult> {
+export async function getCryptoPrice(coin: string, fetchFn?: LookupFetch, timeoutMs = 8000, nowMs = Date.now()): Promise<CryptoResult> {
   const id = normalizeCoin(coin);
   if (!id) return { ok: false, speech: `I do not recognise "${coin}" as a major cryptocurrency, sir. Try Bitcoin, Ethereum or Solana.` };
   try {
-    const url = `${COINGECKO}?ids=${id}&vs_currencies=usd&include_24hr_change=true`;
+    const url = `${COINGECKO}?ids=${id}&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true`;
     const res = await onlineGet(url, 'CoinGecko', fetchFn, undefined, timeoutMs);
     if (!res.ok) return { ok: false, speech: `The price service answered ${res.status}, sir.` };
-    const data = (await res.json()) as Record<string, { usd?: number; usd_24h_change?: number }>;
+    const data = (await res.json()) as Record<string, { usd?: number; usd_24h_change?: number; last_updated_at?: number }>;
     const info = data[id];
     if (typeof info?.usd !== 'number') return { ok: false, speech: `No price data for ${id} right now, sir.` };
     const change = info.usd_24h_change != null
@@ -46,7 +46,7 @@ export async function getCryptoPrice(coin: string, fetchFn?: LookupFetch, timeou
       : '';
     return {
       ok: true,
-      speech: `${id.charAt(0).toUpperCase() + id.slice(1)} is currently $${info.usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}${change}, sir.`,
+      speech: `${id.charAt(0).toUpperCase() + id.slice(1)} is currently $${info.usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}${change}, sir. ${priceTimeLine('CoinGecko', info.last_updated_at, nowMs)} ${FINANCIAL_PRICE_BOUNDARY}`,
     };
   } catch {
     return { ok: false, speech: 'The price service did not answer. Check the internet connection, sir.' };

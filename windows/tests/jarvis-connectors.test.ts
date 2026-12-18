@@ -5,16 +5,17 @@ import { RevenueConnector, formatUsdCents } from '../src/workspace/jarvis/connec
 import { AdsConnector, formatAdSpend } from '../src/workspace/jarvis/connectors/ads-connector';
 
 describe('SystemTelemetry Connector', () => {
-  it('fetchSystemTelemetry returns valid shape', async () => {
+  it('in Node there is no native measurement, so nothing is invented', async () => {
+    // This test used to assert ranges, which the random network, spin-loop
+    // processor and heap-as-memory all passed. Real readings are covered in
+    // kevo-truth-status.test.ts with an injected native source.
     const t = await fetchSystemTelemetry();
-    assert.ok(t.cpuLoadPct >= 0 && t.cpuLoadPct <= 100, 'cpu 0-100');
-    assert.ok(t.memoryUsedMb >= 0, 'memory >= 0');
-    assert.ok(t.memoryTotalMb >= 0, 'total >= 0');
-    assert.ok(t.memoryUsedPct >= 0 && t.memoryUsedPct <= 100, 'memPct 0-100');
-    assert.ok(t.networkRxKbps >= 0, 'rx >= 0');
-    assert.ok(t.networkTxKbps >= 0, 'tx >= 0');
+    assert.equal(t.cpuLoadPct, undefined);
+    assert.equal(t.memoryUsedMb, undefined);
+    assert.equal(t.memoryTotalMb, undefined);
+    assert.equal(t.activeProcesses, undefined);
+    assert.deepEqual(t.disks, []);
     assert.ok(['idle', 'playing', 'processing'].includes(t.audioEngineStatus), 'valid audio status');
-    assert.ok(t.activeProcesses > 0, 'processes > 0');
     assert.ok(t.timestamp > 0, 'timestamp > 0');
   });
 

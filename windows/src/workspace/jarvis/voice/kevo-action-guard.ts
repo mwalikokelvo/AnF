@@ -106,11 +106,19 @@ export function kevoActionRisk(name: string): KevoActionRisk | undefined {
  * and not ours to re-prompt), no dice or jokes (a second model call to
  * summarise a coin flip is latency for nothing), no clock. These are the
  * tools a "search my notes and summarise" request actually needs.
+ *
+ * No prices either (Dec 17, 2026): `crypto_price` and `stock_quote` used to
+ * be here, which meant a read-only price went back to the local model and
+ * could return as "you should sell" — a personalised trade call nobody
+ * qualified reviewed, synthesised from one number. A price is now spoken
+ * exactly as the deterministic lookup wrote it, with its source, its time
+ * and the no-trades boundary, and a synthesis request naming one simply
+ * does not open the loop.
  */
 const LOOP_DATA_TOOLS = new Set([
   'search_notes', 'recall_facts', 'briefing', 'wikipedia_summary',
   'define_word', 'convert_currency', 'today_in_history', 'news_headlines',
-  'hacker_news', 'crypto_price', 'stock_quote', 'sports_scores',
+  'hacker_news', 'sports_scores',
   'recommend_similar', 'playlist_list', 'listening_stats', 'audius_search',
   'podcast_search', 'radio_search', 'discover_music', 'battery_status',
   'system_status', 'list_reminders', 'list_shopping_list', 'list_alarms',
@@ -133,7 +141,22 @@ export type KevoGuardVerdict =
  * host ("github.com") and a host with a port ("localhost:8765") still work
  * exactly as before.
  */
+/**
+ * Trading is not merely unclassified, it is refused by name, so a model that
+ * invents `sell_bitcoin` gets the real reason instead of a safety-class
+ * message, and a future tool with a trading name cannot be classified into
+ * existence without deleting this rule on purpose.
+ */
+const TRADE_ACTION = /(?:^|_)(?:buy|sell|trade|place_order|execute_order)(?:_|$)/i;
+
 export function guardKevoActionCall(name: string, args: unknown): KevoGuardVerdict {
+  if (TRADE_ACTION.test(name)) {
+    return {
+      ok: false,
+      reason: 'FINANCIAL_TRADE_REFUSED',
+      speechReply: 'I do not buy, sell or trade, sir, and I do not recommend buying or selling. I can read you a price with its source and time.',
+    };
+  }
   const risk = kevoActionRisk(name);
   if (!risk) {
     return {

@@ -1537,7 +1537,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'crypto_price',
-    description: 'Reports the current USD price of a major cryptocurrency via CoinGecko (online, when online lookups are on).',
+    description: 'Reports the current USD price of a major cryptocurrency via CoinGecko, with source and time (online, when online lookups are on). Read-only: never buys, sells, trades or recommends a trade.',
     parameters: {
       type: 'object',
       properties: {
@@ -1568,7 +1568,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'stock_quote',
-    description: 'Reports the latest stock quote for a ticker symbol via Yahoo Finance (online, when online lookups are on).',
+    description: 'Reports the latest stock quote for a ticker symbol via Yahoo Finance, with source and time (online, when online lookups are on). Read-only: never buys, sells, trades or recommends a trade.',
     parameters: {
       type: 'object',
       properties: {

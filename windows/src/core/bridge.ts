@@ -39,6 +39,37 @@ export interface KevoHardwareProfile {
   avx2Supported: boolean;
 }
 
+/** One volume as the OS reports it; usage is null when it reports no size. */
+export interface NativeDiskInfo {
+  name: string;
+  fileSystem: string;
+  mountPoint: string;
+  totalBytes: number;
+  availableBytes: number;
+  usagePercent: number | null;
+}
+
+/**
+ * Real host metrics from Rust (`system_stats`). A null percentage or a zero
+ * byte count means the OS did not expose it — callers say "not available",
+ * never substitute a number. There is no temperature: none is trustworthy
+ * on the target laptop, so none is claimed.
+ */
+export interface NativeSystemStats {
+  hostName: string;
+  os: string;
+  osVersion: string;
+  arch: string;
+  cpuCores: number;
+  cpuUsagePercent: number | null;
+  memoryTotalBytes: number;
+  memoryAvailableBytes: number;
+  memoryUsedBytes: number;
+  memoryUsagePercent: number | null;
+  processCount: number;
+  disks: NativeDiskInfo[];
+}
+
 export const Bridge = {
   boot: () => call<BootInfo>("boot"),
 
@@ -74,7 +105,7 @@ export const Bridge = {
   kevoGraphicsCard: () => call<string>("kevo_graphics_card"),
   kevoModelDevice: () => call<string>("kevo_model_device"),
   kevoMeasureIdleCpu: (seconds?: number) => call<number>("kevo_measure_idle_cpu", { seconds }),
-  systemStats: () => call<Record<string, unknown>>("system_stats"),
+  systemStats: () => call<NativeSystemStats>("system_stats"),
   kevoHudSet: (state: string, line?: string, level?: number) => call<void>("kevo_hud_set", { state, line, level }),
   kevoHudAnswer: (id: number | string, approved: boolean) => call<void>("kevo_hud_answer", { id, approved }),
   kevoAsk: (id: number, query: string, history: unknown[], model: string, tools?: unknown[], system?: string, memory?: string) =>

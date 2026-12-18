@@ -10,7 +10,7 @@
  * service all say so plainly.
  */
 
-import { onlineGet, type LookupFetch } from './kevo-online';
+import { FINANCIAL_PRICE_BOUNDARY, onlineGet, priceTimeLine, type LookupFetch } from './kevo-online';
 
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
 
@@ -27,7 +27,7 @@ export function normalizeTicker(raw: string): string | null {
   return /^[A-Z]{1,5}(\.[A-Z]{1,2})?$/.test(clean) ? clean : null;
 }
 
-export async function getStockQuote(symbol: string, fetchFn?: LookupFetch, timeoutMs = 8000): Promise<StockResult> {
+export async function getStockQuote(symbol: string, fetchFn?: LookupFetch, timeoutMs = 8000, nowMs = Date.now()): Promise<StockResult> {
   const ticker = normalizeTicker(symbol);
   if (!ticker) return { ok: false, speech: `I could not find a ticker for "${symbol}", sir. Try a symbol like AAPL or MSFT.` };
   try {
@@ -36,7 +36,7 @@ export async function getStockQuote(symbol: string, fetchFn?: LookupFetch, timeo
     if (!res.ok) return { ok: false, speech: `The quote service answered ${res.status}, sir.` };
     const data = (await res.json()) as {
       chart?: {
-        result?: Array<{ meta?: { symbol?: string; regularMarketPrice?: number; regularMarketChangePercent?: number; currency?: string } }> | null;
+        result?: Array<{ meta?: { symbol?: string; regularMarketPrice?: number; regularMarketChangePercent?: number; regularMarketTime?: number; currency?: string } }> | null;
         error?: { code?: string; description?: string };
       };
     };
@@ -53,7 +53,7 @@ export async function getStockQuote(symbol: string, fetchFn?: LookupFetch, timeo
       ok: true,
       symbol: ticker,
       price,
-      speech: `${ticker} is trading at $${price.toLocaleString(undefined, { maximumFractionDigits: 2 })}${currency}${change}, sir.`,
+      speech: `${ticker} is trading at $${price.toLocaleString(undefined, { maximumFractionDigits: 2 })}${currency}${change}, sir. ${priceTimeLine('Yahoo Finance', meta.regularMarketTime, nowMs)} ${FINANCIAL_PRICE_BOUNDARY}`,
     };
   } catch {
     return { ok: false, speech: 'The quote service did not answer. Check the internet connection, sir.' };

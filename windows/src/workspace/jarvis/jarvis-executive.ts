@@ -105,7 +105,7 @@ function formatDate(): string {
 function buildFullText(greeting: string, chunks: AgentBriefingChunk[]): string {
   const parts = [greeting, ''];
   if (chunks.length === 0) {
-    parts.push('All systems nominal. No pending alerts or tasks.');
+    parts.push('Nothing was measured for this briefing.');
   } else {
     for (const chunk of chunks) {
       parts.push(chunk.greeting);
@@ -291,8 +291,11 @@ export class JarvisExecutive {
             ? `Now playing: ${activeTrack}.`
             : `Audio engine is ${audioStatus}.`,
           details: [
-            vol != null ? `Playback volume: ${Math.round(vol * 100)}%.` : 'Audio output ready.',
-            mem != null ? `Memory footprint: ${mem} MB.` : 'System resources operational.',
+            vol != null ? `Playback volume: ${Math.round(vol * 100)}%.` : 'Playback volume: not available.',
+            // Real system memory used, measured natively, or said to be
+            // unavailable. "Operational" here used to be a claim nobody had
+            // measured, and the figure used to be the JavaScript heap.
+            mem != null ? `System memory used: ${mem} MB.` : 'System memory: not available.',
           ],
           recommendation: audioStatus === 'playing'
             ? 'Background audio active.'

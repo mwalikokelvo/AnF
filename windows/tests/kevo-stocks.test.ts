@@ -34,7 +34,7 @@ describe('Kevo stock quotes: lookup', () => {
   it('accepts lowercase symbols and omits the change when absent', async () => {
     const r = await getStockQuote('msft', mockFetch({ chart: { result: [{ meta: { symbol: 'MSFT', regularMarketPrice: 458.57, currency: 'USD' } }], error: null } }));
     assert.equal(r.ok, true);
-    assert.equal(r.speech, 'MSFT is trading at $458.57, sir.');
+    assert.match(r.speech, /^MSFT is trading at \$458\.57, sir\. Source: Yahoo Finance, checked .* UTC\. Read-only price only:/);
   });
 
   it('refuses unknown tickers honestly instead of guessing', async () => {

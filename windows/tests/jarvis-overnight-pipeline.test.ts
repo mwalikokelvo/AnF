@@ -343,7 +343,7 @@ describe('Overnight Kevo pipeline', () => {
     setAudioEngineStatus('playing');
     const snap = await fetchSystemTelemetry();
     assert.equal(snap.audioEngineStatus, 'playing');
-    assert.ok(snap.cpuLoadPct >= 0);
+    assert.equal(snap.cpuLoadPct, undefined); // unmeasured in Node, not guessed
 
     const updates: number[] = [];
     const stop = startTelemetryPolling((t) => {
