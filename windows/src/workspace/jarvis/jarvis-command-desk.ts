@@ -17,6 +17,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { createJarvisHud, kevoHudReporter, kevoState } from './jarvis-hud';
+import { kevoRunEnding, kevoRunStatus } from './kevo-run-status';
 import { JarvisExecutive, isRealWorkspaceDataOnly, setRealWorkspaceDataOnly, type WorkspaceBriefingData } from './jarvis-executive';
 import { TomDeveloperAgent } from './agents/tom-developer';
 import { ScoutGrowthAgent } from './agents/scout-growth';
@@ -486,6 +487,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     hud.setHeard(redactReadingFeedAddress(request));
     hud.pulseMessage(`You: ${redactReadingFeedAddress(request)}`);
     thinking = true;
+    kevoRunStatus.start(heardAt); // the HUD clock; the model path adds model/round/tool facts
     stopBtn.hidden = false;
     // One command at a time: the microphone rests until Kevo has answered.
     clearTimeout(unmuteTimer);
@@ -520,6 +522,9 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       actionReason = 'EXECUTION_FAILED';
     } finally {
       thinking = false;
+      // First ending wins in the bus, so a Stop already shown as
+      // Cancelled is never overwritten when the abandoned work returns.
+      if (asked === turn) kevoRunStatus.finish(kevoRunEnding(actionStatus, actionReason));
     }
     if (actionName === 'ai_conversation' && reply && reply.trim()) {
       recordTtfs();
@@ -581,6 +586,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   function stopNow(): void {
     turn++;
     thinking = false;
+    kevoRunStatus.finish('cancelled');
     voiceAgent.abandon();
     options?.voiceActionContext?.cancelAI?.();
     pending.length = 0; // Stop means quiet; a timer that went off is still listed under Activity

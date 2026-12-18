@@ -51,6 +51,7 @@ import {kevoCommands} from './kevo-commands';
 import {createKevoLog} from './jarvis/kevo-log';
 import {guardKevoSpeech,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
 import {runKevoToolLoop} from './jarvis/voice/kevo-tool-loop';
+import {kevoRunStatus,type KevoRunStatus} from './jarvis/kevo-run-status';
 import {listFacts,rememberFact,deleteFact,clearFacts} from './jarvis/voice/jarvis-memory';
 import {
   createReminder,
@@ -503,6 +504,13 @@ const jarvisActionContext: JarvisActionContext = {
       // door, and without these a model-chosen clear would only be refused.
       const actionContext:JarvisActionContext={...jarvisActionContext,requestApproval:options?.requestApproval,pendingApproval:options?.pendingApproval};
       const trace=(span:string,fields:Record<string,unknown>={})=>kevoTraceLog('trace',{run_id:runId,span,...fields});
+      // HUD live status: the same facts the traces record, pushed as they
+      // happen (no new logging, no extra calls). The model name is the
+      // select's own label for the profile really being sent.
+      const hudModel=()=>model.selectedOptions[0]?.textContent?.split('·')[0].trim()||model.value;
+      // Counted on the shared run: a retry or compound subrequest adds up.
+      const hudThinking=(extra:Partial<KevoRunStatus>={})=>{if(id===kevoTurn)kevoRunStatus.modelCalled({phase:'thinking',model:hudModel(),...extra});};
+      const hudTool=(tool:string)=>{if(id===kevoTurn)kevoRunStatus.update({phase:'tool',tool});};
       // Parts are buffered per attempt and flushed only for the accepted
       // attempt, so a discarded "I can't" is never spoken before a retry.
       // Everything actually sent is remembered: the desk speaks only the
@@ -538,6 +546,7 @@ const jarvisActionContext: JarvisActionContext = {
           if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
           accepted=prompt;
           const modelStarted=Date.now();
+          hudThinking({attempt:attempt+1,attempts:limits.length,round:undefined,maxRounds:undefined});
           res = await invoke<KevoAskReply | string>('kevo_ask',{
             id,
             query:options?.answerOnly?query+ANSWER_ONLY_NOTE:query,
@@ -561,8 +570,10 @@ const jarvisActionContext: JarvisActionContext = {
             streaming=false;
             const loop=await runKevoToolLoop({
               firstCalls:res.tool_calls,
+              onRound:(round,maxRounds)=>{if(id===kevoTurn)kevoRunStatus.update({round,maxRounds});},
               isCancelled:()=>id!==kevoTurn,
               execute:async call=>{
+                hudTool(call.name);
                 const t=Date.now();
                 const r=await executeKevoAction(call.name,call.arguments,actionContext);
                 trace('tool',{tool:call.name,risk:kevoActionRisk(call.name),status:r.status,verified:r.verified,ms:Date.now()-t});
@@ -575,6 +586,7 @@ const jarvisActionContext: JarvisActionContext = {
                 const dataTools=accepted.tools.filter(t=>isLoopDataTool(t.function.name));
                 const tools=toolsOff||dataTools.length===0?undefined:dataTools;
                 const t=Date.now();
+                hudThinking();
                 const reply=await invoke<KevoAskReply|string>('kevo_ask',{
                   id,query,history:options?.history??[],model:model.value,
                   tools,system:accepted.system,memory:accepted.memory,toolData,
@@ -596,6 +608,7 @@ const jarvisActionContext: JarvisActionContext = {
               reason:loop.verdict==='answered'?undefined:loop.verdict.toUpperCase().replace(/-/g,'_'),
             };
           }
+          hudTool(res.tool_calls.map(c=>c.name).join(' + '));
           const executed = await executeKevoToolCalls(res.tool_calls, actionContext, send, span=>trace('tool',span));
           trace('verdict',{verdict:'action',tools:res.tool_calls.map(c=>c.name),status:executed.status});
           const fullText = [res.text, executed.speechReply].filter(Boolean).join(' ').trim();

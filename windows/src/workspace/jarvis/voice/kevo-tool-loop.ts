@@ -86,6 +86,8 @@ export interface KevoLoopOptions {
   wallClockMs?: number;
   now?: () => number;
   isCancelled?: () => boolean;
+  /** A tool round is about to run: its number and the real budget, for the HUD. */
+  onRound?: (round: number, maxRounds: number) => void;
 }
 
 export const KEVO_LOOP_MAX_ROUNDS = 3;
@@ -180,6 +182,7 @@ export async function runKevoToolLoop(options: KevoLoopOptions): Promise<KevoLoo
       return done('time-capped');
     }
 
+    options.onRound?.(rounds + 1, maxRounds);
     for (const call of runnable) {
       if (options.isCancelled?.()) return done('cancelled', '');
       const result = await options.execute(call);
