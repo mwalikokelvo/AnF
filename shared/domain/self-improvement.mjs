@@ -194,9 +194,8 @@ export function evaluatePromotion(input = {}) {
   // self-authoring, not drafting from real failed traces — so the gate is
   // not "a human types it" but "nothing from nothing": grounded in real
   // correction cases or a pinned human source, eval on held-out cases, and
-  // a declared approval of the exact text, batched. This does not overturn
-  // AGENTS.md section 14 (Skill Creator by default): that is a standing
-  // rule and needs the user's word. It only refuses to promote a
+  // a declared approval of the exact text, batched. AGENTS.md section 14
+  // says the same (user's word, 17 Dec 2026). This refuses to promote a
   // skill/lesson through THIS gate without authorship evidence.
   //
   // Honest limit, stated in the trace and not dressed up: this gate reads
