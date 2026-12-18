@@ -71,6 +71,10 @@ function setupDom() {
     createElement: (tag: string) => new FakeEl(tag),
     getElementById: () => null,
     head: new FakeEl('head'),
+    hidden: false,
+    listeners: {} as Record<string, unknown[]>,
+    addEventListener(t: string, fn: unknown) { ((this as any).listeners[t] ??= []).push(fn); },
+    removeEventListener(t: string, fn: unknown) { (this as any).listeners[t] = ((this as any).listeners[t] ?? []).filter((f: unknown) => f !== fn); },
   };
   return { rec };
 }

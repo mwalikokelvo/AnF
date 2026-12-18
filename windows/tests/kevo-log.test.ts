@@ -49,7 +49,7 @@ afterEach(() => { mock.timers.reset(); g.window = saved.window; g.document = sav
 function setup() {
   const rec = new FakeRecognition();
   g.window = { SpeechRecognition: function SpeechRecognition() { return rec; } };
-  g.document = { createElement: (tag: string) => new FakeEl(tag), getElementById: () => null, head: new FakeEl('head') };
+  g.document = { createElement: (tag: string) => new FakeEl(tag), getElementById: () => null, head: new FakeEl('head'), hidden: false, listeners: {} as Record<string, unknown[]>, addEventListener(t: string, fn: unknown) { ((this as any).listeners[t] ??= []).push(fn); }, removeEventListener(t: string, fn: unknown) { (this as any).listeners[t] = ((this as any).listeners[t] ?? []).filter((f: unknown) => f !== fn); } };
   const lines: Record<string, unknown>[] = [];
   const desk = createJarvisCommandDesk({
     log: { append: async (entry) => { lines.push(entry); }, save: async () => '', openFolder: async () => {} },
