@@ -144,11 +144,13 @@ After each merged pull request, the lesson goes back into the shared skill layer
 - **One repo / task / branch per agent**: an agent gets one job, on one branch, in one repo — with only the context and tools that job needs. Strip the rest; extra context and tools make an agent less capable, not more.
 - **Differentiate by task and branch, not by bespoke instructions**: do not give each agent its own private instructions or config. The skill layer — `build-loop` plus project skills plus borrowed skills — stays identical and shared across agents, so a lesson learned by one agent helps the others.
 
-## 14. Skill Creator is the default skill generator
+## 14. Skills are human-grounded, agent-drafted, proof-gated (user, 17 Dec 2026)
 
-- **When creating or substantially revising a skill, use Anthropic's Skill Creator by default.** Do not hand-write `SKILL.md` (Level 0); the generator knows the format and best practices better than a first draft. Feed it your best examples, not just a description.
-- **Generate in Claude, ship everywhere**: Skill Creator is Claude-side only, but its output is a portable `SKILL.md` (open standard). Commit the resulting skill folder via the manifest / updater so Grok, Codex, Cursor, Antigravity, Hermes and every other partner consume the same artefact.
-- **Exception**: exact wording that must not drift (safety rules, coordination rules such as the merge discipline) is still hand-written; let the generator build the rest around it.
+- **No skill from nothing.** Evidence: SkillsBench (arXiv:2602.12670) — curated skills +16.2pp, skills an agent wrote cold before the task -1.3pp, and even curated skills made 16 of 84 tasks worse. That refutes cold self-authoring, not drafting from real evidence, so the rule is not "a human types it" and not "a generator invents it".
+- **Grounding first**: a new or substantially revised skill starts from the user's outcome and real examples (section 16), real corrections or failed traces (`sourceCaseIds`, never held-out cases), or a pinned human source. Generic scaffolds and generic generated skills do not ship.
+- **An agent may draft from that grounding** — by hand or with a format tool such as Skill Creator; the tool is a formatter, never the source of the content. Exact wording that must not drift (safety, coordination, merge discipline) stays hand-written.
+- **Proof gates before it counts**: `authorKind` recorded (authorship is never a pass — human, agent and vendored skills run the same frozen cases), eval on held-out cases where cases exist, independent review, green CI, and the user's batched tap on the exact text for skill/lesson promotion through the self-improvement gate (`docs/EVAL-GATED-SELF-IMPROVEMENT.md`). No approval drip; batch it.
+- **Ship everywhere, once proven**: the proven portable `SKILL.md` is committed via the manifest / updater so every partner consumes the same artefact. Borrowed skills still pass section 15.
 
 ## 15. Borrowed-skills vetting discipline
 

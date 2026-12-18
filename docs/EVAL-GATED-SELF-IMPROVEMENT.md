@@ -191,12 +191,7 @@ not verified** — a proposer can compute the hash, which is exactly why
 declaring "human" buys no exemption and why the trace hands verification
 against real history to the independent review.
 Human and vendored skills still run the same frozen cases; authorship is
-not a pass. **This does not overturn `AGENTS.md` section 14** (Skill
-Creator by default, do not hand-write `SKILL.md`): that is a standing rule
-and needs the user's word. Recommended replacement, the user's word only: skills
-come from real corrections or pinned human sources, an agent may draft
-from those, eval plus the user's batched tap on the exact text before it counts,
-generic generated skills do not ship.
+not a pass. **`AGENTS.md` section 14 now says the same** (user's word, 17 Dec 2026): skills come from real corrections or pinned human sources, an agent may draft from those, eval plus the user's batched tap on the exact text before it counts, generic generated skills do not ship.
 
 Queued, not built here: the Spanish per-review event row and the Books
 ear-verdict tap (each waits for its in-flight lane; both score shapes are
