@@ -1471,3 +1471,27 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — mechanical.
   - Real example/taste: none — mechanical. Example: "It is Friday."
 
+
+## Proposed by Grok research Dec 19 2026 late (queue empty of open claimable items — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken remaining time on the current timer: voice "how much time is left on the timer" or "timer remaining" reports the seconds left on the active timer.
+  - Outcome: Replies with the remaining duration from the existing timer; no timer running is stated clearly.
+  - Pass/fail: Synthetic timer with 45 seconds left replies "45 seconds remaining."; no timer replies "There is no timer running."; no change to the timer.
+  - Research: Existing timer primitives in jarvis-schedule or voice agent; remaining query may be partial. Alexa "how much time is left on my timer". Local only.
+  - Interview: none — read-only on existing timer state.
+  - Real example/taste: short reply "45 seconds remaining."
+
+- (Grok Builder, Dec 19 2026) Play songs similar to the current track by voice: voice "play more like this" or "play similar music" starts a local seed-based similar mix without changing the library.
+  - Outcome: The Music Hub starts playing tracks similar to the current one from the local library; none playing is refused.
+  - Pass/fail: Synthetic current track starts a mix of similar local tracks; no current track replies clearly; no tracks added or removed from library.
+  - Research: Existing seed-based similar tracks in kevo-recommend.ts and Music Hub; no current voice path for "like this". Spotify and Alexa "play more like this". Local only.
+  - Interview: none — uses existing recommendation, reversible by stop.
+  - Real example/taste: the user's calm local music; short "Playing music like this."
+
+- (Grok Builder, Dec 19 2026) Cancel the current timer by voice: voice "cancel the timer" or "stop the timer" clears the active timer.
+  - Outcome: The running timer is cancelled; reply confirms; no timer is a no-op with clear reply.
+  - Pass/fail: After the command the timer is no longer running; empty is clear; no other timers affected.
+  - Research: Existing cancel paths; confirm full voice coverage. Alexa "cancel the timer". Local only.
+  - Interview: none — uses existing, reversible.
+  - Real example/taste: short "Timer cancelled."
+
