@@ -1234,6 +1234,13 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'tell_day_of_year', speechReply: `It is day ${day} of the year.`, status: 'success', verified: true };
     }
 
+    // Spoken leap year: "is it a leap year" or "is this a leap year".
+    if (/^(?:is it a leap year|is this a leap year|is the year a leap year)$/i.test(text.trim())) {
+      const year = new Date().getFullYear();
+      const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+      return { handled: true, actionName: 'tell_leap_year', speechReply: isLeap ? 'Yes, it is a leap year.' : 'No, it is not a leap year.', status: 'success', verified: true };
+    }
+
     // Spoken morning or evening: "is it morning" or "is it evening".
     if (/^(?:is it (?:morning|afternoon|evening|night))$/i.test(text.trim())) {
       const hour = new Date().getHours();
