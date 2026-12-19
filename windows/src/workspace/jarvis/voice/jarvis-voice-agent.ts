@@ -1225,6 +1225,15 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'tell_week', speechReply: `It is week ${week}.`, status: 'success', verified: true };
     }
 
+    // Spoken day of the year: "what day of the year is it" or "what day number is it".
+    if (/^(?:what day of the year is it|what day number is it|what(?:'s| is) the day of the year)$/i.test(text.trim())) {
+      const now = new Date();
+      const start = new Date(now.getFullYear(), 0, 0);
+      const diff = now.getTime() - start.getTime();
+      const day = Math.floor(diff / 86400000);
+      return { handled: true, actionName: 'tell_day_of_year', speechReply: `It is day ${day} of the year.`, status: 'success', verified: true };
+    }
+
     // Spoken morning or evening: "is it morning" or "is it evening".
     if (/^(?:is it (?:morning|afternoon|evening|night))$/i.test(text.trim())) {
       const hour = new Date().getHours();
