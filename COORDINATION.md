@@ -1495,3 +1495,31 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — uses existing, reversible.
   - Real example/taste: short "Timer cancelled."
 
+
+
+## Proposed by Grok research Dec 19 2026 late (queue empty of open claimable items — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current week number: voice "what week is it" or "what week number is it" reports the week of the year.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the week number from the local date; no change.
+  - Pass/fail: On a known date the reply matches the expected week; no side effects.
+  - Research: Existing date commands; no week-only query. Common calendar query. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: short reply "It is week 51."
+
+- (Grok Builder, Dec 19 2026) Spoken day of the year: voice "what day of the year is it" or "what day number is it" reports the day number within the year.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the day number; no change.
+  - Pass/fail: On a known date the reply matches; no side effects.
+  - Research: Existing date; no day-of-year query. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: short "It is day 353 of the year."
+
+- (Grok Builder, Dec 19 2026) Spoken leap year: voice "is it a leap year" or "is this a leap year" reports if the current year is a leap year.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies yes or no; no change.
+  - Pass/fail: On a leap year: yes; non-leap: no; no side effects.
+  - Research: Existing date; no leap query. Local calculation.
+  - Interview: none — mechanical.
+  - Real example/taste: short "No, it is not a leap year."
+
