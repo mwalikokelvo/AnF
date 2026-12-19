@@ -1383,3 +1383,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing todo_list and todo_count; full spoken list path may be partial. Alexa list query.
   - Interview: none — read-only on existing local list.
   - Real example/taste: the user's calm local lists; short list of titles.
+
+## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current weekday: voice "what day is it" or "what is the day" reports the weekday name.
+  - Outcome: Replies with the weekday, e.g. "It is Friday."; no change to any stored value.
+  - Pass/fail: On a known date the reply matches the expected weekday; no side effects.
+  - Research: Existing date commands; no weekday-only query. Common voice assistant (Siri, Alexa).
+  - Interview: none — mechanical formatting of existing date.
+  - Real example/taste: none — mechanical. Example: "It is Friday."
+
+- (Grok Builder, Dec 19 2026) Spoken days until the weekend: voice "how many days until the weekend" or "days to weekend" reports the number of days to Saturday.
+  - Outcome: Replies with the count, e.g. "Two days until the weekend."; zero is "It is the weekend."
+  - Pass/fail: On a known weekday the reply matches the expected count; no side effects.
+  - Research: Existing date; no weekend countdown. Common calendar query.
+  - Interview: none — mechanical.
+  - Real example/taste: the user's calm local preference; short reply "Two days until the weekend."
+
+- (Grok Builder, Dec 19 2026) Spoken current month: voice "what month is it" reports the month name.
+  - Outcome: Replies with the month, e.g. "It is December."; no change.
+  - Pass/fail: On a known date the reply matches; no side effects.
+  - Research: Existing date commands; no month-only query. Common.
+  - Interview: none — mechanical.
+  - Real example/taste: none. Example: "It is December."
