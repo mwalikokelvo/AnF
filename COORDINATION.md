@@ -1429,3 +1429,13 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing date commands; no month-only query. Common.
   - Interview: none — mechanical.
   - Real example/taste: none. Example: "It is December."
+
+## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current year: voice "what year is it" or "what is the year" reports the current year.
+  - Outcome: Replies with the year, e.g. "It is 2026."; no change to any stored value.
+  - Pass/fail: On a known date the reply matches the expected year; no side effects.
+  - Research: Existing date commands; no year-only query. Common voice assistant (Siri, Alexa). Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "It is 2026."
+
