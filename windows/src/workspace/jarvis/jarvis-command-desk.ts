@@ -17,7 +17,8 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { createJarvisHud, kevoHudReporter, kevoState } from './jarvis-hud';
-import { JarvisExecutive, isRealWorkspaceDataOnly, setRealWorkspaceDataOnly, type WorkspaceBriefingData } from './jarvis-executive';
+import { kevoRunEnding, kevoRunStatus } from './kevo-run-status';
+import { JarvisExecutive, isRealWorkspaceDataOnly, scheduleBriefingData, setRealWorkspaceDataOnly, type WorkspaceBriefingData } from './jarvis-executive';
 import { TomDeveloperAgent } from './agents/tom-developer';
 import { ScoutGrowthAgent } from './agents/scout-growth';
 import { SupportOperationsAgent } from './agents/support-agent';
@@ -25,14 +26,16 @@ import { fetchSystemTelemetry } from './connectors/system-connector';
 import { JarvisVoiceListener, type VoiceListenerOptions } from './voice/jarvis-voice-listener';
 import { KevoEarsListener } from './voice/kevo-ears-listener';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
-import { getCapabilitySheet } from './voice/kevo-actions';
 import { JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
-import { listReminders, cancelReminder, clearReminders, getDailyBriefingSchedule, type KevoReminder } from './voice/jarvis-schedule';
+import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, type KevoReminder } from './voice/jarvis-schedule';
+import { getTodoItemsWithHealth, type TodoItem } from './voice/kevo-todo-list';
+import { buildLocalDailySignalPreview } from './daily-signal-preview';
 import { isEchoOf, unspokenRest } from './voice/jarvis-voice-agent';
 import { JARVIS_VOICE_PACK, getSelectedVoiceId, setSelectedVoiceId } from './voice/jarvis-voice-pack';
 import { kevoLinkBus } from './kevo-link-bus';
 import { createKevoLog, type KevoLogStore } from './kevo-log';
+import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
 import { Bridge } from '../../core/bridge';
 import { runKevoSelfTest } from './kevo-selftest';
 import { loadReadingQueue } from '../article-publishing';
@@ -96,6 +99,51 @@ export function createWorkspaceTeamCard(options: {
   return card;
 }
 
+/**
+ * The team cards from what was actually read. `null` is a failed read:
+ * "not available" and no Verified badge — a failed vault read used to
+ * arrive as 0 and wear the badge.
+ */
+export function workspaceTeamCards(data: {
+  vaultCount: number | null;
+  pendingReading: number | null;
+  remindersCount: number | null;
+  audioEngineStatus: string | null;
+  device?: string | null;
+}): Array<Parameters<typeof createWorkspaceTeamCard>[0]> {
+  const verified = (ok: boolean) => (ok ? '✓ Verified Local Data' : undefined);
+  return [
+    {
+      title: 'Knowledge', role: 'Vault & Notes', badge: verified(data.vaultCount != null),
+      metrics: [
+        { label: 'Notes', value: data.vaultCount == null ? 'not available' : `${data.vaultCount}` },
+        { label: 'Store', value: 'Local' },
+      ],
+    },
+    {
+      title: 'Reading', role: 'Queue & Reader', badge: verified(data.pendingReading != null),
+      metrics: [
+        { label: 'Queued', value: data.pendingReading == null ? 'not available' : `${data.pendingReading}` },
+        { label: 'Format', value: 'Offline' },
+      ],
+    },
+    {
+      title: 'Schedule', role: 'Reminders & Alarms', badge: verified(data.remindersCount != null),
+      metrics: [
+        { label: 'Active', value: data.remindersCount == null ? 'not available' : `${data.remindersCount}` },
+        { label: 'Store', value: 'Persistent' },
+      ],
+    },
+    {
+      title: 'System', role: 'Audio & Model', badge: verified(data.audioEngineStatus != null),
+      metrics: [
+        { label: 'Engine', value: data.audioEngineStatus ?? 'not available' },
+        { label: 'Inference', value: inferenceLabel(data.device) },
+      ],
+    },
+  ];
+}
+
 export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   root: HTMLElement;
   destroy: () => void;
@@ -127,57 +175,28 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   agentRow.className = 'jarvis-agent-row';
 
   async function refreshTeamCards(): Promise<void> {
-    const [allReminders, telemetry, device] = await Promise.all([
-      listReminders().catch(() => []),
+    const [reminderRead, telemetry, device] = await Promise.all([
+      // Read-health: a failed native read returns a stale cache, which
+      // must not wear a Verified badge.
+      listRemindersWithHealth().catch(() => null),
       fetchSystemTelemetry().catch(() => null),
       Bridge.kevoModelDevice().catch(() => null),
     ]);
-    let pendingReading = 0;
+    let pendingReading: number | null = null;
     try { pendingReading = loadReadingQueue().length; } catch {}
-    const vaultCount = options?.voiceActionContext?.getVaultNoteCount
-      ? await options.voiceActionContext.getVaultNoteCount()
-      : (options?.voiceActionContext?.notes?.length ?? 0);
-    const remindersCount = (allReminders as KevoReminder[]).length;
-    const sysStatus = telemetry?.audioEngineStatus ?? 'idle';
-
-    const cards = [
-      createWorkspaceTeamCard({
-        title: 'Knowledge',
-        role: 'Vault & Notes',
-        badge: '✓ Verified Local Data',
-        metrics: [
-          { label: 'Notes', value: `${vaultCount}` },
-          { label: 'Index', value: 'BM25' },
-        ],
-      }),
-      createWorkspaceTeamCard({
-        title: 'Reading',
-        role: 'Queue & Reader',
-        badge: '✓ Verified Local Data',
-        metrics: [
-          { label: 'Queued', value: `${pendingReading}` },
-          { label: 'Format', value: 'Offline' },
-        ],
-      }),
-      createWorkspaceTeamCard({
-        title: 'Schedule',
-        role: 'Reminders & Alarms',
-        badge: '✓ Verified Local Data',
-        metrics: [
-          { label: 'Active', value: `${remindersCount}` },
-          { label: 'Store', value: 'Persistent' },
-        ],
-      }),
-      createWorkspaceTeamCard({
-        title: 'System',
-        role: 'Audio & Model',
-        badge: '✓ Verified Local Data',
-        metrics: [
-          { label: 'Engine', value: sysStatus },
-          { label: 'Inference', value: inferenceLabel(device) },
-        ],
-      }),
-    ];
+    let vaultCount: number | null = null;
+    try {
+      vaultCount = options?.voiceActionContext?.getVaultNoteCount
+        ? await options.voiceActionContext.getVaultNoteCount()
+        : (options?.voiceActionContext?.notes?.length ?? null);
+    } catch { vaultCount = null; }
+    const cards = workspaceTeamCards({
+      vaultCount,
+      pendingReading,
+      remindersCount: reminderRead == null || reminderRead.problem ? null : reminderRead.items.length,
+      audioEngineStatus: telemetry?.audioEngineStatus ?? null,
+      device,
+    }).map(createWorkspaceTeamCard);
 
     if (typeof agentRow.replaceChildren === 'function') {
       agentRow.replaceChildren(...cards);
@@ -200,20 +219,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   toolbar.className = 'jarvis-toolbar';
 
   async function collectWorkspaceBriefingData(): Promise<WorkspaceBriefingData> {
-    const [allReminders, dailySched, telemetry] = await Promise.all([
-      listReminders().catch(() => []),
-      getDailyBriefingSchedule().catch(() => null),
+    const [reminderRead, telemetry] = await Promise.all([
+      listRemindersWithHealth().catch(() => null),
       fetchSystemTelemetry().catch(() => null),
     ]);
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 59, 999);
-    const remindersToday = (allReminders as KevoReminder[]).filter(
-      (r) => r.trigger_at >= startOfDay.getTime() && r.trigger_at <= endOfDay.getTime()
-    ).length;
-
-    let pendingReading = 0;
+    let pendingReading: number | null = null;
     try {
       pendingReading = loadReadingQueue().length;
     } catch {}
@@ -221,17 +231,19 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const notes = options?.voiceActionContext?.notes;
 
     return {
-      vault: notes != null ? { totalNotes: notes.length, status: 'operational' } : undefined,
-      reading: { pendingItems: pendingReading },
-      schedule: {
-        remindersToday,
-        dailyBriefingScheduled: !!dailySched,
-        dailyBriefingTime: dailySched?.message.match(/\(([^)]+)\)/)?.[1],
-      },
+      // A count, and nothing the count does not prove ("operational").
+      vault: notes != null ? { totalNotes: notes.length } : undefined,
+      // A failed read is not available, never a measured zero.
+      reading: pendingReading == null ? undefined : { pendingItems: pendingReading },
+      // Alarms and the daily briefing measured from the same read; a
+      // failed or stale read is no schedule, not "not scheduled".
+      schedule: scheduleBriefingData(
+        reminderRead == null || reminderRead.problem ? null : reminderRead.items),
       system: telemetry != null
         ? {
             audioEngineStatus: telemetry.audioEngineStatus,
             memoryUsedMb: telemetry.memoryUsedMb,
+            cpuLoadPct: telemetry.cpuLoadPct,
           }
         : undefined,
     };
@@ -253,6 +265,47 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     } finally {
       btnBriefing.disabled = false;
       btnBriefing.textContent = 'Morning briefing';
+    }
+  });
+
+  // Daily Signal preview: open reminders + to-do items already on this
+  // device, through the pure brief core. Preview only — nothing sent,
+  // scheduled, or fetched; a source that cannot be read is named.
+  const btnDailySignal = makeBtn('Daily signal preview', '', async () => {
+    btnDailySignal.disabled = true;
+    try {
+      const errors: string[] = [];
+      let reminders: KevoReminder[] = [];
+      // Read-health variants: the plain loaders never throw (a failed
+      // native read returns the stale cache, a corrupt to-do store an
+      // empty memory list), so catching alone named nothing and a
+      // corrupt store read as an empty day.
+      try {
+        const read = await listRemindersWithHealth();
+        reminders = read.items;
+        if (read.problem) errors.push(read.problem);
+      } catch { errors.push('Kevo reminders'); }
+      let todos: TodoItem[] = [];
+      try {
+        const read = getTodoItemsWithHealth();
+        todos = read.items;
+        if (read.problem) errors.push(read.problem);
+      } catch { errors.push('Kevo to-do list'); }
+      const brief = buildLocalDailySignalPreview(reminders, todos, errors);
+      const card = document.createElement('div');
+      card.className = 'jarvis-briefing-card';
+      const body = document.createElement('pre');
+      body.className = 'jarvis-daily-signal';
+      body.textContent = brief.text; // text only: local titles never become markup
+      card.appendChild(body);
+      briefingPanel.replaceChildren(card);
+      notify(brief.state === 'partial' || brief.state === 'error'
+        ? 'Daily signal preview written, with sources not checked named in it.'
+        : 'Daily signal preview written. Nothing was sent.');
+    } catch (err) {
+      notify('Daily signal preview error: ' + String(err));
+    } finally {
+      btnDailySignal.disabled = false;
     }
   });
 
@@ -411,7 +464,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   async function handleCommand(request: string, typed = false): Promise<void> {
     // Kevo's own words coming back through the microphone are not a command. Typed text is never an echo.
     if (thinking) return;
-    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: request, reason: 'own_voice' }); return; }
+    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: redactReadingFeedAddress(request), reason: 'own_voice' }); return; }
     const asked = ++turn;
     const heardAt = Date.now();
     let spokenAt = 0;
@@ -426,7 +479,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       const elapsedMs = firstSentenceAt - heardAt;
       const rawModel = options?.activeModel?.() ?? options?.voiceActionContext?.getActiveModel?.() ?? 'Qwen 1.7B Q8';
       const activeModel = formatModelDisplayName(rawModel);
-      log('ttfs', { type: 'ttfs', ms: elapsedMs, model: activeModel, text: request });
+      log('ttfs', { type: 'ttfs', ms: elapsedMs, model: activeModel, text: redactReadingFeedAddress(request) });
       const badge = formatTtfsBadge(elapsedMs, activeModel);
       hud.setBadge(badge);
       if (typeof options?.voiceActionContext?.setFloatBadge === 'function') {
@@ -438,11 +491,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
     // One line per request; a timer that was set shows as actionName "timer_set".
     const record = () => log('request', {
-      text: request, typed, actionName, reply: reply.slice(0, 2000), ms: spokenAt ? spokenAt - heardAt : null,
+      text: redactReadingFeedAddress(request), typed, actionName, reply: reply.slice(0, 2000), ms: spokenAt ? spokenAt - heardAt : null,
     });
-    hud.setHeard(request);
-    hud.pulseMessage(`You: ${request}`);
+    hud.setHeard(redactReadingFeedAddress(request));
+    hud.pulseMessage(`You: ${redactReadingFeedAddress(request)}`);
     thinking = true;
+    kevoRunStatus.start(heardAt); // the HUD clock; the model path adds model/round/tool facts
     stopBtn.hidden = false;
     // One command at a time: the microphone rests until Kevo has answered.
     clearTimeout(unmuteTimer);
@@ -477,6 +531,9 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       actionReason = 'EXECUTION_FAILED';
     } finally {
       thinking = false;
+      // First ending wins in the bus, so a Stop already shown as
+      // Cancelled is never overwritten when the abandoned work returns.
+      if (asked === turn) kevoRunStatus.finish(kevoRunEnding(actionStatus, actionReason));
     }
     if (actionName === 'ai_conversation' && reply && reply.trim()) {
       recordTtfs();
@@ -484,7 +541,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const elapsed = Date.now() - heardAt;
     actionHistory.unshift({
       time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      request,
+      request: redactReadingFeedAddress(request),
       actionName,
       status: actionStatus,
       verified: actionVerified,
@@ -538,6 +595,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   function stopNow(): void {
     turn++;
     thinking = false;
+    kevoRunStatus.finish('cancelled');
     voiceAgent.abandon();
     options?.voiceActionContext?.cancelAI?.();
     pending.length = 0; // Stop means quiet; a timer that went off is still listed under Activity
@@ -632,7 +690,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      if (listener.isAwake()) hud.setHeard(transcript);
+      if (listener.isAwake()) hud.setHeard(redactReadingFeedAddress(transcript));
     },
     onWakeWord: (word) => {
       log('wake', { word });
@@ -656,7 +714,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         refresh();
       }
     },
-    onIgnored: (text, reason) => log('ignored', { text, reason }),
+    onIgnored: (text, reason) => log('ignored', { text: redactReadingFeedAddress(text), reason }),
     onError: (err, code) => {
       log('recognition_error', { code: code ?? null, message: err });
       speechStatusEl.textContent = err;
@@ -801,27 +859,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   });
 
   const btnRefreshTeam = makeBtn('Refresh telemetry', '', () => void refreshTeamCards());
-  const btnWhatCanDo = makeBtn('What can Kevo do', '', () => {
-    openCapabilityGuide();
-  });
-  toolbar.append(btnBriefing, realDataToggle, btnRefreshTeam, btnAutoTriage, btnAddTask, btnScoutAngle, btnWhatCanDo);
-
-  function openCapabilityGuide() {
-    const sheet = getCapabilitySheet();
-    const dialog = document.createElement('dialog');
-    dialog.className = 'music-dialog';
-    dialog.setAttribute('aria-label', 'What Kevo can do');
-    const notice = document.createElement('p');
-    notice.textContent = 'Read-only guide to actions available on this desktop. Nothing runs.';
-    const pre = document.createElement('pre');
-    pre.style.cssText = 'max-height: 50vh; overflow: auto; white-space: pre-wrap; font-family: monospace; font-size: 0.85em;';
-    pre.textContent = sheet;
-    const closeBtn = makeBtn('Close', '', () => { dialog.close(); dialog.remove(); });
-    dialog.append(notice, pre, closeBtn);
-    dialog.addEventListener('cancel', () => dialog.remove());
-    document.body.append(dialog);
-    dialog.showModal();
-  }
+  toolbar.append(btnBriefing, btnDailySignal, realDataToggle, btnRefreshTeam, btnAutoTriage, btnAddTask, btnScoutAngle);
 
   // Action Activity & Verification Card (Phase 5 Step 5.4)
   const actionSection = document.createElement('section');
@@ -1114,6 +1152,7 @@ function injectDeskStyles(): void {
     .agent-metric { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
     .agent-metric span { color: var(--muted, #b0c4bd); }
     .jarvis-dim { color: var(--muted, #b0c4bd); }
+    .jarvis-daily-signal { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
     .jarvis-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
     .jarvis-memory-card { background: var(--surface, #1e2522); border: 1px solid var(--border, #2a3530); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
     .jarvis-panel-header { display: flex; justify-content: space-between; align-items: center; }

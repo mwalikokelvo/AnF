@@ -191,39 +191,14 @@ export function createDashboard(a:Adapter){
   let lastCompile: CompileResult | null = null;
   const exportWikiBtn = button('Export Wiki (.md)', () => {
     if (!lastCompile) { state.textContent = 'Compile your second brain first.'; return; }
-    openWikiPreview(lastCompile);
+    const blob = new Blob([wikiToMarkdownBundle(lastCompile)], {type:'text/markdown;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const link = h('a', {href:url, download:`second-brain-${new Date().toISOString().slice(0,10)}.md`});
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    state.textContent = 'Exported your compiled second-brain wiki.';
   });
   exportWikiBtn.hidden = true;
-
-  function openWikiPreview(compile: CompileResult) {
-    const md = wikiToMarkdownBundle(compile);
-    const dialog = h('dialog', {class:'music-dialog', 'aria-label':'Preview second-brain wiki'});
-    const notice = h('p', {class:'wiki-preview-notice', text:'Preview only. Draft or source text may appear. Nothing leaves this device until you download.'});
-    const preview = h('pre', {class:'wiki-preview-text', text: md, style: 'max-height: 40vh; overflow: auto; white-space: pre-wrap; font-family: monospace; font-size: 0.85em;'});
-    const downloadBtn = button('Download', () => {
-      const blob = new Blob([md], {type:'text/markdown;charset=utf-8'});
-      const url = URL.createObjectURL(blob);
-      const link = h('a', {href:url, download:`second-brain-${new Date().toISOString().slice(0,10)}.md`});
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-      state.textContent = 'Exported your compiled second-brain wiki.';
-      dialog.close();
-      dialog.remove();
-    });
-    const cancelBtn = button('Cancel', () => {
-      dialog.close();
-      dialog.remove();
-    });
-    dialog.append(
-      h('div', {class:'dialog-header'}, h('h2', {text:'Preview Second-Brain Wiki'})),
-      notice,
-      preview,
-      h('div', {class:'row'}, downloadBtn, cancelBtn)
-    );
-    dialog.addEventListener('cancel', () => dialog.remove());
-    document.body.append(dialog);
-    dialog.showModal();
-  }
   const compileBrainBtn = button('Compile Second Brain', async () => {
     if (!a.allowed()) return;
     compileBrainBtn.disabled = true;
