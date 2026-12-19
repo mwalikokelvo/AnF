@@ -1216,6 +1216,15 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'tell_minute', speechReply: `It is ${minute} minute${minute === 1 ? '' : 's'} past the hour.`, status: 'success', verified: true };
     }
 
+    // Spoken current week number: "what week is it" or "what week number is it".
+    if (/^(?:what week is it|what week number is it|what(?:'s| is) the week)$/i.test(text.trim())) {
+      const now = new Date();
+      const start = new Date(now.getFullYear(), 0, 1);
+      const days = Math.floor((now.getTime() - start.getTime()) / 86400000);
+      const week = Math.ceil((days + start.getDay() + 1) / 7);
+      return { handled: true, actionName: 'tell_week', speechReply: `It is week ${week}.`, status: 'success', verified: true };
+    }
+
     // Spoken morning or evening: "is it morning" or "is it evening".
     if (/^(?:is it (?:morning|afternoon|evening|night))$/i.test(text.trim())) {
       const hour = new Date().getHours();
