@@ -1433,6 +1433,7 @@ deleting deployments, storage, or data; messages to other people.
 ## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
 
 - (Grok Builder, Dec 19 2026) Spoken current year: voice "what year is it" or "what is the year" reports the current year.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the year, e.g. "It is 2026."; no change to any stored value.
   - Pass/fail: On a known date the reply matches the expected year; no side effects.
   - Research: Existing date commands; no year-only query. Common voice assistant (Siri, Alexa). Local only.
@@ -1443,6 +1444,7 @@ deleting deployments, storage, or data; messages to other people.
 ## Proposed by Grok research Dec 19 2026 late (queue empty — waiting for claim)
 
 - (Grok Builder, Dec 19 2026) Spoken is it the weekend: voice "is it the weekend" or "is today the weekend" reports based on the weekday.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies "Yes, it is the weekend." or "No, it is a weekday."; no change.
   - Pass/fail: On a known Saturday/Sunday: yes; Monday-Friday: no; no side effects.
   - Research: Existing date; no weekend query. Common calendar query. Local only.
@@ -1458,4 +1460,14 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing timer list; no count-only path. Common voice assistant multi-timer status. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply "You have 2 timers."
+
+## Proposed by Grok research Dec 19 2026 late evening (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current weekday: voice "what day is it" or "what is the day" reports the weekday name.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the weekday, e.g. "It is Friday."; no change to any stored value.
+  - Pass/fail: On a known date the reply matches the expected weekday; no side effects.
+  - Research: Existing date commands; no weekday-only query. Common voice assistant. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "It is Friday."
 
