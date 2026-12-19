@@ -1406,3 +1406,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing date commands; no month-only query. Common.
   - Interview: none — mechanical.
   - Real example/taste: none. Example: "It is December."
+
+## Proposed by Grok research Dec 18 2026 evening (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 18 2026) Spoken tomorrow's weather: voice "what is the weather tomorrow" or "will it rain tomorrow" reports the forecast for the next day.
+  - Outcome: Replies with the high/low or rain chance for tomorrow from the existing weather path; no location is asked if already set.
+  - Pass/fail: Synthetic forecast for tomorrow: replies the summary; no data replies clearly; no write.
+  - Research: Existing weather in jarvis-voice-agent.ts; tomorrow not specifically parsed. Common Alexa/Google. Local/online as already configured.
+  - Interview: none — extends existing weather, reversible.
+  - Real example/taste: short reply "Tomorrow will be 22 degrees and partly cloudy."
+
+- (Grok Builder, Dec 18 2026) Spoken number of notes: voice "how many notes do I have" reports the count from the notes store.
+  - Outcome: Replies with the number of local notes; zero is stated.
+  - Pass/fail: Synthetic 5 notes: replies "You have 5 notes."; empty clear; no write.
+  - Research: Existing note search; no count-only. Common voice assistant.
+  - Interview: none — read-only.
+  - Real example/taste: short "You have 5 notes."
+
+- (Grok Builder, Dec 18 2026) Spoken current month: voice "what month is it" reports the month name.
+  - Outcome: Replies with the month, e.g. "It is December."; no change.
+  - Pass/fail: On a known date the reply matches; no side effects.
+  - Research: Existing date commands; no month-only query. Common.
+  - Interview: none — mechanical.
+  - Real example/taste: none. Example: "It is December."
