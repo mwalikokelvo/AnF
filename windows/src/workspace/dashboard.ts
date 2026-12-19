@@ -189,14 +189,26 @@ export function createDashboard(a:Adapter){
   // compile builds a local Markdown wiki with backlinks/provenance + lint.
   // Nothing leaves the device and a fresh install compiles to empty.
   let lastCompile: CompileResult | null = null;
+  const wikiPreview = h('div', {class:'wiki-preview', hidden:true});
   const exportWikiBtn = button('Export Wiki (.md)', () => {
     if (!lastCompile) { state.textContent = 'Compile your second brain first.'; return; }
-    const blob = new Blob([wikiToMarkdownBundle(lastCompile)], {type:'text/markdown;charset=utf-8'});
-    const url = URL.createObjectURL(blob);
-    const link = h('a', {href:url, download:`second-brain-${new Date().toISOString().slice(0,10)}.md`});
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    state.textContent = 'Exported your compiled second-brain wiki.';
+    const md = wikiToMarkdownBundle(lastCompile);
+    // Preview step: show the exact Markdown before download
+    const preview = h('pre', {text: md, style: 'max-height:40vh;overflow:auto;white-space:pre-wrap;'});
+    const notice = h('p', {text: 'Preview of the local Markdown bundle. Draft or source text may appear. Nothing leaves the device until you download.'});
+    const download = button('Download', () => {
+      const blob = new Blob([md], {type:'text/markdown;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const link = h('a', {href:url, download:`second-brain-${new Date().toISOString().slice(0,10)}.md`});
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      state.textContent = 'Exported your compiled second-brain wiki.';
+      wikiPreview.hidden = true;
+      wikiPreview.replaceChildren();
+    });
+    const cancel = button('Cancel', () => { wikiPreview.hidden = true; wikiPreview.replaceChildren(); state.textContent = 'Export cancelled.'; });
+    wikiPreview.replaceChildren(notice, preview, download, cancel);
+    wikiPreview.hidden = false;
   });
   exportWikiBtn.hidden = true;
   const compileBrainBtn = button('Compile Second Brain', async () => {
@@ -230,7 +242,7 @@ export function createDashboard(a:Adapter){
       vaultScoreBadge
     ),
     vaultSummaryText,
-    h('div',{class:'row'}, runVaultAuditBtn, viewGraphBtn, exportVaultReportBtn, compileBrainBtn, exportWikiBtn)
+    h('div',{class:'row'}, runVaultAuditBtn, viewGraphBtn, exportVaultReportBtn, compileBrainBtn, exportWikiBtn), wikiPreview
   );
 
   // --- Security Challenge Modal ---
