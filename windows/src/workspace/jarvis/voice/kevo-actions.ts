@@ -1069,6 +1069,25 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     },
   },
   {
+    name: 'tell_weekday',
+    description: 'Speaks the current weekday name.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: unknown, _ctx: JarvisActionContext) => {
+      const now = new Date();
+      const weekday = now.toLocaleDateString(undefined, { weekday: 'long' });
+      return {
+        handled: true,
+        actionName: 'tell_weekday',
+        speechReply: `It is ${weekday}, sir.`,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
     name: 'convert_units',
     description: 'Converts a value between common units of length, mass or temperature (offline).',
     parameters: {
@@ -3575,7 +3594,7 @@ const SIBLING_GROUPS: string[][] = [
   ['take_note', 'search_notes'],
   ['remember_fact', 'recall_facts', 'forget_fact'],
   ['battery_status', 'system_status'],
-  ['tell_time', 'tell_date', 'tell_year', 'is_weekend', 'days_until', 'date_in_days'],
+  ['tell_time', 'tell_date', 'tell_year', 'is_weekend', 'tell_weekday', 'days_until', 'date_in_days'],
   ['open_app', 'open_site'],
   ['change_voice', 'list_voices'],
   ['add_habit', 'check_habit', 'list_habits', 'remove_habit'],
