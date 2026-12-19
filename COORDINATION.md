@@ -1439,3 +1439,13 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — mechanical.
   - Real example/taste: none — mechanical. Example: "It is 2026."
 
+
+## Proposed by Grok research Dec 19 2026 late (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken is it the weekend: voice "is it the weekend" or "is today the weekend" reports based on the weekday.
+  - Outcome: Replies "Yes, it is the weekend." or "No, it is a weekday."; no change.
+  - Pass/fail: On a known Saturday/Sunday: yes; Monday-Friday: no; no side effects.
+  - Research: Existing date; no weekend query. Common calendar query. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: short reply "Yes, it is the weekend."
+
