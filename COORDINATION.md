@@ -1362,3 +1362,24 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing date/time; no period query. Common.
   - Interview: none — mechanical.
   - Real example/taste: short reply "It is morning."
+
+- (Grok Builder, Dec 18 2026) Spoken free disk space: voice "how much disk space is free" or "disk space left" reports the free space on the system drive in human terms.
+  - Outcome: Replies with free space from the existing system query; failure is stated clearly.
+  - Pass/fail: On a known free amount the reply matches the expected form; no write; empty or error replies "Disk space is not available right now."
+  - Research: Existing system status paths; no current spoken disk query. Common voice assistant system query (Alexa, Siri).
+  - Interview: none — read-only on local system info, reversible.
+  - Real example/taste: the user's calm local preference; short reply "About 120 gigabytes free."
+
+- (Grok Builder, Dec 18 2026) Repeat the last spoken reply: voice "say that again" or "repeat that" speaks the previous speech reply again.
+  - Outcome: The last non-empty speech reply is spoken again; none is stated clearly.
+  - Pass/fail: After a successful command the repeat matches the previous reply; no previous replies "I have nothing to repeat."; no side-effect.
+  - Research: Existing "say that again" mention in README; check if already handled. Common voice assistant repeat.
+  - Interview: none — read-only on last reply buffer.
+  - Real example/taste: short confirmation of the previous text.
+
+- (Grok Builder, Dec 18 2026) Spoken list of incomplete to-dos by title: voice "what are my to-dos" or "list my to-dos" speaks the titles of unfinished items (count already exists).
+  - Outcome: Replies with the titles from the existing todo store; zero is stated; long lists are truncated.
+  - Pass/fail: Synthetic three open: speaks the three titles; empty replies "You have no to-dos."; no write.
+  - Research: Existing todo_list and todo_count; full spoken list path may be partial. Alexa list query.
+  - Interview: none — read-only on existing local list.
+  - Real example/taste: the user's calm local lists; short list of titles.
