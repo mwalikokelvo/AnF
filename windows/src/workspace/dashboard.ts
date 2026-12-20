@@ -4,7 +4,7 @@ import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
-import {askCitedIndex, buildCitedIndex, compileSecondBrain, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
+import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
 import {SECURITY_CARDS_DECK, evaluateCardAnswer} from './security-cards';
 import {ChatwootInboxManager, type ConversationStatus} from './chatwoot-inbox';
 import {AppFlowyManager, createAppFlowyBoard} from './appflowy-workspace';
@@ -209,8 +209,9 @@ export function createDashboard(a:Adapter){
       const items = [];
       for (const entry of entries) {
         const doc = await a.load(entry.id);
-        items.push({name: `${doc.name}.md`, text: doc.draft || ''});
-        for (const s of doc.sources || []) if (s.text) items.push({name: s.name, text: s.text, kind: 'file' as const});
+        // Frontmatter status/sensitivity/approved carried through;
+        // attachments inherit it, so a draft can never leak via a source.
+        items.push(...inboxItemsForNote(doc.name, doc.draft || '', doc.sources || []));
       }
       lastCompile = compileSecondBrain(items);
       citedIndex = buildCitedIndex(lastCompile.pages);

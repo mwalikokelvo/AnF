@@ -147,3 +147,43 @@ test('2,000 pages: needle found, retrieval stays instant (no model in the path)'
   console.log(`2,000 pages / ${big.passages.length} passages: retrieval p95 ${p95.toFixed(2)} ms, max ${times[times.length-1].toFixed(2)} ms`);
   assert.ok(p95 < 100, `p95 retrieval ${p95.toFixed(1)} ms over 2,000 pages`);
 });
+
+test('review fixes: short facts, ordinary plurals, heading budget, picked coverage', () => {
+  const ask = (items: InboxItem[], q: string, budgetChars?: number) =>
+    askCitedIndex(buildCitedIndex(compileSecondBrain(items, { now: NOW }).pages), q, { budgetChars });
+  // Short factual sentence is an answer, not an empty brain.
+  assert.equal(ask([{ name: 'w.md', text: '# Watering\n\nWater daily.' }], 'watering').status, 'answered');
+  // grapes meets grape.
+  assert.equal(ask([{ name: 'g.md', text: '# Vines\n\nGrapes need weekly watering.' }], 'grape watering').status, 'answered');
+  assert.equal(ask([{ name: 'a.md', text: '# Orchard\n\nApples ripen in September.' }], 'apple ripen').status, 'answered');
+  // A 500-character heading counts against the hard budget.
+  const long = ask([{ name: 'h.md', text: `# Note\n\n## ${'Watering '.repeat(55).trim()}\n\nTomatoes need deep watering.` }], 'tomatoes watering', 200);
+  assert.ok(long.usedChars <= 200 && long.text.length <= 260, `used ${long.usedChars}, text ${long.text.length}, ${long.status}`);
+  // Per-page limit can drop returned coverage below the rule: refuse, never dress it up.
+  const dropped = ask([{ name: 'p.md', text: '# Beds\n\nTomatoes need weekly watering. Compost adds slow nitrogen. Pruning improves airflow greatly.' }],
+    'tomatoes watering compost nitrogen pruning airflow');
+  assert.equal(dropped.status, 'refused');
+});
+
+test('dashboard adapter path: frontmatter status carried, attachments inherit, no leak', async () => {
+  const { inboxItemsForNote } = await import('../src/workspace/second-brain.js');
+  const items = [
+    ...inboxItemsForNote('Approved Plan', '---\nstatus: live\nsensitivity: decision\napproved: true\n---\n# Approved Plan\n\nThe harbor lantern route was approved for spring.'),
+    ...inboxItemsForNote('Quiet Draft', '---\nstatus: draft\nsensitivity: decision\n---\n# Quiet Draft\n\nThe zebra lantern route was chosen quietly.',
+      [{ name: 'attachment.txt', text: 'The zebra lantern route details live in this attachment.' }]),
+    ...inboxItemsForNote('Sensitive Unapproved', '---\nstatus: live\nsensitivity: identity\n---\n# Sensitive\n\nThe cobalt lantern route names private matters.'),
+    ...inboxItemsForNote('Plain Note', '# Plain Note\n\nTomatoes need weekly deep watering.'),
+  ];
+  const idx = buildCitedIndex(compileSecondBrain(items, { now: NOW }).pages);
+  const approved = askCitedIndex(idx, 'harbor lantern route approved');
+  assert.equal(approved.status, 'answered');
+  assert.equal(approved.citations[0].title, 'Approved Plan');
+  assert.deepEqual(approved.citations[0].sources, ['Approved Plan.md']);
+  assert.ok(!approved.text.includes('status:'), 'frontmatter never quoted back');
+  // Draft note, its attachment, and sensitive-unapproved: zero results.
+  assert.equal(askCitedIndex(idx, 'zebra quietly chosen').citations.length, 0);
+  assert.equal(askCitedIndex(idx, 'zebra lantern attachment details').status, 'refused');
+  assert.equal(askCitedIndex(idx, 'cobalt private matters').citations.length, 0);
+  // Unmarked own note still works, as the second brain always has.
+  assert.equal(askCitedIndex(idx, 'tomatoes watering').status, 'answered');
+});

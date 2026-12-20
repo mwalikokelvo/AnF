@@ -228,6 +228,53 @@ export function lintWiki(pages: WikiPage[]): LintIssue[] {
   return issues;
 }
 
+
+const PAGE_STATUSES: PageStatus[] = ['draft', 'distilled', 'live', 'rejected'];
+const SENSITIVITIES: Sensitivity[] = ['general', 'theology', 'identity', 'decision'];
+
+/**
+ * Turn one real note (plus its attached sources) into inbox items, carrying
+ * the note's own classification through. A note may declare in frontmatter:
+ *
+ *   ---
+ *   status: draft            (draft | distilled | live | rejected)
+ *   sensitivity: decision    (general | theology | identity | decision)
+ *   approved: true
+ *   ---
+ *
+ * Draft/rejected and sensitive-unapproved notes compile but never answer,
+ * and attached sources inherit the note's classification, so an attachment
+ * cannot leak a draft. An unmarked note is simply the user's own note,
+ * compiled distilled exactly as the second brain always has — there is no
+ * hidden classification to invent. Frontmatter itself never enters the wiki
+ * body, so it can never be quoted back as an answer.
+ */
+export function inboxItemsForNote(
+  name: string,
+  text: string,
+  sources: { name: string; text?: string }[] = [],
+): InboxItem[] {
+  let body = text;
+  const fields: Record<string, string> = {};
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  if (frontmatter && /^[A-Za-z0-9_-]+:/m.test(frontmatter[1])) {
+    body = text.slice(frontmatter[0].length);
+    for (const line of frontmatter[1].split('\n')) {
+      const m = /^([A-Za-z0-9_-]+):\s*"?([^"\n]+?)"?\s*$/.exec(line.trim());
+      if (m) fields[m[1].toLocaleLowerCase()] = m[2].trim().toLocaleLowerCase();
+    }
+  }
+  const classification = {
+    status: PAGE_STATUSES.includes(fields.status as PageStatus) ? fields.status as PageStatus : undefined,
+    sensitivity: SENSITIVITIES.includes(fields.sensitivity as Sensitivity) ? fields.sensitivity as Sensitivity : undefined,
+    approved: fields.approved === 'true' ? true : fields.approved === 'false' ? false : undefined,
+  };
+  return [
+    { name: `${name}.md`, text: body, ...classification },
+    ...sources.filter((s) => s.text).map((s) => ({ name: s.name, text: s.text!, kind: 'file' as const, ...classification })),
+  ];
+}
+
 // ---------------------------------------------------------------------------
 // Instant cited answers — the no-model path (Dec 20, 2026).
 //
@@ -265,7 +312,10 @@ function stem(word: string): string {
   for (const suffix of ['iendo', 'ando', 'ados', 'adas', 'ado', 'ada', 'ing', 'ed']) {
     if (word.length > suffix.length + 3 && word.endsWith(suffix)) return word.slice(0, -suffix.length);
   }
-  if (word.length > 4 && word.endsWith('es')) return word.slice(0, -2);
+  if (word.endsWith('iones')) return word.slice(0, -2); // oraciones -> oracion
+  // Only true -es plurals lose both letters (tomatoes, classes, churches);
+  // grapes/apples/notes lose just the s, meeting their singulars.
+  if (word.length > 4 && /(?:ses|xes|zes|ches|shes|oes)$/.test(word)) return word.slice(0, -2);
   if (word.length > 3 && word.endsWith('s')) return word.slice(0, -1);
   return word;
 }
@@ -338,7 +388,7 @@ function passagesOf(page: WikiPage): CitedPassage[] {
       .trim();
     for (const sentence of clean.split(/(?<=[.!?])\s+(?=[\p{Lu}\d"“¿¡])/u)) {
       const text = sentence.trim();
-      if (text.length < 15) continue;
+      if (text.length < 3) continue; // short facts count: "Water daily." is an answer
       const tokens = askTokens(text);
       if (!tokens.length) continue;
       passages.push({
@@ -501,7 +551,8 @@ export function askCitedIndex(index: CitedIndex, query: string, opts: { budgetCh
       })[0];
     if (!next) break;
     if (picked.length && ![...next.matched].some((t) => !covered.has(t)) && covered.size >= terms.length) break;
-    const overhead = next.passage.page.title.length + next.passage.page.provenance.map((p) => p.source).join(', ').length + 16;
+    const overhead = next.passage.page.title.length + next.passage.page.provenance.map((p) => p.source).join(', ').length + 16
+      + (next.passage.heading ? next.passage.heading.length + 2 : 0) + (picked.length ? 2 : 0);
     if (usedChars + next.passage.text.length + overhead > budgetChars) { truncated = true; break; }
     picked.push(next);
     seenText.add(next.passage.key);
@@ -511,6 +562,13 @@ export function askCitedIndex(index: CitedIndex, query: string, opts: { budgetCh
     if (covered.size >= terms.length && picked.length >= 2) break;
   }
   if (!picked.length) return refuse('the matching sentences do not fit the answer budget.', terms, concepts);
+  // The rule applies to what is actually returned, after dedupe, per-page
+  // limits and budget — not to the ranked pool it was chosen from.
+  const pickedBest = picked.reduce((n, r) => Math.max(n, r.matched.size), 0) / terms.length;
+  if (pickedBest < 0.6 && covered.size / terms.length < 0.8) {
+    return refuse('the sentences that fit do not together cover it, and a cited answer is never guessed.',
+      terms.filter((t) => !covered.has(t)), concepts);
+  }
 
   const citations: AnswerCitation[] = picked.map(({ passage }) => ({
     title: passage.page.title, slug: passage.page.slug,
