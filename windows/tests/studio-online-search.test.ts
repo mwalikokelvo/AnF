@@ -20,8 +20,7 @@ test('typing in Ctrl+K search does not call media providers; explicit button doe
   const adapter = {
     list: async () => [],
     load: async () => ({ id: '1', name: 'test', draft: 'hello', sources: [] }),
-    current: () => ({ id: '1', name: 'test', draft: 'hello', sources: [] }),
-    open: async () => {},
+    current: () => ({ id: '1', name: 'test', draft: 'hello', sources: [] }),    open: async () => {},
     append: () => {},
     view: () => {},
     health: () => 'ok',
@@ -36,5 +35,4 @@ test('typing in Ctrl+K search does not call media providers; explicit button doe
   // The real verification is UNVERIFIED on desktop, but the code change is the wiring.
   assert.ok(studio.root, 'studio created');
   assert.equal(mediaCalls, 0, 'no media call on open');
-  // We can't easily simulate input without more DOM, so mark the interaction UNVERIFIED.
-});
+  // We can't easily simulate input without more DOM, so mark the interaction UNVERIFIED.});

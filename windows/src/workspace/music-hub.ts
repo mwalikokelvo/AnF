@@ -3760,12 +3760,13 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    mute.setAttribute('aria-pressed','false');mute.textContent='Mute';volumeLabel.textContent=Math.round(level*100)+'%';save();
    return Math.round(level*100);
   },
+  getVolume:():number=> audio.muted ? 0 : Math.round(prefs.volume*100),
   getState:()=>playbackState,
   getError:()=>playbackError,
   step,
   getCurrentTrack: () =>
     current && playbackState !== 'idle' && playbackState !== 'ended' && playbackState !== 'error'
-      ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre }
+      ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre, duration: duration(), position: audio.currentTime || 0 }
       : null,
   /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
   seekRelative: (seconds: number): boolean => {

@@ -1101,7 +1101,23 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   team.append(teamTitle, agentRow, briefingPanel, toolbar);
 
   // The page already shows "Kevo" as its title, so the desk does not repeat it.
-  root.append(hud.root, typeBox, voiceBar, actionSection, memorySection, scheduleSection, team);
+  const capabilitiesSection = document.createElement('section');
+capabilitiesSection.className = 'jarvis-capabilities';
+capabilitiesSection.hidden = true;
+const capabilitiesBtn = makeBtn('What Kevo can do', '', () => {
+  if (!capabilitiesSection.hidden) { capabilitiesSection.hidden = true; return; }
+  const tools = getOpenAITools();
+  const list = tools.map(t => `• ${t.function.name}: ${t.function.description || ''}`).join('\n');
+  const pre = document.createElement('pre');
+  pre.textContent = list || 'No capabilities listed.';
+  pre.style.maxHeight = '40vh';
+  pre.style.overflow = 'auto';
+  const notice = document.createElement('p');
+  notice.textContent = 'Read-only list of available actions on this desktop. Nothing is run.';
+  capabilitiesSection.replaceChildren(notice, pre);
+  capabilitiesSection.hidden = false;
+});
+root.append(hud.root, typeBox, voiceBar, capabilitiesBtn, capabilitiesSection, actionSection, memorySection, scheduleSection, team);
 
   function destroy(): void {
     kevoLinkBus.setCommandHandler(async () => {});

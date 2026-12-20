@@ -154,3 +154,25 @@ export function formatNextReminderReply(reminder: { message: string; trigger_at:
   const what = reminder.message ? `reminder "${reminder.message}"` : 'reminder';
   return `Nothing is playing. Next up: ${what} ${day}at ${time}, sir.`;
 }
+
+/** Relative time to the next reminder: "In 45 minutes." or "You have no reminders." */
+export function formatRelativeNextReminder(reminders: unknown[], now = Date.now()): string {
+  const next = nextReminder(reminders);
+  if (!next) return 'You have no reminders.';
+  const ms = next.trigger_at - now;
+  if (ms <= 0) return 'Your next reminder is overdue.';
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 60) return `In ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+  const hours = Math.round(minutes / 60);
+  return `In ${hours} hour${hours === 1 ? '' : 's'}.`;
+}
+
+/** Count of pending reminders. */
+export function countPendingReminders(reminders: unknown[]): number {
+  return (reminders as { fired?: unknown }[]).filter(r => r && !r.fired).length;
+}
+
+export function formatReminderCount(count: number): string {
+  if (count === 0) return 'You have no reminders.';
+  return `You have ${count} reminder${count === 1 ? '' : 's'}.`;
+}
