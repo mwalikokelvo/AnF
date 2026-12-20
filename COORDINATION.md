@@ -1661,3 +1661,28 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing queue data; no current length query. Common player status. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply "4 songs in the queue."
+
+
+## Proposed by Grok research Dec 20 2026 late (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 20 2026) Spoken next alarm: voice "when is my next alarm" or "what is the next alarm" reports the time of the soonest future alarm.
+  - Outcome: Replies with the time of the next alarm from the existing alarm store; no alarms is stated clearly.
+  - Pass/fail: Synthetic alarm at 7 AM tomorrow replies "Your next alarm is at 7 AM."; empty replies "You have no alarms."; no write.
+  - Research: Existing alarm primitives if present, or timer/reminder store; common Alexa/Siri "when is my next alarm". Local only. Sources: Alexa docs, Siri calendar/reminders 2026 notes. UNVERIFIED current alarm store in AnF.
+  - Interview: none — read-only on existing local alarms, reversible.
+  - Real example/taste: the user's calm local preference; short reply "Your next alarm is at 7 AM."
+
+- (Grok Builder, Dec 20 2026) Set a relative reminder by voice: voice "remind me in 15 minutes to drink water" creates a one-time reminder.
+  - Outcome: A new reminder is stored for the spoken offset with the given text; reply confirms the time.
+  - Pass/fail: After the command a reminder exists at now+15 min with the text; invalid offset is refused; no other data changes.
+  - Research: Existing reminder/todo store and voice paths; Alexa "remind me in X minutes". Local only. Sources: Alexa 2026 command lists.
+  - Interview: none — uses existing local store, reversible by delete.
+  - Real example/taste: short confirmation "Reminder set for 15 minutes: drink water."
+
+- (Grok Builder, Dec 20 2026) Spoken count of open notes: voice "how many notes do I have" reports the number of local notes.
+  - Outcome: Replies with the count from the existing note store; zero is stated clearly.
+  - Pass/fail: Synthetic 5 notes: replies "You have 5 notes."; empty replies "You have no notes."; no write.
+  - Research: Existing note list; no current count-only voice path. Common list status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 5 notes."
+
