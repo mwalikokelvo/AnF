@@ -187,3 +187,43 @@ test('dashboard adapter path: frontmatter status carried, attachments inherit, n
   // Unmarked own note still works, as the second brain always has.
   assert.equal(askCitedIndex(idx, 'tomatoes watering').status, 'answered');
 });
+
+test('privacy regression: sensitive-unapproved never answers, whatever the status', async () => {
+  const { inboxItemsForNote } = await import('../src/workspace/second-brain.js');
+  const items = [
+    // Sensitivity only, no status: compile defaults it to distilled.
+    ...inboxItemsForNote('Quiet Decision', '---\nsensitivity: decision\n---\n# Quiet Decision\n\nThe zebra lantern route was chosen quietly.',
+      [{ name: 'decision-attachment.txt', text: 'The zebra lantern attachment hides a violet compass.' }]),
+    // Explicitly distilled + sensitive, unapproved.
+    ...inboxItemsForNote('Private Ledger', '---\nstatus: distilled\nsensitivity: identity\n---\n# Private Ledger\n\nThe cobalt meridian ledger names private matters.',
+      [{ name: 'ledger-attachment.txt', text: 'The cobalt meridian attachment hides an amber cipher.' }]),
+    // Approved sensitive still answers; unmarked own note still answers.
+    ...inboxItemsForNote('Approved Psalter', '---\nstatus: distilled\nsensitivity: theology\napproved: true\n---\n# Approved Psalter\n\nThe harbor psalter opens with morning gratitude.'),
+    ...inboxItemsForNote('Plain Note', '# Plain Note\n\nTomatoes need weekly deep watering.'),
+  ];
+  const pages = compileSecondBrain(items, { now: NOW }).pages;
+  // The leak's precondition, pinned: both sensitive notes compile distilled,
+  // so a status-only filter would index them and their attachments.
+  assert.deepEqual(pages.filter((p) => p.sensitivity !== 'general' && !p.approved).map((p) => p.status),
+    ['distilled', 'distilled', 'distilled', 'distilled']);
+  const idx = buildCitedIndex(pages);
+  assert.equal(idx.pageCount, 2, 'only the approved and unmarked pages may answer');
+  assert.ok(!idx.concepts.some((c) => /Quiet Decision|Private Ledger/.test(c.label)), 'sensitive titles never become concepts');
+  for (const q of ['zebra lantern route chosen', 'zebra lantern violet compass', 'cobalt meridian ledger private', 'cobalt meridian amber cipher']) {
+    const answer = askCitedIndex(idx, q);
+    assert.equal(answer.status, 'refused', q);
+    assert.equal(answer.citations.length, 0, q);
+  }
+  assert.equal(askCitedIndex(idx, 'harbor psalter morning gratitude').status, 'answered');
+  assert.equal(askCitedIndex(idx, 'tomatoes watering').status, 'answered');
+  // The gate is the index itself: even a page handed in directly as live,
+  // bypassing compile's demotion, cannot answer while unapproved.
+  const direct: WikiPage = {
+    title: 'Direct Page', slug: 'direct-page', status: 'live', sensitivity: 'decision', approved: false,
+    body: '# Direct Page\n\nThe onyx lantern route was settled silently.', markdown: '', links: [], backlinks: [],
+    provenance: [{ source: 'direct.md', hash: '00000000', chars: 0 }],
+  };
+  assert.equal(buildCitedIndex([direct]).pageCount, 0);
+  assert.equal(askCitedIndex(buildCitedIndex([direct]), 'onyx lantern route settled').status, 'refused');
+  assert.equal(askCitedIndex(buildCitedIndex([{ ...direct, approved: true }]), 'onyx lantern route settled').status, 'answered');
+});

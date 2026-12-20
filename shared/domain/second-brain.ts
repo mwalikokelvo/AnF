@@ -402,11 +402,18 @@ function passagesOf(page: WikiPage): CitedPassage[] {
 
 /**
  * Pre-compute the retrieval index once, at compile time. Only live/distilled
- * pages enter it — drafts (including unapproved sensitive pages) and
- * rejected pages can never answer, however well they match.
+ * pages enter it, and a sensitive page enters only when approved — whatever
+ * its status. Status alone is not the gate: compile defaults a missing
+ * status to distilled and only demotes unapproved sensitive pages that asked
+ * to go live, so a note marked only `sensitivity: decision` (or distilled +
+ * sensitive) is distilled in the user's own wiki yet must still never answer.
+ * Checking sensitivity here, at the one answering gate, also covers pages
+ * handed in directly rather than compiled, and attachments, which inherit
+ * the note's classification. Drafts and rejected pages never answer either.
  */
 export function buildCitedIndex(pages: WikiPage[]): CitedIndex {
-  const visible = pages.filter((p) => p.status === 'live' || p.status === 'distilled');
+  const visible = pages.filter((p) =>
+    (p.status === 'live' || p.status === 'distilled') && !(SENSITIVE.includes(p.sensitivity) && !p.approved));
   const passages = visible.flatMap(passagesOf);
   const postings = new Map<string, Map<number, number>>();
   passages.forEach((passage, i) => {
