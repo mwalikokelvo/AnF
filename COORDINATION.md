@@ -1616,3 +1616,26 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only.
 - Real example/taste: short reply "You have 3 liked songs."
 
+
+## Proposed by Grok research Dec 20 2026 (queue empty of open claimable items — waiting for claim)
+
+- (Grok Builder, Dec 20 2026) Spoken current time with AM/PM: voice "what time is it in words" or "time with am pm" reports the current time as "3 15 PM".
+  - Outcome: Replies with the hour, minute and AM/PM from the system clock.
+  - Pass/fail: On a known time the reply matches the expected spoken form; no stored value changes.
+  - Research: Existing time commands; no AM/PM spoken form. Common voice assistant. Local only.
+  - Interview: none — mechanical formatting.
+  - Real example/taste: none — mechanical. Example: "It is 3 15 PM."
+
+- (Grok Builder, Dec 20 2026) Play previous song by voice: voice "previous song" or "play the last song" starts the previous track in the Music Hub queue.
+  - Outcome: The previous track begins playing; reply names it; empty or at start is refused clearly.
+  - Pass/fail: Synthetic queue of three: command starts the prior one and names it; at first track replies that there is no previous; no crash.
+  - Research: Existing music_play and queue; no current previous command. Alexa/Spotify previous. Local only.
+  - Interview: none — uses existing local queue, reversible by next.
+  - Real example/taste: the user's calm local music; short "Playing the previous song."
+
+- (Grok Builder, Dec 20 2026) Spoken current queue length: voice "how many songs in the queue" reports the number of tracks left or total in the current Music Hub queue.
+  - Outcome: Replies with the count; zero is stated clearly; no queue is refused.
+  - Pass/fail: Synthetic queue of 4: replies "There are 4 songs in the queue."; empty replies "The queue is empty."; no write.
+  - Research: Existing queue data; no current length query. Common player status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "4 songs in the queue."
