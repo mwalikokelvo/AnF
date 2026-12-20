@@ -49,3 +49,13 @@
 .outline-text{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .outline-words{font-size:11px;color:var(--muted,#8fa0a3);flex-shrink:0}
 .music-sleep-countdown{font-size:11px;color:#79e4b4;font-variant-numeric:tabular-nums;margin-left:6px;font-weight:600}
+
+.second-brain-ask{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.second-brain-ask-input{flex:1 1 220px;min-width:0;padding:8px 12px;border-radius:8px;background:var(--surface,#141f23);border:1px solid var(--line,#28373b);color:var(--ink,#fff)}
+.second-brain-ask-input:focus-visible{outline:2px solid var(--accent,#78cbbb);outline-offset:1px}
+.second-brain-answer{display:flex;flex-direction:column;gap:8px}
+.second-brain-answer-meta{font-size:12px;color:var(--accent,#78cbbb);margin:0}
+.second-brain-citation{margin:0;padding:10px 12px;border-left:3px solid var(--accent,#78cbbb);background:var(--panel,#1d2c31);border-radius:0 8px 8px 0}
+.second-brain-citation p{margin:0 0 4px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.second-brain-citation footer{font-size:11px;color:var(--muted,#98adaa);overflow-wrap:anywhere}
+.second-brain-refused{margin:0;font-size:13px;line-height:1.55;color:var(--muted,#98adaa)}
