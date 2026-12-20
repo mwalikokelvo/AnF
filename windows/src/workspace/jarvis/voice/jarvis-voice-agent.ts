@@ -1008,6 +1008,12 @@ export class JarvisVoiceAgent {
       if (reply) return { handled: true, actionName: 'time_in_place', speechReply: reply, status: 'success', verified: true };
       return { handled: true, actionName: 'time_in_place', speechReply: `I do not know the time zone for ${placeName(tzPlace)} yet.`, status: 'failure', verified: false, reason: 'UNKNOWN_PLACE' };
     }
+    // Spoken current weekday: "what day is it" or "what is the day".
+    if (/^(?:what day of the week is it|what weekday is it|what(?:'s| is) the weekday|what day is it|what(?:'s| is) the day)$/i.test(text.trim())) {
+      const weekday = new Date().toLocaleDateString(undefined, { weekday: 'long' });
+      return { handled: true, actionName: 'tell_weekday', speechReply: `Today is ${weekday}.`, status: 'success', verified: true };
+    }
+
     // Days-until / date math ("how many days until Christmas?", "what day is it in 10 days?").
     // This sits before the clock/calendar block below: "what day is it in 10 days" contains
     // "what day is", which tell_date would otherwise answer with today's date.
@@ -1203,11 +1209,6 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'is_playing', speechReply: 'Music is playing.', status: 'success', verified: true };
     }
 
-    // Spoken day of the week: "what day of the week is it" or "what weekday is it".
-    if (/^(?:what day of the week is it|what weekday is it|what(?:'s| is) the weekday)$/i.test(text.trim())) {
-      const weekday = new Date().toLocaleDateString(undefined, { weekday: 'long' });
-      return { handled: true, actionName: 'tell_weekday', speechReply: `Today is ${weekday}.`, status: 'success', verified: true };
-    }
 
     // Spoken current hour: "what hour is it" or "what is the hour".
     if (/^(?:what hour is it|what(?:'s| is) the hour|what is the current hour)$/i.test(text.trim())) {

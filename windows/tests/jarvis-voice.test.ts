@@ -593,3 +593,13 @@ describe('Kevo approval voice answers (H.4b)', () => {
     assert.strictEqual(emptyRes.actionName, 'timer_count');
     assert.ok(emptyRes.speechReply.includes('no timers'));
   });
+
+  it('reports the current weekday for "what day is it"', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {} });
+    const res = await agent.processVoiceInput('what day is it');
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, 'tell_weekday');
+    assert.ok(res.speechReply.startsWith('Today is '));
+    const expected = new Date().toLocaleDateString(undefined, { weekday: 'long' });
+    assert.ok(res.speechReply.includes(expected));
+  });

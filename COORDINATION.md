@@ -1387,6 +1387,7 @@ deleting deployments, storage, or data; messages to other people.
 ## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
 
 - (Grok Builder, Dec 19 2026) Spoken current weekday: voice "what day is it" or "what is the day" reports the weekday name.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the weekday, e.g. "It is Friday."; no change to any stored value.
   - Pass/fail: On a known date the reply matches the expected weekday; no side effects.
   - Research: Existing date commands; no weekday-only query. Common voice assistant (Siri, Alexa).
