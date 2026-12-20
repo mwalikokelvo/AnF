@@ -169,6 +169,12 @@ export interface JarvisActionContext {
   setPlaybackSpeed?: (change: { speed: number } | { step: 1 | -1 }) => { before: number; after: number };
   /** Starts the Music Hub's Liked mix (favorites) and returns how many tracks it has. */
   playLikedMix?: () => Promise<number>;
+  /** Adds the current track to liked/favorites. Returns true if a current track was present. */
+  likeCurrent?: () => boolean;
+  /** Removes the current track from liked/favorites. Returns true if it was removed. */
+  unlikeCurrent?: () => boolean;
+  /** Number of liked songs. */
+  getLikedCount?: () => number;
   /** The track played just before the current one, or null. */
   getPreviousTrack?: () => { title: string; artist?: string } | null;
 
@@ -2575,6 +2581,30 @@ export class JarvisVoiceAgent {
       const count = await this.context.playLikedMix();
       if (count === 0) return { handled: true, actionName: 'play_liked', speechReply: 'You have no liked songs yet, sir.', status: 'failure', verified: false };
       return { handled: true, actionName: 'play_liked', speechReply: `Playing your ${count} liked song${count === 1 ? '' : 's'}, sir.`, status: 'success', verified: true, data: { count } };
+    }
+
+    // Like the current song: "like this song", "I like this".
+    if (/^(?:like this(?: song)?|i like this(?: song)?|like the current song)$/i.test(text.trim())) {
+      if (!this.context.likeCurrent) return { handled: true, actionName: 'like_current', speechReply: 'Liking songs needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const ok = this.context.likeCurrent();
+      if (!ok) return { handled: true, actionName: 'like_current', speechReply: 'Nothing is playing to like, sir.', status: 'failure', verified: false };
+      return { handled: true, actionName: 'like_current', speechReply: 'Liked this song, sir.', status: 'success', verified: true };
+    }
+
+    // Unlike the current song: "unlike this song", "I don't like this".
+    if (/^(?:unlike this(?: song)?|i don'?t like this(?: song)?|unlike the current song)$/i.test(text.trim())) {
+      if (!this.context.unlikeCurrent) return { handled: true, actionName: 'unlike_current', speechReply: 'Unliking songs needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const removed = this.context.unlikeCurrent();
+      if (!removed) return { handled: true, actionName: 'unlike_current', speechReply: 'This song was not liked, or nothing is playing, sir.', status: 'failure', verified: false };
+      return { handled: true, actionName: 'unlike_current', speechReply: 'Unliked this song, sir.', status: 'success', verified: true };
+    }
+
+    // How many liked songs: "how many liked songs do I have".
+    if (/^(?:how many liked songs(?: do i have)?|how many favorites(?: do i have)?)$/i.test(text.trim())) {
+      if (!this.context.getLikedCount) return { handled: true, actionName: 'liked_count', speechReply: 'Liked song count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const count = this.context.getLikedCount();
+      const reply = count === 0 ? 'You have no liked songs.' : `You have ${count} liked song${count === 1 ? '' : 's'}.`;
+      return { handled: true, actionName: 'liked_count', speechReply: reply, status: 'success', verified: true };
     }
 
     // Playback speed by voice: "play at 1.5x", "slow down", "speed up", "normal speed", "what speed is this".

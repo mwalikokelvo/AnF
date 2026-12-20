@@ -3741,6 +3741,25 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     render();
     return liked.length;
   },
+  /** Kevo's "like this song": adds the current track to favorites if not already there. Returns true if a current track exists. */
+  likeCurrent: (): boolean => {
+    if (!current) return false;
+    if (!prefs.favorites.includes(current.id)) {
+      prefs.favorites.push(current.id);
+      save();
+    }
+    return true;
+  },
+  /** Kevo's "unlike this song": removes the current track from favorites. Returns true if it was removed. */
+  unlikeCurrent: (): boolean => {
+    if (!current) return false;
+    const before = prefs.favorites.length;
+    prefs.favorites = prefs.favorites.filter(id => id !== current.id);
+    if (prefs.favorites.length !== before) save();
+    return prefs.favorites.length !== before;
+  },
+  /** Kevo's "how many liked songs": count of favorites. */
+  getLikedCount: (): number => prefs.favorites.length,
   /** Kevo's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
   changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}|{kind:'relative';percent:number}|{kind:'half'}):number=>{
    if(change.kind==='mute'||change.kind==='unmute'){

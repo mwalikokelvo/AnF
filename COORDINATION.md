@@ -1588,3 +1588,31 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — read-only.
   - Real example/taste: short reply "Your next alarm is at 7 AM."
 
+
+
+## Queued
+
+### Spoken like current song
+- Status: In flight (Grok (Builder), Dec 19 2026)
+- Outcome: Voice "like this song" adds the current track to favorites and confirms.
+- Pass/fail: Synthetic current track is added to favorites; no track refuses; already liked is no-op confirm.
+- Research: Existing favorites in music-hub.ts; Spotify/Alexa like song. Local only.
+- Interview: none — uses existing local favorites, reversible.
+- Real example/taste: short confirmation "Liked this song."
+
+### Spoken unlike current song
+- Status: In flight (Grok (Builder), Dec 19 2026)
+- Outcome: Voice "unlike this song" removes the current track from favorites and confirms.
+- Pass/fail: Synthetic liked track is removed; not liked or no track refuses clearly.
+- Research: Existing favorites. Spotify unlike. Local only.
+- Interview: none — reversible.
+- Real example/taste: short "Unliked this song."
+
+### Spoken count of liked songs
+- Status: In flight (Grok (Builder), Dec 19 2026)
+- Outcome: Voice "how many liked songs do I have" reports the number of favorites.
+- Pass/fail: Synthetic 3 liked: replies "You have 3 liked songs."; zero is stated; no write.
+- Research: Existing favorites array. Alexa list count. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "You have 3 liked songs."
+

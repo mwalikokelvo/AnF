@@ -617,3 +617,37 @@ describe('Kevo approval voice answers (H.4b)', () => {
       assert.ok(res.speechReply.includes(String(days)));
     }
   });
+
+describe('Kevo liked song voice commands', () => {
+  it('likes the current song when one is playing', async () => {
+    let liked = false;
+    const agent = new JarvisVoiceAgent({
+      likeCurrent: () => { liked = true; return true; },
+    });
+    const res = await agent.processVoiceInput('like this song');
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, 'like_current');
+    assert.ok(liked);
+    assert.match(res.speechReply || '', /Liked this song/);
+  });
+
+  it('refuses to like when nothing is playing', async () => {
+    const agent = new JarvisVoiceAgent({
+      likeCurrent: () => false,
+    });
+    const res = await agent.processVoiceInput('like this song');
+    assert.ok(res.handled);
+    assert.strictEqual(res.status, 'failure');
+    assert.match(res.speechReply || '', /Nothing is playing/);
+  });
+
+  it('reports liked count', async () => {
+    const agent = new JarvisVoiceAgent({
+      getLikedCount: () => 3,
+    });
+    const res = await agent.processVoiceInput('how many liked songs do I have');
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, 'liked_count');
+    assert.match(res.speechReply || '', /3 liked songs/);
+  });
+});
