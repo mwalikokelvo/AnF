@@ -1564,3 +1564,27 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — read-only.
   - Real example/taste: short reply "You have 2 timers."
 
+
+## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current track remaining time: voice "how much time left" or "time left on this song" reports minutes and seconds remaining.
+  - Outcome: Replies with remaining time from current position and duration; nothing playing is stated clearly.
+  - Pass/fail: Synthetic track at 30s of 180s: replies "2 minutes 30 seconds left."; no track replies "Nothing is playing."; no change to playback.
+  - Research: Existing getCurrentTrack exposes position and duration; no current remaining-only path. Common Alexa "how much time is left". Local only. Sources: Alexa command lists.
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: the user's calm local preference; short reply "2 minutes left."
+
+- (Grok Builder, Dec 19 2026) Voice mark current song as liked: voice "like this song" or "I like this" adds the current track to a liked list if the Music Hub supports it.
+  - Outcome: The current track is marked liked; reply confirms; no track refuses.
+  - Pass/fail: Synthetic track: after command it appears in liked; already liked is no-op or confirms; empty refuses.
+  - Research: Existing Music Hub playlists and history; check for liked collection. Spotify like song. Local only. UNVERIFIED if liked list already exists.
+  - Interview: none — uses existing local library, reversible by unlike if present.
+  - Real example/taste: short confirmation "Liked this song."
+
+- (Grok Builder, Dec 19 2026) Spoken next alarm: voice "when is my next alarm" reports the soonest pending alarm time.
+  - Outcome: Replies with the time of the next alarm; none is stated clearly.
+  - Pass/fail: Synthetic alarm in 2 hours: replies with the time; empty replies "You have no alarms."; no write.
+  - Research: Existing alarm store in kevo-alarm.ts; no current next-only voice query. Alexa alarm status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Your next alarm is at 7 AM."
+
