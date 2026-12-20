@@ -38,6 +38,7 @@ import { createKevoLog, type KevoLogStore } from './kevo-log';
 import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
 import { Bridge } from '../../core/bridge';
 import { runKevoSelfTest } from './kevo-selftest';
+import { getAllActions } from './voice/kevo-actions';
 import { loadReadingQueue } from '../article-publishing';
 
 export interface JarvisCommandDeskOptions {
@@ -166,6 +167,30 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   root.className = 'jarvis-command-desk';
   root.setAttribute('role', 'region');
   root.setAttribute('aria-label', 'Kevo Command Center');
+
+  // What can Kevo do — read-only list from existing capability metadata
+  const whatBtn = document.createElement('button');
+  whatBtn.textContent = 'What can Kevo do';
+  whatBtn.type = 'button';
+  whatBtn.style.cssText = 'margin: 8px; padding: 6px 12px;';
+  whatBtn.onclick = () => {
+    const actions = getAllActions().filter(a => a.name && a.description);
+    const list = actions.map(a => `${a.name}: ${a.description}`).join('\n');
+    const dialog = document.createElement('div');
+    dialog.style.cssText = 'position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1000; display: flex; align-items: center; justify-content: center;';
+    const box = document.createElement('div');
+    box.style.cssText = 'background: #1e1e1e; color: #eee; padding: 16px; max-width: 500px; max-height: 70vh; overflow: auto; border-radius: 8px;';
+    const pre = document.createElement('pre');
+    pre.textContent = list || 'No actions available on this desktop.';
+    pre.style.whiteSpace = 'pre-wrap';
+    const close = document.createElement('button');
+    close.textContent = 'Close';
+    close.onclick = () => dialog.remove();
+    box.append(pre, close);
+    dialog.append(box);
+    document.body.append(dialog);
+  };
+  root.append(whatBtn);
 
   // ── Inject desk styles
   injectDeskStyles();

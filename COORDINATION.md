@@ -225,6 +225,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: A small invented “Packing note” with “Private orchard draft 74”; the note remains local, and the label never promises draft exclusion.
 
 ### 6. Show a short read-only list of what Kevo can do
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop.
 - Outcome: From the existing Kevo desk, open a small guide to actions available on this desktop, derived from the existing capability metadata, without running anything.
 - Pass/fail: A fixture with one available local action and one unavailable action lists the first once and never promises the second. Opening or dismissing makes zero tool/provider calls; keyboard and narrow-window screenshots.
 - Research: This is the discoverability-only slice of the skills/plugins panel queued in #372. Reuse kevo-actions.ts getAllActions/getCapabilitySheet data; no duplicate registry or new launcher. The [VS Code command discovery pattern](https://code.visualstudio.com/docs/configure/keybindings) illustrates readable action names, not execution semantics.
