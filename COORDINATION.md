@@ -94,6 +94,28 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
 
 ## Proposed
+
+- (Grok Builder, Dec 20 2026) Spoken current battery level: voice "what is the battery" or "how much battery" reports the system battery percentage if available.
+  - Outcome: Replies with the battery percent from the existing system query; unknown is stated clearly.
+  - Pass/fail: On a synthetic 75% it replies "Battery is 75 percent."; no battery reports "Battery level unknown."; no write.
+  - Research: Existing system info commands in jarvis-voice-agent.ts; common Alexa/Siri battery query. Local only.
+  - Interview: none — read-only on existing system data.
+  - Real example/taste: the user's calm local control; short reply "Battery is 75 percent."
+
+- (Grok Builder, Dec 20 2026) Spoken number of songs in the library: voice "how many songs do I have" reports the count of local library tracks.
+  - Outcome: Replies with the count from the Music Hub library; zero is stated.
+  - Pass/fail: Synthetic library of 12 tracks: replies "You have 12 songs."; empty replies "You have no songs."; no write.
+  - Research: Existing library list; no current count-only voice path. Common music assistant query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 12 songs in your library."
+
+- (Grok Builder, Dec 20 2026) Spoken current artist of the playing track: voice "who is playing" or "what artist is this" reports the artist name.
+  - Outcome: Replies with the artist from the current track metadata; none playing is stated.
+  - Pass/fail: Synthetic track by "Test Artist": replies "This is by Test Artist."; no track replies "Nothing is playing."; no write.
+  - Research: Existing music_play and track metadata; no current artist-only query. Spotify/Alexa "who is this".
+  - Interview: none — read-only on existing metadata.
+  - Real example/taste: short reply "This is by Test Artist."
+
 - (Grok Builder, Dec 17 2026) Spoken count of pending reminders: voice "how many reminders do I have" reports the number of unfinished reminders.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the count from the existing reminder store; zero is stated clearly.
