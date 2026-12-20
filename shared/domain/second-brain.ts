@@ -91,7 +91,6 @@ export interface WikiAnswer {
 
 export const DEFAULT_ANSWER_BUDGET_CHARS = 4000;
 const SENSITIVE: Sensitivity[] = ['theology', 'identity', 'decision'];
-const STOPWORDS = new Set('the a an and or of to in is are was were what who when where why how do does did i my me we you it this that with for on at from as be been have has'.split(' '));
 
 export function hashText(text: string): string {
   let h = 0x811c9dc5;
@@ -229,60 +228,311 @@ export function lintWiki(pages: WikiPage[]): LintIssue[] {
   return issues;
 }
 
-function queryTerms(query: string): string[] {
-  return [...new Set(query.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length > 2 && !STOPWORDS.has(t)))];
+// ---------------------------------------------------------------------------
+// Instant cited answers — the no-model path (Dec 20, 2026).
+//
+// Why: the routine local model is the slow part of AnF on a small laptop
+// (generation paging, minutes under real load). A question about the user's
+// own notes should never pay that cost. This engine pre-computes, once at
+// compile time, a sentence-level inverted index plus the wiki's concepts
+// (page titles, headings, wikilinks), then answers by retrieval alone:
+// verbatim sentences from the user's own pages, each cited to its page and
+// provenance source — or an honest refusal when the notes do not cover the
+// question. No model call, no network, no invented wording, and nothing
+// pre-loaded: an empty wiki indexes to nothing and refuses everything.
+// ---------------------------------------------------------------------------
+
+const ASK_STOPWORDS = new Set((
+  'the a an and or of to in is are was were what who whom when where why how which do does did can could should would ' +
+  'i my me we you your it its this that these those with for on at from as be been have has had not no yes if then than ' +
+  'often much many any all about into over under again there here tell show give find please say said says note notes ' +
+  'el la los las un una unos unas de del en y o que es son era como cuando donde por para con sin se su sus mi mis tu ' +
+  'cual cuales quien quienes cuanto cuanta cuantos cuantas hay tiene tienen mas menos este esta estos estas eso'
+).split(' '));
+
+/** Lowercase + strip diacritics, so "oración" and "oracion" are one term. */
+function fold(text: string): string {
+  return text.toLocaleLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
 }
 
-function excerptFor(page: WikiPage, terms: string[], maxChars: number): string {
-  const sentences = page.body.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/);
-  const hits = sentences.filter((s) => terms.some((t) => s.toLocaleLowerCase().includes(t)));
-  const picked = (hits.length ? hits : sentences.slice(0, 2)).join(' ').trim();
-  return picked.length > maxChars ? `${picked.slice(0, maxChars - 1)}…` : picked;
+/**
+ * Light suffix stemming for English and Spanish plurals/verb endings —
+ * enough that "tomatoes/watering" meets "tomato/water", never so much that
+ * unrelated words collide ("note" and "nothing" stay apart).
+ */
+function stem(word: string): string {
+  if (word.length > 6 && word.endsWith('ies')) return `${word.slice(0, -3)}y`;
+  for (const suffix of ['iendo', 'ando', 'ados', 'adas', 'ado', 'ada', 'ing', 'ed']) {
+    if (word.length > suffix.length + 3 && word.endsWith(suffix)) return word.slice(0, -suffix.length);
+  }
+  if (word.length > 4 && word.endsWith('es')) return word.slice(0, -2);
+  if (word.length > 3 && word.endsWith('s')) return word.slice(0, -1);
+  return word;
+}
+
+function askTokens(text: string): string[] {
+  return fold(text).split(/[^\p{L}\p{N}]+/u)
+    .filter((t) => (t.length > 2 || /^\d+$/.test(t)) && !ASK_STOPWORDS.has(t))
+    .map(stem);
+}
+
+interface CitedPassage {
+  page: WikiPage;
+  /** Heading the sentence sat under, '' for the page opening. */
+  heading: string;
+  /** The sentence, verbatim (Markdown link syntax unwrapped, words untouched). */
+  text: string;
+  tokens: string[];
+  /** Title + heading terms: they count for coverage, weighted below body hits. */
+  contextTerms: Set<string>;
+  /** Folded text, pre-computed so dedupe never re-folds at ask time. */
+  key: string;
+}
+
+export interface CitedConcept {
+  label: string;
+  /** Folded token sequence matched against a question. */
+  tokens: string[];
+  slugs: string[];
+}
+
+export interface CitedIndex {
+  passages: CitedPassage[];
+  /** term -> passage index -> term frequency in that sentence. */
+  postings: Map<string, Map<number, number>>;
+  concepts: CitedConcept[];
+  /** Concepts by first token, so a question never scans the whole wiki. */
+  conceptsByFirstToken: Map<string, CitedConcept[]>;
+  pageCount: number;
+  averageLength: number;
+}
+
+export interface InstantCitedAnswer extends WikiAnswer {
+  status: 'answered' | 'refused';
+  /** Plain reason on a refusal; '' when answered. */
+  reason: string;
+  /** 'strong' when the cited sentences cover (almost) every content term. */
+  confidence: 'strong' | 'partial' | 'none';
+  /** Content terms of the question no cited sentence covers. */
+  missingTerms: string[];
+  /** Wiki concepts (titles/headings/links) the question named. */
+  concepts: string[];
+  /** Measured retrieval time. No model ran, so this is the whole answer. */
+  elapsedMs: number;
+}
+
+/** Split one page into cited sentences, tracking the heading above each. */
+function passagesOf(page: WikiPage): CitedPassage[] {
+  const passages: CitedPassage[] = [];
+  let heading = '';
+  for (const rawLine of page.body.split('\n')) {
+    const line = rawLine.trim();
+    const headingMatch = /^#{1,6}\s+(.+)$/.exec(line);
+    if (headingMatch) { heading = headingMatch[1].trim(); continue; }
+    if (!line || /^[-*_]{3,}$/.test(line) || line.startsWith('```')) continue;
+    const clean = line
+      .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
+      .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .trim();
+    for (const sentence of clean.split(/(?<=[.!?])\s+(?=[\p{Lu}\d"“¿¡])/u)) {
+      const text = sentence.trim();
+      if (text.length < 15) continue;
+      const tokens = askTokens(text);
+      if (!tokens.length) continue;
+      passages.push({
+        page, heading: heading === page.title ? '' : heading, text, tokens,
+        contextTerms: new Set([...askTokens(page.title), ...askTokens(heading)]), key: fold(text),
+      });
+    }
+  }
+  return passages;
+}
+
+/**
+ * Pre-compute the retrieval index once, at compile time. Only live/distilled
+ * pages enter it — drafts (including unapproved sensitive pages) and
+ * rejected pages can never answer, however well they match.
+ */
+export function buildCitedIndex(pages: WikiPage[]): CitedIndex {
+  const visible = pages.filter((p) => p.status === 'live' || p.status === 'distilled');
+  const passages = visible.flatMap(passagesOf);
+  const postings = new Map<string, Map<number, number>>();
+  passages.forEach((passage, i) => {
+    const counts = new Map<string, number>();
+    for (const t of passage.tokens) counts.set(t, (counts.get(t) ?? 0) + 1);
+    // Context terms are findable too (frequency 0 marks "title/heading only").
+    for (const t of passage.contextTerms) if (!counts.has(t)) counts.set(t, 0);
+    for (const [term, tf] of counts) {
+      let posting = postings.get(term);
+      if (!posting) postings.set(term, posting = new Map());
+      posting.set(i, tf);
+    }
+  });
+
+  const conceptMap = new Map<string, CitedConcept>();
+  const addConcept = (label: string, slug: string) => {
+    const tokens = askTokens(label);
+    if (!tokens.length) return;
+    const key = tokens.join(' ');
+    const existing = conceptMap.get(key);
+    if (existing) { if (!existing.slugs.includes(slug)) existing.slugs.push(slug); }
+    else conceptMap.set(key, { label, tokens, slugs: [slug] });
+  };
+  for (const page of visible) {
+    addConcept(page.title, page.slug);
+    for (const link of page.links) addConcept(link, page.slug);
+    for (const m of page.body.matchAll(/^#{2,6}\s+(.+)$/gm)) addConcept(m[1].trim(), page.slug);
+  }
+
+  const concepts = [...conceptMap.values()];
+  const conceptsByFirstToken = new Map<string, CitedConcept[]>();
+  for (const concept of concepts) {
+    const list = conceptsByFirstToken.get(concept.tokens[0]) ?? [];
+    list.push(concept);
+    conceptsByFirstToken.set(concept.tokens[0], list);
+  }
+  return {
+    passages, postings, concepts, conceptsByFirstToken, pageCount: visible.length,
+    averageLength: passages.length ? passages.reduce((n, p) => n + p.tokens.length, 0) / passages.length : 0,
+  };
+}
+
+/** BM25 over the sentence index, with phrase and named-concept bonuses. */
+function scorePassages(index: CitedIndex, terms: string[], conceptSlugs: Set<string>) {
+  const total = index.passages.length;
+  const scores = new Map<number, { score: number; matched: Set<string> }>();
+  const present = terms.filter((t) => index.postings.has(t));
+  // A term in a fifth of all sentences cannot pick an answer by itself, so
+  // it never creates candidates -- it only adds coverage to sentences a
+  // discriminating term already found. That keeps common-word questions
+  // instant on a large wiki and stops "entry observations" outvoting content.
+  const discriminating = present.filter((t) => index.postings.get(t)!.size <= Math.max(50, total * 0.2));
+  const seeds = discriminating.length ? discriminating
+    : present.slice().sort((a, b) => index.postings.get(a)!.size - index.postings.get(b)!.size).slice(0, 1);
+  const add = (term: string, i: number, tf: number) => {
+    const posting = index.postings.get(term)!;
+    const idf = Math.log(1 + (total - posting.size + 0.5) / (posting.size + 0.5));
+    const passage = index.passages[i];
+    const entry = scores.get(i) ?? { score: 0, matched: new Set<string>() };
+    entry.matched.add(term);
+    // A title/heading-only hit proves relevance, a body hit proves content.
+    entry.score += tf === 0 ? idf * 0.4 : idf * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * passage.tokens.length / (index.averageLength || 1)));
+    scores.set(i, entry);
+  };
+  for (const term of seeds) for (const [i, tf] of index.postings.get(term)!) add(term, i, tf);
+  for (const term of present) {
+    if (seeds.includes(term)) continue;
+    const posting = index.postings.get(term)!;
+    for (const i of scores.keys()) { const tf = posting.get(i); if (tf !== undefined) add(term, i, tf); }
+  }
+  const phrase = terms.join(' ');
+  return [...scores.entries()].map(([i, entry]) => {
+    const passage = index.passages[i];
+    let { score } = entry;
+    if (terms.length > 1 && entry.matched.size === terms.length && passage.tokens.join(' ').includes(phrase)) score += 3;
+    if (conceptSlugs.has(passage.page.slug)) score += 1.5;
+    return { passage, score, matched: entry.matched, at: i };
+  }).sort((a, b) => b.score - a.score || a.at - b.at); // index tie-break: deterministic, no localeCompare over thousands of hits
+}
+
+/**
+ * Answer a question from the pre-computed index, or refuse.
+ *
+ * Cite-or-refuse rule: an answer needs one sentence covering at least 60%
+ * of the question's content terms, or up to three sentences that together
+ * cover at least 80% (each matching two or more terms). One shared common
+ * word is never an answer. Everything returned is verbatim from the user's
+ * pages with its citation; the local model is not consulted, so the answer
+ * cannot hallucinate and cannot take minutes.
+ */
+export function askCitedIndex(index: CitedIndex, query: string, opts: { budgetChars?: number } = {}): InstantCitedAnswer {
+  const started = performance.now();
+  const budgetChars = Math.max(200, opts.budgetChars ?? DEFAULT_ANSWER_BUDGET_CHARS);
+  const done = (partial: Partial<InstantCitedAnswer> & Pick<InstantCitedAnswer, 'status' | 'text'>): InstantCitedAnswer => ({
+    citations: [], usedChars: 0, budgetChars, truncated: false, reason: '', confidence: 'none',
+    missingTerms: [], concepts: [], ...partial, elapsedMs: performance.now() - started,
+  });
+  const refuse = (reason: string, missingTerms: string[] = [], concepts: string[] = []) => done({
+    status: 'refused', reason, missingTerms, concepts,
+    text: `Your notes do not answer that yet — ${reason} Add a note and compile again, or ask the local model instead.`,
+  });
+
+  const terms = [...new Set(askTokens(query))];
+  if (!index.passages.length) return refuse('your second brain is empty, so there is nothing to cite.');
+  if (!terms.length) return refuse('that question has no content words to look up.');
+
+  const queryTokens = askTokens(query);
+  const padded = ` ${queryTokens.join(' ')} `;
+  const named = [...new Set(queryTokens.flatMap((t) => index.conceptsByFirstToken.get(t) ?? []))]
+    .filter((c) => c.tokens.length <= queryTokens.length && padded.includes(` ${c.tokens.join(' ')} `));
+  const concepts = named.map((c) => c.label);
+  const ranked = scorePassages(index, terms, new Set(named.flatMap((c) => c.slugs)));
+  if (!ranked.length) return refuse('none of its words appear in your notes.', terms, concepts);
+
+  const bestCoverage = ranked.reduce((n, r) => Math.max(n, r.matched.size), 0) / terms.length;
+  const combined = new Set(ranked.filter((r) => r.matched.size >= 2).slice(0, 3).flatMap((r) => [...r.matched]));
+  if (bestCoverage < 0.6 && combined.size / terms.length < 0.8) {
+    const found = new Set(ranked.flatMap((r) => [...r.matched]));
+    return refuse(
+      'only scattered words match, no sentence actually covers it, and a cited answer is never guessed.',
+      terms.filter((t) => !found.has(t)), concepts,
+    );
+  }
+
+  // Greedy pick: most new coverage first, score breaks ties; at most two
+  // sentences per page, no duplicate sentence, hard character budget.
+  const picked: typeof ranked = [];
+  const covered = new Set<string>();
+  const perPage = new Map<string, number>();
+  const seenText = new Set<string>();
+  let usedChars = 0;
+  let truncated = false;
+  // Top 100 by score is far more than four citations need, and keeps a
+  // question made of very common words instant on a large wiki.
+  const pool = ranked.filter((r) => r.matched.size >= (terms.length === 1 ? 1 : 2) || r.matched.size / terms.length >= 0.6).slice(0, 100);
+  while (picked.length < 4) {
+    const next = pool
+      .filter((r) => !picked.includes(r) && !seenText.has(r.passage.key) && (perPage.get(r.passage.page.slug) ?? 0) < 2)
+      .sort((a, b) => {
+        const gain = (r: typeof a) => [...r.matched].filter((t) => !covered.has(t)).length;
+        return gain(b) - gain(a) || b.score - a.score;
+      })[0];
+    if (!next) break;
+    if (picked.length && ![...next.matched].some((t) => !covered.has(t)) && covered.size >= terms.length) break;
+    const overhead = next.passage.page.title.length + next.passage.page.provenance.map((p) => p.source).join(', ').length + 16;
+    if (usedChars + next.passage.text.length + overhead > budgetChars) { truncated = true; break; }
+    picked.push(next);
+    seenText.add(next.passage.key);
+    perPage.set(next.passage.page.slug, (perPage.get(next.passage.page.slug) ?? 0) + 1);
+    for (const t of next.matched) covered.add(t);
+    usedChars += next.passage.text.length + overhead;
+    if (covered.size >= terms.length && picked.length >= 2) break;
+  }
+  if (!picked.length) return refuse('the matching sentences do not fit the answer budget.', terms, concepts);
+
+  const citations: AnswerCitation[] = picked.map(({ passage }) => ({
+    title: passage.page.title, slug: passage.page.slug,
+    sources: passage.page.provenance.map((p) => p.source),
+    excerpt: passage.heading ? `${passage.heading}: ${passage.text}` : passage.text,
+  }));
+  const missingTerms = terms.filter((t) => !covered.has(t));
+  return done({
+    status: 'answered', citations, usedChars, truncated, missingTerms, concepts,
+    confidence: covered.size / terms.length >= 0.85 ? 'strong' : 'partial',
+    text: citations.map((c) => `${c.excerpt} [${c.title} — source: ${c.sources.join(', ')}]`).join('\n\n'),
+  });
 }
 
 /**
  * Answer from the wiki with cited provenance, under a hard character
- * budget: small relevant slices only, never the whole wiki in context.
- * Extractive (no model call) — the local brain can rephrase these slices,
- * but citations always trace to a page and its provenance sources.
+ * budget. Convenience wrapper that builds the index on the spot — callers
+ * that ask more than once should keep a `buildCitedIndex` result and call
+ * `askCitedIndex`, which is the instant path.
  */
-export function answerFromWiki(pages: WikiPage[], query: string, opts: { budgetChars?: number } = {}): WikiAnswer {
-  const budgetChars = Math.max(200, opts.budgetChars ?? DEFAULT_ANSWER_BUDGET_CHARS);
-  const terms = queryTerms(query);
-  const scored = pages
-    .filter((p) => p.status === 'live' || p.status === 'distilled')
-    .map((page) => {
-      const title = page.title.toLocaleLowerCase();
-      const body = page.body.toLocaleLowerCase();
-      let score = 0;
-      for (const t of terms) {
-        if (title.includes(t)) score += 3;
-        score += Math.min(5, body.split(t).length - 1);
-      }
-      return { page, score };
-    })
-    .filter((s) => s.score > 0)
-    .sort((a, b) => b.score - a.score || a.page.title.localeCompare(b.page.title));
-
-  if (!terms.length || !scored.length) {
-    return { text: 'Nothing in your second brain answers that yet. Drop a note in the inbox and compile.', citations: [], usedChars: 0, budgetChars, truncated: false };
-  }
-
-  const citations: AnswerCitation[] = [];
-  let usedChars = 0;
-  let truncated = false;
-  for (const { page } of scored) {
-    const remaining = budgetChars - usedChars;
-    if (remaining < 120) { truncated = true; break; }
-    const sources = page.provenance.map((p) => p.source);
-    const overhead = page.title.length + sources.join(', ').length + 16;
-    const excerpt = excerptFor(page, terms, Math.max(60, Math.min(remaining - overhead, 900)));
-    citations.push({ title: page.title, slug: page.slug, sources, excerpt });
-    usedChars += excerpt.length + overhead;
-    if (citations.length >= 5) { truncated = scored.length > 5; break; }
-  }
-  const text = citations.map((c) => `${c.excerpt} [${c.title} — source: ${c.sources.join(', ')}]`).join('\n\n');
-  return { text, citations, usedChars, budgetChars, truncated };
+export function answerFromWiki(pages: WikiPage[], query: string, opts: { budgetChars?: number } = {}): InstantCitedAnswer {
+  return askCitedIndex(buildCitedIndex(pages), query, opts);
 }
 
 /** Save a good answer back to the inbox so the next compile links it in. */

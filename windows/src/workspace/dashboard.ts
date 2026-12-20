@@ -4,7 +4,7 @@ import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
-import {compileSecondBrain, wikiToMarkdownBundle, type CompileResult} from './second-brain';
+import {askCitedIndex, buildCitedIndex, compileSecondBrain, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
 import {SECURITY_CARDS_DECK, evaluateCardAnswer} from './security-cards';
 import {ChatwootInboxManager, type ConversationStatus} from './chatwoot-inbox';
 import {AppFlowyManager, createAppFlowyBoard} from './appflowy-workspace';
@@ -189,6 +189,7 @@ export function createDashboard(a:Adapter){
   // compile builds a local Markdown wiki with backlinks/provenance + lint.
   // Nothing leaves the device and a fresh install compiles to empty.
   let lastCompile: CompileResult | null = null;
+  let citedIndex: CitedIndex | null = null;
   const exportWikiBtn = button('Export Wiki (.md)', () => {
     if (!lastCompile) { state.textContent = 'Compile your second brain first.'; return; }
     const blob = new Blob([wikiToMarkdownBundle(lastCompile)], {type:'text/markdown;charset=utf-8'});
@@ -199,9 +200,10 @@ export function createDashboard(a:Adapter){
     state.textContent = 'Exported your compiled second-brain wiki.';
   });
   exportWikiBtn.hidden = true;
-  const compileBrainBtn = button('Compile Second Brain', async () => {
-    if (!a.allowed()) return;
-    compileBrainBtn.disabled = true;
+  // Compile once and pre-compute the cited-answer index with it, so asking
+  // a question later is retrieval only — the local model never runs.
+  const ensureBrain = async (): Promise<boolean> => {
+    if (citedIndex) return true;
     try {
       const entries = await a.list();
       const items = [];
@@ -211,18 +213,87 @@ export function createDashboard(a:Adapter){
         for (const s of doc.sources || []) if (s.text) items.push({name: s.name, text: s.text, kind: 'file' as const});
       }
       lastCompile = compileSecondBrain(items);
+      citedIndex = buildCitedIndex(lastCompile.pages);
       const linked = lastCompile.pages.filter((p) => p.backlinks.length).length;
       vaultSummaryText.textContent = lastCompile.pages.length
         ? `Second brain: ${lastCompile.pages.length} page(s) compiled locally, ${linked} with backlinks, ${lastCompile.lint.length} lint issue(s)${lastCompile.lint.length ? ' — ' + lastCompile.lint.slice(0, 3).map((i) => `${i.kind} in ${i.page}`).join('; ') : ''}.`
         : 'Second brain is empty — add a note, then compile. Nothing is pre-loaded.';
       exportWikiBtn.hidden = !lastCompile.pages.length;
-      a.notify(`Second brain compiled: ${lastCompile.pages.length} page(s), ${lastCompile.lint.length} lint issue(s).`);
+      return true;
     } catch (e) {
       vaultSummaryText.textContent = 'Second-brain compile error: ' + String(e);
+      return false;
+    }
+  };
+  const compileBrainBtn = button('Compile Second Brain', async () => {
+    if (!a.allowed()) return;
+    compileBrainBtn.disabled = true;
+    citedIndex = null; // an explicit compile always re-reads the notes
+    try {
+      if (await ensureBrain() && lastCompile) {
+        a.notify(`Second brain compiled: ${lastCompile.pages.length} page(s), ${lastCompile.lint.length} lint issue(s). Ask it anything below.`);
+      }
     } finally {
       compileBrainBtn.disabled = false;
     }
   });
+
+  // Instant cited answers (Dec 20): a question about your own notes is
+  // answered from the pre-computed sentence index in milliseconds, verbatim
+  // and cited, or refused plainly. No model call — that is the slow path
+  // this exists to avoid on a small laptop. Note text renders as text only.
+  const askInput = h('input', {class:'second-brain-ask-input', type:'text', maxlength:300,
+    'aria-label':'Ask your notes', placeholder:'Ask your notes — cited, instant, no model…'});
+  const askResult = h('div', {class:'second-brain-answer', role:'status', hidden:true});
+  let lastAnswer: InstantCitedAnswer | null = null;
+  let lastQuestion = '';
+  const saveAnswerBtn = button("Save answer to today's note", () => {
+    if (!lastAnswer || lastAnswer.status !== 'answered' || !a.allowed()) return;
+    void a.capture(saveAnswerToInbox(lastQuestion, lastAnswer).text).then(() => {
+      citedIndex = null; // notes changed; the next ask recompiles first
+      saveAnswerBtn.hidden = true;
+      a.notify("Answer saved to today's note. It joins the second brain on the next compile.");
+    }).catch(e => a.notify(String(e)));
+  });
+  saveAnswerBtn.hidden = true;
+  const askBrain = async () => {
+    const question = askInput.value.trim();
+    if (!question || !a.allowed()) return;
+    askBrainBtn.disabled = true;
+    try {
+      const wasCompiled = !!citedIndex;
+      if (!await ensureBrain() || !citedIndex) return;
+      const answer = askCitedIndex(citedIndex, question);
+      lastAnswer = answer;
+      lastQuestion = question;
+      askResult.replaceChildren();
+      askResult.hidden = false;
+      askResult.setAttribute('data-status', answer.status);
+      if (answer.status === 'answered') {
+        askResult.append(h('p', {class:'second-brain-answer-meta', text:
+          `Answered from your notes in ${Math.max(1, Math.round(answer.elapsedMs))} ms — no model ran${wasCompiled ? '' : ' (compiled first, once)'}. ` +
+          `${answer.confidence === 'strong' ? 'Your notes cover this.' : 'Partial cover — see what is missing.'}` +
+          (answer.concepts.length ? ` Concepts: ${answer.concepts.join(', ')}.` : '')}));
+        for (const c of answer.citations) {
+          askResult.append(h('blockquote', {class:'second-brain-citation'},
+            h('p', {text:c.excerpt}),
+            h('footer', {text:`${c.title} — source: ${c.sources.join(', ')}`})));
+        }
+        if (answer.missingTerms.length) {
+          askResult.append(h('p', {class:'hint', text:`Not covered by your notes: ${answer.missingTerms.join(', ')}.`}));
+        }
+        saveAnswerBtn.hidden = false;
+      } else {
+        askResult.append(h('p', {class:'second-brain-refused', text:answer.text}));
+        saveAnswerBtn.hidden = true;
+      }
+    } finally {
+      askBrainBtn.disabled = false;
+    }
+  };
+  const askBrainBtn = button('Ask my notes', () => { void askBrain(); });
+  askInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') void askBrain(); });
+  const askRow = h('div', {class:'second-brain-ask'}, askInput, askBrainBtn, saveAnswerBtn);
 
   const vaultHealthCard = h('div',{class:'vault-health-widget'},
     h('div',{class:'vault-health-header'},
@@ -230,7 +301,9 @@ export function createDashboard(a:Adapter){
       vaultScoreBadge
     ),
     vaultSummaryText,
-    h('div',{class:'row'}, runVaultAuditBtn, viewGraphBtn, exportVaultReportBtn, compileBrainBtn, exportWikiBtn)
+    h('div',{class:'row'}, runVaultAuditBtn, viewGraphBtn, exportVaultReportBtn, compileBrainBtn, exportWikiBtn),
+    askRow,
+    askResult
   );
 
   // --- Security Challenge Modal ---
