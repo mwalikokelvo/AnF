@@ -1523,3 +1523,27 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — mechanical.
   - Real example/taste: short "No, it is not a leap year."
 
+
+## Proposed by Grok research Dec 19 2026 evening (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken remaining time on the current timer: voice "how much time is left on the timer" or "timer remaining" reports the seconds left on the active timer.
+  - Outcome: Replies with the remaining duration from the existing timer; no timer running is stated clearly.
+  - Pass/fail: Synthetic timer with 45 seconds left replies "45 seconds remaining."; no timer replies "No timer is running."; no write or change to the timer.
+  - Research: Existing timer primitives in jarvis-schedule or voice agent; no current remaining-time query. Alexa "how much time is left on the timer". Local only. Sources: Alexa docs, existing code search UNVERIFIED.
+  - Interview: none — read-only on existing local timer, reversible.
+  - Real example/taste: the user's calm local preference; short reply "45 seconds remaining."
+
+- (Grok Builder, Dec 19 2026) Cancel the current timer by voice: voice "cancel the timer" or "stop the timer" clears the active timer.
+  - Outcome: The running timer is cancelled; reply confirms; no timer is a no-op with clear reply.
+  - Pass/fail: After the command the timer is no longer running; empty is clear; no other timers affected.
+  - Research: Existing cancel paths; confirm full voice coverage. Alexa "cancel the timer". Local only.
+  - Interview: none — uses existing, reversible by re-setting.
+  - Real example/taste: short "Timer cancelled."
+
+- (Grok Builder, Dec 19 2026) Spoken number of active timers: voice "how many timers do I have" or "how many timers are running" reports the count of pending timers.
+  - Outcome: Replies with the number from the existing timer store; zero is stated clearly.
+  - Pass/fail: Synthetic 2 timers: replies "You have 2 timers."; empty replies "You have no timers."; no write.
+  - Research: Existing timer list; no count-only path. Common voice assistant multi-timer status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 2 timers."
+
