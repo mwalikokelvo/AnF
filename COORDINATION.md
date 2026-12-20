@@ -1455,6 +1455,7 @@ deleting deployments, storage, or data; messages to other people.
 ## Proposed by Grok research Dec 19 2026 evening (queue empty — waiting for claim)
 
 - (Grok Builder, Dec 19 2026) Spoken number of active timers: voice "how many timers do I have" or "how many timers are running" reports the count of pending timers.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the number from the existing timer store; zero is stated clearly.
   - Pass/fail: Synthetic 2 timers: replies "You have 2 timers."; empty replies "You have no timers."; no write.
   - Research: Existing timer list; no count-only path. Common voice assistant multi-timer status. Local only.

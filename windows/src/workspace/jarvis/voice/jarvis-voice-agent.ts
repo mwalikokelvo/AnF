@@ -681,6 +681,11 @@ export class JarvisVoiceAgent {
       this.timers.clear();
       return done('timer_cancel', count ? `Cancelled ${count === 1 ? 'the timer' : `${count} timers`}.` : 'There is no timer running.');
     }
+    // Spoken number of active timers: "how many timers do I have", "how many timers are running".
+    if (/\bhow many timers? (?:do i have|are running|are there)\b/i.test(lower)) {
+      const count = this.timers.size;
+      return done('timer_count', count ? `You have ${count} timer${count === 1 ? '' : 's'}.` : 'You have no timers.');
+    }
     // Only a request to start one: "how does a timer work?" is a question for the AI.
     // "five minutes" right after "For how long?" is the timer's length.
     // "Not five minutes" is not an answer, and "play five minutes" is another command: only a length, with filler words.

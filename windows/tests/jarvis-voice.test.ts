@@ -573,3 +573,23 @@ describe('Kevo approval voice answers (H.4b)', () => {
     assert.equal(agent.getPendingApproval(), null);
   });
 });
+
+  it('reports the number of active timers', async () => {
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      announce: () => {},
+    });
+    // Set one timer
+    const setRes = await agent.processVoiceInput('set a timer for 5 minutes');
+    assert.strictEqual(setRes.actionName, 'timer_set');
+    // Query count
+    const countRes = await agent.processVoiceInput('how many timers do I have');
+    assert.ok(countRes.handled);
+    assert.strictEqual(countRes.actionName, 'timer_count');
+    assert.ok(countRes.speechReply.includes('1 timer'));
+    // Empty
+    await agent.processVoiceInput('cancel the timer');
+    const emptyRes = await agent.processVoiceInput('how many timers are running');
+    assert.strictEqual(emptyRes.actionName, 'timer_count');
+    assert.ok(emptyRes.speechReply.includes('no timers'));
+  });
