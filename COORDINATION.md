@@ -1686,3 +1686,26 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — read-only.
   - Real example/taste: short reply "You have 5 notes."
 
+
+## Proposed by Grok research Dec 20 2026 later (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 20 2026) Spoken current battery level: voice "what is the battery" or "how much battery" reports the system battery percentage if available.
+  - Outcome: Replies with the battery percent or "Battery info not available."; no write.
+  - Pass/fail: Synthetic 75% replies "Battery is 75 percent."; unavailable clear; no crash.
+  - Research: Existing kevo-battery.ts if present. Common Siri/Alexa battery query. Local only. UNVERIFIED platform availability.
+  - Interview: none — read-only on system info.
+  - Real example/taste: short reply "Battery is 75 percent."
+
+- (Grok Builder, Dec 20 2026) Spoken number of songs in the library: voice "how many songs do I have" reports the count of local library tracks.
+  - Outcome: Replies with the count from Music Hub library; zero stated.
+  - Pass/fail: Synthetic 10 tracks: "You have 10 songs."; empty "You have no songs."; no write.
+  - Research: Existing music-hub.ts library list. Common. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short "You have 10 songs."
+
+- (Grok Builder, Dec 20 2026) Spoken current artist of the playing track: voice "who is playing" or "what artist is this" reports the artist name.
+  - Outcome: Replies with the artist from the current track; no track clear.
+  - Pass/fail: Synthetic track by "Artist": "This is Artist."; no track "Nothing is playing."; no write.
+  - Research: Existing whats-playing path. Common. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short "This is Artist."
