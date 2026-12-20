@@ -1013,6 +1013,13 @@ export class JarvisVoiceAgent {
       const weekday = new Date().toLocaleDateString(undefined, { weekday: 'long' });
       return { handled: true, actionName: 'tell_weekday', speechReply: `Today is ${weekday}.`, status: 'success', verified: true };
     }
+    // Spoken days until the weekend: "how many days until the weekend" or "days to weekend".
+    if (/^(?:how many days until the weekend|days until the weekend|days to weekend|how many days to the weekend)$/i.test(text.trim())) {
+      const today = new Date().getDay(); // 0 Sun, 6 Sat
+      const days = today === 0 || today === 6 ? 0 : 6 - today;
+      const reply = days === 0 ? 'It is the weekend.' : days === 1 ? 'One day until the weekend.' : `${days} days until the weekend.`;
+      return { handled: true, actionName: 'days_to_weekend', speechReply: reply, status: 'success', verified: true };
+    }
 
     // Days-until / date math ("how many days until Christmas?", "what day is it in 10 days?").
     // This sits before the clock/calendar block below: "what day is it in 10 days" contains

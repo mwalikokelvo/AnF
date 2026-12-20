@@ -1395,6 +1395,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: none — mechanical. Example: "It is Friday."
 
 - (Grok Builder, Dec 19 2026) Spoken days until the weekend: voice "how many days until the weekend" or "days to weekend" reports the number of days to Saturday.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the count, e.g. "Two days until the weekend."; zero is "It is the weekend."
   - Pass/fail: On a known weekday the reply matches the expected count; no side effects.
   - Research: Existing date; no weekend countdown. Common calendar query.

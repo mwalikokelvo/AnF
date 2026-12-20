@@ -603,3 +603,17 @@ describe('Kevo approval voice answers (H.4b)', () => {
     const expected = new Date().toLocaleDateString(undefined, { weekday: 'long' });
     assert.ok(res.speechReply.includes(expected));
   });
+
+  it('reports days until the weekend', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {} });
+    const res = await agent.processVoiceInput('how many days until the weekend');
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, 'days_to_weekend');
+    const today = new Date().getDay();
+    const days = today === 0 || today === 6 ? 0 : 6 - today;
+    if (days === 0) {
+      assert.ok(res.speechReply.includes('weekend'));
+    } else {
+      assert.ok(res.speechReply.includes(String(days)));
+    }
+  });
