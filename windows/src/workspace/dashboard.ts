@@ -191,12 +191,21 @@ export function createDashboard(a:Adapter){
   let lastCompile: CompileResult | null = null;
   const exportWikiBtn = button('Export Wiki (.md)', () => {
     if (!lastCompile) { state.textContent = 'Compile your second brain first.'; return; }
-    const blob = new Blob([wikiToMarkdownBundle(lastCompile)], {type:'text/markdown;charset=utf-8'});
-    const url = URL.createObjectURL(blob);
-    const link = h('a', {href:url, download:`second-brain-${new Date().toISOString().slice(0,10)}.md`});
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    state.textContent = 'Exported your compiled second-brain wiki.';
+    const md = wikiToMarkdownBundle(lastCompile);
+    const preview = h('pre', {class: 'wiki-preview', text: md, style: 'max-height: 300px; overflow: auto; white-space: pre-wrap; font-family: monospace;'});
+    const notice = h('p', {class: 'hint', text: 'Preview of the local Markdown bundle. Draft or source text may appear. Nothing leaves the device until you download.'});
+    const downloadBtn = button('Download', () => {
+      const blob = new Blob([md], {type:'text/markdown;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const link = h('a', {href:url, download:`second-brain-${new Date().toISOString().slice(0,10)}.md`});
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      state.textContent = 'Exported your compiled second-brain wiki.';
+      box.remove();
+    });
+    const cancelBtn = button('Cancel', () => { box.remove(); state.textContent = 'Export cancelled.'; });
+    const box = h('div', {class: 'wiki-preview-box'}, notice, preview, downloadBtn, cancelBtn);
+    state.after(box);
   });
   exportWikiBtn.hidden = true;
   const compileBrainBtn = button('Compile Second Brain', async () => {

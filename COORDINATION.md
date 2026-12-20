@@ -217,6 +217,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: Actual queue example: duplicate conversation_recap, not a synthetic feature request.
 
 ### 5. Preview the local wiki export before downloading
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop.
 - Outcome: Export Wiki shows the exact local Markdown bundle in a review step, with honest notice that draft or source text may appear. Download remains explicit.
 - Pass/fail: A synthetic draft and attached text appear in the preview exactly as serialized. Cancel issues no download; Download saves the previewed bytes. Fresh installs stay empty; no network requests or edits to the source notes. Keyboard and narrow-window proof.
 - Research: #405 and dashboard.ts currently serialize lastCompile straight to a download. The [W3C disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) informs keyboard access; [Obsidian attachments](https://obsidian.md/help/Editing%2Band%2Bformatting/Attachments) illustrates source files as distinct from note text. Preview only, not a share-safe export or a new approval system.
