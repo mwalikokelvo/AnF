@@ -144,6 +144,17 @@ describe('JarvisVoiceAgent Intent & Action Processing', () => {
     assert.match(date.speechReply, /Today is /);
   });
 
+  it('sets temperature unit and display name by voice', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {} });
+    const temp = await agent.processVoiceInput('use Celsius');
+    assert.equal(temp.actionName, 'set_temperature_unit');
+    assert.match(temp.speechReply, /Celsius/);
+
+    const name = await agent.processVoiceInput('call me Alex');
+    assert.equal(name.actionName, 'set_display_name');
+    assert.match(name.speechReply, /Alex/);
+  });
+
   it('opens notes via quick capture navigation', async () => {
     let opened = false;
     let view = '';
@@ -560,5 +571,83 @@ describe('Kevo approval voice answers (H.4b)', () => {
     assert.equal(answeredId, 102);
     assert.equal(answeredApproved, false);
     assert.equal(agent.getPendingApproval(), null);
+  });
+});
+
+  it('reports the number of active timers', async () => {
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      announce: () => {},
+    });
+    // Set one timer
+    const setRes = await agent.processVoiceInput('set a timer for 5 minutes');
+    assert.strictEqual(setRes.actionName, 'timer_set');
+    // Query count
+    const countRes = await agent.processVoiceInput('how many timers do I have');
+    assert.ok(countRes.handled);
+    assert.strictEqual(countRes.actionName, 'timer_count');
+    assert.ok(countRes.speechReply.includes('1 timer'));
+    // Empty
+    await agent.processVoiceInput('cancel the timer');
+    const emptyRes = await agent.processVoiceInput('how many timers are running');
+    assert.strictEqual(emptyRes.actionName, 'timer_count');
+    assert.ok(emptyRes.speechReply.includes('no timers'));
+  });
+
+  it('reports the current weekday for "what day is it"', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {} });
+    const res = await agent.processVoiceInput('what day is it');
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, 'tell_weekday');
+    assert.ok(res.speechReply.startsWith('Today is '));
+    const expected = new Date().toLocaleDateString(undefined, { weekday: 'long' });
+    assert.ok(res.speechReply.includes(expected));
+  });
+
+  it('reports days until the weekend', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {} });
+    const res = await agent.processVoiceInput('how many days until the weekend');
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, 'days_to_weekend');
+    const today = new Date().getDay();
+    const days = today === 0 || today === 6 ? 0 : 6 - today;
+    if (days === 0) {
+      assert.ok(res.speechReply.includes('weekend'));
+    } else {
+      assert.ok(res.speechReply.includes(String(days)));
+    }
+  });
+
+describe('Kevo liked song voice commands', () => {
+  it('likes the current song when one is playing', async () => {
+    let liked = false;
+    const agent = new JarvisVoiceAgent({
+      likeCurrent: () => { liked = true; return true; },
+    });
+    const res = await agent.processVoiceInput('like this song');
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, 'like_current');
+    assert.ok(liked);
+    assert.match(res.speechReply || '', /Liked this song/);
+  });
+
+  it('refuses to like when nothing is playing', async () => {
+    const agent = new JarvisVoiceAgent({
+      likeCurrent: () => false,
+    });
+    const res = await agent.processVoiceInput('like this song');
+    assert.ok(res.handled);
+    assert.strictEqual(res.status, 'failure');
+    assert.match(res.speechReply || '', /Nothing is playing/);
+  });
+
+  it('reports liked count', async () => {
+    const agent = new JarvisVoiceAgent({
+      getLikedCount: () => 3,
+    });
+    const res = await agent.processVoiceInput('how many liked songs do I have');
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, 'liked_count');
+    assert.match(res.speechReply || '', /3 liked songs/);
   });
 });

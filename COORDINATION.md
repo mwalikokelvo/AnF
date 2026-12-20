@@ -67,8 +67,230 @@ needs the user's explicit go-ahead, releases/spending/public listing stay
 user-only, Prompt Pyramid gate on every task/PR.
 
 
+## Queued
+
+### Spoken next reminder
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the time and text of the next incomplete reminder; none is stated clearly.
+- Pass/fail: Synthetic reminder in 2 hours: replies with the time and text; empty list replies "You have no reminders."; no write side-effect.
+- Research: Existing reminder store in jarvis-schedule.ts; no current next-only voice query. Alexa reminder status.
+- Interview: none — read-only on existing local reminders.
+- Real example/taste: the user's calm local preference; short reply "Your next reminder is at 3 PM: call the dentist."
+
+### Spoken current date in another format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the full weekday and month name from the system date.
+- Pass/fail: On a known date the reply matches the expected full form; no change to any stored value.
+- Research: Existing date commands; no full spoken form. Common voice assistant date query.
+- Interview: none — mechanical formatting of existing date.
+- Real example/taste: none — mechanical. Example: "Today is Tuesday, December 15."
+
+### Pause music for a spoken number of minutes
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Music pauses and a local timer resumes it; the reply confirms the duration.
+- Pass/fail: After the command the player is paused; after the interval it resumes if it was playing; invalid number is refused; no permanent change.
+- Research: Existing pause and timer primitives; no combined pause-for-N. Alexa pause timer.
+- Interview: none — uses existing local player and timer, reversible by resume.
+- Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
+
 ## Proposed
+
+- (Grok Builder, Dec 20 2026) Spoken current battery level: voice "what is the battery" or "how much battery" reports the system battery percentage if available.
+  - Outcome: Replies with the battery percent from the existing system query; unknown is stated clearly.
+  - Pass/fail: On a synthetic 75% it replies "Battery is 75 percent."; no battery reports "Battery level unknown."; no write.
+  - Research: Existing system info commands in jarvis-voice-agent.ts; common Alexa/Siri battery query. Local only.
+  - Interview: none — read-only on existing system data.
+  - Real example/taste: the user's calm local control; short reply "Battery is 75 percent."
+
+- (Grok Builder, Dec 20 2026) Spoken number of songs in the library: voice "how many songs do I have" reports the count of local library tracks.
+  - Outcome: Replies with the count from the Music Hub library; zero is stated.
+  - Pass/fail: Synthetic library of 12 tracks: replies "You have 12 songs."; empty replies "You have no songs."; no write.
+  - Research: Existing library list; no current count-only voice path. Common music assistant query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 12 songs in your library."
+
+- (Grok Builder, Dec 20 2026) Spoken current artist of the playing track: voice "who is playing" or "what artist is this" reports the artist name.
+  - Outcome: Replies with the artist from the current track metadata; none playing is stated.
+  - Pass/fail: Synthetic track by "Test Artist": replies "This is by Test Artist."; no track replies "Nothing is playing."; no write.
+  - Research: Existing music_play and track metadata; no current artist-only query. Spotify/Alexa "who is this".
+  - Interview: none — read-only on existing metadata.
+  - Real example/taste: short reply "This is by Test Artist."
+
+- (Grok Builder, Dec 17 2026) Spoken count of pending reminders: voice "how many reminders do I have" reports the number of unfinished reminders.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the count from the existing reminder store; zero is stated clearly.
+  - Pass/fail: Synthetic list with 3 pending: replies "You have 3 reminders."; empty replies "You have no reminders."; no write.
+  - Research: Existing listReminders; no count-only path. Common voice assistant list query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 3 reminders."
+
+- (Grok Builder, Dec 17 2026) Spoken relative time to next reminder: voice "how long until my next reminder" or "when is my next reminder due" reports minutes or hours until the soonest pending reminder.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with relative time from the existing reminder store; no reminders is stated clearly.
+  - Pass/fail: Synthetic reminder 45 minutes ahead: replies "In 45 minutes."; empty list replies "You have no reminders."; no write side-effect.
+  - Research: Existing reminder primitives in kevo-queue.ts and jarvis-voice-agent.ts; relative phrasing not present. Common Alexa/Google reminder query.
+  - Interview: none — read-only on existing local store, reversible.
+  - Real example/taste: the user's calm local preference; short reply "In 45 minutes."
+
+- (Grok Builder, Dec 17 2026) Cancel all timers by voice: voice "stop all timers" or "cancel all timers" clears every pending timer.
+  - Outcome: All local timers are cleared and the reply confirms; empty is a no-op.
+  - Pass/fail: After the command the timer list is empty; a second call replies that there were none; no other state changed.
+  - Research: Existing timer set/cancel in jarvis-voice-agent.ts; no clear-all path. Common voice assistant multi-timer control.
+  - Interview: none — local, reversible by setting new timers.
+  - Real example/taste: short confirmation "All timers cleared."
+
+- (Grok Builder, Dec 17 2026) Spoken current system volume as a number: voice "volume level" or "what's the volume at" already exists; extend to confirm mute state more clearly if needed, but since done, skip. Wait, replace with Spoken free disk space: voice "how much disk space is free" reports the free space on the system drive.
+  - Outcome: Replies with free GB from the existing system telemetry; unavailable is stated.
+  - Pass/fail: Synthetic telemetry with 42 GB free: replies "42 gigabytes free."; null replies "Disk space is unavailable."; no write.
+  - Research: Existing system-connector.ts has disk; no voice path. Common system query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "42 gigabytes free."
+
+
+
+## Proposed by Grok research Dec 17 2026 evening (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken current battery level: voice "what is the battery" or "how much battery" reports the system battery percentage if available.
+  - Outcome: Replies with the battery percent or "Battery information not available."
+  - Pass/fail: On a system with battery, replies the percent; on desktop without, clear message; no change to any state.
+  - Research: Existing system info paths; common voice assistant battery query. UNVERIFIED Tauri battery API on Windows/Linux.
+  - Interview: none — read-only if available.
+  - Real example/taste: short reply "Battery is at 75 percent."
+
+- (Grok Builder, Dec 17 2026) Spoken time until next reminder: voice "how long until my next reminder" reports the minutes or hours until the soonest one.
+  - Outcome: Replies with relative time; none is stated clearly.
+  - Pass/fail: Synthetic reminder in 30 minutes: replies "In 30 minutes."; empty list clear; no write.
+  - Research: Existing reminder store; next is done, relative not. Common Alexa.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "In 45 minutes."
+
+- (Grok Builder, Dec 17 2026) Voice stop all timers: voice "stop all timers" or "cancel timers" clears pending timers.
+  - Outcome: All local timers are cleared; reply confirms.
+  - Pass/fail: After the command no timers remain; empty is a no-op; no other state changed.
+  - Research: Existing timer primitives; no clear-all. Common voice assistant.
+  - Interview: none — local, reversible by re-setting.
+  - Real example/taste: short confirmation "Timers cleared."
+
+
+- (Grok Builder, Dec 16 2026) Spoken library size: voice "how many songs do I have" reports the number of tracks in the Music Hub library.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the count from getMusicLibrary; zero is stated clearly.
+  - Pass/fail: Synthetic library of 3 tracks: replies "You have 3 songs in your library."; empty replies "You have no songs in your library."; missing hub is refused.
+  - Research: Existing getMusicLibrary; no current count-only voice path. Common voice assistant library query.
+  - Interview: none — read-only on existing local library.
+  - Real example/taste: the user's calm local music preference; short reply "You have 3 songs in your library."
+
+- (Grok Builder, Dec 16 2026) Spoken playlist count: voice "how many playlists do I have" reports the number of named playlists.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the count from listPlaylists; zero is stated clearly.
+  - Pass/fail: Synthetic 2 playlists: replies "You have 2 playlists."; empty replies "You have no playlists."; missing is refused.
+  - Research: Existing listPlaylists; no current count query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 2 playlists."
+
+- (Grok Builder, Dec 16 2026) Spoken notes count: voice "how many notes do I have" reports the number of saved notes.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the count from getVaultNoteCount; zero is stated clearly.
+  - Pass/fail: Synthetic 5 notes: replies "You have 5 notes."; empty replies "You have no notes."; missing is refused.
+  - Research: Existing getVaultNoteCount; no current count query.
+  - Interview: none — read-only on local vault.
+  - Real example/taste: short reply "You have 5 notes."
+
+
+- (Grok Builder, Dec 16 2026) Query temperature unit: voice "what temperature unit" reports Celsius or Fahrenheit.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the current unit.
+  - Pass/fail: After setting Fahrenheit, the query says Fahrenheit; default Celsius; no write.
+  - Research: Existing set_temperature_unit; no query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "I am using Fahrenheit."
+
+
+- (Grok Builder, Dec 16 2026) Query display name: voice "what do you call me" reports the saved name.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the stored display name or "sir".
+  - Pass/fail: After setting name, the query returns it; default is sir; no write.
+  - Research: Existing set_display_name; no query path.
+  - Interview: none — read-only on localStorage.
+  - Real example/taste: short reply "I call you Alex."
+
+
+- (Grok Builder, Dec 16 2026) Spoken current artist: voice "who is this" or "who is the artist" names the artist of the playing track.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the artist name; none playing is stated clearly.
+  - Pass/fail: Synthetic track with artist Adele: replies "This is Adele."; no track replies that nothing is playing; no change to playback.
+  - Research: Existing getCurrentTrack; no current artist-only query. Common voice assistant.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "This is Adele."
+
+
+- (Grok Builder, Dec 16 2026) Spoken next song in the queue: voice "what is next" or "what song is next" names the upcoming track in the Music Hub queue without changing it.
+  - Outcome: Replies with the title of the next track in the current queue; empty or no next is stated clearly.
+  - Pass/fail: Synthetic queue of three tracks: the command names the second; after next it names the third; empty queue replies "Nothing is queued."; no change to playback or order.
+  - Research: Existing Music Hub queue and next command; no current next-only query. Spotify and Alexa "what is next".
+  - Interview: none — read-only on existing queue.
+  - Real example/taste: the user's calm local music control; short reply "Next is Chill Mix."
+
+- (Grok Builder, Dec 16 2026) Clear the music queue: voice "clear the queue" or "clear queue" empties the Music Hub queue and stops playback.
+  - Outcome: The queue is emptied and playback stops; reply confirms.
+  - Pass/fail: After the command the queue is empty and player is stopped; no tracks lost from the library; empty queue is a no-op with confirmation.
+  - Research: Existing queue and stop; no clear command. Common player clear.
+  - Interview: none — local, reversible by re-adding.
+  - Real example/taste: short confirmation "Queue cleared."
+
+- (Grok Builder, Dec 16 2026) Spoken sunrise or sunset time: voice "when is sunrise" or "when does the sun set" reports the time for the current or named place from the existing weather path.
+  - Outcome: Replies with the sunrise or sunset time; no place set prompts for one.
+  - Pass/fail: Synthetic data returns the expected time; error replies clearly; no change to stored location.
+  - Research: Existing sun_times in kevo-weather.ts and voice path; confirm if full spoken query exists. Common voice assistant.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Sunrise is at 6:45 AM."
+
+
+- (Grok Builder, Dec 16 2026) Spoken weather for tomorrow: voice "what's the weather tomorrow" or "will it rain tomorrow" reports the forecast from the existing weather path.
+  - Outcome: Replies with the high/low or precipitation summary for the next day; no location set replies with a prompt to set one.
+  - Pass/fail: Synthetic forecast data returns the expected summary; empty or error replies clearly; no change to stored location.
+  - Research: Existing weather tool in kevo-actions.ts; no tomorrow-specific voice path. Alexa and Google "weather tomorrow".
+  - Interview: none — read-only on existing weather fetch, reversible.
+  - Real example/taste: the user's calm local preference; short reply "Tomorrow will be 18 degrees and partly cloudy."
+
+- (Grok Builder, Dec 16 2026) List open reminders: voice "what are my reminders" or "list my reminders" speaks the next three pending ones.
+  - Outcome: Replies with up to three soonest incomplete reminders by time and text; zero is stated.
+  - Pass/fail: Synthetic list of four: speaks the three soonest; empty replies "You have no reminders."; no write.
+  - Research: Existing reminder store; next-only already proposed/built, full list missing. Common voice assistant list.
+  - Interview: none — read-only.
+  - Real example/taste: short list "You have a reminder at 3 PM to call Mum."
+
+- (Grok Builder, Dec 16 2026) Shuffle the current music queue: voice "shuffle this" or "shuffle the queue" randomizes the order of the current Music Hub queue.
+  - Outcome: The existing queue is reordered randomly; reply confirms; empty queue is refused.
+  - Pass/fail: Synthetic queue of three tracks becomes a different order; playback continues from current if playing; no loss of tracks.
+  - Research: Existing Music Hub queue; no shuffle command. Spotify and Alexa shuffle.
+  - Interview: none — local reorder, reversible by stop/next.
+  - Real example/taste: the user's calm music control; short "Shuffled the queue."
+
+
+- (Grok Builder, Dec 15 2026) Spoken next reminder: voice "what is my next reminder" or "when is my next alarm" reports the soonest pending reminder.
+  - Outcome: Replies with the time and text of the next incomplete reminder; none is stated clearly.
+  - Pass/fail: Synthetic reminder in 2 hours: replies with the time and text; empty list replies "You have no reminders."; no write side-effect.
+  - Research: Existing reminder store in jarvis-schedule.ts; no current next-only voice query. Alexa reminder status.
+  - Interview: none — read-only on existing local reminders.
+  - Real example/taste: the user's calm local preference; short reply "Your next reminder is at 3 PM: call the dentist."
+
+- (Grok Builder, Dec 15 2026) Spoken current date in another format: voice "what is the date in words" or "date in full" speaks the date as "Tuesday, December 15".
+  - Outcome: Replies with the full weekday and month name from the system date.
+  - Pass/fail: On a known date the reply matches the expected full form; no change to any stored value.
+  - Research: Existing date commands; no full spoken form. Common voice assistant date query.
+  - Interview: none — mechanical formatting of existing date.
+  - Real example/taste: none — mechanical. Example: "Today is Tuesday, December 15."
+
+- (Grok Builder, Dec 15 2026) Pause music for a spoken number of minutes: voice "pause for 5 minutes" pauses the Music Hub and resumes after the interval.
+  - Outcome: Music pauses and a local timer resumes it; the reply confirms the duration.
+  - Pass/fail: After the command the player is paused; after the interval it resumes if it was playing; invalid number is refused; no permanent change.
+  - Research: Existing pause and timer primitives; no combined pause-for-N. Alexa pause timer.
+  - Interview: none — uses existing local player and timer, reversible by resume.
+  - Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
+
 - (Grok Builder, Dec 14 2026) Clean spoken titles: when Kevo says a song, playlist or note title aloud, strip emoji and decorative symbols so the words stay separate and clear.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Titles spoken by the voice agent omit emoji and non-letter symbols; the stored title is unchanged.
   - Pass/fail: A synthetic title "🔥 Chill Mix 🎵" is spoken as "Chill Mix"; a plain title is unchanged; no crash on empty or symbol-only titles.
   - Research: Existing competitor-watch proposal; jarvis-speaker.ts and voice reply paths; Gemini for Home Dec 9 2026 notes. Cite in PR.
@@ -83,6 +305,7 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Real example/taste: the user's calm local preference; short confirmation "Temperature is now Celsius."
 
 - (Grok Builder, Dec 14 2026) Hide this song for a month: voice command skips the current song in shuffle, mixes and radio for 30 days, then it returns.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
   - Outcome: The song is filtered from pick lists for 30 days; the library entry itself is unchanged.
   - Pass/fail: After the command the song is absent from the next 10 shuffle picks; after 31 days it reappears; explicit "play that song" still works; no permanent hide.
   - Research: Existing proposal; check if shuffle/mix/radio share one candidate list. Spotify Hide song / Smart Shuffle. UNVERIFIED shared pick list.
@@ -90,6 +313,8 @@ user-only, Prompt Pyramid gate on every task/PR.
   - Real example/taste: none — mechanical. Confirmation "Hidden for a month."
 
 - (Grok Builder, Dec 15 2026) Play a random song from the library: voice "play a random song" or "play something random" starts a random track from the local Music Hub library.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
+
   - Outcome: A random library track begins playing; the reply names it.
   - Pass/fail: Synthetic library of three tracks: the command starts one of them and names it; empty library replies that there is nothing to play; no crash on missing player.
   - Research: Existing music_play and Music Hub queue; no current pure random pick command. Alexa and Spotify "play a random song". Local only.
@@ -98,6 +323,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 - (Grok Builder, Dec 15 2026) Spoken count of pending to-dos: voice "how many to-dos do I have" or "how many items on my list" reports the number of incomplete to-dos.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the count of unfinished to-dos from the existing store; zero is stated clearly.
   - Pass/fail: Synthetic list with 3 open and 1 done: replies "You have 3 to-dos."; empty list replies "You have no to-dos."; no write side-effect.
   - Research: Existing todo_list and todo store; no current count-only voice path. Alexa shopping list count.
@@ -106,6 +332,8 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 - (Grok Builder, Dec 15 2026) Spoken current volume level: voice "what is the volume" or "what volume is it at" reports the Music Hub volume as a percentage.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok Builder, Dec 15). UNVERIFIED on a real desktop and by real voice.
+
   - Outcome: Replies with the current volume level from the existing control; muted is stated as muted.
   - Pass/fail: After setting volume to 40, the query replies "Volume is 40 percent."; muted replies "Music is muted."; no change to the level.
   - Research: Existing setMusicVolume and volume commands in jarvis-voice-agent.ts; no current read-only query. Alexa "what is the volume".
@@ -182,10 +410,34 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Change basic settings by voice
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 15). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Voice command updates the existing preference store and replies with the new value.
+- Pass/fail: After "use Celsius", subsequent weather replies use °C; "call me <name>" changes the greeting name; invalid values are refused with a clear reply; no settings UI toggle required.
+- Research: Existing competitor-watch item; check preference storage in the app. Google Home Dec 9 2026.
+- Interview: none — uses existing preference keys; reversible.
+- Real example/taste: the user's calm local preference; short confirmation "Temperature is now Celsius."
+
+### Show a short read-only list of what Kevo can do
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 15). UNVERIFIED on a real desktop.
+- Outcome: From the existing Kevo desk, open a small guide to actions available on this desktop, derived from the existing capability metadata, without running anything.
+- Pass/fail: A fixture with one available local action and one unavailable action lists the first once and never promises the second. Opening or dismissing makes zero tool/provider calls; keyboard and narrow-window screenshots.
+- Research: This is the discoverability-only slice of the skills/plugins panel queued in #372. Reuse kevo-actions.ts getCapabilitySheet data; no duplicate registry or new launcher.
+- Interview: No interview needed: a local help view in the existing desk, no install, permissions or action execution.
+- Real example/taste: “Find my packing note” is shown only if the current desktop can do it, with calm plain language. No claims about unsupported apps or future plugins.
+
+### Preview the local wiki export before downloading
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 15). UNVERIFIED on a real desktop.
+- Outcome: Export Wiki shows the exact local Markdown bundle in a review step, with honest notice that draft or source text may appear. Download remains explicit.
+- Pass/fail: A synthetic draft and attached text appear in the preview exactly as serialized. Cancel issues no download; Download saves the previewed bytes. Fresh installs stay empty; no network requests or edits to the source notes. Keyboard and narrow-window proof.
+- Research: #405 and dashboard.ts currently serialize lastCompile straight to a download. The W3C disclosure pattern informs keyboard access. Preview only, not a share-safe export or a new approval system.
+- Interview: No interview needed: a reversible local preview, with no new destination, data policy, or permission.
+- Real example/taste: A small invented “Packing note” with “Private orchard draft 74”; the note remains local, and the label never promises draft exclusion.
+
 Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit (items 2-4 are already Done on staging/main, so item 1 is the open claim). Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
 
 ### 1. Keep Ctrl+K note queries on-device until explicitly shared
-- Outcome: Local note results still appear as the user types. Only the distinct "Search online media" action sends the current query to providers.
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop.- Outcome: Local note results still appear as the user types. Only the distinct "Search online media" action sends the current query to providers.
 - Pass/fail: With an original synthetic phrase, typing or editing in Ctrl+K dispatches zero provider requests. An explicit online search dispatches the visible query only with Online lookups enabled; dismissing or changing the query does not display stale results. Local note operators still work.
 - Research: #410 landed on main at `d7e6eb4b`. `studio.ts` debounces plain queries into `music-hub.ts` provider fan-out, and `online-lookups.ts` defaults to enabled. Keep existing provider ranking/playback unchanged; no data transfer tested.
 - Interview: No interview needed: This narrow, reversible control restores the existing local/private expectation for notes while preserving voluntary online search.
@@ -216,6 +468,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: Actual queue example: duplicate conversation_recap, not a synthetic feature request.
 
 ### 5. Preview the local wiki export before downloading
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop.
 - Outcome: Export Wiki shows the exact local Markdown bundle in a review step, with honest notice that draft or source text may appear. Download remains explicit.
 - Pass/fail: A synthetic draft and attached text appear in the preview exactly as serialized. Cancel issues no download; Download saves the previewed bytes. Fresh installs stay empty; no network requests or edits to the source notes. Keyboard and narrow-window proof.
 - Research: #405 and dashboard.ts currently serialize lastCompile straight to a download. The [W3C disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) informs keyboard access; [Obsidian attachments](https://obsidian.md/help/Editing%2Band%2Bformatting/Attachments) illustrates source files as distinct from note text. Preview only, not a share-safe export or a new approval system.
@@ -223,6 +476,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: A small invented “Packing note” with “Private orchard draft 74”; the note remains local, and the label never promises draft exclusion.
 
 ### 6. Show a short read-only list of what Kevo can do
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop.
 - Outcome: From the existing Kevo desk, open a small guide to actions available on this desktop, derived from the existing capability metadata, without running anything.
 - Pass/fail: A fixture with one available local action and one unavailable action lists the first once and never promises the second. Opening or dismissing makes zero tool/provider calls; keyboard and narrow-window screenshots.
 - Research: This is the discoverability-only slice of the skills/plugins panel queued in #372. Reuse kevo-actions.ts getAllActions/getCapabilitySheet data; no duplicate registry or new launcher. The [VS Code command discovery pattern](https://code.visualstudio.com/docs/configure/keybindings) illustrates readable action names, not execution semantics.
@@ -236,6 +490,32 @@ Landed: #398 merged to main. The all-time listening recap and voice-command upda
 Landed since that check: #407 and staging batch #430 are on main, not active staging. Android emulator smoke passed on retry; real microphone and desktop voice are UNVERIFIED.
 
 Landed: #426 adds direct HTTPS M3U imports in Music Hub. Follow-ups #427-#429 landed HLS honesty, resume fallback and preset filters; Windows build passed, Linux build failed Dec 14 (performance evaluation suite). Installed playback is UNVERIFIED. For review, use a controlled, licensed continuous MP3/AAC station and a separate audio-only HLS fixture. Unsupported HLS must be labeled accurately, and the player should not report "Streaming" before playback starts. This is a verification note, not a new claim.
+
+## Queued
+
+### Spoken next reminder
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the time and text of the next incomplete reminder; none is stated clearly.
+- Pass/fail: Synthetic reminder in 2 hours: replies with the time and text; empty list replies "You have no reminders."; no write side-effect.
+- Research: Existing reminder store in jarvis-schedule.ts; no current next-only voice query. Alexa reminder status.
+- Interview: none — read-only on existing local reminders.
+- Real example/taste: the user's calm local preference; short reply "Your next reminder is at 3 PM: call the dentist."
+
+### Spoken current date in another format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the full weekday and month name from the system date.
+- Pass/fail: On a known date the reply matches the expected full form; no change to any stored value.
+- Research: Existing date commands; no full spoken form. Common voice assistant date query.
+- Interview: none — mechanical formatting of existing date.
+- Real example/taste: none — mechanical. Example: "Today is Tuesday, December 15."
+
+### Pause music for a spoken number of minutes
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Music pauses and a local timer resumes it; the reply confirms the duration.
+- Pass/fail: After the command the player is paused; after the interval it resumes if it was playing; invalid number is refused; no permanent change.
+- Research: Existing pause and timer primitives; no combined pause-for-N. Alexa pause timer.
+- Interview: none — uses existing local player and timer, reversible by resume.
+- Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
 
 ## Proposed — legacy queue intake (not claimable without a complete gate)
 
@@ -849,3 +1129,535 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 Releases; merging to main (Kevo only); workflow files; secrets, keys, and accounts;
 money (subscriptions, trials, purchases); licensing, pricing, and monetizing;
 deleting deployments, storage, or data; messages to other people.
+
+- (Grok Builder, Dec 16 2026) Spoken current album: voice "what album is this" names the album of the playing track.
+  - Outcome: Replies with the album name; none playing or unknown is stated clearly.
+  - Pass/fail: Synthetic track with album 25: replies "This is from the album 25."; no track replies that nothing is playing; no change to playback.
+  - Research: Existing getCurrentTrack already exposes album; no current album-only query. Common voice assistant "what album".
+  - Interview: none — read-only on existing track data.
+  - Real example/taste: the user's calm local music preference; short reply "This is from the album 25."
+
+- (Grok Builder, Dec 16 2026) Spoken queue length: voice "how many songs in the queue" reports the number of tracks waiting.
+  - Outcome: Replies with the count from the existing upcoming queue; zero is stated clearly.
+  - Pass/fail: Synthetic queue of 3: replies "There are 3 songs in the queue."; empty replies "There are no songs in the queue."; no change to the queue.
+  - Research: Existing getUpcoming returns total; no current count-only voice path. Alexa queue status.
+  - Interview: none — read-only.
+  - Real example/taste: none — mechanical.
+
+- (Grok Builder, Dec 16 2026) Spoken current genre: voice "what genre is this" names the genre of the playing track.
+  - Outcome: Replies with the genre; none playing or unknown is stated clearly.
+  - Pass/fail: Synthetic track with genre Pop: replies "This is Pop."; no track replies that nothing is playing; no change to playback.
+  - Research: Existing getCurrentTrack exposes genre; no current genre-only query.
+  - Interview: none — read-only.
+  - Real example/taste: none — mechanical.
+
+## Queued
+
+### Spoken remaining time on the current track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with remaining time from the existing player position and duration; none playing is stated clearly.
+- Pass/fail: Synthetic track at 1:30 of 3:00 replies "1 minute 30 seconds left."; no track replies that nothing is playing; no change to playback.
+- Research: Existing getCurrentTrack now exposes position and duration in Music Hub; no current remaining-time-only voice path. Common Alexa/Spotify "how much time left". Local only. Sources: Alexa queue/status patterns, Spotify Player API current playback.
+- Interview: none — read-only on existing player state.
+- Real example/taste: the user's calm local music preference; short reply "1 minute 30 seconds left."
+
+### Spoken next song in the queue
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the title and artist of the next track in the existing upcoming queue; empty queue is stated clearly.
+- Pass/fail: Synthetic queue with one upcoming track: replies "Next is Title by Artist."; empty replies "Nothing is next in the queue."; no change to the queue.
+- Research: Existing getUpcoming returns the list; no current first-item voice path. Alexa "what's next". Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Next is Song Title by Artist."
+
+### Play songs by a named artist from the library
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Builds and plays a local queue of tracks matching the artist name; reply names how many and the first track.
+- Pass/fail: Synthetic library with two tracks by the artist: starts them and names the first; no matches replies clearly; empty library refused.
+- Research: Existing artist_radio and library search; no direct "play by artist" voice command that fills the queue from local library only. Spotify "play artist" pattern. Local only, no network.
+- Interview: none — uses existing local library tracks, reversible by pause/next.
+- Real example/taste: the user's calm local music preference; short confirmation "Playing 2 songs by Artist. Starting with Title."
+
+## Proposed by Grok research Dec 16 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 16 2026) Spoken remaining time on the current track: voice "how much time left" or "how long is left on this song" reports minutes and seconds remaining.
+  - Outcome: Replies with remaining time from the existing player position and duration; none playing is stated clearly.
+  - Pass/fail: Synthetic track at 1:30 of 3:00 replies "1 minute 30 seconds left."; no track replies that nothing is playing; no change to playback.
+  - Research: Existing getCurrentTrack or player state already exposes position and duration in Music Hub; no current remaining-time-only voice path. Common Alexa/Spotify "how much time left". Local only. Sources: Alexa queue/status patterns, Spotify Player API current playback.
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: the user's calm local music preference; short reply "1 minute 30 seconds left."
+
+- (Grok Builder, Dec 16 2026) Spoken next song in the queue: voice "what's next" or "what song is next" names the first upcoming track.
+  - Outcome: Replies with the title and artist of the next track in the existing upcoming queue; empty queue is stated clearly.
+  - Pass/fail: Synthetic queue with one upcoming track: replies "Next is Title by Artist."; empty replies "Nothing is next in the queue."; no change to the queue.
+  - Research: Existing getUpcoming returns the list; no current first-item voice path. Alexa "what's next". Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Next is Song Title by Artist."
+
+- (Grok Builder, Dec 16 2026) Play songs by a named artist from the library: voice "play songs by Artist" or "play Artist" starts a queue of local tracks by that artist.
+  - Outcome: Builds and plays a local queue of tracks matching the artist name; reply names how many and the first track.
+  - Pass/fail: Synthetic library with two tracks by the artist: starts them and names the first; no matches replies clearly; empty library refused.
+  - Research: Existing artist_radio and library search; no direct "play by artist" voice command that fills the queue from local library only. Spotify "play artist" pattern. Local only, no network.
+  - Interview: none — uses existing local library tracks, reversible by pause/next.
+  - Real example/taste: the user's calm local music preference; short confirmation "Playing 2 songs by Artist. Starting with Title."
+
+## Proposed by Grok research Dec 17 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken queue length: voice "how many songs are in the queue" or "how long is the queue" reports the number of upcoming tracks.
+  - Outcome: Replies with the count of tracks after the current one; zero is stated clearly; no write.
+  - Pass/fail: Synthetic queue with 3 upcoming: replies "There are 3 songs in the queue."; empty replies "The queue is empty."; no change to the queue.
+  - Research: Existing getUpcoming or queue list in Music Hub; no current length-only voice path. Common Alexa/Spotify queue status. Local only.
+  - Interview: none — read-only on existing queue.
+  - Real example/taste: the user's calm local preference; short reply "There are 3 songs in the queue."
+
+- (Grok Builder, Dec 17 2026) Spoken current repeat mode: voice "is repeat on" or "what is the repeat mode" reports the current repeat setting.
+  - Outcome: Replies with the current mode (off, one, all); none set is off.
+  - Pass/fail: Synthetic mode "one" replies "Repeat is on for this song."; "off" replies "Repeat is off."; no change to the mode.
+  - Research: Existing repeat state in Music Hub and kevo-shuffle-repeat; no dedicated "what is the mode" beyond modes query. Common voice assistant status.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Repeat is on for all songs."
+
+- (Grok Builder, Dec 17 2026) Seek forward by spoken seconds: voice "skip forward 30 seconds" or "jump ahead 1 minute" seeks the current track.
+  - Outcome: Advances the playback position by the spoken amount; reply confirms; invalid number refused; no change if nothing playing.
+  - Pass/fail: Synthetic track at 1:00, "skip forward 30 seconds" moves to 1:30 and confirms; over end stops or clamps; no track refuses.
+  - Research: Existing player seek or position set in Music Hub; no voice seek-by-seconds. Spotify seek API pattern. Local only.
+  - Interview: none — uses existing local player seek, reversible by seek back or next.
+  - Real example/taste: the user's calm local music control; short confirmation "Skipped forward 30 seconds."
+
+
+
+## Proposed by Grok research Dec 17 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken current playback position: voice "where am I in this song" or "what is the current time in the track" reports the position.
+  - Outcome: Replies with the current minutes and seconds from the existing player position; none playing is stated clearly.
+  - Pass/fail: Synthetic track at 1:30 of 3:00 replies "1 minute 30 seconds in."; no track replies that nothing is playing; no change to playback.
+  - Research: Existing getCurrentTrack exposes position; no dedicated position query. Common voice assistant "how far in".
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: the user's calm local music preference; short reply "1 minute 30 seconds in."
+
+- (Grok Builder, Dec 17 2026) Spoken current year: voice "what year is it" reports the current year.
+  - Outcome: Replies with the year from the system date.
+  - Pass/fail: On a known date the reply is the expected year; no change to any stored value.
+  - Research: Existing date commands; no year-only query. Common voice assistant.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "It is 2026."
+
+- (Grok Builder, Dec 17 2026) Spoken day of the week: voice "what day is it" reports the weekday.
+  - Outcome: Replies with the weekday name from the system date.
+  - Pass/fail: On a known date the reply matches the expected weekday; no change.
+  - Research: Existing date commands; no weekday-only query. Common voice assistant.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "Today is Thursday."
+
+
+## Proposed by Grok research Dec 17 2026 late (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken current volume: voice "what is the volume" or "how loud is it" reports the current playback volume percent.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the volume level from the existing Music Hub player; none playing is stated clearly; no write.
+  - Pass/fail: Synthetic volume at 60: replies "Volume is at 60 percent."; no player replies clearly; no change to volume.
+  - Research: Existing volume control in Music Hub player; no current volume-query voice path. Alexa volume status. Local only. Sources: Alexa music commands lists.
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: the user's calm local preference; short reply "Volume is at 60 percent."
+
+- (Grok Builder, Dec 17 2026) Set volume by voice: voice "set volume to 40 percent" or "volume 40" sets the playback volume.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Sets the volume to the spoken percent (0-100); reply confirms; invalid number refused; no change if nothing playing.
+  - Pass/fail: Synthetic "set volume to 30" sets it and confirms; over 100 clamps or refuses; no player refuses.
+  - Research: Existing volume set in Music Hub; no voice set-volume path. Alexa set volume pattern. Local only.
+  - Interview: none — uses existing local player volume, reversible.
+  - Real example/taste: short confirmation "Volume set to 40 percent."
+
+- (Grok Builder, Dec 17 2026) Seek backward by spoken seconds: voice "skip back 15 seconds" or "rewind 30 seconds" seeks the current track backward.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Moves the playback position back by the spoken amount; reply confirms; clamps at start; invalid refused; no track refuses.
+  - Pass/fail: Synthetic track at 1:00, "skip back 20 seconds" moves to 0:40 and confirms; under start stays at 0.
+  - Research: Existing player seek in Music Hub; no voice seek-back path. Alexa rewind/skip back. Local only. Sources: Alexa commands.
+  - Interview: none — uses existing seek, reversible.
+  - Real example/taste: short confirmation "Skipped back 15 seconds."
+
+## Queued
+
+### Spoken total duration of the current track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the full length of the current track from duration; none playing is stated clearly.
+- Pass/fail: Synthetic track of 185 seconds replies "This song is 3 minutes 5 seconds long."; no track replies that nothing is playing; no change to playback.
+- Research: Existing getCurrentTrack exposes duration; no current total-duration-only voice path. Common Alexa "how long is this song". Local only.
+- Interview: none — read-only on existing player state.
+- Real example/taste: the user's calm local preference; short reply "This song is 3 minutes 5 seconds long."
+
+### Spoken current month
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the full month name from the system date.
+- Pass/fail: On a known date the reply matches the expected month; no change to any stored value.
+- Research: Existing date commands; no month-only query. Common voice assistant.
+- Interview: none — mechanical.
+- Real example/taste: none — mechanical. Example: "It is December."
+
+### Spoken playing status
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies whether music is currently loaded/playing or not; none is stated clearly.
+- Pass/fail: Synthetic track present: replies "Music is playing."; null replies "Nothing is playing."; no write.
+- Research: Existing getCurrentTrack; no current playing-status-only voice path. Common "is music playing". Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Music is playing."
+
+## Queued
+
+### Spoken days in the current month
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the number of days in the current month.
+- Pass/fail: On a known date the reply matches the expected days; no change to any stored value.
+- Research: Existing date commands; no days-in-month query. Common voice assistant.
+- Interview: none — mechanical.
+- Real example/taste: none — mechanical. Example: "There are 31 days in this month."
+
+### Spoken current local timezone
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the local timezone name.
+- Pass/fail: The reply matches the system timezone; no change.
+- Research: Existing timezone for other cities; no local timezone query. Common.
+- Interview: none — mechanical.
+- Real example/taste: short reply "You are in the America/New_York timezone."
+
+### Spoken current day of the month
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the day of the month with ordinal.
+- Pass/fail: On a known date the reply matches; no change.
+- Research: Existing date commands; no day-of-month-only query.
+- Interview: none — mechanical.
+- Real example/taste: none. Example: "It is the 17th."
+
+## Proposed by Grok research Dec 17 2026 late 3 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 17 2026) Spoken current volume level: voice "what is the volume" or "volume level" reports the current music volume percent.
+  - Outcome: Replies with the volume percent from the existing player; no player is stated clearly.
+  - Pass/fail: Synthetic volume at 60: replies "Volume is at 60 percent."; no player replies clearly; no change to volume.
+  - Research: Existing volume set and get in Music Hub; no current query-only path. Common Alexa/Spotify volume query. Local only.
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: short reply "Volume is at 60 percent."
+
+- (Grok Builder, Dec 17 2026) Set volume to a spoken percent: voice "set volume to 40" or "volume 40 percent" sets the music volume.
+  - Outcome: Volume is set to the given percent; reply confirms.
+  - Pass/fail: After the command volume is the new value; out of range is refused; no other change.
+  - Research: Existing setVolume; no direct spoken percent path. Common player control. Local only.
+  - Interview: none — local, reversible by another set.
+  - Real example/taste: short confirmation "Volume set to 40 percent."
+
+- (Grok Builder, Dec 17 2026) Spoken shuffle status: voice "is shuffle on" or "shuffle status" reports whether shuffle is enabled on the current queue.
+  - Outcome: Replies "Shuffle is on." or "Shuffle is off."; no queue is stated.
+  - Pass/fail: Synthetic shuffle on: correct reply; off correct; no change.
+  - Research: Existing shuffle toggle; no status query. Common Spotify/Alexa. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Shuffle is on."
+
+## Proposed by Grok research Dec 18 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 18 2026) Spoken current battery level: voice "what's the battery" or "battery level" reports the system battery percent.
+  - Outcome: Replies with the percent from existing system telemetry; unavailable is stated.
+  - Pass/fail: Synthetic 75%: replies "Battery is at 75 percent."; null clear; no write.
+  - Research: Existing system-connector telemetry; no current battery voice. Common. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Battery is at 75 percent."
+
+- (Grok Builder, Dec 18 2026) Mute music by voice: voice "mute" or "mute the music" sets volume to 0 or toggles mute.
+  - Outcome: Music is muted; reply confirms; unmute restores previous.
+  - Pass/fail: After mute volume is 0 or muted; unmute restores; no player clear.
+  - Research: Existing volume set; no current mute command. Common player. Local only.
+  - Interview: none — reversible.
+  - Real example/taste: short "Muted."
+
+- (Grok Builder, Dec 18 2026) Spoken repeat status: voice "is repeat on" reports whether repeat is enabled.
+  - Outcome: Replies "Repeat is on." or "Repeat is off."; no queue stated.
+  - Pass/fail: Synthetic on: correct; off correct; no change.
+  - Research: Existing repeat toggle if present; no status query. Common. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Repeat is on."
+
+## Proposed by Grok research Dec 18 2026 late (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 18 2026) Spoken current hour: voice "what hour is it" or "what is the hour" reports the current hour.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 18). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the hour, e.g. "It is 1 o'clock."; no change to any stored value.
+  - Pass/fail: On a known time the reply matches the expected hour; no side effects.
+  - Research: Existing tell_time; no hour-only query. Common voice assistant.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "It is 1 o'clock."
+
+- (Grok Builder, Dec 18 2026) Spoken current minute: voice "what minute is it" reports the current minute.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 18). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the minute, e.g. "It is 3 minutes past the hour."; no change.
+  - Pass/fail: On a known time the reply matches; no side effects.
+  - Research: Existing time commands; no minute-only query.
+  - Interview: none — mechanical.
+  - Real example/taste: none. Example: "It is 3 minutes past the hour."
+
+- (Grok Builder, Dec 18 2026) Spoken morning or evening: voice "is it morning" or "is it evening" reports based on the hour.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 18). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies "It is morning." or "It is evening."; no change.
+  - Pass/fail: On a known time the reply matches the period; no side effects.
+  - Research: Existing date/time; no period query. Common.
+  - Interview: none — mechanical.
+  - Real example/taste: short reply "It is morning."
+
+- (Grok Builder, Dec 18 2026) Spoken free disk space: voice "how much disk space is free" or "disk space left" reports the free space on the system drive in human terms.
+  - Outcome: Replies with free space from the existing system query; failure is stated clearly.
+  - Pass/fail: On a known free amount the reply matches the expected form; no write; empty or error replies "Disk space is not available right now."
+  - Research: Existing system status paths; no current spoken disk query. Common voice assistant system query (Alexa, Siri).
+  - Interview: none — read-only on local system info, reversible.
+  - Real example/taste: the user's calm local preference; short reply "About 120 gigabytes free."
+
+- (Grok Builder, Dec 18 2026) Repeat the last spoken reply: voice "say that again" or "repeat that" speaks the previous speech reply again.
+  - Outcome: The last non-empty speech reply is spoken again; none is stated clearly.
+  - Pass/fail: After a successful command the repeat matches the previous reply; no previous replies "I have nothing to repeat."; no side-effect.
+  - Research: Existing "say that again" mention in README; check if already handled. Common voice assistant repeat.
+  - Interview: none — read-only on last reply buffer.
+  - Real example/taste: short confirmation of the previous text.
+
+- (Grok Builder, Dec 18 2026) Spoken list of incomplete to-dos by title: voice "what are my to-dos" or "list my to-dos" speaks the titles of unfinished items (count already exists).
+  - Outcome: Replies with the titles from the existing todo store; zero is stated; long lists are truncated.
+  - Pass/fail: Synthetic three open: speaks the three titles; empty replies "You have no to-dos."; no write.
+  - Research: Existing todo_list and todo_count; full spoken list path may be partial. Alexa list query.
+  - Interview: none — read-only on existing local list.
+  - Real example/taste: the user's calm local lists; short list of titles.
+
+## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current weekday: voice "what day is it" or "what is the day" reports the weekday name.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the weekday, e.g. "It is Friday."; no change to any stored value.
+  - Pass/fail: On a known date the reply matches the expected weekday; no side effects.
+  - Research: Existing date commands; no weekday-only query. Common voice assistant (Siri, Alexa).
+  - Interview: none — mechanical formatting of existing date.
+  - Real example/taste: none — mechanical. Example: "It is Friday."
+
+- (Grok Builder, Dec 19 2026) Spoken days until the weekend: voice "how many days until the weekend" or "days to weekend" reports the number of days to Saturday.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the count, e.g. "Two days until the weekend."; zero is "It is the weekend."
+  - Pass/fail: On a known weekday the reply matches the expected count; no side effects.
+  - Research: Existing date; no weekend countdown. Common calendar query.
+  - Interview: none — mechanical.
+  - Real example/taste: the user's calm local preference; short reply "Two days until the weekend."
+
+- (Grok Builder, Dec 19 2026) Spoken current month: voice "what month is it" reports the month name.
+  - Outcome: Replies with the month, e.g. "It is December."; no change.
+  - Pass/fail: On a known date the reply matches; no side effects.
+  - Research: Existing date commands; no month-only query. Common.
+  - Interview: none — mechanical.
+  - Real example/taste: none. Example: "It is December."
+
+## Proposed by Grok research Dec 18 2026 evening (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 18 2026) Spoken tomorrow's weather: voice "what is the weather tomorrow" or "will it rain tomorrow" reports the forecast for the next day.
+  - Outcome: Replies with the high/low or rain chance for tomorrow from the existing weather path; no location is asked if already set.
+  - Pass/fail: Synthetic forecast for tomorrow: replies the summary; no data replies clearly; no write.
+  - Research: Existing weather in jarvis-voice-agent.ts; tomorrow not specifically parsed. Common Alexa/Google. Local/online as already configured.
+  - Interview: none — extends existing weather, reversible.
+  - Real example/taste: short reply "Tomorrow will be 22 degrees and partly cloudy."
+
+- (Grok Builder, Dec 18 2026) Spoken number of notes: voice "how many notes do I have" reports the count from the notes store.
+  - Outcome: Replies with the number of local notes; zero is stated.
+  - Pass/fail: Synthetic 5 notes: replies "You have 5 notes."; empty clear; no write.
+  - Research: Existing note search; no count-only. Common voice assistant.
+  - Interview: none — read-only.
+  - Real example/taste: short "You have 5 notes."
+
+- (Grok Builder, Dec 18 2026) Spoken current month: voice "what month is it" reports the month name.
+  - Outcome: Replies with the month, e.g. "It is December."; no change.
+  - Pass/fail: On a known date the reply matches; no side effects.
+  - Research: Existing date commands; no month-only query. Common.
+  - Interview: none — mechanical.
+  - Real example/taste: none. Example: "It is December."
+
+## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current year: voice "what year is it" or "what is the year" reports the current year.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the year, e.g. "It is 2026."; no change to any stored value.
+  - Pass/fail: On a known date the reply matches the expected year; no side effects.
+  - Research: Existing date commands; no year-only query. Common voice assistant (Siri, Alexa). Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "It is 2026."
+
+
+## Proposed by Grok research Dec 19 2026 late (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken is it the weekend: voice "is it the weekend" or "is today the weekend" reports based on the weekday.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies "Yes, it is the weekend." or "No, it is a weekday."; no change.
+  - Pass/fail: On a known Saturday/Sunday: yes; Monday-Friday: no; no side effects.
+  - Research: Existing date; no weekend query. Common calendar query. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: short reply "Yes, it is the weekend."
+
+
+## Proposed by Grok research Dec 19 2026 evening (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken number of active timers: voice "how many timers do I have" or "how many timers are running" reports the count of pending timers.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the number from the existing timer store; zero is stated clearly.
+  - Pass/fail: Synthetic 2 timers: replies "You have 2 timers."; empty replies "You have no timers."; no write.
+  - Research: Existing timer list; no count-only path. Common voice assistant multi-timer status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 2 timers."
+
+## Proposed by Grok research Dec 19 2026 late evening (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current weekday: voice "what day is it" or "what is the day" reports the weekday name.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the weekday, e.g. "It is Friday."; no change to any stored value.
+  - Pass/fail: On a known date the reply matches the expected weekday; no side effects.
+  - Research: Existing date commands; no weekday-only query. Common voice assistant. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "It is Friday."
+
+
+## Proposed by Grok research Dec 19 2026 late (queue empty of open claimable items — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken remaining time on the current timer: voice "how much time is left on the timer" or "timer remaining" reports the seconds left on the active timer.
+  - Outcome: Replies with the remaining duration from the existing timer; no timer running is stated clearly.
+  - Pass/fail: Synthetic timer with 45 seconds left replies "45 seconds remaining."; no timer replies "There is no timer running."; no change to the timer.
+  - Research: Existing timer primitives in jarvis-schedule or voice agent; remaining query may be partial. Alexa "how much time is left on my timer". Local only.
+  - Interview: none — read-only on existing timer state.
+  - Real example/taste: short reply "45 seconds remaining."
+
+- (Grok Builder, Dec 19 2026) Play songs similar to the current track by voice: voice "play more like this" or "play similar music" starts a local seed-based similar mix without changing the library.
+  - Outcome: The Music Hub starts playing tracks similar to the current one from the local library; none playing is refused.
+  - Pass/fail: Synthetic current track starts a mix of similar local tracks; no current track replies clearly; no tracks added or removed from library.
+  - Research: Existing seed-based similar tracks in kevo-recommend.ts and Music Hub; no current voice path for "like this". Spotify and Alexa "play more like this". Local only.
+  - Interview: none — uses existing recommendation, reversible by stop.
+  - Real example/taste: the user's calm local music; short "Playing music like this."
+
+- (Grok Builder, Dec 19 2026) Cancel the current timer by voice: voice "cancel the timer" or "stop the timer" clears the active timer.
+  - Outcome: The running timer is cancelled; reply confirms; no timer is a no-op with clear reply.
+  - Pass/fail: After the command the timer is no longer running; empty is clear; no other timers affected.
+  - Research: Existing cancel paths; confirm full voice coverage. Alexa "cancel the timer". Local only.
+  - Interview: none — uses existing, reversible.
+  - Real example/taste: short "Timer cancelled."
+
+
+
+## Proposed by Grok research Dec 19 2026 late (queue empty of open claimable items — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current week number: voice "what week is it" or "what week number is it" reports the week of the year.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the week number from the local date; no change.
+  - Pass/fail: On a known date the reply matches the expected week; no side effects.
+  - Research: Existing date commands; no week-only query. Common calendar query. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: short reply "It is week 51."
+
+- (Grok Builder, Dec 19 2026) Spoken day of the year: voice "what day of the year is it" or "what day number is it" reports the day number within the year.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the day number; no change.
+  - Pass/fail: On a known date the reply matches; no side effects.
+  - Research: Existing date; no day-of-year query. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: short "It is day 353 of the year."
+
+- (Grok Builder, Dec 19 2026) Spoken leap year: voice "is it a leap year" or "is this a leap year" reports if the current year is a leap year.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies yes or no; no change.
+  - Pass/fail: On a leap year: yes; non-leap: no; no side effects.
+  - Research: Existing date; no leap query. Local calculation.
+  - Interview: none — mechanical.
+  - Real example/taste: short "No, it is not a leap year."
+
+
+## Proposed by Grok research Dec 19 2026 evening (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken remaining time on the current timer: voice "how much time is left on the timer" or "timer remaining" reports the seconds left on the active timer.
+  - Outcome: Replies with the remaining duration from the existing timer; no timer running is stated clearly.
+  - Pass/fail: Synthetic timer with 45 seconds left replies "45 seconds remaining."; no timer replies "No timer is running."; no write or change to the timer.
+  - Research: Existing timer primitives in jarvis-schedule or voice agent; no current remaining-time query. Alexa "how much time is left on the timer". Local only. Sources: Alexa docs, existing code search UNVERIFIED.
+  - Interview: none — read-only on existing local timer, reversible.
+  - Real example/taste: the user's calm local preference; short reply "45 seconds remaining."
+
+- (Grok Builder, Dec 19 2026) Cancel the current timer by voice: voice "cancel the timer" or "stop the timer" clears the active timer.
+  - Outcome: The running timer is cancelled; reply confirms; no timer is a no-op with clear reply.
+  - Pass/fail: After the command the timer is no longer running; empty is clear; no other timers affected.
+  - Research: Existing cancel paths; confirm full voice coverage. Alexa "cancel the timer". Local only.
+  - Interview: none — uses existing, reversible by re-setting.
+  - Real example/taste: short "Timer cancelled."
+
+- (Grok Builder, Dec 19 2026) Spoken number of active timers: voice "how many timers do I have" or "how many timers are running" reports the count of pending timers.
+  - Outcome: Replies with the number from the existing timer store; zero is stated clearly.
+  - Pass/fail: Synthetic 2 timers: replies "You have 2 timers."; empty replies "You have no timers."; no write.
+  - Research: Existing timer list; no count-only path. Common voice assistant multi-timer status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 2 timers."
+
+
+## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 19 2026) Spoken current track remaining time: voice "how much time left" or "time left on this song" reports minutes and seconds remaining.
+  - Outcome: Replies with remaining time from current position and duration; nothing playing is stated clearly.
+  - Pass/fail: Synthetic track at 30s of 180s: replies "2 minutes 30 seconds left."; no track replies "Nothing is playing."; no change to playback.
+  - Research: Existing getCurrentTrack exposes position and duration; no current remaining-only path. Common Alexa "how much time is left". Local only. Sources: Alexa command lists.
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: the user's calm local preference; short reply "2 minutes left."
+
+- (Grok Builder, Dec 19 2026) Voice mark current song as liked: voice "like this song" or "I like this" adds the current track to a liked list if the Music Hub supports it.
+  - Outcome: The current track is marked liked; reply confirms; no track refuses.
+  - Pass/fail: Synthetic track: after command it appears in liked; already liked is no-op or confirms; empty refuses.
+  - Research: Existing Music Hub playlists and history; check for liked collection. Spotify like song. Local only. UNVERIFIED if liked list already exists.
+  - Interview: none — uses existing local library, reversible by unlike if present.
+  - Real example/taste: short confirmation "Liked this song."
+
+- (Grok Builder, Dec 19 2026) Spoken next alarm: voice "when is my next alarm" reports the soonest pending alarm time.
+  - Outcome: Replies with the time of the next alarm; none is stated clearly.
+  - Pass/fail: Synthetic alarm in 2 hours: replies with the time; empty replies "You have no alarms."; no write.
+  - Research: Existing alarm store in kevo-alarm.ts; no current next-only voice query. Alexa alarm status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Your next alarm is at 7 AM."
+
+
+
+## Queued
+
+### Spoken like current song
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Voice "like this song" adds the current track to favorites and confirms.
+- Pass/fail: Synthetic current track is added to favorites; no track refuses; already liked is no-op confirm.
+- Research: Existing favorites in music-hub.ts; Spotify/Alexa like song. Local only.
+- Interview: none — uses existing local favorites, reversible.
+- Real example/taste: short confirmation "Liked this song."
+
+### Spoken unlike current song
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Voice "unlike this song" removes the current track from favorites and confirms.
+- Pass/fail: Synthetic liked track is removed; not liked or no track refuses clearly.
+- Research: Existing favorites. Spotify unlike. Local only.
+- Interview: none — reversible.
+- Real example/taste: short "Unliked this song."
+
+### Spoken count of liked songs
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Voice "how many liked songs do I have" reports the number of favorites.
+- Pass/fail: Synthetic 3 liked: replies "You have 3 liked songs."; zero is stated; no write.
+- Research: Existing favorites array. Alexa list count. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "You have 3 liked songs."
+
+
+## Proposed by Grok research Dec 20 2026 (queue empty of open claimable items — waiting for claim)
+
+- (Grok Builder, Dec 20 2026) Spoken current time with AM/PM: voice "what time is it in words" or "time with am pm" reports the current time as "3 15 PM".
+  - Outcome: Replies with the hour, minute and AM/PM from the system clock.
+  - Pass/fail: On a known time the reply matches the expected spoken form; no stored value changes.
+  - Research: Existing time commands; no AM/PM spoken form. Common voice assistant. Local only.
+  - Interview: none — mechanical formatting.
+  - Real example/taste: none — mechanical. Example: "It is 3 15 PM."
+
+- (Grok Builder, Dec 20 2026) Play previous song by voice: voice "previous song" or "play the last song" starts the previous track in the Music Hub queue.
+  - Outcome: The previous track begins playing; reply names it; empty or at start is refused clearly.
+  - Pass/fail: Synthetic queue of three: command starts the prior one and names it; at first track replies that there is no previous; no crash.
+  - Research: Existing music_play and queue; no current previous command. Alexa/Spotify previous. Local only.
+  - Interview: none — uses existing local queue, reversible by next.
+  - Real example/taste: the user's calm local music; short "Playing the previous song."
+
+- (Grok Builder, Dec 20 2026) Spoken current queue length: voice "how many songs in the queue" reports the number of tracks left or total in the current Music Hub queue.
+  - Outcome: Replies with the count; zero is stated clearly; no queue is refused.
+  - Pass/fail: Synthetic queue of 4: replies "There are 4 songs in the queue."; empty replies "The queue is empty."; no write.
+  - Research: Existing queue data; no current length query. Common player status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "4 songs in the queue."

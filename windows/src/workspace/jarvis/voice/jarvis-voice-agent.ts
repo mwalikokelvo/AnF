@@ -55,7 +55,7 @@ import { getStockQuote, parseStockRequest } from './kevo-stocks';
 import { getSportsScores, isSportsRequest } from './kevo-sports';
 import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './kevo-weather';
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
-import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, isBareWhatsNext, nextReminder, formatNextReminderReply, type QueueVoiceResult } from './kevo-queue';
+import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, isBareWhatsNext, nextReminder, formatNextReminderReply, formatRelativeNextReminder, type QueueVoiceResult } from './kevo-queue';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
 import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
 import { parseLikedRequest } from "./kevo-liked";
@@ -88,7 +88,9 @@ import {
   removeFromShoppingList,
 } from './kevo-shopping';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
-import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
+import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList, getTodoItems } from './kevo-todo-list';
+import { cleanSpokenTitle } from './kevo-clean-title';
+import { hideCurrentSong, filterHidden } from './kevo-hide-song';
 import {
   addHabit,
   checkHabit,
@@ -135,7 +137,7 @@ export interface JarvisActionContext {
   /** Skips to the previous music track. */
   previousTrack?: () => void;
   /** Returns the currently playing or loaded music track from Music Hub, or null if nothing is playing. */
-  getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string } | null;
+  getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string; duration?: number; position?: number } | null;
   /** Seeks the current track by a relative number of seconds (positive forward, negative back). Returns true if a track was seeking. */
   seekRelative?: (seconds: number) => boolean;
   /** Seeks the current track to the start. Returns true if done. */
@@ -144,6 +146,8 @@ export interface JarvisActionContext {
   getMusicLibrary?: () => TrackMeta[];
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
   setMusicVolume?: (change: VolumeRequest) => number;
+  /** Returns the current Music Hub volume, 0 to 100. 0 means muted. */
+  getMusicVolume?: () => number;
   searchMusic?: (query: string) => Promise<boolean>;
   /**
    * Plays the top YouTube search hit for the words in Music Hub's own embedded player (never the browser).
@@ -165,6 +169,12 @@ export interface JarvisActionContext {
   setPlaybackSpeed?: (change: { speed: number } | { step: 1 | -1 }) => { before: number; after: number };
   /** Starts the Music Hub's Liked mix (favorites) and returns how many tracks it has. */
   playLikedMix?: () => Promise<number>;
+  /** Adds the current track to liked/favorites. Returns true if a current track was present. */
+  likeCurrent?: () => boolean;
+  /** Removes the current track from liked/favorites. Returns true if it was removed. */
+  unlikeCurrent?: () => boolean;
+  /** Number of liked songs. */
+  getLikedCount?: () => number;
   /** The track played just before the current one, or null. */
   getPreviousTrack?: () => { title: string; artist?: string } | null;
 
@@ -702,6 +712,11 @@ export class JarvisVoiceAgent {
       this.timers.clear();
       return done('timer_cancel', count ? `Cancelled ${count === 1 ? 'the timer' : `${count} timers`}.` : 'There is no timer running.');
     }
+    // Spoken number of active timers: "how many timers do I have", "how many timers are running".
+    if (/\bhow many timers? (?:do i have|are running|are there)\b/i.test(lower)) {
+      const count = this.timers.size;
+      return done('timer_count', count ? `You have ${count} timer${count === 1 ? '' : 's'}.` : 'You have no timers.');
+    }
     // Only a request to start one: "how does a timer work?" is a question for the AI.
     // "five minutes" right after "For how long?" is the timer's length.
     // "Not five minutes" is not an answer, and "play five minutes" is another command: only a length, with filler words.
@@ -736,6 +751,23 @@ export class JarvisVoiceAgent {
       return done(about ? 'create_reminder' : 'timer_set', about ? `I will remind you in ${duration.label}.` : `Timer set for ${duration.label}${name ? ` for the ${name}` : ''}.`);
     }
 
+
+    // Spoken count of pending to-dos: "how many to-dos do I have", "how many items on my list".
+    if (/\bhow many (?:to-?dos|todos|items) (?:do i have|on my list)\b/i.test(lower)) {
+      const open = getTodoItems(false).length;
+      const reply = open === 0 ? 'You have no to-dos, sir.' : `You have ${open} to-do${open === 1 ? '' : 's'}, sir.`;
+      return { handled: true, actionName: 'todo_count', speechReply: reply, status: 'success', verified: true, data: { count: open } };
+    }
+
+    // Spoken current volume level: "what is the volume", "what volume is it at", "how loud is it".
+    if (/\bwhat(?:'s| is) the volume\b|\bwhat volume is it at\b|\bhow loud is it\b|\bhow loud is the (?:music|volume)\b/i.test(lower)) {
+      if (!this.context.getMusicVolume) {
+        return { handled: true, actionName: 'volume_query', speechReply: 'Volume level is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const level = this.context.getMusicVolume();
+      if (level === 0) return { handled: true, actionName: 'volume_query', speechReply: 'Music is muted.', status: 'success', verified: true };
+      return { handled: true, actionName: 'volume_query', speechReply: `Volume is ${level} percent.`, status: 'success', verified: true, data: { level } };
+    }
 
     // Music volume, only as a whole request: "turn it up", "volume down a bit", "mute", "set the volume to 40".
     // Whole-request matching keeps "mute" out of "commute" and "louder" out of a question about loudness.
@@ -1007,6 +1039,19 @@ export class JarvisVoiceAgent {
       if (reply) return { handled: true, actionName: 'time_in_place', speechReply: reply, status: 'success', verified: true };
       return { handled: true, actionName: 'time_in_place', speechReply: `I do not know the time zone for ${placeName(tzPlace)} yet.`, status: 'failure', verified: false, reason: 'UNKNOWN_PLACE' };
     }
+    // Spoken current weekday: "what day is it" or "what is the day".
+    if (/^(?:what day of the week is it|what weekday is it|what(?:'s| is) the weekday|what day is it|what(?:'s| is) the day)$/i.test(text.trim())) {
+      const weekday = new Date().toLocaleDateString(undefined, { weekday: 'long' });
+      return { handled: true, actionName: 'tell_weekday', speechReply: `Today is ${weekday}.`, status: 'success', verified: true };
+    }
+    // Spoken days until the weekend: "how many days until the weekend" or "days to weekend".
+    if (/^(?:how many days until the weekend|days until the weekend|days to weekend|how many days to the weekend)$/i.test(text.trim())) {
+      const today = new Date().getDay(); // 0 Sun, 6 Sat
+      const days = today === 0 || today === 6 ? 0 : 6 - today;
+      const reply = days === 0 ? 'It is the weekend.' : days === 1 ? 'One day until the weekend.' : `${days} days until the weekend.`;
+      return { handled: true, actionName: 'days_to_weekend', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Days-until / date math ("how many days until Christmas?", "what day is it in 10 days?").
     // This sits before the clock/calendar block below: "what day is it in 10 days" contains
     // "what day is", which tell_date would otherwise answer with today's date.
@@ -1044,6 +1089,13 @@ export class JarvisVoiceAgent {
       }
     }
 
+
+    // Spoken current local timezone: "what timezone am I in".
+    if (/^(?:what timezone am I in|what(?:'s| is) my timezone|what timezone is it)$/i.test(text.trim())) {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown";
+      return { handled: true, actionName: "tell_timezone", speechReply: `You are in the ${tz} timezone.`, status: "success", verified: true };
+    }
+
     // Clock / calendar (Phase 2B)
     if (
       lower.includes('what time') ||
@@ -1063,9 +1115,257 @@ export class JarvisVoiceAgent {
       lower.includes('what is the date') ||
       lower.includes("what's the date") ||
       lower.includes('tell me the date') ||
-      lower.includes("tell me today's date")
+      lower.includes("tell me today's date") ||
+      lower.includes('date in words') ||
+      lower.includes('date in full')
     ) {
       return { handled: true, actionName: 'tell_date', speechReply: speakDate() };
+    }
+
+    // Voice settings: "use Celsius" / "call me <name>"
+    const tempMatch = /^(?:please\s+)?(?:use|switch to|set (?:temperature )?to)\s+(celsius|fahrenheit|°c|°f)[.!?]*$/i.exec(text.trim());
+    if (tempMatch) {
+      const unit = tempMatch[1].toLowerCase().replace('°', '');
+      const useF = unit.startsWith('f');
+      try { localStorage.setItem('anf-kevo-use-fahrenheit', useF ? '1' : '0'); } catch {}
+      return { handled: true, actionName: 'set_temperature_unit', speechReply: `Temperature is now ${useF ? 'Fahrenheit' : 'Celsius'}.`, status: 'success', verified: true };
+    }
+
+    // Query temperature unit: "what temperature unit" or "are you using Celsius".
+    if (/^(?:what (?:temperature unit|unit are you using)|are you using (celsius|fahrenheit))$/i.test(text.trim())) {
+      let useF = false;
+      try { useF = localStorage.getItem('anf-kevo-use-fahrenheit') === '1'; } catch {}
+      return { handled: true, actionName: 'query_temperature_unit', speechReply: `I am using ${useF ? 'Fahrenheit' : 'Celsius'}.`, status: 'success', verified: true };
+    }
+    const nameMatch = /^(?:please\s+)?call me\s+([a-zA-Z0-9 ]{1,30})[.!?]*$/i.exec(text.trim());
+    if (nameMatch) {
+      const name = nameMatch[1].trim();
+      try { localStorage.setItem('anf-kevo-display-name', name); } catch {}
+      return { handled: true, actionName: 'set_display_name', speechReply: `I'll call you ${name}.`, status: 'success', verified: true };
+    }
+
+    // Query display name: "what do you call me" or "what is my name".
+    if (/^(?:what (?:do you call me|is my name)|who am i)$/i.test(text.trim())) {
+      let name = 'sir';
+      try { name = localStorage.getItem('anf-kevo-display-name') || 'sir'; } catch {}
+      return { handled: true, actionName: 'query_display_name', speechReply: `I call you ${name}.`, status: 'success', verified: true };
+    }
+
+    // Spoken current album: "what album is this" while music is playing.
+    // Spoken current genre: "what genre is this" while music is playing.
+    if (/^(?:what genre is this|what(?:'s| is) the genre)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'current_genre', speechReply: 'Genre lookup needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || !track.genre) {
+        return { handled: true, actionName: 'current_genre', speechReply: 'Nothing is playing, or the genre is unknown.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'current_genre', speechReply: `This is ${track.genre}.`, status: 'success', verified: true };
+    }
+
+    // Spoken queue length: "how many songs in the queue".
+    if (/^(?:how many songs?(?: are)?(?: in the)? queue|how many songs are queued|how many tracks in the queue)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming) return { handled: true, actionName: 'queue_length', speechReply: 'Queue length needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const up = this.context.getUpcoming(1);
+      const n = up.total || 0;
+      const reply = n === 0 ? 'There are no songs in the queue.' : `There ${n === 1 ? 'is 1 song' : `are ${n} songs`} in the queue.`;
+      return { handled: true, actionName: 'queue_length', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken remaining time: "how much time left" or "how long is left on this song".
+    if (/^(?:how much time (?:is )?left|how long is left(?: on this song)?|time left on this(?: song)?)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'remaining_time', speechReply: 'Remaining time needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || track.duration === undefined || track.position === undefined) {
+        return { handled: true, actionName: 'remaining_time', speechReply: 'Nothing is playing, or the remaining time is unknown.', status: 'success', verified: true };
+      }
+      const remaining = Math.max(0, track.duration - track.position);
+      const mins = Math.floor(remaining / 60);
+      const secs = Math.floor(remaining % 60);
+      const reply = mins > 0 ? `${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} left.` : `${secs} second${secs === 1 ? '' : 's'} left.`;
+      return { handled: true, actionName: 'remaining_time', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken current playback position: "where am I in this song" or "what is the current time in the track".
+    if (/^(?:where am I in this song|what is the current time in the track|how far in is this song)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'playback_position', speechReply: 'Playback position needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || track.position === undefined) {
+        return { handled: true, actionName: 'playback_position', speechReply: 'Nothing is playing, or the position is unknown.', status: 'success', verified: true };
+      }
+      const mins = Math.floor(track.position / 60);
+      const secs = Math.floor(track.position % 60);
+      const reply = mins > 0 ? `${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} in.` : `${secs} second${secs === 1 ? '' : 's'} in.`;
+      return { handled: true, actionName: 'playback_position', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken total duration of the current track: "how long is this song" or "what is the length of this track".
+    if (/^(?:how long is this song|what is the length of this track|how long is this track|track duration)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'track_duration', speechReply: 'Track duration needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || track.duration === undefined) {
+        return { handled: true, actionName: 'track_duration', speechReply: 'Nothing is playing, or the duration is unknown.', status: 'success', verified: true };
+      }
+      const mins = Math.floor(track.duration / 60);
+      const secs = Math.floor(track.duration % 60);
+      const reply = mins > 0 ? `This song is ${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} long.` : `This song is ${secs} second${secs === 1 ? '' : 's'} long.`;
+      return { handled: true, actionName: 'track_duration', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken current year: "what year is it".
+    if (/^(?:what year is it|what(?:'s| is) the year)$/i.test(text.trim())) {
+      const year = new Date().getFullYear();
+      return { handled: true, actionName: 'tell_year', speechReply: `It is ${year}.`, status: 'success', verified: true };
+    }
+
+    // Spoken days in the current month: "how many days are in this month".
+    if (/^(?:how many days are in this month|how many days in this month|days in this month)$/i.test(text.trim())) {
+      const now = new Date();
+      const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      return { handled: true, actionName: 'tell_days_in_month', speechReply: `There are ${days} days in this month.`, status: 'success', verified: true };
+    }
+
+
+    // Spoken current day of the month: "what day of the month is it".
+    if (/^(?:what day of the month is it|what(?:'s| is) the day of the month)$/i.test(text.trim())) {
+      const day = new Date().getDate();
+      return { handled: true, actionName: 'tell_day_of_month', speechReply: `It is the ${day}${day === 1 || day === 21 || day === 31 ? "st" : day === 2 || day === 22 ? "nd" : day === 3 || day === 23 ? "rd" : "th"}.`, status: 'success', verified: true };
+    }
+
+    // Spoken current month: "what month is it".
+    if (/^(?:what month is it|what(?:'s| is) the month)$/i.test(text.trim())) {
+      const month = new Date().toLocaleString('en-US', { month: 'long' });
+      return { handled: true, actionName: 'tell_month', speechReply: `It is ${month}.`, status: 'success', verified: true };
+    }
+
+    // Spoken playing status: "is music playing" or "is it playing".
+    if (/^(?:is music playing|is it playing|is the music playing|is anything playing)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'is_playing', speechReply: 'Playback status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track) {
+        return { handled: true, actionName: 'is_playing', speechReply: 'Nothing is playing.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'is_playing', speechReply: 'Music is playing.', status: 'success', verified: true };
+    }
+
+
+    // Spoken current hour: "what hour is it" or "what is the hour".
+    if (/^(?:what hour is it|what(?:'s| is) the hour|what is the current hour)$/i.test(text.trim())) {
+      const hour = new Date().getHours() % 12 || 12;
+      return { handled: true, actionName: 'tell_hour', speechReply: `It is ${hour} o'clock.`, status: 'success', verified: true };
+    }
+
+    // Spoken current minute: "what minute is it" or "what is the minute".
+    if (/^(?:what minute is it|what(?:'s| is) the minute|what is the current minute)$/i.test(text.trim())) {
+      const minute = new Date().getMinutes();
+      return { handled: true, actionName: 'tell_minute', speechReply: `It is ${minute} minute${minute === 1 ? '' : 's'} past the hour.`, status: 'success', verified: true };
+    }
+
+    // Spoken current week number: "what week is it" or "what week number is it".
+    if (/^(?:what week is it|what week number is it|what(?:'s| is) the week)$/i.test(text.trim())) {
+      const now = new Date();
+      const start = new Date(now.getFullYear(), 0, 1);
+      const days = Math.floor((now.getTime() - start.getTime()) / 86400000);
+      const week = Math.ceil((days + start.getDay() + 1) / 7);
+      return { handled: true, actionName: 'tell_week', speechReply: `It is week ${week}.`, status: 'success', verified: true };
+    }
+
+    // Spoken day of the year: "what day of the year is it" or "what day number is it".
+    if (/^(?:what day of the year is it|what day number is it|what(?:'s| is) the day of the year)$/i.test(text.trim())) {
+      const now = new Date();
+      const start = new Date(now.getFullYear(), 0, 0);
+      const diff = now.getTime() - start.getTime();
+      const day = Math.floor(diff / 86400000);
+      return { handled: true, actionName: 'tell_day_of_year', speechReply: `It is day ${day} of the year.`, status: 'success', verified: true };
+    }
+
+    // Spoken leap year: "is it a leap year" or "is this a leap year".
+    if (/^(?:is it a leap year|is this a leap year|is the year a leap year)$/i.test(text.trim())) {
+      const year = new Date().getFullYear();
+      const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+      return { handled: true, actionName: 'tell_leap_year', speechReply: isLeap ? 'Yes, it is a leap year.' : 'No, it is not a leap year.', status: 'success', verified: true };
+    }
+
+    // Spoken morning or evening: "is it morning" or "is it evening".
+    if (/^(?:is it (?:morning|afternoon|evening|night))$/i.test(text.trim())) {
+      const hour = new Date().getHours();
+      let period = 'evening';
+      if (hour < 12) period = 'morning';
+      else if (hour < 17) period = 'afternoon';
+      else if (hour >= 21) period = 'night';
+      return { handled: true, actionName: 'tell_period', speechReply: `It is ${period}.`, status: 'success', verified: true };
+    }
+
+    // Spoken next song in the queue: "what song is next" or "next in the queue".
+    if (/^(?:what song is next|next in the queue|what(?:'s| is) the next song)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming) return { handled: true, actionName: 'next_song', speechReply: 'Next song needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const up = this.context.getUpcoming(1);
+      if (!up.tracks || up.tracks.length === 0) {
+        return { handled: true, actionName: 'next_song', speechReply: 'Nothing is next in the queue.', status: 'success', verified: true };
+      }
+      const next = up.tracks[0];
+      const reply = next.artist ? `Next is ${next.title} by ${next.artist}.` : `Next is ${next.title}.`;
+      return { handled: true, actionName: 'next_song', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Play songs by a named artist: "play songs by Artist" or "play Artist songs".
+    if (/^(?:play songs by|play by) (.+)$/i.test(text.trim())) {
+      const match = text.trim().match(/^(?:play songs by|play by) (.+)$/i);
+      const artist = match ? match[1].trim() : '';
+      if (!artist || artist.length < 2) return { handled: true, actionName: 'play_by_artist', speechReply: 'Please name an artist.', status: 'failure', verified: false };
+      if (!this.context.getMusicLibrary || !this.context.playTracks) return { handled: true, actionName: 'play_by_artist', speechReply: 'Playing by artist needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const library = this.context.getMusicLibrary();
+      const matches = library.filter(t => t.artist && t.artist.toLowerCase().includes(artist.toLowerCase()));
+      if (matches.length === 0) return { handled: true, actionName: 'play_by_artist', speechReply: `No songs by ${artist} in your library.`, status: 'success', verified: true };
+      const result = await this.context.playTracks(matches);
+      if (!result.ok) return { handled: true, actionName: 'play_by_artist', speechReply: 'Could not start the songs.', status: 'failure', verified: false };
+      const first = matches[0];
+      const reply = `Playing ${matches.length} song${matches.length === 1 ? '' : 's'} by ${artist}. Starting with ${first.title}.`;
+      return { handled: true, actionName: 'play_by_artist', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken library size: "how many songs do I have" or "how many tracks in my library".
+    if (/^(?:how many songs do I have|how many tracks in my library|how many songs in my library)$/i.test(text.trim())) {
+      if (!this.context.getMusicLibrary) return { handled: true, actionName: 'library_count', speechReply: 'Library size needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const tracks = this.context.getMusicLibrary();
+      const n = Array.isArray(tracks) ? tracks.length : 0;
+      const reply = n === 0 ? 'You have no songs in your library.' : `You have ${n} song${n === 1 ? '' : 's'} in your library.`;
+      return { handled: true, actionName: 'library_count', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken playlist count: "how many playlists do I have".
+    if (/^(?:how many playlists do I have|how many playlists)$/i.test(text.trim())) {
+      if (!this.context.listPlaylists) return { handled: true, actionName: 'playlist_count', speechReply: 'Playlist count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const lists = this.context.listPlaylists();
+      const n = Array.isArray(lists) ? lists.length : 0;
+      const reply = n === 0 ? 'You have no playlists.' : `You have ${n} playlist${n === 1 ? '' : 's'}.`;
+      return { handled: true, actionName: 'playlist_count', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken notes count: "how many notes do I have".
+    if (/^(?:how many notes do I have|how many notes)$/i.test(text.trim())) {
+      if (!this.context.getVaultNoteCount) return { handled: true, actionName: 'notes_count', speechReply: 'Note count is not available right now, sir.', status: 'failure', verified: false };
+      const countPromise = this.context.getVaultNoteCount();
+      const n = typeof countPromise === 'number' ? countPromise : await countPromise;
+      const reply = n === 0 ? 'You have no notes.' : `You have ${n} note${n === 1 ? '' : 's'}.`;
+      return { handled: true, actionName: 'notes_count', speechReply: reply, status: 'success', verified: true };
+    }
+
+    if (/^(?:what album is this|what(?:'s| is) the album)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'current_album', speechReply: 'Album lookup needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || !track.album) {
+        return { handled: true, actionName: 'current_album', speechReply: 'Nothing is playing, or the album is unknown.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'current_album', speechReply: `This is from the album ${track.album}.`, status: 'success', verified: true };
+    }
+
+    // Spoken current artist: "who is this" or "who is the artist" while music is playing.
+    if (/^(?:who is (?:this|singing|the artist)|what(?:'s| is) the artist)$/i.test(text.trim())) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+      if (!track || !track.artist) {
+        return { handled: true, actionName: 'current_artist', speechReply: 'Nothing is playing, or the artist is unknown.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'current_artist', speechReply: `This is ${track.artist}.`, status: 'success', verified: true };
     }
 
     // Answers that need no AI, so they come at once
@@ -1974,6 +2274,33 @@ export class JarvisVoiceAgent {
       };
     }
 
+    // Hide this song for a month: skips it in shuffle, mixes and radio for 30 days.
+    if (/\bhide (?:this|the) (?:song|track)\b|\bhide (?:it|this) for a month\b/i.test(lower)) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+      if (!track || !track.title) {
+        return { handled: true, actionName: 'hide_song', speechReply: 'Nothing is playing to hide, sir.', status: 'failure', verified: false };
+      }
+      const reply = hideCurrentSong(track.title, track.artist);
+      return { handled: true, actionName: 'hide_song', speechReply: reply, status: 'success', verified: true, data: { title: track.title } };
+    }
+
+    // Play a random song from the library: "play a random song", "play something random".
+    if (/\bplay (?:a |an )?random (?:song|track)\b|\bplay something random\b/i.test(lower)) {
+      if (!this.context.playTracks || !this.context.getMusicLibrary) {
+        return { handled: true, actionName: 'music_random', speechReply: 'A random song needs the Music Hub library, which is not available right now, sir.', status: 'failure', verified: false };
+      }
+      const library = filterHidden(this.context.getMusicLibrary());
+      if (!library.length) {
+        return { handled: true, actionName: 'music_random', speechReply: 'There is nothing to play in the library, sir.', status: 'failure', verified: false };
+      }
+      const pick = library[Math.floor(Math.random() * library.length)];
+      const played = await this.context.playTracks([pick]);
+      if (!played.ok) {
+        return { handled: true, actionName: 'music_random', speechReply: 'I picked a song, sir, but the Music Hub could not play it.', status: 'failure', verified: false };
+      }
+      return { handled: true, actionName: 'music_random', speechReply: `Playing a random song: ${cleanSpokenTitle(pick.title)}${pick.artist ? ' by ' + cleanSpokenTitle(pick.artist) : ''}.`, status: 'success', verified: true, data: { title: pick.title } };
+    }
+
     // "Play something like this", "recommend some music like this": similar tracks from the Music Hub library.
     // Before the music commands below, or "play something like this" would be heard as a search for that phrase.
     if (isRecommendRequest(lower)) {
@@ -2119,6 +2446,36 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'snooze_reminder', speechReply: 'Snoozing reminders is not available right now, sir.', status: 'failure', verified: false };
     }
 
+    // Spoken next reminder: "what is my next reminder" or "when is my next alarm".
+    if (/^(?:what(?:'s| is) my next (?:reminder|alarm)|when is my next (?:reminder|alarm))$/i.test(text.trim())) {
+      const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
+      return { handled: true, actionName: 'next_reminder', speechReply: formatNextReminderReply(nextReminder(reminders || [])), status: 'success', verified: true };
+    }
+
+    // Spoken relative time to next reminder: "how long until my next reminder".
+    if (/^(?:how long until my next reminder|when is my next reminder due)$/i.test(text.trim())) {
+      const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
+      return { handled: true, actionName: 'next_reminder_relative', speechReply: formatRelativeNextReminder(reminders || []), status: 'success', verified: true };
+    }
+
+    // Spoken count of pending reminders: "how many reminders do I have".
+    if (/^(?:how many reminders do I have|how many reminders)$/i.test(text.trim())) {
+      const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
+      return { handled: true, actionName: 'reminder_count', speechReply: formatReminderCount(countPendingReminders(reminders || [])), status: 'success', verified: true };
+    }
+
+    // Pause music for a spoken number of minutes: "pause for 5 minutes".
+    const pauseFor = /^(?:please\s+)?pause(?: the music)? for (\d+) minutes?$/i.exec(text.trim());
+    if (pauseFor) {
+      const mins = parseInt(pauseFor[1], 10);
+      if (mins > 0 && mins < 120) {
+        if (this.context.pauseMusic) this.context.pauseMusic();
+        setTimeout(() => { if (this.context.resumeMusic) this.context.resumeMusic(); }, mins * 60 * 1000);
+        return { handled: true, actionName: 'pause_for', speechReply: `Paused for ${mins} minutes, sir.`, status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'pause_for', speechReply: 'Please say a number of minutes between 1 and 120, sir.', status: 'failure', verified: false };
+    }
+
     // The play queue: "add Hello to the queue", "play Hello next", "what's next", "clear the queue".
     // Before "add this song to …" and the playlist builder, which would otherwise save to a playlist named "queue".
     const queueReq = parseQueueRequest(lower);
@@ -2224,6 +2581,30 @@ export class JarvisVoiceAgent {
       const count = await this.context.playLikedMix();
       if (count === 0) return { handled: true, actionName: 'play_liked', speechReply: 'You have no liked songs yet, sir.', status: 'failure', verified: false };
       return { handled: true, actionName: 'play_liked', speechReply: `Playing your ${count} liked song${count === 1 ? '' : 's'}, sir.`, status: 'success', verified: true, data: { count } };
+    }
+
+    // Like the current song: "like this song", "I like this".
+    if (/^(?:like this(?: song)?|i like this(?: song)?|like the current song)$/i.test(text.trim())) {
+      if (!this.context.likeCurrent) return { handled: true, actionName: 'like_current', speechReply: 'Liking songs needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const ok = this.context.likeCurrent();
+      if (!ok) return { handled: true, actionName: 'like_current', speechReply: 'Nothing is playing to like, sir.', status: 'failure', verified: false };
+      return { handled: true, actionName: 'like_current', speechReply: 'Liked this song, sir.', status: 'success', verified: true };
+    }
+
+    // Unlike the current song: "unlike this song", "I don't like this".
+    if (/^(?:unlike this(?: song)?|i don'?t like this(?: song)?|unlike the current song)$/i.test(text.trim())) {
+      if (!this.context.unlikeCurrent) return { handled: true, actionName: 'unlike_current', speechReply: 'Unliking songs needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const removed = this.context.unlikeCurrent();
+      if (!removed) return { handled: true, actionName: 'unlike_current', speechReply: 'This song was not liked, or nothing is playing, sir.', status: 'failure', verified: false };
+      return { handled: true, actionName: 'unlike_current', speechReply: 'Unliked this song, sir.', status: 'success', verified: true };
+    }
+
+    // How many liked songs: "how many liked songs do I have".
+    if (/^(?:how many liked songs(?: do i have)?|how many favorites(?: do i have)?)$/i.test(text.trim())) {
+      if (!this.context.getLikedCount) return { handled: true, actionName: 'liked_count', speechReply: 'Liked song count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const count = this.context.getLikedCount();
+      const reply = count === 0 ? 'You have no liked songs.' : `You have ${count} liked song${count === 1 ? '' : 's'}.`;
+      return { handled: true, actionName: 'liked_count', speechReply: reply, status: 'success', verified: true };
     }
 
     // Playback speed by voice: "play at 1.5x", "slow down", "speed up", "normal speed", "what speed is this".
@@ -2752,7 +3133,7 @@ export function normalizeCommandText(text: string): string {
 // Skip and snooze amounts in digits or words ("30", "thirty", "twenty-five"), from the dice number words.
 const SEEK_UNIT = String.raw`seconds?|secs?|s|minutes?|mins?`;
 const SEEK_AHEAD = new RegExp(String.raw`^(?:skip(?: ahead| forward)?|go forward|jump ahead|forward)\s+(${SPOKEN_COUNT})\s*(${SEEK_UNIT})?$`);
-const SEEK_BACK = new RegExp(String.raw`^(?:go back|skip back|back)\s+(${SPOKEN_COUNT})\s*(${SEEK_UNIT})?$`);
+const SEEK_BACK = new RegExp(String.raw`^(?:go back|skip back|back|rewind)\s+(${SPOKEN_COUNT})\s*(${SEEK_UNIT})?$`);
 const SNOOZE = new RegExp(String.raw`^snooze(?: (?:it|that|this|the reminder|my reminder))?(?: for)?(?: (${SPOKEN_COUNT}) minutes?)?$`);
 
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, 'forty five': 45, fifty: 50, sixty: 60, ninety: 90, half: 0.5 };
@@ -2769,6 +3150,8 @@ const VOLUME_DOWN = new RegExp(`^(?:turn (?:it|${VOLUME_THING}) down|turn down $
 const VOLUME_MUTE = new RegExp(`^(?:mute|silence)(?: it| ${VOLUME_THING})?$`);
 const VOLUME_UNMUTE = new RegExp(`^unmute(?: it| ${VOLUME_THING})?$`);
 const VOLUME_SET = new RegExp(`^(?:(?:set|put|turn|make|change) )?${VOLUME_THING.replace('volume|', '')}? ?volume (?:(?:up|down) )?(?:to |at )?(\\d{1,3})(?: ?(?:percent|%))?$`);
+// Also accept the bare "volume 40" or "volume 40 percent" as a set.
+const VOLUME_BARE = new RegExp(`^volume (\\d{1,3})(?: ?(?:percent|%))?$`);
 
 /** "Can you please turn it up, please" is "turn it up": the polite words around a short request. */
 function withoutPoliteWords(said: string): string {
@@ -2785,7 +3168,7 @@ export function parseVolumeRequest(lower: string): VolumeRequest | null {
   if (VOLUME_DOWN.test(said)) return { kind: 'down' };
   if (VOLUME_MUTE.test(said)) return { kind: 'mute' };
   if (VOLUME_UNMUTE.test(said)) return { kind: 'unmute' };
-  const set = VOLUME_SET.exec(said);
+  const set = VOLUME_SET.exec(said) || VOLUME_BARE.exec(said);
   if (set) return { kind: 'set', level: Math.min(100, Number(set[1])) };
   // "louder by 20%", "turn the volume down by 20 percent", "decrease the volume by 10": down is a negative percent.
   const rel = said.match(/^(?:(?:make it |turn it |turn (?:the )?volume )?(louder|up|quieter|softer|down) by |(increase|raise|decrease|lower) (?:the )?volume by |volume (up|down) by )(\d{1,3})(?: ?(?:percent|%))?$/);

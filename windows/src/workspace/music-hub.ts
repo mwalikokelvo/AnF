@@ -3741,6 +3741,25 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     render();
     return liked.length;
   },
+  /** Kevo's "like this song": adds the current track to favorites if not already there. Returns true if a current track exists. */
+  likeCurrent: (): boolean => {
+    if (!current) return false;
+    if (!prefs.favorites.includes(current.id)) {
+      prefs.favorites.push(current.id);
+      save();
+    }
+    return true;
+  },
+  /** Kevo's "unlike this song": removes the current track from favorites. Returns true if it was removed. */
+  unlikeCurrent: (): boolean => {
+    if (!current) return false;
+    const before = prefs.favorites.length;
+    prefs.favorites = prefs.favorites.filter(id => id !== current.id);
+    if (prefs.favorites.length !== before) save();
+    return prefs.favorites.length !== before;
+  },
+  /** Kevo's "how many liked songs": count of favorites. */
+  getLikedCount: (): number => prefs.favorites.length,
   /** Kevo's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
   changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}|{kind:'relative';percent:number}|{kind:'half'}):number=>{
    if(change.kind==='mute'||change.kind==='unmute'){
@@ -3760,12 +3779,13 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    mute.setAttribute('aria-pressed','false');mute.textContent='Mute';volumeLabel.textContent=Math.round(level*100)+'%';save();
    return Math.round(level*100);
   },
+  getVolume:():number=> audio.muted ? 0 : Math.round(prefs.volume*100),
   getState:()=>playbackState,
   getError:()=>playbackError,
   step,
   getCurrentTrack: () =>
     current && playbackState !== 'idle' && playbackState !== 'ended' && playbackState !== 'error'
-      ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre }
+      ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre, duration: duration(), position: audio.currentTime || 0 }
       : null,
   /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
   seekRelative: (seconds: number): boolean => {

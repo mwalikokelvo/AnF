@@ -388,11 +388,19 @@ const jarvisActionContext: JarvisActionContext = {
     seekToStart: () => musicHub.seekToStart(),
     getMusicLibrary: () => musicHub.getLibraryTracks?.() ?? [],
     setMusicVolume:change=>musicHub.changeVolume(change),
+    getMusicVolume:()=>musicHub.getVolume(),
     // Weather (Open-Meteo, sent the city) and online lookups (Wikipedia, dictionary, currency rates and the rest) are on
     // by default, the owner's choice of 22 Nov 2026. "turn off weather" / "turn off online lookups" stores '0' and stops them.
     weatherEnabled:kevoWeather.get,
     setWeatherEnabled:kevoWeather.set,
-    useFahrenheit:()=>/-US$/i.test(navigator.language),
+    useFahrenheit:()=>{
+      try {
+        const stored = localStorage.getItem('anf-kevo-use-fahrenheit');
+        if (stored === '1') return true;
+        if (stored === '0') return false;
+      } catch {}
+      return /-US$/i.test(navigator.language);
+    },
     onlineLookupsEnabled:kevoOnline.get,
     setOnlineLookupsEnabled:kevoOnline.set,
     // Weather from Open-Meteo, only when asked. No place named: the last place asked about, kept on this device.
@@ -401,7 +409,7 @@ const jarvisActionContext: JarvisActionContext = {
      let saved:string|null=null;try{saved=localStorage.getItem(key);}catch{/* No saved place. */}
      const where=place?.trim()||saved;
      if(!where)return null;
-     const summary=await fetchWeather(where,{fahrenheit:/-US$/i.test(navigator.language),day});
+     const summary=await fetchWeather(where,{fahrenheit: (typeof localStorage !== 'undefined' && localStorage.getItem('anf-kevo-use-fahrenheit') === '1') || (localStorage.getItem('anf-kevo-use-fahrenheit') !== '0' && /-US$/i.test(navigator.language)), day});
      try{localStorage.setItem(key,where);}catch{/* Next time Kevo asks again. */}
      return summary;
     },
@@ -432,6 +440,9 @@ const jarvisActionContext: JarvisActionContext = {
     clearQueue:()=>musicHub.clearQueue(),
     setPlaybackSpeed:(change)=>musicHub.setPlaybackSpeed(change),
     playLikedMix: () => musicHub.playLikedMix(),
+    likeCurrent: () => musicHub.likeCurrent?.() ?? false,
+    unlikeCurrent: () => musicHub.unlikeCurrent?.() ?? false,
+    getLikedCount: () => musicHub.getLikedCount?.() ?? 0,
     getPreviousTrack: () => musicHub.getPreviousTrack(),
 
 
