@@ -632,7 +632,9 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
 
     listener.onWakeWord = (word: string) => {
       if (!clipWakeDetected) {
-        clipKeyword = word;
+        // Emitters only pass a KWS label or greeting + configured wake word;
+        // clamp anyway so a transcript can never land in the report.
+        clipKeyword = word.length <= 32 && word.trim().split(/\s+/).length <= 3 ? word : '';
         wakeAtMs = Date.now();
       }
       clipWakeDetected = true;
@@ -671,7 +673,7 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
         kind: clip.kind,
         detected: clipWakeDetected,
         ...(clipWakeDetected
-          ? { keyword: clipKeyword, latencyMs: Math.max(0, wakeAtMs - startMs) }
+          ? { ...(clipKeyword ? { keyword: clipKeyword } : {}), latencyMs: Math.max(0, wakeAtMs - startMs) }
           : {}),
       });
     }
