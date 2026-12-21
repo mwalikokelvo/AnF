@@ -127,6 +127,7 @@ describe('Ctrl+K online gate', () => {
     assert.ok(studio.includes("action('Search streaming and radio online',searchOnline)"), 'online is an explicit button');
     assert.equal((studio.match(/\{online:true\}/g) || []).length, 1, 'only the button handler asks for online');
     assert.ok(studio.includes('if(!onlineLookupsEnabled()){status.textContent=ONLINE_LOOKUPS_OFF;return;}'), 'the button refuses while lookups are off');
+    assert.ok(studio.includes("onlineFor='';mediaHits=hits;mediaFor=q;"), 'local results for a new query reset the online marker, so returning to an earlier query cannot strand it');
     const body = hub.slice(hub.indexOf('universalSearch: async'));
     assert.ok(body.includes('fetchOnlineUniversal(options, onlineLookupsEnabled(),'), 'the hub routes streaming and radio through the gate');
     assert.ok(!/await (searchMultiSource|searchRadioStations)\(/.test(body), 'no direct online call left in universalSearch');
