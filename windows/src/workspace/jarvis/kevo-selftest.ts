@@ -172,6 +172,19 @@ export async function defaultPlayClip(filename: string): Promise<void> {
 
 const defaultSleep = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
 
+/**
+ * How long a clip's listener stays attached after playback ends.
+ * From measurement plus headroom (2026-12-21 per-clip run, same models/config):
+ * 11 of 19 wake hits arrived 21-183 ms AFTER the clip ended, because keyword
+ * spotting decodes in ~320 ms steps. Closing the clip at playback end credited
+ * those wakes to the NEXT clip and manufactured a false wake on lookalike-01;
+ * clean audio scored 11-15/20 as-is and 20/20, 0 false, with a 600 ms wait.
+ * 700 ms = 183 ms latest hit + one ~320 ms decode step + ~200 ms for the
+ * speakers-to-microphone path and CPU lag on the 8 GB laptop. 40 clips, so
+ * the whole self-test grows by 28 s. Thresholds and hearing are untouched.
+ */
+const CLIP_SETTLE_MS = 700;
+
 /** Long enough to still be speaking 2 s in, so Check 5 can press Stop mid-sentence. */
 const STOP_CHECK_REPLY =
   'Black holes are regions of spacetime where gravity is so strong that nothing, including light or other electromagnetic waves, has enough energy to escape it. ' +
@@ -651,13 +664,24 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
       // Play audio
       await play(clip.file);
 
+      // Keep this clip's listener attached while late wake/ASR events land,
+      // or they are credited to the next clip. See CLIP_SETTLE_MS.
+      const settleStartMs = Date.now();
+      await sleep(CLIP_SETTLE_MS);
+      const settleEndMs = Date.now();
+
       // If recognized, dispatch through agent in dryRun mode
       if (clipHeardText) {
         const actionResult = await agent.processVoiceInput(clipHeardText);
         clipActionName = actionResult.actionName;
         clipReply = actionResult.speechReply;
         if (heardAtMs > 0) {
-          heardToReplyMs = Math.max(1, Date.now() - heardAtMs);
+          // The settle is harness time, not reply time: subtract the part of it
+          // after the final landed, or a 700 ms wait eats the 1.5 s reply budget.
+          heardToReplyMs = Math.max(
+            1,
+            Date.now() - heardAtMs - Math.max(0, settleEndMs - Math.max(heardAtMs, settleStartMs)),
+          );
         }
       }
     } catch (err) {
