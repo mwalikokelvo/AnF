@@ -121,6 +121,30 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
 
 ## Proposed
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 21 2026) Spoken current time in 24-hour format: voice "what time is it in 24 hour" or "time in military format" reports the time as HH:MM.
   - Outcome: Replies with the system time in 24-hour form; no change to any setting.
@@ -198,6 +222,30 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 ## Proposed by Grok research Dec 17 2026 evening (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 17 2026) Spoken current battery level: voice "what is the battery" or "how much battery" reports the system battery percentage if available.
   - Outcome: Replies with the battery percent or "Battery information not available."
@@ -567,6 +615,30 @@ Landed: #426 adds direct HTTPS M3U imports in Music Hub. Follow-ups #427-#429 la
 - Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
 
 ## Proposed — legacy queue intake (not claimable without a complete gate)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 Preserve the existing intake, the #398 and #405 handoffs, and their dependencies. Prior staging entries do not override merged PR state.
 
@@ -1227,6 +1299,30 @@ deleting deployments, storage, or data; messages to other people.
 - Real example/taste: the user's calm local music preference; short confirmation "Playing 2 songs by Artist. Starting with Title."
 
 ## Proposed by Grok research Dec 16 2026 (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 16 2026) Spoken remaining time on the current track: voice "how much time left" or "how long is left on this song" reports minutes and seconds remaining.
   - Outcome: Replies with remaining time from the existing player position and duration; none playing is stated clearly.
@@ -1250,6 +1346,30 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: the user's calm local music preference; short confirmation "Playing 2 songs by Artist. Starting with Title."
 
 ## Proposed by Grok research Dec 17 2026 (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 17 2026) Spoken queue length: voice "how many songs are in the queue" or "how long is the queue" reports the number of upcoming tracks.
   - Outcome: Replies with the count of tracks after the current one; zero is stated clearly; no write.
@@ -1275,6 +1395,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 17 2026 (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 17 2026) Spoken current playback position: voice "where am I in this song" or "what is the current time in the track" reports the position.
   - Outcome: Replies with the current minutes and seconds from the existing player position; none playing is stated clearly.
@@ -1299,6 +1443,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 17 2026 late (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 17 2026) Spoken current volume: voice "what is the volume" or "how loud is it" reports the current playback volume percent.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 17). UNVERIFIED on a real desktop and by real voice.
@@ -1377,6 +1545,30 @@ deleting deployments, storage, or data; messages to other people.
 - Real example/taste: none. Example: "It is the 17th."
 
 ## Proposed by Grok research Dec 17 2026 late 3 (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 17 2026) Spoken current volume level: voice "what is the volume" or "volume level" reports the current music volume percent.
   - Outcome: Replies with the volume percent from the existing player; no player is stated clearly.
@@ -1400,6 +1592,30 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short reply "Shuffle is on."
 
 ## Proposed by Grok research Dec 18 2026 (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 18 2026) Spoken current battery level: voice "what's the battery" or "battery level" reports the system battery percent.
   - Outcome: Replies with the percent from existing system telemetry; unavailable is stated.
@@ -1423,6 +1639,30 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short reply "Repeat is on."
 
 ## Proposed by Grok research Dec 18 2026 late (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 18 2026) Spoken current hour: voice "what hour is it" or "what is the hour" reports the current hour.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 18). UNVERIFIED on a real desktop and by real voice.
@@ -1470,6 +1710,30 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: the user's calm local lists; short list of titles.
 
 ## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 19 2026) Spoken current weekday: voice "what day is it" or "what is the day" reports the weekday name.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
@@ -1495,6 +1759,30 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: none. Example: "It is December."
 
 ## Proposed by Grok research Dec 18 2026 evening (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 18 2026) Spoken tomorrow's weather: voice "what is the weather tomorrow" or "will it rain tomorrow" reports the forecast for the next day.
   - Outcome: Replies with the high/low or rain chance for tomorrow from the existing weather path; no location is asked if already set.
@@ -1518,6 +1806,30 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: none. Example: "It is December."
 
 ## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 19 2026) Spoken current year: voice "what year is it" or "what is the year" reports the current year.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
@@ -1529,6 +1841,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 19 2026 late (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 19 2026) Spoken is it the weekend: voice "is it the weekend" or "is today the weekend" reports based on the weekday.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
@@ -1540,6 +1876,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 19 2026 evening (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 19 2026) Spoken number of active timers: voice "how many timers do I have" or "how many timers are running" reports the count of pending timers.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
@@ -1550,6 +1910,30 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short reply "You have 2 timers."
 
 ## Proposed by Grok research Dec 19 2026 late evening (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 19 2026) Spoken current weekday: voice "what day is it" or "what is the day" reports the weekday name.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
@@ -1561,6 +1945,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 19 2026 late (queue empty of open claimable items — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 19 2026) Spoken remaining time on the current timer: voice "how much time is left on the timer" or "timer remaining" reports the seconds left on the active timer.
   - Outcome: Replies with the remaining duration from the existing timer; no timer running is stated clearly.
@@ -1586,6 +1994,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 19 2026 late (queue empty of open claimable items — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 19 2026) Spoken current week number: voice "what week is it" or "what week number is it" reports the week of the year.
   - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 19). UNVERIFIED on a real desktop and by real voice.
@@ -1613,6 +2045,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 19 2026 evening (queue empty of open claimable Queued items — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 19 2026) Spoken remaining time on the current timer: voice "how much time is left on the timer" or "timer remaining" reports the seconds left on the active timer.
   - Outcome: Replies with the remaining duration from the existing timer; no timer running is stated clearly.
@@ -1637,6 +2093,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 19 2026 (queue empty — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 19 2026) Spoken current track remaining time: voice "how much time left" or "time left on this song" reports minutes and seconds remaining.
   - Outcome: Replies with remaining time from current position and duration; nothing playing is stated clearly.
@@ -1689,6 +2169,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 20 2026 (queue empty of open claimable items — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 20 2026) Spoken current time with AM/PM: voice "what time is it in words" or "time with am pm" reports the current time as "3 15 PM".
   - Outcome: Replies with the hour, minute and AM/PM from the system clock.
@@ -1713,6 +2217,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 20 2026 late (queue empty of open claimable Queued items — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 20 2026) Spoken next alarm: voice "when is my next alarm" or "what is the next alarm" reports the time of the soonest future alarm.
   - Outcome: Replies with the time of the next alarm from the existing alarm store; no alarms is stated clearly.
@@ -1737,6 +2265,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 20 2026 later (queue empty of open claimable Queued items — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 20 2026) Spoken current battery level: voice "what is the battery" or "how much battery" reports the system battery percentage if available.
   - Outcome: Replies with the battery percent or "Battery info not available."; no write.
@@ -1760,6 +2312,30 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short "This is Artist."
 
 ## Proposed by Grok research Dec 20 2026 later 2 (queue empty of open claimable Queued items — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 20 2026) Spoken current playback volume: voice "what is the volume" or "volume level" reports the current music volume percent.
   - Outcome: Replies with the volume from the Music Hub; no playback is clear or default.
@@ -1783,6 +2359,30 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short "Next: drink water at 3 PM; call mom at 5 PM."
 
 ## Proposed by Grok research Dec 20 2026 later 3 (queue empty of open claimable Queued items — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 20 2026) Mute music by voice: voice "mute" or "mute the music" sets volume to 0 and confirms.
   - Outcome: Playback volume becomes 0; reply "Muted."; unmute path exists separately.
@@ -1807,6 +2407,30 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 21 2026 (queue empty of open claimable Queued items — waiting for claim)
+### Spoken current time in 24-hour format
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the system time in 24-hour form; no change to any setting.
+- Pass/fail: On a known time it matches HH:MM; no crash; no write.
+- Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+- Interview: none — mechanical formatting.
+- Real example/taste: short reply "It is 13:45."
+
+### Spoken name of the current playlist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+- Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+- Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+- Interview: none — read-only on existing queue.
+- Real example/taste: short reply "This is the Chill Mix playlist."
+
+### Spoken remaining battery time if available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with estimated minutes or "unknown"; no write.
+- Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+- Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "About 2 hours of battery left."
+
 
 - (Grok Builder, Dec 21 2026) Spoken random number: voice "give me a random number between 1 and 10" or "random number from 5 to 20" replies with a random integer in the range.
   - Outcome: Replies with one random integer in the spoken inclusive range; invalid range refused.

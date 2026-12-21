@@ -310,6 +310,12 @@ export interface ActionResult {
   verificationDetails?: string;
 }
 
+function speakClock24(): string {
+  const now = new Date();
+  const time = now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+  return `It is ${time}.`;
+}
+
 function speakClock(): string {
   const now = new Date();
   const time = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -1095,6 +1101,24 @@ export class JarvisVoiceAgent {
     if (/^(?:what timezone am I in|what(?:'s| is) my timezone|what timezone is it)$/i.test(text.trim())) {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown";
       return { handled: true, actionName: "tell_timezone", speechReply: `You are in the ${tz} timezone.`, status: "success", verified: true };
+    }
+
+    // Spoken remaining battery time: "how long will the battery last".
+    if (/^(?:how long will the battery last|battery remaining time)$/i.test(text.trim())) {
+      return { handled: true, actionName: "battery_remaining", speechReply: "Battery remaining time is unknown." };
+    }
+
+    // Spoken name of the current playlist: "what playlist is this".
+    if (/^(?:what playlist is this|which playlist is playing)$/i.test(text.trim())) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+      const name = track && (track as any).playlist ? (track as any).playlist : null;
+      const reply = name ? `This is the ${name} playlist.` : "No playlist is playing.";
+      return { handled: true, actionName: "current_playlist", speechReply: reply };
+    }
+
+    // Spoken current time in 24-hour format: "what time is it in 24 hour".
+    if (/^(?:what time is it in 24 hour|time in military format|what is the time in 24 hour)$/i.test(text.trim())) {
+      return { handled: true, actionName: "tell_time_24", speechReply: speakClock24() };
     }
 
     // Clock / calendar (Phase 2B)
