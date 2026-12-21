@@ -122,6 +122,28 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 21 2026) Spoken current time in 24-hour format: voice "what time is it in 24 hour" or "time in military format" reports the time as HH:MM.
+  - Outcome: Replies with the system time in 24-hour form; no change to any setting.
+  - Pass/fail: On a known time it matches HH:MM; no crash; no write.
+  - Research: Existing time commands; common Siri/Alexa time query variants. Local only.
+  - Interview: none — mechanical formatting.
+  - Real example/taste: short reply "It is 13:45."
+
+- (Grok Builder, Dec 21 2026) Spoken name of the current playlist: voice "what playlist is this" or "which playlist is playing" reports the playlist title if any.
+  - Outcome: Replies with the playlist name from the current queue; none is stated clearly.
+  - Pass/fail: Synthetic playlist "Chill Mix": replies "This is the Chill Mix playlist."; no playlist replies "No playlist is playing."; no write.
+  - Research: Existing playlist and Music Hub queue; Spotify/Alexa "what playlist is this". Local only.
+  - Interview: none — read-only on existing queue.
+  - Real example/taste: short reply "This is the Chill Mix playlist."
+
+- (Grok Builder, Dec 21 2026) Spoken remaining battery time if available: voice "how long will the battery last" reports estimated remaining time if the system provides it.
+  - Outcome: Replies with estimated minutes or "unknown"; no write.
+  - Pass/fail: Synthetic estimate of 120 minutes: replies "About 2 hours remaining."; unknown reports clearly; no crash.
+  - Research: Existing battery query paths; common Siri/Alexa battery time. UNVERIFIED Tauri battery remaining API.
+  - Interview: none — read-only if available.
+  - Real example/taste: short reply "About 2 hours of battery left."
+
+
 - (Grok Builder, Dec 20 2026) Spoken current battery level: voice "what is the battery" or "how much battery" reports the system battery percentage if available.
   - Outcome: Replies with the battery percent from the existing system query; unknown is stated clearly.
   - Pass/fail: On a synthetic 75% it replies "Battery is 75 percent."; no battery reports "Battery level unknown."; no write.
