@@ -69,6 +69,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Spoken count of habits
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 20). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the number of habits; zero is stated clearly.
+- Pass/fail: After adding two habits the command reports a number at least 2; empty reports none; no write.
+- Research: Existing listHabits in kevo-habits.ts; no current count-only voice path. Common voice assistant list query.
+- Interview: none — read-only on existing local habits.
+- Real example/taste: short reply "You have 2 habits."
+
+
 ### Spoken count of shopping list items
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 20). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the number of items on the shopping list; empty is stated clearly.

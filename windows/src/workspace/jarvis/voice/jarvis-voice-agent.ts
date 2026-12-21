@@ -1386,6 +1386,14 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'shopping_count', speechReply: reply, status: 'success', verified: true, data: { count: n } };
     }
 
+
+    // Spoken count of habits: "how many habits do I have" or "how many habits are there".
+    if (/\bhow many habits? (?:do i have|are there)\b/i.test(lower)) {
+      const n = listHabits().length;
+      const reply = n === 0 ? 'You have no habits, sir.' : `You have ${n} habit${n === 1 ? '' : 's'}, sir.`;
+      return { handled: true, actionName: 'habit_count', speechReply: reply, status: 'success', verified: true, data: { count: n } };
+    }
+
     // Answers that need no AI, so they come at once
     const quick = this.quickAnswer(text);
     if (quick) return quick;
