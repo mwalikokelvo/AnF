@@ -94,7 +94,7 @@ import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubso
 import {parseM3u,serializeM3u} from './m3u';
 import {fetchM3uSource,isHlsStream,searchChannels,M3U_PRESETS,presetCounts,type M3uPresetId,type M3uSource} from './m3u-source';
 import {searchRadioStations,getTopRadioStations,getRadioStationsByTag,POPULAR_RADIO_TAGS,type RadioStation} from './radio';
-import {streamHitKind,type UniversalHit} from './universal-search';
+import {fetchOnlineUniversal,streamHitKind,type UniversalHit,type UniversalSearchOptions} from './universal-search';
 import {searchAudius,trendingAudius,type AudiusTrack} from './audius';
 import {listAvailableMixes,generateSmartMix,exportMixToM3u} from './smart-mix';
 import {needsRustFetch,loadRemoteAudio} from './stream-source';
@@ -4011,10 +4011,12 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    return { ok: true, count: list.length };
   },
   /**
-   * Ctrl+K universal search (user approved Dec 14): the library, playlists, subscribed podcasts, live radio and every
-   * streaming source searchMultiSource covers. Each hit plays in place; the caller groups and ranks them.
+   * Ctrl+K universal search (user approved Dec 14): the library, playlists and subscribed podcasts on this
+   * device by default, so typing a note search never sends the query anywhere. Live radio and every streaming
+   * source searchMultiSource covers join in only when the caller explicitly passes online and the user has
+   * online lookups on. Each hit plays in place; the caller groups and ranks them.
    */
-  universalSearch: async (query: string): Promise<UniversalHit[]> => {
+  universalSearch: async (query: string, options?: UniversalSearchOptions): Promise<UniversalHit[]> => {
    const q = query.trim(), needle = q.toLocaleLowerCase();
    if (!q) return [];
    const has = (...parts: (string | undefined)[]) => parts.some((p) => !!p && p.toLocaleLowerCase().includes(needle));
@@ -4038,17 +4040,16 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     episodes++;
     hits.push({ kind: 'podcast', title: ep.title, subtitle: f.title, source: 'podcast', id: 'podcast:' + ep.id, play: () => playPodcastEpisode(ep, f) });
    }
-   const [streams, stations] = await Promise.allSettled([
-    searchMultiSource(q, { service: 'all', limit: 30 }),
-    onlineLookupsEnabled() ? searchRadioStations(q, 8) : Promise.resolve([] as RadioStation[]),
-   ]);
-   if (streams.status === 'fulfilled') for (const m of streams.value) {
+   const { streams, stations } = await fetchOnlineUniversal(options, onlineLookupsEnabled(),
+    () => searchMultiSource(q, { service: 'all', limit: 30 }),
+    () => searchRadioStations(q, 8));
+   for (const m of streams) {
     hits.push({ kind: streamHitKind(m.source), title: m.title, subtitle: m.artist, source: m.source || 'custom', id: m.id, play: async () => {
      try { await playNow(await resolveStreamingTrack(m)); }
      catch (err) { report(describeStreamError(err)); }
     } });
    }
-   if (stations.status === 'fulfilled') for (const r of stations.value) {
+   for (const r of stations) {
     hits.push({ kind: 'radio', title: r.name, subtitle: [r.country, r.tags[0]].filter(Boolean).join(' · '), source: 'radio', id: r.id, play: () => playRadio(r) });
    }
    return hits;
