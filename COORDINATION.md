@@ -1732,3 +1732,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing reminder store. Alexa list reminders. Local only.
   - Interview: none — read-only.
   - Real example/taste: short "Next: drink water at 3 PM; call mom at 5 PM."
+
+## Proposed by Grok research Dec 20 2026 later 3 (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 20 2026) Mute music by voice: voice "mute" or "mute the music" sets volume to 0 and confirms.
+  - Outcome: Playback volume becomes 0; reply "Muted."; unmute path exists separately.
+  - Pass/fail: Synthetic current 60%: after mute is 0 and replies; no track is clear; no other change.
+  - Research: Existing volume setter in music-hub.ts. Common Alexa/Siri mute. Local only. Sources: Alexa command lists 2026, Spotify voice.
+  - Interview: none — reversible by unmute or set volume.
+  - Real example/taste: the user's calm local music; short "Muted."
+
+- (Grok Builder, Dec 20 2026) Unmute music by voice: voice "unmute" or "unmute the music" restores the previous non-zero volume or a default and confirms.
+  - Outcome: Volume returns to last non-zero or 50; reply "Unmuted."; if already unmuted clear.
+  - Pass/fail: After mute, unmute restores; already unmuted replies "Already unmuted."; no crash.
+  - Research: Existing volume; common. Local only.
+  - Interview: none — reversible.
+  - Real example/taste: short "Unmuted."
+
+- (Grok Builder, Dec 20 2026) Spoken current song progress: voice "how far into the song" or "what percent of the song" reports the percent played of the current track.
+  - Outcome: Replies with percent from player position and duration; no track is clear.
+  - Pass/fail: Synthetic 45% : "45 percent through the song."; no track "Nothing is playing."; no write.
+  - Research: Existing track position in music player. Common player status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short "45 percent through the song."
