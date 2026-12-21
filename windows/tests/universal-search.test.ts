@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { sourceTier, rankAdFreeFirst, groupUniversalHits, streamHitKind, sourceLabel, UNIVERSAL_GROUPS, type UniversalHit } from '../src/workspace/universal-search.js';
+import { sourceTier, rankAdFreeFirst, groupUniversalHits, streamHitKind, sourceLabel, fetchOnlineUniversal, UNIVERSAL_GROUPS, type UniversalHit } from '../src/workspace/universal-search.js';
 import { SpotubeStreamService, type StreamTrackMetadata } from '../src/workspace/streaming-provider.js';
 
 const hit = (kind: UniversalHit['kind'], title: string, source: string): UniversalHit => ({ kind, title, source, play: () => undefined });
@@ -71,14 +71,64 @@ describe('Ctrl+K wiring', () => {
   const main = readFileSync(new URL('../src/workspace/main.ts', import.meta.url), 'utf8');
   const hub = readFileSync(new URL('../src/workspace/music-hub.ts', import.meta.url), 'utf8');
   test('the Search & commands box groups notes with the Music Hub results and plays them in place', () => {
-    assert.match(studio, /media\?:\(query:string\)=>Promise<UniversalHit\[\]>/);
+    assert.match(studio, /media\?:\(query:string,options\?:UniversalSearchOptions\)=>Promise<UniversalHit\[\]>/);
     assert.match(studio, /groupUniversalHits\(\[\.\.\.\(mediaFor===q\?mediaHits:\[\]\),\.\.\.notes\]\)/);
-    assert.match(main, /media:q=>musicHub\.universalSearch\(q\)/);
+    assert.match(main, /media:\(q,options\)=>musicHub\.universalSearch\(q,options\)/);
   });
   test('the hub searches the library, playlists, podcasts, radio and every streaming source', () => {
     const body = hub.slice(hub.indexOf('universalSearch: async'));
     for (const part of ['for (const t of tracks)', 'for (const p of playlists)', 'for (const f of feeds)', "searchMultiSource(q, { service: 'all'", 'searchRadioStations(q', 'playRadio(r)', 'playPodcastEpisode(ep, f)', 'startPlaylist(p)', 'resolveStreamingTrack(m)']) {
       assert.ok(body.includes(part), part);
     }
+  });
+});
+
+describe('Ctrl+K online gate', () => {
+  const spies = () => {
+    let streams = 0, radio = 0;
+    return {
+      counts: () => [streams, radio],
+      searchStreams: async () => { streams++; return ['stream']; },
+      searchRadio: async () => { radio++; return ['station']; },
+    };
+  };
+
+  test('the typing/local path makes zero online calls, lookups on or off', async () => {
+    for (const options of [undefined, {}, { online: false }]) {
+      for (const enabled of [true, false]) {
+        const spy = spies();
+        assert.deepEqual(await fetchOnlineUniversal(options, enabled, spy.searchStreams, spy.searchRadio), { streams: [], stations: [] });
+        assert.deepEqual(spy.counts(), [0, 0], JSON.stringify(options) + ' enabled=' + enabled);
+      }
+    }
+  });
+
+  test('an explicit online search still makes zero online calls while online lookups are off', async () => {
+    const spy = spies();
+    assert.deepEqual(await fetchOnlineUniversal({ online: true }, false, spy.searchStreams, spy.searchRadio), { streams: [], stations: [] });
+    assert.deepEqual(spy.counts(), [0, 0]);
+  });
+
+  test('an explicit online search with lookups on calls streaming and radio once each', async () => {
+    const spy = spies();
+    assert.deepEqual(await fetchOnlineUniversal({ online: true }, true, spy.searchStreams, spy.searchRadio), { streams: ['stream'], stations: ['station'] });
+    assert.deepEqual(spy.counts(), [1, 1]);
+  });
+
+  test('a failing online source drops out without losing the other', async () => {
+    const found = await fetchOnlineUniversal({ online: true }, true, async () => { throw new Error('down'); }, async () => ['station']);
+    assert.deepEqual(found, { streams: [], stations: ['station'] });
+  });
+
+  test('wiring: typing asks for local only, online is asked for in exactly one place, behind the hub gate', () => {
+    const studio = readFileSync(new URL('../src/workspace/studio.ts', import.meta.url), 'utf8');
+    const hub = readFileSync(new URL('../src/workspace/music-hub.ts', import.meta.url), 'utf8');
+    assert.ok(studio.includes('media(q,{online:false})'), 'the debounce while typing is local only');
+    assert.ok(studio.includes("action('Search streaming and radio online',searchOnline)"), 'online is an explicit button');
+    assert.equal((studio.match(/\{online:true\}/g) || []).length, 1, 'only the button handler asks for online');
+    assert.ok(studio.includes('if(!onlineLookupsEnabled()){status.textContent=ONLINE_LOOKUPS_OFF;return;}'), 'the button refuses while lookups are off');
+    const body = hub.slice(hub.indexOf('universalSearch: async'));
+    assert.ok(body.includes('fetchOnlineUniversal(options, onlineLookupsEnabled(),'), 'the hub routes streaming and radio through the gate');
+    assert.ok(!/await (searchMultiSource|searchRadioStations)\(/.test(body), 'no direct online call left in universalSearch');
   });
 });

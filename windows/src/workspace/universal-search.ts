@@ -48,3 +48,27 @@ const SOURCE_LABELS: Record<string, string> = {
 export function sourceLabel(source: string): string {
   return SOURCE_LABELS[source] || source;
 }
+
+/** Ctrl+K search scope. Online is opt-in per call: typing must never send the query anywhere. */
+export type UniversalSearchOptions = { online?: boolean };
+
+/**
+ * The only network leg of universal search. Runs the streaming and radio
+ * lookups solely when the caller explicitly asked for online results AND
+ * the user has online lookups on; otherwise the lookup functions are not
+ * called at all, so the query stays on this device. A failing source drops
+ * out without losing the other.
+ */
+export async function fetchOnlineUniversal<S, R>(
+  options: UniversalSearchOptions | undefined,
+  lookupsEnabled: boolean,
+  searchStreams: () => Promise<S[]>,
+  searchRadio: () => Promise<R[]>,
+): Promise<{ streams: S[]; stations: R[] }> {
+  if (!options?.online || !lookupsEnabled) return { streams: [], stations: [] };
+  const [streams, stations] = await Promise.allSettled([searchStreams(), searchRadio()]);
+  return {
+    streams: streams.status === 'fulfilled' ? streams.value : [],
+    stations: stations.status === 'fulfilled' ? stations.value : [],
+  };
+}
