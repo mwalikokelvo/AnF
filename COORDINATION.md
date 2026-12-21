@@ -69,6 +69,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Spoken count of shopping list items
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 20). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the number of items on the shopping list; empty is stated clearly.
+- Pass/fail: After adding two items the command reports a number at least 2; empty reports none; no write.
+- Research: Existing shopping list store in kevo-shopping.ts; no current count-only voice path. Common voice assistant list query.
+- Interview: none — read-only on existing local list.
+- Real example/taste: short reply "You have 2 items on your shopping list."
+
+
 ### Spoken count of alarms
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 20). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the number of set alarms; zero is stated clearly.

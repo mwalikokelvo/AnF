@@ -86,6 +86,7 @@ import {
   listShoppingList,
   clearShoppingList,
   removeFromShoppingList,
+  getShoppingListCount,
 } from './kevo-shopping';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow, getAlarms } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList, getTodoItems } from './kevo-todo-list';
@@ -1375,6 +1376,14 @@ export class JarvisVoiceAgent {
       const n = alarms.length;
       const reply = n === 0 ? 'You have no alarms, sir.' : `You have ${n} alarm${n === 1 ? '' : 's'}, sir.`;
       return { handled: true, actionName: 'alarm_count', speechReply: reply, status: 'success', verified: true, data: { count: n } };
+    }
+
+
+    // Spoken count of shopping list items: "how many items on my shopping list" or "how many things to buy".
+    if (/\bhow many (?:items|things) (?:on my shopping list|to buy)\b/i.test(lower)) {
+      const n = getShoppingListCount();
+      const reply = n === 0 ? 'Your shopping list is empty, sir.' : `You have ${n} item${n === 1 ? '' : 's'} on your shopping list, sir.`;
+      return { handled: true, actionName: 'shopping_count', speechReply: reply, status: 'success', verified: true, data: { count: n } };
     }
 
     // Answers that need no AI, so they come at once

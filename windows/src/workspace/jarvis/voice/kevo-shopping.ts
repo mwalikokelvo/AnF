@@ -52,6 +52,12 @@ export function listShoppingList(): string {
   return `Your shopping list has ${list.length} ${list.length === 1 ? 'item' : 'items'}: ${list.join(', ')}.`;
 }
 
+export function getShoppingListCount(): number {
+  return getStoredList().length;
+}
+
+
+
 export function clearShoppingList(): string {
   const list = getStoredList();
   const count = list.length;
