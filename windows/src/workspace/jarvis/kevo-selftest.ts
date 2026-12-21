@@ -3,7 +3,9 @@
  *
  * Runs self-test clips in dry-run mode, recording:
  * - Request clips: id, expected, heard, action, reply, timings
- * - Wake / look-alike clips: counts only (wakes, false wakes), never heard text
+ * - Wake / look-alike / background clips: counts plus one row per clip
+ *   (id, detected, keyword, latencyMs), never heard text. Aggregate-only
+ *   reports hid which clips failed (0.1.67: 13/20, nobody knew which 7).
  * - The five Phase 0 checks as self-test scripts
  * - System stats (RAM, CPU) and graphics card name
  * - Output saved to ~/AnF-Kevo/selftest-<version>.json with home paths as ~
@@ -51,6 +53,16 @@ export interface RequestClipReport {
   };
 }
 
+export interface WakeClipReport {
+  id: string;
+  kind: 'wake' | 'lookalike' | 'background';
+  detected: boolean;
+  /** The wake word that fired, when one did. Never heard text. */
+  keyword?: string;
+  /** Clip start to first wake event, so it includes the clip's leading silence. */
+  latencyMs?: number;
+}
+
 export interface Phase0CheckResult {
   check: 'several_in_a_row' | 'open_app' | 'timer' | 'typed_request' | 'stop';
   passed: boolean;
@@ -76,6 +88,7 @@ export interface KevoSelfTestReport {
   ramUsedMb?: number;
   firstSpokenSentenceMs?: number;
   requests: RequestClipReport[];
+  clipResults: WakeClipReport[];
   wakeClips: {
     total: number;
     wakes: number;
@@ -564,6 +577,7 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
     device,
     ramUsedMb,
     requests: [],
+    clipResults: [],
     wakeClips: { total: 0, wakes: 0, rate: 0 },
     lookalikeClips: { total: 0, falseWakes: 0 },
     phase0Checks: [],
@@ -603,6 +617,8 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
 
     let clipHeardText = '';
     let clipWakeDetected = false;
+    let clipKeyword = '';
+    let wakeAtMs = 0;
     let clipActionName = '';
     let clipReply = '';
     let heardToReplyMs = 0;
@@ -615,6 +631,12 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
     let heardAtMs = 0;
 
     listener.onWakeWord = (word: string) => {
+      if (!clipWakeDetected) {
+        // Emitters only pass a KWS label or greeting + configured wake word;
+        // clamp anyway so a transcript can never land in the report.
+        clipKeyword = word.length <= 32 && word.trim().split(/\s+/).length <= 3 ? word : '';
+        wakeAtMs = Date.now();
+      }
       clipWakeDetected = true;
       prevOnWake?.(word);
     };
@@ -645,18 +667,26 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
       listener.onFinalSpeech = prevOnFinal;
     }
 
+    if (clip.kind !== 'request') {
+      report.clipResults.push({
+        id: clip.id,
+        kind: clip.kind,
+        detected: clipWakeDetected,
+        ...(clipWakeDetected
+          ? { ...(clipKeyword ? { keyword: clipKeyword } : {}), latencyMs: Math.max(0, wakeAtMs - startMs) }
+          : {}),
+      });
+    }
     if (clip.kind === 'wake') {
       report.wakeClips.total++;
       if (clipWakeDetected) {
         report.wakeClips.wakes++;
       }
-      // Counts only, never heard text
     } else if (clip.kind === 'lookalike') {
       report.lookalikeClips.total++;
       if (clipWakeDetected) {
         report.lookalikeClips.falseWakes++;
       }
-      // Counts only, never heard text
     } else if (clip.kind === 'background') {
       if (!report.backgroundClips) {
         report.backgroundClips = { total: 0, falseWakes: 0, durationSeconds: 0 };
@@ -666,7 +696,6 @@ export async function runKevoSelfTest(deps: SelfTestDeps): Promise<KevoSelfTestR
       if (clipWakeDetected) {
         report.backgroundClips.falseWakes++;
       }
-      // Counts only, never heard text
     } else if (clip.kind === 'request') {
       const durationSeconds = (Date.now() - startMs) / 1000;
       report.requests.push({
