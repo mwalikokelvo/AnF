@@ -2,7 +2,8 @@
  * Kevo Self-Test unit tests (Phase 0 steps 0.4b and 0.5).
  * Verifies that:
  * 1. Self-test runs request clips in dry-run mode and records timings, heard text, and dispatched actions.
- * 2. Wake, look-alike and background clips record counts only (wakes, false wakes), never heard text.
+ * 2. Wake, look-alike and background clips record counts plus one row per clip
+ *    (id, detected, keyword, latencyMs), never heard text.
  * 3. The five Phase 0 checks execute as self-test scripts (Phase 0 step 0.5).
  * 4. Results are formatted with home paths sanitized to `~`.
  * 5. "Run Kevo test builds and Kevo's self-test automatically" defaults to false.
@@ -160,6 +161,17 @@ describe('Kevo Self-Test (Phase 0 steps 0.4b & 0.5)', () => {
     const repAny = report as any;
     assert.strictEqual(repAny.wakeClips.heard, undefined);
     assert.strictEqual(repAny.lookalikeClips.heard, undefined);
+
+    // One row per non-request clip, so a failure names the clip that failed
+    assert.strictEqual(report.clipResults.length, 2);
+    const [woke, quiet] = report.clipResults;
+    assert.deepStrictEqual(
+      { id: woke.id, kind: woke.kind, detected: woke.detected, keyword: woke.keyword },
+      { id: 'wake-01', kind: 'wake', detected: true, keyword: 'Hey Kevo' },
+    );
+    assert.ok(typeof woke.latencyMs === 'number' && woke.latencyMs >= 0);
+    assert.deepStrictEqual(quiet, { id: 'lookalike-01', kind: 'lookalike', detected: false });
+    assert.ok(report.clipResults.every((c) => !('heard' in c)));
 
     // Requests detail
     assert.strictEqual(report.requests.length, 2);
@@ -389,9 +401,19 @@ describe('Kevo Self-Test (Phase 0 steps 0.4b & 0.5)', () => {
     assert.strictEqual(passReport.backgroundClips?.falseWakes, 0);
     assert.strictEqual(passReport.backgroundClips?.durationSeconds, 600);
     assert.strictEqual(passReport.idleCpuPercent60s, 0.5);
-    // Background clips record counts only, never heard text
+    // Background clips never record heard text
     assert.strictEqual((passReport.backgroundClips as any).heard, undefined);
     assert.strictEqual(passReport.result, 'pass');
+    // The one missed wake and the one false wake are named, not just counted
+    assert.strictEqual(passReport.clipResults.length, 31);
+    assert.deepStrictEqual(
+      passReport.clipResults.filter((c) => c.kind === 'wake' && !c.detected).map((c) => c.id),
+      ['wake-20'],
+    );
+    assert.deepStrictEqual(
+      passReport.clipResults.filter((c) => c.kind !== 'wake' && c.detected).map((c) => c.id),
+      ['lookalike-1'],
+    );
 
     // Scenario B: 18 wakes out of 20 (<19) -> FAIL
     wakeCount = 0;
