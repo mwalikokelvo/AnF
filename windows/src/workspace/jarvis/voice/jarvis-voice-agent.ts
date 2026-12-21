@@ -87,7 +87,7 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
-import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
+import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow, getAlarms } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList, getTodoItems } from './kevo-todo-list';
 import { cleanSpokenTitle } from './kevo-clean-title';
 import { hideCurrentSong, filterHidden } from './kevo-hide-song';
@@ -1366,6 +1366,15 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'current_artist', speechReply: 'Nothing is playing, or the artist is unknown.', status: 'success', verified: true };
       }
       return { handled: true, actionName: 'current_artist', speechReply: `This is ${track.artist}.`, status: 'success', verified: true };
+    }
+
+
+    // Spoken count of alarms: "how many alarms do I have" or "how many alarms are set".
+    if (/\bhow many alarms? (?:do i have|are set|are there)\b/i.test(lower)) {
+      const alarms = await getAlarms();
+      const n = alarms.length;
+      const reply = n === 0 ? 'You have no alarms, sir.' : `You have ${n} alarm${n === 1 ? '' : 's'}, sir.`;
+      return { handled: true, actionName: 'alarm_count', speechReply: reply, status: 'success', verified: true, data: { count: n } };
     }
 
     // Answers that need no AI, so they come at once

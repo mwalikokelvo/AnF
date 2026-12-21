@@ -69,6 +69,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Spoken count of alarms
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 20). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the number of set alarms; zero is stated clearly.
+- Pass/fail: After setting two alarms the command reports a number at least 2; empty reports none; no write.
+- Research: Existing getAlarms / listAlarms in kevo-alarm.ts; no current count-only voice path. Common voice assistant list query.
+- Interview: none — read-only on existing local alarms.
+- Real example/taste: short reply "You have 2 alarms."
+
+
 ### Spoken next reminder
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 16). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the time and text of the next incomplete reminder; none is stated clearly.
