@@ -769,4 +769,44 @@ describe('Kevo Self-Test (Phase 0 steps 0.4b & 0.5)', () => {
     assert.strictEqual(reportEmpty.version, '');
     assert.notStrictEqual(reportEmpty.version, '0.1.58');
   });
+
+  it('credits a wake that lands after playback to its own clip, not the next', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {}, dryRun: true, announce: () => {} } as any);
+    const listener = new JarvisVoiceListener();
+    Bridge.kevoSelftestGetClips = async () => JSON.stringify({
+      version: 1,
+      clips: [
+        { id: 'wake-20', file: 'wake-20.wav', kind: 'wake', voice: 'ljspeech', words: 'Hey Kevo', seconds: 1.0, expect: { wake: true } },
+        { id: 'lookalike-01', file: 'lookalike-01.wav', kind: 'lookalike', voice: 'ljspeech', words: 'Cave', seconds: 1.0, expect: { wake: false } },
+      ],
+    });
+    Bridge.systemStats = async () => ({ os: 'Windows_NT', cpuCores: 8 });
+    Bridge.kevoGraphicsCard = async () => 'Test GPU';
+    Bridge.kevoSelftestSaveResult = async () => '~/AnF-Kevo/selftest-test.json';
+
+    // Playback itself fires nothing: the wake arrives during the first
+    // post-playback settle, exactly as 11 of 19 measured hits did.
+    let settles = 0;
+    const report = await runKevoSelfTest({
+      ...fakeAudio(),
+      agent,
+      listener,
+      playClipAudio: async () => {},
+      sleepMs: async (ms: number) => {
+        if (ms === 700 && ++settles === 1) listener.onWakeWord?.('Hey Kevo');
+      },
+      simulateTimerFire: true,
+    });
+
+    assert.strictEqual(settles, 2); // every clip settles, not just wake clips
+    assert.deepStrictEqual(
+      report.clipResults.map((c) => ({ id: c.id, detected: c.detected })),
+      [
+        { id: 'wake-20', detected: true },
+        { id: 'lookalike-01', detected: false },
+      ],
+    );
+    assert.strictEqual(report.wakeClips.wakes, 1);
+    assert.strictEqual(report.lookalikeClips.falseWakes, 0);
+  });
 });
