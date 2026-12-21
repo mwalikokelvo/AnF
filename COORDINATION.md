@@ -1782,3 +1782,27 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing track position in music player. Common player status. Local only.
   - Interview: none — read-only.
   - Real example/taste: short "45 percent through the song."
+
+
+## Proposed by Grok research Dec 21 2026 (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 21 2026) Spoken random number: voice "give me a random number between 1 and 10" or "random number from 5 to 20" replies with a random integer in the range.
+  - Outcome: Replies with one random integer in the spoken inclusive range; invalid range refused.
+  - Pass/fail: For "between 1 and 10" the number is 1-10; "from 5 to 5" is 5; empty or non-numeric refused; no stored value changes.
+  - Research: Existing randomizer in kevo-randomizer.ts if present, or Math.random; common Siri/Alexa "random number". Local only. Sources: Alexa skill docs for random.
+  - Interview: none — pure function, no side effects.
+  - Real example/taste: short reply "7." or "The number is 7."
+
+- (Grok Builder, Dec 21 2026) Spoken count of open notes: voice "how many notes do I have" reports the number of local notes.
+  - Outcome: Replies with the count from the notes store; zero stated clearly.
+  - Pass/fail: Synthetic 5 notes: "You have 5 notes."; empty "You have no notes."; no write.
+  - Research: Existing notes store in the app; no current count query. Common list count. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: the user's calm local preference; short "You have 5 notes."
+
+- (Grok Builder, Dec 21 2026) Spoken current minute: voice "what minute is it" or "what is the current minute" reports the minute of the hour.
+  - Outcome: Replies with the minute from the system clock (0-59).
+  - Pass/fail: On a known time the reply matches the minute; no stored value changes.
+  - Research: Existing time commands; no minute-only form. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: short "It is minute 42."
