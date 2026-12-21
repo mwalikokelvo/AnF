@@ -1709,3 +1709,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing whats-playing path. Common. Local only.
   - Interview: none — read-only.
   - Real example/taste: short "This is Artist."
+
+## Proposed by Grok research Dec 20 2026 later 2 (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 20 2026) Spoken current playback volume: voice "what is the volume" or "volume level" reports the current music volume percent.
+  - Outcome: Replies with the volume from the Music Hub; no playback is clear or default.
+  - Pass/fail: Synthetic 50%: "Volume is 50 percent."; no track clear; no write.
+  - Research: Existing volume in music-hub.ts. Common Siri/Alexa. Local only. Sources: Alexa command lists 2026.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Volume is 50 percent."
+
+- (Grok Builder, Dec 20 2026) Set volume by voice: voice "set volume to 30" or "volume 30" sets the playback volume and confirms.
+  - Outcome: Volume changes to the spoken number 0-100; invalid refused; reply confirms.
+  - Pass/fail: Synthetic sets to 40; 150 refuses; no other change.
+  - Research: Existing volume setter. Common. Local only.
+  - Interview: none — reversible.
+  - Real example/taste: short "Volume set to 40 percent."
+
+- (Grok Builder, Dec 20 2026) Spoken next three reminders: voice "what are my next reminders" lists the next three upcoming from the store.
+  - Outcome: Replies with short list of next reminders; none is "No upcoming reminders."
+  - Pass/fail: Synthetic 2: lists them; empty clear; no write.
+  - Research: Existing reminder store. Alexa list reminders. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short "Next: drink water at 3 PM; call mom at 5 PM."
