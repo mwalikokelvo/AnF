@@ -3761,6 +3761,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    return Math.round(level*100);
   },
   getVolume:()=>Math.round(prefs.volume*100),
+  isMuted:()=>audio.muted,
   getState:()=>playbackState,
   getError:()=>playbackError,
   step,

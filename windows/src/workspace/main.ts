@@ -389,6 +389,7 @@ const jarvisActionContext: JarvisActionContext = {
     getMusicLibrary: () => musicHub.getLibraryTracks?.() ?? [],
     setMusicVolume:change=>musicHub.changeVolume(change),
     getMusicVolume:()=>musicHub.getVolume(),
+    getMusicMuted:()=>musicHub.isMuted(),
     // Weather (Open-Meteo, sent the city) and online lookups (Wikipedia, dictionary, currency rates and the rest) are on
     // by default, the owner's choice of 22 Nov 2026. "turn off weather" / "turn off online lookups" stores '0' and stops them.
     weatherEnabled:kevoWeather.get,

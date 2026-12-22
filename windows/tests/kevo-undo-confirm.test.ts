@@ -58,6 +58,7 @@ describe('voice undo', () => {
     let level = 35;
     const agent = new JarvisVoiceAgent(context({
       getMusicVolume: () => level,
+      getMusicMuted: () => false,
       setMusicVolume: (change) => {
         if (change.kind === 'set') level = change.level;
         return level;
@@ -86,6 +87,57 @@ describe('voice undo', () => {
     assert.equal(shuffle, true);
     await agent.processVoiceInput('undo that');
     assert.equal(shuffle, false);
+    agent.dispose();
+  });
+  it('no-op mute records nothing; undo restores mute with level', async () => {
+    let level = 35;
+    let muted = true;
+    const agent = new JarvisVoiceAgent(context({
+      getMusicVolume: () => level,
+      getMusicMuted: () => muted,
+      setMusicVolume: (change) => {
+        if (change.kind === 'mute') muted = true;
+        else if (change.kind === 'unmute') muted = false;
+        else { muted = false; if (change.kind === 'set') level = change.level; }
+        return level;
+      },
+    }));
+    await agent.processVoiceInput('mute');
+    assert.deepEqual(agent.undoHistory(), []);
+    await agent.processVoiceInput('set the volume to 70');
+    assert.equal(muted, false);
+    await agent.processVoiceInput('undo');
+    assert.equal(level, 35);
+    assert.equal(muted, true);
+    agent.dispose();
+  });
+
+  it('chained "volume 70 and undo" splits and runs both', async () => {
+    let level = 35;
+    const agent = new JarvisVoiceAgent(context({
+      getMusicVolume: () => level,
+      getMusicMuted: () => false,
+      setMusicVolume: (change) => {
+        if (change.kind === 'set') level = change.level;
+        return level;
+      },
+    }));
+    await agent.processVoiceInput('set the volume to 70 and undo');
+    assert.equal(level, 35);
+    agent.dispose();
+  });
+
+  it('dry-run forget everything leaves no live approval', async () => {
+    let cleared = false;
+    const agent = new JarvisVoiceAgent(context({
+      dryRun: true,
+      clearFacts: async () => { cleared = true; return true; },
+    }));
+    const asked = await agent.processVoiceInput('forget everything');
+    assert.equal(asked.actionName, 'approval_requested');
+    assert.equal(agent.getPendingApproval(), null);
+    await agent.processVoiceInput('yes');
+    assert.equal(cleared, false);
     agent.dispose();
   });
 });

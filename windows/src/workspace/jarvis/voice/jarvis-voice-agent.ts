@@ -147,6 +147,8 @@ export interface JarvisActionContext {
   setMusicVolume?: (change: VolumeRequest) => number;
   /** Current Music Hub volume, 0 to 100, so a volume change can be undone. */
   getMusicVolume?: () => number;
+  /** Whether the Music Hub is muted, so undo restores level and mute together. */
+  getMusicMuted?: () => boolean;
   searchMusic?: (query: string) => Promise<boolean>;
   /**
    * Plays the top YouTube search hit for the words in Music Hub's own embedded player (never the browser).
@@ -446,7 +448,7 @@ const VOLUME_MODIFIER_UP = new RegExp(`${VOLUME_MODIFIER_SEP}(?:loudly|nice and 
 /** "open Brave and play YouTube" is two requests. Only split where a new command starts ("rock and roll" stays one). */
 export function splitRequests(text: string): string[] {
   const parts = text
-    .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock|date|air quality|air(?= (?:in|for|at|near|today|now|tonight|like)|$))|weather (?:in|for|today|tomorrow|now)|weather (?:this|next|coming) week|will it rain|chance of rain|when (?:does|is) the sun (?:rise|set)|when (?:is|does)(?: the)? (?:sunrise|sunset)|sun(?:rise|set)(?: time)?|next (?:public )?holidays?|when is (?:the )?next (?:public )?holidays?|what(?:'s| is) (?:the )?next (?:public )?holidays?|(?:how many days until|days until)|what day (?:is it|will it be)|tell me (?:a|another) joke|joke|flip (?:a|the) coin|roll (?:a |the |some )?(?:dice|die)|roll \w*d\d+|dj (?:for|something)|artist radio|play (?:a |an )?radio|start (?:a |an )?radio|shuffle|turn shuffle (?:on|off)|turn (?:on|off) shuffle|repeat (?:this|the) (?:song|track)|repeat (?:all|off|on)|wake me|remind me|list (?:my |the )?(?:playlists|habits|to-do|todo|shopping|reminders|alarms|memories)|add .+ to (?:the |my )?(?:(?:shopping|to-do|todo) list|habits|playlist)|check off|(?:pomodoro|focus timer)(?: status)?|extend (?:the |my )?(?:pomodoro|focus)|cancel (?:the |my )?(?:pomodoro|focus timer|alarm|reminder)|stop (?:the )?stopwatch|stopwatch|(?:crypto|stock) price of|what(?:'s| is) the price of|(?:football|soccer|live) scores|what(?:'s| is) the score|what are the lyrics|lyrics(?: to| for)?|show(?: me)? the lyrics|sing along|find (?:a |some )?podcasts? (?:about|on)|podcasts? (?:about|on)|find (?:a |an |some )?(?:\w+ )?radio stations?|play (?:a |an )?(?:\w+ )?radio station|find .+ on spotify|spotify search|discover(?: new)? (?:music|songs?|tracks?)|find new music (?:like|about|on)|translate|define|convert|spell (?:the word )?|how (?:do you )?spell|remember\b|schedule (?:a |the )?(?:daily |morning )?briefing|create (?:a )?playlist|make a playlist|next (?:track|song)|previous (?:track|song)|(?:tell|give) me (?:the )?(?:latest )?(?:news|headlines)|(?:the )?(?:latest )?(?:news|headlines)|what(?:'s| is) (?:happening|the news|in the news)|hacker news|tech news|what(?:'s| is) new in tech|top stories (?:on|from) hacker news|trivia|quiz me|(?:ask|give|tell) me (?:a |another )?(?:trivia|quiz) question|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
+    .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:undo\b|open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock|date|air quality|air(?= (?:in|for|at|near|today|now|tonight|like)|$))|weather (?:in|for|today|tomorrow|now)|weather (?:this|next|coming) week|will it rain|chance of rain|when (?:does|is) the sun (?:rise|set)|when (?:is|does)(?: the)? (?:sunrise|sunset)|sun(?:rise|set)(?: time)?|next (?:public )?holidays?|when is (?:the )?next (?:public )?holidays?|what(?:'s| is) (?:the )?next (?:public )?holidays?|(?:how many days until|days until)|what day (?:is it|will it be)|tell me (?:a|another) joke|joke|flip (?:a|the) coin|roll (?:a |the |some )?(?:dice|die)|roll \w*d\d+|dj (?:for|something)|artist radio|play (?:a |an )?radio|start (?:a |an )?radio|shuffle|turn shuffle (?:on|off)|turn (?:on|off) shuffle|repeat (?:this|the) (?:song|track)|repeat (?:all|off|on)|wake me|remind me|list (?:my |the )?(?:playlists|habits|to-do|todo|shopping|reminders|alarms|memories)|add .+ to (?:the |my )?(?:(?:shopping|to-do|todo) list|habits|playlist)|check off|(?:pomodoro|focus timer)(?: status)?|extend (?:the |my )?(?:pomodoro|focus)|cancel (?:the |my )?(?:pomodoro|focus timer|alarm|reminder)|stop (?:the )?stopwatch|stopwatch|(?:crypto|stock) price of|what(?:'s| is) the price of|(?:football|soccer|live) scores|what(?:'s| is) the score|what are the lyrics|lyrics(?: to| for)?|show(?: me)? the lyrics|sing along|find (?:a |some )?podcasts? (?:about|on)|podcasts? (?:about|on)|find (?:a |an |some )?(?:\w+ )?radio stations?|play (?:a |an )?(?:\w+ )?radio station|find .+ on spotify|spotify search|discover(?: new)? (?:music|songs?|tracks?)|find new music (?:like|about|on)|translate|define|convert|spell (?:the word )?|how (?:do you )?spell|remember\b|schedule (?:a |the )?(?:daily |morning )?briefing|create (?:a )?playlist|make a playlist|next (?:track|song)|previous (?:track|song)|(?:tell|give) me (?:the )?(?:latest )?(?:news|headlines)|(?:the )?(?:latest )?(?:news|headlines)|what(?:'s| is) (?:happening|the news|in the news)|hacker news|tech news|what(?:'s| is) new in tech|top stories (?:on|from) hacker news|trivia|quiz me|(?:ask|give|tell) me (?:a |another )?(?:trivia|quiz) question|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
     .map((part) => part.trim())
     .filter(Boolean)
     .slice(0, 3);
@@ -535,13 +537,13 @@ export class JarvisVoiceAgent {
     // The agent owns the spoken yes/no, so it lends the context the door:
     // a model-chosen clear parks here instead of running unconfirmed.
     context.requestApproval = (approval) => this.setPendingApproval(approval);
-    context.pendingApproval = () => this.currentApproval;
+    context.pendingApproval = () => this.getPendingApproval();
   }
 
   setContext(context: JarvisActionContext): void {
     this.context = context;
     context.requestApproval = (approval) => this.setPendingApproval(approval);
-    context.pendingApproval = () => this.currentApproval;
+    context.pendingApproval = () => this.getPendingApproval();
   }
 
   /** Running countdown timers, with when each ends, for "how much time is left on the timer". */
@@ -750,14 +752,18 @@ export class JarvisVoiceAgent {
     const volume = parseVolumeRequest(lower);
     if (volume && this.context.setMusicVolume) {
       const before = this.context.getMusicVolume?.();
+      const wasMuted = this.context.getMusicMuted?.();
       const level = this.context.setMusicVolume(volume);
-      if (before !== undefined && before !== level) {
+      const nowMuted = volume.kind === 'mute' ? true : false;
+      if (before !== undefined && wasMuted !== undefined && (before !== level || wasMuted !== nowMuted)) {
         const setVolume = this.context.setMusicVolume;
-        this.undoStack.record(`volume back to ${before} percent`, () => { setVolume({ kind: 'set', level: before }); });
-      } else if (volume.kind === 'mute' || volume.kind === 'unmute') {
-        const setVolume = this.context.setMusicVolume;
-        const back = volume.kind === 'mute' ? 'unmute' : 'mute';
-        this.undoStack.record(back === 'unmute' ? 'music unmuted' : 'music muted again', () => { setVolume({ kind: back }); });
+        const label = wasMuted && !nowMuted
+          ? `music muted again at ${before} percent`
+          : `volume back to ${before} percent`;
+        this.undoStack.record(label, () => {
+          setVolume({ kind: 'set', level: before });
+          if (wasMuted) setVolume({ kind: 'mute' });
+        });
       }
       if (volume.kind === 'mute') return done('volume_mute', 'Music muted.');
       if (volume.kind === 'unmute') return done('volume_unmute', `Music unmuted, at ${level} percent.`);
@@ -840,8 +846,17 @@ export class JarvisVoiceAgent {
     } : null);
   }
 
+  private checkingApproval = false;
+
   getPendingApproval(): PendingApproval | null {
-    const approval = this.currentApproval ?? this.context.pendingApproval?.() ?? null;
+    // The context door points back here; the guard keeps that from recursing
+    // while still seeing an approval parked by another owner of the context.
+    let approval = this.currentApproval;
+    if (!approval && !this.checkingApproval) {
+      this.checkingApproval = true;
+      try { approval = this.context.pendingApproval?.() ?? null; }
+      finally { this.checkingApproval = false; }
+    }
     if (approval?.expiresAt !== undefined && this.now() > approval.expiresAt) {
       // Unpressed means no: an expired approval never runs.
       this.setPendingApproval(null);
@@ -1149,6 +1164,9 @@ export class JarvisVoiceAgent {
 
     // Fast path for memory forget (Phase 3 Step 3.4)
     if (/^(?:forget (?:all|everything)(?: (?:you know|memories|facts))?|clear (?:all )?(?:memories|facts))$/i.test(lower.replace(/[.!?]+$/, '').trim())) {
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'approval_requested', speechReply: 'Forget everything I remember? That cannot be undone. Say yes to confirm or no to cancel.', status: 'success', verified: true };
+      }
       // Irreversible, so it parks behind the banner/spoken yes only the user
       // can answer — never a parameter the model can set. Unanswered, it expires.
       if (this.getPendingApproval()) {
@@ -1164,7 +1182,7 @@ export class JarvisVoiceAgent {
           else await clearFacts();
         },
       });
-      return { handled: true, actionName: 'approval_requested', speechReply: 'Forget everything I remember? That cannot be undone. Press Confirm, or say yes to confirm or no to cancel.', status: 'success', verified: true };
+      return { handled: true, actionName: 'approval_requested', speechReply: 'Forget everything I remember? That cannot be undone. Say yes to confirm or no to cancel.', status: 'success', verified: true };
     }
 
     const forgetMatch = /^(?:please\s+)?(?:forget(?:\s+that|\s+what i said about|\s+my preference (?:for|about)|\s+everything (?:you know )?about|:)?)\s+(.+)$/i.exec(text.trim());
