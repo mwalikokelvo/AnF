@@ -1234,6 +1234,19 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'is_last_track', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken number of songs in the current genre: "how many songs in this genre".
+    if (/^(?:how many songs in this genre|how many tracks in this genre|songs in this genre)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack || !this.context.getMusicLibrary) return { handled: true, actionName: 'genre_song_count', speechReply: 'Genre song count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || !track.genre) {
+        return { handled: true, actionName: 'genre_song_count', speechReply: 'Nothing is playing, or the genre is unknown.', status: 'success', verified: true };
+      }
+      const library = this.context.getMusicLibrary();
+      const n = library.filter(t => t.genre === track.genre).length;
+      const reply = n === 0 ? 'You have no songs in this genre.' : `You have ${n} song${n === 1 ? '' : 's'} in this genre.`;
+      return { handled: true, actionName: 'genre_song_count', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken charging status: "is it charging".
     if (/^(?:is it charging|is the battery charging|is my (?:phone|computer|device) charging)$/i.test(text.trim())) {
       const status = await getBatteryStatus();

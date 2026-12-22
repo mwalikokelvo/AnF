@@ -2552,6 +2552,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short reply "Yes, this is the last song."
 
 - (Grok Builder, Dec 22 2026) Spoken number of songs in the current genre: voice "how many songs in this genre" or "how many tracks in this genre" reports the count from the library.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 22). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the number of matching tracks; zero or none playing is stated clearly.
   - Pass/fail: Synthetic library with 3 tracks in the genre: replies "You have 3 songs in this genre."; none or empty replies clearly; no write.
   - Research: Existing getMusicLibrary and getCurrentTrack genre. Common music library query. Local only.
