@@ -94,3 +94,4 @@ html:not([data-theme-pack]) body:has(#workspace-root[data-theme=light]){--glass-
 }
 html:not([data-theme-pack]) body .music-player:not(.music-full-player) strong{color:#f4f7f5}
 html:not([data-theme-pack]) body .music-queue{color:var(--ink);--muted:var(--glass-muted-float)}
+html:not([data-theme-pack]) body .music-queue button{color:var(--ink)}
