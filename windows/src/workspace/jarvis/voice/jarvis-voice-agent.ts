@@ -236,6 +236,8 @@ export interface JarvisActionContext {
     /** The agent's spoken yes/no doors, per request. The desk copies context fields into a new object, so a door lent to the agent's own context never reaches the context askAI executes model tool calls with; these travel with the call itself. */
     requestApproval?: (approval: PendingApproval) => void;
     pendingApproval?: () => PendingApproval | null;
+    /** The agent's undo stack, per request, for the same reason: a reversible model tool call records its reverse here so "undo" reaches it. */
+    recordUndo?: (label: string, reverse: () => void | Promise<void>) => void;
   }) => Promise<JarvisAskAiResult>;
   /** Stops the answer the AI is writing. */
   cancelAI?: () => void;
@@ -274,6 +276,8 @@ export interface JarvisActionContext {
   pendingApproval?: () => PendingApproval | null;
   /** Parks an approval behind the spoken yes/no. Set by the voice agent itself, so the model path in kevo-actions confirms destructive clears through the same card the fast paths use. */
   requestApproval?: (approval: PendingApproval) => void;
+  /** Records a reversible action's reverse on the agent's undo stack. Set by the voice agent itself (and carried per askAI request), so a model-chosen shuffle/repeat is undoable exactly like the voice fast path. */
+  recordUndo?: (label: string, reverse: () => void | Promise<void>) => void;
   answerApproval?: (id: number | string, approved: boolean) => Promise<unknown> | void;
   /** When true, actions are simulated without performing real side effects (Phase 0 step 0.4b). */
   dryRun?: boolean;
@@ -538,12 +542,14 @@ export class JarvisVoiceAgent {
     // a model-chosen clear parks here instead of running unconfirmed.
     context.requestApproval = (approval) => this.setPendingApproval(approval);
     context.pendingApproval = () => this.getPendingApproval();
+    context.recordUndo = (label, reverse) => this.undoStack.record(label, reverse);
   }
 
   setContext(context: JarvisActionContext): void {
     this.context = context;
     context.requestApproval = (approval) => this.setPendingApproval(approval);
     context.pendingApproval = () => this.getPendingApproval();
+    context.recordUndo = (label, reverse) => this.undoStack.record(label, reverse);
   }
 
   /** Running countdown timers, with when each ends, for "how much time is left on the timer". */
@@ -755,7 +761,7 @@ export class JarvisVoiceAgent {
       const wasMuted = this.context.getMusicMuted?.();
       const level = this.context.setMusicVolume(volume);
       const nowMuted = volume.kind === 'mute' ? true : false;
-      if (before !== undefined && wasMuted !== undefined && (before !== level || wasMuted !== nowMuted)) {
+      if (!this.context.dryRun && before !== undefined && wasMuted !== undefined && (before !== level || wasMuted !== nowMuted)) {
         const setVolume = this.context.setMusicVolume;
         const label = wasMuted && !nowMuted
           ? `music muted again at ${before} percent`
@@ -2473,7 +2479,7 @@ export class JarvisVoiceAgent {
       if (shuffleRepeatReq.kind === 'shuffle') {
         const before = this.context.getPlaybackModes().shuffle;
         const on = this.context.setShuffle(shuffleRepeatReq.on);
-        if (on !== before) {
+        if (!this.context.dryRun && on !== before) {
           const setShuffle = this.context.setShuffle;
           this.undoStack.record(before ? 'shuffle back on' : 'shuffle back off', () => { setShuffle(before); });
         }
@@ -2481,7 +2487,7 @@ export class JarvisVoiceAgent {
       }
       const beforeMode = this.context.getPlaybackModes().repeat;
       const mode = this.context.setRepeat(shuffleRepeatReq.mode);
-      if (mode !== beforeMode) {
+      if (!this.context.dryRun && mode !== beforeMode) {
         const setRepeat = this.context.setRepeat;
         this.undoStack.record(`repeat back to ${beforeMode}`, () => { setRepeat(beforeMode); });
       }
@@ -2765,6 +2771,7 @@ export class JarvisVoiceAgent {
         const approvalDoors = {
           requestApproval: (approval: PendingApproval) => this.setPendingApproval(approval),
           pendingApproval: () => this.getPendingApproval(),
+          recordUndo: (label: string, reverse: () => void | Promise<void>) => this.undoStack.record(label, reverse),
         };
         let aiResult = await this.context.askAI(text, { history: getJarvisHistory(8), onPart: holding(), answerOnly, ...approvalDoors });
         let aiAnswer = typeof aiResult === 'string' ? aiResult : (aiResult?.text ?? '');

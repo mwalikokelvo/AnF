@@ -505,7 +505,7 @@ const jarvisActionContext: JarvisActionContext = {
       // The voice agent's spoken yes/no travels with the request: the desk
       // copies context fields, so this context never sees the agent's own
       // door, and without these a model-chosen clear would only be refused.
-      const actionContext:JarvisActionContext={...jarvisActionContext,requestApproval:options?.requestApproval,pendingApproval:options?.pendingApproval};
+      const actionContext:JarvisActionContext={...jarvisActionContext,requestApproval:options?.requestApproval,pendingApproval:options?.pendingApproval,recordUndo:options?.recordUndo};
       const trace=(span:string,fields:Record<string,unknown>={})=>kevoTraceLog('trace',{run_id:runId,span,...fields});
       // HUD live status: the same facts the traces record, pushed as they
       // happen (no new logging, no extra calls). The model name is the

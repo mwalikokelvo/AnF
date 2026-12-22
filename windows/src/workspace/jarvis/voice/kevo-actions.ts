@@ -1772,7 +1772,15 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           verified: false,
         };
       }
+      const before = ctx.getPlaybackModes?.().shuffle;
       const on = ctx.setShuffle(args?.on);
+      // Same undo the voice fast path records: a model-chosen change is
+      // reversible by saying "undo". A no-op, a dry run, or an unknown
+      // previous state records nothing.
+      if (!ctx.dryRun && before !== undefined && on !== before) {
+        const setShuffle = ctx.setShuffle;
+        ctx.recordUndo?.(before ? 'shuffle back on' : 'shuffle back off', () => { setShuffle(before); });
+      }
       return {
         handled: true,
         actionName: 'music_shuffle',
@@ -1802,7 +1810,12 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         };
       }
       const mode = args?.mode === 'off' || args?.mode === 'all' || args?.mode === 'track' || args?.mode === 'cycle' ? args.mode : 'cycle';
+      const beforeMode = ctx.getPlaybackModes?.().repeat;
       const next = ctx.setRepeat(mode);
+      if (!ctx.dryRun && beforeMode !== undefined && next !== beforeMode) {
+        const setRepeat = ctx.setRepeat;
+        ctx.recordUndo?.(`repeat back to ${beforeMode}`, () => { setRepeat(beforeMode); });
+      }
       return {
         handled: true,
         actionName: 'music_repeat',

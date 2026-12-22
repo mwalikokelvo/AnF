@@ -415,6 +415,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     getCurrentTrack: options?.voiceActionContext?.getCurrentTrack,
     getMusicLibrary: options?.voiceActionContext?.getMusicLibrary,
     setMusicVolume: options?.voiceActionContext?.setMusicVolume,
+    // Shuffle/repeat reach the desk agent too: without these copies the
+    // voice fast path can only refuse, and its undo never records.
+    setShuffle: options?.voiceActionContext?.setShuffle,
+    setRepeat: options?.voiceActionContext?.setRepeat,
+    getPlaybackModes: options?.voiceActionContext?.getPlaybackModes,
     getMusicVolume: options?.voiceActionContext?.getMusicVolume,
     getMusicMuted: options?.voiceActionContext?.getMusicMuted,
     getWeather: options?.voiceActionContext?.getWeather,

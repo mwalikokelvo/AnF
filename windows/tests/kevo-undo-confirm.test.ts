@@ -178,3 +178,87 @@ describe('unforgeable confirm', () => {
     agent.dispose();
   });
 });
+
+describe('model-path undo', () => {
+  function modesContext() {
+    const state = { shuffle: false, repeat: 'off' as 'off' | 'all' | 'track' };
+    const ctx = context({
+      getPlaybackModes: () => ({ shuffle: state.shuffle, repeat: state.repeat }),
+      setShuffle: (on) => { state.shuffle = on ?? !state.shuffle; return state.shuffle; },
+      setRepeat: (mode) => {
+        state.repeat = mode === 'cycle' || mode === undefined
+          ? (state.repeat === 'off' ? 'all' : state.repeat === 'all' ? 'track' : 'off')
+          : mode;
+        return state.repeat;
+      },
+    });
+    return { state, ctx };
+  }
+
+  it('model-chosen shuffle records undo; "undo" reverses it and names it', async () => {
+    const { state, ctx } = modesContext();
+    const agent = new JarvisVoiceAgent(ctx); // lends recordUndo into ctx
+    const res = await executeKevoAction('music_shuffle', { on: true }, ctx);
+    assert.equal(res.status, 'success');
+    assert.equal(state.shuffle, true);
+    assert.deepEqual(agent.undoHistory(), ['shuffle back off']);
+    const undone = await agent.processVoiceInput('undo');
+    assert.equal(state.shuffle, false);
+    assert.match(undone.speechReply, /shuffle back off/);
+    agent.dispose();
+  });
+
+  it('model-chosen repeat records undo; "undo" restores the previous mode', async () => {
+    const { state, ctx } = modesContext();
+    const agent = new JarvisVoiceAgent(ctx);
+    await executeKevoAction('music_repeat', { mode: 'track' }, ctx);
+    assert.equal(state.repeat, 'track');
+    assert.deepEqual(agent.undoHistory(), ['repeat back to off']);
+    const undone = await agent.processVoiceInput('undo that');
+    assert.equal(state.repeat, 'off');
+    assert.match(undone.speechReply, /repeat back to off/);
+    agent.dispose();
+  });
+
+  it('model no-ops record nothing', async () => {
+    const { state, ctx } = modesContext();
+    state.shuffle = true;
+    state.repeat = 'all';
+    const agent = new JarvisVoiceAgent(ctx);
+    await executeKevoAction('music_shuffle', { on: true }, ctx);
+    await executeKevoAction('music_repeat', { mode: 'all' }, ctx);
+    assert.deepEqual(agent.undoHistory(), []);
+    const undone = await agent.processVoiceInput('undo');
+    assert.match(undone.speechReply, /nothing to undo/i);
+    agent.dispose();
+  });
+
+  it('a dry-run model change records nothing', async () => {
+    const { ctx } = modesContext();
+    ctx.dryRun = true;
+    const agent = new JarvisVoiceAgent(ctx);
+    await executeKevoAction('music_shuffle', { on: true }, ctx);
+    await executeKevoAction('music_repeat', { mode: 'all' }, ctx);
+    assert.deepEqual(agent.undoHistory(), []);
+    agent.dispose();
+  });
+
+  it('the per-request askAI door carries recordUndo to the model tool context', async () => {
+    // The desk copies context fields into a new object, so the door lent to
+    // the agent's own context never reaches the context model tools run
+    // with; it travels with the askAI call, like the approval doors.
+    const { state, ctx } = modesContext();
+    const agent = new JarvisVoiceAgent(context({
+      askAI: async (_query, options) => {
+        await executeKevoAction('music_shuffle', {}, { ...ctx, recordUndo: options?.recordUndo });
+        return { text: 'Shuffle on.', actionName: 'music_shuffle' };
+      },
+    }));
+    await agent.processVoiceInput('What is the theory of general relativity?');
+    assert.equal(state.shuffle, true);
+    assert.deepEqual(agent.undoHistory(), ['shuffle back off']);
+    await agent.processVoiceInput('undo');
+    assert.equal(state.shuffle, false);
+    agent.dispose();
+  });
+});
