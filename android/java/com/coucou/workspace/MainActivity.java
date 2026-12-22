@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
   private boolean quickReady;
   private Intent pendingCapture;
   private final java.util.concurrent.atomic.AtomicBoolean linking=new java.util.concurrent.atomic.AtomicBoolean(false);
+  private final java.util.concurrent.atomic.AtomicBoolean checkingUpdate=new java.util.concurrent.atomic.AtomicBoolean(false);
   private final String origin="https://coucou.local/";
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -132,6 +133,17 @@ public class MainActivity extends Activity {
       switch(id){case "chatgpt":url="https://chatgpt.com/";break;case "gemini":url="https://gemini.google.com/";break;case "claude":url="https://claude.ai/";break;case "notebooklm":url="https://notebooklm.google.com/";break;default:return;}
       try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to open this service.");}
     });}
+    // The WebView stays local-only. Only this native metadata request contacts GitHub.
+    @JavascriptInterface public void checkUpdate(String id){
+      if(id==null||!id.matches("[0-9]{1,12}")||!checkingUpdate.compareAndSet(false,true))return;
+      new Thread(()->{
+        String reply;
+        try{reply=AndroidReleaseCheck.fetch();}
+        finally{checkingUpdate.set(false);}
+        String result=reply;
+        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateResult && window.anfUpdateResult("+JSONObject.quote(id)+","+JSONObject.quote(result)+")",null);});
+      },"anf-update-check").start();
+    }
     @JavascriptInterface public void openUpdate(String url){
       // Auto-update popup: only this project's exact contract APK address may
       // be opened, and the version in the path must be the version in the name.
