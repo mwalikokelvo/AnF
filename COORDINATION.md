@@ -2558,3 +2558,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing getMusicLibrary and getCurrentTrack genre. Common music library query. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply "You have 3 songs in this genre."
+
+## Proposed by Grok research Dec 22 2026 evening (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 22 2026) Spoken remaining time on the active timer: voice "how much time left" or "time remaining on the timer" reports the remaining seconds/minutes from the current timer.
+  - Outcome: Replies with remaining time in plain language; no active timer is stated clearly.
+  - Pass/fail: Synthetic timer with 90 seconds left: replies "About 1 minute and 30 seconds left."; none replies "You have no active timer."; no write side-effect.
+  - Research: Existing timer primitives in jarvis-voice-agent.ts / kevo-queue. Common Alexa/Google timer query. Local only, no network.
+  - Interview: none — read-only on existing local timer store, reversible.
+  - Real example/taste: the user's calm local preference; short reply "About 1 minute left."
+
+- (Grok Builder, Dec 22 2026) Spoken current battery percentage: voice "what's the battery" or "battery level" reports the percentage if available from system telemetry.
+  - Outcome: Replies with the percentage; unavailable is stated clearly.
+  - Pass/fail: Synthetic telemetry 67%: replies "Battery is at 67 percent."; null replies "Battery level is unavailable."; no write.
+  - Research: Existing system telemetry path. Common system query on mobile/desktop. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Battery is at 67 percent."
+
+- (Grok Builder, Dec 22 2026) Spoken whether the device is connected to the internet: voice "am I online" or "is the internet connected" reports yes/no from network status.
+  - Outcome: Replies yes or no; unknown is stated.
+  - Pass/fail: Synthetic online: "Yes, you are online."; offline "No, you are offline."; no write.
+  - Research: Existing network status if present. Common connectivity query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Yes, you are online."
