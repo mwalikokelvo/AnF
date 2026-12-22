@@ -68,3 +68,10 @@ test('blur is never animated and cream glass never returns', () => {
   assert.doesNotMatch(css, /transition:[^;}]*backdrop-filter/);
   assert.doesNotMatch(css, /--glass-(panel|float):rgba\(2[0-9]{2},/);
 });
+
+test('light muted, contour ground and player fallback stay pinned', () => {
+  assert.match(css, /--glass-muted-panel:#4a6055/);
+  assert.match(css, /body:not\(\.music-view\) #workspace-root \.panel-host/);
+  assert.match(css, /--glass-player:#121618/);
+  assert.match(css, /background:var\(--glass-player\)/);
+});
