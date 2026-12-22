@@ -276,10 +276,14 @@ describe('Kevo Fast Path (Step 2.4: Instant commands stay instant)', () => {
     assert.match(res.speechReply, /I have forgotten that: I like jazz/);
     assert.strictEqual(deletedId, 'f1');
 
+    // Forgetting everything is irreversible: it parks behind the user's
+    // confirmation instead of running at once (Dec 21, 2026).
     const resClear = await agent.processVoiceInput('forget all memories');
     assert.strictEqual(resClear.handled, true);
-    assert.strictEqual(resClear.actionName, 'forget_fact');
-    assert.match(resClear.speechReply, /forgotten all remembered facts/);
+    assert.strictEqual(resClear.actionName, 'approval_requested');
+    assert.strictEqual(cleared, false);
+    const resYes = await agent.processVoiceInput('yes');
+    assert.strictEqual(resYes.actionName, 'approval_approved');
     assert.strictEqual(cleared, true);
 
     agent.dispose();
