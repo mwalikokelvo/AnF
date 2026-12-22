@@ -30,6 +30,7 @@ import './workspace.css';
 import './anf-design.css';
 import './anf-color.css';
 import './anf-tonal.css';
+import './anf-glass.css';
 import {attachNavRail} from './nav-rail';
 import {openIntegrationsDrawer} from './apps-catalog';
 import {loadKoreaderSettings,saveKoreaderSettings} from './koreader-bridge';
