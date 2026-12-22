@@ -12,11 +12,21 @@ the workflow, is the fix that keeps that from recurring silently.
 
 ## The rules, every app
 
-1. **The user's tap is the only trigger**, in CI and in the app. No background
-   checks, no silent download, no auto-install, no new permissions, no
-   telemetry, no account. GitHub's public API only.
-2. **Three separate taps, never fewer**: check; download (the button carries
-   the size); open the installer. The app never runs what it downloaded.
+1. **Checking is automatic, acting is not** (user, Dec 22, 2026, replacing
+   the earlier tap-only check): the app checks GitHub's public API on launch
+   and every 6 hours and pops the update screen up by itself — version, date,
+   release notes as plain truncated text, and the download size — with
+   **Update now / Later (snooze 24 hours) / Skip this version** (a newer
+   version still pops). A failed check — offline, rate-limited, malformed —
+   is silent and never blocks use. No silent download, no auto-install, no
+   new permissions, no telemetry, no account. CI releases still run only on
+   the user's tap. Note the endpoint: AnF publishes prereleases, which
+   GitHub's `/releases/latest` excludes, so the check reads the releases
+   list and applies the tag rules below; `/latest` would never fire.
+2. **Download and open stay separate taps**: Update now downloads (the button
+   carries the size; progress is labelled indeterminate until real bytes are
+   measured — never a fake percentage); opening the installer is its own
+   tap after verification. The app never runs what it downloaded.
 3. **Tag is exactly `vX.Y.Z`** — three numeric parts, no prefix, no suffix, no
    leading zeros. Drafts are never offered. Prefixed tags (`kevo-test-v*` and
    any legacy shape) are never offered, whatever their numbers say.
@@ -62,7 +72,9 @@ the workflow, is the fix that keeps that from recurring silently.
     CI, not on the user's machine. Fixtures use the real published shapes.
 
 Deliberate shortcuts, named: no download resume in v1 (an interrupted download
-starts again, and the panel says so), and no progress bar yet.
+starts again, and the panel says so), no measured progress yet (the popup says
+so instead of inventing a percentage), and no APK byte verification on Android
+yet (above).
 
 ## AnF
 
@@ -74,8 +86,15 @@ starts again, and the panel says so), and no progress bar yet.
 - Files the desktop app may offer, exact names from `release.yml`:
   - Windows x86_64: `AnF-Windows-{version}-setup.exe`
   - Linux x86_64: `AnF-Linux-{version}-x86_64.AppImage`
-  - Anything else: download page only. The `.deb`, `.rpm`, portable zip and
-    Android APK stay page choices; the Android app has no update check yet.
+  - Anything else: download page only. The `.deb`, `.rpm` and portable zip
+    stay page choices.
+  - Android: the same popup, picking exactly `AnF-Android-{version}.apk`
+    (never `-debug`/`-unsigned`) with a digest present, and Update now opens
+    that exact address in the browser for Android's own installer, over the
+    existing app — never uninstall first. Named limit: AnF does not verify
+    the APK bytes on Android yet; install-over's same-signer rule is the
+    identity check there, and the release page carries the SHA-256 sums.
+    In-app verified download + install intent is a later slice.
 - Verified against reality on Dec 17, 2026: live `v0.1.66` and `v0.1.65` are
   published prereleases carrying `AnF-Windows-0.1.66-setup.exe` (99,757,037
   bytes, with GitHub's `sha256:` digest), a portable zip, a debug APK beside the
@@ -86,7 +105,11 @@ starts again, and the panel says so), and no progress bar yet.
   not uninstall first, SmartScreen will warn because the installer is unsigned.
   Linux — quit first, open the AppImage, data kept.
 - Implementation: `windows/src-tauri/src/updates.rs` (selection, artifact pick,
-  verified download, contract test) and `windows/src/workspace/updates.ts`.
+  verified download, contract test), `windows/src/workspace/updates.ts`
+  (panel + desktop popup wiring), `windows/src/workspace/update-popup.ts`
+  (shared popup, semver, skip/snooze persistence, Android pick) and
+  `android/web/main.ts` (Android check; the Java bridge opens only the exact
+  contract APK address).
   The download command re-asks GitHub and proceeds only if the contract pick is
   still exactly the file, size and digest the user saw, so no address is ever
   taken on the front end's word; "Open installer" can open only the file

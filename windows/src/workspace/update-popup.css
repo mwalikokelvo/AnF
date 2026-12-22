@@ -1,0 +1,13 @@
+/* Auto-update popup: floating glass (anf-glass.css carries the material and
+   its solid fallbacks); this sheet is layout only, shared Windows/Android. */
+.update-popup-backdrop{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:18px;background:rgba(3,16,12,.45)}
+.update-popup{width:min(560px,100%);max-height:min(86vh,720px);overflow:auto;border:1px solid var(--glass-line,var(--line));border-radius:20px;background:var(--glass-float,var(--surface));color:var(--ink);padding:24px;box-shadow:var(--shadow,0 24px 60px rgba(0,0,0,.35))}
+.update-popup h2{margin:0 0 6px;font-size:1.35em}
+.update-popup-meta{margin:0 0 14px;color:var(--muted);font-size:.9em}
+.update-popup-notes{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:rgba(0,0,0,.18);font:inherit;font-size:.9em;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.update-popup-status{margin:0;line-height:1.55}
+.update-popup-status:empty{display:none}
+.update-popup-guidance{margin:10px 0 0;color:var(--muted);font-size:.9em;line-height:1.55}
+.update-popup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.update-popup-actions button{min-height:44px}
+@media(max-width:560px){.update-popup{padding:20px}.update-popup-actions button{flex:1 1 auto}}

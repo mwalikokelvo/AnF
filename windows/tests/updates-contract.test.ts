@@ -6,6 +6,7 @@ import { formatSize, installGuidance, updateMessage, type UpdateInfo } from '../
 const base: UpdateInfo = {
   current: '0.1.66', latest: '0.1.67', url: 'https://github.com/mwalikokelvo/AnF/releases/tag/v0.1.67',
   newer: true, ahead: false, platform: 'Windows', previous_url: 'https://github.com/mwalikokelvo/AnF/releases/tag/v0.1.66',
+  published_at: '2026-12-22T10:00:00Z', notes: 'What changed.',
   asset: { name: 'AnF-Windows-0.1.67-setup.exe', size: 99_757_037, digest: 'a'.repeat(64), url: 'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.67/AnF-Windows-0.1.67-setup.exe' },
 };
 
@@ -35,14 +36,16 @@ test('copy is correct for the system asking, and page-only says why', () => {
   assert.match(installGuidance('Windows'), /complete and unchanged from the release, not that Windows knows the publisher/);
 });
 
-test('the panel is three explicit taps and never runs anything by itself', () => {
+test('checking is automatic; downloading and opening stay explicit taps', () => {
   const panel = readFileSync(new URL('../src/workspace/updates.ts', import.meta.url), 'utf8');
   const rust = readFileSync(new URL('../src-tauri/src/updates.rs', import.meta.url), 'utf8');
   assert.match(panel, /Download \$\{info\.latest\} \(\$\{formatSize\(info\.asset\.size\)\}\)/);
   for (const command of ['update_check', 'update_download', 'update_open_installer']) {
     assert.match(panel, new RegExp(`invoke[^;]*'${command}'`), command);
   }
-  assert.doesNotMatch(panel, /setInterval|setTimeout/);
+  assert.doesNotMatch(panel, /setInterval/);
+  assert.match(panel, /startDesktopUpdatePopup/);
+  assert.match(panel, /checks GitHub on launch and every 6 hours/);
   assert.doesNotMatch(rust, /windows-v\{|strip_prefix\("windows-/);
   assert.match(rust, /docs\/UPDATE-CONTRACT\.md/);
   // Keep-previous is not gated on a newer release existing.
