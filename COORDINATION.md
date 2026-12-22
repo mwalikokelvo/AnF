@@ -2526,3 +2526,9 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing system telemetry paths. Common assistant query. UNVERIFIED Tauri memory API.
   - Interview: none — read-only if available.
   - Real example/taste: short reply "About 2 GB of memory free."
+
+
+## Done recently (Grok Builder, Dec 22 2026)
+- Spoken album year of the current track: implemented in this run. UNVERIFIED on a real desktop and by real voice.
+- Spoken number of albums in the library: implemented in this run. UNVERIFIED on a real desktop and by real voice.
+- Spoken whether the device is charging: implemented in this run. UNVERIFIED on a real desktop and by real voice.
