@@ -176,6 +176,8 @@ export interface JarvisActionContext {
   unlikeCurrent?: () => boolean;
   /** Number of liked songs. */
   getLikedCount?: () => number;
+  /** True when the current track is in the liked/favorites list. */
+  isCurrentLiked?: () => boolean;
   /** The track played just before the current one, or null. */
   getPreviousTrack?: () => { title: string; artist?: string } | null;
 
@@ -1245,6 +1247,14 @@ export class JarvisVoiceAgent {
       }
       const pct = Math.round((track.position / track.duration) * 100);
       return { handled: true, actionName: 'track_progress_percent', speechReply: `You are ${pct} percent through this song.`, status: 'success', verified: true };
+    }
+
+    // Spoken whether the current song is liked: "is this song liked" or "is this one of my favorites".
+    if (/^(?:is this song liked|is this one of my favorites|is this liked)$/i.test(text.trim())) {
+      if (!this.context.isCurrentLiked) return { handled: true, actionName: 'is_current_liked', speechReply: 'Liked status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const liked = this.context.isCurrentLiked();
+      const reply = liked ? 'Yes, this song is liked.' : 'No, this song is not liked.';
+      return { handled: true, actionName: 'is_current_liked', speechReply: reply, status: 'success', verified: true };
     }
 
     // Spoken current year: "what year is it".

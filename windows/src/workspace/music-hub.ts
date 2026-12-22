@@ -3760,6 +3760,8 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   /** Kevo's "how many liked songs": count of favorites. */
   getLikedCount: (): number => prefs.favorites.length,
+  /** Kevo's "is this song liked": true when the current track is in favorites. */
+  isCurrentLiked: (): boolean => !!current && prefs.favorites.includes(current.id),
   /** Kevo's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
   changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}|{kind:'relative';percent:number}|{kind:'half'}):number=>{
    if(change.kind==='mute'||change.kind==='unmute'){

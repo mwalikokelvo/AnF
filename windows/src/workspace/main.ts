@@ -443,6 +443,7 @@ const jarvisActionContext: JarvisActionContext = {
     likeCurrent: () => musicHub.likeCurrent?.() ?? false,
     unlikeCurrent: () => musicHub.unlikeCurrent?.() ?? false,
     getLikedCount: () => musicHub.getLikedCount?.() ?? 0,
+    isCurrentLiked: () => musicHub.isCurrentLiked?.() ?? false,
     getPreviousTrack: () => musicHub.getPreviousTrack(),
 
 

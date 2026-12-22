@@ -2489,6 +2489,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short reply "You are 50 percent through this song."
 
 - (Grok Builder, Dec 21 2026) Spoken whether the current song is liked: voice "is this song liked" or "is this one of my favorites" reports yes or no.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies yes or no from the existing favorites list; none playing is stated.
   - Pass/fail: Synthetic liked current track: replies "Yes, this song is liked."; not liked "No, this song is not liked."; no track clear; no write.
   - Research: Existing likeCurrent and favorites in Music Hub. Common music assistant query. Local only.
