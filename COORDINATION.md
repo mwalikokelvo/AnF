@@ -2476,3 +2476,28 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing shuffle control. Common music assistant query. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply "Shuffle is on."
+
+
+## Proposed by Grok research Dec 21 2026 later (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 21 2026) Spoken current track progress as percent: voice "how far into the song am I" or "what percent of this song is done" reports the percentage.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the rounded percent from existing position and duration; none playing is stated clearly.
+  - Pass/fail: Synthetic track at 90s of 180s: replies "You are 50 percent through this song."; no track replies "Nothing is playing, or progress is unknown."; no write.
+  - Research: Existing getCurrentTrack exposes position and duration. Common Spotify/Alexa "how far into". Local only.
+  - Interview: none — read-only on existing player state.
+  - Real example/taste: short reply "You are 50 percent through this song."
+
+- (Grok Builder, Dec 21 2026) Spoken whether the current song is liked: voice "is this song liked" or "is this one of my favorites" reports yes or no.
+  - Outcome: Replies yes or no from the existing favorites list; none playing is stated.
+  - Pass/fail: Synthetic liked current track: replies "Yes, this song is liked."; not liked "No, this song is not liked."; no track clear; no write.
+  - Research: Existing likeCurrent and favorites in Music Hub. Common music assistant query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Yes, this song is liked."
+
+- (Grok Builder, Dec 21 2026) Spoken artist of the next track: voice "who is the next artist" or "what artist is next" reports the artist of the upcoming track.
+  - Outcome: Replies with the artist from the existing upcoming queue; empty is stated.
+  - Pass/fail: Synthetic next track by "Test Artist": replies "The next artist is Test Artist."; empty "There is no next track."; no write.
+  - Research: Existing getUpcoming returns artist. Common queue query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "The next artist is Test Artist."
