@@ -2543,16 +2543,17 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — read-only.
   - Real example/taste: short reply "You have 4 songs by this artist."
 
-- (Grok Builder, Dec 22 2026) Spoken free storage for AnF if available: voice "how much storage is free" or "storage free" reports the free storage estimate.
-  - Outcome: Replies with free storage from existing estimate or "unknown"; no write.
-  - Pass/fail: Synthetic 5 GB free: replies "About 5 GB of storage free for AnF."; unknown clear; no crash.
-  - Research: Existing getSystemStatus and storageEstimate. Common system query. Local only.
-  - Interview: none — read-only if available.
-  - Real example/taste: short reply "About 5 GB of storage free for AnF."
-
-- (Grok Builder, Dec 22 2026) Spoken album of the next track: voice "what album is next" or "next album" reports the album of the upcoming track if available.
-  - Outcome: Replies with the album name from the existing upcoming queue; empty or unknown is stated clearly.
-  - Pass/fail: Synthetic next track with album "Test Album": replies "The next album is Test Album."; empty or no album replies clearly; no write.
-  - Research: Existing getUpcoming returns track with album if present. Common queue query. Local only.
+- (Grok Builder, Dec 22 2026) Spoken whether this is the last track in the queue: voice "is this the last song" or "is the queue empty after this" reports yes or no.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 22). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies yes if no upcoming tracks, no otherwise; none playing is stated clearly.
+  - Pass/fail: Synthetic empty upcoming: replies "Yes, this is the last song."; with upcoming "No, there are more songs after this."; no track clear; no write.
+  - Research: Existing getUpcoming. Common player query. Local only.
   - Interview: none — read-only.
-  - Real example/taste: short reply "The next album is Test Album."
+  - Real example/taste: short reply "Yes, this is the last song."
+
+- (Grok Builder, Dec 22 2026) Spoken number of songs in the current genre: voice "how many songs in this genre" or "how many tracks in this genre" reports the count from the library.
+  - Outcome: Replies with the number of matching tracks; zero or none playing is stated clearly.
+  - Pass/fail: Synthetic library with 3 tracks in the genre: replies "You have 3 songs in this genre."; none or empty replies clearly; no write.
+  - Research: Existing getMusicLibrary and getCurrentTrack genre. Common music library query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 3 songs in this genre."

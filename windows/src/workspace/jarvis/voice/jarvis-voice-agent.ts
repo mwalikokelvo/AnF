@@ -1222,6 +1222,18 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'artist_song_count', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken whether this is the last track in the queue: "is this the last song".
+    if (/^(?:is this the last song|is the queue empty after this|is this the last track)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack || !this.context.getUpcoming) return { handled: true, actionName: 'is_last_track', speechReply: 'Last track check needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track) {
+        return { handled: true, actionName: 'is_last_track', speechReply: 'Nothing is playing.', status: 'success', verified: true };
+      }
+      const up = this.context.getUpcoming(1);
+      const reply = up.total === 0 ? 'Yes, this is the last song.' : 'No, there are more songs after this.';
+      return { handled: true, actionName: 'is_last_track', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken charging status: "is it charging".
     if (/^(?:is it charging|is the battery charging|is my (?:phone|computer|device) charging)$/i.test(text.trim())) {
       const status = await getBatteryStatus();
