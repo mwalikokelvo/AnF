@@ -460,6 +460,9 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       return b.summary;
     },
     notify: (msg) => notify(msg),
+    // Live view of the shared context's dry-run flag: the self-test toggles
+    // it there, and this agent must see it or its dry-run guards are dead.
+    get dryRun() { return options?.voiceActionContext?.dryRun ?? false; },
   });
 
   /** Carries out one request, spoken or typed, and answers it. */
