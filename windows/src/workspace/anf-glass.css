@@ -101,4 +101,4 @@ html:not([data-theme-pack]) body .music-player.music-full-player strong{color:#f
 /* Player ground is always dark; hover must not paint the light-theme
    pale hover behind near-white icons. */
 html:not([data-theme-pack]) body .music-player button:not(.music-play):hover:not(:disabled){background:rgba(255,255,255,.12);border-color:transparent}
-html:not([data-theme-pack]) body .music-queue button:hover:not(:disabled){background:var(--hover)}
+html:not([data-theme-pack]) body .music-player .music-queue button:hover:not(:disabled){background:var(--hover)}
