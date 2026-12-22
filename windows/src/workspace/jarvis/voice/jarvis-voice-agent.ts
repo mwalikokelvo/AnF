@@ -757,11 +757,14 @@ export class JarvisVoiceAgent {
     // Whole-request matching keeps "mute" out of "commute" and "louder" out of a question about loudness.
     const volume = parseVolumeRequest(lower);
     if (volume && this.context.setMusicVolume) {
+      // Dry run (self-test): say what would happen, touch nothing — the
+      // same guard playback speed already has.
+      if (this.context.dryRun) return done('volume', 'Would change the music volume, sir.', { status: 'success', verified: false });
       const before = this.context.getMusicVolume?.();
       const wasMuted = this.context.getMusicMuted?.();
       const level = this.context.setMusicVolume(volume);
       const nowMuted = volume.kind === 'mute' ? true : false;
-      if (!this.context.dryRun && before !== undefined && wasMuted !== undefined && (before !== level || wasMuted !== nowMuted)) {
+      if (before !== undefined && wasMuted !== undefined && (before !== level || wasMuted !== nowMuted)) {
         const setVolume = this.context.setMusicVolume;
         const label = wasMuted && !nowMuted
           ? `music muted again at ${before} percent`
@@ -2477,17 +2480,19 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'music_playback_modes', speechReply: formatPlaybackModes(modes.shuffle, modes.repeat), status: 'success', verified: true };
       }
       if (shuffleRepeatReq.kind === 'shuffle') {
+        if (this.context.dryRun) return { handled: true, actionName: 'music_shuffle', speechReply: 'Would change shuffle, sir.', status: 'success', verified: false };
         const before = this.context.getPlaybackModes().shuffle;
         const on = this.context.setShuffle(shuffleRepeatReq.on);
-        if (!this.context.dryRun && on !== before) {
+        if (on !== before) {
           const setShuffle = this.context.setShuffle;
           this.undoStack.record(before ? 'shuffle back on' : 'shuffle back off', () => { setShuffle(before); });
         }
         return { handled: true, actionName: 'music_shuffle', speechReply: formatShuffleResult(on), status: 'success', verified: true };
       }
+      if (this.context.dryRun) return { handled: true, actionName: 'music_repeat', speechReply: 'Would change repeat, sir.', status: 'success', verified: false };
       const beforeMode = this.context.getPlaybackModes().repeat;
       const mode = this.context.setRepeat(shuffleRepeatReq.mode);
-      if (!this.context.dryRun && mode !== beforeMode) {
+      if (mode !== beforeMode) {
         const setRepeat = this.context.setRepeat;
         this.undoStack.record(`repeat back to ${beforeMode}`, () => { setRepeat(beforeMode); });
       }

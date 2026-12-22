@@ -1772,12 +1772,15 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           verified: false,
         };
       }
+      if (ctx.dryRun) {
+        return { handled: true, actionName: 'music_shuffle', speechReply: 'Would change shuffle, sir.', status: 'success', verified: false };
+      }
       const before = ctx.getPlaybackModes?.().shuffle;
       const on = ctx.setShuffle(args?.on);
       // Same undo the voice fast path records: a model-chosen change is
-      // reversible by saying "undo". A no-op, a dry run, or an unknown
-      // previous state records nothing.
-      if (!ctx.dryRun && before !== undefined && on !== before) {
+      // reversible by saying "undo". A no-op or an unknown previous
+      // state records nothing; a dry run changes nothing at all.
+      if (before !== undefined && on !== before) {
         const setShuffle = ctx.setShuffle;
         ctx.recordUndo?.(before ? 'shuffle back on' : 'shuffle back off', () => { setShuffle(before); });
       }
@@ -1810,9 +1813,12 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
         };
       }
       const mode = args?.mode === 'off' || args?.mode === 'all' || args?.mode === 'track' || args?.mode === 'cycle' ? args.mode : 'cycle';
+      if (ctx.dryRun) {
+        return { handled: true, actionName: 'music_repeat', speechReply: 'Would change repeat, sir.', status: 'success', verified: false };
+      }
       const beforeMode = ctx.getPlaybackModes?.().repeat;
       const next = ctx.setRepeat(mode);
-      if (!ctx.dryRun && beforeMode !== undefined && next !== beforeMode) {
+      if (beforeMode !== undefined && next !== beforeMode) {
         const setRepeat = ctx.setRepeat;
         ctx.recordUndo?.(`repeat back to ${beforeMode}`, () => { setRepeat(beforeMode); });
       }

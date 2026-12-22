@@ -9,6 +9,7 @@ import { UndoStack } from '../src/workspace/jarvis/voice/kevo-undo';
 import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import type { JarvisActionContext } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { executeKevoAction } from '../src/workspace/jarvis/voice/kevo-actions';
+import { readFileSync } from 'node:fs';
 
 describe('UndoStack', () => {
   it('reverses newest first and names what it undid', async () => {
@@ -233,14 +234,47 @@ describe('model-path undo', () => {
     agent.dispose();
   });
 
-  it('a dry-run model change records nothing', async () => {
-    const { ctx } = modesContext();
+  it('a dry-run model change changes and records nothing', async () => {
+    const { state, ctx } = modesContext();
     ctx.dryRun = true;
     const agent = new JarvisVoiceAgent(ctx);
     await executeKevoAction('music_shuffle', { on: true }, ctx);
     await executeKevoAction('music_repeat', { mode: 'all' }, ctx);
+    assert.equal(state.shuffle, false);
+    assert.equal(state.repeat, 'off');
     assert.deepEqual(agent.undoHistory(), []);
     agent.dispose();
+  });
+
+  it('a dry-run voice volume/shuffle/repeat changes and records nothing', async () => {
+    let level = 35;
+    const { state, ctx } = modesContext();
+    const agent = new JarvisVoiceAgent(context({
+      ...ctx,
+      dryRun: true,
+      getMusicVolume: () => level,
+      getMusicMuted: () => false,
+      setMusicVolume: (change) => { if (change.kind === 'set') level = change.level; return level; },
+    }));
+    await agent.processVoiceInput('set the volume to 70');
+    await agent.processVoiceInput('turn shuffle on');
+    await agent.processVoiceInput('repeat all');
+    assert.equal(level, 35);
+    assert.equal(state.shuffle, false);
+    assert.equal(state.repeat, 'off');
+    assert.deepEqual(agent.undoHistory(), []);
+    agent.dispose();
+  });
+
+  it('desk and main wiring carries shuffle/repeat and the recordUndo door', () => {
+    // Source scan, the pattern other wiring tests use: the desk copying
+    // fields into a new agent context is exactly where this broke before.
+    const desk = readFileSync(new URL('../src/workspace/jarvis/jarvis-command-desk.ts', import.meta.url), 'utf8');
+    assert.match(desk, /setShuffle: options\?\.voiceActionContext\?\.setShuffle/);
+    assert.match(desk, /setRepeat: options\?\.voiceActionContext\?\.setRepeat/);
+    assert.match(desk, /getPlaybackModes: options\?\.voiceActionContext\?\.getPlaybackModes/);
+    const main = readFileSync(new URL('../src/workspace/main.ts', import.meta.url), 'utf8');
+    assert.match(main, /recordUndo:options\?\.recordUndo/);
   });
 
   it('the per-request askAI door carries recordUndo to the model tool context', async () => {
