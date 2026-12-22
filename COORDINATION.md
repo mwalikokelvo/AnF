@@ -2503,3 +2503,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing getUpcoming returns artist. Common queue query. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply "The next artist is Test Artist."
+
+## Proposed by Grok research Dec 22 2026 (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 22 2026) Spoken album year of the current track: voice "what year is this album" or "when was this album released" reports the year from metadata if available.
+  - Outcome: Replies with the year; unknown or none playing is stated clearly.
+  - Pass/fail: Synthetic track with year 2023: replies "This album is from 2023."; missing year or no track replies clearly; no write.
+  - Research: Existing getCurrentTrack or metadata often has year. Common music assistant query. Local only. Sources: Spotify track metadata, Alexa album info.
+  - Interview: none — read-only on existing metadata.
+  - Real example/taste: short reply "This album is from 2023."
+
+- (Grok Builder, Dec 22 2026) Spoken number of tracks in the current queue: voice "how many songs are in the queue" or "how long is the queue" reports the count.
+  - Outcome: Replies with the number of upcoming tracks; zero is stated.
+  - Pass/fail: Synthetic queue of 5: replies "There are 5 songs in the queue."; empty "The queue is empty."; no write.
+  - Research: Existing getUpcoming or queue length. Common player query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "There are 5 songs in the queue."
+
+- (Grok Builder, Dec 22 2026) Spoken if the current track is in the favorites or liked list more explicitly, or skip if done: wait, replace with Spoken free memory if available: voice "how much memory is free" reports free RAM if the system provides it.
+  - Outcome: Replies with free MB or "unknown"; no write.
+  - Pass/fail: Synthetic 2048 MB free: replies "About 2 GB of memory free."; unknown clear; no crash.
+  - Research: Existing system telemetry paths. Common assistant query. UNVERIFIED Tauri memory API.
+  - Interview: none — read-only if available.
+  - Real example/taste: short reply "About 2 GB of memory free."
