@@ -88,9 +88,9 @@ html:not([data-theme-pack]) :is(#workspace-root,#app) .drawer{
 
 /* Windows light: theme sits on #workspace-root, player is body-level;
    pull its fallback token down to body so light means solid there too. */
-html:not([data-theme-pack]) body:has(#workspace-root[data-theme=light]){--glass-player:#121618;--glass-blur:none}
+html:not([data-theme-pack]) body:has(#workspace-root[data-theme=light]){--glass-player:#121618;--glass-blur:none;--glass-float:#182a2d;--glass-line:#385052;--glass-muted-float:#d7e6dd}
 @media(prefers-color-scheme:light){
-  html:not([data-theme-pack]) body:has(#workspace-root[data-theme=system]){--glass-player:#121618;--glass-blur:none}
+  html:not([data-theme-pack]) body:has(#workspace-root[data-theme=system]){--glass-player:#121618;--glass-blur:none;--glass-float:#182a2d;--glass-line:#385052;--glass-muted-float:#d7e6dd}
 }
 html:not([data-theme-pack]) body .music-player:not(.music-full-player) strong{color:#f4f7f5}
 html:not([data-theme-pack]) body .music-queue{color:var(--ink);--muted:var(--glass-muted-float)}
