@@ -157,3 +157,4 @@ label:has(>input[type=checkbox]):not(.check-row),label:has(>input[type=radio]):n
 .quick-tasks button{border-radius:var(--radius-full);border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:12px;padding:7px 14px;min-height:34px;transition:all var(--transition-fast)}
 .quick-tasks button:hover{background:var(--hover);border-color:var(--accent);color:var(--accent)}
 
+
