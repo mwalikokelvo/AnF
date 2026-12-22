@@ -650,4 +650,50 @@ describe('Kevo liked song voice commands', () => {
     assert.strictEqual(res.actionName, 'liked_count');
     assert.match(res.speechReply || '', /3 liked songs/);
   });
+
+  it("reports album year of the current track", async () => {
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      getCurrentTrack: () => ({ title: "Test Song", artist: "Test Artist", album: "Test Album", year: 2023 }),
+    });
+    const res = await agent.processVoiceInput("what year is this album");
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, "album_year");
+    assert.ok(res.speechReply.includes("2023"));
+  });
+
+  it("reports unknown album year clearly", async () => {
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      getCurrentTrack: () => ({ title: "Test Song", artist: "Test Artist", album: "Test Album" }),
+    });
+    const res = await agent.processVoiceInput("what year is this album");
+    assert.ok(res.handled);
+    assert.ok(res.speechReply.includes("unknown") || res.speechReply.includes("Nothing is playing"));
+  });
+
+  it("reports number of albums in the library", async () => {
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      getMusicLibrary: () => [
+        { title: "Song1", album: "Album A" },
+        { title: "Song2", album: "Album A" },
+        { title: "Song3", album: "Album B" },
+      ],
+    });
+    const res = await agent.processVoiceInput("how many albums do I have");
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, "album_count");
+    assert.ok(res.speechReply.includes("2"));
+  });
+
+  it("reports if the device is charging", async () => {
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+    });
+    const res = await agent.processVoiceInput("is it charging");
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, "battery_charging");
+    assert.ok(res.speechReply);
+  });
 });

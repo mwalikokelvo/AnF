@@ -138,7 +138,7 @@ export interface JarvisActionContext {
   /** Skips to the previous music track. */
   previousTrack?: () => void;
   /** Returns the currently playing or loaded music track from Music Hub, or null if nothing is playing. */
-  getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string; duration?: number; position?: number } | null;
+  getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string; year?: number; duration?: number; position?: number } | null;
   /** Seeks the current track by a relative number of seconds (positive forward, negative back). Returns true if a track was seeking. */
   seekRelative?: (seconds: number) => boolean;
   /** Seeks the current track to the start. Returns true if done. */
@@ -1188,6 +1188,37 @@ export class JarvisVoiceAgent {
       }
       return { handled: true, actionName: 'current_genre', speechReply: `This is ${track.genre}.`, status: 'success', verified: true };
     }
+
+    // Spoken album year: "what year is this album" or "when was this album released".
+    if (/^(?:what year is this album|when was this album released|album year)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'album_year', speechReply: 'Album year needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || !track.year) {
+        return { handled: true, actionName: 'album_year', speechReply: 'Nothing is playing, or the album year is unknown.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'album_year', speechReply: `This album is from ${track.year}.`, status: 'success', verified: true };
+    }
+
+    // Spoken number of albums in the library: "how many albums do I have".
+    if (/^(?:how many albums do I have|how many albums in my library)$/i.test(text.trim())) {
+      if (!this.context.getMusicLibrary) return { handled: true, actionName: 'album_count', speechReply: 'Library size needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const library = this.context.getMusicLibrary();
+      const albums = new Set(library.map(t => t.album).filter(Boolean));
+      const n = albums.size;
+      const reply = n === 0 ? 'You have no albums.' : `You have ${n} album${n === 1 ? '' : 's'}.`;
+      return { handled: true, actionName: 'album_count', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken charging status: "is it charging".
+    if (/^(?:is it charging|is the battery charging|is my (?:phone|computer|device) charging)$/i.test(text.trim())) {
+      const status = await getBatteryStatus();
+      const charging = /charging/i.test(status) && !/not charging/i.test(status);
+      const reply = charging ? 'Yes, it is charging.' : 'No, it is not charging.';
+      return { handled: true, actionName: 'battery_charging', speechReply: reply, status: 'success', verified: true };
+    }
+
+
+
 
     // Spoken queue length: "how many songs in the queue".
     if (/^(?:how many songs?(?: are)?(?: in the)? queue|how many songs are queued|how many tracks in the queue)$/i.test(text.trim())) {

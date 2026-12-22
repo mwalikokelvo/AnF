@@ -3787,7 +3787,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   step,
   getCurrentTrack: () =>
     current && playbackState !== 'idle' && playbackState !== 'ended' && playbackState !== 'error'
-      ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre, duration: duration(), position: audio.currentTime || 0 }
+      ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre, year: current.year, duration: duration(), position: audio.currentTime || 0 }
       : null,
   /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
   seekRelative: (seconds: number): boolean => {
