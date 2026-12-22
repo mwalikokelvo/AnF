@@ -1209,6 +1209,19 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'album_count', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken number of songs by the current artist: "how many songs by this artist".
+    if (/^(?:how many songs by this artist|how many tracks by this singer|songs by this artist)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack || !this.context.getMusicLibrary) return { handled: true, actionName: 'artist_song_count', speechReply: 'Artist song count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || !track.artist) {
+        return { handled: true, actionName: 'artist_song_count', speechReply: 'Nothing is playing, or the artist is unknown.', status: 'success', verified: true };
+      }
+      const library = this.context.getMusicLibrary();
+      const n = library.filter(t => t.artist === track.artist).length;
+      const reply = n === 0 ? 'You have no songs by this artist.' : `You have ${n} song${n === 1 ? '' : 's'} by this artist.`;
+      return { handled: true, actionName: 'artist_song_count', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken charging status: "is it charging".
     if (/^(?:is it charging|is the battery charging|is my (?:phone|computer|device) charging)$/i.test(text.trim())) {
       const status = await getBatteryStatus();

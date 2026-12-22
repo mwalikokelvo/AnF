@@ -2532,3 +2532,27 @@ deleting deployments, storage, or data; messages to other people.
 - Spoken album year of the current track: implemented in this run. UNVERIFIED on a real desktop and by real voice.
 - Spoken number of albums in the library: implemented in this run. UNVERIFIED on a real desktop and by real voice.
 - Spoken whether the device is charging: implemented in this run. UNVERIFIED on a real desktop and by real voice.
+
+## Proposed by Grok research Dec 22 2026 later (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 22 2026) Spoken number of songs by the current artist: voice "how many songs by this artist" or "how many tracks by this singer" reports the count from the library.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 22). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the number of matching tracks; zero or none playing is stated clearly.
+  - Pass/fail: Synthetic library with 4 tracks by the artist: replies "You have 4 songs by this artist."; none or empty library replies clearly; no write.
+  - Research: Existing getMusicLibrary. Common music library artist count. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 4 songs by this artist."
+
+- (Grok Builder, Dec 22 2026) Spoken free storage for AnF if available: voice "how much storage is free" or "storage free" reports the free storage estimate.
+  - Outcome: Replies with free storage from existing estimate or "unknown"; no write.
+  - Pass/fail: Synthetic 5 GB free: replies "About 5 GB of storage free for AnF."; unknown clear; no crash.
+  - Research: Existing getSystemStatus and storageEstimate. Common system query. Local only.
+  - Interview: none — read-only if available.
+  - Real example/taste: short reply "About 5 GB of storage free for AnF."
+
+- (Grok Builder, Dec 22 2026) Spoken album of the next track: voice "what album is next" or "next album" reports the album of the upcoming track if available.
+  - Outcome: Replies with the album name from the existing upcoming queue; empty or unknown is stated clearly.
+  - Pass/fail: Synthetic next track with album "Test Album": replies "The next album is Test Album."; empty or no album replies clearly; no write.
+  - Research: Existing getUpcoming returns track with album if present. Common queue query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "The next album is Test Album."
