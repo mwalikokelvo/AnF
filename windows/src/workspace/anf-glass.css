@@ -13,6 +13,7 @@
   --glass-panel:rgba(6,32,26,.58);--glass-float:rgba(6,32,26,.70);
   --glass-line:rgba(227,197,101,.45);--glass-blur:blur(18px) saturate(1.25);
   --glass-highlight:inset 0 1px 0 rgba(255,255,255,.08);
+  --glass-muted-panel:#c9dcd2;--glass-muted-float:#d7e6dd;
   --glass-ground:
     radial-gradient(900px 420px at 85% -10%,rgba(227,197,101,.10),transparent 60%),
     repeating-radial-gradient(circle at 110% -20%,transparent 0 118px,rgba(163,229,205,.045) 118px 119px),
@@ -22,12 +23,14 @@ html[data-theme=light],#workspace-root[data-theme=light]{
   --glass-panel:var(--surface);--glass-float:var(--surface);
   --glass-line:var(--line);--glass-blur:none;
   --glass-highlight:inset 0 0 0 transparent;--glass-ground:var(--bg);
+  --glass-muted-panel:#4a6055;--glass-muted-float:#4a6055;
 }
 @media(prefers-color-scheme:light){
   html[data-theme=system],#workspace-root[data-theme=system]{
     --glass-panel:var(--surface);--glass-float:var(--surface);
     --glass-line:var(--line);--glass-blur:none;
     --glass-highlight:inset 0 0 0 transparent;--glass-ground:var(--bg);
+  --glass-muted-panel:#4a6055;--glass-muted-float:#4a6055;
   }
 }
 @media(prefers-reduced-transparency:reduce){
@@ -47,7 +50,8 @@ html[data-theme=light],#workspace-root[data-theme=light]{
 /* Contour ground so the frost has something to soften */
 html:not([data-theme-pack]) #workspace-root,
 html:not([data-theme-pack]) #app{background:var(--glass-ground)}
-html:not([data-theme-pack]) #workspace-root .panel-host{background:transparent}
+html:not([data-theme-pack]) body:not(.music-view) #workspace-root .panel-host,
+html:not([data-theme-pack]) #workspace-root :is(.workspace-layout,main,.activity-bar){background:transparent}
 /* Full glass panels. Muted text brightens on glass so it keeps AA even
    over bright content scrolling underneath. */
 html:not([data-theme-pack]) :is(#workspace-root,#app) :is(
@@ -56,7 +60,7 @@ html:not([data-theme-pack]) :is(#workspace-root,#app) :is(
   .workspace-panel>details,.panel details){
   background:var(--glass-panel);border:1px solid var(--glass-line);
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-  box-shadow:var(--glass-highlight),var(--shadow);--muted:#c9dcd2;
+  box-shadow:var(--glass-highlight),var(--shadow);--muted:var(--glass-muted-panel);
 }
 /* Floating glass: music island/player, header, dock, dialogs, menus.
    The player can sit outside #workspace-root, hence the body form. */
@@ -69,11 +73,11 @@ html:not([data-theme-pack]) #app>.bottom-nav,
 html:not([data-theme-pack]) #app>.mobile-header{
   background:var(--glass-float);border-color:var(--glass-line);
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-  box-shadow:var(--glass-highlight),var(--shadow);--muted:#d7e6dd;
+  box-shadow:var(--glass-highlight),var(--shadow);--muted:var(--glass-muted-float);
 }
 /* Drawer: glass surface, but its full-screen scrim shadow stays. */
 html:not([data-theme-pack]) :is(#workspace-root,#app) .drawer{
   background:var(--glass-float);border-color:var(--glass-line);
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-  --muted:#d7e6dd;
+  --muted:var(--glass-muted-float);
 }
