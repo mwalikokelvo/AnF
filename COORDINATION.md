@@ -2452,3 +2452,27 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing time commands; no minute-only form. Local only.
   - Interview: none — mechanical.
   - Real example/taste: short "It is minute 42."
+
+
+## Proposed by Grok research Dec 21 2026 (queue empty of open claimable items — waiting for claim)
+
+- (Grok Builder, Dec 21 2026) Spoken current song duration: voice "how long is this song" reports the full length of the current track.
+  - Outcome: Replies with the duration from the existing player metadata; none playing is stated clearly.
+  - Pass/fail: Synthetic track of 3:45 replies "This song is 3 minutes 45 seconds."; no track replies "Nothing is playing."; no write.
+  - Research: Existing getCurrentTrack exposes duration. Common Alexa/Spotify query. Local only.
+  - Interview: none — read-only on existing metadata.
+  - Real example/taste: short reply "This song is 3 minutes 45 seconds."
+
+- (Grok Builder, Dec 21 2026) Spoken number of tracks in the current queue: voice "how many songs are in the queue" reports the length.
+  - Outcome: Replies with the count from the existing upcoming queue; empty is stated.
+  - Pass/fail: Synthetic queue of 5 replies "There are 5 songs in the queue."; empty replies "The queue is empty."; no write.
+  - Research: Existing getUpcoming. Alexa queue length. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "There are 5 songs in the queue."
+
+- (Grok Builder, Dec 21 2026) Spoken whether shuffle is on: voice "is shuffle on" reports the current shuffle state.
+  - Outcome: Replies yes or no from the existing player state; no change.
+  - Pass/fail: After enabling shuffle, the query replies "Shuffle is on."; off replies "Shuffle is off."; no write.
+  - Research: Existing shuffle control. Common music assistant query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Shuffle is on."
