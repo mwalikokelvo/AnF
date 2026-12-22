@@ -1257,6 +1257,17 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'is_current_liked', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken artist of the next track: "who is the next artist" or "what artist is next".
+    if (/^(?:who is the next artist|what artist is next|next artist)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming) return { handled: true, actionName: 'next_artist', speechReply: 'Next artist needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const up = this.context.getUpcoming(1);
+      if (up.total === 0 || !up.tracks[0]) {
+        return { handled: true, actionName: 'next_artist', speechReply: 'There is no next track.', status: 'success', verified: true };
+      }
+      const artist = up.tracks[0].artist || 'unknown artist';
+      return { handled: true, actionName: 'next_artist', speechReply: `The next artist is ${artist}.`, status: 'success', verified: true };
+    }
+
     // Spoken current year: "what year is it".
     if (/^(?:what year is it|what(?:'s| is) the year)$/i.test(text.trim())) {
       const year = new Date().getFullYear();

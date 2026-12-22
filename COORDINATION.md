@@ -2497,6 +2497,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short reply "Yes, this song is liked."
 
 - (Grok Builder, Dec 21 2026) Spoken artist of the next track: voice "who is the next artist" or "what artist is next" reports the artist of the upcoming track.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the artist from the existing upcoming queue; empty is stated.
   - Pass/fail: Synthetic next track by "Test Artist": replies "The next artist is Test Artist."; empty "There is no next track."; no write.
   - Research: Existing getUpcoming returns artist. Common queue query. Local only.
