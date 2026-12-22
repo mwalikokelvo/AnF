@@ -2,6 +2,10 @@
 
 Every developer and AI assistant (Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Jules, Copilot, Hermes, DeepSeek, Grok, OpenCode, Aider) follows this file. `CLAUDE.md`, `GEMINI.md` and `.github/copilot-instructions.md` point here. Owner's engineering handoff of 17 Nov 2026 is folded in.
 
+## Claim = proof
+
+CLAIM = PROOF (user, Dec 22, 2026): no 'built/queued/merged/released/done' claim without checking the canonical source (this repo / canonical spine / filesystem) in the same breath. Never declare work missing from one unchecked location. One canonical folder per system; diverged duplicates are detected and unified, never written to in parallel. The user never follows up agent claims; agents audit their own and report false ones plainly.
+
 ## 1. Start here
 
 - Read `HANDOFF.md`, `docs/BUILDER-RUNBOOK.md`, `docs/BUILDUP-STATUS.md` and `docs/GROK-LESSONS.md` before any task; append your result to `HANDOFF.md` when done.
