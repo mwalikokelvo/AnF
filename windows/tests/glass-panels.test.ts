@@ -74,4 +74,6 @@ test('light muted, contour ground and player fallback stay pinned', () => {
   assert.match(css, /body:not\(\.music-view\) #workspace-root \.panel-host/);
   assert.match(css, /--glass-player:#121618/);
   assert.match(css, /background:var\(--glass-player\)/);
+  assert.match(css, /color:#f4f7f5;\/\* player ground/);
+  assert.match(css, /body:has\(#workspace-root\[data-theme=light\]\)/);
 });

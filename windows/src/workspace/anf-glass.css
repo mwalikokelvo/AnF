@@ -77,11 +77,18 @@ html:not([data-theme-pack]) #app>.mobile-header{
 html:not([data-theme-pack]) body .music-player:not(.music-full-player){
   background:var(--glass-player);border-color:var(--glass-line);
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-  box-shadow:var(--glass-highlight),var(--shadow);--muted:#d7e6dd;/* player ground is always dark */
+  box-shadow:var(--glass-highlight),var(--shadow);--muted:#d7e6dd;color:#f4f7f5;/* player ground is always dark, text always near-white */
 }
 /* Drawer: glass surface, but its full-screen scrim shadow stays. */
 html:not([data-theme-pack]) :is(#workspace-root,#app) .drawer{
   background:var(--glass-float);border-color:var(--glass-line);
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
   --muted:var(--glass-muted-float);
+}
+
+/* Windows light: theme sits on #workspace-root, player is body-level;
+   pull its fallback token down to body so light means solid there too. */
+html:not([data-theme-pack]) body:has(#workspace-root[data-theme=light]){--glass-player:#121618;--glass-blur:none}
+@media(prefers-color-scheme:light){
+  html:not([data-theme-pack]) body:has(#workspace-root[data-theme=system]){--glass-player:#121618;--glass-blur:none}
 }
