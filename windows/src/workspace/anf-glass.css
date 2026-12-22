@@ -92,3 +92,5 @@ html:not([data-theme-pack]) body:has(#workspace-root[data-theme=light]){--glass-
 @media(prefers-color-scheme:light){
   html:not([data-theme-pack]) body:has(#workspace-root[data-theme=system]){--glass-player:#121618;--glass-blur:none}
 }
+html:not([data-theme-pack]) body .music-player:not(.music-full-player) strong{color:#f4f7f5}
+html:not([data-theme-pack]) body .music-queue{color:var(--ink);--muted:var(--glass-muted-float)}
