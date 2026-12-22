@@ -1,0 +1,121 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  compareVersions, loadPrefs, parsePrefs, pickAndroidRelease, runUpdateCheck,
+  savePrefs, shouldShowUpdate, truncateNotes, UPDATE_SNOOZE_MS,
+  type PrefsStorage, type UpdateOffer,
+} from '../src/workspace/update-popup';
+
+const offer = (latest: string, current = '0.1.67'): UpdateOffer => ({ current, latest });
+const memory = (): PrefsStorage & { value: string | null } => ({
+  value: null,
+  getItem() { return this.value; },
+  setItem(_key, value) { this.value = value; },
+});
+
+test('semver: newer, equal, older, prerelease, build metadata', () => {
+  assert.equal(compareVersions('0.1.68', '0.1.67'), 1);
+  assert.equal(compareVersions('0.1.67', '0.1.67'), 0);
+  assert.equal(compareVersions('v0.1.66', '0.1.67'), -1);
+  assert.equal(compareVersions('0.2.0', '0.1.99'), 1);
+  assert.equal(compareVersions('1.0.0-beta', '1.0.0'), -1, 'prerelease is older than its release');
+  assert.equal(compareVersions('1.0.0-beta.2', '1.0.0-beta.10'), -1);
+  assert.equal(compareVersions('1.0.0-alpha', '1.0.0-alpha.1'), -1);
+  assert.equal(compareVersions('1.0.0+build.5', '1.0.0'), 0, 'build metadata is ignored');
+  assert.equal(compareVersions('garbage', '1.0.0'), null);
+  assert.equal(compareVersions('1.0', '1.0.0'), null);
+});
+
+test('popup shows only for a newer version', () => {
+  assert.equal(shouldShowUpdate(offer('0.1.68'), {}, 0), true);
+  assert.equal(shouldShowUpdate(offer('0.1.67'), {}, 0), false, 'equal never pops');
+  assert.equal(shouldShowUpdate(offer('0.1.66'), {}, 0), false, 'older never pops');
+  assert.equal(shouldShowUpdate(offer('0.1.68-beta'), {}, 0), true);
+  assert.equal(shouldShowUpdate(offer('not-a-version'), {}, 0), false, 'malformed never pops');
+});
+
+test('skip and snooze persist; a newer version pops again', () => {
+  const storage = memory();
+  savePrefs({ skipped: '0.1.68' }, storage);
+  assert.equal(shouldShowUpdate(offer('0.1.68'), loadPrefs(storage), 0), false, 'skipped stays skipped');
+  assert.equal(shouldShowUpdate(offer('0.1.69'), loadPrefs(storage), 0), true, 'newer than skipped pops');
+
+  const now = 1_000_000;
+  savePrefs({ snoozedVersion: '0.1.68', snoozeUntil: now + UPDATE_SNOOZE_MS }, storage);
+  const prefs = loadPrefs(storage);
+  assert.equal(shouldShowUpdate(offer('0.1.68'), prefs, now + 1000), false, 'snoozed for 24h');
+  assert.equal(shouldShowUpdate(offer('0.1.68'), prefs, now + UPDATE_SNOOZE_MS + 1), true, 'snooze expires');
+  assert.equal(shouldShowUpdate(offer('0.1.69'), prefs, now + 1000), true, 'newer than snoozed pops at once');
+  assert.deepEqual(parsePrefs('not json'), {}, 'corrupt prefs are ignored, not fatal');
+  assert.deepEqual(parsePrefs('{"skipped":42,"snoozeUntil":"soon"}'), {});
+});
+
+test('offline, rate-limited and malformed checks are silent', async () => {
+  const shown = new Set<string>();
+  assert.equal(await runUpdateCheck(async () => { throw new Error('offline'); }, {}, 0, shown), null);
+  assert.equal(await runUpdateCheck(async () => null, {}, 0, shown), null);
+  const result = { offer: offer('0.1.68'), update: async () => ({ message: 'ok' }) };
+  assert.equal(await runUpdateCheck(async () => result, {}, 0, shown), result);
+  assert.equal(await runUpdateCheck(async () => result, {}, 0, new Set(['0.1.68'])), null,
+    'once per version per session');
+  assert.equal(await runUpdateCheck(async () => result, { skipped: '0.1.68' }, 0, shown), null);
+});
+
+const digest = `sha256:${'a'.repeat(64)}`;
+const androidRelease = (version: string, extra: Record<string, unknown> = {}) => ({
+  tag_name: `v${version}`, draft: false, prerelease: true,
+  html_url: `https://github.com/mwalikokelvo/AnF/releases/tag/v${version}`,
+  published_at: '2026-12-22T10:00:00Z', body: 'What changed.',
+  assets: [{
+    name: `AnF-Android-${version}.apk`, size: 14_283_741, state: 'uploaded', digest,
+    browser_download_url: `https://github.com/mwalikokelvo/AnF/releases/download/v${version}/AnF-Android-${version}.apk`,
+  }],
+  ...extra,
+});
+
+test('Android pick: exact contract APK from the prerelease channel', () => {
+  const pick = pickAndroidRelease([androidRelease('0.1.66'), androidRelease('0.1.68')], '0.1.67');
+  assert.equal(pick?.offer.latest, '0.1.68');
+  assert.equal(pick?.offer.sizeLabel, '14 MB');
+  assert.match(pick?.assetUrl ?? '', /AnF-Android-0\.1\.68\.apk$/);
+  assert.equal(pickAndroidRelease([androidRelease('0.1.67')], '0.1.67'), null, 'equal is not an update');
+  assert.equal(pickAndroidRelease([androidRelease('0.1.66')], '0.1.67'), null, 'older is not an update');
+  assert.equal(pickAndroidRelease({ message: 'rate limited' }, '0.1.67'), null, 'malformed answer');
+  assert.equal(pickAndroidRelease(null, '0.1.67'), null);
+  for (const bad of [
+    androidRelease('0.1.68', { draft: true }),
+    androidRelease('0.1.68', { tag_name: 'kevo-test-v0.1.68' }),
+    androidRelease('0.1.68', { html_url: 'https://evil.example/releases/tag/v0.1.68' }),
+    androidRelease('0.1.68', { assets: [{ name: 'AnF-Android-0.1.68-debug.apk', size: 1, state: 'uploaded', digest, browser_download_url: 'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.68/AnF-Android-0.1.68-debug.apk' }] }),
+    androidRelease('0.1.68', { assets: [{ name: 'AnF-Android-0.1.68.apk', size: 1, state: 'uploaded', browser_download_url: 'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.68/AnF-Android-0.1.68.apk' }] }),
+  ]) assert.equal(pickAndroidRelease([bad], '0.1.67'), null, JSON.stringify(bad.tag_name));
+});
+
+test('release notes are truncated plain text, never HTML', () => {
+  assert.equal(truncateNotes('  hello  '), 'hello');
+  assert.equal(truncateNotes('x'.repeat(2000)).length, 1201);
+  assert.equal(truncateNotes(null), '');
+  const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(popup, /innerHTML/, 'notes render via textContent only');
+  assert.match(popup, /text: notes/);
+});
+
+test('wired on launch on both surfaces; download stays a tap', () => {
+  const main = readFileSync(new URL('../src/workspace/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /startDesktopUpdatePopup\(root\)/);
+  const android = readFileSync(new URL('../../android/web/main.ts', import.meta.url), 'utf8');
+  assert.match(android, /startUpdatePopup\(root/);
+  assert.match(android, /api\.github\.com\/repos\/mwalikokelvo\/AnF\/releases/);
+  const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
+  assert.match(popup, /UPDATE_CHECK_INTERVAL_MS = 6 \* 60 \* 60 \* 1000/);
+  assert.match(popup, /'Later'/);
+  assert.match(popup, /'Skip this version'/);
+  // A checksum mismatch surfaces as the plain error and offers no installer:
+  // the desktop step only returns the Open-installer next tap after
+  // update_download resolves, and Rust deletes a mismatched .part.
+  const updates = readFileSync(new URL('../src/workspace/updates.ts', import.meta.url), 'utf8');
+  assert.ok(updates.indexOf("invoke<string>('update_download'") < updates.indexOf("label:'Open installer'"));
+  const rust = readFileSync(new URL('../src-tauri/src/updates.rs', import.meta.url), 'utf8');
+  assert.match(rust, /did not match the release's SHA-256, so it was deleted/);
+});

@@ -20,7 +20,8 @@ import {createReader} from '../../windows/src/workspace/reader';
 import {clipText} from '../../windows/src/workspace/reader-data';
 import {summaries,readProject,backupProjects,summary,signature,type Summary} from './storage';
 import {newSyncId,toWire,fromWire,syncFailureKind,utf8Prefix,restoreEitherHost,type Snapshot} from './sync';
-import {androidVersionLabel} from './app-version';
+import {androidVersion,androidVersionLabel} from './app-version';
+import {pickAndroidRelease,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
 import {decryptPack,encryptPack} from '../../windows/src/workspace/encrypted-pack';
 import './style.css';
 import '../../windows/src/workspace/anf-design.css';
@@ -35,7 +36,7 @@ import {paginatedResponse} from '../../windows/src/workspace/response-pages';
 import {followups,needsClarification,documentQuestion} from '../../windows/src/workspace/followups';
 import {restoreInPlace,mergeReply,type Project} from './project-data';
 import {createDeskCompanionView} from './desk-companion';
-declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;stopSpeaking():void};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
+declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;stopSpeaking():void};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
 const status=h('p',{role:'status',class:'status',text:'Opening your workspace…'});
@@ -229,3 +230,30 @@ window.nativeBack=()=>{const dialog=document.querySelector<HTMLDialogElement>('d
 foldGuidance(host);show(active);void run(async()=>{const previous=await projectSummaries();if(previous.length)project=(await getProject(previous[0].id))||project;load(previous.length>0);editor.refresh(project.id);notify('');void dashboard.refresh();native?.quickCaptureReady?.();});
 
 editor.setNoteProvider(()=>projectSummaries());
+
+// Auto-update popup (user, Dec 22, 2026): check on launch and every 6 hours,
+// pop the screen up by itself, silent offline. The releases list is read
+// because AnF publishes plain vX.Y.Z prereleases, which GitHub's
+// /releases/latest excludes. Update now opens the exact contract APK in the
+// browser; installing over this app is the user's tap in Android's installer.
+startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
+ if(!native?.openUpdate)return null;
+ const ctl=new AbortController();
+ const timer=setTimeout(()=>ctl.abort(),15000);
+ try{
+  const response=await fetch('https://api.github.com/repos/mwalikokelvo/AnF/releases?per_page=30',
+   {headers:{Accept:'application/vnd.github+json'},signal:ctl.signal});
+  if(!response.ok)return null;
+  const pick=pickAndroidRelease(await response.json(),androidVersion);
+  if(!pick)return null;
+  return {
+   offer:{...pick.offer,actionLabel:`Update now (${pick.offer.sizeLabel})`,
+    progressLabel:'Opening the download in your browser…'},
+   update:async()=>{
+    native.openUpdate!(pick.assetUrl);
+    return {message:'Download opened in your browser. When it finishes, tap the APK to install it over this app.',
+     guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android only allows the update if it is signed with the same key as the installed app. AnF does not verify the APK bytes on Android yet; this is the exact file from the release, and the release page carries its SHA-256 sums.'};
+   },
+  };
+ }finally{clearTimeout(timer);}
+});

@@ -1,16 +1,13 @@
-// Settings > Updates. Three separate taps, never fewer: check, download the file for this
-// machine (size on the button, SHA-256 verified in Rust), then open the installer yourself.
-// Nothing is checked, downloaded or run in the background. Contract: docs/UPDATE-CONTRACT.md.
+// Settings > Updates, plus the auto-update popup (update-popup.ts). The app checks on
+// launch and every 6 hours and pops the update screen up by itself (user, Dec 22, 2026);
+// downloading the file for this machine (size on the button, SHA-256 verified in Rust)
+// and opening the installer stay separate taps. Contract: docs/UPDATE-CONTRACT.md.
 import {invoke} from '@tauri-apps/api/core';
 import {h} from '../views/dom';
+import {formatSize,startUpdatePopup,type UpdateCheckResult} from './update-popup';
+export {formatSize};
 export type UpdateAsset={name:string;size:number;digest:string;url:string};
-export type UpdateInfo={current:string;latest:string|null;url:string|null;newer:boolean;ahead:boolean;platform:string;asset:UpdateAsset|null;previous_url:string|null};
-/** Decimal megabytes, the way release pages and data plans count them. */
-export function formatSize(bytes:number):string{
- if(bytes<1_000_000)return `${Math.max(1,Math.round(bytes/1000))} KB`;
- const mb=bytes/1_000_000;
- return mb>=1000?`${(mb/1000).toFixed(1)} GB`:`${Math.round(mb)} MB`;
-}
+export type UpdateInfo={current:string;latest:string|null;url:string|null;newer:boolean;ahead:boolean;platform:string;asset:UpdateAsset|null;previous_url:string|null;published_at:string|null;notes:string|null};
 /** What to tell the person; kept apart from the DOM so it can be tested. */
 export function updateMessage(i:UpdateInfo):string{
  if(!i.latest)return `You have ${i.current}. No release has been published yet.`;
@@ -29,7 +26,7 @@ export function installGuidance(platform:string):string{
    :'Quit AnF first. Your data is kept, and your previous versioned file stays where it was.';
 }
 export function updatesPanel(){
- const status=h('p',{role:'status',class:'hint',text:'Checks GitHub for a newer AnF release only when you press the button. Nothing is downloaded, run or installed for you.'});
+ const status=h('p',{role:'status',class:'hint',text:'AnF checks GitHub on launch and every 6 hours and pops up when a newer release exists. Nothing is downloaded, run or installed without your tap; you can also check now.'});
  const guidance=h('p',{class:'hint',hidden:true});
  const check=h('button',{type:'button','data-keep-enabled':true,class:'primary',text:'Check for updates'}) as HTMLButtonElement;
  const download=h('button',{type:'button','data-keep-enabled':true,hidden:true}) as HTMLButtonElement;
@@ -68,4 +65,36 @@ export function updatesPanel(){
   finally{check.disabled=false;}
  };
  return h('details',{},h('summary',{text:'Updates'}),status,guidance,h('div',{class:'row'},check,download,openInstaller,open,previous));
+}
+
+/** The automatic check behind the popup: the same Rust contract check as the
+ *  panel, silent on any failure (update-popup.ts swallows errors). */
+export function startDesktopUpdatePopup(root:HTMLElement):()=>void{
+ return startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
+  const info=await invoke<UpdateInfo>('update_check');
+  if(!info.newer||!info.latest)return null;
+  const asset=info.asset;
+  return {
+   offer:{current:info.current,latest:info.latest,publishedAt:info.published_at,notes:info.notes,
+    sizeLabel:asset?formatSize(asset.size):null,
+    actionLabel:asset?`Update now (${formatSize(asset.size)})`:'Open download page',
+    progressLabel:asset
+     ?`Downloading ${asset.name} (${formatSize(asset.size)}) to your Downloads folder… Progress is not measured yet, so no percentage is shown. Keep AnF open; an interrupted download starts again.`
+     :'Opening the download page…'},
+   update:async()=>{
+    if(!asset){
+     if(info.url)await invoke('open_url',{url:info.url});
+     return {message:'Download page opened. Pick the file for this machine there and check its SHA-256 against the release sums.',
+      guidance:installGuidance(info.platform)};
+    }
+    const path=await invoke<string>('update_download',{name:asset.name,size:asset.size,digest:asset.digest});
+    return {message:`Verified complete: ${path} matches the release SHA-256. Nothing has been run.`,
+     guidance:installGuidance(info.platform),
+     next:{label:'Open installer',run:async()=>{
+      await invoke('update_open_installer');
+      return 'Installer opened. Follow it to finish; your data is kept.';
+     }}};
+   },
+  };
+ });
 }

@@ -1,0 +1,275 @@
+// Auto-update popup, shared by the desktop workspace and Android.
+// User decision Dec 22, 2026: the app checks on launch and every 6 hours and
+// pops this screen up by itself, so nobody has to follow releases by hand.
+// Checking is automatic; downloading and opening an installer are still the
+// user's own taps, and a failed check (offline, rate-limited, malformed)
+// is silent and never blocks use. Contract: docs/UPDATE-CONTRACT.md.
+import {h} from '../views/dom';
+import './update-popup.css';
+
+export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const UPDATE_SNOOZE_MS = 24 * 60 * 60 * 1000;
+const PREFS_KEY = 'anf-update-popup';
+const NOTES_LIMIT = 1200;
+
+export type UpdateOffer = {
+  current: string;
+  latest: string;
+  publishedAt?: string | null;
+  notes?: string | null;
+  /** e.g. "100 MB" — shown before any download tap, always. */
+  sizeLabel?: string | null;
+  actionLabel?: string;
+  progressLabel?: string;
+};
+export type UpdateStep = {
+  message: string;
+  guidance?: string;
+  /** A further explicit tap, e.g. "Open installer" after a verified download. */
+  next?: {label: string; run: () => Promise<string>};
+};
+export type UpdateCheckResult = {offer: UpdateOffer; update: () => Promise<UpdateStep>};
+export type UpdatePrefs = {skipped?: string; snoozedVersion?: string; snoozeUntil?: number};
+export type PrefsStorage = {getItem(key: string): string | null; setItem(key: string, value: string): void};
+
+/** Decimal megabytes, the way release pages and data plans count them. */
+export function formatSize(bytes: number): string {
+  if (bytes < 1_000_000) return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+  const mb = bytes / 1_000_000;
+  return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
+type Semver = {core: [number, number, number]; pre: string[]};
+/** Strict-enough semver: optional leading v, build metadata ignored. */
+function parseSemver(value: string): Semver | null {
+  const text = value.trim().replace(/^v/, '').split('+')[0];
+  const [coreText, ...preParts] = text.split('-');
+  const core = coreText.split('.');
+  if (core.length !== 3 || core.some(p => !/^\d+$/.test(p))) return null;
+  const pre = preParts.length ? preParts.join('-').split('.') : [];
+  if (pre.some(p => !/^[0-9A-Za-z-]+$/.test(p))) return null;
+  return {core: [Number(core[0]), Number(core[1]), Number(core[2])], pre};
+}
+
+/** -1, 0 or 1; null when either side is not a version. A prerelease is
+ *  older than the release it leads to (1.0.0-beta < 1.0.0). */
+export function compareVersions(a: string, b: string): number | null {
+  const left = parseSemver(a), right = parseSemver(b);
+  if (!left || !right) return null;
+  for (let i = 0; i < 3; i++) if (left.core[i] !== right.core[i]) return left.core[i] < right.core[i] ? -1 : 1;
+  if (!left.pre.length || !right.pre.length) return left.pre.length === right.pre.length ? 0 : left.pre.length ? -1 : 1;
+  for (let i = 0; i < Math.max(left.pre.length, right.pre.length); i++) {
+    const x = left.pre[i], y = right.pre[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (x === y) continue;
+    const xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
+    if (xn && yn) return Number(x) < Number(y) ? -1 : 1;
+    if (xn !== yn) return xn ? -1 : 1; // numeric identifiers sort before alphanumeric
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+export function parsePrefs(raw: string | null): UpdatePrefs {
+  try {
+    const value = JSON.parse(raw || '{}') as UpdatePrefs;
+    const prefs: UpdatePrefs = {};
+    if (typeof value.skipped === 'string') prefs.skipped = value.skipped;
+    if (typeof value.snoozedVersion === 'string') prefs.snoozedVersion = value.snoozedVersion;
+    if (typeof value.snoozeUntil === 'number') prefs.snoozeUntil = value.snoozeUntil;
+    return prefs;
+  } catch { return {}; }
+}
+
+function defaultStorage(): PrefsStorage | null {
+  try { return localStorage; } catch { return null; }
+}
+export function loadPrefs(storage: PrefsStorage | null = defaultStorage()): UpdatePrefs {
+  try { return parsePrefs(storage?.getItem(PREFS_KEY) ?? null); } catch { return {}; }
+}
+export function savePrefs(prefs: UpdatePrefs, storage: PrefsStorage | null = defaultStorage()): void {
+  try { storage?.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* not remembered this time */ }
+}
+
+/** Pop only for a genuinely newer version the user has not skipped, and not
+ *  during a snooze of that version. A newer version than the skipped or
+ *  snoozed one always pops again. */
+export function shouldShowUpdate(offer: UpdateOffer, prefs: UpdatePrefs, now: number): boolean {
+  const newer = compareVersions(offer.latest, offer.current);
+  if (newer === null || newer <= 0) return false;
+  if (prefs.skipped && (compareVersions(offer.latest, prefs.skipped) ?? 1) <= 0) return false;
+  if (prefs.snoozedVersion && prefs.snoozeUntil && now < prefs.snoozeUntil
+      && (compareVersions(offer.latest, prefs.snoozedVersion) ?? 1) <= 0) return false;
+  return true;
+}
+
+export function truncateNotes(notes: string | null | undefined, limit = NOTES_LIMIT): string {
+  const text = (notes || '').trim();
+  return text.length <= limit ? text : `${text.slice(0, limit).trimEnd()}…`;
+}
+
+export function formatReleaseDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, {dateStyle: 'medium'});
+}
+
+/** One automatic check. Every failure — offline, rate limit, malformed
+ *  answer, a version already shown this session — is silent: null. */
+export async function runUpdateCheck(
+  check: () => Promise<UpdateCheckResult | null>,
+  prefs: UpdatePrefs,
+  now: number,
+  shown: ReadonlySet<string>,
+): Promise<UpdateCheckResult | null> {
+  try {
+    const result = await check();
+    if (!result || shown.has(result.offer.latest)) return null;
+    return shouldShowUpdate(result.offer, prefs, now) ? result : null;
+  } catch { return null; }
+}
+
+// ---- Android release pick (desktop picks in Rust, same contract) ----
+
+export type AndroidUpdate = {offer: UpdateOffer; assetUrl: string; pageUrl: string};
+
+const strictTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+/** The newest contract release carrying the exact Android APK, or null.
+ *  AnF publishes plain vX.Y.Z prereleases, so this reads the releases list:
+ *  GitHub's /releases/latest excludes prereleases and would never fire.
+ *  Anything off contract (draft, prefixed tag, debug/unsigned APK, missing
+ *  digest, an address that is not this project's own) is not offered. */
+export function pickAndroidRelease(releases: unknown, current: string): AndroidUpdate | null {
+  if (!Array.isArray(releases)) return null;
+  let best: AndroidUpdate | null = null;
+  for (const release of releases as Record<string, unknown>[]) {
+    if (!release || release.draft !== false || typeof release.tag_name !== 'string') continue;
+    const match = strictTag.exec(release.tag_name);
+    if (!match) continue;
+    const version = `${match[1]}.${match[2]}.${match[3]}`;
+    const pageUrl = `https://github.com/mwalikokelvo/AnF/releases/tag/v${version}`;
+    if (release.html_url !== pageUrl) continue;
+    if ((compareVersions(version, current) ?? 0) <= 0) continue;
+    if (best && (compareVersions(version, best.offer.latest) ?? 0) <= 0) continue;
+    const name = `AnF-Android-${version}.apk`;
+    const assetUrl = `https://github.com/mwalikokelvo/AnF/releases/download/v${version}/${name}`;
+    const assets = Array.isArray(release.assets) ? release.assets as Record<string, unknown>[] : [];
+    const asset = assets.find(a => a?.name === name);
+    if (!asset || asset.state !== 'uploaded' || asset.browser_download_url !== assetUrl) continue;
+    if (typeof asset.size !== 'number' || asset.size <= 0) continue;
+    if (typeof asset.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(asset.digest)) continue;
+    best = {
+      assetUrl, pageUrl,
+      offer: {
+        current, latest: version, sizeLabel: formatSize(asset.size),
+        publishedAt: typeof release.published_at === 'string' ? release.published_at : null,
+        notes: typeof release.body === 'string' ? release.body : null,
+      },
+    };
+  }
+  return best;
+}
+
+// ---- The popup itself ----
+
+export function showUpdatePopup(
+  root: HTMLElement,
+  result: UpdateCheckResult,
+  options: {storage?: PrefsStorage | null; now?: () => number} = {},
+): () => void {
+  const {offer} = result;
+  const storage = options.storage === undefined ? defaultStorage() : options.storage;
+  const now = options.now ?? Date.now;
+  const date = formatReleaseDate(offer.publishedAt);
+  const meta = [`You have ${offer.current}`, date && `Released ${date}`, offer.sizeLabel && `Download ${offer.sizeLabel}`]
+    .filter(Boolean).join(' · ');
+  const notes = truncateNotes(offer.notes);
+  const status = h('p', {class: 'update-popup-status', role: 'status'});
+  const guidance = h('p', {class: 'update-popup-guidance', hidden: true});
+  const update = h('button', {type: 'button', class: 'primary', 'data-keep-enabled': true,
+    text: offer.actionLabel ?? 'Update now'}) as HTMLButtonElement;
+  const later = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Later'}) as HTMLButtonElement;
+  const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip this version'}) as HTMLButtonElement;
+  let busy = false, finished = false;
+  const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey); };
+  const snooze = () => {
+    savePrefs({...loadPrefs(storage), snoozedVersion: offer.latest, snoozeUntil: now() + UPDATE_SNOOZE_MS}, storage);
+    close();
+  };
+  const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) (finished ? close : snooze)(); };
+  later.addEventListener('click', () => (finished ? close : snooze)());
+  skip.addEventListener('click', () => {
+    savePrefs({...loadPrefs(storage), skipped: offer.latest}, storage);
+    close();
+  });
+  const runStep = async (step: () => Promise<UpdateStep>, progress: string) => {
+    busy = true;
+    update.disabled = later.disabled = skip.disabled = true;
+    status.textContent = progress;
+    try {
+      const done = await step();
+      status.textContent = done.message;
+      guidance.textContent = done.guidance ?? '';
+      guidance.hidden = !done.guidance;
+      if (done.next) {
+        const next = done.next;
+        update.textContent = next.label;
+        update.onclick = () => void runStep(
+          async () => ({message: await next.run(), guidance: done.guidance}), 'Opening…');
+        update.disabled = false;
+      } else {
+        finished = true;
+        update.hidden = true;
+        skip.hidden = true;
+        later.textContent = 'Close';
+      }
+    } catch (error) {
+      // Plain words, installer never offered: a checksum mismatch lands here.
+      status.textContent = String(error).replace(/^Error:\s*/, '');
+      update.disabled = false;
+    } finally {
+      busy = false;
+      later.disabled = skip.disabled = false;
+    }
+  };
+  update.onclick = () => void runStep(result.update, offer.progressLabel ?? 'Working…');
+  const backdrop = h('div', {class: 'update-popup-backdrop'},
+    h('section', {class: 'update-popup', role: 'dialog', 'aria-modal': 'true', 'aria-label': `AnF ${offer.latest} is available`},
+      h('h2', {text: `AnF ${offer.latest} is available`}),
+      h('p', {class: 'update-popup-meta', text: meta}),
+      // Release notes are untrusted text: rendered as text only, never as HTML.
+      notes ? h('pre', {class: 'update-popup-notes', text: notes}) : null,
+      status, guidance,
+      h('div', {class: 'update-popup-actions'}, update, later, skip),
+    ));
+  document.addEventListener('keydown', onKey);
+  root.append(backdrop);
+  update.focus();
+  return close;
+}
+
+/** Check on launch, then every 6 hours. Once per version per session; the
+ *  snooze and skip choices persist across launches. Never blocks use. */
+export function startUpdatePopup(
+  root: HTMLElement,
+  check: () => Promise<UpdateCheckResult | null>,
+  options: {intervalMs?: number; storage?: PrefsStorage | null; now?: () => number} = {},
+): () => void {
+  const storage = options.storage === undefined ? defaultStorage() : options.storage;
+  const now = options.now ?? Date.now;
+  const shown = new Set<string>();
+  let stopped = false, timer: ReturnType<typeof setTimeout> | undefined;
+  const tick = async () => {
+    if (stopped) return;
+    const result = await runUpdateCheck(check, loadPrefs(storage), now(), shown);
+    if (result && !stopped && !root.querySelector('.update-popup')) {
+      shown.add(result.offer.latest);
+      showUpdatePopup(root, result, {storage, now});
+    }
+    if (!stopped) timer = setTimeout(() => void tick(), options.intervalMs ?? UPDATE_CHECK_INTERVAL_MS);
+  };
+  void tick();
+  return () => { stopped = true; if (timer) clearTimeout(timer); };
+}

@@ -132,6 +132,12 @@ public class MainActivity extends Activity {
       switch(id){case "chatgpt":url="https://chatgpt.com/";break;case "gemini":url="https://gemini.google.com/";break;case "claude":url="https://claude.ai/";break;case "notebooklm":url="https://notebooklm.google.com/";break;default:return;}
       try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to open this service.");}
     });}
+    @JavascriptInterface public void openUpdate(String url){
+      // Auto-update popup: only this project's exact contract APK address may
+      // be opened, and the version in the path must be the version in the name.
+      if(url==null||!url.matches("https://github\\.com/mwalikokelvo/AnF/releases/download/v([0-9]+\\.[0-9]+\\.[0-9]+)/AnF-Android-\\1\\.apk"))return;
+      runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to download the update.");}});
+    }
     @JavascriptInterface public void openSpotify(){runOnUiThread(()->{
       try{
         Intent launch=getPackageManager().getLaunchIntentForPackage("com.spotify.music");

@@ -1,8 +1,8 @@
-//! "Check for updates": one tap asks GitHub's public releases list whether a newer AnF release exists,
-//! and a second, separate tap may download exactly this machine's file and verify it.
-//! Nothing runs in the background, nothing is downloaded silently, and nothing is ever run or installed
-//! for the user: opening the verified installer is a third explicit tap. (The Windows installer is
-//! unsigned and must not be swapped in silently.)
+//! Updates: the app asks GitHub's public releases list on launch and every 6 hours and pops
+//! the update screen up by itself (user, Dec 22, 2026); a failed check is silent. Downloading
+//! exactly this machine's file and verifying it is a separate tap, and opening the verified
+//! installer is a third explicit tap. Nothing is downloaded silently, and nothing is ever run
+//! or installed for the user. (The Windows installer is unsigned and must not be swapped in silently.)
 //!
 //! The shapes accepted here are the release contract in `docs/UPDATE-CONTRACT.md`, and a test below
 //! reads `.github/workflows/release.yml` so the checker and the workflow cannot drift apart again.
@@ -31,6 +31,7 @@ pub struct UpdateAsset { name: String, size: u64, digest: String, url: String }
 pub struct UpdateInfo {
     current: String, latest: Option<String>, url: Option<String>, newer: bool, ahead: bool,
     platform: String, asset: Option<UpdateAsset>, previous_url: Option<String>,
+    published_at: Option<String>, notes: Option<String>,
 }
 
 /// "0.1.21" -> (0, 1, 21). Anything else (prefixes, suffixes, extra parts, leading zeros) is not a
@@ -110,6 +111,7 @@ fn pick_latest(releases: &[Value], current: &str, os: &str, arch: &str) -> Resul
     let base = UpdateInfo {
         current: current.to_string(), latest: None, url: None, newer: false, ahead: false,
         platform: platform_label(os), asset: None, previous_url: None,
+        published_at: None, notes: None,
     };
     let Some(((version, url, release), rest)) = found.split_first() else { return Ok(base) };
     let newer = *version > have;
@@ -124,6 +126,12 @@ fn pick_latest(releases: &[Value], current: &str, os: &str, arch: &str) -> Resul
         // versioned installer names mean the prior file on disk is never overwritten. This is
         // not a promise that downgrading preserves data.
         previous_url: rest.first().map(|(_, u, _)| u.clone()),
+        // For the popup: when it was released and what it says, as plain text.
+        // Mistyped fields are simply absent, and notes are capped so a huge
+        // release body cannot bloat the answer; the front end truncates again
+        // and renders text only, never HTML.
+        published_at: release["published_at"].as_str().filter(|s| s.len() <= 40).map(str::to_string),
+        notes: release["body"].as_str().map(|s| s.chars().take(4000).collect()),
         ..base
     })
 }
@@ -487,6 +495,19 @@ mod tests {
         assert!(parse_list("not json").is_err());
         assert!(parse_list(r#"{"message":"rate limited"}"#).is_err());
         assert!(pick_latest(&[], "garbage", "linux", "x86_64").is_err());
+    }
+    #[test] fn the_popup_gets_date_and_capped_plain_notes() {
+        let body = "x".repeat(5000);
+        let item = release("v0.1.67", &page("v0.1.67"),
+            &format!(r#","draft":false,"prerelease":true,"published_at":"2026-12-22T10:00:00Z","body":"{body}""#));
+        let info = pick_latest(&list(&[item]), "0.1.66", "windows", "x86_64").unwrap();
+        assert_eq!(info.published_at.as_deref(), Some("2026-12-22T10:00:00Z"));
+        assert_eq!(info.notes.map(|n| n.chars().count()), Some(4000));
+        // Mistyped fields are absent, never a crash or a guessed date.
+        let odd = release("v0.1.67", &page("v0.1.67"),
+            r#","draft":false,"prerelease":true,"published_at":42,"body":["<b>hi</b>"]"#);
+        let info = pick_latest(&list(&[odd]), "0.1.66", "windows", "x86_64").unwrap();
+        assert_eq!((info.published_at, info.notes), (None, None));
     }
     #[test] fn redirects_stay_on_github() {
         let ok = |u: &str| redirect_allowed(&reqwest::Url::parse(u).unwrap());
