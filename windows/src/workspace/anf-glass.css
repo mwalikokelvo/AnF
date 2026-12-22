@@ -98,3 +98,7 @@ html:not([data-theme-pack]) body .music-queue button{color:var(--ink)}
 /* Full player ground is always dark too; its text stays near-white. */
 html:not([data-theme-pack]) body .music-player.music-full-player{color:#f4f7f5;--muted:#d7e6dd}
 html:not([data-theme-pack]) body .music-player.music-full-player strong{color:#f4f7f5}
+/* Player ground is always dark; hover must not paint the light-theme
+   pale hover behind near-white icons. */
+html:not([data-theme-pack]) body .music-player button:not(.music-play):hover:not(:disabled){background:rgba(255,255,255,.12);border-color:transparent}
+html:not([data-theme-pack]) body .music-player .music-queue button:hover:not(:disabled){background:var(--hover)}
