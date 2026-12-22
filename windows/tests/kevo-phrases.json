@@ -230,7 +230,7 @@
   { "say": "What do you know about me?", "expect": "recall_facts", "source": "variant", "fixed": "phase-3" },
   { "say": "List your memories", "expect": "recall_facts", "source": "variant", "fixed": "phase-3" },
   { "say": "Forget that I like jazz", "expect": "forget_fact", "source": "variant", "fixed": "phase-3" },
-  { "say": "Forget all memories", "expect": "forget_fact", "source": "variant", "fixed": "phase-3" },
+  { "say": "Forget all memories", "expect": "approval_requested", "source": "variant", "fixed": "phase-3" },
   { "say": "Remind me to call Mom", "expect": "create_reminder", "source": "variant", "fixed": "phase-4" },
   { "say": "Set a reminder to buy groceries", "expect": "create_reminder", "source": "variant", "fixed": "phase-4" },
   { "say": "What are my reminders?", "expect": "list_reminders", "source": "variant", "fixed": "phase-4" },

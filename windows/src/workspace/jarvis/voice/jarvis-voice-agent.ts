@@ -38,6 +38,7 @@ import { isRecapRequest, formatRecap } from './kevo-recap';
 import { isRepeatRequest, lastAssistantReply } from './kevo-repeat';
 import { isStatusRequest, statusReply } from './kevo-status';
 import { kevoTurnForHistory } from './kevo-action-guard';
+import { UndoStack } from './kevo-undo';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
 import { fetchHackerNewsTop, isHackerNewsRequest } from './kevo-hacker-news';
@@ -144,6 +145,8 @@ export interface JarvisActionContext {
   getMusicLibrary?: () => TrackMeta[];
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
   setMusicVolume?: (change: VolumeRequest) => number;
+  /** Current Music Hub volume, 0 to 100, so a volume change can be undone. */
+  getMusicVolume?: () => number;
   searchMusic?: (query: string) => Promise<boolean>;
   /**
    * Plays the top YouTube search hit for the words in Music Hub's own embedded player (never the browser).
@@ -285,7 +288,12 @@ export interface PendingApproval {
   action: string;
   summary: string;
   answer?: (approved: boolean) => Promise<unknown> | void;
+  /** Stamped when parked; an unanswered approval expires instead of waiting forever. */
+  expiresAt?: number;
 }
+
+/** How long an irreversible action waits for the user's press or spoken yes. */
+export const APPROVAL_WINDOW_MS = 90_000;
 
 export interface ActionResult {
   handled: boolean;
@@ -741,7 +749,16 @@ export class JarvisVoiceAgent {
     // Whole-request matching keeps "mute" out of "commute" and "louder" out of a question about loudness.
     const volume = parseVolumeRequest(lower);
     if (volume && this.context.setMusicVolume) {
+      const before = this.context.getMusicVolume?.();
       const level = this.context.setMusicVolume(volume);
+      if (before !== undefined && before !== level) {
+        const setVolume = this.context.setMusicVolume;
+        this.undoStack.record(`volume back to ${before} percent`, () => { setVolume({ kind: 'set', level: before }); });
+      } else if (volume.kind === 'mute' || volume.kind === 'unmute') {
+        const setVolume = this.context.setMusicVolume;
+        const back = volume.kind === 'mute' ? 'unmute' : 'mute';
+        this.undoStack.record(back === 'unmute' ? 'music unmuted' : 'music muted again', () => { setVolume({ kind: back }); });
+      }
       if (volume.kind === 'mute') return done('volume_mute', 'Music muted.');
       if (volume.kind === 'unmute') return done('volume_unmute', `Music unmuted, at ${level} percent.`);
       if (volume.kind === 'relative') return done('volume', `Music volume ${level} percent.`);
@@ -803,7 +820,18 @@ export class JarvisVoiceAgent {
 
   private currentApproval: PendingApproval | null = null;
 
+  /** Reversible actions run at once and land here; "undo" reverses the newest. */
+  private undoStack = new UndoStack(() => this.now());
+
+  /** What "undo" can still reverse, newest first. */
+  undoHistory(): string[] {
+    return this.undoStack.history();
+  }
+
   setPendingApproval(approval: PendingApproval | null): void {
+    if (approval && approval.expiresAt === undefined) {
+      approval = { ...approval, expiresAt: this.now() + APPROVAL_WINDOW_MS };
+    }
     this.currentApproval = approval;
     kevoLinkBus.setPendingApproval(approval ? {
       id: String(approval.id),
@@ -813,7 +841,13 @@ export class JarvisVoiceAgent {
   }
 
   getPendingApproval(): PendingApproval | null {
-    return this.currentApproval ?? this.context.pendingApproval?.() ?? null;
+    const approval = this.currentApproval ?? this.context.pendingApproval?.() ?? null;
+    if (approval?.expiresAt !== undefined && this.now() > approval.expiresAt) {
+      // Unpressed means no: an expired approval never runs.
+      this.setPendingApproval(null);
+      return null;
+    }
+    return approval;
   }
 
   /** Carries out a request and remembers what was said, so "say that again" repeats any kind of answer. */
@@ -985,6 +1019,19 @@ export class JarvisVoiceAgent {
       }
     }
 
+    // "Undo" reverses the newest reversible action at once — no confirmation,
+    // because reversal is the safety. Irreversible actions never land here.
+    if (/^(?:please\s+)?undo(?:\s+that|\s+it|\s+the last(?:\s+one|\s+action)?)?$/.test(lower.replace(/[.!?]+$/, '').trim())) {
+      const result = await this.undoStack.undo();
+      if (result.ok) {
+        return { handled: true, actionName: 'undo', speechReply: `Undone, sir: ${result.label}.`, status: 'success', verified: true };
+      }
+      if (result.reason === 'failed') {
+        return { handled: true, actionName: 'undo', speechReply: `I could not undo that, sir: ${result.label}. ${result.error ?? ''}`.trim(), status: 'failure', verified: false, reason: 'UNDO_FAILED' };
+      }
+      return { handled: true, actionName: 'undo', speechReply: result.reason === 'expired' ? 'That was too long ago to undo, sir.' : 'There is nothing to undo, sir.', status: 'failure', verified: false, reason: 'NOTHING_TO_UNDO' };
+    }
+
     // Right after a trivia question, a letter, a choice or "I don't know" answers it; anything else is a new request.
     // It comes before the clock and the quick answers, so a choice such as "Time" is taken as the answer.
     // "Say that again" repeats the question and keeps it open.
@@ -1102,9 +1149,22 @@ export class JarvisVoiceAgent {
 
     // Fast path for memory forget (Phase 3 Step 3.4)
     if (/^(?:forget (?:all|everything)(?: (?:you know|memories|facts))?|clear (?:all )?(?:memories|facts))$/i.test(lower.replace(/[.!?]+$/, '').trim())) {
-      if (this.context.clearFacts) await this.context.clearFacts();
-      else await clearFacts();
-      return { handled: true, actionName: 'forget_fact', speechReply: 'I have forgotten all remembered facts, sir.', status: 'success', verified: true };
+      // Irreversible, so it parks behind the banner/spoken yes only the user
+      // can answer — never a parameter the model can set. Unanswered, it expires.
+      if (this.getPendingApproval()) {
+        return { handled: true, actionName: 'approval_requested', speechReply: 'I am already waiting on a yes or no from you, sir. Answer that one first.', status: 'failure', verified: false, reason: 'APPROVAL_ALREADY_PENDING' };
+      }
+      this.setPendingApproval({
+        id: `kevo-forget-all-${this.now()}`,
+        action: 'forget_all_facts',
+        summary: 'Forget everything I remember',
+        answer: async (approved) => {
+          if (!approved) return;
+          if (this.context.clearFacts) await this.context.clearFacts();
+          else await clearFacts();
+        },
+      });
+      return { handled: true, actionName: 'approval_requested', speechReply: 'Forget everything I remember? That cannot be undone. Press Confirm, or say yes to confirm or no to cancel.', status: 'success', verified: true };
     }
 
     const forgetMatch = /^(?:please\s+)?(?:forget(?:\s+that|\s+what i said about|\s+my preference (?:for|about)|\s+everything (?:you know )?about|:)?)\s+(.+)$/i.exec(text.trim());
@@ -2393,10 +2453,20 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'music_playback_modes', speechReply: formatPlaybackModes(modes.shuffle, modes.repeat), status: 'success', verified: true };
       }
       if (shuffleRepeatReq.kind === 'shuffle') {
+        const before = this.context.getPlaybackModes().shuffle;
         const on = this.context.setShuffle(shuffleRepeatReq.on);
+        if (on !== before) {
+          const setShuffle = this.context.setShuffle;
+          this.undoStack.record(before ? 'shuffle back on' : 'shuffle back off', () => { setShuffle(before); });
+        }
         return { handled: true, actionName: 'music_shuffle', speechReply: formatShuffleResult(on), status: 'success', verified: true };
       }
+      const beforeMode = this.context.getPlaybackModes().repeat;
       const mode = this.context.setRepeat(shuffleRepeatReq.mode);
+      if (mode !== beforeMode) {
+        const setRepeat = this.context.setRepeat;
+        this.undoStack.record(`repeat back to ${beforeMode}`, () => { setRepeat(beforeMode); });
+      }
       return { handled: true, actionName: 'music_repeat', speechReply: formatRepeatResult(mode), status: 'success', verified: true };
     }
 
