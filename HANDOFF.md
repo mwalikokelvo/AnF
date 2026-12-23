@@ -2589,3 +2589,7 @@ Notes questions leave the model path: compile pre-computes a sentence index + co
 
 ## 2026-12-23 — Music sessions: named queues/history/smart rules/repeat-N/sleep-by-tracks (kevo/music-queue-history-smart)
 Verified main first: single unnamed queue persisted, recent added on play, most-played current-year seconds only, repeat off/all/track, sleep minutes/end/chapter, mood smart mixes — named queues, threshold, any-range most-played, search rules, repeat-N, sleep-by-tracks were missing and are now built original in `music-sessions.ts` wired into Music Hub. Local/M3U/Navidrome ids only; no copied code/look. Device UNVERIFIED; no release.
+
+## 2026-12-23 — Keep Music smart search local
+
+A zero-match smart rule in Music could fall through to streaming discovery, including a local title entered as `with:`. Both Enter and the zero-results action now keep recognized filters in Music. Explicit Streaming search and existing plain-text behavior are unchanged. Browser regression in `scripts/app-qa/music-sessions.mjs` uses a synthetic library, mocks all non-loopback requests and checks desktop/narrow local match/empty results and the explicit online control. No release or installed-device claim.

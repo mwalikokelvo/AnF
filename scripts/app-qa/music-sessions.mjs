@@ -52,6 +52,53 @@ try {
     await fx.reload(page);
     await go(page, 'music');
     await page.locator('.music-card').first().waitFor();
+    // Mock every non-loopback request: neither a privacy regression nor the
+    // positive Streaming control can reach a real provider.
+    const origin = new URL(page.url()).origin;
+    const remote = [];
+    await context.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin) return route.continue();
+      remote.push(url);
+      return route.fulfill({ json: { data: [] }, headers: { 'access-control-allow-origin': '*' } });
+    });
+    await page.evaluate(() => localStorage.setItem('anf-online-lookups', '1'));
+    const search = page.getByLabel('Search music', { exact: true });
+    const tab = name => page.getByRole('tab', { name, exact: true });
+    const selected = async expected => {
+      assert.equal(await tab(expected).getAttribute('aria-selected'), 'true');
+    };
+    await search.fill('with:SyntheticUnreleasedTrack');
+    await search.press('Enter');
+    await selected('Music');
+    await page.getByText('No local tracks match these smart rules.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /Search online for/ }).count(), 0);
+    await page.screenshot({ path: path.join(output, name + '-music-smart-local-empty.png') });
+
+    await search.fill('genre:jazz year:1960-1969');
+    await search.press('Enter');
+    await selected('Music');
+    await page.locator('.music-card').filter({ hasText: 'Blue Note Synthetic' }).waitFor();
+    assert.equal(await page.locator('.music-card').count(), 1);
+    await page.screenshot({ path: path.join(output, name + '-music-smart-local-match.png') });
+    assert.equal(remote.length, 0, 'Music smart searches must not attempt provider requests');
+
+    // A separate opt-in online query is still sent through the mock.
+    await tab('Streaming').click();
+    await tab('Audius').click();
+    const query = 'Synthetic Online Control';
+    await search.fill(query);
+    const intercepted = page.waitForResponse(r => {
+      const url = new URL(r.url());
+      return url.pathname.endsWith('/tracks/search') && url.searchParams.get('query') === query;
+    });
+    await search.press('Enter');
+    await intercepted;
+    await selected('Streaming');
+    assert.deepEqual(remote.map(url => url.searchParams.get('query')), [query]);
+    await search.fill('');
+    await tab('Music').click();
+    await page.evaluate(() => localStorage.setItem('anf-online-lookups', '0'));
     // Smart rules in search.
     await page.getByLabel('Search music', { exact: true }).fill('genre:jazz year:1960-1969');
     await assert.doesNotReject(async()=>{for(let i=0;i<50&&await page.locator('.music-card').count()!==1;i++)await page.waitForTimeout(100);assert.equal(await page.locator('.music-card').count(),1);});
