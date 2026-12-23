@@ -1,8 +1,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { createPileTriagePanel } from '../src/workspace/pile-triage-panel.js';
 import {
   AiSummaryQuota, SYNTHETIC_PILE_ITEMS, confirmAction, movePile,
-  proposeAction, sortItem, sortPiles, type PileItem,
+  proposeAction, redactPileSecrets, sortItem, sortPiles, type PileItem,
 } from '../src/workspace/pile-triage.js';
 
 const now = new Date('2026-12-23T15:00:00Z');
@@ -87,4 +88,62 @@ describe('three-pile triage', () => {
     assert.ok(!g.summary.includes('AIzaSy'));
     assert.ok(!proposeAction(g).draft.includes('AIzaSy'));
   });
+});
+
+test('known shapes are omitted whole before draft and final confirmation; due facts outrank FYI', () => {
+  const shapes=['glpat-'+'A'.repeat(20),'xoxb-'+'B'.repeat(25),'https://dummy:example@host.invalid/a','github_pat_'+'C'.repeat(25),'password: synthetic-password'];
+  for(const shape of shapes){
+    const s=sortItem(item({title:shape}),now);
+    assert.equal(s.summary,'[redacted]');
+    assert.doesNotMatch(proposeAction(s).draft,new RegExp(shape.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+    assert.equal(confirmAction({...proposeAction(s),draft:shape},true).draft,'[redacted]');
+    assert.equal(redactPileSecrets(shape),'[redacted]');
+  }
+  assert.equal(sortItem(item({title:'FYI digest',dueAt:'2026-12-22T15:00:00Z'}),now).pile,'needs-you');
+  assert.equal(sortItem(item({title:'No reply needed',dueAt:'2026-12-24T10:00:00Z'}),now).pile,'needs-you');
+  assert.match(new AiSummaryQuota(1).banner(),/simulated.*No AI provider/);
+});
+
+class FakeNode {
+  children: FakeNode[]=[]; attrs: Record<string,string>={}; events:Record<string,()=>void>={};
+  textContent='';className='';value='';dataset:Record<string,string>={};hidden=false;disabled=false;open=false;isConnected=true;
+  constructor(readonly tag:string){}
+  setAttribute(k:string,v:string){this.attrs[k]=v;if(k==='value')this.value=v;if(k==='hidden')this.hidden=true;if(k==='disabled')this.disabled=true;}
+  addEventListener(k:string,f:()=>void){this.events[k]=f;}
+  append(c:FakeNode){this.children.push(c);if(this.tag==='select'&&!this.value)this.value=c.value;}
+  replaceChildren(...c:FakeNode[]){this.children=c;}
+  all(f:(n:FakeNode)=>boolean):FakeNode[]{return [...(f(this)?[this]:[]),...this.children.flatMap(x=>x.all(f))];}
+  find(f:(n:FakeNode)=>boolean){return this.all(f)[0];}
+  contains(n:FakeNode){return this.all(x=>x===n).length>0;}
+  closest(){return this.hidden?this:null;}
+  getClientRects(){return this.hidden?[]:[{}];}
+}
+test('panel omits raw values, rejects retained handlers and detached queued confirmation, saves only explicit current draft', async()=>{
+  const prev=globalThis.document;
+  Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:{createElement:(tag:string)=>new FakeNode(tag),createTextNode:(text:string)=>Object.assign(new FakeNode('#text'),{textContent:text})}});
+  try {
+    const writes:string[]=[],notices:string[]=[];
+    const panel=createPileTriagePanel(async md=>{writes.push(md);},n=>notices.push(n)) as unknown as FakeNode;
+    panel.open=true;panel.events.toggle();
+    const find=(text:string)=>panel.find(n=>n.textContent===text)!;
+    const input=panel.find(n=>n.attrs['aria-label']==='Add a local item')!;
+    const proposal=panel.find(n=>n.className==='review-output')!;
+    const confirm=find('Confirm draft & save to today’s log');
+    const shape='glpat-'+'A'.repeat(20);
+    input.value=shape;find('Add & sort locally').events.click();
+    assert.equal(input.value,'');assert.ok(!panel.all(n=>n.textContent.includes(shape)||(n.attrs['aria-label']||'').includes(shape)).length);
+    const row=panel.all(n=>n.className==='pile-card').find(n=>n.find(x=>x.textContent==='[redacted]'))!;
+    const old=row.find(n=>n.textContent==='Draft / next step')!;
+    old.events.click();assert.equal(writes.length,0);assert.match(proposal.textContent,/\[redacted\]/);
+    input.value='new synthetic item';input.events.input();old.events.click();assert.equal(proposal.textContent,'');
+    const current=panel.find(n=>n.textContent==='Draft / next step')!;
+    current.events.click();confirm.events.click();panel.isConnected=false;
+    for(let i=0;i<8;i++)await Promise.resolve();assert.equal(writes.length,0);
+    panel.isConnected=true;panel.events.toggle();
+    panel.find(n=>n.textContent==='Draft / next step')!.events.click();
+    confirm.events.click();confirm.events.click();
+    for(let i=0;i<8;i++)await Promise.resolve();
+    assert.equal(writes.length,1);assert.ok(!writes[0].includes(shape));assert.equal(notices.length,1);
+    panel.open=false;panel.events.toggle();confirm.events.click();assert.equal(writes.length,1);
+  }finally{Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:prev});}
 });

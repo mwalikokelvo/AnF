@@ -7,7 +7,7 @@
 import { h } from '../views/dom';
 import {
   AiSummaryQuota, PILE_LABELS, SYNTHETIC_PILE_ITEMS, confirmAction, movePile,
-  proposeAction, sortPiles, type ActionProposal, type Pile, type PileItem, type SortedItem,
+  proposeAction, redactPileSecrets, sortPiles, type ActionProposal, type Pile, type PileItem, type SortedItem,
 } from './pile-triage';
 
 const PILES: Pile[] = ['needs-you', 'worth-a-look', 'low'];
@@ -20,6 +20,12 @@ export function createPileTriagePanel(save: (md: string) => Promise<void>, notif
   let seq = 0;
   const overrides = new Map<string, Pile>();
   let saving = false;
+  let saved = false;
+  let generation = 0;
+  let panel: HTMLDetailsElement | null = null;
+  const visible = (node: HTMLElement) => node.isConnected && !node.closest('[hidden],[inert],[aria-hidden="true"]') && node.getClientRects().length > 0 && (!node.checkVisibility || node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+  const live = () => !!panel?.open && visible(panel);
+  const clearProposal = () => { proposal = null; saved = false; };
 
   const banner = h('p', { role: 'status', class: 'pile-quota' });
   const status = h('p', { role: 'status', class: 'hint' });
@@ -34,6 +40,7 @@ export function createPileTriagePanel(save: (md: string) => Promise<void>, notif
     'aria-label': 'Add a local item', placeholder: 'Add a local item, e.g. “Can you decide today?”' });
 
   const render = () => {
+    generation++;
     banner.textContent = quota.banner();
     banner.dataset.state = quota.state;
     board.replaceChildren(...PILES.map((pile) => {
@@ -43,37 +50,46 @@ export function createPileTriagePanel(save: (md: string) => Promise<void>, notif
         ...(cards.length ? cards.map(card) : [h('p', { class: 'hint', text: 'Nothing here.' })]));
     }));
     draftOut.hidden = !proposal;
-    if (proposal) draftOut.textContent = `${proposal.status === 'confirmed' ? 'Confirmed' : 'Proposal only — nothing sent or saved yet'}:\n${proposal.draft}`;
+    draftOut.textContent = proposal ? `${saving ? 'Confirmed — saving' : saved ? 'Saved to today’s log' : 'Proposal only — nothing sent or saved yet'}:\n${proposal.draft}` : '';
+    confirmBtn.disabled = saving || !proposal || proposal.status !== 'proposed';
   };
 
   const card = (s: SortedItem) => {
-    const move = h('select', { class: 'pile-move', 'aria-label': `Move “${s.item.title}” to another pile` },
+    const shown = generation;
+    const active = () => live() && generation === shown && board.contains(row) && visible(row);
+    const move = h('select', { class: 'pile-move', 'aria-label': `Move “${redactPileSecrets(s.summary)}” to another pile` },
       ...PILES.map((p) => h('option', { value: p, text: PILE_LABELS[p] })));
     move.value = s.pile;
     move.addEventListener('change', () => {
+      if (!active()) return;
+      clearProposal();
       overrides.set(s.item.id, move.value as Pile);
       sorted = sorted.map((x) => (x.item.id === s.item.id ? movePile(x, move.value as Pile) : x));
       status.textContent = 'Moved in this view only — the source stays exactly where it was.';
       render();
     });
-    return h('article', { class: 'pile-card' },
+    const row = h('article', { class: 'pile-card' },
       h('p', { class: 'pile-summary', text: s.summary }),
       h('p', { class: 'hint', text: s.why }),
-      h('p', { class: 'hint', text: `${s.item.kind} · ${s.item.source} · source kept, never deleted or archived` }),
+      h('p', { class: 'hint', text: `${s.item.kind} · ${redactPileSecrets(s.item.source)} · source kept, never deleted or archived` }),
       h('div', { class: 'row' },
         h('button', { text: 'Draft / next step', type: 'button', onclick: () => {
+          if (!active()) return;
           if (saving) { status.textContent = 'A confirmed draft is still saving — wait for it to settle first.'; return; }
-          proposal = proposeAction(s);
+          proposal = proposeAction(s); saved = false;
           status.textContent = 'Draft proposed. Confirm below to save it — proposing alone does nothing.';
           render();
         } }),
         move));
+    return row;
   };
 
   const addBtn = h('button', { text: 'Add & sort locally', type: 'button', onclick: () => {
-    const title = titleIn.value.trim();
+    if (!live()) return;
+    const title = redactPileSecrets(titleIn.value.trim());
     if (!title) { status.textContent = 'Type an item first.'; return; }
     titleIn.value = '';
+    clearProposal();
     const item: PileItem = { id: `local-${++seq}`, kind: kindSel.value as PileItem['kind'], title, source: 'Typed here, this device only', unread: true };
     items = [...items, item];
     sorted = PILES.flatMap((p) => sortPiles(items)[p])
@@ -82,40 +98,45 @@ export function createPileTriagePanel(save: (md: string) => Promise<void>, notif
     render();
   } });
 
-  const aiBtn = h('button', { text: 'Use one AI summary', type: 'button', onclick: () => {
+  const aiBtn = h('button', { text: 'Simulate one summary slot', type: 'button', onclick: () => {
+    if (!live()) return;
     const r = quota.spend();
     status.textContent = r.ok
-      ? 'AI summary slot used (local demo quota). The piles above are local either way.'
+      ? 'Demo counter advanced — no AI request or summary was made.'
       : 'Paused: no AI summary was made up. Local summaries above still work.';
     render();
   } });
-  const resetBtn = h('button', { text: 'Reset quota', type: 'button', onclick: () => { quota.reset(); status.textContent = quota.banner(); render(); } });
+  const resetBtn = h('button', { text: 'Reset demo counter', type: 'button', onclick: () => { if (!live()) return; quota.reset(); status.textContent = quota.banner(); render(); } });
 
-  const confirmBtn = h('button', { text: 'Confirm draft & save to today’s log', type: 'button', onclick: () => {
-    if (!proposal) { status.textContent = 'Propose a draft first — there is nothing to confirm.'; return; }
-    if (saving) { status.textContent = 'Already saving — wait for it to settle.'; return; }
+  const confirmBtn = h('button', { text: 'Confirm draft & save to today’s log', type: 'button', disabled: true, onclick: () => {
+    if (!live() || !visible(confirmBtn) || !proposal || saving || proposal.status !== 'proposed') return;
     try {
-      proposal = confirmAction(proposal, true);
+      const proposed = proposal;
+      const inFlight = confirmAction(proposed, true);
+      proposal = inFlight;
       saving = true;
-      const inFlight = proposal;
-      const md = `\n\n## Pile triage (confirmed)\n- ${proposal.draft}\n- Source kept: never deleted or archived.\n`;
-      const proposed = { ...proposal, status: 'proposed' as const };
-      void save(md).then(() => notify('Confirmed draft saved to today’s log. Source untouched.'))
-        .catch((e) => {
-          // Roll back only the proposal that was saving, never a newer one.
-          if (proposal === inFlight) proposal = proposed;
-          status.textContent = `Save failed, draft back to proposal: ${String(e)}`;
-        })
-        .finally(() => { saving = false; render(); });
+      const md = `\n\n## Pile triage (confirmed)\n- ${redactPileSecrets(inFlight.draft)}\n- Source kept: never deleted or archived.\n`;
       status.textContent = 'Confirmed and saving. The source item was not deleted or archived.';
-    } catch (e) { status.textContent = String(e).replace(/^Error: /, ''); }
+      // A detached/closed panel cannot start a queued adapter write.
+      void Promise.resolve().then(async () => {
+        if (!live() || proposal !== inFlight) { if (proposal === inFlight) proposal = null; return; }
+        await save(md);
+        if (proposal === inFlight) saved = true;
+        if (live() && proposal === inFlight) notify('Confirmed draft saved to today’s log. Source untouched.');
+      }).catch(() => {
+        if (proposal === inFlight) proposal = proposed;
+        if (live()) status.textContent = 'Save failed. Check the proposal and confirm again.';
+      }).finally(() => { saving = false; if (live()) render(); });
+    } catch {
+      status.textContent = 'Draft could not be confirmed.';
+    }
     render();
   } });
 
   render();
-  return h('details', { class: 'dashboard-task-drawer pile-panel' },
+  panel = h('details', { class: 'dashboard-task-drawer pile-panel' },
     h('summary', { text: 'Three piles — Needs you · Worth a look · Low' }),
-    h('p', { class: 'hint', text: 'Local notifications, tasks and messages sorted with a one-line summary and why each is here. Demo items are synthetic; type your own below. Sources are never deleted or archived, drafts do nothing until you confirm, and an empty AI quota shows as paused while local sorting keeps working.' }),
+    h('p', { class: 'hint', text: 'Local notifications, tasks and messages sorted with a one-line summary and why each is here. Demo items are synthetic; type your own below. Sources are never deleted or archived, drafts do nothing until you confirm, and the demo count simulates a paused quota, not real AI availability. Common credential shapes are omitted; do not enter credentials.' }),
     banner,
     h('div', { class: 'row' }, aiBtn, resetBtn),
     board,
@@ -123,4 +144,10 @@ export function createPileTriagePanel(save: (md: string) => Promise<void>, notif
     h('h3', { text: 'Draft / action' }), draftOut,
     h('div', { class: 'row' }, confirmBtn),
     status);
+  titleIn.addEventListener('input', () => { if (proposal && !saving) { clearProposal(); render(); } });
+  panel.addEventListener('toggle', () => {
+    if (!panel?.open) { clearProposal(); draftOut.textContent = ''; draftOut.hidden = true; confirmBtn.disabled = true; }
+    else render();
+  });
+  return panel;
 }
