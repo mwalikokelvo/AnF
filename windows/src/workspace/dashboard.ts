@@ -55,7 +55,7 @@ export function createDashboard(a:Adapter){
       if(t) doneTasks.push({text:t, source:s});
     }
     const doc = buildBragDocument({
-      completedTasks: doneTasks.length ? doneTasks : [{text:'System reliability and 100% test gate coverage', category:'Quality'}],
+      completedTasks: doneTasks,
       inProgressTasks: currentOpenTasks.map(t => ({text:t.text, source:t.source})),
     });
     const blob=new Blob([doc],{type:'text/markdown;charset=utf-8'});

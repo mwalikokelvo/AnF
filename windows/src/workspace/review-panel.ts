@@ -97,14 +97,30 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
   const repoInput = h('input', { type: 'text', maxlength: 80, 'aria-label': 'Repository label',
     placeholder: 'Repo label (e.g. AnF)', class: 'review-input' });
   const paste = area('Paste local git log or PR JSON export',
-    'Paste local output — no token needed or accepted:\ngit log --since="4 weeks ago" --format="%ad %h %s" --date=short\nor: gh pr list --state merged --json number,title,mergedAt');
+    'Paste local output — no token needed; omit credentials:\ngit log --since="4 weeks ago" --format="%ad %h %s" --date=short\nor: gh pr list --state merged --json number,title,mergedAt');
   paste.rows = 5;
   const bragBtn = h('button', { text: 'Build work log from local data', type: 'button', onclick: () => {
-    const { entries, droppedSecrets } = parseLocalWorkLog(paste.value, repoInput.value.trim() || undefined);
-    show(workLogToMarkdown(entries, new Date().toISOString().slice(0, 10)));
+    // A rejected build must not leave an earlier document available to Save.
+    lastMd = '';
+    out.textContent = '';
+    out.hidden = true;
+    const result = parseLocalWorkLog(paste.value, repoInput.value.trim() || undefined);
+    paste.value = '';
+    if (result.repoRejected) {
+      repoInput.value = '';
+      status.textContent = 'Repository label looked like a credential and was cleared. Build again with a safe label.';
+      return;
+    }
+    if (result.invalidExport) {
+      status.textContent = 'Invalid PR JSON export. Nothing is available to save.';
+      return;
+    }
+    const { entries, droppedSecrets, skippedUnmerged } = result;
+    if (entries.length) show(workLogToMarkdown(entries, new Date().toISOString().slice(0, 10)));
     status.textContent = `${entries.length} item(s) parsed locally.` +
-      (droppedSecrets ? ` ${droppedSecrets} line(s) dropped — they looked like credentials; rotate anything you pasted.` : '');
-    paste.value = ''; // never keep a paste that might contain a secret
+      (droppedSecrets ? ` ${droppedSecrets} credential-looking item(s) skipped.` : '') +
+      (skippedUnmerged ? ` ${skippedUnmerged} PR(s) without confirmed merge skipped.` : '') +
+      (entries.length ? ' Review before saving.' : ' Nothing is available to save.');
   } });
 
   return h('details', { class: 'dashboard-task-drawer review-panel' },
@@ -115,7 +131,7 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
     ...scoreInputs.map((s) => s.row), compassBtn,
     h('h3', { text: 'Goals · annual → monthly → weekly' }), goalsText, goalsBtn,
     h('h3', { text: 'Brag / work log · local git & PR data only' }),
-    h('p', { class: 'hint', text: 'Least privilege: read-only local commands, your paste, parsed on this device. No token is requested, stored, or sent.' }),
+    h('p', { class: 'hint', text: 'Least privilege: read-only local commands, your paste, parsed on this device. Do not paste credentials. Common credential shapes are filtered, not all secrets. Review before saving.' }),
     repoInput, paste, bragBtn,
     h('div', { class: 'row' }, saveBtn), status, out);
 }
