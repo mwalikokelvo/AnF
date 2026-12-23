@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPendingQueue, decideBusySend, PENDING_QUEUE_CAP } from '../src/workspace/jarvis/kevo-pending-queue';
+import { readFileSync } from 'node:fs';
+import { createPendingQueue, decideBusySend, enqueueFailureMessage, PENDING_QUEUE_CAP } from '../src/workspace/jarvis/kevo-pending-queue';
 
 test('busy-send policy: idle runs now, busy queue waits', () => {
   assert.equal(decideBusySend({ running: false, mode: 'queue' }).action, 'run-now');
@@ -87,4 +88,70 @@ test('list snapshots are copies; clear reports how many were dropped', () => {
   q.enqueue('also here');
   assert.equal(q.clear(), 2);
   assert.equal(q.size(), 0);
+});
+
+test('a non-empty queue counts as busy: a send queues behind it, never jumps it', () => {
+  // thinking is already false while the previous answer is still being
+  // spoken; the desk passes running = thinking || queue non-empty, so
+  // the new send waits its turn instead of starving what is queued.
+  const q = createPendingQueue();
+  assert.equal(decideBusySend({ running: false || q.size() > 0, mode: 'queue' }).action, 'run-now');
+  q.enqueue('waiting already');
+  const decision = decideBusySend({ running: false || q.size() > 0, mode: 'queue' });
+  assert.equal(decision.action, 'queue');
+  assert.match(decision.reason, /Queued behind/);
+  const behind = q.enqueue('sent while speaking');
+  assert.equal(behind.ok && behind.position, 2);
+  assert.deepEqual(q.list().map((m) => m.text), ['waiting already', 'sent while speaking']);
+});
+
+test('wiring: desk counts the queue as busy, drains after failed speech, keeps text on failure', () => {
+  // Source scan, the pattern other desk wiring tests use.
+  const desk = readFileSync(new URL('../src/workspace/jarvis/jarvis-command-desk.ts', import.meta.url), 'utf8');
+  assert.match(desk, /running: thinking \|\| pendingQueue\.size\(\) > 0/);
+  // Speech rejection is caught before the claim/drain below it.
+  assert.match(desk, /try \{\s*await \(live \? live\.end\(\) : speaker\.speak\(reply\)\);\s*\} catch \{/);
+  assert.match(desk, /if \(drainPendingQueue\(\)\) return;/);
+  // The input is cleared only on a successful enqueue.
+  assert.match(desk, /if \(queued\.ok\) \{\s*typeInput\.value = '';/);
+  assert.match(desk, /enqueueFailureMessage\(queued\.reason\)/);
+});
+
+test('auto-ids skip explicit and consumed ids instead of colliding with them', () => {
+  const q = createPendingQueue();
+  assert.ok(q.enqueue('explicit', { id: 'pq-2' }).ok);
+  const first = q.enqueue('auto one');
+  const second = q.enqueue('auto two'); // pq-2 is taken: must skip, not refuse
+  assert.equal(first.ok && first.message.id, 'pq-1');
+  assert.equal(second.ok && second.message.id, 'pq-3');
+  const spent = createPendingQueue();
+  assert.ok(spent.enqueue('explicit', { id: 'pq-1' }).ok);
+  assert.ok(spent.claimNext().ok);
+  const after = spent.enqueue('auto after claim'); // pq-1 consumed: skip it
+  assert.equal(after.ok && after.message.id, 'pq-2');
+});
+
+test('an invalid cap fails closed instead of silently widening; failure wording is honest', () => {
+  for (const cap of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => createPendingQueue(cap), RangeError, String(cap));
+  }
+  const one = createPendingQueue(1);
+  assert.ok(one.enqueue('only').ok);
+  assert.deepEqual(one.enqueue('extra'), { ok: false, reason: 'full' });
+  assert.match(enqueueFailureMessage('full'), /Queue is full/);
+  for (const reason of ['empty', 'too-long', 'duplicate-id', 'unknown-mode'] as const) {
+    assert.doesNotMatch(enqueueFailureMessage(reason), /full/, reason);
+    assert.match(enqueueFailureMessage(reason), /not queued|nothing was queued|not queued twice/, reason);
+  }
+});
+
+test('consumed-id memory ages out after the last 200 claims, as documented', () => {
+  const q = createPendingQueue();
+  for (let i = 0; i < 201; i++) {
+    assert.ok(q.enqueue(`m${i}`, { id: `id-${i}` }).ok);
+    assert.ok(q.claimNext().ok);
+  }
+  assert.equal(q.wasConsumed('id-0'), false); // aged out
+  assert.equal(q.wasConsumed('id-200'), true); // still remembered
+  assert.deepEqual(q.claim('id-200'), { ok: false, reason: 'already-consumed' });
 });

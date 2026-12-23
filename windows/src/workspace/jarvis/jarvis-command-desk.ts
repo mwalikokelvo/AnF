@@ -18,7 +18,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { createJarvisHud, kevoHudReporter, kevoState } from './jarvis-hud';
 import { kevoRunEnding, kevoRunStatus } from './kevo-run-status';
-import { createPendingQueue, decideBusySend } from './kevo-pending-queue';
+import { createPendingQueue, decideBusySend, enqueueFailureMessage } from './kevo-pending-queue';
 import { JarvisExecutive, isRealWorkspaceDataOnly, scheduleBriefingData, setRealWorkspaceDataOnly, type WorkspaceBriefingData } from './jarvis-executive';
 import { TomDeveloperAgent } from './agents/tom-developer';
 import { ScoutGrowthAgent } from './agents/scout-growth';
@@ -357,6 +357,19 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   const pending: string[] = [];
   /** Typed requests sent while a turn runs: queued, never dropped, each claimed once. */
   const pendingQueue = createPendingQueue();
+  /**
+   * Runs the next queued typed request, if any. Never claims while a
+   * turn is thinking — that turn drains the queue when it finishes —
+   * so a claimed message can never be dropped by handleCommand's
+   * busy guard, and the queue cannot be stranded by a failed turn.
+   */
+  function drainPendingQueue(): boolean {
+    if (thinking) return false;
+    const next = pendingQueue.claimNext();
+    if (!next.ok) return false;
+    void handleCommand(next.message.text, true);
+    return true;
+  }
   function sayPending(): void {
     const text = pending.splice(0).join(' ');
     if (!text) return;
@@ -565,6 +578,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     if (asked !== turn) {
       // Stopped, or a new conversation was started, while Kevo was working: this answer is not wanted.
       record();
+      drainPendingQueue(); // no-op after Stop (queue cleared) or while the newer turn thinks
       return;
     }
     lastReply = reply;
@@ -578,14 +592,18 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const rest = unspokenRest(shown, reply);
     const live = stream as ReturnType<JarvisSpeaker['beginStream']> | null;
     if (live && rest) live.push(rest);
-    await (live ? live.end() : speaker.speak(reply));
+    try {
+      await (live ? live.end() : speaker.speak(reply));
+    } catch {
+      // Speech failed (its error is shown by the speaker): the queue
+      // must still drain below, never strand behind a dead answer.
+    }
     record();
-    if (asked !== turn) return; // a typed request took over while this one was being spoken
+    if (asked !== turn) { drainPendingQueue(); return; } // a typed request took over while this one was being spoken
     stopBtn.hidden = true;
     // A typed request queued while Kevo was busy runs next, claimed once;
     // timer announcements wait until the queue empties.
-    const next = pendingQueue.claimNext();
-    if (next.ok) { void handleCommand(next.message.text, true); return; }
+    if (drainPendingQueue()) return;
     if (pending.length) { sayPending(); return; } // its end gives the microphone back
     // Nothing to say means no speech ever ends: give the microphone back here.
     if (!reply.trim()) { listener.setMuted(false); listener.keepAwake(); refresh(); }
@@ -643,13 +661,19 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     if (!request) return;
     // Busy-send policy: while a turn runs, a typed request queues (the
     // running turn cannot be steered) instead of being silently dropped.
-    const decision = decideBusySend({ running: thinking, mode: 'queue' });
+    // A non-empty queue counts as busy too: thinking is already false
+    // while the answer is still being spoken, and a send then must
+    // queue behind what is waiting, never jump it and starve it.
+    const decision = decideBusySend({ running: thinking || pendingQueue.size() > 0, mode: 'queue' });
     if (decision.action === 'queue') {
       const queued = pendingQueue.enqueue(request);
-      typeInput.value = '';
-      hud.pulseMessage(queued.ok
-        ? `Queued (${queued.position} waiting): ${redactReadingFeedAddress(request)}`
-        : 'Queue is full; that request was not queued.');
+      if (queued.ok) {
+        typeInput.value = '';
+        hud.pulseMessage(`Queued (${queued.position} waiting): ${redactReadingFeedAddress(request)}`);
+      } else {
+        // Keep the text in the box so it can be resent; say the real reason.
+        hud.pulseMessage(enqueueFailureMessage(queued.reason));
+      }
       return;
     }
     if (decision.action !== 'run-now') return;

@@ -11,10 +11,14 @@
  * - `interrupt`: stop the running turn, then run this message next.
  * An unknown mode fails closed: refused, nothing queued, nothing run.
  *
- * Pure and deterministic: ids are caller-supplied or a plain sequence,
- * ordering is the list order (sequence breaks no ties because there
- * are none), and a consumed id is remembered so the same message can
- * never be claimed — and therefore executed — a second time.
+ * Pure and deterministic: ids are caller-supplied or a plain sequence
+ * (auto-ids skip any id already queued or recently consumed, so an
+ * explicit id can never collide with a future auto-id), ordering is
+ * the list order (sequence breaks no ties because there are none),
+ * and a consumed id is remembered — for the last 200 claims — so the
+ * same message cannot be claimed, and therefore executed, a second
+ * time within that window; older consumed ids age out and may be
+ * reused, which is safe because the message itself is long gone.
  * Original design; patterns only from studying other agent shells.
  */
 
@@ -69,6 +73,17 @@ export type EnqueueResult =
   | { ok: true; message: PendingMessage; position: number }
   | { ok: false; reason: 'empty' | 'too-long' | 'full' | 'duplicate-id' | 'unknown-mode' };
 
+/** Plain, honest wording per enqueue failure; only `full` says full. */
+export function enqueueFailureMessage(reason: Extract<EnqueueResult, { ok: false }>['reason']): string {
+  switch (reason) {
+    case 'full': return 'Queue is full; that request was not queued.';
+    case 'empty': return 'That request was empty; nothing was queued.';
+    case 'too-long': return 'That request is too long to queue; nothing was queued.';
+    case 'duplicate-id': return 'That request is already queued; it was not queued twice.';
+    case 'unknown-mode': return 'Unknown send mode; that request was not queued.';
+  }
+}
+
 export type ClaimResult =
   | { ok: true; message: PendingMessage }
   | { ok: false; reason: 'empty' | 'unknown-id' | 'already-consumed' };
@@ -96,10 +111,14 @@ export interface PendingQueue {
 }
 
 export function createPendingQueue(cap: number = PENDING_QUEUE_CAP): PendingQueue {
-  const limit = Math.max(1, Math.floor(cap) || PENDING_QUEUE_CAP);
+  // Fail closed: an invalid cap is refused, never silently widened
+  // (0 used to become the default 20, Infinity an unbounded queue).
+  if (!Number.isFinite(cap) || cap < 1) throw new RangeError(`pending queue cap must be at least 1, got ${cap}`);
+  const limit = Math.floor(cap);
   const items: PendingMessage[] = [];
   const consumed: string[] = [];
   let seq = 0;
+  let autoId = 0;
 
   const rememberConsumed = (id: string) => {
     consumed.push(id);
@@ -118,7 +137,12 @@ export function createPendingQueue(cap: number = PENDING_QUEUE_CAP): PendingQueu
       const clean = typeof text === 'string' ? text.trim() : '';
       if (!clean) return { ok: false, reason: 'empty' };
       if (clean.length > PENDING_TEXT_CAP) return { ok: false, reason: 'too-long' };
-      const id = opts.id ?? `pq-${seq + 1}`;
+      // Auto-ids skip ids already queued or recently consumed, so an
+      // explicit id like `pq-2` cannot make a later auto-id collide.
+      let id = opts.id;
+      if (id === undefined) {
+        do { id = `pq-${++autoId}`; } while (items.some((m) => m.id === id) || consumed.includes(id));
+      }
       if (items.some((m) => m.id === id) || consumed.includes(id)) return { ok: false, reason: 'duplicate-id' };
       if (items.length >= limit) return { ok: false, reason: 'full' };
       const message: PendingMessage = { id, text: clean, mode: mode as BusySendMode, seq: ++seq };
