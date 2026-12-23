@@ -3080,7 +3080,17 @@ export class JarvisVoiceAgent {
       const match = status.match(/AnF has been open for ([^.]+)\./);
       const reply = match ? `AnF has been open for ${match[1]}.` : "Session uptime is not available.";
       return { handled: true, actionName: "session_uptime", speechReply: reply, status: "success", verified: true };
-    }    // Battery / system status by voice: "how much battery?", "system status".
+    }
+
+    // Spoken free storage for AnF: "how much storage is free for the app".
+    if (/^(?:how much storage is free for the app|anf storage free|storage free for anf|how much space is free for the app)$/i.test(text.trim())) {
+      const status = await getSystemStatus();
+      const match = status.match(/About ([0-9.]+ gigabytes) of storage free for AnF\./);
+      const reply = match ? `About ${match[1]} of storage free for AnF.` : "Storage free for AnF is not available.";
+      return { handled: true, actionName: "anf_storage_free", speechReply: reply, status: "success", verified: true };
+    }
+
+    // Battery / system status by voice: "how much battery?", "system status".
     // Local browser APIs only; anything the platform does not expose is reported as unavailable, never invented.
     if (isBatteryRequest(lower) || isSystemStatusRequest(lower)) {
       const full = isSystemStatusRequest(lower);

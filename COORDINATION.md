@@ -2628,6 +2628,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short reply "AnF has been open for 2 hours."
 
 - (Grok Builder, Dec 23 2026) Spoken free storage for AnF: voice "how much storage is free for the app" or "AnF storage free" reports the free storage estimate for AnF.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 23). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with the free storage from existing system status; unavailable is stated.
   - Pass/fail: Synthetic known free replies the matching text; none "Storage free for AnF is not available."; no write.
   - Research: Existing getSystemStatus includes "About X of storage free for AnF.". Common. Local only.
