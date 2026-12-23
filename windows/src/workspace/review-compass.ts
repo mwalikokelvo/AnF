@@ -131,11 +131,12 @@ export function validateGoalTree(goals: Goal[]): string[] {
     // Period containment: monthly inside its year; weekly inside its month.
     if (g.level === 'monthly' && !g.period.startsWith(parent.period + '-'))
       errors.push(`Monthly goal "${g.title}" (${g.period}) is outside its annual parent (${parent.period}).`);
-    if (g.level === 'weekly') {
-      if (!g.period.startsWith(parent.period.slice(0, 4) + '-'))
-        errors.push(`Weekly goal "${g.title}" (${g.period}) is outside its monthly parent's year (${parent.period}).`);
-      else if (g.weekStart && !g.weekStart.startsWith(parent.period + '-'))
-        errors.push(`Weekly goal "${g.title}" starts ${g.weekStart}, outside its monthly parent (${parent.period}).`);
+    if (g.level === 'weekly' && PERIOD_RE.weekly.test(g.period)) {
+      // Containment is derived from the ISO week itself, so the panel path
+      // (which supplies no weekStart) is checked exactly like the API path.
+      const start = g.weekStart ?? isoWeekMonday(g.period);
+      if (!start.startsWith(parent.period + '-'))
+        errors.push(`Weekly goal "${g.title}" (${g.period}, starts ${start}) is outside its monthly parent (${parent.period}).`);
     }
   }
   // Cycles (possible only via wrong levels, but name them plainly).
@@ -160,4 +161,28 @@ export function goalTreeLines(goals: Goal[]): string[] {
   };
   for (const g of goals.filter((x) => x.level === 'annual')) walk(g, 0);
   return lines;
+}
+
+/** Monday (YYYY-MM-DD) of an ISO week period like "2027-W10". */
+export function isoWeekMonday(period: string): string {
+  const [year, week] = period.split('-W').map(Number);
+  const jan4 = new Date(Date.UTC(year, 0, 4)); // Jan 4 is always in week 1
+  const monday = new Date(jan4);
+  monday.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7) + (week - 1) * 7);
+  return monday.toISOString().slice(0, 10);
+}
+
+// Compass scores are stored BY QUARTER: re-scoring in the same quarter
+// updates that quarter and never replaces the previous quarter's baseline.
+export type CompassStore = Record<string, CompassScores>; // "2026-Q4" -> scores
+export function quarterLabel(date = new Date()): string {
+  return `${date.getFullYear()}-Q${Math.floor(date.getMonth() / 3) + 1}`;
+}
+/** Latest stored quarter strictly before `current` — the sealed baseline. */
+export function compassBaseline(store: CompassStore, current: string): CompassScores {
+  const prior = Object.keys(store).filter((q) => q < current).sort();
+  return prior.length ? { ...store[prior[prior.length - 1]] } : {};
+}
+export function recordCompassScores(store: CompassStore, quarter: string, scores: CompassScores): CompassStore {
+  return { ...store, [quarter]: { ...scores } };
 }

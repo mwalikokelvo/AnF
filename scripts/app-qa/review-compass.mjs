@@ -13,8 +13,13 @@ const fx = await start();
 try {
   for (const [name, width, height] of [['desktop', 1440, 1000], ['mobile', 390, 844]]) {
     const { context, page } = await fx.open({ width, height });
-    await page.evaluate(() => localStorage.setItem('anf-compass-previous',
-      JSON.stringify({ faith: 2, study: 2, health: 2, people: 2, work: 2, money: 2 })));
+    await page.evaluate(() => {
+      const now = new Date();
+      const q = now.getFullYear() + '-Q' + (Math.floor(now.getMonth() / 3) + 1);
+      const prev = q.endsWith('Q1') ? (now.getFullYear() - 1) + '-Q4' : q.slice(0, 6) + (Number(q.slice(6)) - 1);
+      localStorage.setItem('anf-compass-by-quarter',
+        JSON.stringify({ [prev]: { faith: 2, study: 2, health: 2, people: 2, work: 2, money: 2 } }));
+    });
     await fx.reload(page);
     const panel = page.locator('.review-panel');
     await panel.waitFor({ state: 'attached' });
