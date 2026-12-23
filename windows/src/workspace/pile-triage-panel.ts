@@ -122,7 +122,10 @@ export function createPileTriagePanel(save: (md: string) => Promise<void>, notif
         if (!live() || proposal !== inFlight) { if (proposal === inFlight) proposal = null; return; }
         await save(md);
         if (proposal === inFlight) saved = true;
-        if (live() && proposal === inFlight) notify('Confirmed draft saved to today’s log. Source untouched.');
+        if (live() && proposal === inFlight) {
+          status.textContent = 'Confirmed draft saved to today’s log. Source untouched.';
+          notify(status.textContent);
+        }
       }).catch(() => {
         if (proposal === inFlight) proposal = proposed;
         if (live()) status.textContent = 'Save failed. Check the proposal and confirm again.';

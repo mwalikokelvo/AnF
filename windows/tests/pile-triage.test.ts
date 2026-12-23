@@ -130,6 +130,7 @@ test('panel omits raw values, rejects retained handlers and detached queued conf
     const input=panel.find(n=>n.attrs['aria-label']==='Add a local item')!;
     const proposal=panel.find(n=>n.className==='review-output')!;
     const confirm=find('Confirm draft & save to today’s log');
+    const status=panel.find(n=>n.attrs.role==='status'&&n.className==='hint')!;
     const shape='glpat-'+'A'.repeat(20);
     input.value=shape;find('Add & sort locally').events.click();
     assert.equal(input.value,'');assert.ok(!panel.all(n=>n.textContent.includes(shape)||(n.attrs['aria-label']||'').includes(shape)).length);
@@ -145,6 +146,9 @@ test('panel omits raw values, rejects retained handlers and detached queued conf
     confirm.events.click();confirm.events.click();
     for(let i=0;i<8;i++)await Promise.resolve();
     assert.equal(writes.length,1);assert.ok(!writes[0].includes(shape));assert.equal(notices.length,1);
+    assert.match(proposal.textContent,/Saved to today’s log/);
+    assert.match(status.textContent,/Confirmed draft saved to today’s log/);
+    assert.doesNotMatch(status.textContent,/saving/i);
     panel.open=false;panel.events.toggle();confirm.events.click();assert.equal(writes.length,1);
   }finally{Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:prev});}
 });
