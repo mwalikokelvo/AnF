@@ -90,6 +90,7 @@ import {
 } from './kevo-shopping';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
+import { CAPTURE_COMMAND, CAPTURE_TRIAGE, captureCard, completeCaptureCard, describeCaptureInbox, listCaptureCards, removeCaptureCard, reopenCaptureCard } from './kevo-capture-inbox';
 import {
   addHabit,
   checkHabit,
@@ -432,7 +433,7 @@ function isQuotedCommand(lower: string): boolean {
   });
 }
 
-const COMMAND_START = /^(?:open|launch|start|play|stream|pause|resume|skip|set|cancel|search|google|look up|go to|show|take a note|note that|write this down|remember|keep in mind|forget|remind me)\b/i;
+const COMMAND_START = /^(?:(?:open|launch|start|play|stream|pause|resume|skip|set|cancel|search|google|look up|go to|show|take a note|note that|write this down|remember|keep in mind|forget|remind me|capture)\b|(?:idea|task|errand)\s*[:,-]|(?:mark|complete|finish|clear)\s+(?:the\s+)?capture\b|done with\s+(?:the\s+)?capture\b)/i;
 
 /** "In the meantime, can you open Brave browser?" is the command "open Brave browser". A question stays as it is. */
 export function stripLeadIn(text: string): string {
@@ -451,6 +452,9 @@ const VOLUME_MODIFIER_UP = new RegExp(`${VOLUME_MODIFIER_SEP}(?:loudly|nice and 
 
 /** "open Brave and play YouTube" is two requests. Only split where a new command starts ("rock and roll" stays one). */
 export function splitRequests(text: string): string[] {
+  // A capture is payload, not a chain: "idea: write a book and open the
+  // library" records the whole thought and must never run its tail.
+  if (CAPTURE_COMMAND.test(text.trim()) || CAPTURE_TRIAGE.test(text.trim().replace(/[.!?]+$/, ''))) return [text.trim()];
   const parts = text
     .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:undo\b|open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock|date|air quality|air(?= (?:in|for|at|near|today|now|tonight|like)|$))|weather (?:in|for|today|tomorrow|now)|weather (?:this|next|coming) week|will it rain|chance of rain|when (?:does|is) the sun (?:rise|set)|when (?:is|does)(?: the)? (?:sunrise|sunset)|sun(?:rise|set)(?: time)?|next (?:public )?holidays?|when is (?:the )?next (?:public )?holidays?|what(?:'s| is) (?:the )?next (?:public )?holidays?|(?:how many days until|days until)|what day (?:is it|will it be)|tell me (?:a|another) joke|joke|flip (?:a|the) coin|roll (?:a |the |some )?(?:dice|die)|roll \w*d\d+|dj (?:for|something)|artist radio|play (?:a |an )?radio|start (?:a |an )?radio|shuffle|turn shuffle (?:on|off)|turn (?:on|off) shuffle|repeat (?:this|the) (?:song|track)|repeat (?:all|off|on)|wake me|remind me|list (?:my |the )?(?:playlists|habits|to-do|todo|shopping|reminders|alarms|memories)|add .+ to (?:the |my )?(?:(?:shopping|to-do|todo) list|habits|playlist)|check off|(?:pomodoro|focus timer)(?: status)?|extend (?:the |my )?(?:pomodoro|focus)|cancel (?:the |my )?(?:pomodoro|focus timer|alarm|reminder)|stop (?:the )?stopwatch|stopwatch|(?:crypto|stock) price of|what(?:'s| is) the price of|(?:football|soccer|live) scores|what(?:'s| is) the score|what are the lyrics|lyrics(?: to| for)?|show(?: me)? the lyrics|sing along|find (?:a |some )?podcasts? (?:about|on)|podcasts? (?:about|on)|find (?:a |an |some )?(?:\w+ )?radio stations?|play (?:a |an )?(?:\w+ )?radio station|find .+ on spotify|spotify search|discover(?: new)? (?:music|songs?|tracks?)|find new music (?:like|about|on)|translate|define|convert|spell (?:the word )?|how (?:do you )?spell|remember\b|schedule (?:a |the )?(?:daily |morning )?briefing|create (?:a )?playlist|make a playlist|next (?:track|song)|previous (?:track|song)|(?:tell|give) me (?:the )?(?:latest )?(?:news|headlines)|(?:the )?(?:latest )?(?:news|headlines)|what(?:'s| is) (?:happening|the news|in the news)|hacker news|tech news|what(?:'s| is) new in tech|top stories (?:on|from) hacker news|trivia|quiz me|(?:ask|give|tell) me (?:a |another )?(?:trivia|quiz) question|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
     .map((part) => part.trim())
@@ -1522,6 +1526,37 @@ export class JarvisVoiceAgent {
         },
       });
       return { handled: true, actionName: 'approval_requested', speechReply: 'Clear all your habits? Say yes to confirm or no to cancel.', status: 'success', verified: true };
+    }
+
+    // Voice capture inbox ("idea: verb stories", "capture buy candles",
+    // "what's in my capture inbox"): spoken while walking/driving, stored
+    // offline as a triage card, reversible by saying "undo". No screen taps.
+    // Triage by voice: "mark capture verb stories done" clears that card;
+    // an ambiguous fragment asks instead of guessing, undo reopens it.
+    const captureDone = CAPTURE_TRIAGE.exec(shopText);
+    if (captureDone) {
+      const fragment = (captureDone[1] ?? captureDone[2]).trim();
+      const matches = listCaptureCards().filter(c => c.text.toLowerCase().includes(fragment.toLowerCase()));
+      if (!matches.length) return { handled: true, actionName: 'capture_inbox_done', speechReply: `No waiting capture matches "${fragment}", sir.`, status: 'failure', verified: false };
+      if (matches.length > 1) return { handled: true, actionName: 'capture_inbox_done', speechReply: `${matches.length} captures match "${fragment}": ${matches.slice(0, 3).map(c => c.text).join('; ')}. Say it more exactly, sir.`, status: 'failure', verified: false };
+      if (this.context.dryRun) return { handled: true, actionName: 'capture_inbox_done', speechReply: `Marked done: ${matches[0].text}.`, status: 'success', verified: true };
+      const done = completeCaptureCard(fragment);
+      if (!done) return { handled: true, actionName: 'capture_inbox_done', speechReply: `No waiting capture matches "${fragment}", sir.`, status: 'failure', verified: false };
+      this.undoStack.record(`capture reopened: ${done.kind}: ${done.text.slice(0, 40)}`, () => { reopenCaptureCard(done.id); });
+      return { handled: true, actionName: 'capture_inbox_done', speechReply: `Done: ${done.kind}: ${done.text}. Say undo to reopen it.`, status: 'success', verified: true };
+    }
+    if (CAPTURE_COMMAND.test(text.trim())) {
+      const spoken = text.trim();
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'capture_inbox_add', speechReply: 'Captured. It will wait in your capture inbox.', status: 'success', verified: true };
+      }
+      const card = captureCard(spoken, this.now());
+      if (!card) return { handled: true, actionName: 'capture_inbox_add', speechReply: 'I did not catch what to capture, sir.', status: 'failure', verified: false };
+      this.undoStack.record(`capture removed: ${card.kind}: ${card.text.slice(0, 40)}`, () => { removeCaptureCard(card.id); });
+      return { handled: true, actionName: 'capture_inbox_add', speechReply: `Captured as an ${card.kind === 'idea' ? 'idea' : card.kind}: ${card.text}. Say undo to remove it.`, status: 'success', verified: true };
+    }
+    if (/^(?:what(?:'s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(text.trim().replace(/[.!?]+$/, ''))) {
+      return { handled: true, actionName: 'capture_inbox_list', speechReply: describeCaptureInbox(), status: 'success', verified: true };
     }
 
     // Fast path for the voice to-do list ("add write report to my to-do
