@@ -72,7 +72,7 @@ export function loadStuckState(storage: SignalStorage | null): StuckState {
 }
 
 function saveStuckState(storage: SignalStorage | null, state: StuckState): void {
-  try { storage?.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* counters only; losing them is safe */ }
+  try { storage?.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* keep the active session's state if persistence fails */ }
 }
 
 /** Allowlisted export: kind, count, correction label and version only.
@@ -106,18 +106,17 @@ function defaultStorage(): SignalStorage | null {
 const liveEvents: StuckEvent[] = [];
 let liveRoot: HTMLElement | null = null;
 let liveStorage: SignalStorage | null = null;
+let liveState = emptyStuckState();
 
 export function recordStuck(kind: StuckKind, key?: string, now = Date.now()): StuckAsk | null {
   liveEvents.push({kind, at: now, key});
   while (liveEvents.length && now - liveEvents[0].at > 24 * 60 * 60 * 1000) liveEvents.shift();
-  const state = loadStuckState(liveStorage);
-  const ask = detectStuck(liveEvents, now, state);
-  if (ask && liveRoot && !liveRoot.querySelector('.stuck-ask')) showStuckAsk(liveRoot, ask, liveStorage, now);
+  const ask = detectStuck(liveEvents, now, liveState);
+  if (ask && liveRoot && !liveRoot.querySelector('.stuck-ask')) showStuckAsk(liveRoot, ask, liveStorage, now, liveState);
   return ask;
 }
 
-export function showStuckAsk(root: HTMLElement, ask: StuckAsk, storage: SignalStorage | null = defaultStorage(), now = Date.now()): HTMLElement {
-  const state = loadStuckState(storage);
+export function showStuckAsk(root: HTMLElement, ask: StuckAsk, storage: SignalStorage | null = defaultStorage(), now = Date.now(), state = loadStuckState(storage)): HTMLElement {
   state.counts[ask.kind] = (state.counts[ask.kind] ?? 0) + 1;
   // Ask once per moment: cooldown starts when the ask appears, answered or not.
   state.dismissedUntil[ask.kind] = now + STUCK_COOLDOWN_MS;
@@ -128,9 +127,8 @@ export function showStuckAsk(root: HTMLElement, ask: StuckAsk, storage: SignalSt
       ...ask.choices.map(choice => {
         const btn = h('button', {type: 'button', text: choice});
         btn.addEventListener('click', () => {
-          const next = loadStuckState(storage);
-          next.corrections[ask.kind] = choice;
-          saveStuckState(storage, next);
+          state.corrections[ask.kind] = choice;
+          saveStuckState(storage, state);
           bar.remove();
         });
         return btn;
@@ -147,12 +145,24 @@ export function showStuckAsk(root: HTMLElement, ask: StuckAsk, storage: SignalSt
 
 export function startStuckSignal(root: HTMLElement, storage: SignalStorage | null = defaultStorage()): () => void {
   liveRoot = root;
+  if (liveStorage !== storage) liveState = loadStuckState(storage);
   liveStorage = storage;
+  liveEvents.length = 0;
+  const controlKeys = new WeakMap<Element, string>();
+  let nextControl = 0;
   const onClick = (event: Event) => {
-    const target = (event.target as HTMLElement | null)?.closest('button,[role=button],a[href]');
-    if (!target) return;
+    const target = (event.target as Element | null)?.closest?.('button,[role=button],a[href]');
+    if (!target || target.closest('.stuck-ask')) return;
+    // Inspect the label only to exclude productive repeats. Store an opaque,
+    // mount-local ID so unrelated same-label controls (and their text) never mix.
     const label = target.getAttribute('aria-label') || target.textContent?.trim().slice(0, 40) || target.tagName;
-    recordStuck('rage-click', label);
+    if (PRODUCTIVE.test(label)) return;
+    let key = controlKeys.get(target);
+    if (key === undefined) {
+      key = `control-${++nextControl}`;
+      controlKeys.set(target, key);
+    }
+    recordStuck('rage-click', key);
   };
   root.addEventListener('click', onClick, true);
   return () => { root.removeEventListener('click', onClick, true); if (liveRoot === root) liveRoot = null; };
