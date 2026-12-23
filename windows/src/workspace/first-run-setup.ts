@@ -152,7 +152,7 @@ export function createFirstRunSetup(options?: {
   const start = h('button', {type: 'button', 'data-keep-enabled': true, class: 'primary', text: 'Download the model'}) as HTMLButtonElement;
   const stop = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Cancel', hidden: true}) as HTMLButtonElement;
   const note = h('p', {class: 'hint'});
-  const card = h('section', {class: 'workspace-panel', style: 'padding:18px 32px 0', 'aria-label': 'Set up offline AI'},
+  const card = h('section', {class: 'workspace-panel offline-ai-setup', style: 'padding:18px 32px 0', 'aria-label': 'Set up offline AI'},
     h('div', {class: 'settings-card'},
       h('h3', {text: 'Set up offline AI'}),
       note,
