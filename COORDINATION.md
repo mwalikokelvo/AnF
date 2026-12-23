@@ -2642,3 +2642,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing getSystemStatus. Common "system status" is already there, this is a short alias. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply from the status parts.
+
+## Proposed by Grok research Dec 23 2026 evening (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 23 2026) Spoken current Wi-Fi network name: voice "what Wi-Fi am I on" or "current network" reports the connected Wi-Fi SSID if available from system status.
+  - Outcome: Replies with the network name or "Wi-Fi name is not available."
+  - Pass/fail: Synthetic known SSID replies it; none replies unavailable; no write.
+  - Research: Existing system status paths; common voice assistant network query. UNVERIFIED Tauri network API.
+  - Interview: none — read-only if available.
+  - Real example/taste: short reply "You are on HomeNetwork."
+
+- (Grok Builder, Dec 23 2026) Spoken number of open notes: voice "how many notes do I have" reports the count of local notes.
+  - Outcome: Replies with the count from the existing note store; zero is clear.
+  - Pass/fail: Synthetic 5 notes replies 5; empty replies none; no write.
+  - Research: Existing note list; common list count query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 5 notes."
+
+- (Grok Builder, Dec 23 2026) Spoken current focus mode or Do Not Disturb status: voice "is do not disturb on" or "focus status" reports if a quiet mode is active.
+  - Outcome: Replies yes or no from existing status; unavailable clear.
+  - Pass/fail: Synthetic on replies "Do Not Disturb is on."; off replies off; no write.
+  - Research: Existing status; common assistant quiet hours query. UNVERIFIED if status exists.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Do Not Disturb is off."
