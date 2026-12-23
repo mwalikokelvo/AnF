@@ -2589,3 +2589,7 @@ Notes questions leave the model path: compile pre-computes a sentence index + co
 
 ## 2026-12-23 — Music sessions: named queues/history/smart rules/repeat-N/sleep-by-tracks (kevo/music-queue-history-smart)
 Verified main first: single unnamed queue persisted, recent added on play, most-played current-year seconds only, repeat off/all/track, sleep minutes/end/chapter, mood smart mixes — named queues, threshold, any-range most-played, search rules, repeat-N, sleep-by-tracks were missing and are now built original in `music-sessions.ts` wired into Music Hub. Local/M3U/Navidrome ids only; no copied code/look. Device UNVERIFIED; no release.
+
+
+## 2026-12-23 - Private wake plan preview (Codex)
+- Explicit typed command uses the shared `planWake` core. No schedule changes, speech, model or history. Existing alarms remain unchanged. Durable wake escalation is a separate native lifecycle contract, not implemented here. Draft pending exact hosted checks and independent review. Device UNVERIFIED.
