@@ -69,6 +69,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Spoken whether lyrics are available
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 22). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies whether lyrics exist for the current track.
+- Pass/fail: Available reports yes; none reports no; no track reports nothing playing; missing context mentions Music Hub; no write.
+- Research: Existing getLyricsForTrack; common voice assistant lyrics query. Sources: Spotify/Alexa song info patterns.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, lyrics are available for this song."
+
+
 ### Spoken number of liked songs
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 22). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies the number of liked/favorite songs.

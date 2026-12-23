@@ -1319,6 +1319,17 @@ export class JarvisVoiceAgent {
     }
 
 
+
+    // Spoken whether lyrics are available for the current track: "are there lyrics for this song".
+    if (/^(?:are there lyrics for this song|do you have the lyrics|are lyrics available)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack || !this.context.getLyricsForTrack) return { handled: true, actionName: 'lyrics_available', speechReply: 'Lyrics status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track) return { handled: true, actionName: 'lyrics_available', speechReply: 'Nothing is playing.', status: 'success', verified: true };
+      const lyrics = await this.context.getLyricsForTrack(track);
+      const reply = lyrics ? 'Yes, lyrics are available for this song.' : 'No, lyrics are not available for this song.';
+      return { handled: true, actionName: 'lyrics_available', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken number of liked songs: "how many liked songs do I have" or "how many favorites do I have".
     if (/^(?:how many liked songs do i have|how many favorites do i have|how many liked tracks)$/i.test(text.trim())) {
       if (!this.context.getLikedCount) return { handled: true, actionName: 'liked_count', speechReply: 'Liked count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
