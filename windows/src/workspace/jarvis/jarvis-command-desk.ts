@@ -18,6 +18,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { createJarvisHud, kevoHudReporter, kevoState } from './jarvis-hud';
 import { kevoRunEnding, kevoRunStatus } from './kevo-run-status';
+import { createPendingQueue, decideBusySend } from './kevo-pending-queue';
 import { JarvisExecutive, isRealWorkspaceDataOnly, scheduleBriefingData, setRealWorkspaceDataOnly, type WorkspaceBriefingData } from './jarvis-executive';
 import { TomDeveloperAgent } from './agents/tom-developer';
 import { ScoutGrowthAgent } from './agents/scout-growth';
@@ -354,6 +355,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   let markSpoken: (() => void) | null = null;
   /** Things Kevo has to say on its own (a timer going off) that came while it was busy: said once it is free. */
   const pending: string[] = [];
+  /** Typed requests sent while a turn runs: queued, never dropped, each claimed once. */
+  const pendingQueue = createPendingQueue();
   function sayPending(): void {
     const text = pending.splice(0).join(' ');
     if (!text) return;
@@ -579,6 +582,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     record();
     if (asked !== turn) return; // a typed request took over while this one was being spoken
     stopBtn.hidden = true;
+    // A typed request queued while Kevo was busy runs next, claimed once;
+    // timer announcements wait until the queue empties.
+    const next = pendingQueue.claimNext();
+    if (next.ok) { void handleCommand(next.message.text, true); return; }
     if (pending.length) { sayPending(); return; } // its end gives the microphone back
     // Nothing to say means no speech ever ends: give the microphone back here.
     if (!reply.trim()) { listener.setMuted(false); listener.keepAwake(); refresh(); }
@@ -609,6 +616,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     voiceAgent.abandon();
     options?.voiceActionContext?.cancelAI?.();
     pending.length = 0; // Stop means quiet; a timer that went off is still listed under Activity
+    pendingQueue.clear(); // queued typed requests are dropped too, never run after Stop
     speaker.stop();
     stopBtn.hidden = true;
     clearTimeout(unmuteTimer);
@@ -632,7 +640,19 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   typeBox.addEventListener('submit', (event) => {
     event.preventDefault();
     const request = typeInput.value.trim();
-    if (!request || thinking) return;
+    if (!request) return;
+    // Busy-send policy: while a turn runs, a typed request queues (the
+    // running turn cannot be steered) instead of being silently dropped.
+    const decision = decideBusySend({ running: thinking, mode: 'queue' });
+    if (decision.action === 'queue') {
+      const queued = pendingQueue.enqueue(request);
+      typeInput.value = '';
+      hud.pulseMessage(queued.ok
+        ? `Queued (${queued.position} waiting): ${redactReadingFeedAddress(request)}`
+        : 'Queue is full; that request was not queued.');
+      return;
+    }
+    if (decision.action !== 'run-now') return;
     typeInput.value = '';
     speaker.stop(); // a new request replaces what Kevo was saying
     void handleCommand(request, true);
