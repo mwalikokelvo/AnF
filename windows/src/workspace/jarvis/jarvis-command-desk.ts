@@ -26,7 +26,7 @@ import { fetchSystemTelemetry } from './connectors/system-connector';
 import { JarvisVoiceListener, type VoiceListenerOptions } from './voice/jarvis-voice-listener';
 import { KevoEarsListener } from './voice/kevo-ears-listener';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
-import { JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
+import { captureInboxRequest, JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
 import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, type KevoReminder } from './voice/jarvis-schedule';
 import { getTodoItemsWithHealth, type TodoItem } from './voice/kevo-todo-list';
@@ -36,6 +36,7 @@ import { JARVIS_VOICE_PACK, getSelectedVoiceId, setSelectedVoiceId } from './voi
 import { kevoLinkBus } from './kevo-link-bus';
 import { createKevoLog, type KevoLogStore } from './kevo-log';
 import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
+import { describeCaptureInbox } from './voice/kevo-capture-inbox';
 import { Bridge } from '../../core/bridge';
 import { runKevoSelfTest } from './kevo-selftest';
 import { loadReadingQueue } from '../article-publishing';
@@ -470,11 +471,26 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     get dryRun() { return options?.voiceActionContext?.dryRun ?? false; },
   });
 
+  const captureInbox = document.createElement('section');
+  captureInbox.hidden = true;
+  captureInbox.setAttribute('aria-label', 'Capture inbox on this device');
+  captureInbox.className = 'jarvis-speech-status';
+  const clearCaptureInbox = () => {
+    captureInbox.hidden = true;
+    captureInbox.textContent = '';
+  };
+  const diagnosticRequest = (text: string) => captureInboxRequest(text)
+    ? 'Capture inbox request'
+    : redactReadingFeedAddress(text);
+
   /** Carries out one request, spoken or typed, and answers it. */
   async function handleCommand(request: string, typed = false): Promise<void> {
     // Kevo's own words coming back through the microphone are not a command. Typed text is never an echo.
     if (thinking) return;
-    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: redactReadingFeedAddress(request), reason: 'own_voice' }); return; }
+    const privateCapture = captureInboxRequest(request) !== null;
+    const requestLabel = privateCapture ? 'Capture inbox request' : redactReadingFeedAddress(request);
+    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: requestLabel, reason: 'own_voice' }); return; }
+    clearCaptureInbox();
     const asked = ++turn;
     const heardAt = Date.now();
     let spokenAt = 0;
@@ -489,7 +505,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       const elapsedMs = firstSentenceAt - heardAt;
       const rawModel = options?.activeModel?.() ?? options?.voiceActionContext?.getActiveModel?.() ?? 'Qwen 1.7B Q8';
       const activeModel = formatModelDisplayName(rawModel);
-      log('ttfs', { type: 'ttfs', ms: elapsedMs, model: activeModel, text: redactReadingFeedAddress(request) });
+      log('ttfs', { type: 'ttfs', ms: elapsedMs, model: activeModel, text: requestLabel });
       const badge = formatTtfsBadge(elapsedMs, activeModel);
       hud.setBadge(badge);
       if (typeof options?.voiceActionContext?.setFloatBadge === 'function') {
@@ -501,10 +517,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
     // One line per request; a timer that was set shows as actionName "timer_set".
     const record = () => log('request', {
-      text: redactReadingFeedAddress(request), typed, actionName, reply: reply.slice(0, 2000), ms: spokenAt ? spokenAt - heardAt : null,
+      text: requestLabel, typed, actionName, reply: reply.slice(0, 2000), ms: spokenAt ? spokenAt - heardAt : null,
     });
-    hud.setHeard(redactReadingFeedAddress(request));
-    hud.pulseMessage(`You: ${redactReadingFeedAddress(request)}`);
+    hud.setHeard(requestLabel);
+    hud.pulseMessage(`You: ${requestLabel}`);
     thinking = true;
     kevoRunStatus.start(heardAt); // the HUD clock; the model path adds model/round/tool facts
     stopBtn.hidden = false;
@@ -517,7 +533,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     let shown = '';
     let complete = false;
     const onPart = (part: string) => {
-      if (asked !== turn || complete) return;
+      if (asked !== turn || complete || privateCapture) return;
       recordTtfs();
       shown = shown ? `${shown} ${part}` : part;
       hud.setReply(shown);
@@ -535,7 +551,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       actionReason = res.reason ?? res.error;
     } catch (err: any) {
       actionName = 'error';
-      reply = 'That did not work: ' + String(err).replace(/^Error:\s*/, '');
+      reply = privateCapture ? 'The capture inbox request did not work.' : 'That did not work: ' + String(err).replace(/^Error:\s*/, '');
       actionStatus = 'failure';
       actionVerified = false;
       actionReason = 'EXECUTION_FAILED';
@@ -551,7 +567,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const elapsed = Date.now() - heardAt;
     actionHistory.unshift({
       time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      request: redactReadingFeedAddress(request),
+      request: requestLabel,
       actionName,
       status: actionStatus,
       verified: actionVerified,
@@ -563,6 +579,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       // Stopped, or a new conversation was started, while Kevo was working: this answer is not wanted.
       record();
       return;
+    }
+    if (privateCapture && actionName === 'capture_inbox_list' && actionStatus === 'success' && !options?.voiceActionContext?.dryRun) {
+      // Card bodies only reach this local DOM node, never HUD speech, repeat,
+      // linked-device replies, progress messages, or diagnostic records.
+      captureInbox.textContent = describeCaptureInbox();
+      captureInbox.hidden = false;
     }
     lastReply = reply;
     if (reply) {
@@ -603,6 +625,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
   /** Stops whatever Kevo is doing: the answer being written and the one being spoken. */
   function stopNow(): void {
+    clearCaptureInbox();
     turn++;
     thinking = false;
     kevoRunStatus.finish('cancelled');
@@ -700,7 +723,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      if (listener.isAwake()) hud.setHeard(redactReadingFeedAddress(transcript));
+      if (listener.isAwake()) hud.setHeard(diagnosticRequest(transcript));
     },
     onWakeWord: (word) => {
       log('wake', { word });
@@ -724,7 +747,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         refresh();
       }
     },
-    onIgnored: (text, reason) => log('ignored', { text: redactReadingFeedAddress(text), reason }),
+    onIgnored: (text, reason) => log('ignored', { text: diagnosticRequest(text), reason }),
     onError: (err, code) => {
       log('recognition_error', { code: code ?? null, message: err });
       speechStatusEl.textContent = err;
@@ -1086,7 +1109,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   team.append(teamTitle, agentRow, briefingPanel, toolbar);
 
   // The page already shows "Kevo" as its title, so the desk does not repeat it.
-  root.append(hud.root, typeBox, voiceBar, actionSection, memorySection, scheduleSection, team);
+  root.append(hud.root, typeBox, voiceBar, captureInbox, actionSection, memorySection, scheduleSection, team);
 
   function destroy(): void {
     kevoLinkBus.setCommandHandler(async () => {});

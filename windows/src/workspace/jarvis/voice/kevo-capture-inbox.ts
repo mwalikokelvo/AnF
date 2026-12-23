@@ -55,22 +55,24 @@ function readCards(): CaptureCard[] {
   } catch { return memoryCards; }
 }
 
-function writeCards(cards: CaptureCard[]): void {
+function writeCards(cards: CaptureCard[]): boolean {
   memoryCards = cards;
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
       storageWriteFailed = false;
+      return true;
     }
-  } catch { storageWriteFailed = true; }
+  } catch { /* Keep the capture for this session. */ }
+  storageWriteFailed = true;
+  return false;
 }
 
-export function captureCard(raw: string, now = Date.now()): CaptureCard | null {
+export function captureCard(raw: string, now = Date.now()): {card: CaptureCard; persisted: boolean} | null {
   const {kind, text} = classifyCapture(raw);
   if (!text) return null;
   const card: CaptureCard = {id: `cap-${now}-${sequence++}`, kind, text: text.slice(0, 500), createdAt: now, done: false};
-  writeCards([...readCards(), card]);
-  return card;
+  return {card, persisted: writeCards([...readCards(), card])};
 }
 
 export function listCaptureCards(includeDone = false): CaptureCard[] {

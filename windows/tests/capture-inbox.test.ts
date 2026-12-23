@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { captureInboxRequest, JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import {
   captureCard, classifyCapture, completeCaptureCard, describeCaptureInbox,
   listCaptureCards, removeCaptureCard, resetCaptureInboxForTests,
@@ -25,8 +26,8 @@ test('capture offline, list, triage done, undo by removal', () => {
   assert.equal(listCaptureCards().length, 1);
   assert.equal(listCaptureCards(true).length, 2);
   // Undo of a capture removes exactly that card.
-  assert.equal(removeCaptureCard(card!.id), true);
-  assert.equal(removeCaptureCard(card!.id), false);
+  assert.equal(removeCaptureCard(card!.card.id), true);
+  assert.equal(removeCaptureCard(card!.card.id), false);
   assert.equal(listCaptureCards(true).length, 1);
 });
 
@@ -35,7 +36,89 @@ test('empty capture is refused, long capture is capped', () => {
   assert.equal(captureCard('   '), null);
   assert.equal(captureCard('idea: '), null);
   const long = captureCard('x'.repeat(900), 3000);
-  assert.equal(long?.text.length, 500);
+  assert.equal(long?.card.text.length, 500);
   resetCaptureInboxForTests();
   assert.equal(describeCaptureInbox(), 'Your capture inbox is empty.');
+});
+
+test('voice capture keeps payload inert and only returns neutral text to speech, repeat and undo', async () => {
+  const navigated: string[] = [];
+  const notes: string[] = [];
+  const agent = new JarvisVoiceAgent({
+    switchView: (view) => { navigated.push(view); },
+    saveQuickNote: async (text) => { notes.push(text); },
+  });
+  resetCaptureInboxForTests();
+  try {
+    const body = 'write <private fixture> and open the library';
+    const add = await agent.processVoiceInput('Hey Kevo, idea: ' + body);
+    assert.equal(add.actionName, 'capture_inbox_add');
+    assert.deepEqual(navigated, []);
+    assert.deepEqual(listCaptureCards().map(({kind, text}) => ({kind, text})), [{kind: 'idea', text: body}]);
+    const list = await agent.processVoiceInput('what’s in my capture inbox?');
+    assert.equal(list.actionName, 'capture_inbox_list');
+    assert.match(describeCaptureInbox(), /<private fixture>/);
+    const repeat = await agent.processVoiceInput('say that again');
+    const undo = await agent.processVoiceInput('undo');
+    for (const output of [add, list, repeat, undo]) assert.doesNotMatch(JSON.stringify(output), /private fixture/);
+    assert.deepEqual(listCaptureCards(), []);
+
+    await agent.processVoiceInput('Kevo, capture call the office');
+    await agent.processVoiceInput('capture: errand: stamps');
+    assert.deepEqual(listCaptureCards().map(({kind, text}) => ({kind, text})),
+      [{kind: 'task', text: 'call the office'}, {kind: 'errand', text: 'stamps'}]);
+    assert.equal(captureInboxRequest('capture claim: test statement'), null);
+    assert.equal(captureInboxRequest('capture quote: test quotation'), null);
+    assert.equal((await agent.processVoiceInput('capture claim: test statement')).actionName, 'capture_socratic_claim');
+    assert.equal(notes.length, 1);
+    assert.equal((await agent.processVoiceInput('open the library')).actionName, 'navigate_docs');
+    assert.deepEqual(navigated, ['documents']);
+  } finally { resetCaptureInboxForTests(); }
+});
+
+test('receipts distinguish stored, denied, missing and dry-run writes', async () => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const setStorage = (value: unknown) => Object.defineProperty(globalThis, 'localStorage', {configurable: true, value});
+  try {
+    for (const value of [
+      undefined,
+      {getItem: () => null, setItem: () => { throw new Error('Fixture denied storage'); }},
+    ]) {
+      setStorage(value);
+      resetCaptureInboxForTests();
+      const agent = new JarvisVoiceAgent({switchView: () => {}});
+      const temp = await agent.processVoiceInput('idea: session fixture');
+      assert.equal(temp.verified, false);
+      assert.match(temp.speechReply, /session only/);
+      assert.equal(listCaptureCards().length, 1);
+    }
+
+    const storage = new Map<string, string>();
+    setStorage({
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+    resetCaptureInboxForTests();
+    const dry = new JarvisVoiceAgent({switchView: () => {}, dryRun: true});
+    const preview = await dry.processVoiceInput('idea: nothing should persist');
+    assert.match(preview.speechReply, /nothing saved/i);
+    assert.equal(preview.verified, false);
+    assert.equal(storage.size, 0);
+    assert.deepEqual(listCaptureCards(), []);
+
+    const agent = new JarvisVoiceAgent({switchView: () => {}});
+    const saved = await agent.processVoiceInput('idea: persisted fixture');
+    assert.equal(saved.verified, true);
+    assert.match(saved.speechReply, /^Saved/);
+    const bytes = storage.get('anf-kevo-capture-inbox')!;
+    assert.equal(JSON.parse(bytes)[0].text, 'persisted fixture');
+    resetCaptureInboxForTests(); // Fresh session memory; seed the storage bytes read on reopen.
+    storage.set('anf-kevo-capture-inbox', bytes);
+    assert.equal(listCaptureCards()[0].text, 'persisted fixture');
+  } finally {
+    resetCaptureInboxForTests();
+    if (old) Object.defineProperty(globalThis, 'localStorage', old);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
 });

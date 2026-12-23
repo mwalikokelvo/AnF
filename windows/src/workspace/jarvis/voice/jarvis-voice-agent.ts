@@ -90,7 +90,7 @@ import {
 } from './kevo-shopping';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
-import { captureCard, describeCaptureInbox, removeCaptureCard } from './kevo-capture-inbox';
+import { captureCard, removeCaptureCard } from './kevo-capture-inbox';
 import {
   addHabit,
   checkHabit,
@@ -443,6 +443,24 @@ export function stripLeadIn(text: string): string {
     .replace(/[\s,]+please(?=[.!?]*$)/i, '')
     .replace(/\?+$/, '');
   return rest !== whole && COMMAND_START.test(rest) ? rest : whole;
+}
+
+function stripVoiceAddress(text: string): string {
+  return text.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo\b)|kevo\b|(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)(?=[,:]))[\s,.:!]+(?=\S)/i, '');
+}
+
+export type CaptureInboxRequest = {kind: 'add'; payload: string} | {kind: 'list'};
+
+/** Shared by dispatch and the desk diagnostics guard; payload is never a second command. */
+export function captureInboxRequest(text: string): CaptureInboxRequest | null {
+  const command = stripVoiceAddress(text).replace(/^(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/i, '');
+  if (/^(?:idea|task|errand)\s*[:,-]/i.test(command)) return {kind: 'add', payload: command};
+  const generic = /^(?:capture(?!\s+(?:claim|quote)\b)|save this idea|note this idea)(?:\s*[:,-]\s*|\s+|$)([\s\S]*)$/i.exec(command);
+  if (generic) return {kind: 'add', payload: generic[1]};
+  if (/^(?:what(?:['’]s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(command.replace(/[.!?,;:]+$/, ''))) {
+    return {kind: 'list'};
+  }
+  return null;
 }
 
 /** A volume wish trailing a request ("play jazz radio, but not too loud", "set a timer, quietly"): split off as its own volume step, run after the rest. The comma or "but" keeps a song title ending in "loudly" intact ("play say it loudly" stays one request). */
@@ -877,12 +895,20 @@ export class JarvisVoiceAgent {
 
   /** Carries out a request and remembers what was said, so "say that again" repeats any kind of answer. */
   async processVoiceInput(spokenText: string, onPart?: (text: string) => void): Promise<ActionResult> {
-    spokenText = normalizeCommandText(spokenText);
-    // A typed "Hey Kevo, why…" is the question after the name.
-    // Only with a greeting, the exact name, or a comma after it: "Cave diving is fun" keeps its first word.
-    // "Calvo," is Kevo misheard; only that spelling, so "Calves, cows are livestock" keeps its first word.
-    const unnamed = spokenText.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo\b)|kevo\b|(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)(?=[,:]))[\s,.:!]+(?=\S)/i, '');
-    let requests = splitRequests(stripLeadIn(unnamed));
+    // Capture is handled before normalization and command chaining. Never seed
+    // lastSubject from dictation (a later “open it” could reuse the payload).
+    const capture = captureInboxRequest(spokenText);
+    if (capture) {
+      this.lastSubject = '';
+      this.lastSubjectTime = 0;
+      const result = this.runCaptureInbox(capture);
+      this.lastSpoken = result.speechReply;
+      this.lastAction = result.actionName;
+      this.lastActionTime = this.now();
+      return result;
+    }
+    // A typed greeting is removed; ordinary chained commands keep their behavior.
+    let requests = splitRequests(stripLeadIn(stripVoiceAddress(normalizeCommandText(spokenText))));
     // "Open Brave and play YouTube": opening the site already opens the browser. Starting the browser as well
     // races it, and the late browser window lands a blank New Tab over YouTube (session 3).
     if (requests.length > 1 && requests.slice(1).some((r) => WEB_REQUEST.test(r))) {
@@ -913,6 +939,27 @@ export class JarvisVoiceAgent {
     }
     if (result.speechReply && result.actionName !== 'repeat') this.lastSpoken = result.speechReply;
     return result;
+  }
+
+  private runCaptureInbox(request: CaptureInboxRequest): ActionResult {
+    const actionName = request.kind === 'list' ? 'capture_inbox_list' : 'capture_inbox_add';
+    const reply = (speechReply: string, status: KevoActionStatus, verified: boolean): ActionResult =>
+      ({handled: true, actionName, speechReply, status, verified});
+    if (request.kind === 'list') {
+      return this.context.dryRun
+        ? reply('Capture inbox not opened in preview.', 'unverified', false)
+        : reply('You can read your capture inbox on this device.', 'success', true);
+    }
+    if (!request.payload.trim() || /^(?:idea|task|errand)\s*[:,-]\s*$/i.test(request.payload)) {
+      return reply('I did not catch what to capture.', 'failure', false);
+    }
+    if (this.context.dryRun) return reply('Nothing saved. This was a preview.', 'unverified', false);
+    const saved = captureCard(request.payload, this.now());
+    if (!saved) return reply('I did not catch what to capture.', 'failure', false);
+    this.undoStack.record('capture inbox card', () => { removeCaptureCard(saved.card.id); });
+    return saved.persisted
+      ? reply('Saved to your capture inbox. Say undo to remove it.', 'success', true)
+      : reply('Kept for this session only. It was not saved to storage.', 'unverified', false);
   }
 
   /** Runs a named routine: resolves its plan, then runs the steps as one chained request. Steps with no voice action are named, never faked. */
@@ -1523,25 +1570,6 @@ export class JarvisVoiceAgent {
         },
       });
       return { handled: true, actionName: 'approval_requested', speechReply: 'Clear all your habits? Say yes to confirm or no to cancel.', status: 'success', verified: true };
-    }
-
-    // Voice capture inbox ("idea: verb stories", "capture buy candles",
-    // "what's in my capture inbox"): spoken while walking/driving, stored
-    // offline as a triage card, reversible by saying "undo". No screen taps.
-    const captureMatch = /^(?:idea|task|errand)\s*[:,-]\s*(.+)$/i.exec(text.trim())
-      || /^(?:capture(?!\s+(?:claim|quote)\b)|save this idea|note this idea)\s*[:,-]?\s+(.+)$/i.exec(text.trim());
-    if (captureMatch) {
-      const spoken = text.trim();
-      if (this.context.dryRun) {
-        return { handled: true, actionName: 'capture_inbox_add', speechReply: 'Captured. It will wait in your capture inbox.', status: 'success', verified: true };
-      }
-      const card = captureCard(spoken, this.now());
-      if (!card) return { handled: true, actionName: 'capture_inbox_add', speechReply: 'I did not catch what to capture, sir.', status: 'failure', verified: false };
-      this.undoStack.record(`capture removed: ${card.kind}: ${card.text.slice(0, 40)}`, () => { removeCaptureCard(card.id); });
-      return { handled: true, actionName: 'capture_inbox_add', speechReply: `Captured as an ${card.kind === 'idea' ? 'idea' : card.kind}: ${card.text}. Say undo to remove it.`, status: 'success', verified: true };
-    }
-    if (/^(?:what(?:'s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(text.trim().replace(/[.!?]+$/, ''))) {
-      return { handled: true, actionName: 'capture_inbox_list', speechReply: describeCaptureInbox(), status: 'success', verified: true };
     }
 
     // Fast path for the voice to-do list ("add write report to my to-do
