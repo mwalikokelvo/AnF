@@ -11,3 +11,6 @@ export * as desk from './desk';
 export * as modelHub from './model-hub';
 export * as markdownVault from './markdown-vault';
 export * as dailySignal from './daily-signal';
+export * as wakeLadder from './wake-ladder';
+export * as syllabusDeadlines from './syllabus-deadlines';
+export * as screenGuide from './screen-guide';
