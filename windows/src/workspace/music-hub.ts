@@ -3464,9 +3464,10 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   }
   if(more)content.append(button('Show more',()=>{libraryLimit+=80;render();}));
   if(!list.length){
-   content.append(h('p',{class:'music-empty',text:tab==='favorites'?'No liked tracks yet. Heart a track to add it here.':'No tracks here. Import audio files or add a podcast feed.'}));
-   if(tab==='music'&&search.value.trim()){
-    const q=search.value.trim();
+   const q=search.value.trim();
+   const localSmart=tab==='music'&&parseSmartQuery(q).hasRules;
+   content.append(h('p',{class:'music-empty',text:localSmart?'No local tracks match these smart rules.':tab==='favorites'?'No liked tracks yet. Heart a track to add it here.':'No tracks here. Import audio files or add a podcast feed.'}));
+   if(tab==='music'&&q&&!localSmart){
     content.append(
      button('Search online for "'+q+'" (Audius, YouTube, Global Catalogue)',()=>{
       tab='streaming';
@@ -3585,7 +3586,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      report(describeStreamError(err));
     });
    }else if(tab==='music'){
-    const smartQ=parseSmartQuery(q);const localMatches=smartQ.hasRules?visible():tracks.filter(t=>t.title.toLowerCase().includes(q.toLowerCase())||t.artist.toLowerCase().includes(q.toLowerCase()));
+    // Smart rules can include local track titles. No match is a local result, not an online query.
+    if(parseSmartQuery(q).hasRules){render();return;}
+    const localMatches=tracks.filter(t=>t.title.toLowerCase().includes(q.toLowerCase())||t.artist.toLowerCase().includes(q.toLowerCase()));
     if(localMatches.length===0){
      tab='streaming';
      streamingQuery=q;
