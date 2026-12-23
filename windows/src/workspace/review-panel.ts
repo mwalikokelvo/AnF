@@ -7,7 +7,8 @@
 import { h } from '../views/dom';
 import {
   buildWeeklyReview, CompassSession, compassToMarkdown, COMPASS_AREAS,
-  validateGoalTree, goalTreeLines, type Goal, type GoalLevel,
+  validateGoalTree, goalTreeLines, quarterLabel, compassBaseline, recordCompassScores,
+  type Goal, type GoalLevel, type CompassStore,
 } from './review-compass';
 import { parseLocalWorkLog, workLogToMarkdown } from './brag-document';
 
@@ -16,25 +17,33 @@ const area = (label: string, placeholder: string) =>
   h('textarea', { 'aria-label': label, placeholder, rows: 3, class: 'review-input' });
 
 export function parseGoalLines(text: string): Goal[] {
+  return parseGoalLinesChecked(text).goals;
+}
+
+export function parseGoalLinesChecked(text: string): { goals: Goal[]; errors: string[] } {
+  const errors: string[] = [];
   // One per line:  level period | title | parent title
   // e.g. annual 2027 | Grow in reading
   //      monthly 2027-03 | Finish one book | Grow in reading
   //      weekly 2027-W10 | Read 20 pages | Finish one book
   const goals: Goal[] = [];
   const byTitle = new Map<string, string>();
-  for (const raw of text.split('\n')) {
+  text.split('\n').forEach((raw, i) => {
+    if (!raw.trim()) return;
     const [head, title, parentTitle] = raw.split('|').map((s) => s?.trim());
-    if (!head || !title) continue;
-    const [level, period] = head.split(/\s+/);
-    if (!['annual', 'monthly', 'weekly'].includes(level) || !period) continue;
+    const [level, period] = (head ?? '').split(/\s+/);
+    if (!title || !period || !['annual', 'monthly', 'weekly'].includes(level)) {
+      errors.push(`Line ${i + 1} is not "level period | title | parent title": ${raw.trim()}`);
+      return;
+    }
     const id = `g${goals.length + 1}`;
     byTitle.set(title.toLowerCase(), id);
     goals.push({
       id, title, level: level as GoalLevel, period,
       parentId: parentTitle ? byTitle.get(parentTitle.toLowerCase()) ?? `missing:${parentTitle}` : undefined,
     });
-  }
-  return goals;
+  });
+  return { goals, errors };
 }
 
 export function createReviewPanel(save: (md: string) => Promise<void>, notify: (t: string) => void) {
@@ -61,9 +70,10 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
 
   // Quarterly compass — previous scores live in localStorage but are never
   // rendered (not even as placeholders) until fresh scores are submitted.
-  let previous: Record<string, number> = {};
-  try { previous = JSON.parse(localStorage.getItem('anf-compass-previous') || '{}'); } catch { /* fresh */ }
-  const session = new CompassSession(previous);
+  let store: CompassStore = {};
+  try { store = JSON.parse(localStorage.getItem('anf-compass-by-quarter') || '{}'); } catch { /* fresh */ }
+  const thisQuarter = quarterLabel();
+  const session = new CompassSession(compassBaseline(store, thisQuarter));
   const scoreInputs = COMPASS_AREAS.map((a) => {
     const input = h('input', { type: 'number', min: 1, max: 10, step: 1,
       'aria-label': `${a.label} score 1 to 10`, class: 'compass-score' });
@@ -74,8 +84,9 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
       const fresh: Record<string, number> = {};
       for (const s of scoreInputs) fresh[s.area.id] = Number(s.input.value);
       const rows = session.submitFresh(fresh);
-      try { localStorage.setItem('anf-compass-previous', JSON.stringify(fresh)); } catch { /* sealed copy only */ }
-      show(compassToMarkdown(new Date().toISOString().slice(0, 7), rows));
+      try { localStorage.setItem('anf-compass-by-quarter',
+        JSON.stringify(recordCompassScores(store, thisQuarter, fresh))); } catch { /* sealed copy only */ }
+      show(compassToMarkdown(thisQuarter, rows));
       status.textContent = 'Fresh scores locked in first — last quarter shown only now.';
     } catch (e) { status.textContent = String(e).replace(/^Error: /, ''); }
   } });
@@ -85,8 +96,9 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
     'annual 2027 | Grow in reading\nmonthly 2027-03 | Finish one book | Grow in reading\nweekly 2027-W10 | Read 20 pages | Finish one book');
   goalsText.rows = 4;
   const goalsBtn = h('button', { text: 'Check goal tree', type: 'button', onclick: () => {
-    const goals = parseGoalLines(goalsText.value);
-    const errors = validateGoalTree(goals);
+    const parsed = parseGoalLinesChecked(goalsText.value);
+    const goals = parsed.goals;
+    const errors = [...parsed.errors, ...(goals.length ? validateGoalTree(goals) : ['No goals parsed — add one line per goal.'])];
     show(errors.length
       ? '# Goal tree needs fixing\n\n' + errors.map((e) => `- ${e}`).join('\n') + '\n'
       : '# Goal tree · annual → monthly → weekly\n\n' + goalTreeLines(goals).join('\n') + '\n');
