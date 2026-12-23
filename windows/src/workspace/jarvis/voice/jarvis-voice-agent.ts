@@ -956,7 +956,9 @@ export class JarvisVoiceAgent {
     if (this.context.dryRun) return reply('Nothing saved. This was a preview.', 'unverified', false);
     const saved = captureCard(request.payload, this.now());
     if (!saved) return reply('I did not catch what to capture.', 'failure', false);
-    this.undoStack.record('capture inbox card', () => { removeCaptureCard(saved.card.id); });
+    this.undoStack.record('capture inbox card', () => {
+      if (!removeCaptureCard(saved.card.id)) throw new Error('The inbox card could not be removed.');
+    });
     return saved.persisted
       ? reply('Saved to your capture inbox. Say undo to remove it.', 'success', true)
       : reply('Kept for this session only. It was not saved to storage.', 'unverified', false);
@@ -1094,6 +1096,9 @@ export class JarvisVoiceAgent {
     // "Undo" reverses the newest reversible action at once — no confirmation,
     // because reversal is the safety. Irreversible actions never land here.
     if (/^(?:please\s+)?undo(?:\s+that|\s+it|\s+the last(?:\s+one|\s+action)?)?$/.test(lower.replace(/[.!?]+$/, '').trim())) {
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'undo', speechReply: 'Nothing changed. This was a preview.', status: 'unverified', verified: false };
+      }
       const result = await this.undoStack.undo();
       if (result.ok) {
         return { handled: true, actionName: 'undo', speechReply: `Undone, sir: ${result.label}.`, status: 'success', verified: true };

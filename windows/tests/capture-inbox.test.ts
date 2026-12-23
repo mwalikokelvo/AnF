@@ -122,3 +122,61 @@ test('receipts distinguish stored, denied, missing and dry-run writes', async ()
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
 });
+
+test('undo leaves durable cards intact when storage is denied, and preview never reverses them', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const disk = new Map<string, string>();
+  let denied = false;
+  Object.defineProperty(globalThis, 'localStorage', {configurable: true, value: {
+    getItem: (key: string) => disk.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (denied) throw new Error('Fixture denies writes');
+      disk.set(key, value);
+    },
+    removeItem: (key: string) => disk.delete(key),
+  }});
+  try {
+    resetCaptureInboxForTests();
+    const context = {switchView: () => {}, dryRun: false};
+    const agent = new JarvisVoiceAgent(context);
+    const storageKey = 'anf-kevo-capture-inbox';
+
+    assert.equal((await agent.processVoiceInput('idea: persistent fixture')).verified, true);
+    const before = disk.get(storageKey);
+    context.dryRun = true;
+    const preview = await agent.processVoiceInput('undo');
+    assert.equal(preview.verified, false);
+    assert.match(preview.speechReply, /nothing changed/i);
+    assert.equal(disk.get(storageKey), before);
+    assert.equal(listCaptureCards().length, 1);
+    context.dryRun = false;
+    assert.equal((await agent.processVoiceInput('undo')).verified, true, 'preview did not consume the receipt');
+    assert.equal(listCaptureCards().length, 0);
+
+    assert.equal((await agent.processVoiceInput('idea: retained fixture')).verified, true);
+    const written = disk.get(storageKey)!;
+    denied = true;
+    const undo = await agent.processVoiceInput('undo');
+    assert.equal(undo.verified, false);
+    assert.match(undo.speechReply, /could not undo/i);
+    assert.doesNotMatch(undo.speechReply, /retained fixture/);
+    assert.equal(disk.get(storageKey), written);
+    assert.equal(listCaptureCards()[0].text, 'retained fixture', 'not hidden from the active inbox');
+    resetCaptureInboxForTests(); // Reopen with the unchanged durable bytes.
+    disk.set(storageKey, written);
+    assert.equal(listCaptureCards()[0].text, 'retained fixture');
+
+    resetCaptureInboxForTests();
+    assert.equal((await agent.processVoiceInput('idea: temporary fixture')).verified, false);
+    denied = false;
+    assert.equal((await agent.processVoiceInput('idea: now persisted')).verified, true);
+    assert.equal((await agent.processVoiceInput('undo')).verified, true);
+    denied = true;
+    assert.equal((await agent.processVoiceInput('undo')).verified, false, 'the once temporary card is now durable');
+    assert.match(disk.get(storageKey) ?? '', /temporary fixture/);
+  } finally {
+    resetCaptureInboxForTests();
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});

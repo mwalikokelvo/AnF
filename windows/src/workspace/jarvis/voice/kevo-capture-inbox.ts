@@ -18,6 +18,7 @@ export interface CaptureCard {
 
 const STORAGE_KEY = 'anf-kevo-capture-inbox';
 let memoryCards: CaptureCard[] = [];
+let persistedIds = new Set<string>();
 let storageWriteFailed = false;
 let sequence = 0;
 
@@ -49,22 +50,31 @@ function readCards(): CaptureCard[] {
   try {
     if (typeof localStorage === 'undefined') return memoryCards;
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) return memoryCards;
+    if (!saved) {
+      persistedIds.clear();
+      return memoryCards;
+    }
     const parsed: unknown = JSON.parse(saved);
-    return Array.isArray(parsed) && parsed.every(isCard) ? parsed : memoryCards;
+    if (!Array.isArray(parsed) || !parsed.every(isCard)) return memoryCards;
+    persistedIds = new Set(parsed.map(card => card.id));
+    return parsed;
   } catch { return memoryCards; }
 }
 
-function writeCards(cards: CaptureCard[]): boolean {
-  memoryCards = cards;
+function writeCards(cards: CaptureCard[], sessionFallback = true): boolean {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+      memoryCards = cards;
+      persistedIds = new Set(cards.map(card => card.id));
       storageWriteFailed = false;
       return true;
     }
-  } catch { /* Keep the capture for this session. */ }
-  storageWriteFailed = true;
+  } catch { /* Fall back only when that can fulfill the requested change. */ }
+  if (sessionFallback) {
+    memoryCards = cards;
+    storageWriteFailed = true;
+  }
   return false;
 }
 
@@ -84,8 +94,10 @@ export function removeCaptureCard(id: string): boolean {
   const cards = readCards();
   const next = cards.filter(c => c.id !== id);
   if (next.length === cards.length) return false;
-  writeCards(next);
-  return true;
+  // If the card reached storage, a failed write must not hide it in memory
+  // or let the caller report success while it remains on disk.
+  const temporary = !persistedIds.has(id);
+  return writeCards(next, temporary) || temporary;
 }
 
 /** Triage: mark the first open card matching a spoken fragment done. */
@@ -109,6 +121,7 @@ export function describeCaptureInbox(): string {
 /** Test seam: reset the in-memory fallback between cases. */
 export function resetCaptureInboxForTests(): void {
   memoryCards = [];
+  persistedIds.clear();
   storageWriteFailed = false;
   try { if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY); } catch { /* headless */ }
 }
