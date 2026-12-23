@@ -89,12 +89,13 @@ export function planWake(input: WakePlanInput): WakePlan {
   const travel = input.travelMinutes as number;
   const leaveBy = commitment - (travel + buffer) * MINUTE_MS;
   const latestWake = leaveBy - prep * MINUTE_MS;
-  const slackMinutes = Math.round((latestWake - input.wakeAt) / MINUTE_MS);
+  const slackExact = (latestWake - input.wakeAt) / MINUTE_MS;
+  const slackMinutes = Math.round(slackExact);
   const state: WakePlanState =
-    slackMinutes < 0 ? 'late' : slackMinutes <= tightSlack ? 'tight' : 'ok';
+    slackExact < 0 ? 'late' : slackExact <= tightSlack ? 'tight' : 'ok';
   const summary =
     state === 'late'
-      ? `Planned wake is ${-slackMinutes} minutes past the latest wake that fits prep and travel.`
+      ? `Planned wake is ${Math.max(1, -slackMinutes)} minutes past the latest wake that fits prep and travel.`
       : state === 'tight'
         ? `Wake plan is tight: ${slackMinutes} minutes of slack before prep and travel.`
         : `Wake plan fits with ${slackMinutes} minutes of slack.`;
@@ -134,7 +135,15 @@ const STAGE_DELAY_MINUTES: Record<string, number> = {
 };
 
 export function nextWakeStage(input: WakeEscalationInput): WakeEscalation {
-  if (input?.responded) {
+  if (input?.stage === 'done' && !input?.snoozeRequested) {
+    return {
+      stage: 'done',
+      nextInMinutes: null,
+      snoozeRefused: false,
+      reason: 'Wake ladder already done; it does not restart.',
+    };
+  }
+  if (input?.responded && !input?.snoozeRequested) {
     return {
       stage: 'done',
       nextInMinutes: null,
