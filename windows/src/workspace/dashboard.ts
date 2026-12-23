@@ -3,6 +3,7 @@ import {h} from '../views/dom';
 import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {createReviewPanel} from './review-panel';
+import {createWritingIntegrityPanel} from './writing-integrity-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -581,6 +582,7 @@ export function createDashboard(a:Adapter){
     h('h3',{text:'Daily habits · last seven days'}),
     habits,
     createReviewPanel((md)=>a.capture(md),a.notify),
+    createWritingIntegrityPanel((md)=>a.capture(md),a.notify),
     taskDrawer
   );
 
