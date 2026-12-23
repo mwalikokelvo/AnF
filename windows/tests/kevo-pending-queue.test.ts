@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createPendingQueue, decideBusySend, enqueueFailureMessage, PENDING_QUEUE_CAP } from '../src/workspace/jarvis/kevo-pending-queue';
+import { claimNextWhenIdle, createPendingQueue, createTurnGate, decideBusySend, enqueueFailureMessage, PENDING_QUEUE_CAP } from '../src/workspace/jarvis/kevo-pending-queue';
 
 test('busy-send policy: idle runs now, busy queue waits', () => {
   assert.equal(decideBusySend({ running: false, mode: 'queue' }).action, 'run-now');
@@ -108,10 +108,15 @@ test('a non-empty queue counts as busy: a send queues behind it, never jumps it'
 test('wiring: desk counts the queue as busy, drains after failed speech, keeps text on failure', () => {
   // Source scan, the pattern other desk wiring tests use.
   const desk = readFileSync(new URL('../src/workspace/jarvis/jarvis-command-desk.ts', import.meta.url), 'utf8');
-  assert.match(desk, /running: thinking \|\| pendingQueue\.size\(\) > 0/);
-  // Speech rejection is caught before the claim/drain below it.
+  assert.match(desk, /running: thinking\(\) \|\| pendingQueue\.size\(\) > 0/);
+  // Speech rejection is caught; the drain lives in the turn's finally,
+  // gated on that turn still being current.
   assert.match(desk, /try \{\s*await \(live \? live\.end\(\) : speaker\.speak\(reply\)\);\s*\} catch \{/);
-  assert.match(desk, /if \(drainPendingQueue\(\)\) return;/);
+  assert.match(desk, /if \(turnGate\.finish\(asked\)\) \{/);
+  assert.match(desk, /if \(turnGate\.endThinking\(asked\)\) kevoRunStatus\.finish/);
+  // No unconditional thinking clear and no stale-turn drain remain.
+  assert.doesNotMatch(desk, /thinking = false/);
+  assert.doesNotMatch(desk, /asked !== turn/);
   // The input is cleared only on a successful enqueue.
   assert.match(desk, /if \(queued\.ok\) \{\s*typeInput\.value = '';/);
   assert.match(desk, /enqueueFailureMessage\(queued\.reason\)/);
@@ -154,4 +159,66 @@ test('consumed-id memory ages out after the last 200 claims, as documented', () 
   assert.equal(q.wasConsumed('id-0'), false); // aged out
   assert.equal(q.wasConsumed('id-200'), true); // still remembered
   assert.deepEqual(q.claim('id-200'), { ok: false, reason: 'already-consumed' });
+});
+
+test('Stop, restart, queue: the stale turn clears nothing and drains nothing', () => {
+  // The desk itself needs DOM/Tauri/speaker, so this drives the same
+  // gate + queue + claim primitives the desk delegates to, in the
+  // desk's sequence; the wiring scan above pins the desk to them.
+  const gate = createTurnGate();
+  const q = createPendingQueue();
+  const stale = gate.begin(); // first turn thinking
+  assert.equal(decideBusySend({ running: gate.thinking() || q.size() > 0, mode: 'queue' }).action, 'queue');
+  assert.ok(q.enqueue('queued behind first').ok);
+  gate.stop(); // Stop: stale turn invalidated, queue dropped with it
+  assert.equal(q.clear(), 1);
+  const newer = gate.begin(); // restart runs now
+  assert.ok(q.enqueue('queued behind newer').ok);
+  // The stale turn finally returns late: it must not clear the newer
+  // turn's thinking, and it owns no drain, so nothing is claimed into
+  // a concurrent turn and the newer answer is not discarded.
+  assert.equal(gate.endThinking(stale), false);
+  assert.equal(gate.thinking(), true);
+  assert.equal(gate.finish(stale), false);
+  assert.equal(claimNextWhenIdle(q, gate), null); // busy: no concurrent claim
+  assert.deepEqual(q.list().map((m) => m.text), ['queued behind newer']);
+  // The newer turn owns draining: it claims the queued message once.
+  assert.equal(gate.endThinking(newer), true);
+  assert.equal(gate.finish(newer), true);
+  const claimed = claimNextWhenIdle(q, gate);
+  assert.equal(claimed?.text, 'queued behind newer');
+  assert.equal(claimNextWhenIdle(q, gate), null);
+  assert.equal(q.size(), 0);
+});
+
+test('a throw after the answer, or in a claimed turn prefix, still drains the queue', async () => {
+  // Same primitives and try/finally shape as the desk turn: finish in
+  // the finally drains on the current turn, closing every throw path
+  // (a non-empty queue counts as busy, so a stranded queue would
+  // never drain again).
+  const gate = createTurnGate();
+  const q = createPendingQueue();
+  const ran: string[] = [];
+  async function turn(text: string, failAt?: 'prefix' | 'post'): Promise<void> {
+    const asked = gate.begin();
+    try {
+      if (failAt === 'prefix') throw new Error('prefix boom');
+      gate.endThinking(asked); // answer written; post-processing follows
+      if (failAt === 'post') throw new Error('post boom');
+      ran.push(text);
+    } finally {
+      if (gate.finish(asked)) {
+        const next = claimNextWhenIdle(q, gate);
+        if (next) await turn(next.text, next.text === 'second' ? 'prefix' : undefined).catch(() => {});
+      }
+    }
+  }
+  assert.ok(q.enqueue('second').ok);
+  assert.ok(q.enqueue('third').ok);
+  // First turn throws in post-processing; second is claimed and
+  // throws in its synchronous prefix; third must still run.
+  await assert.rejects(turn('first', 'post'), /post boom/);
+  assert.deepEqual(ran, ['third']);
+  assert.equal(q.size(), 0);
+  assert.equal(gate.thinking(), false);
 });

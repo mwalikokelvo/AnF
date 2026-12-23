@@ -20,6 +20,14 @@
  * time within that window; older consumed ids age out and may be
  * reused, which is safe because the message itself is long gone.
  * Original design; patterns only from studying other agent shells.
+ *
+ * Turn ownership lives here too: only the current turn may clear
+ * `thinking` or drain the queue. A stale turn (stopped, then a newer
+ * turn started) that returns late must touch neither — clearing
+ * `thinking` would let its drain claim a queued message into a
+ * concurrent turn and discard the newer turn's answer. The newer
+ * turn owns draining; Stop clears the queue, so a stale turn never
+ * needs to drain.
  */
 
 export type BusySendMode = 'queue' | 'steer' | 'interrupt';
@@ -181,4 +189,57 @@ export function createPendingQueue(cap: number = PENDING_QUEUE_CAP): PendingQueu
     wasConsumed: (id) => consumed.includes(id),
     clear: () => items.splice(0).length,
   };
+}
+
+/**
+ * Which turn owns the desk right now. `begin` starts a turn (thinking
+ * from that moment, so a throw in the turn's synchronous prefix still
+ * has an owner whose finish drains the queue). `endThinking` is the
+ * answer being written while speech may continue; `finish` is the
+ * turn fully done and is the only drain owner. Both are no-ops
+ * returning false for a stale turn. `stop` invalidates the current
+ * turn without granting drain ownership to anyone.
+ */
+export interface TurnGate {
+  begin: () => number;
+  stop: () => void;
+  isCurrent: (id: number) => boolean;
+  thinking: () => boolean;
+  endThinking: (id: number) => boolean;
+  finish: (id: number) => boolean;
+}
+
+export function createTurnGate(): TurnGate {
+  let seq = 0;
+  let current = 0; // 0 = no turn owns the desk
+  let thinking = false;
+  const isCurrent = (id: number) => id !== 0 && id === current;
+  return {
+    begin: () => { current = ++seq; thinking = true; return current; },
+    stop: () => { current = 0; thinking = false; },
+    isCurrent,
+    thinking: () => thinking,
+    endThinking: (id) => {
+      if (!isCurrent(id)) return false;
+      thinking = false;
+      return true;
+    },
+    finish: (id) => {
+      if (!isCurrent(id)) return false;
+      current = 0;
+      thinking = false;
+      return true;
+    },
+  };
+}
+
+/**
+ * Claim the next queued message only while no turn is thinking, so a
+ * claimed message can never be dropped by the busy guard or run
+ * concurrently with the thinking turn. Null when busy or empty.
+ */
+export function claimNextWhenIdle(queue: PendingQueue, gate: TurnGate): PendingMessage | null {
+  if (gate.thinking()) return null;
+  const next = queue.claimNext();
+  return next.ok ? next.message : null;
 }
