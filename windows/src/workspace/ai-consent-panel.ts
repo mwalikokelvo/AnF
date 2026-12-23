@@ -17,7 +17,7 @@ export function createAiConsentPanel(
   notify: (t: string) => void,
 ) {
   let state: BudgetState = initialBudget(100);
-  let pending: Reservation | null = null;
+  const pending: Reservation[] = [];
   const status = h('p', { role: 'status', class: 'hint' });
   const out = h('pre', { class: 'review-output ai-consent-output', hidden: true });
 
@@ -47,14 +47,14 @@ export function createAiConsentPanel(
   } });
   const turnOff = h('button', { text: 'Turn off (revokes consent)', type: 'button', onclick: () => {
     state = revokeConsent(state);
-    pending = null;
+    pending.length = 0;
     render('Off. Consent revoked; spend history kept, nothing can reserve.');
   } });
   const demoReserve = h('button', { text: 'Demo: reserve a 40c job', type: 'button', onclick: () => {
     const r = reserve(state, 40);
     state = r.state;
     if (r.ok) {
-      pending = r.reservation;
+      pending.push(r.reservation);
       const sample = eligibleText(state.consent?.scope ?? 'local-only',
         'Synthetic passage before the place. Synthetic passage after the place.', 34);
       render(`Reserved 40c up front.${r.warning ? ' ' + r.warning : ''} Eligible text under this scope: ${sample.length} chars (after-place text excluded).`);
@@ -63,10 +63,10 @@ export function createAiConsentPanel(
     }
   } });
   const demoSettle = h('button', { text: 'Demo: settle at 150c (overrun)', type: 'button', onclick: () => {
-    if (!pending) { render('Reserve a demo job first.'); return; }
-    const r = settle(state, pending, 150);
+    const oldest = pending.shift();
+    if (!oldest) { render('Reserve a demo job first.'); return; }
+    const r = settle(state, oldest, 150);
     state = r.state;
-    pending = null;
     render(r.reason);
   } });
   const resumeBtn = h('button', { text: 'Resume after pause (my decision)', type: 'button', onclick: () => {

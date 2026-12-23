@@ -58,6 +58,9 @@ describe('AI consent / budget / health', () => {
     assert.equal(off.enabled, false);
     assert.equal(off.consent, null);
     assert.equal(resume(off).ok, false);
+    const r = reserve(on(1000), 40);
+    assert.equal(r.ok, true);
+    if (r.ok) assert.equal(revokeConsent(r.state).reservedCents, 0, 'revoke releases reservations');
     assert.equal(reserve(off, 1).ok, false);
   });
 

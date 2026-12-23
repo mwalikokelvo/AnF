@@ -81,9 +81,9 @@ export function grantConsent(
   return { state: next, ok: true, reason: `Consent recorded: ${AI_SCOPE_LABELS[scope]}.` };
 }
 
-/** Turning off drops consent and pauses; spend history is kept, not erased. */
+/** Turning off drops consent, releases outstanding reservations, and pauses; spend history is kept, not erased. */
 export function revokeConsent(state: BudgetState): BudgetState {
-  return { ...state, enabled: false, consent: null, paused: 'turned-off' };
+  return { ...state, enabled: false, consent: null, reservedCents: 0, paused: 'turned-off' };
 }
 
 export function remainingCents(state: BudgetState): number {
