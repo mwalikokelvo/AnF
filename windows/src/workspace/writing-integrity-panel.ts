@@ -17,15 +17,15 @@ export function createWritingIntegrityPanel(
   let lastReceipt = '';
 
   const draft = h('textarea', {
-    'aria-label': 'Your draft to check', rows: 6, class: 'review-input',
+    'aria-label': 'Your draft to check', rows: 6, maxlength: 20000, class: 'review-input',
     placeholder: 'Paste your own draft. It stays on this device.',
   });
   const notes = h('textarea', {
-    'aria-label': 'Your own notes, for repeated-phrase comparison', rows: 3, class: 'review-input',
+    'aria-label': 'Your own notes, for repeated-phrase comparison', rows: 3, maxlength: 20000, class: 'review-input',
     placeholder: 'Optional: paste your own notes — phrases repeated word-for-word from them get flagged.',
   });
   const references = h('textarea', {
-    'aria-label': 'References, one per line', rows: 3, class: 'review-input',
+    'aria-label': 'References, one per line', rows: 3, maxlength: 5000, class: 'review-input',
     placeholder: 'Optional: one reference per line. DOI / arXiv / year shape is checked locally; existence is not.',
   });
 
