@@ -2589,3 +2589,6 @@ Notes questions leave the model path: compile pre-computes a sentence index + co
 
 ## 2026-12-23 — Music sessions: named queues/history/smart rules/repeat-N/sleep-by-tracks (kevo/music-queue-history-smart)
 Verified main first: single unnamed queue persisted, recent added on play, most-played current-year seconds only, repeat off/all/track, sleep minutes/end/chapter, mood smart mixes — named queues, threshold, any-range most-played, search rules, repeat-N, sleep-by-tracks were missing and are now built original in `music-sessions.ts` wired into Music Hub. Local/M3U/Navidrome ids only; no copied code/look. Device UNVERIFIED; no release.
+
+## 2026-12-23 — Session timeline replay (kevo/session-timeline-replay-dec23)
+Ears/vision session replay in the Kevo desk: entity paths /mic /wake /asr /tts /camera, wall+media+turn i64 stamps, static vs temporal, latest-at + range, blueprint separate from recording, one cursor over state/text/scalar panels. In-memory capped, redacted text, camera static-honest (no feed faked). Distinct from wake latency receipt #486. Device UNVERIFIED; no release.
