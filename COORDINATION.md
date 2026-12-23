@@ -69,6 +69,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Spoken number of upcoming tracks
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 22). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies how many songs are left after the current one.
+- Pass/fail: Three upcoming reports 3; zero reports none; missing context mentions Music Hub; no write.
+- Research: Existing getUpcoming; common queue status query. Sources: Spotify/Alexa queue patterns.
+- Interview: none — read-only.
+- Real example/taste: short reply "There are 3 songs left in the queue."
+
+
 ### Spoken whether lyrics are available
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 22). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies whether lyrics exist for the current track.

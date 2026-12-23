@@ -1320,6 +1320,16 @@ export class JarvisVoiceAgent {
 
 
 
+
+    // Spoken number of upcoming tracks: "how many songs are left" or "how many tracks left".
+    if (/^(?:how many songs?(?: are)? left|how many tracks left|how many songs left in the queue)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming) return { handled: true, actionName: 'upcoming_count', speechReply: 'Upcoming count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const up = this.context.getUpcoming(1);
+      const n = up.total || 0;
+      const reply = n === 0 ? 'There are no songs left in the queue.' : `There ${n === 1 ? 'is 1 song' : `are ${n} songs`} left in the queue.`;
+      return { handled: true, actionName: 'upcoming_count', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken whether lyrics are available for the current track: "are there lyrics for this song".
     if (/^(?:are there lyrics for this song|do you have the lyrics|are lyrics available)$/i.test(text.trim())) {
       if (!this.context.getCurrentTrack || !this.context.getLyricsForTrack) return { handled: true, actionName: 'lyrics_available', speechReply: 'Lyrics status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
