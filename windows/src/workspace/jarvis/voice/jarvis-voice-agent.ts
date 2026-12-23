@@ -3050,6 +3050,14 @@ export class JarvisVoiceAgent {
       }
     }
 
+    // Spoken CPU usage: "how busy is the processor".
+    if (/^(?:how busy is the processor|what is the cpu usage|cpu usage)$/i.test(text.trim())) {
+      const status = await getSystemStatus();
+      const match = status.match(/Processor ([0-9]+) percent busy/);
+      const reply = match ? `Processor is ${match[1]} percent busy.` : "Processor use is not available.";
+      return { handled: true, actionName: "cpu_usage", speechReply: reply, status: "success", verified: true };
+    }
+
     // Spoken free memory: "how much memory is free".
     if (/^(?:how much memory is free|how much free memory|free memory)$/i.test(text.trim())) {
       const status = await getSystemStatus();

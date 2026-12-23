@@ -2614,3 +2614,5 @@ deleting deployments, storage, or data; messages to other people.
 - Spoken internet connection status: implemented in this run. UNVERIFIED on a real desktop and by real voice.
 
 - Spoken free memory: implemented in this run. UNVERIFIED on a real desktop and by real voice.
+
+- Spoken CPU usage: implemented in this run. UNVERIFIED on a real desktop and by real voice.
