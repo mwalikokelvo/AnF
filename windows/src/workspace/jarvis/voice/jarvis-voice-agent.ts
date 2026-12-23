@@ -1318,6 +1318,15 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'track_progress_percent', speechReply: `You are ${pct} percent through this song.`, status: 'success', verified: true };
     }
 
+
+    // Spoken number of liked songs: "how many liked songs do I have" or "how many favorites do I have".
+    if (/^(?:how many liked songs do i have|how many favorites do i have|how many liked tracks)$/i.test(text.trim())) {
+      if (!this.context.getLikedCount) return { handled: true, actionName: 'liked_count', speechReply: 'Liked count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const n = this.context.getLikedCount() || 0;
+      const reply = n === 0 ? 'You have no liked songs.' : `You have ${n} liked song${n === 1 ? '' : 's'}.`;
+      return { handled: true, actionName: 'liked_count', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken whether the current song is liked: "is this song liked" or "is this one of my favorites".
     if (/^(?:is this song liked|is this one of my favorites|is this liked)$/i.test(text.trim())) {
       if (!this.context.isCurrentLiked) return { handled: true, actionName: 'is_current_liked', speechReply: 'Liked status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };

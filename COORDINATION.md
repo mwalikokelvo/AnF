@@ -69,6 +69,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Spoken number of liked songs
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 22). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies the number of liked/favorite songs.
+- Pass/fail: Seven reports 7; zero reports none; missing context mentions Music Hub; no write.
+- Research: Existing getLikedCount; common voice assistant library query. Sources: Spotify liked songs voice patterns.
+- Interview: none — read-only.
+- Real example/taste: short reply "You have 7 liked songs."
+
+
 ### Spoken count of habits
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 20). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the number of habits; zero is stated clearly.
