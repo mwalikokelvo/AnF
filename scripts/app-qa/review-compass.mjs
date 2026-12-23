@@ -28,7 +28,7 @@ try {
     assert.ok(out.indexOf('Wins first') < out.indexOf('Misses'), 'wins lead');
     assert.ok(out.indexOf('Shipped the wake ladder') < out.indexOf('One late start'));
     for (const label of ['Faith & prayer', 'Study & reading', 'Health & rest', 'People & family', 'Work & building', 'Money'])
-      await panel.getByLabel(new RegExp(label.replace('&', '&'))).fill('7');
+      await panel.getByLabel(label + ' score 1 to 10').fill('7');
     await panel.getByRole('button', { name: /Score fresh/ }).click();
     assert.match(await panel.locator('.review-output').innerText(), /was 2\/10, \+5/);
     await panel.getByLabel(/Goals, one per line/).fill(
