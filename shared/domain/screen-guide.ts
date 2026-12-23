@@ -102,7 +102,8 @@ export function resolveMark(
     .map((c) => {
       const have = tokens(c.label);
       const shared = [...wantedTokens].filter((t) => have.has(t)).length;
-      const contains = normalize(c.label).includes(wanted) || wanted.includes(normalize(c.label));
+      const labelNorm = normalize(c.label);
+      const contains = labelNorm.length > 0 && (labelNorm.includes(wanted) || wanted.includes(labelNorm));
       return { control: c, score: shared + (contains ? 1 : 0), shared };
     })
     .filter((s) => s.shared > 0 && s.shared >= Math.ceil(wantedTokens.size / 2))

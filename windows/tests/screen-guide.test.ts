@@ -41,6 +41,11 @@ describe('screen ask / point / guide honesty', () => {
     assert.match(fuzzy.spoken, /Best guess/);
   });
 
+  it('an empty-label control never fuzzy-matches', () => {
+    const blank: ScreenControl[] = [{ id: 'blank', label: '  ', rect: { x: 0, y: 0, width: 10, height: 10 }, source: 'os' }];
+    assert.equal(resolveMark('Export', blank).outcome, 'refused');
+  });
+
   it('guide gives one step, consent-gates risky, refuses sensitive', () => {
     const ready = planGuideStep('export this', 'Export', controls);
     assert.equal(ready.state, 'ready');
