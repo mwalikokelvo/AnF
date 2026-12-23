@@ -24,11 +24,20 @@ let sequence = 0;
 const ERRAND = /\b(buy|pick up|collect|drop off|post|mail|return|fetch|get)\b.*\b(from|at|to|for)\b|\b(shop|store|market|pharmacy|post office)\b/i;
 const TASK = /^(call|email|write|finish|send|book|pay|fix|check|review|prepare|read|study|practise|practice)\b|\b(need to|have to|must|should)\b/i;
 
-/** Explicit prefix wins ("idea: ...", "errand: ..."); otherwise a light,
- *  honest guess the user can correct at triage. Default is idea: capturing
- *  must never demand the right label while driving. */
+/** The one capture-command shape, shared by the dispatcher and the chain
+ *  splitter so they can never disagree about what is a capture. The generic
+ *  forms carry a payload; "capture claim/quote" is the socratic path. */
+export const CAPTURE_COMMAND = /^(?:(?:idea|task|errand)\s*[:,-]\s*\S|(?:capture(?!\s+(?:claim|quote)\b)|save this idea|note this idea)\s*[:,-]?\s+\S)/i;
+const GENERIC_PREFIX = /^(?:capture(?!\s+(?:claim|quote)\b)|save this idea|note this idea)\s*[:,-]?\s+/i;
+/** Triage completion; its fragment is payload too, never a chained action. */
+export const CAPTURE_TRIAGE = /^(?:(?:mark|complete|finish|clear)\s+(?:the\s+)?capture\s+(.+?)(?:\s+done)?|done with\s+(?:the\s+)?capture\s+(.+))$/i;
+
+/** Explicit prefix wins ("idea: ...", "errand: ...", also inside
+ *  "capture errand: ..."); the generic command word is never stored.
+ *  Otherwise a light, honest guess the user can correct at triage.
+ *  Default is idea: capturing must never demand the right label. */
 export function classifyCapture(raw: string): {kind: CaptureKind; text: string} {
-  const text = raw.trim().replace(/\s+/g, ' ');
+  const text = raw.trim().replace(/\s+/g, ' ').replace(GENERIC_PREFIX, '');
   const prefixed = /^(idea|task|errand)\s*[:,-]\s*(.*)$/i.exec(text);
   if (prefixed) return {kind: prefixed[1].toLowerCase() as CaptureKind, text: prefixed[2].trim()};
   if (ERRAND.test(text)) return {kind: 'errand', text};
@@ -97,11 +106,21 @@ export function completeCaptureCard(fragment: string): CaptureCard | null {
   return {...card, done: true};
 }
 
+/** Undo of a triage completion: the card waits again. */
+export function reopenCaptureCard(id: string): boolean {
+  const cards = readCards();
+  if (!cards.some(c => c.id === id && c.done)) return false;
+  writeCards(cards.map(c => c.id === id ? {...c, done: false} : c));
+  return true;
+}
+
 export function describeCaptureInbox(): string {
   const open = listCaptureCards();
   if (!open.length) return 'Your capture inbox is empty.';
-  const lines = open.map((c, i) => `${i + 1}. ${c.kind}: ${c.text}`);
-  return `${open.length} captured ${open.length === 1 ? 'card' : 'cards'} waiting. ${lines.join(' ')}`;
+  // Spoken readout stays short while driving: first five, then the count.
+  const lines = open.slice(0, 5).map((c, i) => `${i + 1}. ${c.kind}: ${c.text}`);
+  const more = open.length > 5 ? ` And ${open.length - 5} more.` : '';
+  return `${open.length} captured ${open.length === 1 ? 'card' : 'cards'} waiting. ${lines.join(' ')}${more}`;
 }
 
 /** Test seam: reset the in-memory fallback between cases. */
