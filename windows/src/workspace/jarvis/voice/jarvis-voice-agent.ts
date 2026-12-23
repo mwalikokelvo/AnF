@@ -90,6 +90,7 @@ import {
 } from './kevo-shopping';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
+import { captureCard, describeCaptureInbox, removeCaptureCard } from './kevo-capture-inbox';
 import {
   addHabit,
   checkHabit,
@@ -1522,6 +1523,25 @@ export class JarvisVoiceAgent {
         },
       });
       return { handled: true, actionName: 'approval_requested', speechReply: 'Clear all your habits? Say yes to confirm or no to cancel.', status: 'success', verified: true };
+    }
+
+    // Voice capture inbox ("idea: verb stories", "capture buy candles",
+    // "what's in my capture inbox"): spoken while walking/driving, stored
+    // offline as a triage card, reversible by saying "undo". No screen taps.
+    const captureMatch = /^(?:idea|task|errand)\s*[:,-]\s*(.+)$/i.exec(text.trim())
+      || /^(?:capture(?!\s+(?:claim|quote)\b)|save this idea|note this idea)\s*[:,-]?\s+(.+)$/i.exec(text.trim());
+    if (captureMatch) {
+      const spoken = text.trim();
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'capture_inbox_add', speechReply: 'Captured. It will wait in your capture inbox.', status: 'success', verified: true };
+      }
+      const card = captureCard(spoken, this.now());
+      if (!card) return { handled: true, actionName: 'capture_inbox_add', speechReply: 'I did not catch what to capture, sir.', status: 'failure', verified: false };
+      this.undoStack.record(`capture removed: ${card.kind}: ${card.text.slice(0, 40)}`, () => { removeCaptureCard(card.id); });
+      return { handled: true, actionName: 'capture_inbox_add', speechReply: `Captured as an ${card.kind === 'idea' ? 'idea' : card.kind}: ${card.text}. Say undo to remove it.`, status: 'success', verified: true };
+    }
+    if (/^(?:what(?:'s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(text.trim().replace(/[.!?]+$/, ''))) {
+      return { handled: true, actionName: 'capture_inbox_list', speechReply: describeCaptureInbox(), status: 'success', verified: true };
     }
 
     // Fast path for the voice to-do list ("add write report to my to-do
