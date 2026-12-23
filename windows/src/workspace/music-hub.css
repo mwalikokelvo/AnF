@@ -61,6 +61,16 @@ body:has(#app) .native-music-source{display:flex}
 .spotube-visible .native-music-player{display:none!important}
 .spotube-visible .workspace-header{display:none!important}
 body.spotube-visible.has-native-music-player .panel-host{padding-bottom:28px}
+/* The native surface needs room below the source controls. On compact
+   workspaces, keep model setup on Home or in Local library while it is open. */
+@media(max-width:1024px),(max-height:760px){
+  body.music-view:has(.spotube-open[aria-pressed=true]) .offline-ai-setup{display:none}
+}
+/* This dock grows to 112px on narrow desktop. Keep the status footer
+   above it, with space for the dock's bottom inset and an 8px gap. */
+@media(min-width:768px) and (max-width:1024px){
+  body.music-view.has-native-music-player:has(.spotube-open[aria-pressed=true]) .workspace-content{padding-bottom:144px}
+}
 .spotube-connection{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;margin:8px 0;color:var(--muted);font-size:13px}
 .spotube-connection[data-playback-state=failed]{border:1px solid var(--line);border-radius:12px;padding:10px 14px;color:var(--ink);background:var(--surface)}
 .native-music-source{display:flex;flex-direction:column;align-items:flex-end;gap:4px;color:var(--muted)}

@@ -50,7 +50,7 @@ export async function attachDesktopSpotube(root:HTMLElement,beforePlay:()=>void|
     },
   });
   const localButton=h('button',{type:'button',text:'Local library','aria-pressed':'true',onclick:()=>void showLocal()});
-  const openButton=h('button',{type:'button',text:'Open Spotube','aria-pressed':'false',onclick:()=>void player.open()});
+  const openButton=h('button',{type:'button',class:'spotube-open',text:'Open Spotube','aria-pressed':'false',onclick:()=>void player.open()});
   const connection=h('span',{class:'hint spotube-connection-status',role:'status',text:'Local music.'});
   function select(){localButton.setAttribute('aria-pressed',String(!active));openButton.setAttribute('aria-pressed',String(active));}
   async function showLocal(){++selectionEpoch;player.suspend();active=false;select();connection.textContent='Local music.';try{await update();await invoke('music_control',{operation:'pause'});}catch(error){notify(String(error));}}
