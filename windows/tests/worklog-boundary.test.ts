@@ -69,3 +69,15 @@ test('unknown metrics are not fabricated; zero is preserved', () => {
   assert.match(md, /0 unit tests passing/);
   assert.doesNotMatch(md, /100%|11\/11|Build: clean/);
 });
+
+test('raw JSON rows reject credential-like duplicate keys even when the parsed value hides them', () => {
+  const row = JSON.stringify(merged(2, 'discard overwritten entry')).slice(0, -1) +
+    ',"body":"\\u0067lpat-' + 'a'.repeat(20) + '","body":"safe"}';
+  const result = parseLocalWorkLog('[' + JSON.stringify(merged(1, 'safe, [quoted]')) + ',' + row + ']');
+  assert.equal(result.droppedSecrets, 1);
+  assert.deepEqual(result.entries.map(e => e.pr), [1]);
+  const objectExport = '{"title":"not an array","body":"\\u0067lpat-' + 'b'.repeat(20) + '"}';
+  const rejected = parseLocalWorkLog(objectExport);
+  assert.equal(rejected.invalidExport, true);
+  assert.deepEqual(rejected.entries, []);
+});

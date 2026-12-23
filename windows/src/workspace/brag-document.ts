@@ -131,9 +131,6 @@ tags:
     // Only metrics actually passed in are printed; none are defaulted.
     if (metricParts.length > 0) {
       qualStr += `> **Automated Gates (as recorded by you):** ${metricParts.join(' · ')}\n\n`;
-    if (input.qualityMetrics) {
-      const qm = input.qualityMetrics;
-      qualStr += `> **Automated Gates:** ${qm.unitTestsPassing ?? 'Unknown'} unit tests passing (${qm.testSuites ?? 'unknown'} suites) · ${qm.e2eTestsPassing ?? 'Unknown'} E2E tests · ${qm.regressionGatesPassing ?? 'Unknown'} release checks passing · Build: ${qm.bundleBuildTime ?? 'unknown'}\n\n`;
     }
     if (categories.Quality.length > 0) {
       qualStr += categories.Quality.map(t => `- [x] ${oneLine(t.text)}${t.source ? ` *(Source: ${oneLine(t.source)})*` : ''}`).join('\n');
@@ -191,19 +188,33 @@ function looksLikeSecret(text: string): boolean {
   return SECRET_RE.test(text) || EXTRA_SECRET_RE.test(text) || scanTextForSecrets(text, Infinity).length > 0;
 }
 
-function containsSecret(value: unknown): boolean {
-  const pending = [value];
-  while (pending.length) {
-    const item = pending.pop();
-    if (typeof item === 'string' && looksLikeSecret(item)) return true;
-    if (item && typeof item === 'object') {
-      for (const [key, child] of Object.entries(item)) {
-        if (looksLikeSecret(key)) return true;
-        pending.push(child);
-      }
+// JSON.parse has already validated syntax. Split only the top-level array
+// elements so even a duplicate, overwritten JSON property cannot hide a
+// credential from the raw-row check. String tokens are decoded individually.
+function rawJsonRows(text: string): string[] {
+  const rows: string[] = [];
+  let depth = 0, inString = false, escaped = false, start = 1;
+  for (let i = 1; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') inString = false;
+      continue;
     }
+    if (c === '"') inString = true;
+    else if (c === '{' || c === '[') depth++;
+    else if (depth === 0 && (c === ',' || c === ']')) {
+      if (text.slice(start, i).trim()) rows.push(text.slice(start, i));
+      start = i + 1;
+    } else if (c === '}' || c === ']') depth--;
   }
-  return false;
+  return rows;
+}
+
+function rawRowContainsSecret(row: string): boolean {
+  return looksLikeSecret(row) ||
+    [...row.matchAll(/"(?:\\.|[^"\\])*"/g)].some(match => looksLikeSecret(JSON.parse(match[0])));
 }
 
 interface WorkLogParseResult {
@@ -220,27 +231,18 @@ export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseRes
   if (repo && looksLikeSecret(repo)) return { entries, droppedSecrets: 0, repoRejected: true };
   const text = paste.trim();
   // PR JSON export (gh pr list --json ...) — parsed locally, never fetched.
+  if (text.startsWith('{')) return { entries, droppedSecrets, invalidExport: true };
   if (text.startsWith('[')) {
-    try {
-      for (const pr of JSON.parse(text) as Array<Record<string, unknown>>) {
-        const title = oneLine(pr.title);
-        if (!title) continue;
-        const date = String(pr.mergedAt ?? pr.closedAt ?? pr.createdAt ?? '').slice(0, 10);
-        if (SECRET_RE.test(title) || SECRET_RE.test(date) || (repo && SECRET_RE.test(repo))) { droppedSecrets++; continue; }
-        entries.push({
-          date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '',
-          text: title,
-          pr: typeof pr.number === 'number' && Number.isInteger(pr.number) && pr.number > 0 ? pr.number : undefined,
-          repo: repo ? oneLine(repo) : repo,
-        });
     let rows: unknown;
     try { rows = JSON.parse(text); } catch {
       return { entries, droppedSecrets, invalidExport: true };
     }
     if (!Array.isArray(rows)) return { entries, droppedSecrets, invalidExport: true };
     let skippedUnmerged = 0;
-    for (const row of rows) {
-      if (containsSecret(row)) { droppedSecrets++; continue; }
+    const rawRows = rawJsonRows(text);
+    if (rawRows.length !== rows.length) return { entries, droppedSecrets, invalidExport: true };
+    for (const [index, row] of rows.entries()) {
+      if (rawRowContainsSecret(rawRows[index] ?? '')) { droppedSecrets++; continue; }
       if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
       const pr = row as Record<string, unknown>;
       const title = typeof pr.title === 'string' ? pr.title.trim() : '';
@@ -261,19 +263,6 @@ export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseRes
     }
     return { entries: dedupeWorkLog(entries), droppedSecrets, skippedUnmerged };
   }
-  let inPrivateKey = false;
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    // Drop a whole private-key block, body included — dropping only
-    // the header would keep the key material as work-log entries.
-    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(line)) { inPrivateKey = true; droppedSecrets++; continue; }
-    if (inPrivateKey) {
-      droppedSecrets++;
-      if (/-----END [A-Z ]*PRIVATE KEY-----/.test(line)) inPrivateKey = false;
-      continue;
-    }
-    if (SECRET_RE.test(line) || (repo && SECRET_RE.test(repo))) { droppedSecrets++; continue; }
   // Never retain the remaining lines of a pasted multiline key.
   if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(text))
     return { entries, droppedSecrets: 1 };
@@ -287,7 +276,7 @@ export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseRes
     const subject = m[3].replace(/^Merge pull request #(\d+) from \S+$/, 'Merged PR #$1').trim();
     const prMatch = subject.match(/\(#(\d+)\)\s*$/) ?? subject.match(/^Merged PR #(\d+)$/);
     entries.push({
-      date: m[1] ?? '', hash: m[2], repo: repo ? oneLine(repo) : repo,
+      date: m[1] ?? '', hash: m[2], repo,
       text: subject.replace(/\s*\(#\d+\)\s*$/, ''),
       pr: prMatch ? Number(prMatch[1]) : undefined,
     });
