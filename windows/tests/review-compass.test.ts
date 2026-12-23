@@ -2,9 +2,10 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildWeeklyReview, CompassSession, compassToMarkdown, validateGoalTree, goalTreeLines,
+  isoWeekMonday, compassBaseline, recordCompassScores,
 } from '../src/workspace/review-compass.js';
 import { parseLocalWorkLog, workLogToMarkdown } from '../src/workspace/brag-document.js';
-import { parseGoalLines } from '../src/workspace/review-panel.js';
+import { parseGoalLines, parseGoalLinesChecked } from '../src/workspace/review-panel.js';
 
 describe('weekly review wins-first', () => {
   test('wins section precedes lessons and misses regardless of input order', () => {
@@ -105,5 +106,37 @@ describe('brag/work log from local git/PR data, least privilege', () => {
   });
   test('empty paste says how to produce local data', () => {
     assert.match(workLogToMarkdown([], 'x'), /git log/);
+  });
+});
+
+describe('Codex P2 regressions (#492 review)', () => {
+  test('same-quarter re-score never replaces the previous-quarter baseline', () => {
+    let store = recordCompassScores({}, '2026-Q3', { faith: 2 });
+    store = recordCompassScores(store, '2026-Q4', { faith: 7 });
+    assert.deepEqual(compassBaseline(store, '2026-Q4'), { faith: 2 });
+    store = recordCompassScores(store, '2026-Q4', { faith: 7 }); // reload + resubmit
+    assert.deepEqual(compassBaseline(store, '2026-Q4'), { faith: 2 });
+    assert.deepEqual(compassBaseline(store, '2027-Q1'), { faith: 7 });
+  });
+  test('weekly containment derived from ISO week, no weekStart needed', () => {
+    assert.equal(isoWeekMonday('2027-W10'), '2027-03-08');
+    const bad = parseGoalLines('annual 2027 | A\nmonthly 2027-03 | M | A\nweekly 2027-W50 | W | M');
+    assert.match(validateGoalTree(bad).join(' '), /outside its monthly parent/);
+  });
+  test('malformed goal lines are reported, not silently dropped', () => {
+    const { goals, errors } = parseGoalLinesChecked('annual 2027 | A\nweeky 2027-W10 | W | A\nmonthly 2027-03');
+    assert.equal(goals.length, 1);
+    assert.equal(errors.length, 2);
+    assert.match(errors[0], /Line 2/);
+  });
+  test('Anthropic-style and other credential formats are dropped', () => {
+    const paste = [
+      '2026-12-23 abc1234 feat: ok',
+      '2026-12-23 def5678 chore: sk-ant-api03-' + 'A'.repeat(40),
+      '2026-12-23 aaa1111 chore: AIza' + 'B'.repeat(35),
+    ].join('\n');
+    const { entries, droppedSecrets } = parseLocalWorkLog(paste, 'AnF');
+    assert.equal(droppedSecrets, 2);
+    assert.equal(entries.length, 1);
   });
 });
