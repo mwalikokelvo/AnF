@@ -102,6 +102,14 @@ describe('syllabus deadline mapper (approve-first)', () => {
     assert.match(summarizeBook(book), /until you approve/);
   });
 
+  it('collects mixed date formats on one line and dotted meridiems', () => {
+    const book = mapSyllabus({ text: 'Essay drafts due 2027-01-06 and January 13, 2027 at 4:30 p.m.' });
+    assert.deepEqual(book.proposals.map((p) => p.date), ['2027-01-06', '2027-01-13']);
+    assert.equal(book.proposals[0].time, '16:30');
+    const morning = mapSyllabus({ text: 'Quiz due Jan 13, 2027 at 9 a.m.' });
+    assert.equal(morning.proposals[0].time, '09:00');
+  });
+
   it('rejects impossible dates instead of inventing them', () => {
     const book = mapSyllabus({ text: 'Essay due February 30, 2027' });
     assert.equal(book.proposals[0].date, null);

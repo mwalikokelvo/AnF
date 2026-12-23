@@ -180,14 +180,23 @@ export function createSemesterDeskPanel(notify?: (msg: string) => void): HTMLEle
   const mapButton = h('button', {
     type: 'button', class: 'semester-approve', text: 'Map deadlines',
     onclick: () => {
-      const previous = new Map(state.book.proposals.map((p) => [p.id, p.status]));
+      const previous = new Map(state.book.proposals.map((p) => [p.id, p]));
       const book = mapSyllabus({
         text: syllabusBox.value,
         semesterStart: startInput.value || undefined,
         semesterEnd: endInput.value || undefined,
       });
-      // Re-mapping keeps earlier decisions for proposals that still read the same.
-      book.proposals = book.proposals.map((p) => ({ ...p, status: previous.get(p.id) ?? p.status }));
+      // Re-mapping keeps earlier decisions AND hand-corrected dates for
+      // proposals that still read the same; only the fresh read's title,
+      // kind and evidence replace the old ones.
+      book.proposals = book.proposals.map((p) => {
+        const prev = previous.get(p.id);
+        if (!prev) return p;
+        return {
+          ...p, status: prev.status, date: prev.date, time: prev.time,
+          confidence: prev.confidence, yearInferred: prev.yearInferred, flags: prev.flags,
+        };
+      });
       state = {
         syllabus: syllabusBox.value, semesterStart: startInput.value,
         semesterEnd: endInput.value, book,

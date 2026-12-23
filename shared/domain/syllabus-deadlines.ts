@@ -108,10 +108,10 @@ function kindOf(line: string): DeadlineKind | null {
 }
 
 function parseTime(line: string): string | null {
-  const ampm = line.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  const ampm = line.match(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i);
   if (ampm) {
     let hour = Number(ampm[1]) % 12;
-    if (/pm/i.test(ampm[3])) hour += 12;
+    if (/^p/i.test(ampm[3])) hour += 12;
     return `${pad(hour)}:${ampm[2] ?? '00'}`;
   }
   const h24 = line.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
@@ -175,7 +175,6 @@ function findDates(line: string, input: SyllabusInput): FoundDate[] {
   for (const m of lower.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) {
     push(m[0], Number(m[2]), Number(m[3]), Number(m[1]), 'high');
   }
-  if (found.length) return found;
 
   // Month name first: January 6, 2027 / Jan 6 / Jan. 6th
   const monthFirst = new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*[-–]\\s*(\\d{1,2})(?:st|nd|rd|th)?)?(?:,?\\s+(\\d{4}))?\\b`, 'g');
@@ -183,14 +182,12 @@ function findDates(line: string, input: SyllabusInput): FoundDate[] {
     const extra = m[3] ? ['line gives a date range; first day used'] : [];
     push(m[0], MONTHS[m[1]], Number(m[2]), m[4] ? Number(m[4]) : null, 'high', extra);
   }
-  if (found.length) return found;
 
   // Day first: 6 January 2027 / 6 Jan
   const dayFirst = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH_RE}\\.?(?:,?\\s+(\\d{4}))?\\b`, 'g');
   for (const m of lower.matchAll(dayFirst)) {
     push(m[0], MONTHS[m[2]], Number(m[1]), m[3] ? Number(m[3]) : null, 'high');
   }
-  if (found.length) return found;
 
   // Slash: 01/06/2027 — ambiguous unless one side cannot be a month.
   for (const m of lower.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g)) {
@@ -208,14 +205,20 @@ function findDates(line: string, input: SyllabusInput): FoundDate[] {
       });
     }
   }
-  return found;
+  const seenSpans = new Set<string>();
+  return found.filter((f) => {
+    const key = `${f.span}|${f.date ?? ''}`;
+    if (seenSpans.has(key)) return false;
+    seenSpans.add(key);
+    return true;
+  });
 }
 
 function titleOf(line: string, span: string, kind: DeadlineKind): string {
   let title = line.replace(new RegExp(span.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ');
   title = title
     .replace(/\b(due|deadline|submit(?:ted)?(?:\s+by)?|by)\b[:\s]*/gi, ' ')
-    .replace(/\b\d{1,2}(?::\d{2})?\s*(am|pm)\b/gi, ' ')
+    .replace(/\b\d{1,2}(?::\d{2})?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/gi, ' ')
     .replace(/\b([01]?\d|2[0-3]):[0-5]\d\b/g, ' ')
     .replace(/\s*[,;]\s*/g, ' ')
     .replace(/\b(at|on|by)\s*$/i, ' ')
