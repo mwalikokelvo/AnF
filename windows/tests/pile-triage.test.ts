@@ -1,5 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createPileTriagePanel } from '../src/workspace/pile-triage-panel.js';
 import {
   AiSummaryQuota, SYNTHETIC_PILE_ITEMS, confirmAction, movePile,
@@ -146,4 +147,10 @@ test('panel omits raw values, rejects retained handlers and detached queued conf
     assert.equal(writes.length,1);assert.ok(!writes[0].includes(shape));assert.equal(notices.length,1);
     panel.open=false;panel.events.toggle();confirm.events.click();assert.equal(writes.length,1);
   }finally{Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:prev});}
+});
+
+test('pile selects can shrink below the shared row minimum and receipts wrap', () => {
+  const css=readFileSync(new URL('../src/workspace/dashboard.css',import.meta.url),'utf8');
+  assert.match(css,/\.pile-panel \.row select\{min-width:0;max-width:100%\}/);
+  assert.match(css,/\.review-output\{white-space:pre-wrap;overflow-wrap:anywhere/);
 });
