@@ -11,6 +11,13 @@ describe('private wake plan preview', () => {
     assert.match(result!, /7:10/);
     assert.match(result!, /70 minutes of slack/);
   });
+  it('detects whitespace runs before any dispatch', () => {
+    for (const variant of ['plan  my wake', 'plan\tmy  wake', 'plan\nmy\twake']) {
+      const request = sample.replace('plan my wake', variant);
+      assert.equal(isWakePlanPreview(request), true);
+      assert.match(previewWakePlan(request, now)!, /Preview only — no alarm set/);
+    }
+  });
   it('requires all inputs and explicit day and periods without inventing them', () => {
     for (const s of [
       'plan my wake', sample.replace(' tomorrow', ''),

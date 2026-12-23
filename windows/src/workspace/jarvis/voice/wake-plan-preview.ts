@@ -1,13 +1,13 @@
 import { planWake } from '../../../../../shared/domain/wake-ladder.js';
 import { parseTimeOfDay } from './jarvis-schedule';
 
-const PREFIX = /^(?:(?:hey\s+)?kevo[,\s]+)?(?:please\s+)?plan my wake\b/i;
+const PREFIX = /^(?:(?:hey\s+)?kevo[,\s]+)?(?:please\s+)?plan\s+my\s+wake\b/i;
 const EXAMPLE = 'Preview only — no alarm set. Type: plan my wake tomorrow at 6 AM for 8 AM, prep 30 minutes, travel 20 minutes, buffer 0 minutes.';
 
 // Require explicit day, clock periods, and all durations. A malformed
 // preview stays local instead of falling through to the model.
 export function isWakePlanPreview(request: string): boolean {
-  return /\bplan my wake\b/i.test(request);
+  return /\bplan\s+my\s+wake\b/i.test(request);
 }
 
 function exactClock(value: string): { hours: number; minutes: number } | null {

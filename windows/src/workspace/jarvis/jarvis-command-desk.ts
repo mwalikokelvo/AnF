@@ -714,7 +714,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      if (listener.isAwake()) hud.setHeard(redactReadingFeedAddress(transcript));
+      if (listener.isAwake()) hud.setHeard(isWakePlanPreview(transcript) ? '' : redactReadingFeedAddress(transcript));
     },
     onWakeWord: (word) => {
       log('wake', { word });
@@ -738,7 +738,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         refresh();
       }
     },
-    onIgnored: (text, reason) => log('ignored', { text: redactReadingFeedAddress(text), reason }),
+    onIgnored: (text, reason) => {
+      // This callback is reached before command dispatch when speech is
+      // muted or outside the wake window. Never log private plan inputs.
+      if (!isWakePlanPreview(text)) log('ignored', { text: redactReadingFeedAddress(text), reason });
+    },
     onError: (err, code) => {
       log('recognition_error', { code: code ?? null, message: err });
       speechStatusEl.textContent = err;
