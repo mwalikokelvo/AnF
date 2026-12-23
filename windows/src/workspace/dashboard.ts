@@ -74,6 +74,7 @@ export function createDashboard(a:Adapter){
       completedTasks: doneTasks,
       inProgressTasks: inProgress.map(t => ({text:t.text, source:t.source})),
       coverageNote: scanCoverage || undefined,
+      inProgressTasks: currentOpenTasks.map(t => ({text:t.text, source:t.source})),
     });
     const blob=new Blob([doc],{type:'text/markdown;charset=utf-8'});
     const url=URL.createObjectURL(blob);

@@ -5,6 +5,8 @@
  * and shipped features into structured Markdown brag documents for engineering reviews.
  */
 
+import { scanTextForSecrets } from './security/secret-scanner';
+
 export interface BragItem {
   text: string;
   source?: string;
@@ -129,6 +131,9 @@ tags:
     // Only metrics actually passed in are printed; none are defaulted.
     if (metricParts.length > 0) {
       qualStr += `> **Automated Gates (as recorded by you):** ${metricParts.join(' · ')}\n\n`;
+    if (input.qualityMetrics) {
+      const qm = input.qualityMetrics;
+      qualStr += `> **Automated Gates:** ${qm.unitTestsPassing ?? 'Unknown'} unit tests passing (${qm.testSuites ?? 'unknown'} suites) · ${qm.e2eTestsPassing ?? 'Unknown'} E2E tests · ${qm.regressionGatesPassing ?? 'Unknown'} release checks passing · Build: ${qm.bundleBuildTime ?? 'unknown'}\n\n`;
     }
     if (categories.Quality.length > 0) {
       qualStr += categories.Quality.map(t => `- [x] ${oneLine(t.text)}${t.source ? ` *(Source: ${oneLine(t.source)})*` : ''}`).join('\n');
@@ -165,7 +170,7 @@ tags:
 // of read-only local commands, e.g.
 //   git log --since="4 weeks ago" --format="%ad %h %s" --date=short
 //   gh pr list --state merged --json number,title,mergedAt   (their own gh login)
-// Anything that looks like a credential in the paste is dropped, not kept.
+// Recognized credential shapes are dropped; this is not a guarantee of detection.
 
 export interface WorkLogEntry {
   date: string;            // YYYY-MM-DD or ''
@@ -177,9 +182,42 @@ export interface WorkLogEntry {
 
 const SECRET_RE = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{16,}|ey[A-Za-z0-9_-]+\.ey[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret|authorization)\s*[:=]\s*\S+|https?:\/\/[^\s/@]+:[^\s/@]+@)/i;
 
-export function parseLocalWorkLog(paste: string, repo?: string): { entries: WorkLogEntry[]; droppedSecrets: number } {
+// Keep the shared scanner's known shapes plus shorter/provider-specific
+// formats and credentialed URLs. Heuristics cannot certify arbitrary text safe.
+const EXTRA_SECRET_RE = /(?:sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|glpat-[A-Za-z0-9_-]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{16,}|[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@)/i;
+function looksLikeSecret(text: string): boolean {
+  // Hashes and normal subjects are expected in a git log. Use known shapes,
+  // not generic entropy scores, to avoid treating them as credentials.
+  return SECRET_RE.test(text) || EXTRA_SECRET_RE.test(text) || scanTextForSecrets(text, Infinity).length > 0;
+}
+
+function containsSecret(value: unknown): boolean {
+  const pending = [value];
+  while (pending.length) {
+    const item = pending.pop();
+    if (typeof item === 'string' && looksLikeSecret(item)) return true;
+    if (item && typeof item === 'object') {
+      for (const [key, child] of Object.entries(item)) {
+        if (looksLikeSecret(key)) return true;
+        pending.push(child);
+      }
+    }
+  }
+  return false;
+}
+
+interface WorkLogParseResult {
+  entries: WorkLogEntry[];
+  droppedSecrets: number;
+  repoRejected?: boolean;
+  invalidExport?: boolean;
+  skippedUnmerged?: number;
+}
+
+export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseResult {
   const entries: WorkLogEntry[] = [];
   let droppedSecrets = 0;
+  if (repo && looksLikeSecret(repo)) return { entries, droppedSecrets: 0, repoRejected: true };
   const text = paste.trim();
   // PR JSON export (gh pr list --json ...) — parsed locally, never fetched.
   if (text.startsWith('[')) {
@@ -195,9 +233,33 @@ export function parseLocalWorkLog(paste: string, repo?: string): { entries: Work
           pr: typeof pr.number === 'number' && Number.isInteger(pr.number) && pr.number > 0 ? pr.number : undefined,
           repo: repo ? oneLine(repo) : repo,
         });
+    let rows: unknown;
+    try { rows = JSON.parse(text); } catch {
+      return { entries, droppedSecrets, invalidExport: true };
+    }
+    if (!Array.isArray(rows)) return { entries, droppedSecrets, invalidExport: true };
+    let skippedUnmerged = 0;
+    for (const row of rows) {
+      if (containsSecret(row)) { droppedSecrets++; continue; }
+      if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const pr = row as Record<string, unknown>;
+      const title = typeof pr.title === 'string' ? pr.title.trim() : '';
+      if (!title) continue;
+      const mergedAt = typeof pr.mergedAt === 'string' ? pr.mergedAt : '';
+      if (!/^\d{4}-\d{2}-\d{2}T/.test(mergedAt) ||
+          !Number.isFinite(Date.parse(mergedAt)) ||
+          (pr.state !== undefined && pr.state !== 'MERGED')) {
+        skippedUnmerged++;
+        continue;
       }
-      return { entries: dedupeWorkLog(entries), droppedSecrets };
-    } catch { /* fall through to line parsing */ }
+      entries.push({
+        date: mergedAt.slice(0, 10),
+        text: title,
+        pr: typeof pr.number === 'number' ? pr.number : undefined,
+        repo,
+      });
+    }
+    return { entries: dedupeWorkLog(entries), droppedSecrets, skippedUnmerged };
   }
   let inPrivateKey = false;
   for (const raw of text.split('\n')) {
@@ -212,6 +274,13 @@ export function parseLocalWorkLog(paste: string, repo?: string): { entries: Work
       continue;
     }
     if (SECRET_RE.test(line) || (repo && SECRET_RE.test(repo))) { droppedSecrets++; continue; }
+  // Never retain the remaining lines of a pasted multiline key.
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(text))
+    return { entries, droppedSecrets: 1 };
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (looksLikeSecret(line)) { droppedSecrets++; continue; }
     // "2026-12-23 abc1234 feat: thing (#485)" | "abc1234 feat: thing" | plain subject
     const m = line.match(/^(?:(\d{4}-\d{2}-\d{2})\s+)?(?:([0-9a-f]{7,40})\s+)?(.+)$/);
     if (!m) continue;
@@ -241,7 +310,7 @@ export function workLogToMarkdown(entries: WorkLogEntry[], periodLabel: string):
   const byRepo = new Map<string, WorkLogEntry[]>();
   for (const e of entries) byRepo.set(e.repo ?? 'Work', [...(byRepo.get(e.repo ?? 'Work') ?? []), e]);
   const parts = [`# Work log · ${periodLabel.trim() || 'recent work'}`,
-    `Built locally from your own git/PR export — no token, nothing uploaded. ${entries.length} item(s).`];
+    `Built locally from your own git/PR export — no token, nothing uploaded by this parser. ${entries.length} item(s).`];
   for (const [repo, items] of byRepo) {
     parts.push(`## ${oneLine(repo)} (${items.length})\n` + items.map((e) =>
       `- ${/^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date + ' — ' : ''}${oneLine(e.text)}${e.pr ? ` (#${e.pr})` : ''}`).join('\n'));
