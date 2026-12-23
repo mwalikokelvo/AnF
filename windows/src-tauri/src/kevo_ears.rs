@@ -16,6 +16,7 @@
 /// the models -- so each stage is named and the dominant one is reported,
 /// letting tuning target the real cost instead of guessing. Pure logic, no
 /// audio, no transcript text: a receipt can be shown/logged safely.
+#[cfg_attr(not(feature = "kevo-ears"), allow(dead_code))]
 pub mod receipt {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StageReceipt {
@@ -49,7 +50,7 @@ pub mod receipt {
                 format!("over {budget_ms}ms budget by {}ms (dominant {})", total - budget_ms, self.dominant())
             }
         }
-        pub fn to_json(&self) -> serde_json::Value {
+        pub fn to_json(self) -> serde_json::Value {
             serde_json::json!({
                 "silence_wait_ms": self.silence_wait_ms,
                 "kws_ms": self.kws_ms,
