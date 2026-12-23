@@ -59,3 +59,8 @@
 .second-brain-citation p{margin:0 0 4px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 .second-brain-citation footer{font-size:11px;color:var(--muted,#98adaa);overflow-wrap:anywhere}
 .second-brain-refused{margin:0;font-size:13px;line-height:1.55;color:var(--muted,#98adaa)}
+
+.review-panel h3{margin:18px 0 8px}.review-input{display:block;width:100%;margin:8px 0;padding:8px 12px;border-radius:8px;background:var(--surface,#141f23);border:1px solid var(--line,#28373b);color:var(--ink,#fff);box-sizing:border-box}
+.compass-row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0}
+.compass-score{width:72px;padding:6px 8px;border-radius:8px;background:var(--surface,#141f23);border:1px solid var(--line,#28373b);color:var(--ink,#fff)}
+.review-output{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface,#141f23);border:1px solid var(--line,#28373b);border-radius:12px;padding:14px;font-size:13px;line-height:1.55}

@@ -148,3 +148,83 @@ This document synthesizes key engineering outcomes, shipped user-facing capabili
 
   return sections.join('\n\n') + '\n';
 }
+
+// --- Work log from LOCAL git/PR data (least privilege) ---
+// No token is requested, stored, or sent anywhere: the user pastes output
+// of read-only local commands, e.g.
+//   git log --since="4 weeks ago" --format="%ad %h %s" --date=short
+//   gh pr list --state merged --json number,title,mergedAt   (their own gh login)
+// Anything that looks like a credential in the paste is dropped, not kept.
+
+export interface WorkLogEntry {
+  date: string;            // YYYY-MM-DD or ''
+  text: string;
+  pr?: number;
+  hash?: string;
+  repo?: string;
+}
+
+const SECRET_RE = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b/;
+
+export function parseLocalWorkLog(paste: string, repo?: string): { entries: WorkLogEntry[]; droppedSecrets: number } {
+  const entries: WorkLogEntry[] = [];
+  let droppedSecrets = 0;
+  const text = paste.trim();
+  // PR JSON export (gh pr list --json ...) — parsed locally, never fetched.
+  if (text.startsWith('[')) {
+    try {
+      for (const pr of JSON.parse(text) as Array<Record<string, unknown>>) {
+        const title = String(pr.title ?? '').trim();
+        if (!title) continue;
+        if (SECRET_RE.test(title)) { droppedSecrets++; continue; }
+        entries.push({
+          date: String(pr.mergedAt ?? pr.closedAt ?? pr.createdAt ?? '').slice(0, 10),
+          text: title,
+          pr: typeof pr.number === 'number' ? pr.number : undefined,
+          repo,
+        });
+      }
+      return { entries: dedupeWorkLog(entries), droppedSecrets };
+    } catch { /* fall through to line parsing */ }
+  }
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (SECRET_RE.test(line)) { droppedSecrets++; continue; }
+    // "2026-12-23 abc1234 feat: thing (#485)" | "abc1234 feat: thing" | plain subject
+    const m = line.match(/^(?:(\d{4}-\d{2}-\d{2})\s+)?(?:([0-9a-f]{7,40})\s+)?(.+)$/);
+    if (!m) continue;
+    const subject = m[3].replace(/^Merge pull request #(\d+) from \S+$/, 'Merged PR #$1').trim();
+    const prMatch = subject.match(/\(#(\d+)\)\s*$/) ?? subject.match(/^Merged PR #(\d+)$/);
+    entries.push({
+      date: m[1] ?? '', hash: m[2], repo,
+      text: subject.replace(/\s*\(#\d+\)\s*$/, ''),
+      pr: prMatch ? Number(prMatch[1]) : undefined,
+    });
+  }
+  return { entries: dedupeWorkLog(entries), droppedSecrets };
+}
+
+/** A merged PR and its squash commit are one accomplishment, not two. */
+export function dedupeWorkLog(entries: WorkLogEntry[]): WorkLogEntry[] {
+  const seen = new Set<string>(); const out: WorkLogEntry[] = [];
+  for (const e of entries) {
+    const key = e.pr ? `${e.repo ?? ''}#${e.pr}` : `${e.repo ?? ''}|${e.date}|${e.text.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key); out.push(e);
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function workLogToMarkdown(entries: WorkLogEntry[], periodLabel: string): string {
+  const byRepo = new Map<string, WorkLogEntry[]>();
+  for (const e of entries) byRepo.set(e.repo ?? 'Work', [...(byRepo.get(e.repo ?? 'Work') ?? []), e]);
+  const parts = [`# Work log · ${periodLabel.trim() || 'recent work'}`,
+    `Built locally from your own git/PR export — no token, nothing uploaded. ${entries.length} item(s).`];
+  for (const [repo, items] of byRepo) {
+    parts.push(`## ${repo} (${items.length})\n` + items.map((e) =>
+      `- ${e.date ? e.date + ' — ' : ''}${e.text}${e.pr ? ` (#${e.pr})` : ''}`).join('\n'));
+  }
+  if (!entries.length) parts.push('Nothing parsed yet — paste `git log --format="%ad %h %s" --date=short` output.');
+  return parts.join('\n\n') + '\n';
+}
