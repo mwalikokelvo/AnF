@@ -411,8 +411,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  // Island controls: the hub's own transport, registered with each publish.
  const notchControls={previous:()=>run(()=>step(-1)),next:()=>run(()=>step(1)),toggle:()=>{if(!current)return;if(isPaused())run(resume);else pause();}};
 
- let sessionHeard=0,sessionCounted=false,repeatRemaining=0,sleepTracksRemaining:number|null=null;
- function sample(){const now=performance.now();if(current&&!audio.paused&&!audio.seeking&&!audio.ended&&lastWall){const heard=heardSeconds((now-lastWall)/1000,audio.currentTime-lastMedia,audio.playbackRate);recordListening(listening,current.id,heard);sessionHeard+=heard;if(!sessionCounted&&countsAsListen(sessionHeard,duration(),{minSeconds:prefs.historyMinSeconds,minPercent:prefs.historyMinPercent})){sessionCounted=true;prefs.historyEvents=appendHistoryEvent(prefs.historyEvents,{trackId:current.id,at:Date.now(),seconds:Math.round(sessionHeard)});prefs.recent=[current.id,...prefs.recent.filter(id=>id!==current!.id)].slice(0,40);save();}}lastWall=now;lastMedia=audio.currentTime;}
+ let sessionHeard=0,sessionMedia=0,sessionCounted=false,repeatRemaining=0,sleepTracksRemaining:number|null=null;
+ function sample(){const now=performance.now();if(current&&!audio.paused&&!audio.seeking&&!audio.ended&&lastWall){const heard=heardSeconds((now-lastWall)/1000,audio.currentTime-lastMedia,audio.playbackRate);recordListening(listening,current.id,heard);sessionHeard+=heard;sessionMedia+=heard*audio.playbackRate;if(!sessionCounted&&countsAsListen(sessionHeard,duration(),{minSeconds:prefs.historyMinSeconds,minPercent:prefs.historyMinPercent},sessionMedia)){sessionCounted=true;prefs.historyEvents=appendHistoryEvent(prefs.historyEvents,{trackId:current.id,at:Date.now(),seconds:Math.round(sessionHeard)});prefs.recent=[current.id,...prefs.recent.filter(id=>id!==current!.id)].slice(0,40);save();}}lastWall=now;lastMedia=audio.currentTime;}
  function resetClock(){lastWall=performance.now();lastMedia=audio.currentTime;}
  function saveListening(){if(current&&audio.readyState)listening.positions[current.id]=audio.currentTime;listening.rate=prefs.speed;try{localStorage.setItem('anf-listening',JSON.stringify(listening));}catch{report('Could not save listening history. Check device storage.');}}
  
@@ -1586,7 +1586,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   await stopRadioStream();
   if(source&&source.startsWith('blob:'))URL.revokeObjectURL(source);
   if(cover&&cover.startsWith('blob:'))URL.revokeObjectURL(cover);
-  current=track;sessionHeard=0;sessionCounted=false;repeatRemaining=prefs.repeatCount;
+  current=track;sessionHeard=0;sessionMedia=0;sessionCounted=false;repeatRemaining=prefs.repeatCount;
   if(!isYouTubeEmbedUrl(track.streamUrl))void loadSponsorBlockFor(track); else sponsorBlock=null;
   renderLyrics();
   lyricsAsked='';
@@ -1717,7 +1717,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    const decision=trackEndDecision({repeatRemaining,sleepTracksRemaining});
    repeatRemaining=decision.repeatRemaining;sleepTracksRemaining=decision.sleepTracksRemaining;
    if(decision.action==='stop'){sleep.value='0';updateChips();sample();audio.pause();setPlaybackState('paused');save();report('Sleep timer stopped playback after the set number of tracks.');return;}
-   if(decision.action==='repeat'){sessionHeard=0;sessionCounted=false;audio.currentTime=0;await resume();report('Repeating track ('+repeatRemaining+' repeat'+(repeatRemaining===1?'':'s')+' left).');return;}
+   if(decision.action==='repeat'){sessionHeard=0;sessionMedia=0;sessionCounted=false;audio.currentTime=0;await resume();report('Repeating track ('+repeatRemaining+' repeat'+(repeatRemaining===1?'':'s')+' left).');return;}
   }
   if(direction<0&&audio.currentTime>3){audio.currentTime=0;paint();save();return;}
   const isClipSkipped=(candidate:string)=>isClipOnlyTrack(tracks.find(x=>x.id===candidate)??{});
@@ -1729,6 +1729,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   const track=playableId?tracks.find(t=>t.id===playableId):undefined;
   if(track){
    if(track.id===current.id&&prefs.repeat==='track'){
+    sessionHeard=0;sessionMedia=0;sessionCounted=false;
     audio.currentTime=0;
     await resume();
    }else{
@@ -1852,7 +1853,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  function visible():AudioTrack[]{
   const term=search.value.trim().toLocaleLowerCase();
   const smart=parseSmartQuery(search.value.trim());
-  let coListened:Set<string>|undefined;
+  let coListened:Set<string>|undefined;const favoriteSet=new Set(prefs.favorites);
   if(smart.withText){const seed=tracks.find(t=>t.title.toLocaleLowerCase().includes(smart.withText!.toLocaleLowerCase()));coListened=seed?coListenedIds(seed.id,prefs.historyEvents,prefs.namedQueues):new Set();}
   const base = localMix<AudioTrack>(tracks,mix === 'completed' || mix === 'inprogress' ? 'all' : mix,prefs.favorites,prefs.recent);
   return base.filter((t:AudioTrack)=>{
@@ -1870,7 +1871,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    if(tab==='favorites'&&!prefs.favorites.includes(t.id))return false;
    if(tab==='history'&&!prefs.recent.includes(t.id))return false;
    if(tab==='streaming'&&(!t.id.startsWith('stream:')&&!t.streamUrl))return false;
-   if(smart.hasRules)return trackMatchesSmart(t,smart,{favorites:prefs.favorites,coListened});
+   if(smart.hasRules)return trackMatchesSmart(t,smart,{favorites:favoriteSet,coListened});
    return !term||[t.title,t.artist,t.album,t.genre,t.format].some(s=>s?.toLocaleLowerCase().includes(term));
   });
  }
@@ -3532,7 +3533,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   tracks=await library.tracks();
   playlists=await library.playlists();
   // Streamed tracks live only in memory unless their metadata was registered when they were resolved. Rehydrate every queued, playlisted or current stream id from that cache before reconciling, or the queue and saved playlists of streamed tracks would come back "Empty playlist" after a reload.
-  const wanted=new Set<string>(streamRehydrateWanted(queue,prefs.queue,prefs.originalQueue,playlists.map(p=>p.order),prefs.current));
+  const wanted=new Set<string>(streamRehydrateWanted(queue,prefs.queue,prefs.originalQueue,[...playlists.map(p=>p.order),...prefs.namedQueues.map(q=>q.queue)],prefs.current));
   const known=new Set(tracks.map(t=>t.id));
   for(const id of wanted){
    if(known.has(id))continue;
@@ -3584,7 +3585,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      report(describeStreamError(err));
     });
    }else if(tab==='music'){
-    const localMatches=tracks.filter(t=>t.title.toLowerCase().includes(q.toLowerCase())||t.artist.toLowerCase().includes(q.toLowerCase()));
+    const smartQ=parseSmartQuery(q);const localMatches=smartQ.hasRules?visible():tracks.filter(t=>t.title.toLowerCase().includes(q.toLowerCase())||t.artist.toLowerCase().includes(q.toLowerCase()));
     if(localMatches.length===0){
      tab='streaming';
      streamingQuery=q;

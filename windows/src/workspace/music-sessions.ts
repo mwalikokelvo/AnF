@@ -110,11 +110,11 @@ export function sanitizeThreshold(value: unknown): HistoryThreshold {
  * bar). A 5-second skip passes neither default bar. Unknown duration means
  * only the seconds bar can pass. A zero bar disables that side.
  */
-export function countsAsListen(heardSeconds: number, durationSeconds: number, t: HistoryThreshold): boolean {
+export function countsAsListen(heardSeconds: number, durationSeconds: number, t: HistoryThreshold, mediaSeconds = heardSeconds): boolean {
   if (!Number.isFinite(heardSeconds) || heardSeconds <= 0) return false;
   if (t.minSeconds > 0 && heardSeconds >= t.minSeconds) return true;
   if (t.minPercent > 0 && Number.isFinite(durationSeconds) && durationSeconds > 0) {
-    return (heardSeconds / durationSeconds) * 100 >= t.minPercent;
+    return (mediaSeconds / durationSeconds) * 100 >= t.minPercent;
   }
   return t.minSeconds <= 0 && t.minPercent <= 0;
 }
@@ -237,7 +237,7 @@ export function trackMatchesSmart(
     if (words ? !words.some(w => hay.includes(w)) : !hay.includes(q.mood)) return false;
   }
   if (q.minRating !== undefined) {
-    const liked = ctx.favorites ? new Set(ctx.favorites).has(track.id) : false;
+    const liked = ctx.favorites ? (ctx.favorites instanceof Set ? ctx.favorites : new Set(ctx.favorites)).has(track.id) : false;
     const rating = Number.isFinite(track.rating) ? (track.rating as number) : liked ? 5 : 0;
     if (rating < q.minRating) return false;
   }

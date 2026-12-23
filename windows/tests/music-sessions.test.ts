@@ -33,6 +33,9 @@ test('history threshold: a 5-second skip never counts; seconds or percent bar co
   assert.equal(countsAsListen(10, 0, t), false);
   assert.equal(countsAsListen(10, 100, { minSeconds: 0, minPercent: 0 }), true);
   assert.equal(countsAsListen(0, 100, t), false);
+  // 2x speed: 40 wall seconds = whole 80s track in media time.
+  assert.equal(countsAsListen(40, 80, { minSeconds: 0, minPercent: 75 }, 80), true);
+  assert.equal(countsAsListen(40, 80, { minSeconds: 0, minPercent: 75 }), false);
 });
 
 test('most-played over any range, boundaries [from, to)', () => {
