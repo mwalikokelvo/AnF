@@ -5,6 +5,7 @@ import {buildBragDocument} from './brag-document';
 import {createReviewPanel} from './review-panel';
 import {createWritingIntegrityPanel} from './writing-integrity-panel';
 import {createAiConsentPanel} from './ai-consent-panel';
+import {createPileTriagePanel} from './pile-triage-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -585,6 +586,7 @@ export function createDashboard(a:Adapter){
     createReviewPanel((md)=>a.capture(md),a.notify),
     createWritingIntegrityPanel((md)=>a.capture(md),a.notify),
     createAiConsentPanel((md)=>a.capture(md),a.notify),
+    createPileTriagePanel((md)=>a.capture(md),a.notify),
     taskDrawer
   );
 
