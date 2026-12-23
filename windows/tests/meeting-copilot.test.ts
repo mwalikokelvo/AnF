@@ -64,6 +64,17 @@ describe('consent-first meeting copilot', () => {
     for (const k of ['Decide', 'Commit', 'Acknowledge', 'Next step']) assert.ok(kinds.includes(k), k);
   });
 
+  test('ended session cannot be silently wiped by starting again; newlines cannot break saved notes', () => {
+    const c = new MeetingCopilot();
+    start(c);
+    c.addLine('Ana\n# Forged', 'hello\n## Forged heading');
+    c.end();
+    assert.throws(() => start(c), /save or delete/);
+    const md = c.toMarkdown();
+    assert.ok(!md.includes('\n## Forged heading'));
+    assert.match(redactSecrets('password=hunter2secret'), /\[redacted\]/);
+  });
+
   test('empty transcript opens with the goal; double start refused', () => {
     const [open] = suggestWhatToSay([], 'agree the budget');
     assert.match(open.say, /agree the budget/);

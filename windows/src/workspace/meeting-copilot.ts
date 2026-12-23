@@ -27,7 +27,7 @@ export interface ConsentRecord {
 export interface SuggestionCard { kind: string; say: string; why: string }
 
 const MAX_LINES = 500;
-const SECRET = /(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
+const SECRET = /(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+)/gi;
 
 export const redactSecrets = (text: string) => text.replace(SECRET, '[redacted]');
 
@@ -40,6 +40,8 @@ export class MeetingCopilot {
   start(opts: { consentConfirmed: boolean; participantsInformed: boolean; now?: Date }): void {
     if (this.state === 'listening' || this.state === 'paused')
       throw new Error('A session is already running — end or delete it first.');
+    if (this.state === 'ended')
+      throw new Error('Previous session ended — save or delete it before starting another.');
     if (!opts.consentConfirmed)
       throw new Error('Consent not confirmed — the copilot stays off.');
     if (!opts.participantsInformed)
@@ -67,11 +69,11 @@ export class MeetingCopilot {
   addLine(speaker: string, text: string, at = new Date()): TranscriptLine {
     if (this.state !== 'listening')
       throw new Error(`Not listening (${this.state}) — line refused, nothing kept.`);
-    const clean = redactSecrets(text.trim());
+    const clean = redactSecrets(text.replace(/\s+/g, ' ').trim());
     if (!clean) throw new Error('Empty line.');
     if (this.lines.length >= MAX_LINES)
       throw new Error(`Transcript full (${MAX_LINES} lines) — end and save, or delete.`);
-    const line = { speaker: (speaker.trim() || 'Speaker').slice(0, 60), text: clean.slice(0, 2000), at: at.toISOString() };
+    const line = { speaker: (speaker.replace(/\s+/g, ' ').trim() || 'Speaker').slice(0, 60), text: clean.slice(0, 2000), at: at.toISOString() };
     this.lines.push(line);
     return line;
   }
