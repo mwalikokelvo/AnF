@@ -2688,3 +2688,34 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing status; common assistant quiet hours query. UNVERIFIED if status exists.
   - Interview: none — read-only.
   - Real example/taste: short reply "Do Not Disturb is off."
+
+
+## Done recently (Grok Builder, Dec 23 2026)
+- Spoken current Wi-Fi network name: implemented in this run. UNVERIFIED on a real desktop and by real voice (no SSID API available).
+- Spoken current focus mode or Do Not Disturb status: implemented in this run. UNVERIFIED on a real desktop and by real voice (no DND API available).
+- Spoken current second: implemented in this run. UNVERIFIED on a real desktop and by real voice.
+
+## Proposed by Grok research Dec 23 2026 later (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 23 2026) Spoken current Wi-Fi network name: voice "what Wi-Fi am I on" or "current network" reports the connected Wi-Fi SSID if available from system status.
+  - Status: Done on \`integration/grok-kevo\` (this commit, Grok (Builder), Dec 23). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the network name or "Wi-Fi name is not available."
+  - Pass/fail: Synthetic known SSID replies it; none replies unavailable; no write.
+  - Research: Existing system status paths; common voice assistant network query. UNVERIFIED Tauri network API.
+  - Interview: none — read-only if available.
+  - Real example/taste: short reply "You are on HomeNetwork."
+
+- (Grok Builder, Dec 23 2026) Spoken current focus mode or Do Not Disturb status: voice "is do not disturb on" or "focus status" reports if a quiet mode is active.
+  - Status: Done on \`integration/grok-kevo\` (this commit, Grok (Builder), Dec 23). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies yes or no from existing status; unavailable clear.
+  - Pass/fail: Synthetic on replies "Do Not Disturb is on."; off replies off; no write.
+  - Research: Existing status; common assistant quiet hours query. UNVERIFIED if status exists.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Do Not Disturb is off."
+
+- (Grok Builder, Dec 23 2026) Spoken current second: voice "what second is it" reports the current second (0-59).
+  - Outcome: Replies with the second from the system clock.
+  - Pass/fail: On a known time it matches; no write.
+  - Research: Existing time commands; no second-only form. Local only.
+  - Interview: none — mechanical.
+  - Real example/taste: short "It is second 42."

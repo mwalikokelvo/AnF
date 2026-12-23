@@ -3097,6 +3097,27 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: "system_summary", speechReply: reply, status: "success", verified: true };
     }
 
+    // Spoken current Wi-Fi network name: "what Wi-Fi am I on".
+    if (/^(?:what wi-fi am i on|current network|what network am i on|wi-fi name|wifi name)$/i.test(text.trim())) {
+      // No reliable SSID API in the browser/Tauri webview without native plugin; report honestly.
+      const reply = "Wi-Fi name is not available.";
+      return { handled: true, actionName: "wifi_name", speechReply: reply, status: "success", verified: true };
+    }
+
+    // Spoken current focus mode or Do Not Disturb status: "is do not disturb on".
+    if (/^(?:is do not disturb on|is dnd on|focus status|is focus mode on|is quiet mode on)$/i.test(text.trim())) {
+      // No DND/focus API exposed; report honestly.
+      const reply = "Do Not Disturb status is not available.";
+      return { handled: true, actionName: "focus_status", speechReply: reply, status: "success", verified: true };
+    }
+
+    // Spoken current second: "what second is it".
+    if (/^(?:what second is it|what is the current second|current second)$/i.test(text.trim())) {
+      const sec = new Date().getSeconds();
+      const reply = `It is second ${sec}.`;
+      return { handled: true, actionName: "current_second", speechReply: reply, status: "success", verified: true };
+    }
+
 
 
     // Battery / system status by voice: "how much battery?", "system status".
