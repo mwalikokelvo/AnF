@@ -537,6 +537,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       recordTtfs();
       shown = shown ? `${shown} ${part}` : part;
       hud.setReply(shown);
+      // Record as it is spoken, not only when generation completes: a
+      // stopped stream still said these sentences.
+      recordSession('/tts', 'text', redactReadingFeedAddress(shown));
+      recordSession('/tts', 'scalar', shown.length);
       (stream ??= speaker.beginStream()).push(part);
     };
     let actionStatus: 'success' | 'failure' | 'unverified' = 'unverified';
