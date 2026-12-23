@@ -140,3 +140,33 @@ describe('Codex P2 regressions (#492 review)', () => {
     assert.equal(entries.length, 1);
   });
 });
+
+describe('dated compass and strict goal truth', () => {
+  test('skipped quarters and undated history never become last quarter', () => {
+    const store = recordCompassScores({}, '2026-Q3', { faith: 2 });
+    assert.deepEqual(compassBaseline(store, '2027-Q1'), {});
+    const rows = new CompassSession().submitFresh({faith:7, study:7, health:7, people:7, work:7, money:7});
+    const md = compassToMarkdown('2027-Q1', rows, true);
+    assert.match(md, /Older undated scores/);
+    assert.match(md, /no previous-quarter score/);
+    assert.doesNotMatch(md, /first scoring|was .*\/10/);
+  });
+  test('real ISO weeks and start dates at year boundary', () => {
+    assert.equal(isoWeekMonday('2027-W53'), null);
+    assert.equal(isoWeekMonday('2026-W53'), '2026-12-28');
+    assert.equal(isoWeekMonday('2020-W01'), '2019-12-30');
+    const good = parseGoalLines('annual 2019 | A\nmonthly 2019-12 | M | A\nweekly 2020-W01 | W | M');
+    assert.deepEqual(validateGoalTree(good), []);
+    const impossible = parseGoalLines('annual 2028 | A\nmonthly 2028-01 | M | A\nweekly 2027-W53 | W | M');
+    assert.match(validateGoalTree(impossible).join(' '), /not a real ISO week/);
+    const wrong = parseGoalLines('annual 2027 | A\nmonthly 2027-03 | M | A\nweekly 2027-W50 | W | M');
+    wrong[2].weekStart = '2027-03-08';
+    assert.match(validateGoalTree(wrong).join(' '), /does not match/);
+  });
+  test('extra fields and head tokens are reported on the correct lines', () => {
+    const {goals, errors} = parseGoalLinesChecked('annual 2027 | A\n\nannual 2027 extra | B\nannual 2027 | C | | extra');
+    assert.equal(goals.length, 1);
+    assert.match(errors[0], /Line 3/);
+    assert.match(errors[1], /Line 4/);
+  });
+});
