@@ -3090,6 +3090,15 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: "anf_storage_free", speechReply: reply, status: "success", verified: true };
     }
 
+    // Spoken system status summary: "system status summary".
+    if (/^(?:system status summary|give me a system summary|system summary)$/i.test(text.trim())) {
+      const status = await getSystemStatus();
+      const reply = status && status.trim() ? status : "System status is not available.";
+      return { handled: true, actionName: "system_summary", speechReply: reply, status: "success", verified: true };
+    }
+
+
+
     // Battery / system status by voice: "how much battery?", "system status".
     // Local browser APIs only; anything the platform does not expose is reported as unavailable, never invented.
     if (isBatteryRequest(lower) || isSystemStatusRequest(lower)) {

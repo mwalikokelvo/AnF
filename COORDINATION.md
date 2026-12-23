@@ -2636,6 +2636,7 @@ deleting deployments, storage, or data; messages to other people.
   - Real example/taste: short reply "About 5 gigabytes of storage free for AnF."
 
 - (Grok Builder, Dec 23 2026) Spoken current system status summary: voice "system status summary" or "give me a system summary" reports a short combined status.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 23). UNVERIFIED on a real desktop and by real voice.
   - Outcome: Replies with a short summary from getSystemStatus; empty is clear.
   - Pass/fail: Synthetic status returns a non-empty summary; no crash; no write.
   - Research: Existing getSystemStatus. Common "system status" is already there, this is a short alias. Local only.
