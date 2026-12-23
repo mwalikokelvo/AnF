@@ -740,7 +740,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      if (listener.isAwake()) hud.setHeard(diagnosticRequest(transcript));
+      if (listener.isAwake()) hud.setHeard(isWakePlanPreview(transcript) ? '' : diagnosticRequest(transcript));
     },
     onWakeWord: (word) => {
       log('wake', { word });
@@ -764,7 +764,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         refresh();
       }
     },
-    onIgnored: (text, reason) => log('ignored', { text: diagnosticRequest(text), reason }),
+    onIgnored: (text, reason) => {
+      // Never log private plan inputs or capture-inbox text.
+      if (!isWakePlanPreview(text)) log('ignored', { text: diagnosticRequest(text), reason });
+    },
     onError: (err, code) => {
       log('recognition_error', { code: code ?? null, message: err });
       speechStatusEl.textContent = err;
