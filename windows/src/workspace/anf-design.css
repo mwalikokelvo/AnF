@@ -24,10 +24,11 @@ html[data-theme=light],#workspace-root[data-theme=light]{
 }
 html,body{background:var(--bg);color:var(--ink)}
 button,input,textarea,select{border-radius:12px;line-height:1.5}
-button{min-height:44px;font-weight:550;transition:all var(--transition-fast, .16s)}
+button{min-height:44px;min-width:44px;font-weight:550;transition:all var(--transition-fast, .16s)}
 button:hover:not(:disabled){background:var(--hover);border-color:var(--accent)}
 button.primary,.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
 button.primary:hover:not(:disabled){background:var(--accent);filter:brightness(.95)}
+input:not([type=checkbox]):not([type=radio]),select{min-height:44px}
 input,textarea,select{background:var(--input);border-color:var(--line);color:var(--ink)}
 input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
@@ -69,7 +70,7 @@ p{line-height:1.65}pre{overflow-wrap:anywhere}
 .conversation:empty:before{border:1px dashed var(--line);border-radius:18px;padding:30px;margin:14px 0;line-height:1.6}
 .preview-paper{border-radius:18px;padding:30px;box-shadow:var(--shadow)}
 .editor-tools{padding:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px;gap:6px}
-.editor-tools button{background:transparent;min-height:38px}
+.editor-tools button{background:transparent;min-height:44px}
 .editor-columns textarea{border-radius:16px}.cm-editor{border-radius:16px;overflow:hidden}
 .document-shelf .source-card,.library-card,details,.source{border-radius:16px}
 .audio-studio,.reader-dialog,.studio-panel,.revision-panel{border-color:var(--line)}
@@ -81,7 +82,7 @@ main,.panel-host,.drawer,pre{scrollbar-width:thin;scrollbar-color:var(--line) tr
 .mobile-header .history-toggle{display:grid;place-items:center;width:44px;min-width:44px;height:44px;background:var(--surface);border:1px solid var(--line);padding:10px;border-radius:12px}
 .mobile-local{margin-left:auto;font-size:10px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
 #app>.mobile-project{display:flex;align-items:center;gap:8px;padding:8px 18px;border-bottom:1px solid var(--line);background:var(--surface)}
-.mobile-project .title-input{min-width:0;flex:1;font-size:13px;background:transparent;border:0;margin:0;padding:5px 0}.mobile-project .studio-tools{display:flex;gap:6px}.mobile-project button{font-size:11px;padding:5px 9px;min-height:36px;white-space:nowrap}
+.mobile-project .title-input{min-width:0;flex:1;font-size:13px;background:transparent;border:0;margin:0;padding:5px 0}.mobile-project .studio-tools{display:flex;gap:6px}.mobile-project button{font-size:11px;padding:5px 9px;min-height:44px;white-space:nowrap}
 #app>main{width:100%;min-height:0;flex:1;overflow:auto}.panel{padding:24px 20px 32px;overflow-wrap:anywhere;min-width:0}
 .panel h1{font-size:32px;margin:4px 0 22px}.panel .dashboard-heading{padding-top:2px;padding-bottom:24px}.panel .dashboard-heading h2{font-size:32px;line-height:1.18}
 .panel .dashboard-subtitle{font-size:14px}.panel .resume-card{min-height:172px;margin-bottom:0;padding:20px}.panel .resume-grid{margin-bottom:20px;gap:14px}
@@ -104,7 +105,7 @@ main,.panel-host,.drawer,pre{scrollbar-width:thin;scrollbar-color:var(--line) tr
 /* Save failure notice, reply-to-draft undo and the replace confirmation (plan UI-02, UI-03) */
 .save-alert{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:6px 0;padding:10px 12px;border:1px solid #e5786d;border-left-width:4px;border-radius:12px;background:var(--surface);color:var(--ink);font-size:13px}
 .save-alert span{flex:1 1 220px}
-.save-alert button,.draft-undo button{min-height:36px;padding:6px 12px;font-size:13px}
+.save-alert button,.draft-undo button{min-height:44px;padding:6px 12px;font-size:13px}
 .draft-undo{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
 .save-alert[hidden],.draft-undo[hidden]{display:none}
 .reply-dialog{max-width:min(92vw,520px);border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--ink);padding:22px}
@@ -119,10 +120,10 @@ main,.panel-host,.drawer,pre{scrollbar-width:thin;scrollbar-color:var(--line) tr
 .history-item time{display:block;font-size:.72em;color:var(--muted);margin-top:3px}
 /* Narrow windows: the three mode tabs stack instead of clipping "Assistant" (plan UI-07) */
 
-/* Target size (WCAG 2.5.8): disclosure rows were 20-21px tall, check rows 17-18px. Rows grow to 24px; nothing else moves. */
-summary{min-height:24px;align-content:center}
-.check-row{min-height:24px}
-label:has(>input[type=checkbox]):not(.check-row),label:has(>input[type=radio]):not(.check-row){display:inline-flex;align-items:center;gap:6px;min-height:24px}
+/* Thumb test: hit areas at least 44x44 (glyphs unchanged, padding grows). */
+summary{min-height:44px;align-content:center}
+.check-row{min-height:44px}
+label:has(>input[type=checkbox]):not(.check-row),label:has(>input[type=radio]):not(.check-row){display:inline-flex;align-items:center;gap:6px;min-height:44px}
 
 /* --- Settings Master-Detail Categorized Hub --- */
 .settings-hub{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;align-items:start;margin-top:12px}
@@ -152,9 +153,9 @@ label:has(>input[type=checkbox]):not(.check-row),label:has(>input[type=radio]):n
 .message.assistant{background:var(--surface);border-color:var(--line)}
 .code-container{position:relative;margin:12px 0;border-radius:var(--radius-md);overflow:hidden;background:#0d1117;border:1px solid var(--line)}
 .code-container pre{margin:0;padding:14px 16px;overflow-x:auto;font-family:'Cascadia Code','JetBrains Mono',Consolas,monospace;font-size:13px;line-height:1.6}
-.copy-code-btn{position:absolute;top:8px;right:8px;font-size:11px;min-height:28px;padding:3px 8px;border-radius:var(--radius-sm);background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:var(--ink);cursor:pointer}
+.copy-code-btn{position:absolute;top:8px;right:8px;font-size:11px;min-height:44px;min-width:44px;padding:3px 8px;border-radius:var(--radius-sm);background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:var(--ink);cursor:pointer}
 .copy-code-btn:hover{background:rgba(255,255,255,0.18)}
-.quick-tasks button{border-radius:var(--radius-full);border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:12px;padding:7px 14px;min-height:34px;transition:all var(--transition-fast)}
+.quick-tasks button{border-radius:var(--radius-full);border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:12px;padding:7px 14px;min-height:44px;transition:all var(--transition-fast)}
 .quick-tasks button:hover{background:var(--hover);border-color:var(--accent);color:var(--accent)}
 
 
