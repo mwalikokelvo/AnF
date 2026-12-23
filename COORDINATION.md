@@ -2608,3 +2608,7 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing network status if present. Common connectivity query. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply "Yes, you are online."
+
+
+## Done recently (Grok Builder, Dec 22 2026 evening)
+- Spoken internet connection status: implemented in this run. UNVERIFIED on a real desktop and by real voice.

@@ -3050,6 +3050,13 @@ export class JarvisVoiceAgent {
       }
     }
 
+    // Spoken whether the device is connected to the internet: "am I online".
+    if (/^(?:am i online|is the internet connected|are we online|is there internet)$/i.test(text.trim())) {
+      const online = typeof navigator !== "undefined" && navigator.onLine;
+      const reply = online ? "Yes, you are online." : "No, you are offline.";
+      return { handled: true, actionName: "internet_status", speechReply: reply, status: "success", verified: true };
+    }
+
     // Battery / system status by voice: "how much battery?", "system status".
     // Local browser APIs only; anything the platform does not expose is reported as unavailable, never invented.
     if (isBatteryRequest(lower) || isSystemStatusRequest(lower)) {
