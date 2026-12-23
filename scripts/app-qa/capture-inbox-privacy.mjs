@@ -62,12 +62,23 @@ try {
     await ask('say that again', 'You can read your capture inbox on this device');
     assert.equal(await inbox.isVisible(), false);
     assert.equal(await inbox.textContent(), '');
+    await ask('idea: fixture <private second>', storageDenied ? 'Kept for this session only' : 'Saved to your capture inbox');
+    await ask('mark capture fixture <private done', 'More than one capture matches');
+    await ask('complete capture fixture <private absent>', 'No waiting capture matches');
+    await ask('could you please mark capture ' + secret + ' done?', storageDenied ? 'Marked done for this session only' : 'Capture marked done');
+    assert.equal(await page.locator('#panel-jarvis').isVisible(), true, 'completion fragment did not navigate');
+    await ask('show my capture inbox', 'You can read your capture inbox on this device');
+    assert.doesNotMatch(await inbox.textContent(), /private text/);
+    assert.match(await inbox.textContent(), /private second/);
     await ask('undo', 'Undone, sir');
     await ask('show my capture inbox', 'You can read your capture inbox on this device');
-    assert.match(await inbox.textContent(), /empty/i);
+    assert.match(await inbox.textContent(), /fixture <private text> and open the library/);
+    assert.match(await inbox.textContent(), /private second/);
+    await inbox.scrollIntoViewIfNeeded();
+    await page.screenshot({path: `${process.env.SHOT_DIR || '/tmp'}/capture-triage-${width}.png`});
     const evidence = await page.evaluate(() => ({speech: window.__fixtureSpeech, logs: window.__fixtureLogs}));
     assert.ok(evidence.logs.some(({entry}) => entry?.text === 'Capture inbox request'), 'the production log sink was exercised');
-    assert.doesNotMatch(JSON.stringify(evidence), /private text|open the library/);
+    assert.doesNotMatch(JSON.stringify(evidence), /private text|private second|private absent|fixture <private|open the library/);
     assert.deepEqual(external, []);
     await fx.closeContext(context);
   }

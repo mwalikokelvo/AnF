@@ -25,11 +25,14 @@ let sequence = 0;
 const ERRAND = /\b(buy|pick up|collect|drop off|post|mail|return|fetch|get)\b.*\b(from|at|to|for)\b|\b(shop|store|market|pharmacy|post office)\b/i;
 const TASK = /^(call|email|write|finish|send|book|pay|fix|check|review|prepare|read|study|practise|practice)\b|\b(need to|have to|must|should)\b/i;
 
+// One prefix for classifying saved cards and recognizing private dictation.
+export const CAPTURE_ADD_PREFIX = /^(?:capture(?!\s+(?:claim|quote)\b)|save this idea|note this idea)(?:\s*[:,-]\s*|\s+|$)/i;
+
 /** Explicit prefix wins ("idea: ...", "errand: ..."); otherwise a light,
  *  honest guess the user can correct at triage. Default is idea: capturing
  *  must never demand the right label while driving. */
 export function classifyCapture(raw: string): {kind: CaptureKind; text: string} {
-  const text = raw.trim().replace(/\s+/g, ' ');
+  const text = raw.trim().replace(/\s+/g, ' ').replace(CAPTURE_ADD_PREFIX, '');
   const prefixed = /^(idea|task|errand)\s*[:,-]\s*(.*)$/i.exec(text);
   if (prefixed) return {kind: prefixed[1].toLowerCase() as CaptureKind, text: prefixed[2].trim()};
   if (ERRAND.test(text)) return {kind: 'errand', text};
@@ -100,22 +103,36 @@ export function removeCaptureCard(id: string): boolean {
   return writeCards(next, temporary) || temporary;
 }
 
-/** Triage: mark the first open card matching a spoken fragment done. */
-export function completeCaptureCard(fragment: string): CaptureCard | null {
-  const needle = fragment.trim().toLowerCase();
-  if (!needle) return null;
+export type CaptureCompletion =
+  | {kind: 'none' | 'ambiguous' | 'denied'}
+  | {kind: 'done'; card: CaptureCard; persisted: boolean};
+
+/** Only a unique waiting match may be completed. A durable card must change on disk. */
+export function completeCaptureCard(fragment: string): CaptureCompletion {
+  const needle = fragment.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!needle) return {kind: 'none'};
   const cards = readCards();
-  const card = cards.find(c => !c.done && c.text.toLowerCase().includes(needle));
-  if (!card) return null;
-  writeCards(cards.map(c => c.id === card.id ? {...c, done: true} : c));
-  return {...card, done: true};
+  const matches = cards.filter(c => !c.done && c.text.toLowerCase().includes(needle));
+  if (matches.length !== 1) return {kind: matches.length ? 'ambiguous' : 'none'};
+  const card = {...matches[0], done: true};
+  const temporary = !persistedIds.has(card.id);
+  const persisted = writeCards(cards.map(c => c.id === card.id ? card : c), temporary);
+  return persisted || temporary ? {kind: 'done', card, persisted} : {kind: 'denied'};
+}
+
+export function reopenCaptureCard(id: string): boolean {
+  const cards = readCards();
+  if (!cards.some(c => c.id === id && c.done)) return false;
+  const temporary = !persistedIds.has(id);
+  return writeCards(cards.map(c => c.id === id ? {...c, done: false} : c), temporary) || temporary;
 }
 
 export function describeCaptureInbox(): string {
   const open = listCaptureCards();
   if (!open.length) return 'Your capture inbox is empty.';
-  const lines = open.map((c, i) => `${i + 1}. ${c.kind}: ${c.text}`);
-  return `${open.length} captured ${open.length === 1 ? 'card' : 'cards'} waiting. ${lines.join(' ')}`;
+  const lines = open.slice(0, 5).map((c, i) => `${i + 1}. ${c.kind}: ${c.text}`);
+  const more = open.length > 5 ? ` And ${open.length - 5} more.` : '';
+  return `${open.length} captured ${open.length === 1 ? 'card' : 'cards'} waiting. ${lines.join(' ')}${more}`;
 }
 
 /** Test seam: reset the in-memory fallback between cases. */

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureInboxRequest, JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
+import { captureInboxRequest, JarvisVoiceAgent, splitRequests } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import {
   captureCard, classifyCapture, completeCaptureCard, describeCaptureInbox,
-  listCaptureCards, removeCaptureCard, resetCaptureInboxForTests,
+  listCaptureCards, removeCaptureCard, reopenCaptureCard, resetCaptureInboxForTests,
 } from '../src/workspace/jarvis/voice/kevo-capture-inbox.js';
 
 test('classification: explicit prefix wins, errand/task guessed, idea is the safe default', () => {
@@ -22,7 +22,7 @@ test('capture offline, list, triage done, undo by removal', () => {
   assert.equal(listCaptureCards().length, 2);
   assert.match(describeCaptureInbox(), /2 captured cards waiting\. 1\. idea: verb stories 2\. errand:/);
   const done = completeCaptureCard('verb stories');
-  assert.equal(done?.done, true);
+  assert.equal(done.kind === 'done' && done.card.done, true);
   assert.equal(listCaptureCards().length, 1);
   assert.equal(listCaptureCards(true).length, 2);
   // Undo of a capture removes exactly that card.
@@ -179,4 +179,111 @@ test('undo leaves durable cards intact when storage is denied, and preview never
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
+});
+
+test('generic capture strips command words, and the splitter protects both private forms', () => {
+  assert.deepEqual(classifyCapture('capture call the office'), {kind: 'task', text: 'call the office'});
+  assert.deepEqual(classifyCapture('capture errand: stamps'), {kind: 'errand', text: 'stamps'});
+  assert.deepEqual(classifyCapture('save this idea verb stories'), {kind: 'idea', text: 'verb stories'});
+  assert.deepEqual(classifyCapture('capture buy candles'), {kind: 'idea', text: 'buy candles'});
+  for (const phrase of [
+    'idea: write a book and open the library',
+    'capture play jazz and turn it up',
+    'done with capture write a book and open the library',
+    'please mark capture write a book and open the library done?',
+  ]) assert.deepEqual(splitRequests(phrase), [phrase]);
+  assert.equal(splitRequests('open music and play jazz').length, 2);
+});
+
+test('private voice completion refuses ambiguity, keeps long fragments inert, and neutrally reopens', async () => {
+  const views: string[] = [];
+  const agent = new JarvisVoiceAgent({switchView: (view) => views.push(view)});
+  const long = 'fixture alpha and open the library';
+  const other = 'fixture beta';
+  resetCaptureInboxForTests();
+  try {
+    await agent.processVoiceInput('idea: ' + long);
+    await agent.processVoiceInput('please capture ' + other);
+    const ambiguous = await agent.processVoiceInput('mark capture fixture done');
+    const none = await agent.processVoiceInput('complete the capture sample missing');
+    assert.match(ambiguous.speechReply, /more than one/i);
+    assert.match(none.speechReply, /no waiting capture/i);
+    assert.deepEqual(listCaptureCards().map(c => c.text), [long, other]);
+    const done = await agent.processVoiceInput('Kevo, in the meantime, can you just mark capture ' + long + ' done?');
+    assert.equal(done.actionName, 'capture_inbox_done');
+    assert.match(done.speechReply, /marked done/i);
+    assert.deepEqual(listCaptureCards().map(c => c.text), [other]);
+    const again = await agent.processVoiceInput('say that again');
+    const undo = await agent.processVoiceInput('undo');
+    assert.match(undo.speechReply, /capture reopened/);
+    assert.deepEqual(listCaptureCards().map(c => c.text), [long, other]);
+    assert.deepEqual(views, []);
+    for (const result of [ambiguous, none, done, again, undo]) {
+      assert.doesNotMatch(JSON.stringify(result), /fixture alpha|fixture beta|sample missing|open the library/);
+    }
+    assert.equal((await agent.processVoiceInput('done with capture ' + long)).actionName, 'capture_inbox_done');
+    assert.deepEqual(listCaptureCards().map(c => c.text), [other]);
+  } finally { resetCaptureInboxForTests(); }
+});
+
+test('completion preview cannot write or consume undo; durable completion and reopen refuse denied writes', async () => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  let bytes: string | null = null;
+  let denied = false;
+  Object.defineProperty(globalThis, 'localStorage', {configurable: true, value: {
+    getItem: () => bytes,
+    setItem: (_: string, value: string) => {
+      if (denied) throw new Error('Fixture denies writes');
+      bytes = value;
+    },
+    removeItem: () => { bytes = null; },
+  }});
+  try {
+    resetCaptureInboxForTests();
+    const context = {switchView() {}, dryRun: false};
+    const agent = new JarvisVoiceAgent(context);
+    await agent.processVoiceInput('idea: durable fixture');
+    const waiting = bytes;
+    context.dryRun = true;
+    assert.match((await agent.processVoiceInput('mark capture durable fixture done')).speechReply, /nothing changed/i);
+    assert.equal(bytes, waiting);
+    context.dryRun = false;
+    denied = true;
+    const blocked = await agent.processVoiceInput('mark capture durable fixture done');
+    assert.equal(blocked.verified, false);
+    assert.match(blocked.speechReply, /still waiting/i);
+    assert.equal(bytes, waiting);
+    assert.equal(listCaptureCards().length, 1);
+    denied = false;
+    assert.equal((await agent.processVoiceInput('mark capture durable fixture done')).verified, true);
+    const completed = bytes;
+    assert.equal(listCaptureCards().length, 0);
+    context.dryRun = true;
+    assert.match((await agent.processVoiceInput('undo')).speechReply, /nothing changed/i);
+    assert.equal(bytes, completed);
+    context.dryRun = false;
+    denied = true;
+    const undo = await agent.processVoiceInput('undo');
+    assert.equal(undo.verified, false);
+    assert.match(undo.speechReply, /could not undo/i);
+    assert.equal(bytes, completed);
+    assert.equal(listCaptureCards().length, 0);
+  } finally {
+    resetCaptureInboxForTests();
+    if (old) Object.defineProperty(globalThis, 'localStorage', old);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
+
+test('local preview keeps the five-card summary and direct reopen keeps the card waiting', () => {
+  resetCaptureInboxForTests();
+  try {
+    for (let i = 1; i <= 7; i++) captureCard(`idea: thought ${i}`, i * 1000);
+    assert.match(describeCaptureInbox(), /7 captured cards waiting.*And 2 more\./);
+    assert.doesNotMatch(describeCaptureInbox(), /thought 6/);
+    const completed = completeCaptureCard('thought 1');
+    assert.ok(completed.kind === 'done');
+    assert.equal(reopenCaptureCard(completed.card.id), true);
+    assert.equal(listCaptureCards().length, 7);
+  } finally { resetCaptureInboxForTests(); }
 });
