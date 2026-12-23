@@ -117,7 +117,7 @@ export interface WakeEscalationInput {
 
 export interface WakeEscalation {
   stage: WakeStage;
-  /** Minutes until the next stage fires; null when done. */
+  /** Minutes to wait at the returned stage before escalating again; null when done. */
   nextInMinutes: number | null;
   /** True when a snooze request was refused because the cap was hit. */
   snoozeRefused: boolean;
@@ -168,7 +168,9 @@ export function nextWakeStage(input: WakeEscalationInput): WakeEscalation {
     nextInMinutes: STAGE_DELAY_MINUTES[next],
     snoozeRefused,
     reason: snoozeRefused
-      ? 'Snooze cap reached; ladder climbs instead of snoozing again.'
+      ? current === 'loud-repeat'
+        ? 'No snooze at the loud stage; it repeats until a response.'
+        : 'Snooze cap reached; ladder climbs instead of snoozing again.'
       : next === 'loud-repeat' && current === 'loud-repeat'
         ? 'No response yet; loud stage repeats. The alarm does not end in silence.'
         : `No response at ${current}; climbing to ${next}.`,
