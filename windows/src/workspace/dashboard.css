@@ -64,3 +64,9 @@
 .compass-row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0}
 .compass-score{width:72px;padding:6px 8px;border-radius:8px;background:var(--surface,#141f23);border:1px solid var(--line,#28373b);color:var(--ink,#fff)}
 .review-output{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface,#141f23);border:1px solid var(--line,#28373b);border-radius:12px;padding:14px;font-size:13px;line-height:1.55}
+.copilot-banner{padding:10px 14px;border-radius:10px;border:1px solid var(--line,#28373b);font-weight:600}
+.copilot-banner[data-state='listening']{border-color:#c0392b;color:#ff8a7a}
+.meeting-copilot-panel .copilot-check{display:flex;width:100%;gap:8px;align-items:center;margin:8px 0;box-sizing:border-box}
+.copilot-cards{display:grid;gap:8px;margin:8px 0}
+.copilot-card{padding:10px 14px;border:1px solid var(--line,#28373b);border-radius:12px;background:var(--surface,#141f23)}
+.copilot-card p{margin:4px 0}
