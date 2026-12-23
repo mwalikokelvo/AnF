@@ -60,6 +60,19 @@ describe('writing integrity evidence', () => {
     }
     assert.equal(checkReference('https://doi.org/10.1234/example').ok, true);
     assert.equal(checkReference('https://arxiv.org/pdf/2401.01234.pdf').ok, true);
+    for (const ref of ['doi:10.1234/good; arXiv:NOT-AN-ID',
+      'https://doi.org/10.1234/good + https://arxiv.org/abs/2413.00001',
+      'doi:10.1234/good; doi:NOT-AN-ID', 'arXiv:2401.01234;doi:invalid',
+      'arXiv:hep-th/9901001; arXiv:2413.00001']) {
+      const result = checkReference(ref);
+      assert.equal(result.ok, false, ref);
+      assert.equal(result.unsupported, undefined, ref);
+    }
+    assert.equal(checkReference('doi:10.1234/good; arXiv:2401.01234').ok, true);
+    assert.equal(checkReference('doi: https://doi.org/10.1234/good; arXiv: https://arxiv.org/abs/2401.01234').ok, true);
+    assert.equal(checkReference('doi:10.1234/good; arXiv:hep-th/9901001').unsupported, true);
+    assert.equal(checkDraft('A sentence.', '', 'doi:10.1234/good; arXiv:NOT-AN-ID').referencesOk.length, 0);
+
     const legacy = checkReference('arXiv:hep-th/9901001');
     assert.equal(legacy.ok, false);
     assert.equal(legacy.unsupported, true);

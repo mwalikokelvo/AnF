@@ -100,30 +100,39 @@ const ARXIV_OK = /^\d{4}\.\d{4,5}(v\d+)?$/;
 export function checkReference(raw: string): { ok: boolean; reason: string; unsupported?: boolean } {
   const ref = String(raw || '').trim();
   if (!ref) return { ok: false, reason: 'Empty reference.' };
-  // An explicit identifier label/link must pass its own shape check.
-  // A year or generic link elsewhere must not rescue a malformed ID.
-  const doi = ref.match(/(?:\bdoi:\s*|(?:https?:\/\/)?(?:dx\.)?doi\.org\/)(\S*)/i)
-    ?? ref.match(/^(10\.\S+)/);
-  if (doi) {
-    const id = doi[1].replace(/[.,;)\]]+$/, '');
-    return DOI_OK.test(id)
-      ? { ok: true, reason: 'DOI shape parses (10.<registrant>/<suffix>). Existence not checked — open it to confirm.' }
-      : { ok: false, reason: 'The explicit DOI does not match the expected identifier shape. Check the reference against the source.' };
-  }
-  const arxiv = ref.match(/(?:\barXiv:\s*|(?:https?:\/\/)?arxiv\.org\/(?:abs|pdf)\/)(\S*)/i);
-  if (arxiv) {
-    const id = arxiv[1].replace(/[.,;)\]]+$/, '').replace(/\.pdf$/i, '');
-    // Older archive/category IDs are deliberately not graded by the modern
-    // format rule. Keep them distinct from malformed modern identifiers.
-    if (/^[a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?$/i.test(id))
-      return { ok: false, unsupported: true, reason: 'Legacy arXiv identifier format is not checked here. Search the source directly; this is not an invalid-ID finding.' };
+  // Find every explicit label/link independently, so an earlier valid ID
+  // cannot mask a malformed later one. These are shape checks only.
+  const labels = [...ref.matchAll(/(?:\bdoi:\s*(?:(?:https?:\/\/)?(?:dx\.)?doi\.org\/)?|(?:https?:\/\/)?(?:dx\.)?doi\.org\/|\barXiv:\s*(?:(?:https?:\/\/)?arxiv\.org\/(?:abs|pdf)\/)?|(?:https?:\/\/)?arxiv\.org\/(?:abs|pdf)\/)/gi)];
+  const identifiers = labels.map((label, i) => {
+    const tail = ref.slice(label.index! + label[0].length, labels[i + 1]?.index ?? ref.length);
+    const id = (tail.trim().match(/^\S+/)?.[0] ?? '').replace(/[.,;)\]]+$/, '');
+    return { doi: /doi/i.test(label[0]), id };
+  });
+  const bareDoi = ref.match(/^(10\.\S+)/);
+  if (bareDoi) identifiers.unshift({ doi: true, id: bareDoi[1].replace(/[.,;)\]]+$/, '') });
+  let legacy = false;
+  for (const identifier of identifiers) {
+    if (identifier.doi) {
+      if (!DOI_OK.test(identifier.id))
+        return { ok: false, reason: 'An explicit DOI does not match the expected identifier shape. Check the reference against the source.' };
+      continue;
+    }
+    const id = identifier.id.replace(/\.pdf$/i, '');
+    // Older archive/category IDs are not graded by the modern format rule.
+    if (/^[a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?$/i.test(id)) {
+      legacy = true;
+      continue;
+    }
     if (!ARXIV_OK.test(id))
-      return { ok: false, reason: 'The explicit arXiv ID does not match the modern identifier shape (YYMM.NNNNN). Check the source.' };
+      return { ok: false, reason: 'An explicit arXiv ID does not match the modern identifier shape (YYMM.NNNNN). Check the source.' };
     const month = Number(id.slice(2, 4));
     if (month < 1 || month > 12)
-      return { ok: false, reason: 'The explicit arXiv ID has a month outside 01–12. Check the source.' };
-    return { ok: true, reason: 'arXiv id shape parses. Existence not checked — open it to confirm.' };
+      return { ok: false, reason: 'An explicit arXiv ID has a month outside 01–12. Check the source.' };
   }
+  if (legacy)
+    return { ok: false, unsupported: true, reason: 'Legacy arXiv identifier format is not checked here. Search the source directly; this is not an invalid-ID finding.' };
+  if (identifiers.length)
+    return { ok: true, reason: 'Explicit identifier shape(s) parse. Existence not checked — open the source to confirm.' };
   const year = ref.match(/\b(19|20)\d{2}\b/);
   if (year && Number(year[0]) > new Date().getFullYear())
     return { ok: false, reason: `Year ${year[0]} is in the future.` };
