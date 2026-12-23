@@ -177,19 +177,33 @@ function looksLikeSecret(text: string): boolean {
   return SECRET_RE.test(text) || EXTRA_SECRET_RE.test(text) || scanTextForSecrets(text, Infinity).length > 0;
 }
 
-function containsSecret(value: unknown): boolean {
-  const pending = [value];
-  while (pending.length) {
-    const item = pending.pop();
-    if (typeof item === 'string' && looksLikeSecret(item)) return true;
-    if (item && typeof item === 'object') {
-      for (const [key, child] of Object.entries(item)) {
-        if (looksLikeSecret(key)) return true;
-        pending.push(child);
-      }
+// JSON.parse has already validated syntax. Split only the top-level array
+// elements so even a duplicate, overwritten JSON property cannot hide a
+// credential from the raw-row check. String tokens are decoded individually.
+function rawJsonRows(text: string): string[] {
+  const rows: string[] = [];
+  let depth = 0, inString = false, escaped = false, start = 1;
+  for (let i = 1; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') inString = false;
+      continue;
     }
+    if (c === '"') inString = true;
+    else if (c === '{' || c === '[') depth++;
+    else if (depth === 0 && (c === ',' || c === ']')) {
+      if (text.slice(start, i).trim()) rows.push(text.slice(start, i));
+      start = i + 1;
+    } else if (c === '}' || c === ']') depth--;
   }
-  return false;
+  return rows;
+}
+
+function rawRowContainsSecret(row: string): boolean {
+  return looksLikeSecret(row) ||
+    [...row.matchAll(/"(?:\\.|[^"\\])*"/g)].some(match => looksLikeSecret(JSON.parse(match[0])));
 }
 
 interface WorkLogParseResult {
@@ -206,6 +220,7 @@ export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseRes
   if (repo && looksLikeSecret(repo)) return { entries, droppedSecrets: 0, repoRejected: true };
   const text = paste.trim();
   // PR JSON export (gh pr list --json ...) — parsed locally, never fetched.
+  if (text.startsWith('{')) return { entries, droppedSecrets, invalidExport: true };
   if (text.startsWith('[')) {
     let rows: unknown;
     try { rows = JSON.parse(text); } catch {
@@ -213,8 +228,10 @@ export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseRes
     }
     if (!Array.isArray(rows)) return { entries, droppedSecrets, invalidExport: true };
     let skippedUnmerged = 0;
-    for (const row of rows) {
-      if (containsSecret(row)) { droppedSecrets++; continue; }
+    const rawRows = rawJsonRows(text);
+    if (rawRows.length !== rows.length) return { entries, droppedSecrets, invalidExport: true };
+    for (const [index, row] of rows.entries()) {
+      if (rawRowContainsSecret(rawRows[index] ?? '')) { droppedSecrets++; continue; }
       if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
       const pr = row as Record<string, unknown>;
       const title = typeof pr.title === 'string' ? pr.title.trim() : '';
