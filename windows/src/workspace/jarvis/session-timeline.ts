@@ -87,8 +87,11 @@ export class SessionTimeline {
     // Interim ASR repeats itself; a consecutive identical state/text adds
     // no replay information and would churn the panel on every partial.
     const last = this.entries[this.entries.length - 1];
+    // Same turn only: a final transcript equal to its interim is a new
+    // turn's event and must keep its own stamps.
     if (kind !== 'scalar' && last && !last.isStatic && last.entity === entity
-      && last.kind === kind && last.value === String(value).slice(0, MAX_TEXT)) return last;
+      && last.kind === kind && last.value === String(value).slice(0, MAX_TEXT)
+      && last.times.turn === times.turn) return last;
     return this.push(entity, kind, value, false, { ...times });
   }
 
@@ -112,9 +115,20 @@ export class SessionTimeline {
     }
     const entry: TimelineEntry = { entity, kind, value: v, isStatic, times, seq: this.seq++ };
     this.entries.push(entry);
-    // Cap: drop oldest temporal entries first; static facts always survive.
+    // Cap: drop oldest superseded temporal entries first. The newest entry
+    // per entity+kind is the held state/text/scalar — evicting it would
+    // fabricate a change (mic falling back to static 'off' while still on),
+    // so held entries and static facts always survive.
     while (this.entries.length > this.cap) {
-      const i = this.entries.findIndex((e) => !e.isStatic);
+      const held = new Set<number>();
+      const seen = new Set<string>();
+      for (let j = this.entries.length - 1; j >= 0; j--) {
+        const e = this.entries[j];
+        if (e.isStatic) continue;
+        const key = `${e.entity}:${e.kind}`;
+        if (!seen.has(key)) { seen.add(key); held.add(e.seq); }
+      }
+      const i = this.entries.findIndex((e) => !e.isStatic && !held.has(e.seq));
       if (i < 0) break;
       this.entries.splice(i, 1);
     }

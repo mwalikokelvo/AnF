@@ -507,7 +507,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     clearCaptureInbox();
     const asked = ++turn;
     sessionClock.nextTurn();
-    if (!typed) recordSession('/asr', 'text', redactReadingFeedAddress(request)); // typed text was not heard
+    if (!typed) recordSession('/asr', 'text', diagnosticRequest(request)); // typed text was not heard
     const heardAt = Date.now();
     let spokenAt = 0;
     markSpoken = () => { spokenAt ||= Date.now(); };
@@ -553,6 +553,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       recordTtfs();
       shown = shown ? `${shown} ${part}` : part;
       hud.setReply(shown);
+      // Record as it is spoken, not only when generation completes: a
+      // stopped stream still said these sentences.
+      recordSession('/tts', 'text', privateCapture ? 'Capture inbox reply' : redactReadingFeedAddress(shown));
+      recordSession('/tts', 'scalar', shown.length);
       (stream ??= speaker.beginStream()).push(part);
     };
     let actionStatus: 'success' | 'failure' | 'unverified' = 'unverified';
@@ -605,7 +609,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       captureInbox.hidden = false;
     }
     lastReply = reply;
-    recordSession('/tts', 'text', redactReadingFeedAddress(reply));
+    recordSession('/tts', 'text', privateCapture ? 'Capture inbox reply' : redactReadingFeedAddress(reply));
     recordSession('/tts', 'scalar', reply.length);
     if (reply) {
       hud.setReply(reply);

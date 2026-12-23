@@ -121,3 +121,20 @@ test('consecutive identical interim text is recorded once', () => {
   assert.equal(t.size, 2);
   assert.equal(t.latestAt('/asr', 'text', 'media', 150n)?.value, 'turn the');
 });
+
+test('cap eviction never drops a held state (Codex P2)', () => {
+  const t = new SessionTimeline(10);
+  t.logStatic('/mic', 'state', 'off');
+  t.log('/mic', 'state', 'on', { media: 0n, turn: 0n });
+  for (let i = 1; i <= 30; i++) t.log('/asr', 'text', `partial ${i}`, { media: BigInt(i), turn: 0n });
+  assert.equal(t.latestAt('/mic', 'state', 'media', 30n)?.value, 'on');
+  assert.equal(t.latestAt('/asr', 'text', 'media', 30n)?.value, 'partial 30');
+});
+
+test('identical final text in a new turn is kept with its stamps (Codex P2)', () => {
+  const t = new SessionTimeline();
+  t.log('/asr', 'text', 'turn the lights on', { media: 100n, turn: 0n });
+  t.log('/asr', 'text', 'turn the lights on', { media: 200n, turn: 1n });
+  assert.equal(t.size, 2);
+  assert.deepEqual(t.range('turn', 1n, 1n, '/asr').map((e) => e.value), ['turn the lights on']);
+});
