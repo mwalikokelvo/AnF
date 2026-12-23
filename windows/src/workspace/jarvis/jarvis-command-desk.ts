@@ -38,6 +38,7 @@ import { createKevoLog, type KevoLogStore } from './kevo-log';
 import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
 import { describeCaptureInbox } from './voice/kevo-capture-inbox';
 import { Bridge } from '../../core/bridge';
+import { previewWakePlan, isWakePlanPreview } from './voice/wake-plan-preview';
 import { runKevoSelfTest } from './kevo-selftest';
 import { loadReadingQueue } from '../article-publishing';
 
@@ -491,6 +492,19 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const requestLabel = privateCapture ? 'Capture inbox request' : redactReadingFeedAddress(request);
     if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: requestLabel, reason: 'own_voice' }); return; }
     clearCaptureInbox();
+    // Private plan previews never enter speech, command history, logging,
+    // model dispatch, reminder writes or the linked-device reply.
+    if (isWakePlanPreview(request)) {
+      hud.setHeard('');
+      const neutral = 'Wake plan preview is local to this screen; no alarm is set.';
+      lastReply = neutral;
+      hud.setReply(typed ? (previewWakePlan(request) ?? neutral) : 'Type the wake plan in the request box for a private preview. No alarm set.');
+      listener.setMuted(false);
+      listener.keepAwake();
+      refresh();
+      return;
+    }
+    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: redactReadingFeedAddress(request), reason: 'own_voice' }); return; }
     const asked = ++turn;
     const heardAt = Date.now();
     let spokenAt = 0;
@@ -651,6 +665,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   typeInput.placeholder = 'Or type what you need';
   typeInput.setAttribute('aria-label', 'Type a request for Kevo');
   typeInput.maxLength = 500;
+  typeInput.title = 'Private wake plan: type plan my wake tomorrow at 6 AM for 8 AM, prep 30 minutes, travel 20 minutes, buffer 0 minutes.';
   const typeSend = makeBtn('Ask', '', () => {});
   typeSend.type = 'submit';
   typeBox.append(typeInput, typeSend);
