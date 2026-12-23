@@ -72,6 +72,14 @@ test('voice triage: capture, mark done by voice, undo reopens, ambiguous asks', 
   assert.equal(listCaptureCards().length, 2);
   const missing = await agent.processVoiceInput('mark capture nonexistent thing done');
   assert.equal(missing.status, 'failure');
+  // Polite prefix routes to capture triage, not the to-do list; a full card
+  // name containing a command is payload, never executed.
+  await agent.processVoiceInput('idea: write a book and open the library');
+  const polite = await agent.processVoiceInput('please mark capture parish office done');
+  assert.equal(polite.actionName, 'capture_inbox_done');
+  const full = await agent.processVoiceInput('done with capture write a book and open the library');
+  assert.equal(full.actionName, 'capture_inbox_done');
+  assert.deepEqual(listCaptureCards().map(c => c.text), ['parish picnic songs']);
   resetCaptureInboxForTests();
 });
 

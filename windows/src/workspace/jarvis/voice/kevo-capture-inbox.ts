@@ -29,6 +29,8 @@ const TASK = /^(call|email|write|finish|send|book|pay|fix|check|review|prepare|r
  *  forms carry a payload; "capture claim/quote" is the socratic path. */
 export const CAPTURE_COMMAND = /^(?:(?:idea|task|errand)\s*[:,-]\s*\S|(?:capture(?!\s+(?:claim|quote)\b)|save this idea|note this idea)\s*[:,-]?\s+\S)/i;
 const GENERIC_PREFIX = /^(?:capture(?!\s+(?:claim|quote)\b)|save this idea|note this idea)\s*[:,-]?\s+/i;
+/** Triage completion; its fragment is payload too, never a chained action. */
+export const CAPTURE_TRIAGE = /^(?:(?:mark|complete|finish|clear)\s+(?:the\s+)?capture\s+(.+?)(?:\s+done)?|done with\s+(?:the\s+)?capture\s+(.+))$/i;
 
 /** Explicit prefix wins ("idea: ...", "errand: ...", also inside
  *  "capture errand: ..."); the generic command word is never stored.
