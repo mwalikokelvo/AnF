@@ -3050,6 +3050,14 @@ export class JarvisVoiceAgent {
       }
     }
 
+    // Spoken free memory: "how much memory is free".
+    if (/^(?:how much memory is free|how much free memory|free memory)$/i.test(text.trim())) {
+      const status = await getSystemStatus();
+      const match = status.match(/([0-9.]+ gigabytes) of memory free/);
+      const reply = match ? `About ${match[1]} of memory free.` : "Memory use is not available.";
+      return { handled: true, actionName: "free_memory", speechReply: reply, status: "success", verified: true };
+    }
+
     // Spoken whether the device is connected to the internet: "am I online".
     if (/^(?:am i online|is the internet connected|are we online|is there internet)$/i.test(text.trim())) {
       const online = typeof navigator !== "undefined" && navigator.onLine;

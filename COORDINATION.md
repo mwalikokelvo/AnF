@@ -2612,3 +2612,5 @@ deleting deployments, storage, or data; messages to other people.
 
 ## Done recently (Grok Builder, Dec 22 2026 evening)
 - Spoken internet connection status: implemented in this run. UNVERIFIED on a real desktop and by real voice.
+
+- Spoken free memory: implemented in this run. UNVERIFIED on a real desktop and by real voice.
