@@ -1,0 +1,121 @@
+/**
+ * Review & compass panel (dashboard): weekly review wins-first, quarterly
+ * compass with last quarter sealed until fresh scores are in, goal tree
+ * validation (annual → monthly → weekly), and a brag/work log built from
+ * pasted LOCAL git/PR output. No token is asked for, stored, or sent.
+ */
+import { h } from '../views/dom';
+import {
+  buildWeeklyReview, CompassSession, compassToMarkdown, COMPASS_AREAS,
+  validateGoalTree, goalTreeLines, type Goal, type GoalLevel,
+} from './review-compass';
+import { parseLocalWorkLog, workLogToMarkdown } from './brag-document';
+
+const lines = (t: HTMLTextAreaElement) => t.value.split('\n');
+const area = (label: string, placeholder: string) =>
+  h('textarea', { 'aria-label': label, placeholder, rows: 3, class: 'review-input' });
+
+export function parseGoalLines(text: string): Goal[] {
+  // One per line:  level period | title | parent title
+  // e.g. annual 2027 | Grow in reading
+  //      monthly 2027-03 | Finish one book | Grow in reading
+  //      weekly 2027-W10 | Read 20 pages | Finish one book
+  const goals: Goal[] = [];
+  const byTitle = new Map<string, string>();
+  for (const raw of text.split('\n')) {
+    const [head, title, parentTitle] = raw.split('|').map((s) => s?.trim());
+    if (!head || !title) continue;
+    const [level, period] = head.split(/\s+/);
+    if (!['annual', 'monthly', 'weekly'].includes(level) || !period) continue;
+    const id = `g${goals.length + 1}`;
+    byTitle.set(title.toLowerCase(), id);
+    goals.push({
+      id, title, level: level as GoalLevel, period,
+      parentId: parentTitle ? byTitle.get(parentTitle.toLowerCase()) ?? `missing:${parentTitle}` : undefined,
+    });
+  }
+  return goals;
+}
+
+export function createReviewPanel(save: (md: string) => Promise<void>, notify: (t: string) => void) {
+  const status = h('p', { role: 'status', class: 'hint' });
+  const out = h('pre', { class: 'review-output', hidden: true });
+  let lastMd = '';
+  const show = (md: string) => { lastMd = md; out.textContent = md; out.hidden = false; };
+  const saveBtn = h('button', { text: 'Save to today’s log', type: 'button', onclick: () => {
+    if (!lastMd) { status.textContent = 'Build something first.'; return; }
+    void save('\n\n' + lastMd).then(() => notify('Saved to today’s log.'))
+      .catch((e) => { status.textContent = String(e); });
+  } });
+
+  // Weekly review — wins field first in the form, wins section first out.
+  const wins = area('Wins this week, one per line', 'Wins first — one per line');
+  const lessons = area('Lessons', 'Lessons — one per line');
+  const misses = area('Misses', 'Misses — after the wins');
+  const next = area('Next week focus', 'Next week — one focus per line');
+  const weeklyBtn = h('button', { text: 'Build weekly review (wins first)', type: 'button', onclick: () => {
+    show(buildWeeklyReview({ weekLabel: new Date().toISOString().slice(0, 10),
+      wins: lines(wins), lessons: lines(lessons), misses: lines(misses), nextWeek: lines(next) }));
+    status.textContent = 'Wins lead, by construction.';
+  } });
+
+  // Quarterly compass — previous scores live in localStorage but are never
+  // rendered (not even as placeholders) until fresh scores are submitted.
+  let previous: Record<string, number> = {};
+  try { previous = JSON.parse(localStorage.getItem('anf-compass-previous') || '{}'); } catch { /* fresh */ }
+  const session = new CompassSession(previous);
+  const scoreInputs = COMPASS_AREAS.map((a) => {
+    const input = h('input', { type: 'number', min: 1, max: 10, step: 1,
+      'aria-label': `${a.label} score 1 to 10`, class: 'compass-score' });
+    return { area: a, input, row: h('label', { class: 'compass-row' }, a.label, input) };
+  });
+  const compassBtn = h('button', { text: 'Score fresh, then reveal last quarter', type: 'button', onclick: () => {
+    try {
+      const fresh: Record<string, number> = {};
+      for (const s of scoreInputs) fresh[s.area.id] = Number(s.input.value);
+      const rows = session.submitFresh(fresh);
+      try { localStorage.setItem('anf-compass-previous', JSON.stringify(fresh)); } catch { /* sealed copy only */ }
+      show(compassToMarkdown(new Date().toISOString().slice(0, 7), rows));
+      status.textContent = 'Fresh scores locked in first — last quarter shown only now.';
+    } catch (e) { status.textContent = String(e).replace(/^Error: /, ''); }
+  } });
+
+  // Goals.
+  const goalsText = area('Goals, one per line: level period, title, parent title',
+    'annual 2027 | Grow in reading\nmonthly 2027-03 | Finish one book | Grow in reading\nweekly 2027-W10 | Read 20 pages | Finish one book');
+  goalsText.rows = 4;
+  const goalsBtn = h('button', { text: 'Check goal tree', type: 'button', onclick: () => {
+    const goals = parseGoalLines(goalsText.value);
+    const errors = validateGoalTree(goals);
+    show(errors.length
+      ? '# Goal tree needs fixing\n\n' + errors.map((e) => `- ${e}`).join('\n') + '\n'
+      : '# Goal tree · annual → monthly → weekly\n\n' + goalTreeLines(goals).join('\n') + '\n');
+    status.textContent = errors.length ? `${errors.length} problem(s) named above.` : 'Every weekly goal hangs from a monthly, every monthly from an annual.';
+  } });
+
+  // Brag / work log from local data only.
+  const repoInput = h('input', { type: 'text', maxlength: 80, 'aria-label': 'Repository label',
+    placeholder: 'Repo label (e.g. AnF)', class: 'review-input' });
+  const paste = area('Paste local git log or PR JSON export',
+    'Paste local output — no token needed or accepted:\ngit log --since="4 weeks ago" --format="%ad %h %s" --date=short\nor: gh pr list --state merged --json number,title,mergedAt');
+  paste.rows = 5;
+  const bragBtn = h('button', { text: 'Build work log from local data', type: 'button', onclick: () => {
+    const { entries, droppedSecrets } = parseLocalWorkLog(paste.value, repoInput.value.trim() || undefined);
+    show(workLogToMarkdown(entries, new Date().toISOString().slice(0, 10)));
+    status.textContent = `${entries.length} item(s) parsed locally.` +
+      (droppedSecrets ? ` ${droppedSecrets} line(s) dropped — they looked like credentials; rotate anything you pasted.` : '');
+    paste.value = ''; // never keep a paste that might contain a secret
+  } });
+
+  return h('details', { class: 'dashboard-task-drawer review-panel' },
+    h('summary', { text: 'Review & compass — wins first, fresh scores first' }),
+    h('h3', { text: 'Weekly review' }), wins, lessons, misses, next, weeklyBtn,
+    h('h3', { text: 'Quarterly compass (1–10, scored fresh)' }),
+    h('p', { class: 'hint', text: 'Last quarter stays sealed until every fresh score is in — no anchoring.' }),
+    ...scoreInputs.map((s) => s.row), compassBtn,
+    h('h3', { text: 'Goals · annual → monthly → weekly' }), goalsText, goalsBtn,
+    h('h3', { text: 'Brag / work log · local git & PR data only' }),
+    h('p', { class: 'hint', text: 'Least privilege: read-only local commands, your paste, parsed on this device. No token is requested, stored, or sent.' }),
+    repoInput, paste, bragBtn,
+    h('div', { class: 'row' }, saveBtn), status, out);
+}
