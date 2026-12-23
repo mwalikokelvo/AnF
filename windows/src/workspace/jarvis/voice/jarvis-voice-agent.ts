@@ -3073,7 +3073,14 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: "internet_status", speechReply: reply, status: "success", verified: true };
     }
 
-    // Battery / system status by voice: "how much battery?", "system status".
+
+    // Spoken session uptime: "how long has the session been running".
+    if (/^(?:how long has the session been running|app uptime|session uptime|how long have i been using the app)$/i.test(text.trim())) {
+      const status = await getSystemStatus();
+      const match = status.match(/AnF has been open for ([^.]+)\./);
+      const reply = match ? `AnF has been open for ${match[1]}.` : "Session uptime is not available.";
+      return { handled: true, actionName: "session_uptime", speechReply: reply, status: "success", verified: true };
+    }    // Battery / system status by voice: "how much battery?", "system status".
     // Local browser APIs only; anything the platform does not expose is reported as unavailable, never invented.
     if (isBatteryRequest(lower) || isSystemStatusRequest(lower)) {
       const full = isSystemStatusRequest(lower);

@@ -2616,3 +2616,27 @@ deleting deployments, storage, or data; messages to other people.
 - Spoken free memory: implemented in this run. UNVERIFIED on a real desktop and by real voice.
 
 - Spoken CPU usage: implemented in this run. UNVERIFIED on a real desktop and by real voice.
+
+## Proposed by Grok research Dec 23 2026 (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 23 2026) Spoken session uptime: voice "how long has the session been running" or "app uptime" reports how long AnF has been open from the system status.
+  - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 23). UNVERIFIED on a real desktop and by real voice.
+  - Outcome: Replies with the uptime from existing getSystemStatus; unavailable is stated clearly.
+  - Pass/fail: Synthetic known uptime replies with the matching text; none replies "Session uptime is not available."; no write.
+  - Research: Existing getSystemStatus includes "AnF has been open for ...". Common session status. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "AnF has been open for 2 hours."
+
+- (Grok Builder, Dec 23 2026) Spoken free storage for AnF: voice "how much storage is free for the app" or "AnF storage free" reports the free storage estimate for AnF.
+  - Outcome: Replies with the free storage from existing system status; unavailable is stated.
+  - Pass/fail: Synthetic known free replies the matching text; none "Storage free for AnF is not available."; no write.
+  - Research: Existing getSystemStatus includes "About X of storage free for AnF.". Common. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "About 5 gigabytes of storage free for AnF."
+
+- (Grok Builder, Dec 23 2026) Spoken current system status summary: voice "system status summary" or "give me a system summary" reports a short combined status.
+  - Outcome: Replies with a short summary from getSystemStatus; empty is clear.
+  - Pass/fail: Synthetic status returns a non-empty summary; no crash; no write.
+  - Research: Existing getSystemStatus. Common "system status" is already there, this is a short alias. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply from the status parts.
