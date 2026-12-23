@@ -148,6 +148,29 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
 
 ## Proposed
+## Proposed by Grok research Dec 22 2026 (queue empty — waiting for claim)
+
+### Like the current song by voice
+- Outcome: Marks the currently playing library track as liked and confirms; no track or already liked is stated clearly.
+- Pass/fail: Synthetic playing track becomes liked after the command; reply "Liked."; already liked replies "Already liked."; no track replies "Nothing is playing."; no other state changed.
+- Research: Existing liked songs count and Music Hub library; common Spotify/Siri/Alexa "like this song" command. Local library only.
+- Interview: none — reversible local preference on existing track.
+- Real example/taste: short confirmation "Liked this song."
+
+### Spoken current track progress percentage
+- Outcome: Replies with the percentage played of the current track; no track is stated clearly.
+- Pass/fail: Synthetic track at 45% reports "45 percent played."; zero reports "Just started."; no track replies "Nothing is playing."; no write.
+- Research: Existing position/duration data in Music Hub; common voice assistant progress query. Local only.
+- Interview: none — read-only on existing playback state.
+- Real example/taste: short reply "45 percent played."
+
+### Play songs from a named album in the library by voice
+- Outcome: Starts playback of tracks from the matching library album; ambiguous or missing is refused clearly.
+- Pass/fail: Synthetic album with three tracks starts the first and names it; no match replies "No album named that."; no crash.
+- Research: Existing library album grouping and play paths; Spotify/Alexa "play the album X". Local library only.
+- Interview: none — uses existing local tracks, reversible by pause/next.
+- Real example/taste: short confirmation "Playing the album The Lantern."
+
 ### Spoken current time in 24-hour format
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 21). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the system time in 24-hour form; no change to any setting.
