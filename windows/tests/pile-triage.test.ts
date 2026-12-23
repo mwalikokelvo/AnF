@@ -82,5 +82,9 @@ describe('three-pile triage', () => {
     assert.ok(!s.summary.includes('sk-abcdefghijklmnop'));
     assert.match(s.summary, /\[redacted\]/);
     assert.ok(!proposeAction(s).draft.includes('sk-abcdefghijklmnop'));
+    // Google-shaped key (synthetic) via the existing secret scanner.
+    const g = sortItem(item({ title: `key AIzaSy${'A'.repeat(33)} here` }), now);
+    assert.ok(!g.summary.includes('AIzaSy'));
+    assert.ok(!proposeAction(g).draft.includes('AIzaSy'));
   });
 });

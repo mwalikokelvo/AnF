@@ -15,6 +15,8 @@
  *   failure and never a fake AI result.
  */
 
+import { redactSecrets } from './security/secret-scanner';
+
 export type Pile = 'needs-you' | 'worth-a-look' | 'low';
 export type PileKind = 'notification' | 'task' | 'message';
 
@@ -47,7 +49,9 @@ export interface SortedItem {
 }
 
 const SECRET = /(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+)/gi;
-export const redactPileSecrets = (text: string) => text.replace(SECRET, '[redacted]');
+/** Existing scanner first (known shapes incl. Google keys), then assignment-style. */
+export const redactPileSecrets = (text: string) =>
+  redactSecrets(text, Infinity).replace(SECRET, '[redacted]');
 
 const URGENT = /\b(urgent|blocked|blocking|approve|approval|decide|decision needed|overdue|expires? today|action required|waiting on you)\b/i;
 const FYI = /\b(fyi|newsletter|digest|promo|promotion|no reply needed|for information|weekly roundup|sale ends)\b/i;

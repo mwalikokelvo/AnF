@@ -19,6 +19,7 @@ export function createPileTriagePanel(save: (md: string) => Promise<void>, notif
   let proposal: ActionProposal | null = null;
   let seq = 0;
   const overrides = new Map<string, Pile>();
+  let saving = false;
 
   const banner = h('p', { role: 'status', class: 'pile-quota' });
   const status = h('p', { role: 'status', class: 'hint' });
@@ -61,6 +62,7 @@ export function createPileTriagePanel(save: (md: string) => Promise<void>, notif
       h('p', { class: 'hint', text: `${s.item.kind} · ${s.item.source} · source kept, never deleted or archived` }),
       h('div', { class: 'row' },
         h('button', { text: 'Draft / next step', type: 'button', onclick: () => {
+          if (saving) { status.textContent = 'A confirmed draft is still saving — wait for it to settle first.'; return; }
           proposal = proposeAction(s);
           status.textContent = 'Draft proposed. Confirm below to save it — proposing alone does nothing.';
           render();
@@ -91,12 +93,20 @@ export function createPileTriagePanel(save: (md: string) => Promise<void>, notif
 
   const confirmBtn = h('button', { text: 'Confirm draft & save to today’s log', type: 'button', onclick: () => {
     if (!proposal) { status.textContent = 'Propose a draft first — there is nothing to confirm.'; return; }
+    if (saving) { status.textContent = 'Already saving — wait for it to settle.'; return; }
     try {
       proposal = confirmAction(proposal, true);
+      saving = true;
+      const inFlight = proposal;
       const md = `\n\n## Pile triage (confirmed)\n- ${proposal.draft}\n- Source kept: never deleted or archived.\n`;
       const proposed = { ...proposal, status: 'proposed' as const };
       void save(md).then(() => notify('Confirmed draft saved to today’s log. Source untouched.'))
-        .catch((e) => { proposal = proposed; status.textContent = `Save failed, draft back to proposal: ${String(e)}`; render(); });
+        .catch((e) => {
+          // Roll back only the proposal that was saving, never a newer one.
+          if (proposal === inFlight) proposal = proposed;
+          status.textContent = `Save failed, draft back to proposal: ${String(e)}`;
+        })
+        .finally(() => { saving = false; render(); });
       status.textContent = 'Confirmed and saving. The source item was not deleted or archived.';
     } catch (e) { status.textContent = String(e).replace(/^Error: /, ''); }
     render();
