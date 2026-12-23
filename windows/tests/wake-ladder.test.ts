@@ -86,6 +86,18 @@ describe('wake ladder escalation (never ends in silence)', () => {
     assert.equal(capped.snoozeRefused, true);
   });
 
+  it('keeps done terminal and honours snooze spoken as the response', () => {
+    assert.equal(nextWakeStage({ stage: 'done', responded: false }).stage, 'done');
+    const snoozed = nextWakeStage({ stage: 'gentle', responded: true, snoozeRequested: true, snoozes: 0 });
+    assert.equal(snoozed.stage, 'gentle');
+    assert.equal(snoozed.nextInMinutes, 9);
+    const late20s = planWake({
+      wakeAt: COMMITMENT - 75 * MIN + 20_000, firstCommitmentAt: COMMITMENT,
+      prepMinutes: 45, travelMinutes: 30,
+    });
+    assert.equal(late20s.state, 'late');
+  });
+
   it('treats an unknown stage as gentle rather than crashing or going silent', () => {
     const out = nextWakeStage({ stage: 'bogus' as never, responded: false });
     assert.equal(out.stage, 'briefing');
