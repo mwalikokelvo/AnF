@@ -26,7 +26,7 @@ import { fetchSystemTelemetry } from './connectors/system-connector';
 import { JarvisVoiceListener, type VoiceListenerOptions } from './voice/jarvis-voice-listener';
 import { KevoEarsListener } from './voice/kevo-ears-listener';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
-import { captureInboxRequest, JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
+import { captureInboxTurn, JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
 import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, type KevoReminder } from './voice/jarvis-schedule';
 import { getTodoItemsWithHealth, type TodoItem } from './voice/kevo-todo-list';
@@ -479,7 +479,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     captureInbox.hidden = true;
     captureInbox.textContent = '';
   };
-  const diagnosticRequest = (text: string) => captureInboxRequest(text)
+  const diagnosticRequest = (text: string) => captureInboxTurn(text)
     ? 'Capture inbox request'
     : redactReadingFeedAddress(text);
 
@@ -487,7 +487,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   async function handleCommand(request: string, typed = false): Promise<void> {
     // Kevo's own words coming back through the microphone are not a command. Typed text is never an echo.
     if (thinking) return;
-    const privateCapture = captureInboxRequest(request) !== null;
+    const privateCapture = captureInboxTurn(request) !== null;
     const requestLabel = privateCapture ? 'Capture inbox request' : redactReadingFeedAddress(request);
     if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: requestLabel, reason: 'own_voice' }); return; }
     clearCaptureInbox();
@@ -542,6 +542,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     let actionStatus: 'success' | 'failure' | 'unverified' = 'unverified';
     let actionVerified = false;
     let actionReason: string | undefined = undefined;
+    let showCaptureInbox = false;
     try {
       const res = await voiceAgent.processVoiceInput(request, onPart);
       actionName = res.actionName;
@@ -549,6 +550,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       actionStatus = res.status ?? (res.handled ? 'success' : 'failure');
       actionVerified = res.verified ?? (actionStatus === 'success');
       actionReason = res.reason ?? res.error;
+      showCaptureInbox = res.showCaptureInbox === true;
     } catch (err: any) {
       actionName = 'error';
       reply = privateCapture ? 'The capture inbox request did not work.' : 'That did not work: ' + String(err).replace(/^Error:\s*/, '');
@@ -580,7 +582,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       record();
       return;
     }
-    if (privateCapture && actionName === 'capture_inbox_list' && actionStatus === 'success' && !options?.voiceActionContext?.dryRun) {
+    if (privateCapture && showCaptureInbox && !options?.voiceActionContext?.dryRun) {
       // Card bodies only reach this local DOM node, never HUD speech, repeat,
       // linked-device replies, progress messages, or diagnostic records.
       captureInbox.textContent = describeCaptureInbox();

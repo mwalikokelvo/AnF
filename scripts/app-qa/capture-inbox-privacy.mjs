@@ -17,8 +17,12 @@ try {
       }
       window.__fixtureSpeech = [];
       window.__fixtureLogs = [];
+      window.__fixtureModel = [];
       window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
-      window.__ipc = {kevo_log_append: args => window.__fixtureLogs.push(args)};
+      window.__ipc = {
+        kevo_log_append: args => window.__fixtureLogs.push(args),
+        kevo_ask: ({query}) => { window.__fixtureModel.push(query); return 'Synthetic model response.'; },
+      };
       Object.defineProperty(window, 'speechSynthesis', {value: {
         getVoices: () => [{name: 'Fixture online', lang: 'en-US', localService: false}],
         cancel() {}, addEventListener() {}, removeEventListener() {},
@@ -45,7 +49,7 @@ try {
       await input.fill(request);
       await input.press('Enter');
       await page.waitForFunction(([count, prefix]) =>
-        window.__fixtureSpeech.slice(count).some(part => part.startsWith(prefix)), [spoken, expected]);
+        window.__fixtureSpeech.slice(count).some(part => part.includes(prefix)), [spoken, expected]);
     }
     await ask('Kevo, please idea: ' + secret, storageDenied ? 'Kept for this session only' : 'Saved to your capture inbox');
     assert.equal(await page.locator('#panel-jarvis').isVisible(), true, 'nothing in the payload changed views');
@@ -76,6 +80,18 @@ try {
     assert.match(await inbox.textContent(), /private second/);
     await inbox.scrollIntoViewIfNeeded();
     await page.screenshot({path: `${process.env.SHOT_DIR || '/tmp'}/capture-triage-${width}.png`});
+    await ask('what time is it then show my capture inbox and open the library', 'You can read your capture inbox on this device');
+    assert.equal(await page.locator('#panel-jarvis').isVisible(), true, 'a private list is terminal');
+    assert.match(await inbox.textContent(), /private text/);
+    await ask('open music and show my capture inbox', 'You can read your capture inbox on this device');
+    assert.equal(await page.locator('#panel-music').isVisible(), true, 'the ordinary leading navigation ran');
+    await go(page, 'jarvis');
+    assert.match(await inbox.textContent(), /private text/, 'the aggregate reply enabled local presentation');
+    await inbox.scrollIntoViewIfNeeded();
+    const unrelatedAsk = page.getByRole('button', {name: 'Dismiss stuck question'});
+    if (await unrelatedAsk.isVisible()) await unrelatedAsk.click();
+    await page.screenshot({path: `${process.env.SHOT_DIR || '/tmp'}/capture-chain-${width}.png`});
+    assert.deepEqual(await page.evaluate(() => window.__fixtureModel), [], 'private clauses do not call the model');
     const evidence = await page.evaluate(() => ({speech: window.__fixtureSpeech, logs: window.__fixtureLogs}));
     assert.ok(evidence.logs.some(({entry}) => entry?.text === 'Capture inbox request'), 'the production log sink was exercised');
     assert.doesNotMatch(JSON.stringify(evidence), /private text|private second|private absent|fixture <private|open the library/);

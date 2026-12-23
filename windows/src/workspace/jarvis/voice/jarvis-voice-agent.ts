@@ -306,6 +306,8 @@ export interface ActionResult {
   handled: boolean;
   actionName: string;
   speechReply: string;
+  /** Presentation marker only; private bodies are fetched by the local desk. */
+  showCaptureInbox?: true;
   data?: unknown;
   status?: KevoActionStatus;
   verified?: boolean;
@@ -457,6 +459,8 @@ export type CaptureInboxRequest =
   | {kind: 'list'}
   | {kind: 'done'; fragment: string};
 
+const CAPTURE_CHAIN_BOUNDARY = /(?:,\s*|\s+)(?:and(?:\s+then)?|then)\s+/gi;
+
 /** Shared by dispatch, splitting and diagnostics; private fragments never become another command. */
 export function captureInboxRequest(text: string): CaptureInboxRequest | null {
   const command = withoutCommandLeadIn(stripVoiceAddress(text));
@@ -466,8 +470,31 @@ export function captureInboxRequest(text: string): CaptureInboxRequest | null {
   const normalized = command.replace(/[\s,]+please(?=[.!?]*$)/i, '').replace(/[.!?,;:]+$/, '');
   const triage = /^(?:(?:mark|complete|finish|clear)\s+(?:the\s+)?capture(?:\s+([\s\S]*))?|done with\s+(?:the\s+)?capture(?:\s+([\s\S]*))?)$/i.exec(normalized);
   if (triage) return {kind: 'done', fragment: (triage[1]?.replace(/(?:^|\s+)done$/i, '') ?? triage[2] ?? '').trim()};
-  if (/^(?:what(?:['’]s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(normalized)) {
+  // A list request is terminal too; any chain-looking remainder is inert.
+  const first = normalized.split(CAPTURE_CHAIN_BOUNDARY, 1)[0].replace(/[.!?,;:]+$/, '');
+  if (/^(?:what(?:['’]s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(first)) {
     return {kind: 'list'};
+  }
+  return null;
+}
+
+/**
+ * Reserve the first capture clause before the ordinary splitter sees any of
+ * its content. Only the preceding ordinary commands may reach dispatch.
+ */
+export function captureInboxTurn(text: string): {before: string; capture: CaptureInboxRequest} | null {
+  const command = stripVoiceAddress(text);
+  const first = captureInboxRequest(command);
+  if (first) return {before: '', capture: first};
+  // Legacy Socratic capture owns its text; do not reinterpret a title in it
+  // as a new inbox clause when searching for terminal commands.
+  const isSocratic = (part: string) => /^capture\s+(?:claim|quote)\b/i.test(withoutCommandLeadIn(part));
+  if (isSocratic(command)) return null;
+  for (const join of command.matchAll(CAPTURE_CHAIN_BOUNDARY)) {
+    const clause = command.slice(join.index + join[0].length);
+    if (isSocratic(clause)) return null;
+    const capture = captureInboxRequest(clause);
+    if (capture) return {before: command.slice(0, join.index).trim(), capture};
   }
   return null;
 }
@@ -905,27 +932,21 @@ export class JarvisVoiceAgent {
 
   /** Carries out a request and remembers what was said, so "say that again" repeats any kind of answer. */
   async processVoiceInput(spokenText: string, onPart?: (text: string) => void): Promise<ActionResult> {
-    // Capture is handled before normalization and command chaining. Never seed
-    // lastSubject from dictation (a later “open it” could reuse the payload).
-    const capture = captureInboxRequest(spokenText);
-    if (capture) {
-      this.lastSubject = '';
-      this.lastSubjectTime = 0;
-      const result = this.runCaptureInbox(capture);
-      this.lastSpoken = result.speechReply;
-      this.lastAction = result.actionName;
-      this.lastActionTime = this.now();
-      return result;
-    }
-    // A typed greeting is removed; ordinary chained commands keep their behavior.
-    let requests = splitRequests(stripLeadIn(stripVoiceAddress(normalizeCommandText(spokenText))));
+    // Before normalizing or splitting, isolate any private command and its
+    // entire tail. A capture's text must not reach ordinary dispatch.
+    const privateTurn = captureInboxTurn(spokenText);
+    const ordinary = privateTurn
+      ? normalizeCommandText(privateTurn.before)
+      : stripVoiceAddress(normalizeCommandText(spokenText));
+    let requests = splitRequests(stripLeadIn(ordinary));
+    if (privateTurn) requests = requests.slice(0, 2); // existing three-step limit, including capture
     // "Open Brave and play YouTube": opening the site already opens the browser. Starting the browser as well
     // races it, and the late browser window lands a blank New Tab over YouTube (session 3).
     if (requests.length > 1 && requests.slice(1).some((r) => WEB_REQUEST.test(r))) {
       requests = requests.filter((r, i) => i > 0 || !opensOnlyABrowser(r));
     }
     let result: ActionResult;
-    if (requests.length > 1) {
+    if (requests.length > 1 || (privateTurn && requests.length)) {
       // One after another, each with its own short reply. Not streamed: the replies are joined.
       const results: ActionResult[] = [];
       const asked = this.generation;
@@ -934,6 +955,8 @@ export class JarvisVoiceAgent {
         // Stop pressed during one part: do not go on to open, play or write the next.
         if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
       }
+      const captureResult = privateTurn ? this.handleCaptureTurn(privateTurn.capture) : null;
+      if (captureResult) results.push(captureResult);
       // A part that was not understood, or that failed, is named as such: the joined reply never
       // claims success for an action that did not run. A failed first part does not stop the second.
       const parts = results.map((r, i) => (!r.handled ? `I didn't understand "${requests[i]}".` : r.speechReply));
@@ -942,12 +965,25 @@ export class JarvisVoiceAgent {
         handled: results.some((r) => r.handled),
         actionName: results.map((r) => r.actionName).join('+'),
         speechReply: parts.filter(Boolean).join(' '),
-        status: failed ? 'failure' : 'success',
+        status: failed ? 'failure' : captureResult?.status === 'unverified' ? 'unverified' : 'success',
+        ...(captureResult?.showCaptureInbox ? {showCaptureInbox: true} : {}),
       };
+    } else if (privateTurn) {
+      result = this.handleCaptureTurn(privateTurn.capture);
     } else {
       result = await this.handleOne(requests[0] ?? '', onPart);
     }
     if (result.speechReply && result.actionName !== 'repeat') this.lastSpoken = result.speechReply;
+    return result;
+  }
+
+  private handleCaptureTurn(request: CaptureInboxRequest): ActionResult {
+    // Do not seed "open it" from a short private dictation or fragment.
+    this.lastSubject = '';
+    this.lastSubjectTime = 0;
+    const result = this.runCaptureInbox(request);
+    this.lastAction = result.actionName;
+    this.lastActionTime = this.now();
     return result;
   }
 
@@ -958,7 +994,7 @@ export class JarvisVoiceAgent {
     if (request.kind === 'list') {
       return this.context.dryRun
         ? reply('Capture inbox not opened in preview.', 'unverified', false)
-        : reply('You can read your capture inbox on this device.', 'success', true);
+        : {...reply('You can read your capture inbox on this device.', 'success', true), showCaptureInbox: true};
     }
     if (request.kind === 'done') {
       if (!request.fragment) return reply('Say which capture to mark done.', 'failure', false);

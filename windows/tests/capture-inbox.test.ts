@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureInboxRequest, JarvisVoiceAgent, splitRequests } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
+import { captureInboxRequest, captureInboxTurn, JarvisVoiceAgent, splitRequests } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import {
   captureCard, classifyCapture, completeCaptureCard, describeCaptureInbox,
   listCaptureCards, removeCaptureCard, reopenCaptureCard, resetCaptureInboxForTests,
@@ -70,6 +70,8 @@ test('voice capture keeps payload inert and only returns neutral text to speech,
     assert.equal(captureInboxRequest('capture claim: test statement'), null);
     assert.equal(captureInboxRequest('capture quote: test quotation'), null);
     assert.equal((await agent.processVoiceInput('capture claim: test statement')).actionName, 'capture_socratic_claim');
+    assert.equal(captureInboxTurn('Kevo, capture quote: A and idea: B are titles'), null);
+    assert.equal(captureInboxTurn('open music then capture claim: A and idea: B are titles'), null);
     assert.equal(notes.length, 1);
     assert.equal((await agent.processVoiceInput('open the library')).actionName, 'navigate_docs');
     assert.deepEqual(navigated, ['documents']);
@@ -285,5 +287,58 @@ test('local preview keeps the five-card summary and direct reopen keeps the card
     assert.ok(completed.kind === 'done');
     assert.equal(reopenCaptureCard(completed.card.id), true);
     assert.equal(listCaptureCards().length, 7);
+  } finally { resetCaptureInboxForTests(); }
+});
+
+test('chained private clauses reserve the full tail and keep list presentation local', async () => {
+  const ordinary: string[] = [];
+  const askedAI: string[] = [];
+  const streamed: string[] = [];
+  const agent = new JarvisVoiceAgent({
+    switchView: v => { ordinary.push(v); },
+    askAI: async q => { askedAI.push(q); return 'Fixture ordinary answer.'; },
+  });
+  resetCaptureInboxForTests();
+  try {
+    const payload = 'retained fixture and open the library';
+    const added = await agent.processVoiceInput('open music and then idea: ' + payload, text => streamed.push(text));
+    assert.equal(added.actionName, 'navigate_music+capture_inbox_add');
+    assert.equal(listCaptureCards()[0].text, payload);
+    const listed = await agent.processVoiceInput('open music then show my capture inbox and open the library');
+    assert.equal(listed.actionName, 'navigate_music+capture_inbox_list');
+    assert.equal(listed.showCaptureInbox, true);
+    const completed = await agent.processVoiceInput('open music, then mark capture ' + payload + ' done');
+    assert.equal(completed.actionName, 'navigate_music+capture_inbox_done');
+    assert.equal(listCaptureCards().length, 0);
+    assert.deepEqual(ordinary, ['music', 'music', 'music']);
+    assert.deepEqual(askedAI, []);
+    assert.deepEqual(streamed, []);
+    assert.doesNotMatch(JSON.stringify([added, listed, completed]), /retained fixture|open the library/);
+
+    const ordinaryThenLocal = await agent.processVoiceInput('explain a triangle then show capture inbox');
+    assert.deepEqual(askedAI, ['explain a triangle']);
+    assert.equal(ordinaryThenLocal.showCaptureInbox, true);
+  } finally { resetCaptureInboxForTests(); }
+});
+
+test('Stop during an ordinary leading step does not run or present the private tail', async () => {
+  let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  let finish!: (reply: string) => void;
+  const held = new Promise<string>(resolve => { finish = resolve; });
+  const agent = new JarvisVoiceAgent({
+    switchView() {},
+    askAI: async query => { assert.equal(query, 'explain a triangle'); start(); return held; },
+  });
+  resetCaptureInboxForTests();
+  try {
+    const pending = agent.processVoiceInput('explain a triangle then idea: do not store this');
+    await started;
+    agent.abandon();
+    finish('Fixture late response.');
+    const result = await pending;
+    assert.equal(result.actionName, 'abandoned');
+    assert.equal(result.showCaptureInbox, undefined);
+    assert.equal(listCaptureCards().length, 0);
   } finally { resetCaptureInboxForTests(); }
 });
