@@ -39,6 +39,7 @@ import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
 import { describeCaptureInbox } from './voice/kevo-capture-inbox';
 import { Bridge } from '../../core/bridge';
 import { runKevoSelfTest } from './kevo-selftest';
+import { SessionClock, SessionTimeline, createSessionReplayPanel } from './session-timeline';
 import { loadReadingQueue } from '../article-publishing';
 
 export interface JarvisCommandDeskOptions {
@@ -378,8 +379,20 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       line: state === 'listening' ? 'Listening…' : state === 'thinking' ? 'Thinking…' : state === 'speaking' ? 'Speaking…' : speechError ?? 'Kevo Online',
     });
   };
+  // Session timeline replay: in-memory ears/vision record, one cursor over
+  // /mic /wake /asr /tts /camera on wall+media+turn stamps. Camera has no
+  // feed in this session, said plainly as a static fact, never faked.
+  const sessionTimeline = new SessionTimeline();
+  const sessionClock = new SessionClock();
+  sessionTimeline.logStatic('/camera', 'state', 'not connected in this session');
+  sessionTimeline.logStatic('/mic', 'state', 'off');
+  const replayPanel = createSessionReplayPanel(sessionTimeline);
+  const recordSession = (entity: '/mic' | '/wake' | '/asr' | '/tts', kind: 'state' | 'text' | 'scalar', value: string | number) => {
+    try { sessionTimeline.log(entity, kind, value, sessionClock.stamps()); replayPanel.refresh(); } catch { /* replay never breaks Kevo */ }
+  };
   const speaker = new JarvisSpeaker({
     onStart: () => {
+      recordSession('/tts', 'state', 'speaking');
       speechError = null;
       markSpoken?.();
       refresh();
@@ -387,6 +400,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       listener.setMuted(true);
     },
     onEnd: () => {
+      recordSession('/tts', 'state', 'idle');
       refresh();
       // A short pause lets the room echo die down; then a follow-up needs no wake word.
       clearTimeout(unmuteTimer);
@@ -492,6 +506,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: requestLabel, reason: 'own_voice' }); return; }
     clearCaptureInbox();
     const asked = ++turn;
+    sessionClock.nextTurn();
+    if (!typed) recordSession('/asr', 'text', redactReadingFeedAddress(request)); // typed text was not heard
     const heardAt = Date.now();
     let spokenAt = 0;
     markSpoken = () => { spokenAt ||= Date.now(); };
@@ -589,6 +605,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       captureInbox.hidden = false;
     }
     lastReply = reply;
+    recordSession('/tts', 'text', redactReadingFeedAddress(reply));
+    recordSession('/tts', 'scalar', reply.length);
     if (reply) {
       hud.setReply(reply);
       hud.pulseMessage(`Kevo: ${reply}`);
@@ -718,6 +736,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     onAwakeChange: () => refresh(),
     onListeningStateChange: (listening) => {
       log('mic', { on: listening });
+      recordSession('/mic', 'state', listening ? 'on' : 'off');
       micBtn.classList.toggle('active', listening);
       micBtn.setAttribute('aria-pressed', String(listening));
       micBtn.textContent = listening ? 'Turn microphone off' : 'Turn microphone on';
@@ -725,10 +744,15 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      if (listener.isAwake()) hud.setHeard(diagnosticRequest(transcript));
+      if (listener.isAwake()) {
+        hud.setHeard(diagnosticRequest(transcript));
+        recordSession('/asr', 'text', diagnosticRequest(transcript));
+      }
     },
     onWakeWord: (word) => {
       log('wake', { word });
+      recordSession('/wake', 'state', 'heard');
+      recordSession('/wake', 'text', word);
       hud.setWakeActive(true);
       // The microphone rests while the tone plays, so the tone is not heard as speech.
       listener.setMuted(true);
@@ -1111,7 +1135,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   team.append(teamTitle, agentRow, briefingPanel, toolbar);
 
   // The page already shows "Kevo" as its title, so the desk does not repeat it.
-  root.append(hud.root, typeBox, voiceBar, captureInbox, actionSection, memorySection, scheduleSection, team);
+  root.append(hud.root, typeBox, voiceBar, captureInbox, actionSection, replayPanel.root, memorySection, scheduleSection, team);
 
   function destroy(): void {
     kevoLinkBus.setCommandHandler(async () => {});
