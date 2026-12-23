@@ -345,6 +345,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  /** Hand the next track over from the standby element to the main element at the position it has already reached, so the overlap becomes a continuous track change instead of a restart. The incoming track starts at full volume — it already faded in on the standby element — so resume() skips its fade-in once. */
  async function completeCrossfade(){
   if(!crossfadeArmed)return;
+  // Repeat-N / sleep-by-tracks decide at track end in step(); a crossfade must not bypass them.
+  if(sleepTracksRemaining!==null||repeatRemaining>0){abortCrossfade();void step(1,true);return;}
   // The prefetch can vanish mid-overlap (dropped as stale, or cleared by a track change): advance normally instead of stalling silently at the end of the track, since the fade-end and ended handlers route here instead of step() while a crossfade is armed.
   if(!prefetched){abortCrossfade();void step(1,true);return;}
   const id=prefetched.id;
