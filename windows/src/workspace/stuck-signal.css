@@ -1,0 +1,9 @@
+/* Stuck ask: floating glass, dark frost over deep green/gold; solid fallback. */
+.stuck-ask{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:300;max-width:min(92vw,520px);padding:14px 16px;border-radius:18px;color:#f7f2e2;background:rgba(16,38,28,.82);border:1px solid rgba(212,175,55,.35);box-shadow:0 14px 40px rgba(0,0,0,.45);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%)}
+.stuck-ask-fact{margin:0 0 10px;font-size:14px;line-height:1.5}
+.stuck-ask-actions{display:flex;flex-wrap:wrap;gap:8px}
+.stuck-ask-actions button{min-height:44px;min-width:44px;padding:8px 14px;border-radius:999px;border:1px solid rgba(212,175,55,.45);background:rgba(27,74,52,.9);color:#f7f2e2;cursor:pointer}
+.stuck-ask-actions button:hover{background:rgba(35,92,64,.95)}
+@media(prefers-reduced-transparency:reduce){.stuck-ask{background:#10261c;backdrop-filter:none;-webkit-backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.stuck-ask{background:#10261c}}
+@media(prefers-reduced-motion:reduce){.stuck-ask{transition:none}}

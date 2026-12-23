@@ -9,6 +9,7 @@ import {attachDesktopSpotube} from './spotube-desktop';
 import {backupTools} from './backup-tools';
 import {marketplacePanel,restoreTheme} from './addons';
 import {updatesPanel,startDesktopUpdatePopup} from './updates';
+import {startStuckSignal} from './stuck-signal';
 import {offlineModelsPanel} from './offline-models';
 import {createFirstRunSetup, engineResidencyNote, type EngineResidency} from './first-run-setup';
 import {chooseBrainProfileId,engineProfileId,ESCALATION_PROFILE_ID} from './local-ai-manager';
@@ -1006,6 +1007,7 @@ window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.c
 
 foldGuidance(panelHost);showView('home');
 startDesktopUpdatePopup(root); // launch + 6-hourly check; silent offline, never blocks use
+startStuckSignal(root); // on-device stuck counters; asks once, never sends anything
 renderSources();setBusy(true);cancel.disabled=true;
 const startupDuration = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - workspaceStartTime;
 try {
