@@ -4,8 +4,7 @@
  * Local-first and approve-first: paste a syllabus, review every proposed
  * deadline against its source line, approve only what is right. Nothing is
  * written to any calendar from here; approved deadlines can be downloaded
- * as an .ics file the user imports where they choose. State lives in
- * localStorage on this device only.
+ * as an .ics file the user imports where they choose. Only approved rows are saved locally; draft text and pending proposals stay in memory.
  *
  * The screen section is deliberately honest about its limits: this panel
  * cannot see the screen. It checks a list of control names the user pastes
@@ -15,7 +14,7 @@
 import { h } from '../views/dom';
 import {
   mapSyllabus, approveProposal, rejectProposal, undoDecision,
-  setProposalDate, approvedDeadlines, summarizeBook,
+  setProposalDate, approvedDeadlines, summarizeBook, approvedBook, mergeMappedBook,
   type DeadlineBook,
 } from '../../../shared/domain/syllabus-deadlines';
 import { planGuideStep, type ScreenControl } from '../../../shared/domain/screen-guide';
@@ -35,7 +34,11 @@ function loadState(): DeskState {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DeskState;
-      if (parsed && Array.isArray(parsed.book?.proposals)) return parsed;
+      if (parsed && Array.isArray(parsed.book?.proposals)) {
+        // Read legacy approved rows without rewriting the old record on load.
+        return { syllabus: '', semesterStart: parsed.semesterStart ?? '', semesterEnd: parsed.semesterEnd ?? '',
+          book: approvedBook(parsed.book) };
+      }
     }
   } catch { /* fresh desk */ }
   return { syllabus: '', semesterStart: '', semesterEnd: '', book: { proposals: [] } };
@@ -68,8 +71,10 @@ function icsFor(book: DeadlineBook): string {
 
 export function createSemesterDeskPanel(notify?: (msg: string) => void): HTMLElement {
   let state = loadState();
-  const save = () => {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* private mode */ }
+  let confirmedBounds = { semesterStart: state.semesterStart, semesterEnd: state.semesterEnd };
+  const saveApproved = () => {
+    const book = approvedBook(state.book);
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ ...confirmedBounds, book })); } catch { /* private mode */ }
   };
   const say = (msg: string) => { status.textContent = msg; notify?.(msg); };
 
@@ -117,24 +122,29 @@ export function createSemesterDeskPanel(notify?: (msg: string) => void): HTMLEle
             type: 'button', text: 'Set date',
             onclick: () => {
               const result = setProposalDate(state.book, p.id, dateInput.value);
-              state = { ...state, book: result.book }; save(); say(result.reason); render();
+              state = { ...state, book: result.book }; say(result.reason); render();
             },
           }));
         }
         actions.append(
           h('button', {
             type: 'button', class: 'semester-approve',
-            text: p.confidence === 'low' && p.date ? 'Approve — date confirmed' : 'Approve',
+            text: p.date && p.flags.some(f => f.includes('time unresolved')) ? 'Approve date only' : p.confidence === 'low' && p.date ? 'Approve — date confirmed' : 'Approve',
             onclick: () => {
               const result = approveProposal(state.book, p.id, { confirmAmbiguous: p.confidence === 'low' });
-              state = { ...state, book: result.book }; save(); say(result.reason); render();
+              state = { ...state, book: result.book };
+              if (result.ok) {
+                confirmedBounds = { semesterStart: state.semesterStart, semesterEnd: state.semesterEnd };
+                saveApproved();
+              }
+              say(result.reason); render();
             },
           }),
           h('button', {
             type: 'button', text: 'Reject',
             onclick: () => {
               const result = rejectProposal(state.book, p.id);
-              state = { ...state, book: result.book }; save(); say(result.reason); render();
+              state = { ...state, book: result.book }; say(result.reason); render();
             },
           }),
         );
@@ -143,7 +153,9 @@ export function createSemesterDeskPanel(notify?: (msg: string) => void): HTMLEle
           type: 'button', text: 'Undo',
           onclick: () => {
             const result = undoDecision(state.book, p.id);
-            state = { ...state, book: result.book }; save(); say(result.reason); render();
+            state = { ...state, book: result.book };
+            if (result.ok && p.status === 'approved') saveApproved();
+            say(result.reason); render();
           },
         }));
       }
@@ -180,30 +192,19 @@ export function createSemesterDeskPanel(notify?: (msg: string) => void): HTMLEle
   const mapButton = h('button', {
     type: 'button', class: 'semester-approve', text: 'Map deadlines',
     onclick: () => {
-      const previous = new Map(state.book.proposals.map((p) => [p.id, p]));
-      const book = mapSyllabus({
+      const mapped = mapSyllabus({
         text: syllabusBox.value,
         semesterStart: startInput.value || undefined,
         semesterEnd: endInput.value || undefined,
       });
-      // Re-mapping keeps earlier decisions AND hand-corrected dates for
-      // proposals that still read the same; only the fresh read's title,
-      // kind and evidence replace the old ones.
-      book.proposals = book.proposals.map((p) => {
-        const prev = previous.get(p.id);
-        if (!prev) return p;
-        return {
-          ...p, status: prev.status, date: prev.date, time: prev.time,
-          confidence: prev.confidence, yearInferred: prev.yearInferred, flags: prev.flags,
-        };
-      });
+      const book = mergeMappedBook(state.book, mapped);
       state = {
         syllabus: syllabusBox.value, semesterStart: startInput.value,
         semesterEnd: endInput.value, book,
       };
-      save(); render();
-      say(book.proposals.length
-        ? `Read ${book.proposals.length} candidate deadline${book.proposals.length === 1 ? '' : 's'}. Each one waits for your word.`
+      render();
+      say(mapped.proposals.length
+        ? `Read ${mapped.proposals.length} candidate deadline${mapped.proposals.length === 1 ? '' : 's'}. Each one waits for your word.`
         : 'No deadlines read from that text. Try one obligation per line, with its date.');
     },
   });
@@ -252,7 +253,7 @@ export function createSemesterDeskPanel(notify?: (msg: string) => void): HTMLEle
     h('h2', { text: 'Semester desk' }),
     h('p', {
       class: 'semester-lede',
-      text: 'Paste a syllabus. AnF proposes the deadlines it can read — with the exact line as evidence — and nothing counts until you approve it. Everything stays on this device.',
+      text: 'Paste a syllabus. AnF proposes the deadlines it can read — with the exact line as evidence — and drafts stay in memory. Only approved deadlines are saved on this device.',
     }),
     syllabusBox,
     h('div', { class: 'semester-bounds' },
