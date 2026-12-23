@@ -1,0 +1,70 @@
+/* Semester desk — original panel styling, deep green + gold, glass over solid fallback. */
+.semester-desk {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 20px;
+  color: #eef3ec;
+  background: #10231a;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  border-radius: 18px;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+.semester-desk h2 { margin: 0 0 6px; font-size: 24px; }
+.semester-desk h3 { margin: 22px 0 8px; font-size: 17px; color: #e8c96a; }
+.semester-lede { color: #c4d2c6; margin: 0 0 14px; }
+.semester-syllabus, .semester-controls {
+  width: 100%; box-sizing: border-box; resize: vertical;
+  background: rgba(255, 255, 255, 0.06); color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 12px; padding: 12px;
+  font: inherit;
+}
+.semester-bounds {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 12px 0;
+}
+.semester-bounds label { display: grid; gap: 4px; color: #c4d2c6; font-size: 13px; }
+.semester-desk input[type="date"], .semester-desk input[type="text"] {
+  background: rgba(255, 255, 255, 0.08); color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 10px; padding: 8px 10px; font: inherit;
+}
+.semester-bounds input[type="text"] { flex: 1 1 220px; }
+.semester-desk button {
+  background: rgba(255, 255, 255, 0.1); color: inherit; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 999px; padding: 8px 16px; font: inherit;
+}
+.semester-desk button:hover { background: rgba(255, 255, 255, 0.18); }
+.semester-desk button.semester-approve {
+  background: #d4af37; color: #1c1607; border-color: #d4af37; font-weight: 600;
+}
+.semester-status { min-height: 1.4em; color: #e8c96a; }
+.semester-summary { color: #c4d2c6; }
+.semester-card {
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px; padding: 14px 16px; margin: 10px 0;
+}
+.semester-card.is-approved { border-color: rgba(212, 175, 55, 0.6); }
+.semester-card.is-rejected { opacity: 0.55; }
+.semester-card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.semester-chip {
+  font-size: 12px; padding: 2px 10px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25); color: #c4d2c6;
+}
+.semester-chip.conf-high { color: #9fe8b1; border-color: rgba(159, 232, 177, 0.5); }
+.semester-chip.conf-medium { color: #e8c96a; border-color: rgba(232, 201, 106, 0.5); }
+.semester-chip.conf-low, .semester-chip.guide-refused { color: #ffb3a7; border-color: rgba(255, 179, 167, 0.5); }
+.semester-chip.guide-ready { color: #9fe8b1; border-color: rgba(159, 232, 177, 0.5); }
+.semester-chip.guide-consent-required, .semester-chip.guide-best-guess { color: #e8c96a; border-color: rgba(232, 201, 106, 0.5); }
+.semester-when { margin: 6px 0 0; color: #e8c96a; }
+.semester-source { margin: 4px 0 0; color: #c4d2c6; font-style: italic; overflow-wrap: anywhere; }
+.semester-flags { margin: 6px 0 0; color: #ffb3a7; font-size: 13px; }
+.semester-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+.semester-approved-row { margin: 6px 0; padding: 10px 14px; border-radius: 10px; background: rgba(212, 175, 55, 0.1); }
+.semester-approved-row.is-overdue { background: rgba(255, 120, 100, 0.14); }
+.semester-empty { color: #c4d2c6; }
+.semester-guide-result { margin-top: 10px; display: grid; gap: 8px; justify-items: start; }
+.semester-guide-result p { margin: 0; }
+@media (max-width: 560px) {
+  .semester-desk { padding: 14px; border-radius: 12px; }
+  .semester-bounds { flex-direction: column; align-items: stretch; }
+  .semester-bounds input[type="text"] { flex: none; }
+  .semester-actions button { flex: 1 1 auto; }
+}

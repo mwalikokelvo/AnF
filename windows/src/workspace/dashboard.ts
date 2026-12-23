@@ -9,6 +9,7 @@ import {SECURITY_CARDS_DECK, evaluateCardAnswer} from './security-cards';
 import {ChatwootInboxManager, type ConversationStatus} from './chatwoot-inbox';
 import {AppFlowyManager, createAppFlowyBoard} from './appflowy-workspace';
 import {CalDeskManager, createCalDeskPanel} from './cal-desk';
+import {createSemesterDeskPanel} from './semester-desk';
 import './dashboard.css';
 
 type Source=import('./reader-data').ReadingSource;
@@ -524,6 +525,16 @@ export function createDashboard(a:Adapter){
     dialog.showModal();
   }
 
+  function openSemesterDeskModal() {
+    const dialog = h('dialog', {class:'music-dialog semester-dialog', 'aria-label':'Semester desk'});
+    const desk = createSemesterDeskPanel(a.notify);
+    const closeDialog = button('Close', () => { dialog.close(); dialog.remove(); });
+    dialog.append(desk, h('div', {class:'row', style:'margin-top: 16px;'}, closeDialog));
+    dialog.addEventListener('cancel', () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+  document.addEventListener('anf-open-semester', () => openSemesterDeskModal());
   document.addEventListener('anf-open-appflowy', () => openAppFlowyModal());
   document.addEventListener('anf-open-calcom', () => openCalDeskModal());
   document.addEventListener('anf-open-chatwoot', () => openChatwootModal());
@@ -546,7 +557,7 @@ export function createDashboard(a:Adapter){
 
   // Home keeps a compact Focus + Vault strip; AppFlowy, Cal.com, Swarm Review, Security Challenge and
   // Community Support live in the Ctrl+K palette (main.ts dispatches their anf-open-* events).
-  const companionStudioCard = h('div',{class:'bento-strip','aria-label':'Focus timer and vault health'}, pomodoroCard, vaultHealthCard);
+  const companionStudioCard = h('div',{class:'bento-strip','aria-label':'Focus timer and vault health'}, pomodoroCard, vaultHealthCard, button('Semester desk', () => openSemesterDeskModal()));
 
   const capture=button('Save to today’s log',()=>{if(working||!a.allowed())return;working=true;capture.disabled=true;const value=scratch.value;void a.capture(value).then(()=>{if(scratch.value===value){scratch.value='';try{localStorage.removeItem('coucou-quick-capture');}catch{}}state.textContent='Saved in '+dayName()+'.';void refresh();}).catch(e=>state.textContent=String(e).replace(/^Error: /,'')).finally(()=>{working=false;capture.disabled=false;});});
   try{scratch.value=localStorage.getItem('coucou-quick-capture')||'';}catch{}
