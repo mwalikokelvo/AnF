@@ -2589,3 +2589,7 @@ Notes questions leave the model path: compile pre-computes a sentence index + co
 
 ## 2026-12-23 — Music sessions: named queues/history/smart rules/repeat-N/sleep-by-tracks (kevo/music-queue-history-smart)
 Verified main first: single unnamed queue persisted, recent added on play, most-played current-year seconds only, repeat off/all/track, sleep minutes/end/chapter, mood smart mixes — named queues, threshold, any-range most-played, search rules, repeat-N, sleep-by-tracks were missing and are now built original in `music-sessions.ts` wired into Music Hub. Local/M3U/Navidrome ids only; no copied code/look. Device UNVERIFIED; no release.
+
+## 2026-12-23 — Workspace click question cooldown (`codex/anf-stuck-click-cooldown`)
+
+The click question distinguishes repeated clicks on one control from different controls with the same label, and honors its existing cooldown when storage is unavailable. [#479](https://github.com/mwalikokelvo/AnF/pull/479) click-only follow-up. Tested the production listener with the Node test suite and disposable Chromium at 1280×800 and 390×844; no real device or profile. Hosted gates and independent review belong to this branch's PR. Other detector wiring and export are unchanged; installed behavior UNVERIFIED; no release.
