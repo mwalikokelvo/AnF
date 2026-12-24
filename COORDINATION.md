@@ -2836,3 +2836,26 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing is_weekend and date commands; common query. Local only.
 - Interview: none — calculation from date.
 - Real example/taste: short reply "The weekend is in 3 days."
+
+## Proposed by Grok research Dec 24 2026 (queue empty — waiting for claim)
+
+### Spoken current public IP address
+- Outcome: Replies with the public IP from a free documented API or local if available; failure stated clearly.
+- Pass/fail: On success reports the IP; timeout or no network reports "IP address is not available."; no write.
+- Research: Existing onlineGet pattern in kevo-online.ts; common voice assistant "what is my IP". Sources: ipify.org free API. UNVERIFIED network.
+- Interview: none — read-only network.
+- Real example/taste: short reply "Your public IP is 192.0.2.1."
+
+### Spoken current local IP address
+- Outcome: Replies with the local network IP if available from system; unknown clear.
+- Pass/fail: Synthetic known local IP replies it; none "Local IP is not available."; no write.
+- Research: Existing system status; common. UNVERIFIED Tauri network API.
+- Interview: none — read-only.
+- Real example/taste: short reply "Your local IP is 192.168.1.10."
+
+### Spoken number of open windows or apps
+- Outcome: Replies with a count of open applications if system API allows; unavailable clear.
+- Pass/fail: Synthetic 5 open replies "There are 5 apps open."; none clear; no write.
+- Research: Existing system queries. Common desktop assistant. UNVERIFIED Tauri.
+- Interview: none — read-only.
+- Real example/taste: short reply "There are 4 applications open."
