@@ -167,6 +167,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: short reply "45 percent played."
 
 ### Play songs from a named album in the library by voice
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 23). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Starts playback of tracks from the matching library album; ambiguous or missing is refused clearly.
 - Pass/fail: Synthetic album with three tracks starts the first and names it; no match replies "No album named that."; no crash.
 - Research: Existing library album grouping and play paths; Spotify/Alexa "play the album X". Local library only.

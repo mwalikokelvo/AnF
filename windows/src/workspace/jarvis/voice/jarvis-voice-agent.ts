@@ -1480,6 +1480,22 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'play_by_artist', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Play songs from a named album in the library: "play the album X" or "play album X".
+    if (/^(?:play (?:the )?album) (.+)$/i.test(text.trim())) {
+      const match = text.trim().match(/^(?:play (?:the )?album) (.+)$/i);
+      const album = match ? match[1].trim() : '';
+      if (!album || album.length < 2) return { handled: true, actionName: 'play_album', speechReply: 'Please name an album.', status: 'failure', verified: false };
+      if (!this.context.getMusicLibrary || !this.context.playTracks) return { handled: true, actionName: 'play_album', speechReply: 'Playing an album needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const library = this.context.getMusicLibrary();
+      const matches = library.filter(t => t.album && t.album.toLowerCase() === album.toLowerCase());
+      if (matches.length === 0) return { handled: true, actionName: 'play_album', speechReply: 'No album named that.', status: 'success', verified: true };
+      const result = await this.context.playTracks(matches);
+      if (!result.ok) return { handled: true, actionName: 'play_album', speechReply: 'Could not start the album.', status: 'failure', verified: false };
+      const first = matches[0];
+      const reply = `Playing the album ${album}. Starting with ${first.title}.`;
+      return { handled: true, actionName: 'play_album', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken library size: "how many songs do I have" or "how many tracks in my library".
     if (/^(?:how many songs do I have|how many tracks in my library|how many songs in my library)$/i.test(text.trim())) {
       if (!this.context.getMusicLibrary) return { handled: true, actionName: 'library_count', speechReply: 'Library size needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
