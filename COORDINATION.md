@@ -2914,3 +2914,10 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing volume controls in music hub or system; common voice assistant "what's the volume". Local only. Sources: Siri/Alexa volume queries, Windows volume API, macOS.
 - Interview: none — read-only if available.
 - Real example/taste: short reply "Volume is 50 percent."
+
+### Spoken whether music shuffle is enabled
+- Outcome: Replies yes or no if shuffle is on for the current Music Hub playback; no playback stated clearly.
+- Pass/fail: Synthetic shuffle on reports "Shuffle is on."; off reports no; no music reports nothing playing; no write.
+- Research: Existing music playback state and shuffle toggle; common Spotify/Alexa "is shuffle on". Local only.
+- Interview: none — read-only on existing playback state.
+- Real example/taste: short reply "Shuffle is on."
