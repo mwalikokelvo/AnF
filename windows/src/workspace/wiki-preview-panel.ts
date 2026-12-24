@@ -27,9 +27,9 @@ export function createWikiPreviewPanel(a:Adapter){
         if(!valid())return;
         const updates=previewLinkedUpdates(source,targets);
         output.hidden=false;clear.hidden=false;
-        output.append(h('p',{class:'hint',text:'Read-only preview · exact field text, not a judgment about which claim is true.'}));
+        output.append(h('p',{class:'hint',text:'Read-only snapshot · exact field text, not a judgment about which claim is true. Preview again after changing notes.'}));
         if(!updates.length)output.append(h('p',{text:'No eligible explicit linked update lines in the current note.'}));
-        const labels={same:'Matches',differs:'Review — differs', 'new-field':'New field — review',unavailable:'No eligible linked page',ambiguous:'Multiple eligible linked pages — review'};
+        const labels={same:'Matches',differs:'Review — differs', 'new-field':'New field — review',unavailable:'No eligible linked page',ambiguous:'Multiple matching note names — review'};
         for(const u of updates){
           output.append(h('div',{class:'second-brain-citation'},
             h('p',{text:u.entity+' · '+u.field+' · '+labels[u.status]}),
