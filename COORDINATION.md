@@ -2921,3 +2921,10 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing music playback state and shuffle toggle; common Spotify/Alexa "is shuffle on". Local only.
 - Interview: none — read-only on existing playback state.
 - Real example/taste: short reply "Shuffle is on."
+
+### Spoken remaining time on the active sleep timer
+- Outcome: Replies with remaining minutes on the current music sleep timer if set; none stated clearly.
+- Pass/fail: Synthetic 15-minute timer with 10 left reports "10 minutes left on the sleep timer."; no timer reports none; no write.
+- Research: Existing kevo-sleep-timer.ts; common voice assistant timer status. Local only. Sources: Alexa timer queries.
+- Interview: none — read-only on existing timer.
+- Real example/taste: short reply "10 minutes left on the sleep timer."
