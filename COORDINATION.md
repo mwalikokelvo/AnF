@@ -2882,3 +2882,26 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing process or window query. Common status.
 - Interview: none — read-only.
 - Real example/taste: short reply "There are 12 applications open."
+
+## Proposed by Grok research Dec 24 2026 (queue empty — waiting for claim)
+
+### Spoken current screen brightness
+- Outcome: Replies with the screen brightness level if available from system; unavailable stated clearly.
+- Pass/fail: Synthetic known brightness reports the number; none reports not available; no write.
+- Research: Existing system status paths; common desktop assistant query. UNVERIFIED Tauri brightness API. Sources: Windows display settings, macOS brightness.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "Screen brightness is 70 percent."
+
+### Spoken whether the device is charging
+- Outcome: Replies if the computer is on battery or charging, from existing battery status.
+- Pass/fail: Synthetic charging reports "The computer is charging."; battery reports "The computer is on battery."; unavailable clear; no write.
+- Research: Existing getBatteryStatus; common status query. Sources: Siri/Alexa battery status.
+- Interview: none — read-only.
+- Real example/taste: short reply "The computer is charging."
+
+### Spoken the title of the current focused window
+- Outcome: Replies with the name of the active window or app if system API allows; unavailable clear.
+- Pass/fail: Synthetic known window title reports it; none clear; no write.
+- Research: Existing system queries. Common desktop assistant. UNVERIFIED Tauri window API.
+- Interview: none — read-only.
+- Real example/taste: short reply "The focused window is AnF."
