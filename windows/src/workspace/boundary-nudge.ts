@@ -58,11 +58,24 @@ export function createCaptureBoundary(a:CaptureAdapter):HTMLElement {
   let saving=false;
   const active=()=>a.allowed()&&document.visibilityState==='visible'&&root.isConnected&&!root.closest('[hidden]');
   const nudge=createBoundaryNudge(active,a.storage);
-  function invalidate(){nudge.invalidate();}
+  let viewObserver:MutationObserver|null=null;
+  function invalidate(){viewObserver?.disconnect();viewObserver=null;nudge.invalidate();}
+  function watchView(){
+    // Android hides the shared Dashboard panel without emitting anf-view-changed.
+    // Observe only this card's ancestors, starting at an explicit save boundary.
+    viewObserver?.disconnect();
+    if(typeof MutationObserver==='undefined')return;
+    viewObserver=new MutationObserver(records=>{
+      if(records.some(record=>record.oldValue===null)||!active())invalidate();
+    });
+    for(let ancestor=root.parentElement;ancestor;ancestor=ancestor.parentElement)
+      viewObserver.observe(ancestor,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+  }
   const capture=h('button',{type:'button',text:'Save to today’s log',onclick:()=>{
     if(saving||!active())return;
     saving=true;capture.disabled=true;
     const value=scratch.value,ticket=nudge.begin();
+    watchView();
     void a.capture(value).then(()=>{
       if(scratch.value===value){
         scratch.value='';

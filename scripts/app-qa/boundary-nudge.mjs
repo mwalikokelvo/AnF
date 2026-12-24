@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
-import {chromium} from 'playwright';
+import {chromium} from 'playwright-core';
 const src = p=>stripTypeScriptTypes(readFileSync(new URL('../../'+p,import.meta.url),'utf8'),{mode:'transform'});
 const dom=src('windows/src/views/dom.ts');
 const module=src('windows/src/workspace/boundary-nudge.ts').replace('../views/dom','/dom.js');
@@ -36,6 +36,12 @@ try {
   await page.evaluate(()=>localStorage.setItem('anf-quick-capture-nudge-snooze',String(Date.now()-1)));
   await page.evaluate(()=>build());await scratch.fill('next day');await save.click();await page.evaluate(()=>pending.resolve());await cue.waitFor({state:'visible'});await scratch.fill('mid-task');assert.equal(await cue.isVisible(),false);
   assert.equal(await count(),1);
+  // Windows dispatches anf-view-changed; Android's show() only toggles the host panel.
+  await scratch.fill('Windows pending');await save.click();await page.evaluate(()=>{document.querySelector('main').hidden=true;document.dispatchEvent(new Event('anf-view-changed'));pending.resolve()});await page.evaluate(()=>{document.querySelector('main').hidden=false;document.dispatchEvent(new Event('anf-view-changed'))});await page.waitForFunction(()=>!document.querySelector('button').disabled);assert.equal(await cue.isVisible(),false);
+  await scratch.fill('Android visible cue');await save.click();await page.evaluate(()=>pending.resolve());await cue.waitFor({state:'visible'});
+  await page.evaluate(()=>{const panel=document.querySelector('main');panel.hidden=true;panel.hidden=false});assert.equal(await cue.isVisible(),false,'leaving and returning must dismiss Android cue');
+  await scratch.fill('Android pending');await save.click();await page.evaluate(()=>{const panel=document.querySelector('main');panel.hidden=true;panel.hidden=false;pending.resolve()});await page.waitForFunction(()=>!document.querySelector('button').disabled);assert.equal(await cue.isVisible(),false,'Android pending completion after navigation must stay quiet');
+  await scratch.fill('Fresh boundary');await save.click();await page.evaluate(()=>pending.resolve());await cue.waitFor({state:'visible'});assert.equal(await count(),1);
   await page.close();console.log(width,theme,'pass');
  }
 }finally{await browser.close()}
