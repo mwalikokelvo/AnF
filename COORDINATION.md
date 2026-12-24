@@ -2859,3 +2859,26 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing system queries. Common desktop assistant. UNVERIFIED Tauri.
 - Interview: none — read-only.
 - Real example/taste: short reply "There are 4 applications open."
+
+## Proposed by Grok research Dec 24 2026 (queue empty — waiting for claim)
+
+### Spoken public IP address
+- Outcome: Voice "what is my public IP" or "what's my IP" reports the current public IP from a free documented API, with timeout.
+- Pass/fail: Mock API returns an IP: replies "Your public IP is 192.0.2.1."; network fail is clear; no secret.
+- Research: Existing network fetch with timeout pattern. Common status query.
+- Interview: none — read-only, free API.
+- Real example/taste: short reply "Your public IP is 192.0.2.1."
+
+### Spoken local IP address
+- Outcome: Voice "what is my local IP" reports the local network IP of the device.
+- Pass/fail: Synthetic local interface: replies the IP; none available is clear; no write.
+- Research: Existing system info access. Common diagnostic.
+- Interview: none — local only.
+- Real example/taste: short reply "Your local IP is 192.168.1.10."
+
+### Spoken number of open applications
+- Outcome: Voice "how many apps are open" or "how many programs are running" reports the count of open apps.
+- Pass/fail: Synthetic process list: replies the count; zero clear; no write.
+- Research: Existing process or window query. Common status.
+- Interview: none — read-only.
+- Real example/taste: short reply "There are 12 applications open."
