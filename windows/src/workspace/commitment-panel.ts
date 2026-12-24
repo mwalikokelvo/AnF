@@ -26,7 +26,7 @@ export function createCommitmentPanel(a:Adapter,clock=()=>new Date()){
   const snapshot=()=>{const n=a.current();return [n.id,n.name,n.draft];};
   function context(){const ticket=epoch,old=snapshot(),today=dayName(clock());return ()=>ticket===epoch&&active()&&today===dayName(clock())&&snapshot().every((v,i)=>v===old[i]);}
   function message(text:string){result.replaceChildren(h('p',{text}));result.hidden=false;}
-  document.addEventListener('anf-view-changed',reset);window.addEventListener('blur',reset);
+  document.addEventListener('anf-view-changed',reset);document.addEventListener('anf-home-left',reset);window.addEventListener('blur',reset);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
   root.addEventListener('focusout',()=>{if(!active())reset();});
   // Closing the enclosing Tasks drawer invalidates any held lookup and visible row.
@@ -41,7 +41,7 @@ export function createCommitmentPanel(a:Adapter,clock=()=>new Date()){
         shown=c;result.hidden=false;result.append(h('p',{text:c.text}),h('p',{class:'hint',text:'Saved in '+c.name+' · no deadline inferred'}));
         const open=h('button',{type:'button',text:'Open source'}),later=h('button',{type:'button',text:'Not now'});result.append(h('div',{class:'row'},open,later));
         later.addEventListener('click',()=>{if(!valid()||shown!==c){reset();return;}snoozed.add(identity(c));reset();message('Set aside for today in this session.');});
-        open.addEventListener('click',()=>{if(!valid()||shown!==c){reset();return;}open.disabled=true;later.disabled=true;void(async()=>{try{const fresh=await a.load(c.id);if(!valid()||shown!==c)return;if(!recentCommitments(fresh,clock()).some(row=>identity(row)===identity(c))){reset();message('That commitment changed. Review again.');return;}snoozed.add(identity(c));reset();await a.open(c.id,c.line);}catch{if(valid()){reset();message('Could not open saved source.');}}finally{if(shown===c){open.disabled=false;later.disabled=false;}}})();});return;
+        open.addEventListener('click',()=>{if(!valid()||shown!==c){reset();return;}open.disabled=true;later.disabled=true;void(async()=>{let canReport=()=>valid()&&shown===c;try{const fresh=await a.load(c.id);if(!valid()||shown!==c)return;if(!recentCommitments(fresh,clock()).some(row=>identity(row)===identity(c))){reset();message('That commitment changed. Review again.');return;}reset();canReport=context();await a.open(c.id,c.line);if(day===today&&dayName(clock())===today)snoozed.add(identity(c));}catch{if(canReport()){reset();message('Could not open saved source.');}}finally{if(shown===c){open.disabled=false;later.disabled=false;}}})();});return;
       }if(valid())message('No eligible unchecked commitment in the recent saved logs checked.');
     }catch{if(valid())message('Could not review saved commitments.');}finally{if(ticket===epoch)review.disabled=false;}})();
   });return root;
