@@ -39,7 +39,7 @@ export function lectureAnkiText(question:string, answer:string, citation:string)
   const quote = (s:string) => '"' + singleLine(s).replace(/"/g,'""') + '"';
   return '#separator:Tab\n#html:false\n' + quote(question) + '\t' + quote(answer + ' · Source: ' + citation) + '\n';
 }
-export function createLectureCardsPanel() {
+export function createLectureCardsPanel(exportText?:(name:string,text:string,mime:string)=>void) {
   const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=> {
     const node=document.createElement(tag); if(text!==undefined)node.textContent=text; return node;
   };
@@ -99,10 +99,21 @@ export function createLectureCardsPanel() {
     if(!active()||download.disabled)return;
     const seg=segments[Number(select.value)];if(!seg)return;
     const text=lectureAnkiText(question.value,answer.value,lectureCitation(filename,seg));
-    const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
-    const a=el('a');a.href=url;a.download='transcript-study-card.txt';a.click();
-    setTimeout(()=>URL.revokeObjectURL(url),30000);
-    status.textContent='Download requested. In Anki, import as plain text (Tab, Basic).';
+    try {
+      if(exportText) {
+        exportText('transcript-study-card.txt',text,'text/plain');
+      } else {
+        const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+        try {
+          const a=el('a');a.href=url;a.download='transcript-study-card.txt';a.click();
+        } finally {
+          setTimeout(()=>URL.revokeObjectURL(url),30000);
+        }
+      }
+      status.textContent=exportText?'Export requested. In Anki, import as plain text (Tab, Basic).':'Download requested. In Anki, import as plain text (Tab, Basic).';
+    } catch {
+      status.textContent='Could not request the export. Try again.';
+    }
   });
   if(typeof MutationObserver==='function'){
     new MutationObserver(records=>{if(!root.open||records.some(r=>r.oldValue!==null))reset(false);}).observe(root,{attributes:true,attributeFilter:['open'],attributeOldValue:true});
