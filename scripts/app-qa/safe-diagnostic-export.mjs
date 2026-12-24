@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
-import {chromium} from 'playwright';
+import {chromium} from 'playwright-core';
 
 const src=stripTypeScriptTypes(readFileSync(new URL('../../windows/src/workspace/jarvis/safe-diagnostic-export.ts',import.meta.url),'utf8'),{mode:'transform'});
 const css=['anf-design.css','workspace.css'].map(name=>readFileSync(new URL('../../windows/src/workspace/'+name,import.meta.url),'utf8')).join('\n');
