@@ -64,6 +64,55 @@ describe('research loop', () => {
     assert.equal(r.state.spentUnits, 20, 'nothing overspent');
     assert.equal(r.state.iterations.length, 1);
     assert.match(r.reason, /budget cap/);
+    assert.match(r.reason, /reported cost was not recorded.*spending is unknown/);
+    assert.doesNotMatch(r.reason, /nothing overspent/);
+  });
+
+  test('blank/invalid measurement refuses and intentional zero records', () => {
+    const s = on();
+    assert.equal(rec(s, NaN).state, s);
+    assert.equal(rec(s, 0, NaN).state, s);
+    const zero = rec(s, 0);
+    assert.equal(zero.ok, true);
+    assert.equal(zero.state.iterations[0].score, 0);
+  });
+
+  test('new caps cannot exhaust or undercut recorded history', () => {
+    const original = rec(on(1, 10), 0).state;
+    for (const [count, cost] of [[1, 11], [2, 10], [1, 1]]) {
+      const rejected = enableLoop(original, count, cost);
+      assert.equal(rejected.ok, false);
+      assert.equal(rejected.state, original);
+      assert.equal(rejected.state.enabled, false);
+    }
+    const raised = enableLoop(original, 2, 20);
+    assert.equal(raised.ok, true);
+    assert.equal(raised.state.enabled, true);
+    assert.deepEqual(raised.state.iterations, original.iterations);
+    assert.equal(raised.state.spentUnits, original.spentUnits);
+  });
+
+  test('recognized synthetic credential shapes are refused before state or trace', () => {
+    const safe = rec(on(), 42).state;
+    const forms = [
+      'synthetic ' + 'sk-' + 'Z'.repeat(30),
+      'api_' + 'key=FAKE_SAMPLE',
+      'Bearer ' + 'Q'.repeat(20),
+      'https://' + 'example:FAKE_SAMPLE@invalid.test',
+      '-----BEGIN ' + 'PRIVATE KEY-----',
+    ];
+    for (const value of forms) {
+      for (const field of ['hypothesis', 'experiment'] as const) {
+        const input = { hypothesis: 'ordinary observation', experiment: 'repeat safely', score: 0, costUnits: 1, [field]: value };
+        const rejected = recordIteration(safe, input);
+        assert.equal(rejected.ok, false);
+        assert.equal(rejected.state, safe);
+        assert.ok(!rejected.reason.includes(value));
+        assert.ok(!traceReceipt(rejected.state, '2026-12-24').includes(value));
+        assert.ok(!evolveNext(rejected.state).draft.includes(value));
+      }
+    }
+    assert.equal(rec(safe, 0, 1, 'Compare https://example.invalid with the local sample').ok, true);
   });
 
   test('evolve-next: keep on rise, refine on flat, pivot on fall, done at cap', () => {
@@ -92,7 +141,7 @@ describe('research loop', () => {
     s = rec(s, 55, 10).state;
     const receipt = traceReceipt(s, '2026-12-23');
     assert.match(receipt, /Caps: 3 iterations · 50 budget units/);
-    assert.match(receipt, /Spent: 20 units · remaining 30/);
+    assert.match(receipt, /Reported cost recorded: 20 units · remaining record allowance 30/);
     assert.match(receipt, /Best: iteration 2, score 55/);
     assert.ok(receipt.includes('A '+String.fromCharCode(92)+'| pipe '+String.fromCharCode(92,92)+' backslash hypothesis'), 'pipes and backslashes escaped');
     assert.match(receipt, /No experiment was executed by AnF and no cloud service was called/);

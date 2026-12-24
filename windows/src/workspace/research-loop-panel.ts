@@ -7,6 +7,7 @@
  * and calls no cloud service.
  */
 import { h } from '../views/dom';
+import { looksLikeCredential } from './security/secret-scanner';
 import {
   RESEARCH_LOOP_LIMITS, enableLoop, evolveNext, initialLoop,
   recordIteration, stopLoop, traceReceipt, type LoopState,
@@ -37,12 +38,12 @@ export function createResearchLoopPanel(
     placeholder: 'Experiment plan — you run it yourself, outside AnF',
   });
   const score = h('input', {
-    type: 'number', min: 0, max: 100, value: 0, class: 'review-input',
+    type: 'number', min: 0, max: 100, step: 'any', class: 'review-input',
     'aria-label': 'Score you measured (0 to 100)',
   });
   const cost = h('input', {
-    type: 'number', min: 1, max: 100000, value: 10, class: 'review-input',
-    'aria-label': 'Cost in budget units',
+    type: 'number', min: 1, max: 100000, class: 'review-input',
+    'aria-label': 'Reported cost in budget units',
   });
 
   const render = (note: string) => {
@@ -52,7 +53,7 @@ export function createResearchLoopPanel(
   };
 
   const turnOn = h('button', { text: 'Turn on with these caps', type: 'button', onclick: () => {
-    const r = enableLoop(state, Number(maxIter.value) || 0, Number(budget.value) || 0);
+    const r = enableLoop(state, maxIter.valueAsNumber, budget.valueAsNumber);
     state = r.state;
     render(r.reason);
   } });
@@ -63,9 +64,12 @@ export function createResearchLoopPanel(
   const record = h('button', { text: 'Record iteration (I ran it myself)', type: 'button', onclick: () => {
     const r = recordIteration(state, {
       hypothesis: hypothesis.value, experiment: experiment.value,
-      score: Number(score.value), costUnits: Number(cost.value) || 0,
+      score: score.valueAsNumber, costUnits: cost.valueAsNumber,
     });
     state = r.state;
+    if (looksLikeCredential(hypothesis.value)) hypothesis.value = '';
+    if (looksLikeCredential(experiment.value)) experiment.value = '';
+    if (r.ok) { score.value = ''; cost.value = ''; }
     render(r.reason);
   } });
   const evolve = h('button', { text: 'Evolve next (draft only)', type: 'button', onclick: () => {
@@ -89,7 +93,7 @@ export function createResearchLoopPanel(
     h('h3', { text: 'Iteration (run by hand, outside AnF)' }),
     hypothesis, experiment,
     h('label', { class: 'hint' }, 'Score you measured (0–100)', score),
-    h('label', { class: 'hint' }, 'Cost (budget units)', cost),
+    h('label', { class: 'hint' }, 'Reported cost (budget units)', cost),
     h('div', { class: 'row' }, record, evolve, saveBtn),
     status, out);
 }
