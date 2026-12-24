@@ -609,6 +609,7 @@ pub fn run() {
             // shell_exec and app_control stay unregistered: any script in an AnF window could call them to run
             // arbitrary commands without a prompt. Re-add only behind an explicit per-command confirmation.
             kevo_system::system_stats,
+            kevo_system::battery_status_snapshot,
             kevo_system::diagnostics,
             kevo_system::open_installed_app,
             kevo_system::kevo_hardware_profile,

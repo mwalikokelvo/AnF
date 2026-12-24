@@ -70,6 +70,15 @@ export interface NativeSystemStats {
   disks: NativeDiskInfo[];
 }
 
+/** One native Windows battery snapshot; null means unsupported OS. */
+export interface NativeBatteryStatus {
+  batteryPresent: boolean | null;
+  levelPercent: number | null;
+  onAc: boolean | null;
+  charging: boolean | null;
+  remainingSeconds: number | null;
+}
+
 export const Bridge = {
   boot: () => call<BootInfo>("boot"),
 
@@ -106,6 +115,7 @@ export const Bridge = {
   kevoModelDevice: () => call<string>("kevo_model_device"),
   kevoMeasureIdleCpu: (seconds?: number) => call<number>("kevo_measure_idle_cpu", { seconds }),
   systemStats: () => call<NativeSystemStats>("system_stats"),
+  batteryStatus: () => callOrThrow<NativeBatteryStatus | null>("battery_status_snapshot"),
   kevoHudSet: (state: string, line?: string, level?: number) => call<void>("kevo_hud_set", { state, line, level }),
   kevoHudAnswer: (id: number | string, approved: boolean) => call<void>("kevo_hud_answer", { id, approved }),
   kevoAsk: (id: number, query: string, history: unknown[], model: string, tools?: unknown[], system?: string, memory?: string) =>
