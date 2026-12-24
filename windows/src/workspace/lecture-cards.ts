@@ -104,7 +104,13 @@ export function createLectureCardsPanel() {
     setTimeout(()=>URL.revokeObjectURL(url),30000);
     status.textContent='Download requested. In Anki, import as plain text (Tab, Basic).';
   });
-  new MutationObserver(records=>{if(!root.open||records.some(r=>r.oldValue!==null))reset(false);}).observe(root,{attributes:true,attributeFilter:['open'],attributeOldValue:true});
+  if(typeof MutationObserver==='function'){
+    new MutationObserver(records=>{if(!root.open||records.some(r=>r.oldValue!==null))reset(false);}).observe(root,{attributes:true,attributeFilter:['open'],attributeOldValue:true});
+  }else{
+    // Older DOM implementations still clear on toggles and before a user closes.
+    summary.addEventListener('click',()=>{if(root.open)reset(false);});
+    root.addEventListener('toggle',()=>reset(false));
+  }
   document.addEventListener('anf-view-changed',()=>reset());
   document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
   window.addEventListener('pagehide',()=>reset());
