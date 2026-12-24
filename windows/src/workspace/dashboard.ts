@@ -670,7 +670,6 @@ export function createDashboard(a:Adapter){
     }
     try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}
   });
-  const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
   // Real local notes for the watch desk / piles: the user's own drafts,
   // attached sources and daily-log history, exactly as stored here.
   const loadLocalNotes=async()=>{
@@ -687,9 +686,6 @@ export function createDashboard(a:Adapter){
     // Attached source names are counted by panels; source text is not passed.
     return {notes,totalNotes:Math.max(entries.length,notes.length)};
   };
-  const capture=button('Save to today’s log',()=>{if(working||!a.allowed())return;working=true;capture.disabled=true;const value=scratch.value;void a.capture(value).then(()=>{if(scratch.value===value){scratch.value='';try{localStorage.removeItem('coucou-quick-capture');}catch{}}state.textContent='Saved in '+dayName()+'.';void refresh();}).catch(e=>state.textContent=String(e).replace(/^Error: /,'')).finally(()=>{working=false;capture.disabled=false;});});
-  try{scratch.value=localStorage.getItem('coucou-quick-capture')||'';}catch{}
-  scratch.addEventListener('input',()=>{try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}});
   const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),createCommitmentPanel(a),tasks,kanban);
   const root=h('div',{class:'dashboard'},
     h('div',{class:'dashboard-heading'},
