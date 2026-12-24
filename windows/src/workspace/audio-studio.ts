@@ -11,6 +11,7 @@ import {readAudioMetadata,formatBadge} from './audio-metadata';
 
 import {spectralClean} from './audio-denoise';
 import {transcribeAudio,transcriptionToMarkdownNote} from './transcription';
+import {createLectureCardsPanel} from './lecture-cards';
 import {serializeM3u,parseM3u} from './m3u';
 import {createCapRecorderPanel} from './screen-recorder';
 import {createSupoclipPanel} from './video-clipper';
@@ -317,7 +318,9 @@ export function createAudioStudio(notify:(s:string)=>void,exportAudio?:(name:str
    'screen-clip': h('div', { class: 'audio-studio-panel', id: 'audio-panel-screen-clip', role: 'tabpanel', 'aria-labelledby': 'audio-tab-screen-clip', hidden: true }) as HTMLDivElement
  };
 
+ const lectureCards = createLectureCardsPanel();
  function selectTab(id: StudioTabId, focusTab = true) {
+   if(id!=='convert-transcode')lectureCards.reset();
    tabDefs.forEach(t => {
      const isSelected = t.id === id;
      const btn = tabButtons.find(b => (b.dataset?.tabId || b.getAttribute('data-tab-id')) === t.id);
@@ -385,7 +388,7 @@ export function createAudioStudio(notify:(s:string)=>void,exportAudio?:(name:str
      h('p', { text: 'Choose a noise-only section without speech. Gentle spectral subtraction reduces steady noise; strong or changing noise can leave artifacts.' }),
      h('div', { class: 'audio-controls' }, h('label', {}, profile, 'Use noise profile'), h('label', {}, 'Start (seconds) ', noiseStart), noiseLength, action('Use current position', () => { noiseStart.value = audio.currentTime.toFixed(1); })),
      h('div', { class: 'audio-controls' }, h('label', {}, 'Hum ', hum), h('label', {}, 'Sample rate ', rate), h('label', {}, 'Channels ', channels), action('Cache waveform', async () => { await decode(); report('Waveform cached for this track.'); }), cleanButton, exportButton, trimSilenceButton, normalizeLufsButton, undoEditButton, redoEditButton, rememberSpeedButton, clipDuration, clipButton, transcribeButton)
-   )
+   ), lectureCards.root
  );
 
  trackControls = Array.from(tabPanels['library-queue'].querySelectorAll<HTMLButtonElement>('.audio-track-fields button'));
