@@ -15,7 +15,7 @@ function eligible(note:WikiNote){
     if(!header)return null;
     const seen=new Set<string>();
     for(const line of header[1].split('\n')){
-      if(line.trim()&&!/^\s*[A-Za-z0-9_-]+:/.test(line))return null;
+      if(line.trim()&&!/^[A-Za-z0-9_-]+:/.test(line))return null;
       const m=/^\s*(status|sensitivity|approved|private|visibility)\s*:\s*(.*?)\s*$/i.exec(line);
       if(!m)continue;
       const key=m[1].toLowerCase(),val=m[2].replace(/^"(.*)"$/,'$1').toLowerCase();
@@ -24,6 +24,8 @@ function eligible(note:WikiNote){
       const valid:Record<string,string[]>={status:['draft','distilled','live','rejected'],sensitivity:['general','theology','identity','decision'],approved:['true','false'],private:['false'],visibility:['public','general']};
       if(!valid[key].includes(val))return null;
     }
+    // Unknown-only headers cannot establish the preview classification.
+    if(!seen.size)return null;
   }
   const item=inboxItemsForNote(note.name,note.draft)[0];
   if(item.status==='draft'||item.status==='rejected'||(item.sensitivity&&item.sensitivity!=='general'&&!item.approved))return null;

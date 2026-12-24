@@ -39,9 +39,15 @@ for(const width of [1280,390])for(const theme of ['light','dark']){
  const other=preview({...source,draft:'[[Harbor]] Goal: New'},target);
  const ambiguous=preview(source,[...target,{...target[0],id:'duplicate'}]);
  const malformed=preview({...source,draft:'---\n"status": draft\n---\n'+source.draft},target);
- return [other[0]?.status,ambiguous[0]?.status,malformed.length,JSON.stringify(target)===snapshot,absent[0]?.status,absent[0]?.existing.length,hidden.length,fenced.length,privateTarget[0]?.status];
+ const indentedSource=preview({...source,draft:'---\n status: draft\n---\n'+source.draft},target);
+ const indentedTarget=preview({...source,draft:'[[Harbor]] Status: Ready'},[{...target[0],draft:'---\n sensitivity: decision\n---\n'+target[0].draft}]);
+ const unknown=preview({...source,draft:'---\nunknown: maybe-private\n---\n'+source.draft},target);
+ const empty=preview({...source,draft:'---\n\n---\n'+source.draft},target);
+ const rejected=preview({...source,draft:'---\nstatus: rejected\n---\n'+source.draft},target);
+ const privateNote=preview({...source,draft:'---\nprivate: true\n---\n'+source.draft},target);
+ return [indentedSource.length,indentedTarget[0]?.status,indentedTarget[0]?.existing.length,unknown.length,empty.length,rejected.length,privateNote.length,other[0]?.status,ambiguous[0]?.status,malformed.length,JSON.stringify(target)===snapshot,absent[0]?.status,absent[0]?.existing.length,hidden.length,fenced.length,privateTarget[0]?.status];
  });
- assert.deepEqual(checks,['new-field','ambiguous',0,true,'unavailable',0,0,1,'unavailable']);
+ assert.deepEqual(checks,[0,'unavailable',0,0,0,0,0,'new-field','ambiguous',0,true,'unavailable',0,0,1,'unavailable']);
  await page.getByRole('button',{name:'Clear preview'}).click();assert.equal(await out.isVisible(),false);
  await page.evaluate(()=>hold=true);await start.click();await page.waitForFunction(()=>!!window.release);
  await page.evaluate(()=>{source={...source,draft:'changed'};release();hold=false});
