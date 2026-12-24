@@ -4,6 +4,7 @@ import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {createReviewPanel} from './review-panel';
 import {createWritingIntegrityPanel} from './writing-integrity-panel';
+import {createAiConsentPanel} from './ai-consent-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
@@ -584,6 +585,7 @@ export function createDashboard(a:Adapter){
     habits,
     createReviewPanel((md)=>a.capture(md),a.notify),
     createWritingIntegrityPanel((md)=>a.capture(md),a.notify),
+    createAiConsentPanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify),
     taskDrawer
   );
