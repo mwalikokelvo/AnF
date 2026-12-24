@@ -2928,3 +2928,27 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing kevo-sleep-timer.ts; common voice assistant timer status. Local only. Sources: Alexa timer queries.
 - Interview: none — read-only on existing timer.
 - Real example/taste: short reply "10 minutes left on the sleep timer."
+## Proposed by Grok research Dec 24 2026 (queue empty — waiting for claim)
+
+### Spoken current battery level
+- Outcome: Replies with the battery percent from the existing system query; unknown is stated clearly.
+- Pass/fail: On a synthetic 75% it replies "Battery is 75 percent."; no battery reports "Battery level unknown."; no write.
+- Research: Existing system info commands in jarvis-voice-agent.ts; common Alexa/Siri battery query. Local only. UNVERIFIED Tauri battery API. Sources: Alexa battery query, Siri battery status.
+- Interview: none — read-only on existing system data.
+- Real example/taste: the user's calm local control; short reply "Battery is 75 percent."
+
+### Spoken number of songs in the library
+- Outcome: Replies with the count from the Music Hub library; zero is stated.
+- Pass/fail: Synthetic library of 12 tracks: replies "You have 12 songs."; empty replies "You have no songs."; no write.
+- Research: Existing library list; no current count-only voice path. Common music assistant query. Local only. Sources: Spotify library count voice.
+- Interview: none — read-only.
+- Real example/taste: short reply "You have 12 songs in your library."
+
+### Spoken current artist of the playing track
+- Outcome: Replies with the artist from the current track metadata; none playing is stated.
+- Pass/fail: Synthetic track by "Test Artist": replies "This is by Test Artist."; no track replies "Nothing is playing."; no write.
+- Research: Existing music_play and track metadata; no current artist-only query. Spotify/Alexa "who is this". Local only.
+- Interview: none — read-only on existing metadata.
+- Real example/taste: short reply "This is by Test Artist."
+
+
