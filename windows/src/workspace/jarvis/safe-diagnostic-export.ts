@@ -24,7 +24,8 @@ export function safeDiagnosticSummary(value: unknown) {
   const stats = record(report.systemStats);
   const ramMb = (bytes: unknown) => {
     const valid = number(bytes, 1024 ** 5);
-    return valid === null ? null : Math.round(valid / 1024 ** 2);
+    // NativeSystemStats uses a zero byte count for an unavailable OS measurement.
+    return valid === null || valid === 0 ? null : Math.round(valid / 1024 ** 2);
   };
   const rows = Array.isArray(report.phase0Checks) ? report.phase0Checks.map(record) : [];
   const phase0Checks = Object.fromEntries(phaseNames.map(name => {

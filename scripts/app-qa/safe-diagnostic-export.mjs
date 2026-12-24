@@ -6,7 +6,7 @@ import {chromium} from 'playwright-core';
 const src=stripTypeScriptTypes(readFileSync(new URL('../../windows/src/workspace/jarvis/safe-diagnostic-export.ts',import.meta.url),'utf8'),{mode:'transform'});
 const css=['anf-design.css','workspace.css'].map(name=>readFileSync(new URL('../../windows/src/workspace/'+name,import.meta.url),'utf8')).join('\n');
 const privateText='PRIVATE_SYNTHETIC_SENTINEL';
-const report={result:'fail',version:'0.1.67',systemStats:{memoryTotalBytes:8589934592,cpuUsagePercent:42,hostName:privateText},wakeClips:{total:20,wakes:17},lookalikeClips:{total:10,falseWakes:2},phase0Checks:[{check:'timer',passed:false,details:privateText}],errors:[privateText]};
+const report={result:'fail',version:'0.1.67',systemStats:{memoryTotalBytes:8589934592,memoryAvailableBytes:0,memoryUsedBytes:0,cpuUsagePercent:0,hostName:privateText},wakeClips:{total:20,wakes:17},lookalikeClips:{total:10,falseWakes:2},phase0Checks:[{check:'timer',passed:false,details:privateText}],errors:[privateText]};
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/tmp/chromium'});
 try {
  for(const width of [1280,390]) for(const theme of ['light','dark']){
@@ -25,6 +25,7 @@ try {
   const id=await page.evaluate(()=>panel.begin());await page.evaluate(({id,report})=>panel.complete(id,report),{id,report});
   assert(!await dl.isDisabled());assert.equal(downloads,0);
   const bytes=await pre.textContent();assert.match(bytes,/"reportedSelfTest": "fail"/);assert(!bytes.includes(privateText));
+  assert.deepEqual(JSON.parse(bytes).reportedSystemSnapshot,{memoryTotalMb:8192,memoryAvailableMb:null,memoryUsedMb:null,cpuUsagePercent:0});
   for(const l of [summary,dl])assert((await l.boundingBox()).height>=44);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(process.env.SCREENSHOT_DIR)await root.screenshot({path:process.env.SCREENSHOT_DIR+'/safe-diagnostic-'+width+'-'+theme+'.png'});

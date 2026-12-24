@@ -45,3 +45,22 @@ test('invalid or missing fields remain unknown, never zero or a passed check',()
   assert(Object.values(summary.reportedTimingsMs).every(x=>x===null));
   assert(Object.values(summary.phase0Checks).every(x=>x===null));
 });
+
+test('native zero-byte measurements are unavailable but zero percentages, counts and timings are valid',()=>{
+  const summary=safeDiagnosticSummary({result:'pass',
+    systemStats:{memoryTotalBytes:0,memoryAvailableBytes:0,memoryUsedBytes:0,cpuUsagePercent:0},
+    wakeClips:{total:0,wakes:0},lookalikeClips:{total:0,falseWakes:0},backgroundClips:{total:0,falseWakes:0},
+    firstSpokenSentenceMs:0,bargeInStopDelayMs:0,modelCommandLatencies:{firstModelCommandMs:0}})!;
+  assert.deepEqual(summary.reportedSystemSnapshot,{
+    memoryTotalMb:null,memoryAvailableMb:null,memoryUsedMb:null,cpuUsagePercent:0,
+  });
+  assert.deepEqual(summary.reportedTimingsMs,{firstSpokenSentence:0,bargeInStop:0,firstModelCommand:0});
+  assert.deepEqual(summary.wakeClips,{total:0,wakes:0});
+  assert.deepEqual(summary.lookalikeClips,{total:0,falseWakes:0});
+  assert.deepEqual(summary.backgroundClips,{total:0,falseWakes:0});
+  const mixed=safeDiagnosticSummary({result:'pass',
+    systemStats:{memoryTotalBytes:8*1024**3,memoryAvailableBytes:0,memoryUsedBytes:4*1024**3,cpuUsagePercent:null}})!;
+  assert.deepEqual(mixed.reportedSystemSnapshot,{
+    memoryTotalMb:8192,memoryAvailableMb:null,memoryUsedMb:4096,cpuUsagePercent:null,
+  });
+});
