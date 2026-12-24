@@ -149,6 +149,28 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 23 2026) Spoken current minute: voice "what minute is it" reports the current minute.
+  - Outcome: Replies with the minute from the system clock.
+  - Pass/fail: On a known time it matches; no write.
+  - Research: Existing tell_time; no minute-only form. Local only.
+  - Interview: none.
+  - Real example/taste: short "It is minute 42, sir."
+
+- (Grok Builder, Dec 23 2026) Spoken current hour: voice "what hour is it" reports the current hour.
+  - Outcome: Replies with the hour from the system clock.
+  - Pass/fail: On a known time it matches; no write.
+  - Research: Existing time commands. Local only.
+  - Interview: none.
+  - Real example/taste: short "It is hour 15, sir."
+
+- (Grok Builder, Dec 23 2026) Spoken current second: voice "what second is it" reports the current second.
+  - Outcome: Replies with the second from the system clock.
+  - Pass/fail: On a known time it matches; no write.
+  - Research: Existing time commands. Local only.
+  - Interview: none.
+  - Real example/taste: short "It is second 30, sir."
+
+
 - (Grok Builder, Dec 23 2026) Spoken current battery level: voice "what is the battery" or "how much battery" reports the system battery percentage if available.
   - Outcome: Replies with the battery percent from the existing system query; unknown is stated clearly.
   - Pass/fail: On a synthetic 75% it replies "Battery is 75 percent."; no battery reports "Battery level unknown."; no write.
