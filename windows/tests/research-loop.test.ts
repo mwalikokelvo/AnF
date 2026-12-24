@@ -1,0 +1,100 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  bestIteration, enableLoop, evolveNext, initialLoop, recordIteration,
+  remainingUnits, stopLoop, traceReceipt,
+} from '../src/workspace/research-loop.js';
+
+const on = (iters = 5, budget = 50) => enableLoop(initialLoop(), iters, budget).state;
+const rec = (s: ReturnType<typeof on>, score: number, cost = 10, hyp = 'Synthetic hypothesis') =>
+  recordIteration(s, { hypothesis: hyp, experiment: 'Synthetic plan, run by hand', score, costUnits: cost });
+
+describe('research loop', () => {
+  test('off by default: recording refuses until caps are set', () => {
+    const s = initialLoop();
+    assert.equal(s.enabled, false);
+    const r = rec(s, 50);
+    assert.equal(r.ok, false);
+    assert.match(r.reason, /off \(default\)/);
+  });
+
+  test('caps are required and bounded — no uncapped loop', () => {
+    assert.equal(enableLoop(initialLoop(), 0, 50).ok, false);
+    assert.equal(enableLoop(initialLoop(), 21, 50).ok, false);
+    assert.equal(enableLoop(initialLoop(), 5, 0).ok, false);
+    assert.equal(enableLoop(initialLoop(), 5.5, 50).ok, false);
+    assert.equal(on().enabled, true);
+  });
+
+  test('hypothesis → experiment → score records and spends budget', () => {
+    const r = rec(on(), 40);
+    assert.equal(r.ok, true);
+    assert.equal(r.state.iterations.length, 1);
+    assert.equal(remainingUnits(r.state), 40);
+    assert.equal(bestIteration(r.state)?.score, 40);
+  });
+
+  test('empty hypothesis/experiment and out-of-range score refuse', () => {
+    assert.equal(recordIteration(on(), { hypothesis: ' ', experiment: 'x', score: 1, costUnits: 1 }).ok, false);
+    assert.equal(recordIteration(on(), { hypothesis: 'x', experiment: '', score: 1, costUnits: 1 }).ok, false);
+    assert.equal(rec(on(), 101).ok, false);
+    assert.equal(rec(on(), -1).ok, false);
+    assert.equal(rec(on(), 50, 0).ok, false);
+  });
+
+  test('iteration cap stops the loop and keeps the trace', () => {
+    let s = on(2, 100);
+    s = rec(s, 10).state;
+    const last = rec(s, 20);
+    assert.equal(last.ok, true);
+    assert.equal(last.state.enabled, false);
+    assert.equal(last.state.stopped, 'iteration-cap');
+    const extra = rec(last.state, 30);
+    assert.equal(extra.ok, false);
+    assert.equal(extra.state.iterations.length, 2, 'nothing recorded past the cap');
+  });
+
+  test('budget cap: a cost that would overspend stops, records nothing', () => {
+    let s = on(5, 25);
+    s = rec(s, 10, 20).state;
+    const r = rec(s, 90, 10);
+    assert.equal(r.ok, false);
+    assert.equal(r.state.stopped, 'budget-cap');
+    assert.equal(r.state.spentUnits, 20, 'nothing overspent');
+    assert.equal(r.state.iterations.length, 1);
+    assert.match(r.reason, /budget cap/);
+  });
+
+  test('evolve-next: keep on rise, refine on flat, pivot on fall, done at cap', () => {
+    let s = on(5, 100);
+    assert.equal(evolveNext(s).kind, 'start');
+    s = rec(s, 40).state;
+    assert.equal(evolveNext(s).kind, 'refine');
+    s = rec(s, 60).state;
+    const keep = evolveNext(s);
+    assert.equal(keep.kind, 'keep');
+    assert.match(keep.draft, /Synthetic hypothesis/);
+    s = rec(s, 60).state;
+    assert.equal(evolveNext(s).kind, 'refine');
+    s = rec(s, 30).state;
+    const pivot = evolveNext(s);
+    assert.equal(pivot.kind, 'pivot');
+    assert.match(pivot.why, /iteration 2/);
+    const done = evolveNext(stopLoop(s));
+    assert.equal(done.kind, 'done');
+    assert.equal(done.draft, '');
+  });
+
+  test('trace receipt shows caps, spend, table, and the no-exec honesty line', () => {
+    let s = on(3, 50);
+    s = rec(s, 40, 10, 'A | pipe hypothesis').state;
+    s = rec(s, 55, 10).state;
+    const receipt = traceReceipt(s, '2026-12-23');
+    assert.match(receipt, /Caps: 3 iterations · 50 budget units/);
+    assert.match(receipt, /Spent: 20 units · remaining 30/);
+    assert.match(receipt, /Best: iteration 2, score 55/);
+    assert.match(receipt, /A \\\| pipe hypothesis/, 'pipes escaped in the table');
+    assert.match(receipt, /No experiment was executed by AnF and no cloud service was called/);
+    assert.match(receipt, /Evolve next \(keep\)/);
+  });
+});

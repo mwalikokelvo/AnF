@@ -1,0 +1,95 @@
+/**
+ * Research loop panel (dashboard). Off by default; turning it on needs
+ * an iteration cap and a budget cap. The user writes a hypothesis and
+ * an experiment plan, runs anything themselves outside AnF, then
+ * records score and cost by hand. "Evolve next" drafts the next
+ * hypothesis from the recorded scores. This panel executes nothing
+ * and calls no cloud service.
+ */
+import { h } from '../views/dom';
+import {
+  RESEARCH_LOOP_LIMITS, enableLoop, evolveNext, initialLoop,
+  recordIteration, stopLoop, traceReceipt, type LoopState,
+} from './research-loop';
+
+export function createResearchLoopPanel(
+  save: (md: string) => Promise<void>,
+  notify: (t: string) => void,
+) {
+  let state: LoopState = initialLoop();
+  const status = h('p', { role: 'status', class: 'hint' });
+  const out = h('pre', { class: 'review-output research-loop-output', hidden: true });
+
+  const maxIter = h('input', {
+    type: 'number', min: 1, max: 20, value: 5, class: 'review-input',
+    'aria-label': 'Iteration cap (1 to 20)',
+  });
+  const budget = h('input', {
+    type: 'number', min: 1, max: 100000, value: 50, class: 'review-input',
+    'aria-label': 'Budget cap in units',
+  });
+  const hypothesis = h('input', {
+    type: 'text', class: 'review-input', 'aria-label': 'Hypothesis',
+    placeholder: 'Hypothesis — what you expect, and why',
+  });
+  const experiment = h('input', {
+    type: 'text', class: 'review-input', 'aria-label': 'Experiment plan (you run it yourself, outside AnF)',
+    placeholder: 'Experiment plan — you run it yourself, outside AnF',
+  });
+  const score = h('input', {
+    type: 'number', min: 0, max: 100, value: 0, class: 'review-input',
+    'aria-label': 'Score you measured (0 to 100)',
+  });
+  const cost = h('input', {
+    type: 'number', min: 1, max: 100000, value: 10, class: 'review-input',
+    'aria-label': 'Cost in budget units',
+  });
+
+  const render = (note: string) => {
+    out.textContent = traceReceipt(state, new Date().toISOString().slice(0, 10));
+    out.hidden = false;
+    status.textContent = note;
+  };
+
+  const turnOn = h('button', { text: 'Turn on with these caps', type: 'button', onclick: () => {
+    const r = enableLoop(state, Math.floor(Number(maxIter.value) || 0), Math.floor(Number(budget.value) || 0));
+    state = r.state;
+    render(r.reason);
+  } });
+  const turnOff = h('button', { text: 'Stop loop', type: 'button', onclick: () => {
+    state = stopLoop(state);
+    render('Stopped by you. Trace kept; nothing was running.');
+  } });
+  const record = h('button', { text: 'Record iteration (I ran it myself)', type: 'button', onclick: () => {
+    const r = recordIteration(state, {
+      hypothesis: hypothesis.value, experiment: experiment.value,
+      score: Number(score.value), costUnits: Math.floor(Number(cost.value) || 0),
+    });
+    state = r.state;
+    render(r.reason);
+  } });
+  const evolve = h('button', { text: 'Evolve next (draft only)', type: 'button', onclick: () => {
+    const s = evolveNext(state);
+    if (s.draft) hypothesis.value = s.draft;
+    render(`Evolve next (${s.kind}): ${s.why}${s.draft ? ' Draft placed in the hypothesis box — edit it before recording.' : ''}`);
+  } });
+  const saveBtn = h('button', { text: 'Save trace receipt to today’s log', type: 'button', onclick: () => {
+    if (out.hidden || !out.textContent) { render('Turn it on or record an iteration first — receipt shown above.'); return; }
+    void save('\n\n' + out.textContent).then(() => notify('Research loop trace saved to today’s log.'))
+      .catch((e) => { status.textContent = String(e); });
+  } });
+
+  return h('details', { class: 'dashboard-task-drawer review-panel research-loop-panel' },
+    h('summary', { text: 'Research loop — hypothesis → experiment → score → evolve, off by default' }),
+    h('p', { class: 'hint research-loop-limits', text: RESEARCH_LOOP_LIMITS }),
+    h('h3', { text: 'Caps (required before anything records)' }),
+    h('label', { class: 'hint' }, 'Iteration cap', maxIter),
+    h('label', { class: 'hint' }, 'Budget cap (units)', budget),
+    h('div', { class: 'row' }, turnOn, turnOff),
+    h('h3', { text: 'Iteration (run by hand, outside AnF)' }),
+    hypothesis, experiment,
+    h('label', { class: 'hint' }, 'Score you measured (0–100)', score),
+    h('label', { class: 'hint' }, 'Cost (budget units)', cost),
+    h('div', { class: 'row' }, record, evolve, saveBtn),
+    status, out);
+}
