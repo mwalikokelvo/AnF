@@ -2905,3 +2905,12 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing system queries. Common desktop assistant. UNVERIFIED Tauri window API.
 - Interview: none — read-only.
 - Real example/taste: short reply "The focused window is AnF."
+
+## Proposed by Grok research Dec 24 2026 evening (queue empty — waiting for claim)
+
+### Spoken current system volume level
+- Outcome: Replies with the current system or app volume percentage if available; unavailable stated clearly.
+- Pass/fail: Synthetic known volume 50 reports "Volume is 50 percent."; none reports not available; no write.
+- Research: Existing volume controls in music hub or system; common voice assistant "what's the volume". Local only. Sources: Siri/Alexa volume queries, Windows volume API, macOS.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "Volume is 50 percent."
