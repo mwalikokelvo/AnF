@@ -5,6 +5,8 @@ import {
   clearJarvisHistory,
   formatJarvisHistoryForPrompt,
   getJarvisHistory,
+  selectJarvisSession,
+  JARVIS_SESSION_IDLE_MS,
   healHistory,
   rememberFact,
   listFacts,
@@ -200,5 +202,39 @@ describe('Kevo conversational memory', () => {
     assert.match(prompt, /# Verified Lessons/);
     assert.match(prompt, /\[music\] Cue: user asks to play youtube link/);
     assert.match(prompt, /Evidence: stripTrackingParams test passes cleanly/);
+  });
+});
+
+describe('Kevo active conversation memory', () => {
+  const now = 5_000_000;
+  const pair = (at: number, text = 'synthetic'): JarvisTurn[] => [
+    { role: 'user', text: text + ' question', at },
+    { role: 'assistant', text: text + ' reply', at: at + 1 },
+  ];
+  it('keeps only the newest contiguous completed pairs across the idle boundary', () => {
+    const old = pair(now - JARVIS_SESSION_IDLE_MS - 20);
+    const fresh = pair(now - 10);
+    const all = [...old, ...fresh];
+    assert.deepEqual(selectJarvisSession(all, now), fresh);
+    assert.deepEqual(all, [...old, ...fresh]);
+    assert.deepEqual(selectJarvisSession(pair(now - JARVIS_SESSION_IDLE_MS - 1), now), []);
+    assert.deepEqual(selectJarvisSession(pair(now - JARVIS_SESSION_IDLE_MS), now), pair(now - JARVIS_SESSION_IDLE_MS));
+  });
+  it('does not skip invalid, incomplete, future or backwards turns', () => {
+    const fresh = pair(now - 10);
+    assert.deepEqual(selectJarvisSession([...fresh, { role: 'user', text: 'unfinished', at: now }], now), []);
+    assert.deepEqual(selectJarvisSession(pair(now), now), []);
+    assert.deepEqual(selectJarvisSession([fresh[1], fresh[0]], now), []);
+    assert.deepEqual(selectJarvisSession([{ ...fresh[0], at: NaN }, fresh[1]], now), []);
+    assert.deepEqual(selectJarvisSession([{ ...fresh[0], at: now }, fresh[1]], now), []);
+    assert.deepEqual(selectJarvisSession([...pair(now - 2), ...fresh], now), fresh);
+  });
+  it('caps turn count and character budget without cutting or skipping pairs', () => {
+    const all = Array.from({ length: 6 }, (_, i) => pair(now - 20 + i * 2)).flat();
+    assert.deepEqual(selectJarvisSession(all, now), all.slice(-8));
+    const huge = pair(now - 10, 'x'.repeat(7000));
+    assert.deepEqual(selectJarvisSession([...pair(now - 20), ...huge], now), []);
+    const large = pair(now - 10, 'x'.repeat(3990));
+    assert.deepEqual(selectJarvisSession([...pair(now - 20, 'y'.repeat(3990)), ...large], now), large);
   });
 });

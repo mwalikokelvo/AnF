@@ -4,6 +4,9 @@ import { JARVIS_VOICE_PACK, getSelectedVoiceId, setSelectedVoiceId, getSelectedV
 import { JarvisVoiceAgent, parseVolumeRequest, isWeatherRequest, weatherPlace, placeReply, fetchWeather, parseWeatherSwitch, splitRequests, type VolumeRequest } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { JarvisVoiceListener } from '../src/workspace/jarvis/voice/jarvis-voice-listener';
 
+import { appendJarvisTurn, clearJarvisHistory, getJarvisHistory, JARVIS_SESSION_IDLE_MS, type JarvisTurn } from '../src/workspace/jarvis/voice/jarvis-memory';
+import { evalRecordCount, exportEvalRecordsJson } from '../src/workspace/eval-case-store';
+
 describe('Kevo Voice Pack & Profiles', () => {
   it('loads voice pack items including all user provided voices', () => {
     assert.ok(JARVIS_VOICE_PACK.length >= 12, 'contains all voice files');
@@ -560,5 +563,84 @@ describe('Kevo approval voice answers (H.4b)', () => {
     assert.equal(answeredId, 102);
     assert.equal(answeredApproved, false);
     assert.equal(agent.getPendingApproval(), null);
+  });
+});
+
+describe('Active conversation history in the actual voice agent', () => {
+  it('uses recent context only, retries repeated replies without erasing memory and fences stale corrections', async () => {
+    const originalNow = Date.now;
+    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    } });
+    let now = 5_000_000;
+    Date.now = () => now;
+    const histories: JarvisTurn[][] = [];
+    let answer = 'A synthetic answer.';
+    const agent = new JarvisVoiceAgent({ switchView: () => {}, askAI: async (_query, options) => {
+      assert.ok(options); histories.push(options.history);
+      return answer;
+    } });
+    try {
+      clearJarvisHistory();
+      appendJarvisTurn('user', 'Old seed question.');
+      appendJarvisTurn('assistant', answer);
+      now += JARVIS_SESSION_IDLE_MS;
+      const prior = await agent.processVoiceInput('repeat that');
+      assert.equal(prior.speechReply, answer);
+      assert.deepEqual(histories, []);
+      // Same reply after idle must not trigger the duplicate-answer retry.
+      await agent.processVoiceInput("That's wrong");
+      assert.deepEqual(histories, [[]]);
+      assert.equal(evalRecordCount(), 0);
+      assert.equal(getJarvisHistory().length, 4);
+
+      now += 1;
+      answer = 'A revised synthetic answer.';
+      await agent.processVoiceInput("That's wrong");
+      assert.equal(histories[1].length, 2);
+      assert.equal(evalRecordCount(), 1);
+      assert.equal(JSON.parse(exportEvalRecordsJson()).records[0].input, "That's wrong");
+
+      now += 1;
+      await agent.processVoiceInput('What about another seed?');
+      assert.equal(histories.length, 4); // recent same answer triggered a fresh retry
+      assert.deepEqual(histories[3], []);
+      assert.equal(getJarvisHistory().length, 6); // no automatic history erasure
+      assert.ok(getJarvisHistory().some(t => t.text === 'Old seed question.'));
+      const repeated = await agent.processVoiceInput('repeat that');
+      assert.notEqual(repeated.speechReply, 'I have not said anything yet.');
+      assert.equal(histories.length, 4);
+    } finally {
+      agent.dispose();
+      clearJarvisHistory();
+      Date.now = originalNow;
+      if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    }
+  });
+  it('does not send a half-pair when the active history character cap is reached', async () => {
+    clearJarvisHistory();
+    appendJarvisTurn('user', 'x'.repeat(4000));
+    appendJarvisTurn('assistant', 'y'.repeat(4000));
+    appendJarvisTurn('user', 'a'.repeat(4000));
+    appendJarvisTurn('assistant', 'b'.repeat(4000));
+    const histories: JarvisTurn[][] = [];
+    const agent = new JarvisVoiceAgent({ switchView: () => {}, askAI: async (_query, options) => {
+      assert.ok(options); histories.push(options.history);
+      return 'A different synthetic answer.';
+    } });
+    try {
+      await agent.processVoiceInput('What about the seed?');
+      assert.equal(histories.length, 1);
+      assert.deepEqual(histories[0].map(t => t.text), ['a'.repeat(4000), 'b'.repeat(4000)]);
+      assert.equal(getJarvisHistory().length, 6);
+    } finally {
+      agent.dispose();
+      clearJarvisHistory();
+    }
   });
 });

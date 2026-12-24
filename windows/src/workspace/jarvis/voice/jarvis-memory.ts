@@ -152,6 +152,43 @@ export function getJarvisHistory(limit = MAX_TURNS): JarvisTurn[] {
   return memory.slice(-limit);
 }
 
+// The active AI conversation is only a view of saved history. Explicit recall
+// and repeat still use the existing history; an idle gap never deletes it.
+export const JARVIS_SESSION_IDLE_MS = 30 * 60 * 1000;
+const SESSION_MAX_TURNS = 8;
+const SESSION_MAX_CHARS = 12_000;
+
+export function selectJarvisSession(turns: readonly JarvisTurn[], now = Date.now()): JarvisTurn[] {
+  const validTime = (at: number) => Number.isSafeInteger(at) && at > 0;
+  if (!validTime(now)) return [];
+  const session: JarvisTurn[] = [];
+  let nextAt = now;
+  let chars = 0;
+  for (let i = turns.length - 1; i > 0 && session.length < SESSION_MAX_TURNS; i -= 2) {
+    const reply = turns[i];
+    const question = turns[i - 1];
+    if (reply?.role !== 'assistant' || question?.role !== 'user' ||
+        typeof reply.text !== 'string' || typeof question.text !== 'string' ||
+        !reply.text.trim() || !question.text.trim() ||
+        !validTime(reply.at) || !validTime(question.at) ||
+        reply.at > nextAt || question.at > reply.at ||
+        nextAt - reply.at >= JARVIS_SESSION_IDLE_MS ||
+        reply.at - question.at >= JARVIS_SESSION_IDLE_MS) break;
+    // Conservative UTF-16 character budget, not a claimed token estimate.
+    // Include room for each role label/separator; keep a whole pair or none.
+    const pairChars = question.text.length + reply.text.length + 32;
+    if (chars + pairChars > SESSION_MAX_CHARS) break;
+    session.unshift({ ...question }, { ...reply });
+    chars += pairChars;
+    nextAt = question.at;
+  }
+  return session;
+}
+
+export function getJarvisSession(now = Date.now()): JarvisTurn[] {
+  return selectJarvisSession(memory, now);
+}
+
 export function clearJarvisHistory(): void {
   memory = [];
   persistTurns();
