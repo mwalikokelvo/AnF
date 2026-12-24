@@ -40,6 +40,7 @@ describe('research loop', () => {
     assert.equal(rec(on(), 101).ok, false);
     assert.equal(rec(on(), -1).ok, false);
     assert.equal(rec(on(), 50, 0).ok, false);
+    assert.equal(rec(on(), 50, 10.9).ok, false, 'fractional cost refused, never rounded down');
   });
 
   test('iteration cap stops the loop and keeps the trace', () => {
@@ -87,13 +88,13 @@ describe('research loop', () => {
 
   test('trace receipt shows caps, spend, table, and the no-exec honesty line', () => {
     let s = on(3, 50);
-    s = rec(s, 40, 10, 'A | pipe hypothesis').state;
+    s = rec(s, 40, 10, 'A | pipe \\ backslash hypothesis').state;
     s = rec(s, 55, 10).state;
     const receipt = traceReceipt(s, '2026-12-23');
     assert.match(receipt, /Caps: 3 iterations · 50 budget units/);
     assert.match(receipt, /Spent: 20 units · remaining 30/);
     assert.match(receipt, /Best: iteration 2, score 55/);
-    assert.match(receipt, /A \\\| pipe hypothesis/, 'pipes escaped in the table');
+    assert.ok(receipt.includes('A '+String.fromCharCode(92)+'| pipe '+String.fromCharCode(92,92)+' backslash hypothesis'), 'pipes and backslashes escaped');
     assert.match(receipt, /No experiment was executed by AnF and no cloud service was called/);
     assert.match(receipt, /Evolve next \(keep\)/);
   });

@@ -52,7 +52,7 @@ export function createResearchLoopPanel(
   };
 
   const turnOn = h('button', { text: 'Turn on with these caps', type: 'button', onclick: () => {
-    const r = enableLoop(state, Math.floor(Number(maxIter.value) || 0), Math.floor(Number(budget.value) || 0));
+    const r = enableLoop(state, Number(maxIter.value) || 0, Number(budget.value) || 0);
     state = r.state;
     render(r.reason);
   } });
@@ -63,7 +63,7 @@ export function createResearchLoopPanel(
   const record = h('button', { text: 'Record iteration (I ran it myself)', type: 'button', onclick: () => {
     const r = recordIteration(state, {
       hypothesis: hypothesis.value, experiment: experiment.value,
-      score: Number(score.value), costUnits: Math.floor(Number(cost.value) || 0),
+      score: Number(score.value), costUnits: Number(cost.value) || 0,
     });
     state = r.state;
     render(r.reason);

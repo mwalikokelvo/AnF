@@ -208,7 +208,7 @@ export function traceReceipt(state: LoopState, date: string): string {
     lines.push('| # | Hypothesis | Experiment (run by hand, outside AnF) | Score | Cost |');
     lines.push('|---|---|---|---|---|');
     for (const it of state.iterations) {
-      const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ');
+      const cell = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ');
       lines.push(`| ${it.n} | ${cell(it.hypothesis)} | ${cell(it.experiment)} | ${it.score} | ${it.costUnits} |`);
     }
   }
