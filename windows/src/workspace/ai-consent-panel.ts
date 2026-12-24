@@ -1,7 +1,7 @@
 /**
  * AI consent / budget / health panel (dashboard). Off by default;
  * turning it on records a named scope first, demo jobs reserve
- * against a monthly cap and pause at the cap or on a >3x overrun,
+ * against a demo session cap and pause at the cap or on a >3x overrun,
  * and the health list shows supplied synthetic signals with unknown
  * kept unknown. This panel calls no provider and sends nothing.
  */
@@ -68,7 +68,7 @@ export function createAiConsentPanel(
     render(r.reason);
   } });
   const cancelBtn = h('button', { text: 'Cancel oldest demo reservation', type: 'button', onclick: () => {
-    if (!state.outstanding) { render('No active demo reservation to cancel.'); return; }
+    if (!state.outstanding.length) { render('No active demo reservation to cancel.'); return; }
     const r = cancelReservation(state, state.outstanding[0]!); state = r.state; render(r.reason);
   } });
   const resumeBtn = h('button', { text: 'Resume after pause (my decision)', type: 'button', onclick: () => {

@@ -125,7 +125,7 @@ describe('AI consent / budget / health', () => {
    assert.equal(eligibleText('unknown' as never,'SECRET',3),''); assert.equal(eligibleText('before-my-place','SECRET',Infinity),'');
    const over=settle(r.state,r.reservation,150).state; assert.equal(over.spentCents,150); assert.equal(over.paused,'overrun-needs-decision'); assert.equal(resume(over).ok,false);
    const bigger=grantConsent(over,'local-only','synthetic',false,200); assert.equal(bigger.state.paused,'overrun-needs-decision'); assert.equal(resume(bigger.state).ok,true);
-   assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/session-only/); assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/no provider was called/);
+   assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/session-only/); assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/Only explicitly saving the receipt writes a synthetic summary to your local log/); assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/no provider was called/);
  });
 
  test('multiple reachable FIFO reservations retain exact identity, release and charges',()=>{
@@ -159,7 +159,7 @@ class DemoNode {
  scope.value='before-my-place'; button('Turn on').events.click(); button('reserve a 40c').events.click(); assert.match(status.textContent,/After-place text excluded/);
  scope.value='whole-document';cap.value='1';button('Turn on').events.click();assert.match(out.textContent,/Demo session cap: 100c · spent 0c · reserved 40c/);
  button('reserve a 40c').events.click(); assert.match(out.textContent,/reserved 80c/); button('Cancel oldest').events.click(); assert.match(out.textContent,/reserved 40c/);
- button('Cancel oldest').events.click(); assert.match(out.textContent,/reserved 0c/);cap.value='100';ack.checked=true;button('Turn on').events.click();button('reserve a 40c').events.click();assert.match(status.textContent,/Whole synthetic document eligible/);assert.doesNotMatch(status.textContent,/excluded/);
+ button('Cancel oldest').events.click(); assert.match(out.textContent,/reserved 0c/);button('Cancel oldest').events.click();assert.match(status.textContent,/No active demo reservation to cancel/);cap.value='100';ack.checked=true;button('Turn on').events.click();button('reserve a 40c').events.click();assert.match(status.textContent,/Whole synthetic document eligible/);assert.doesNotMatch(status.textContent,/excluded/);
  button('Turn off').events.click();assert.match(out.textContent,/reserved 0c/);button('settle at 150c').events.click();assert.match(out.textContent,/spent 0c/);assert.equal(writes,0);
  }finally{Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:original});}
  });

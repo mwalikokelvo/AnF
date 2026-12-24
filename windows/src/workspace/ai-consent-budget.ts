@@ -23,7 +23,7 @@ export const AI_SCOPE_LABELS: Record<AiScope, string> = {
 export const AI_CONSENT_LIMITS =
   'Off by default. Nothing is sent anywhere by this panel: it records ' +
   'consent scope, simulates a session-only budget cap, and displays unchecked health ' +
-  'signals. Reloading resets this demo; no provider, spend, connection or persistence. A real provider call would still need its own ' +
+  'signals. Reloading resets consent and budget state; no provider, actual spend or connection. Only explicitly saving the receipt writes a synthetic summary to your local log. A real provider call would still need its own ' +
   'connection, and whole-document scope means the full text would leave ' +
   'this device — that warning must be acknowledged before consent counts.';
 
