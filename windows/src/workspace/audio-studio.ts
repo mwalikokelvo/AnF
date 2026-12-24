@@ -20,7 +20,7 @@ import './audio-studio.css';
 
 
 
-export function createAudioStudio(notify:(s:string)=>void,exportAudio?:(name:string,blob:Blob)=>Promise<void>,nativeConvert?:{convert:(id:string,blob:Blob,format:string,preset:string)=>Promise<string>;cancel:(id:string)=>Promise<void>},beforePlay?:()=>Promise<void>,saveNote?:(name:string,content:string)=>Promise<void>){
+export function createAudioStudio(notify:(s:string)=>void,exportAudio?:(name:string,blob:Blob)=>Promise<void>,nativeConvert?:{convert:(id:string,blob:Blob,format:string,preset:string)=>Promise<string>;cancel:(id:string)=>Promise<void>},beforePlay?:()=>Promise<void>,saveNote?:(name:string,content:string)=>Promise<void>,exportText?:(name:string,text:string,mime:string)=>void){
 
  const library=audioLibrary(),audio=new Audio();audio.preload='metadata';
 
@@ -318,7 +318,7 @@ export function createAudioStudio(notify:(s:string)=>void,exportAudio?:(name:str
    'screen-clip': h('div', { class: 'audio-studio-panel', id: 'audio-panel-screen-clip', role: 'tabpanel', 'aria-labelledby': 'audio-tab-screen-clip', hidden: true }) as HTMLDivElement
  };
 
- const lectureCards = createLectureCardsPanel();
+ const lectureCards = createLectureCardsPanel(exportText);
  function selectTab(id: StudioTabId, focusTab = true) {
    if(id!=='convert-transcode')lectureCards.reset();
    tabDefs.forEach(t => {
@@ -466,7 +466,7 @@ export function createAudioStudio(notify:(s:string)=>void,exportAudio?:(name:str
  document.addEventListener('anf-audio-library-changed',()=>void refresh().catch(e=>report(String(e))));
  document.addEventListener('visibilitychange',()=>{if(document.hidden)saveState();});window.addEventListener('pagehide',()=>{saveState();audio.pause();URL.revokeObjectURL(originalUrl);URL.revokeObjectURL(cleanedUrl);URL.revokeObjectURL(coverUrl);void context?.close();});
 
- return {root,stop,tracks:()=>queueTracks(),repeat:()=>state.repeat,hideDock:()=>{dock.hidden=true;if('mediaSession' in navigator){navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';}}};
+ return {root,stop,clearLectureCard:lectureCards.reset,tracks:()=>queueTracks(),repeat:()=>state.repeat,hideDock:()=>{dock.hidden=true;if('mediaSession' in navigator){navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';}}};
 
 }
 
