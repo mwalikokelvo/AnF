@@ -38,6 +38,7 @@ import { createKevoLog, type KevoLogStore } from './kevo-log';
 import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
 import { Bridge } from '../../core/bridge';
 import { runKevoSelfTest } from './kevo-selftest';
+import { createSafeDiagnosticExport } from './safe-diagnostic-export';
 import { loadReadingQueue } from '../article-publishing';
 
 export interface JarvisCommandDeskOptions {
@@ -823,7 +824,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   };
 
   // "Run self-test" button on the Kevo screen (Phase 0 step 0.4b)
+  const safeDiagnostic = createSafeDiagnosticExport();
   const btnRunSelfTest = makeBtn('Run self-test', '', async () => {
+    if (btnRunSelfTest.disabled) return;
+    const diagnosticRun = safeDiagnostic.begin();
     btnRunSelfTest.disabled = true;
     speechStatusEl.textContent = 'Running self-test...';
     try {
@@ -836,17 +840,20 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         appVersion: await resolveAppVersion(),
         onProgress: (step) => { speechStatusEl.textContent = step; },
       });
+      safeDiagnostic.complete(diagnosticRun, report);
       if (options?.voiceActionContext) options.voiceActionContext.dryRun = false;
       speechStatusEl.textContent = `Self-test complete: ${report.result}`;
       hud.pulseMessage(`Self-test complete: ${report.result}`);
     } catch (err) {
+      safeDiagnostic.fail(diagnosticRun);
       speechStatusEl.textContent = `Self-test error: ${String(err)}`;
     } finally {
+      if (options?.voiceActionContext) options.voiceActionContext.dryRun = false;
       btnRunSelfTest.disabled = false;
     }
   });
 
-  voiceBar.append(btnRunSelfTest, onlineToggle, voiceEngineIndicator, speechStatusEl);
+  voiceBar.append(btnRunSelfTest, onlineToggle, voiceEngineIndicator, speechStatusEl, safeDiagnostic.root);
 
   // When launched with --kevo-selftest, start listening in dry-run, execute the self-test, and quit
   void Bridge.isKevoSelftest().then(async (selftestActive) => {
@@ -1089,6 +1096,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   root.append(hud.root, typeBox, voiceBar, actionSection, memorySection, scheduleSection, team);
 
   function destroy(): void {
+    safeDiagnostic.dispose();
     kevoLinkBus.setCommandHandler(async () => {});
     kevoLinkBus.setApprovalHandler(() => {});
     listener.stop();
