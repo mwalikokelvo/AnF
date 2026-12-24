@@ -1308,14 +1308,15 @@ export class JarvisVoiceAgent {
     }
 
     // Spoken progress percent: "how far into the song am I" or "what percent of this song is done".
-    if (/^(?:how far into the song am i|what percent of this song is done|how much of the song is done)$/i.test(text.trim())) {
+    if (/^(?:how far into the song am i|what percent of this song is done|how much of the song is done|what percent played)$/i.test(text.trim())) {
       if (!this.context.getCurrentTrack) return { handled: true, actionName: 'track_progress_percent', speechReply: 'Progress needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
       const track = this.context.getCurrentTrack();
       if (!track || !track.duration || track.position === undefined) {
-        return { handled: true, actionName: 'track_progress_percent', speechReply: 'Nothing is playing, or progress is unknown.', status: 'success', verified: true };
+        return { handled: true, actionName: 'track_progress_percent', speechReply: 'Nothing is playing.', status: 'success', verified: true };
       }
       const pct = Math.round((track.position / track.duration) * 100);
-      return { handled: true, actionName: 'track_progress_percent', speechReply: `You are ${pct} percent through this song.`, status: 'success', verified: true };
+      if (pct === 0) return { handled: true, actionName: 'track_progress_percent', speechReply: 'Just started.', status: 'success', verified: true };
+      return { handled: true, actionName: 'track_progress_percent', speechReply: `${pct} percent played.`, status: 'success', verified: true };
     }
 
 

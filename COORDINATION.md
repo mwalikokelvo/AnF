@@ -159,6 +159,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: short confirmation "Liked this song."
 
 ### Spoken current track progress percentage
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 23). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the percentage played of the current track; no track is stated clearly.
 - Pass/fail: Synthetic track at 45% reports "45 percent played."; zero reports "Just started."; no track replies "Nothing is playing."; no write.
 - Research: Existing position/duration data in Music Hub; common voice assistant progress query. Local only.
