@@ -2766,10 +2766,11 @@ export class JarvisVoiceAgent {
 
     // Like the current song: "like this song", "I like this".
     if (/^(?:like this(?: song)?|i like this(?: song)?|like the current song)$/i.test(text.trim())) {
-      if (!this.context.likeCurrent) return { handled: true, actionName: 'like_current', speechReply: 'Liking songs needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      if (!this.context.likeCurrent || !this.context.isCurrentLiked) return { handled: true, actionName: 'like_current', speechReply: 'Liking songs needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      if (this.context.isCurrentLiked()) return { handled: true, actionName: 'like_current', speechReply: 'Already liked.', status: 'success', verified: true };
       const ok = this.context.likeCurrent();
-      if (!ok) return { handled: true, actionName: 'like_current', speechReply: 'Nothing is playing to like, sir.', status: 'failure', verified: false };
-      return { handled: true, actionName: 'like_current', speechReply: 'Liked this song, sir.', status: 'success', verified: true };
+      if (!ok) return { handled: true, actionName: 'like_current', speechReply: 'Nothing is playing.', status: 'failure', verified: false };
+      return { handled: true, actionName: 'like_current', speechReply: 'Liked.', status: 'success', verified: true };
     }
 
     // Unlike the current song: "unlike this song", "I don't like this".

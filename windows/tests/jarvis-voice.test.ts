@@ -623,17 +623,19 @@ describe('Kevo liked song voice commands', () => {
     let liked = false;
     const agent = new JarvisVoiceAgent({
       likeCurrent: () => { liked = true; return true; },
+      isCurrentLiked: () => false,
     });
     const res = await agent.processVoiceInput('like this song');
     assert.ok(res.handled);
     assert.strictEqual(res.actionName, 'like_current');
     assert.ok(liked);
-    assert.match(res.speechReply || '', /Liked this song/);
+    assert.match(res.speechReply || '', /Liked/);
   });
 
   it('refuses to like when nothing is playing', async () => {
     const agent = new JarvisVoiceAgent({
       likeCurrent: () => false,
+      isCurrentLiked: () => false,
     });
     const res = await agent.processVoiceInput('like this song');
     assert.ok(res.handled);

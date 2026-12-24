@@ -151,6 +151,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 ## Proposed by Grok research Dec 22 2026 (queue empty — waiting for claim)
 
 ### Like the current song by voice
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 23). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Marks the currently playing library track as liked and confirms; no track or already liked is stated clearly.
 - Pass/fail: Synthetic playing track becomes liked after the command; reply "Liked."; already liked replies "Already liked."; no track replies "Nothing is playing."; no other state changed.
 - Research: Existing liked songs count and Music Hub library; common Spotify/Siri/Alexa "like this song" command. Local library only.
