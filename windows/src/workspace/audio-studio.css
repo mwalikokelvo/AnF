@@ -52,3 +52,18 @@
 .audio-studio-info-close:hover{color:var(--ink,#ededed)!important}
 
 
+
+/* Local transcript study: use the existing Studio surface and touch targets. */
+.lecture-cards{color:var(--ink,#ededed)!important;min-width:0}
+.lecture-cards summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.lecture-cards summary::before{content:'▸';margin-right:8px}
+.lecture-cards[open] summary::before{content:'▾'}
+.lecture-cards-body{display:grid;gap:10px;min-width:0}
+.lecture-cards-body[hidden]{display:none}
+.lecture-cards label{display:grid;gap:6px}
+.lecture-cards :is(input,select,textarea,button){box-sizing:border-box;min-height:44px;width:100%;max-width:100%;color:var(--ink,#ededed);background:var(--surface,#182a2d);border:1px solid var(--line,#385052);border-radius:6px;padding:8px;font:inherit}
+.lecture-cards input::file-selector-button{min-height:44px}
+.lecture-cards p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.lecture-cards-preview,.lecture-cards-excerpt{padding:12px;background:var(--surface,#182a2d);border:1px solid var(--line,#385052);border-radius:6px}
+.lecture-cards-preview p{margin-bottom:8px}
+.lecture-cards button:disabled{opacity:.55}
