@@ -32,6 +32,8 @@ export type KevoExperience = {
 const STORAGE_KEY = 'jarvis-convo-history';
 const FACTS_STORAGE_KEY = 'jarvis-facts-history';
 const MAX_TURNS = 20;
+export const JARVIS_SESSION_IDLE_MS = 30 * 60 * 1000;
+const validTime = (at: number) => Number.isSafeInteger(at) && at > 0;
 
 let memory: JarvisTurn[] = loadTurns();
 let localFacts: KevoFact[] = loadFacts();
@@ -56,12 +58,29 @@ export function redactPriceTurns(turns: JarvisTurn[]): JarvisTurn[] {
 
 /**
  * Kevo giving the same long answer twice in a row came from Kevo hearing itself (fixed 14 Nov 2026).
- * Such a history would steer every new answer, so it is dropped. Short repeated answers are normal.
+ * Such a history would steer every new answer, so it is dropped. Short repeated answers
+ * and the same answer in separate sessions are normal.
  */
 export function healHistory(turns: JarvisTurn[]): JarvisTurn[] {
   const safe = redactPriceTurns(turns);
-  const answers = safe.filter((t) => t.role === 'assistant').map((t) => t.text);
-  return answers.some((text, i) => i > 0 && text.length > 80 && text === answers[i - 1]) ? [] : safe;
+  let previousAnswer: string | undefined;
+  let previousAt: number | undefined;
+  for (const turn of safe) {
+    // Check every known timestamp (including the next question), not just
+    // assistant-to-assistant duration. Legacy zero/missing times retain the
+    // old duplicate-healing behavior when no session boundary is known.
+    if (validTime(turn.at)) {
+      if (previousAt !== undefined &&
+          (turn.at < previousAt || turn.at - previousAt >= JARVIS_SESSION_IDLE_MS)) {
+        previousAnswer = undefined;
+      }
+      previousAt = turn.at;
+    }
+    if (turn.role !== 'assistant') continue;
+    if (turn.text.length > 80 && turn.text === previousAnswer) return [];
+    previousAnswer = turn.text;
+  }
+  return safe;
 }
 
 function loadTurns(): JarvisTurn[] {
@@ -154,12 +173,10 @@ export function getJarvisHistory(limit = MAX_TURNS): JarvisTurn[] {
 
 // The active AI conversation is only a view of saved history. Explicit recall
 // and repeat still use the existing history; an idle gap never deletes it.
-export const JARVIS_SESSION_IDLE_MS = 30 * 60 * 1000;
 const SESSION_MAX_TURNS = 8;
 const SESSION_MAX_CHARS = 12_000;
 
 export function selectJarvisSession(turns: readonly JarvisTurn[], now = Date.now()): JarvisTurn[] {
-  const validTime = (at: number) => Number.isSafeInteger(at) && at > 0;
   if (!validTime(now)) return [];
   const session: JarvisTurn[] = [];
   let nextAt = now;

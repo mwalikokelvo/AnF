@@ -220,6 +220,34 @@ describe('Kevo active conversation memory', () => {
     assert.deepEqual(selectJarvisSession(pair(now - JARVIS_SESSION_IDLE_MS - 1), now), []);
     assert.deepEqual(selectJarvisSession(pair(now - JARVIS_SESSION_IDLE_MS), now), pair(now - JARVIS_SESSION_IDLE_MS));
   });
+  it('retains identical long answers after an idle gap on native history sync, but heals an active loop', async () => {
+    const answer = 'An intentionally repeated synthetic answer is legitimate when the next conversation begins after a long idle gap.';
+    const first = pair(now - JARVIS_SESSION_IDLE_MS - 2);
+    first[1].text = answer;
+    const second = pair(first[1].at + JARVIS_SESSION_IDLE_MS);
+    second[1].text = answer;
+    const separated = [...first, ...second];
+    assert.equal(healHistory(separated), separated);
+    const sameSession = [...first, ...pair(second[0].at - 1)];
+    sameSession[3].text = answer;
+    assert.deepEqual(healHistory(sameSession), []);
+    const originalWindow = (globalThis as any).window;
+    const originalLoad = Bridge.kevoMemoryLoadHistory;
+    try {
+      (globalThis as any).window = { __TAURI__: { core: { invoke: async () => {} } } };
+      Bridge.kevoMemoryLoadHistory = async () => separated.map((t, i) => ({ ...t, id: String(i) }));
+      await syncJarvisHistoryFromNative();
+      assert.deepEqual(getJarvisHistory(), separated);
+      assert.deepEqual(selectJarvisSession(getJarvisHistory(), now), second);
+      Bridge.kevoMemoryLoadHistory = async () => sameSession.map((t, i) => ({ ...t, id: String(i) }));
+      await syncJarvisHistoryFromNative();
+      assert.deepEqual(getJarvisHistory(), []);
+    } finally {
+      Bridge.kevoMemoryLoadHistory = originalLoad;
+      (globalThis as any).window = originalWindow;
+      clearJarvisHistory();
+    }
+  });
   it('does not skip invalid, incomplete, future or backwards turns', () => {
     const fresh = pair(now - 10);
     assert.deepEqual(selectJarvisSession([...fresh, { role: 'user', text: 'unfinished', at: now }], now), []);
