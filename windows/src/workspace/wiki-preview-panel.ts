@@ -11,6 +11,7 @@ export function createWikiPreviewPanel(a:Adapter){
   function reset(){generation++;output.replaceChildren();output.hidden=true;clear.hidden=true;start.disabled=false;}
   clear.addEventListener('click',reset);
   document.addEventListener('anf-view-changed',reset);
+  document.addEventListener('anf-home-left',reset);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
   window.addEventListener('blur',reset);
   start.addEventListener('click',()=>{

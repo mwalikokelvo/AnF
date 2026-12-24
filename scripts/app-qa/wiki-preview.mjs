@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
-import {chromium} from 'playwright';
+import {chromium} from 'playwright-core';
 const files={'/dom.js':'windows/src/views/dom.ts','/wiki-preview-panel.js':'windows/src/workspace/wiki-preview-panel.ts','/wiki-preview.js':'shared/domain/wiki-preview.ts','/second-brain.js':'shared/domain/second-brain.ts','/knowledge-data.js':'shared/domain/knowledge-data.ts','/dashboard-data.js':'shared/domain/dashboard-data.ts'};
 const src=Object.fromEntries(Object.entries(files).map(([url,p])=>[url,stripTypeScriptTypes(readFileSync(new URL('../../'+p,import.meta.url),'utf8'),{mode:'transform'}).replace(/from ['"](?:\.\.?\/)+(?:[\w-]+\/)*([\w-]+)['"]/g,(_,name)=>'from "/'+name+'.js"')]));
+// Execute the actual Android show() declaration with a synthetic Home/nav shell.
+const android=readFileSync(new URL('../../android/web/main.ts',import.meta.url),'utf8');
+const showDecl=android.match(/^function show\(id:string\)\{[^\n]+$/m)?.[0];
+assert.ok(showDecl,'Android view entry must be present');
+const show=stripTypeScriptTypes(showDecl,{mode:'transform'});
 const css=['workspace.css','dashboard.css'].map(name=>readFileSync(new URL('../../windows/src/workspace/'+name,import.meta.url),'utf8')).join('\n');
 const b=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/tmp/chromium'});
 try{
@@ -22,6 +27,16 @@ for(const width of [1280,390])for(const theme of ['light','dark']){
  window.hold=false;window.allowed=true;
  const panel=createWikiPreviewPanel({current:()=>source,list:async()=>target,load:async id=>{if(hold)await new Promise(r=>window.release=r);return {...target.find(n=>n.id===id)}},allowed:()=>allowed});
  document.querySelector('.vault-health-widget').append(panel);
+ const home=document.querySelector('.dashboard'),other=document.createElement('section');other.hidden=true;document.body.append(other);
+ const panels=new Map([['home',home],['writing',other]]),nav=document.createElement('nav'),host=document.body;
+ const modeOf={home:'read',writing:'read'},dashboard={refresh:async()=>{}};
+ let workspaceMode='read',active='home';function paintModes(){}function syncCompanionState(){}
+ window.homeLeaves=0;window.genericEvents=0;
+ document.addEventListener('anf-home-left',()=>{window.homeLeaves++;});
+ document.addEventListener('anf-view-changed',()=>{window.genericEvents++;});
+ ${show}
+ window.androidShow=show;
+
  </script>`});
  });
  await page.goto('http://synthetic.local/');
@@ -53,6 +68,18 @@ for(const width of [1280,390])for(const theme of ['light','dark']){
  await page.evaluate(()=>{source={...source,draft:'changed'};release();hold=false});
  await page.waitForFunction(()=>!document.querySelector('button').disabled);assert.equal(await out.isVisible(),false);
  await page.evaluate(()=>{source={...source,draft:'[[Harbor]] Status: Ready'};});await start.click();await out.waitFor();
+
+ // Android must clear on actual leave, not same-view refresh or return.
+ await page.evaluate(()=>androidShow('home'));assert.equal(await out.isVisible(),true);
+ await page.evaluate(()=>{androidShow('writing');androidShow('home');});
+ assert.equal(await out.isVisible(),false);
+ assert.deepEqual(await page.evaluate(()=>[homeLeaves,genericEvents]),[1,0]);
+ await page.evaluate(()=>{hold=true;window.release=null;});await start.click();
+ await page.waitForFunction(()=>typeof release==='function');
+ await page.evaluate(()=>{androidShow('writing');androidShow('home');hold=false;release();});
+ await page.waitForFunction(()=>!document.querySelector('button').disabled);assert.equal(await out.isVisible(),false);
+ assert.deepEqual(await page.evaluate(()=>[homeLeaves,genericEvents]),[2,0]);
+ await start.click();await out.waitFor();
  await page.evaluate(()=>document.dispatchEvent(new Event('anf-view-changed')));assert.equal(await out.isVisible(),false);
  console.log(width,theme,'pass');await page.close();
 }
