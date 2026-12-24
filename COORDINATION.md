@@ -2813,3 +2813,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing time commands; no second-only form. Local only.
   - Interview: none — mechanical.
   - Real example/taste: short "It is second 42."
+
+## Proposed by Grok research Dec 24 2026 (queue empty — waiting for claim)
+
+### Spoken current timezone
+- Outcome: Replies with the system timezone name or offset; unknown stated clearly.
+- Pass/fail: On a known timezone it matches; no write.
+- Research: Existing time commands; common Siri/Alexa timezone query. Local only. UNVERIFIED Tauri timezone API.
+- Interview: none — read-only if available.
+- Real example/taste: short reply "The timezone is America/Los_Angeles."
+
+### Spoken whether it is morning, afternoon or evening
+- Outcome: Replies with the part of day based on current hour; no change to settings.
+- Pass/fail: At 9 AM replies "It is morning."; at 15:00 "It is afternoon."; at 21:00 "It is evening."; no write.
+- Research: Existing time commands; common voice assistant greeting time. Local only.
+- Interview: none — mechanical from clock.
+- Real example/taste: short reply "It is afternoon, sir."
+
+### Spoken days until the weekend
+- Outcome: Replies with the number of days until Saturday; zero or today clear.
+- Pass/fail: On a Wednesday reports 3 days; on Saturday reports "It is the weekend."; no write.
+- Research: Existing is_weekend and date commands; common query. Local only.
+- Interview: none — calculation from date.
+- Real example/taste: short reply "The weekend is in 3 days."
