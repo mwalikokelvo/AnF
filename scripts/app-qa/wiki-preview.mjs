@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+import {chromium} from 'playwright';
+const files={'/dom.js':'windows/src/views/dom.ts','/wiki-preview-panel.js':'windows/src/workspace/wiki-preview-panel.ts','/wiki-preview.js':'shared/domain/wiki-preview.ts','/second-brain.js':'shared/domain/second-brain.ts','/knowledge-data.js':'shared/domain/knowledge-data.ts','/dashboard-data.js':'shared/domain/dashboard-data.ts'};
+const src=Object.fromEntries(Object.entries(files).map(([url,p])=>[url,stripTypeScriptTypes(readFileSync(new URL('../../'+p,import.meta.url),'utf8'),{mode:'transform'}).replace(/from ['"](?:\.\.?\/)+(?:[\w-]+\/)*([\w-]+)['"]/g,(_,name)=>'from "/'+name+'.js"')]));
+const css=['workspace.css','dashboard.css'].map(name=>readFileSync(new URL('../../windows/src/workspace/'+name,import.meta.url),'utf8')).join('\n');
+const b=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/tmp/chromium'});
+try{
+for(const width of [1280,390])for(const theme of ['light','dark']){
+ const page=await b.newPage({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390});
+ await page.route('**/*',r=>{
+ const p=new URL(r.request().url()).pathname;
+ if(src[p])return r.fulfill({contentType:'application/javascript',body:src[p]});
+ if(p!=='/')return r.abort();
+ return r.fulfill({contentType:'text/html',body:`<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><div id="workspace-root" data-theme="${theme}" class="workspace-content"><div class="panel-host"><main class="dashboard"><div class="vault-health-widget"></div></main></div></div><script type="module">
+ import {createWikiPreviewPanel} from '/wiki-preview-panel.js';
+ import {previewLinkedUpdates} from '/wiki-preview.js';
+ window.preview=previewLinkedUpdates;
+ window.source={id:'source',name:'New note',draft:'[[Harbor]] Status: Ready\\n[[Orchard]] Goal: Plant trees'};
+ window.target=[{id:'a',name:'Harbor',draft:'# Harbor\\nStatus: Planning'},{id:'b',name:'Orchard',draft:'# Orchard\\nGoal: Plant trees'},{id:'c',name:'Hidden',draft:'---\\nstatus: draft\\n---\\n# Hidden\\nStatus: secret'}];
+ window.hold=false;window.allowed=true;
+ const panel=createWikiPreviewPanel({current:()=>source,list:async()=>target,load:async id=>{if(hold)await new Promise(r=>window.release=r);return {...target.find(n=>n.id===id)}},allowed:()=>allowed});
+ document.querySelector('.vault-health-widget').append(panel);
+ </script>`});
+ });
+ await page.goto('http://synthetic.local/');
+ const start=page.getByRole('button',{name:'Preview linked updates'}),out=page.getByRole('status');
+ await start.click();await out.waitFor();
+ assert.match(await out.textContent(),/Harbor.*Review — differs/);assert.match(await out.textContent(),/Orchard.*Matches/);
+ assert.match(await out.textContent(),/Proposed: Ready/);assert.match(await out.textContent(),/Existing: Planning/);
+ if(process.env.SCREENSHOT_DIR)await page.screenshot({path:`${process.env.SCREENSHOT_DIR}/wiki-${width}-${theme}.png`});
+ const checks=await page.evaluate(()=>{
+ const snapshot=JSON.stringify(target), protect={...source,draft:'---\nstatus: draft\n---\n'+source.draft};
+ const absent=preview({...source,draft:'[[Hidden]] Status: Ready'},target);
+ const hidden=preview(protect,target);
+ const fenced=preview({...source,draft:'~~~\n[[Harbor]] Status: Bad\n~~~\n[[Orchard]] Goal: Plant trees'},target);
+ const privateTarget=preview({...source,draft:'[[Harbor]] Status: Ready'},[{...target[0],draft:'---\nsensitivity: decision\n---\n'+target[0].draft}]);
+ const other=preview({...source,draft:'[[Harbor]] Goal: New'},target);
+ const ambiguous=preview(source,[...target,{...target[0],id:'duplicate'}]);
+ const malformed=preview({...source,draft:'---\n"status": draft\n---\n'+source.draft},target);
+ return [other[0]?.status,ambiguous[0]?.status,malformed.length,JSON.stringify(target)===snapshot,absent[0]?.status,absent[0]?.existing.length,hidden.length,fenced.length,privateTarget[0]?.status];
+ });
+ assert.deepEqual(checks,['new-field','ambiguous',0,true,'unavailable',0,0,1,'unavailable']);
+ await page.getByRole('button',{name:'Clear preview'}).click();assert.equal(await out.isVisible(),false);
+ await page.evaluate(()=>hold=true);await start.click();await page.waitForFunction(()=>!!window.release);
+ await page.evaluate(()=>{source={...source,draft:'changed'};release();hold=false});
+ await page.waitForFunction(()=>!document.querySelector('button').disabled);assert.equal(await out.isVisible(),false);
+ await page.evaluate(()=>{source={...source,draft:'[[Harbor]] Status: Ready'};});await start.click();await out.waitFor();
+ await page.evaluate(()=>document.dispatchEvent(new Event('anf-view-changed')));assert.equal(await out.isVisible(),false);
+ console.log(width,theme,'pass');await page.close();
+}
+} finally {await b.close();}
