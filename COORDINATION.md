@@ -193,6 +193,30 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Interview: none — read-only on existing notes.
 - Real example/taste: short reply "You have 5 notes."
 
+## Proposed by Grok research Dec 24 2026 (queue empty — waiting for claim)
+
+### Spoken next alarm time
+- Outcome: Replies with the time of the next scheduled alarm; none is stated clearly.
+- Pass/fail: Synthetic alarm at 7:00 AM reports "The next alarm is at 7 AM."; no alarms reports none; no write.
+- Research: Existing alarm store and list_alarms; common voice assistant "when is my next alarm". Local only. Sources: Alexa/Siri alarm queries.
+- Interview: none — read-only on existing alarms.
+- Real example/taste: short reply "The next alarm is at 7 AM."
+
+### Clear the music queue by voice
+- Outcome: Empties the current Music Hub queue and confirms; empty queue is stated.
+- Pass/fail: Synthetic queue of three tracks becomes empty after the command; reply "Queue cleared."; already empty replies "The queue is already empty."; playback stops or continues as existing clear does.
+- Research: Existing queue management in Music Hub; common Spotify/Alexa "clear queue". Local only.
+- Interview: none — reversible by re-adding tracks.
+- Real example/taste: short confirmation "Queue cleared."
+
+### Spoken list of the next three alarms
+- Outcome: Speaks the next three upcoming alarms with times; fewer or none stated clearly.
+- Pass/fail: Synthetic three alarms lists them; one lists one; zero reports none; no write.
+- Research: Existing list_alarms; common voice assistant list query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Next alarms: 7 AM, 8 AM, 9 AM."
+
+
 ## Proposed by Grok research Dec 22 2026 (queue empty — waiting for claim)
 
 ### Like the current song by voice
