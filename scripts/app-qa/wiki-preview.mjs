@@ -63,6 +63,31 @@ for(const width of [1280,390])for(const theme of ['light','dark']){
  return [indentedSource.length,indentedTarget[0]?.status,indentedTarget[0]?.existing.length,unknown.length,empty.length,rejected.length,privateNote.length,other[0]?.status,ambiguous[0]?.status,malformed.length,JSON.stringify(target)===snapshot,absent[0]?.status,absent[0]?.existing.length,hidden.length,fenced.length,privateTarget[0]?.status];
  });
  assert.deepEqual(checks,[0,'unavailable',0,0,0,0,0,'new-field','ambiguous',0,true,'unavailable',0,0,1,'unavailable']);
+ // Incomplete long wikilinks must not freeze the UI; semantic target is the saved name.
+ const regression=await page.evaluate(()=>{
+   const note={id:'src',name:'Source',draft:'[[Harbor]] Status: Ready'};
+   const real={id:'real',name:'Harbor',draft:'Status: Planning'};
+   const misleading={id:'other',name:'Other note',draft:'# Harbor\nStatus: Wrong heading'};
+   const onlyReal=preview(note,[real]);
+   const conflictingHeading=preview(note,[misleading,real]);
+   const noReal=preview(note,[misleading]);
+   const duplicate=preview(note,[real,{...misleading,id:'dup',name:' harbor '}]);
+   const privateDuplicate=preview(note,[real,{id:'private',name:'Harbor',draft:'---\nstatus: draft\n---\nStatus: protected'}]);
+   const actualDifferentHeading=preview(note,[{...real,draft:'# Different heading\nStatus: Planned'},misleading]);
+   const initial=performance.now();
+   const literal=preview({...note,draft:'[[A'+' b'.repeat(30000)+'\n[[ Harbor ]] Status: Ready'},[real]);
+   const bad=preview({...note,draft:'[[A'+' b'.repeat(30)},[real]);
+   return {onlyReal,conflictingHeading,noReal,duplicate,privateDuplicate,actualDifferentHeading,literal,bad,elapsed:performance.now()-initial};
+ });
+ for(const x of [regression.onlyReal,regression.conflictingHeading]){
+   assert.equal(x[0].target,'Harbor.md');assert.deepEqual(x[0].existing,['Planning']);
+ }
+ assert.equal(regression.noReal[0].status,'unavailable');
+ for(const x of [regression.duplicate,regression.privateDuplicate]){assert.equal(x[0].status,'ambiguous');assert.deepEqual(x[0].existing,[]);assert.equal(x[0].target,undefined);}
+ assert.deepEqual(regression.actualDifferentHeading[0].existing,['Planned']);
+ assert.equal(regression.literal.length,1);assert.equal(regression.literal[0].target,'Harbor.md');
+ assert.deepEqual(regression.bad,[]);assert.ok(regression.elapsed<2000,'incomplete wikilink must return promptly');
+
  await page.getByRole('button',{name:'Clear preview'}).click();assert.equal(await out.isVisible(),false);
  await page.evaluate(()=>hold=true);await start.click();await page.waitForFunction(()=>!!window.release);
  await page.evaluate(()=>{source={...source,draft:'changed'};release();hold=false});

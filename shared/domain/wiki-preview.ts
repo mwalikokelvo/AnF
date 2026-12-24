@@ -1,12 +1,29 @@
 // Explicit, review-only linked-note updates. Nothing is written or inferred.
-import {compileSecondBrain, inboxItemsForNote, hashText} from './second-brain';
+import {inboxItemsForNote, hashText} from './second-brain';
 import {outsideCodeLines} from './dashboard-data';
 export type WikiNote = {id:string; name:string; draft:string};
 export type WikiUpdate = { entity:string; field:string; value:string; source:string; sourceHash:string;
   status:'new-field'|'same'|'differs'|'unavailable'|'ambiguous'; existing:string[]; target?:string; targetHash?:string };
-const fields = '(goal|status|decision)';
-const entry = new RegExp('^\\s*\\[\\[([^\\[\\]| #]+(?: [^\\[\\]|#]+)*)\\]\\]\\s+'+fields+'\\s*:\\s*(.+?)\\s*$', 'i');
-const existing = new RegExp('^\\s*'+fields+'\\s*:\\s*(.+?)\\s*$', 'i');
+// Split the first closing delimiter before matching fields. No overlapping
+// repetitions can search an unfinished multi-word link on the UI thread.
+function fieldValue(text:string){
+  const m=/^(goal|status|decision)\s*:/i.exec(text.trimStart());
+  if(!m)return null;
+  const value=text.trimStart().slice(m[0].length).trim();
+  return value?{field:m[1].toLowerCase(),value}:null;
+}
+function linkedEntry(line:string){
+  const text=line.trimStart();
+  if(!text.startsWith('[['))return null;
+  const end=text.indexOf(']]',2);
+  if(end<0)return null;
+  const entity=text.slice(2,end).trim();
+  if(!entity||/[\[\]|#]/.test(entity))return null;
+  const rest=text.slice(end+2);
+  if(!/^\s/.test(rest))return null;
+  const field=fieldValue(rest);
+  return field?{entity,...field}:null;
+}
 function eligible(note:WikiNote){
   // Fail closed on malformed/unknown explicit classification. The standard
   // inbox parser already applies the same approval boundary used by Ask.
@@ -40,27 +57,30 @@ function lines(text:string){
     return !/^ {4}|^\t/.test(line);
   });
 }
-const key=(s:string)=>s.trim().toLowerCase();
+const key=(s:string)=>s.trim().toLocaleLowerCase();
 export function previewLinkedUpdates(source:WikiNote, targets:readonly WikiNote[]):WikiUpdate[]{
   const item=eligible(source);
   if(!item)return [];
-  const pages=targets.filter(n=>n.id!==source.id).flatMap(n=>{
-    const t=eligible(n);if(!t)return [];
-    const page=compileSecondBrain([t],{now:'preview'}).pages[0];
-    return [{page,n}];
-  });
-  const result:WikiUpdate[]=[];
+  // Vault links address real note names, not headings or compiled titles.
+  // Fail closed on duplicate names before inspecting either note's body.
+  const names=new Map<string,WikiNote[]>();
+  for(const n of targets){
+    if(n.id===source.id)continue;
+    const name=key(n.name),matches=names.get(name);
+    if(matches)matches.push(n);else names.set(name,[n]);
+  }
+  const result:WikiUpdate[]=[],sourceHash=hashText(item.text);
   for(const line of lines(item.text)){
-    const m=entry.exec(line);if(!m)continue;
-    const entity=m[1].trim(),field=key(m[2]),value=m[3].trim();
-    if(!value||!entity)continue;
-    const candidates=pages.filter(({page})=>key(page.title)===key(entity));
-    const base={entity,field,value,source:item.name,sourceHash:hashText(item.text)};
+    const entry=linkedEntry(line);if(!entry)continue;
+    const {entity,field,value}=entry;
+    const candidates=names.get(key(entity))??[];
+    const base={entity,field,value,source:item.name,sourceHash};
     if(candidates.length!==1){result.push({...base,status:candidates.length?'ambiguous':'unavailable',existing:[]});continue;}
-    const {page}=candidates[0];
-    const values=[...new Set(lines(page.body).flatMap(line=>{const f=existing.exec(line);return f&&key(f[1])===field?[f[2].trim()]:[];}))];
+    const target=eligible(candidates[0]);
+    if(!target){result.push({...base,status:'unavailable',existing:[]});continue;}
+    const values=[...new Set(lines(target.text).flatMap(line=>{const f=fieldValue(line);return f?.field===field?[f.value]:[];}))];
     const status=!values.length?'new-field':values.every(v=>v===value)?'same':'differs';
-    result.push({...base,status,existing:values,target:page.provenance[0].source,targetHash:page.provenance[0].hash});
+    result.push({...base,status,existing:values,target:target.name,targetHash:hashText(target.text)});
   }
   return result;
 }
