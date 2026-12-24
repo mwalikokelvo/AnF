@@ -86,35 +86,37 @@ describe('Kevo days-until / date math', () => {
     assert.match(dateInDays(1.5, NOW), /how many days ahead/);
   });
 
-  it('executes days actions via executeKevoAction', async () => {
+  it('executes days actions via executeKevoAction', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
     assert.ok(getActionByName('days_until'));
     assert.ok(getActionByName('date_in_days'));
 
     const untilRes = await executeKevoAction('days_until', { query: 'Christmas' }, {} as any);
     assert.equal(untilRes.handled, true);
-    assert.match(untilRes.speechReply, /days until Christmas/);
+    assert.equal(untilRes.speechReply, 'There are 17 days until Christmas (December 25, 2026).');
 
     const inDaysRes = await executeKevoAction('date_in_days', { days: '10' }, {} as any);
     assert.equal(inDaysRes.handled, true);
-    assert.match(inDaysRes.speechReply, /In 10 days it will be/);
+    assert.equal(inDaysRes.speechReply, 'In 10 days it will be Friday, December 18, 2026.');
   });
 
-  it('handles voice instructions via JarvisVoiceAgent', async () => {
+  it('handles voice instructions via JarvisVoiceAgent', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
     const agent = new JarvisVoiceAgent({ switchView: () => {} });
 
     const untilVoice = await agent.processVoiceInput('how many days until Christmas?');
     assert.equal(untilVoice.handled, true);
     assert.equal(untilVoice.actionName, 'days_until');
-    assert.match(untilVoice.speechReply, /days until Christmas/);
+    assert.equal(untilVoice.speechReply, 'There are 17 days until Christmas (December 25, 2026).');
 
     const longVoice = await agent.processVoiceInput('how long until Easter?');
     assert.equal(longVoice.actionName, 'days_until');
-    assert.match(longVoice.speechReply, /days until Easter/);
+    assert.equal(longVoice.speechReply, 'There are 110 days until Easter (March 28, 2027).');
 
     const inDaysVoice = await agent.processVoiceInput('what day is it in 10 days?');
     assert.equal(inDaysVoice.handled, true);
     assert.equal(inDaysVoice.actionName, 'date_in_days');
-    assert.match(inDaysVoice.speechReply, /In 10 days it will be/);
+    assert.equal(inDaysVoice.speechReply, 'In 10 days it will be Friday, December 18, 2026.');
 
     // Plain "what day is it" still takes the tell_date path, not date math.
     const todayVoice = await agent.processVoiceInput('what day is it?');
@@ -124,5 +126,25 @@ describe('Kevo days-until / date math', () => {
     const unknownVoice = await agent.processVoiceInput('how many days until my birthday?');
     assert.equal(unknownVoice.actionName, 'days_until');
     assert.match(unknownVoice.speechReply, /don\u2019t know the date for "my birthday"/);
+  });
+
+  it('uses local calendar today/tomorrow at Christmas through action and voice', async (t) => {
+    // Construct each instant in the local timezone, not from a UTC date string.
+    const eve = new Date(2026, 11, 24, 23, 59, 0);
+    const christmas = new Date(2026, 11, 25, 0, 1, 0);
+    t.mock.timers.enable({ apis: ['Date'], now: eve });
+    const agent = new JarvisVoiceAgent({ switchView: () => {} });
+    const check = async (expected: string) => {
+      const action = await executeKevoAction('days_until', { query: 'Christmas' }, {} as any);
+      assert.equal(action.handled, true);
+      assert.equal(action.speechReply, expected);
+      const voice = await agent.processVoiceInput('how many days until Christmas?');
+      assert.equal(voice.handled, true);
+      assert.equal(voice.actionName, 'days_until');
+      assert.equal(voice.speechReply, expected);
+    };
+    await check('Tomorrow is Christmas (December 25, 2026).');
+    t.mock.timers.setTime(christmas.getTime());
+    await check('Today is Christmas (December 25, 2026).');
   });
 });
