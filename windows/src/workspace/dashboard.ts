@@ -3,6 +3,7 @@ import {h} from '../views/dom';
 import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {createReviewPanel} from './review-panel';
+import {createCommitmentPanel} from './commitment-panel';
 import {createWritingIntegrityPanel} from './writing-integrity-panel';
 import {createAiConsentPanel} from './ai-consent-panel';
 import {createResearchLoopPanel} from './research-loop-panel';
@@ -567,7 +568,7 @@ export function createDashboard(a:Adapter){
   const capture=button('Save to today’s log',()=>{if(working||!a.allowed())return;working=true;capture.disabled=true;const value=scratch.value;void a.capture(value).then(()=>{if(scratch.value===value){scratch.value='';try{localStorage.removeItem('coucou-quick-capture');}catch{}}state.textContent='Saved in '+dayName()+'.';void refresh();}).catch(e=>state.textContent=String(e).replace(/^Error: /,'')).finally(()=>{working=false;capture.disabled=false;});});
   try{scratch.value=localStorage.getItem('coucou-quick-capture')||'';}catch{}
   scratch.addEventListener('input',()=>{try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}});
-  const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
+  const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),createCommitmentPanel(a),tasks,kanban);
   const root=h('div',{class:'dashboard'},
     h('div',{class:'dashboard-heading'},
       h('p',{class:'eyebrow',text:'YOUR DAY, YOUR SPACE'}),
