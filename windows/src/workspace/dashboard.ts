@@ -47,7 +47,6 @@ export function createDashboard(a:Adapter){
   let working=false,epoch=0,currentOpenTasks:{text:string;source:string}[]=[];
   let allOpenTasks:{text:string;source:string;status:string}[]=[],allDoneTasks:{text:string;source:string}[]=[];
   let scanState:'idle'|'scanning'|'complete'|'failed'='idle',scanCoverage='';
-  let epoch=0,currentOpenTasks:{text:string;source:string}[]=[];
 
   const exportIcs=button('Export tasks (.ics)',()=>{
     if(scanState==='scanning'||scanState==='idle'){state.textContent='Task scan has not finished — export waits for the finished scan, so a partial list is never exported as complete. Refresh tasks first.';return;}
