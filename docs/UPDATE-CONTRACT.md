@@ -29,7 +29,11 @@ the workflow, is the fix that keeps that from recurring silently.
    tap after verification. The app never runs what it downloaded.
 3. **Tag is exactly `vX.Y.Z`** — three numeric parts, no prefix, no suffix, no
    leading zeros. Drafts are never offered. Prefixed tags (`kevo-test-v*` and
-   any legacy shape) are never offered, whatever their numbers say.
+   any legacy shape) are never offered, whatever their numbers say. A preview
+   prerelease may carry a suffix (`v0.1.67-christmas-preview`, published by
+   the same workflow with base-version asset names so the proper tag is not
+   burned); it is likewise never offered — only plain `vX.Y.Z` is the update
+   channel.
 4. **Prerelease policy is stated per app**, below, and follows what the
    workflow actually publishes. Changing publishing semantics is the user's
    call, never a side effect of a checker fix.
@@ -78,8 +82,11 @@ yet (above).
 
 ## AnF
 
-- Workflow: `gh release create "v$VERSION" … --prerelease`. So for AnF a
-  strict `vX.Y.Z` **prerelease is the release channel** and is accepted. If the
+- Workflow: `gh release create "$TAG" … --prerelease`, where `$TAG` is
+  `v<version>` from the check job. So for AnF a strict `vX.Y.Z`
+  **prerelease is the release channel** and is accepted; a preview version
+  (`0.1.67-christmas-preview`) publishes under its full preview tag instead
+  and stays invisible to the checker. If the
   user would rather drop `--prerelease`, that is one line in the workflow, one
   line here, and the contract test updated in the same PR — flagged, not
   decided here.
