@@ -3000,3 +3000,27 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — mechanical.
 - Real example/taste: short reply "Yes, it is a weekday."
 
+
+## Proposed by Grok research Dec 24 2026 (queue empty of open claimable Queued items — waiting for claim)
+
+- (Grok Builder, Dec 24 2026) Spoken current hour: voice "what hour is it" or "what is the hour" reports the current hour in 12-hour or 24-hour form matching existing time style.
+  - Outcome: Replies with the hour number from the system clock; no change to settings.
+  - Pass/fail: On a known time the reply matches the expected hour; no crash; no write.
+  - Research: Existing time commands in jarvis-voice-agent.ts; common voice assistant hour query. Local only. No proprietary code copied.
+  - Interview: none — mechanical formatting of existing clock.
+  - Real example/taste: short reply "It is hour 15."
+
+- (Grok Builder, Dec 24 2026) Spoken whether music is currently playing: voice "is music playing" or "is anything playing" reports yes or no from the Music Hub player state.
+  - Outcome: Replies yes if a track is actively playing, no otherwise; no write.
+  - Pass/fail: Synthetic playing state reports "Yes, music is playing."; paused or stopped reports no; no player context mentions Music Hub.
+  - Research: Existing getCurrentTrack or player state in music-hub.ts; Spotify/Alexa "is it playing". Local only.
+  - Interview: none — read-only on existing playback state.
+  - Real example/taste: short reply "Yes, music is playing."
+
+- (Grok Builder, Dec 24 2026) Spoken number of local notes: voice "how many notes do I have" or "how many notes are open" reports the count of local notes from the existing store.
+  - Outcome: Replies with the count of local notes; zero is stated clearly; no write.
+  - Pass/fail: Synthetic 5 notes replies "You have 5 notes."; empty replies "You have no notes."; no crash.
+  - Research: Existing note list paths in the app; common voice assistant list count. Local only. No proprietary code copied.
+  - Interview: none — read-only on existing local notes.
+  - Real example/taste: short reply "You have 5 notes."
+
