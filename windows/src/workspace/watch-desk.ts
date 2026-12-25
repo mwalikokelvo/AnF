@@ -476,6 +476,7 @@ export function parseJobSpec(spec: string): WatchJob | null {
   const time = lower.match(/(\d{1,2}):(\d{2})/);
   const eventRule = /deposit.*late|late.*deposit/.test(lower) ? 'deposit-late'
     : /new lead/.test(lower) ? 'new-lead' : undefined;
+  if (time && (Number(time[1]) > 23 || Number(time[2]) > 59)) return null;
   if (!weekdays.length && !/daily|every day/.test(lower) && !eventRule) return null;
   const autonomy: Autonomy = /unattended|just report/.test(lower) ? 'unattended-report'
     : /whole job|approve the job/.test(lower) ? 'whole-job' : 'approve-each';
