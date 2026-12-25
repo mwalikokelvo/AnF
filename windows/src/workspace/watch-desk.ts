@@ -482,7 +482,7 @@ export function parseJobSpec(spec: string): WatchJob | null {
   const name = spec.replace(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|daily|every day)\b/gi, '')
     .replace(/\d{1,2}:\d{2}/, '').replace(/[, ]+/g, ' ').trim() || 'Watcher job';
   return {
-    id: `job-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    id: `job-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${weekdays.join('') || 'daily'}-${time ? `${time[1].padStart(2, '0')}${time[2]}` : '0800'}${eventRule ? `-${eventRule}` : ''}`,
     name, weekdays, time: time ? `${time[1].padStart(2, '0')}:${time[2]}` : '08:00',
     eventRule, autonomy, enabled: true,
   };
