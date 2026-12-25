@@ -3024,3 +3024,26 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — read-only on existing local notes.
   - Real example/taste: short reply "You have 5 notes."
 
+
+## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
+
+- (Grok Builder, Dec 25 2026) Spoken current playlist name: voice "what playlist is this" or "which playlist is playing" reports the name of the current Music Hub playlist or mix if any.
+  - Outcome: Replies with the playlist title from the existing player state; none playing or no playlist is stated clearly.
+  - Pass/fail: Synthetic playlist "Chill Mix" reports "This is from Chill Mix."; no playlist reports "Not in a playlist."; no write.
+  - Research: Existing Music Hub playlist and current track context; Spotify/Alexa "what playlist is this". Local only. Sources: public Alexa playlist queries.
+  - Interview: none — read-only on existing playback metadata.
+  - Real example/taste: short reply "This is from Chill Mix."
+
+- (Grok Builder, Dec 25 2026) Spoken time until next alarm: voice "how long until my next alarm" reports the remaining time to the next scheduled alarm.
+  - Outcome: Replies with hours and minutes remaining; none is stated clearly.
+  - Pass/fail: Synthetic alarm in 90 minutes reports "About 1 hour and 30 minutes."; no alarms reports none; no write.
+  - Research: Existing alarm store; common Siri/Alexa "when is my next alarm" relative. Local only.
+  - Interview: none — read-only calculation on existing alarms.
+  - Real example/taste: short reply "About 1 hour and 30 minutes until the next alarm."
+
+- (Grok Builder, Dec 25 2026) Spoken list of today's reminders: voice "what are my reminders today" or "what's on my list today" speaks the incomplete reminders due today.
+  - Outcome: Replies with the titles of today's open reminders; zero is stated clearly.
+  - Pass/fail: Synthetic two reminders for today: speaks them; none reports "You have no reminders today."; no write.
+  - Research: Existing reminder/todo store and date filter; Alexa shopping/todo list. Local only.
+  - Interview: none — read-only on existing local list.
+  - Real example/taste: short reply "You have two reminders today: call Mum and buy milk."
