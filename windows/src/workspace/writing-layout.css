@@ -59,3 +59,11 @@ body.writing-focus-mode .workspace-header.anf-topbar,
 body.writing-focus-mode .history-sidebar,
 body.writing-focus-mode .glass-rail,
 body.writing-focus-mode .writing-editor[data-focus=true] .editor-tools{display:none!important}
+
+.writing-image-resize{box-sizing:border-box;width:min(90vw,520px);max-width:90vw;max-height:90vh;overflow:auto;padding:16px}
+.writing-image-resize h3{margin:0 0 8px}
+.writing-image-resize label{display:grid;gap:4px;margin-block:8px;min-width:0}
+.writing-image-resize input,.writing-image-resize select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;color:var(--ink);background:var(--input);border:1px solid var(--line);border-radius:6px;padding:8px}
+.writing-image-resize img{display:block;max-width:100%;max-height:min(16vh,130px);object-fit:contain;margin:6px auto}
+.writing-image-resize img[hidden]{display:none}
+.writing-image-resize button{min-height:44px}
