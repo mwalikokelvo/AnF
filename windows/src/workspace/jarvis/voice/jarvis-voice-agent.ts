@@ -312,7 +312,7 @@ export interface ActionResult {
   verificationDetails?: string;
 }
 
-function formatTrackRemaining(duration: number, position: number): string {
+export function formatTrackRemaining(duration: number, position: number): string {
   const remaining = Math.max(0, duration - position);
   const mins = Math.floor(remaining / 60);
   const secs = Math.floor(remaining % 60);
@@ -322,8 +322,12 @@ function formatTrackRemaining(duration: number, position: number): string {
 export function formatIsLastTrack(totalUpcoming: number): string {
   return totalUpcoming === 0 ? 'Yes, this is the last song in the queue.' : 'No, there are more songs after this one.';
 }
+
+export function formatNextTrackTitle(title?: string): string {
   return title ? `Next is ${title}.` : 'There is no next song in the queue.';
 }
+
+function speakClock24(): string {
   const now = new Date();
   const time = now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
   return `It is ${time}.`;
