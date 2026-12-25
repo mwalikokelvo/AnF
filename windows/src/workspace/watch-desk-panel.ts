@@ -8,7 +8,7 @@
 import { h } from '../views/dom';
 import {
   CONNECTOR_REGISTRY, DEFAULT_RULES, WATCH_DESK_LIMITS, advanceLead, approveAction,
-  connectorsByWave, detectForgotten, draftFollowUp, evaluateJobs, executeApproved,
+  connectorById, connectorsByWave, detectForgotten, draftFollowUp, evaluateJobs, executeApproved,
   morningDigest, parseJobSpec, standingRulesLines, syntheticAdapter,
   syntheticRecords, watchDeskReceipt, type Finding, type LeadStage, type WatchJob,
 } from './watch-desk';
@@ -72,9 +72,13 @@ export function createWatchDeskPanel(
   const approve = h('button', { text: 'Approve exact draft', type: 'button', onclick: () => {
     const top = findings.find((f) => f.recordId === pick.value) ?? findings[0];
     if (!top) { render('Run the watchers first.'); return; }
+    const spec = connectorById(top.connectorId);
+    const verb = top.kind === 'unanswered-review' ? 'post'
+      : spec?.change.some((v) => v.toLowerCase().includes('send')) ? 'send message'
+      : (spec?.change[0] ?? 'send message');
     const action = {
       id: `draft-${top.recordId}`, recordId: top.recordId, connectorId: top.connectorId,
-      verb: 'send message', to: top.party, text: draftBox.value, schoolEmail: top.schoolEmail,
+      verb, to: top.party, text: draftBox.value, schoolEmail: top.schoolEmail,
     };
     const approved = approveAction(action, approvalBox.value, approvalBox.value.trim() === '👍' ? 'thumbs-up' : 'text');
     if (!approved.ok || !approved.action) { render(approved.reason); return; }
