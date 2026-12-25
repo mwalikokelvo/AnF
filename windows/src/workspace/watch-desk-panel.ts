@@ -8,7 +8,7 @@
 import { h } from '../views/dom';
 import {
   CONNECTOR_REGISTRY, DEFAULT_RULES, WATCH_DESK_LIMITS, advanceLead, approveAction,
-  connectorById, connectorsByWave, detectForgotten, draftFollowUp, evaluateJobs, executeApproved,
+  followUpVerb, connectorsByWave, detectForgotten, draftFollowUp, evaluateJobs, executeApproved,
   morningDigest, parseJobSpec, standingRulesLines, syntheticAdapter,
   syntheticRecords, watchDeskReceipt, type Finding, type LeadStage, type StandingRules, type WatchJob,
 } from './watch-desk';
@@ -45,6 +45,15 @@ export function createWatchDeskPanel(
     placeholder: 'Job: Monday 08:00 unanswered list',
   });
 
+  let generation = 0;
+  let pending = false;
+  let approvedDraft: { recordId: string; text: string } | null = null;
+  let approvalContext: { recordId: string; text: string } | null = null;
+  const invalidate = () => { generation++; approvalBox.value = ''; approvalContext = null; approvedDraft = null; };
+  approvalBox.addEventListener('input', () => {
+    approvalContext = { recordId: pick.value, text: draftBox.value };
+  });
+  draftBox.addEventListener('input', invalidate);
   const render = (note: string) => {
     const digest = morningDigest(findings, 7, 3);
     out.textContent = watchDeskReceipt(findings, digest, jobs, now.slice(0, 10))
@@ -57,6 +66,7 @@ export function createWatchDeskPanel(
   };
 
   const run = h('button', { text: 'Run watchers (synthetic records)', type: 'button', onclick: () => {
+    invalidate();
     now = new Date().toISOString();
     records = syntheticRecords(now);
     findings = detectForgotten(records, now, undefined, rules.suppressions);
@@ -64,7 +74,7 @@ export function createWatchDeskPanel(
       value: f.recordId, text: `${f.kind}: ${f.title} (${f.party})${f.schoolEmail ? ' [copy-paste only]' : ''}`,
     })));
     const top = findings[0];
-    if (top) { pick.value = top.recordId; draftBox.value = draftFollowUp(top, rules.voice); }
+    pick.value = top?.recordId ?? ''; draftBox.value = top ? draftFollowUp(top, rules.voice) : '';
     const firedAt = now;
     const fired = evaluateJobs(jobs, findings, records, firedAt, lastRuns);
     for (const x of fired) lastRuns[x.job.id] = x.handledIds ? x.handledIds.join(',') : firedAt;
@@ -73,28 +83,44 @@ export function createWatchDeskPanel(
       + 'Draft for the top item is below — edit it, then approve that exact text. Nothing sends without approval.');
   } });
   pick.addEventListener('change', () => {
+    invalidate();
     const f = findings.find((x) => x.recordId === pick.value);
     if (f) draftBox.value = draftFollowUp(f, rules.voice);
   });
   const approve = h('button', { text: 'Approve exact draft', type: 'button', onclick: () => {
+    // Detached/closed panels cannot consume a visible approval signal.
+    if (!draftBox.isConnected || !draftBox.getClientRects().length || draftBox.closest('[hidden],[inert],[aria-hidden=true]')) return;
     const top = findings.find((f) => f.recordId === pick.value);
-    if (!top) { render('Selected finding no longer exists (suppressed or stale) — run watchers and pick again. Nothing sent.'); return; }
-    const spec = connectorById(top.connectorId);
-    const verb = top.kind === 'unanswered-review' ? 'post'
-      : spec?.change.some((v) => v.toLowerCase().includes('send')) ? 'send message'
-      : (spec?.change[0] ?? 'send message');
+    if (!top) { approvalBox.value = ''; render('Selected finding no longer exists (suppressed or stale) — run watchers and pick again. Nothing sent.'); return; }
+    if (pending || (approvedDraft?.recordId === top.recordId && approvedDraft.text === draftBox.value)) {
+      render('This draft already has an approval attempt. Edit or select a fresh draft before approving again.'); return;
+    }
+    if (!approvalContext || approvalContext.recordId !== top.recordId || approvalContext.text !== draftBox.value) {
+      approvalBox.value = ''; approvalContext = null;
+      render('Draft or recipient changed — enter a new approval for the current draft. Nothing sent.'); return;
+    }
+    const verb = followUpVerb(top.connectorId);
+    if (!verb) { approvalBox.value = ''; approvalContext = null; render('This finding has no supported action route. Nothing sent.'); return; }
     const action = {
       id: `draft-${top.recordId}`, recordId: top.recordId, connectorId: top.connectorId,
       verb, to: top.party, text: draftBox.value, schoolEmail: top.schoolEmail,
     };
     const approved = approveAction(action, approvalBox.value, approvalBox.value.trim() === '👍' ? 'thumbs-up' : 'text');
+    approvalBox.value = ''; approvalContext = null;
     if (!approved.ok || !approved.action) { render(approved.reason); return; }
+    pending = true;
+    approvedDraft = { recordId: top.recordId, text: action.text };
+    const owner = generation;
     void executeApproved(syntheticAdapter(top.connectorId, records), approved.action)
       .then((r) => {
-        if (r.copyPaste) draftBox.value = r.copyPaste;
-        render(`${r.reason}${r.receipt ? ` Receipt: ${r.receipt} (synthetic adapter).` : ''}${r.copyPaste ? ' Draft is in the box above — copy and paste it yourself.' : ''}`);
+        if (owner !== generation || !draftBox.isConnected) return;
+        if (r.copyPaste !== undefined) draftBox.value = r.copyPaste;
+        render(r.ok && r.copyPaste === undefined
+          ? `Synthetic action recorded — nothing was sent. Receipt: ${r.receipt ?? 'unavailable'} (synthetic adapter).`
+          : `${r.reason}${r.copyPaste !== undefined ? ' Draft is in the box above — copy and paste it yourself.' : ''}`);
       })
-      .catch((e) => { status.textContent = String(e); });
+      .catch((e) => { if (owner === generation && draftBox.isConnected) status.textContent = String(e); })
+      .finally(() => { pending = false; });
   } });
   const addJob = h('button', { text: 'Add watcher job', type: 'button', onclick: () => {
     const job = parseJobSpec(jobBox.value);
@@ -113,6 +139,7 @@ export function createWatchDeskPanel(
     render(`Voice rules saved: sign-off "${rules.voice.signOff}"${rules.voice.avoidWords.length ? `, avoid ${rules.voice.avoidWords.join(', ')}` : ''}. Next drafts use them.`);
   } });
   const suppressBtn = h('button', { text: 'Stop bringing selected up', type: 'button', onclick: () => {
+    invalidate();
     if (!pick.value) { render('Run the watchers and select a finding first.'); return; }
     if (!rules.suppressions.includes(pick.value)) rules.suppressions.push(pick.value);
     const suppressedId = pick.value;
