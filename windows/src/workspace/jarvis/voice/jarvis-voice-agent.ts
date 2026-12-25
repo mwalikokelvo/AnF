@@ -319,7 +319,9 @@ function formatTrackRemaining(duration: number, position: number): string {
   return mins > 0 ? `About ${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} left.` : `About ${secs} second${secs === 1 ? '' : 's'} left.`;
 }
 
-export { formatTrackRemaining };
+export function formatNextTrackTitle(title?: string): string {
+  return title ? `Next is ${title}.` : 'There is no next song in the queue.';
+}
   const now = new Date();
   const time = now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
   return `It is ${time}.`;
@@ -1348,6 +1350,15 @@ export class JarvisVoiceAgent {
       const n = up.total || 0;
       const reply = n === 0 ? 'There are no songs left in the queue.' : `There ${n === 1 ? 'is 1 song' : `are ${n} songs`} left in the queue.`;
       return { handled: true, actionName: 'upcoming_count', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken title of the next track: "what is the next song" or "what song is next".
+    if (/^(?:what is the next song|what song is next|what is next in the queue|next song title)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming) return { handled: true, actionName: 'next_track_title', speechReply: 'Next track needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const up = this.context.getUpcoming(1);
+      const next = up.tracks && up.tracks[0];
+      const reply = formatNextTrackTitle(next?.title);
+      return { handled: true, actionName: 'next_track_title', speechReply: reply, status: 'success', verified: true };
     }
 
     // Spoken whether lyrics are available for the current track: "are there lyrics for this song".
