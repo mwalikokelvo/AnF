@@ -49,6 +49,13 @@ test('slow and too-slow receipts escalate down automatically, never up', () => {
   assert.equal(verdictFor(dead).verdict, 'too-slow');
   assert.equal(escalationAdvice(dead, tier).automatic, true);
   assert.equal(escalationAdvice(PROOF_RECEIPT, tier).action, 'keep');
+  const fast = { ...PROOF_RECEIPT, tgTokS: 9.5 };
+  const offer = escalationAdvice(fast, tier);
+  assert.equal(offer.action, 'offer-step-up');
+  assert.equal(offer.automatic, false);
+  assert.match(offer.detail, /ctx 4096 trial on the same model/);
+  const topTier = tierForRam(16);
+  assert.equal(escalationAdvice({ ...fast, device: { ...fast.device, ramGb: 24 } }, topTier).action, 'keep');
 });
 
 test('voice allocation fits the 10 GB budget with sequential peaks', () => {

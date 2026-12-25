@@ -162,10 +162,10 @@ export function escalationAdvice(receipt: BenchmarkReceipt, tier: PhoneTier): Es
       action: 'step-down', automatic: true,
       detail: `Keep ${tier.paramsB}B but halve context to ${Math.max(1024, tier.contextTokens / 2)} and re-measure; TTFT is usually prompt-bound.`,
     };
-  if (receipt.tgTokS >= 8 && receipt.device.ramGb >= tier.minRamGb + 4)
+  if (receipt.tgTokS >= 8 && tier.contextTokens < 4096)
     return {
       action: 'offer-step-up', automatic: false,
-      detail: 'Headroom measured. Offer (never auto-download) the next tier up or ctx 4096; the user taps to accept.',
+      detail: 'Headroom measured at this tier. Offer a ctx 4096 trial on the same model (never auto-download a bigger one); the user taps to accept, then re-benchmark.',
     };
   return { action: 'keep', automatic: true, detail: `${tier.id} defaults match the measured receipt. Keep ${tier.paramsB}B ${tier.quant} at ctx ${tier.contextTokens}, ${tier.threads} threads.` };
 }

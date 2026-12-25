@@ -5,7 +5,8 @@
  * voice allocation and the local-API gate state. Original AnF code.
  */
 import {
-  PHONE_TIERS, escalationAdvice, localApiBlockers, tierForRam, verdictFor, voiceAllocation,
+  DEFAULT_LOCAL_API, PHONE_TIERS, PROOF_RECEIPT, escalationAdvice, localApiBlockers,
+  tierForRam, verdictFor, voiceAllocation,
   type BenchmarkReceipt, type LocalApiConfig,
 } from '../../../shared/domain/phone-brain';
 
@@ -42,4 +43,15 @@ export function renderPhoneBrainPanel(receipt: BenchmarkReceipt, api: LocalApiCo
   <p class="pb-api">Local API: ${api.enabled ? 'enabled' : 'off'} · ${esc(api.bind)}:${api.port}` +
     `${blockers.length ? ` · blocked: ${esc(blockers.join('; '))}` : ' · loopback + token OK'}</p>
 </section>`;
+}
+
+/** Production mount: dashboard panel showing the latest known receipt. */
+export function createPhoneBrainPanel(
+  receipt: BenchmarkReceipt = PROOF_RECEIPT,
+  api: LocalApiConfig = DEFAULT_LOCAL_API,
+): HTMLElement {
+  const host = document.createElement('div');
+  host.className = 'workspace-panel phone-brain-host';
+  host.innerHTML = renderPhoneBrainPanel(receipt, api);
+  return host;
 }
