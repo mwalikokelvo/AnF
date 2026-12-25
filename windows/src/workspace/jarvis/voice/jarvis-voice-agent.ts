@@ -319,7 +319,9 @@ function formatTrackRemaining(duration: number, position: number): string {
   return mins > 0 ? `About ${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} left.` : `About ${secs} second${secs === 1 ? '' : 's'} left.`;
 }
 
-export function formatNextTrackTitle(title?: string): string {
+export function formatIsLastTrack(totalUpcoming: number): string {
+  return totalUpcoming === 0 ? 'Yes, this is the last song in the queue.' : 'No, there are more songs after this one.';
+}
   return title ? `Next is ${title}.` : 'There is no next song in the queue.';
 }
   const now = new Date();
@@ -1359,6 +1361,15 @@ export class JarvisVoiceAgent {
       const next = up.tracks && up.tracks[0];
       const reply = formatNextTrackTitle(next?.title);
       return { handled: true, actionName: 'next_track_title', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken whether this is the last track in the queue: "is this the last song" or "is the queue ending".
+    if (/^(?:is this the last song|is this the last track|is the queue ending|is this the end of the queue)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming) return { handled: true, actionName: 'is_last_track', speechReply: 'Queue status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const up = this.context.getUpcoming(1);
+      const isLast = (up.total || 0) === 0;
+      const reply = formatIsLastTrack(up.total || 0);
+      return { handled: true, actionName: 'is_last_track', speechReply: reply, status: 'success', verified: true };
     }
 
     // Spoken whether lyrics are available for the current track: "are there lyrics for this song".
