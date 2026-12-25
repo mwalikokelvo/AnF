@@ -192,6 +192,14 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Interview: none — read-only.
 - Real example/taste: short reply "Repeat is set to this song."
 
+### Spoken whether music is muted
+- Status: Done on \`integration/grok-kevo\` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies whether the Music Hub volume is zero (muted) or not.
+- Pass/fail: Volume 0 replies muted; non-zero replies not muted; missing hub is stated.
+- Research: Existing volume query; common assistant check. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Music is muted."
+
 ### Spoken current system uptime
 - Status: Done on \`integration/grok-kevo\` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies how long the computer has been on, from process uptime.

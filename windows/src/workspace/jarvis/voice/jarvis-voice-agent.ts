@@ -796,7 +796,16 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'volume_query', speechReply: `Volume is ${level} percent.`, status: 'success', verified: true, data: { level } };
     }
 
-    // Music volume, only as a whole request: "turn it up", "volume down a bit", "mute", "set the volume to 40".
+    
+    // Spoken whether music is muted: "is the music muted" or "is it muted".
+    if (/^(?:is (?:the )?(?:music|volume) muted|is it muted|mute status)$/i.test(text.trim())) {
+      if (!this.context.getMusicVolume) return { handled: true, actionName: 'mute_status', speechReply: 'Mute status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const level = this.context.getMusicVolume();
+      const reply = level === 0 ? 'Music is muted.' : 'Music is not muted.';
+      return { handled: true, actionName: 'mute_status', speechReply: reply, status: 'success', verified: true };
+    }
+
+// Music volume, only as a whole request: "turn it up", "volume down a bit", "mute", "set the volume to 40".
     // Whole-request matching keeps "mute" out of "commute" and "louder" out of a question about loudness.
     const volume = parseVolumeRequest(lower);
     if (volume && this.context.setMusicVolume) {
