@@ -162,6 +162,8 @@ export function syntheticAdapter(connectorId: string, records: WatchRecord[]): W
     connectorId,
     fetchRecords: async () => records.filter((r) => r.connectorId === connectorId),
     perform: async (action) => {
+      if (!connectorById(connectorId)?.change.length)
+        throw new Error(`${connectorId} is read-only; synthetic adapter cannot perform.`);
       sent.push(action.id);
       return { receipt: `synthetic:${connectorId}:${action.id}` };
     },
@@ -380,7 +382,7 @@ export interface ApprovedAction extends DraftAction {
 
 /** Content-bound token: approval of one text never approves another. */
 export function actionToken(a: DraftAction): string {
-  const s = `${a.id}|${a.connectorId}|${a.verb}|${a.to}|${a.text}`;
+  const s = `${a.id}|${a.recordId}|${a.connectorId}|${a.verb}|${a.to}|${a.text}|${a.schoolEmail ? 'school' : 'direct'}`;
   let hash = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { hash ^= s.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
   return (hash >>> 0).toString(16).padStart(8, '0');
@@ -425,6 +427,13 @@ export async function executeApproved(
     return { ok: false, reason: 'Approval does not match this exact text/action. Nothing sent.' };
   if (action.schoolEmail)
     return { ok: true, copyPaste: action.text, reason: 'School email: copy-paste only — paste it yourself; nothing was sent by AnF.' };
+  const spec = connectorById(action.connectorId);
+  if (!spec) return { ok: false, reason: `Unknown connector ${action.connectorId}. Nothing sent.` };
+  if (!spec.change.length)
+    return { ok: false, reason: `${spec.label} is read-only in the registry; "${action.verb}" is not a change it can make. Nothing sent.` };
+  const verbHead = action.verb.split(' ')[0].toLowerCase();
+  if (!spec.change.some((v) => v.toLowerCase().includes(verbHead)))
+    return { ok: false, reason: `"${action.verb}" is not a registered change verb for ${spec.label} (${spec.change.join(', ')}). Nothing sent.` };
   if (adapter.connectorId !== action.connectorId || !adapter.perform)
     return { ok: false, reason: `No connected adapter can "${action.verb}" on ${action.connectorId}. Nothing sent.` };
   const { receipt } = await adapter.perform(action);
@@ -472,18 +481,39 @@ export function parseJobSpec(spec: string): WatchJob | null {
 export function jobDue(job: WatchJob, nowIso: string, lastRunIso?: string): boolean {
   if (!job.enabled || job.eventRule) return false;
   const now = new Date(nowIso);
-  if (job.weekdays.length && !job.weekdays.includes(now.getUTCDay())) return false;
+  if (job.weekdays.length && !job.weekdays.includes(now.getDay())) return false;
   const [hh, mm] = job.time.split(':').map(Number);
-  const dueAt = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hh, mm);
+  const dueAt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime();
   if (now.getTime() < dueAt) return false;
   return !lastRunIso || Date.parse(lastRunIso) < dueAt;
 }
 
-export function eventJobFires(job: WatchJob, findings: Finding[]): boolean {
+export function eventJobFires(
+  job: WatchJob, findings: Finding[], records: WatchRecord[] = [], nowIso?: string,
+): boolean {
   if (!job.enabled || !job.eventRule) return false;
   if (job.eventRule === 'deposit-late') return findings.some((f) => f.kind === 'late-deposit');
-  if (job.eventRule === 'new-lead') return findings.some((f) => f.kind === 'cold-lead');
+  if (job.eventRule === 'new-lead') {
+    // Arrival, not coldness: an open lead that landed in the last day.
+    const now = nowIso ? Date.parse(nowIso) : Date.now();
+    return records.some((r) => r.kind === 'lead' && r.status === 'open'
+      && now - Date.parse(r.updatedAt) >= 0 && now - Date.parse(r.updatedAt) < DAY);
+  }
   return false;
+}
+
+/** Evaluate jobs now: due schedule jobs + fired event jobs, with report lines. */
+export function evaluateJobs(
+  jobs: WatchJob[], findings: Finding[], records: WatchRecord[], nowIso: string,
+  lastRuns: Record<string, string> = {},
+): { job: WatchJob; report: string }[] {
+  const out: { job: WatchJob; report: string }[] = [];
+  for (const job of jobs) {
+    const due = job.eventRule ? eventJobFires(job, findings, records, nowIso)
+      : jobDue(job, nowIso, lastRuns[job.id]);
+    if (due) out.push({ job, report: `${job.name}: ${findings.length} finding(s) waiting; top: ${findings[0]?.title ?? 'none'}. Autonomy ${job.autonomy} — sends still need approval unless you set otherwise.` });
+  }
+  return out;
 }
 
 // ------------------------------------------------------- pipeline and money
@@ -533,8 +563,11 @@ export function findOpenSlots(
   dayStart = '09:00', dayEnd = '17:00',
 ): string[] {
   const day = dayIso.slice(0, 10);
+  const winStart = Date.parse(`${day}T${dayStart}:00Z`);
+  const winEnd = Date.parse(`${day}T${dayEnd}:00Z`);
   const busy = records
-    .filter((r) => r.kind === 'event' && r.dueAt?.startsWith(day) && r.endsAt)
+    .filter((r) => r.kind === 'event' && r.dueAt && r.endsAt
+      && Date.parse(r.dueAt) < winEnd && Date.parse(r.endsAt) > winStart)
     .map((r) => [Date.parse(r.dueAt!), Date.parse(r.endsAt!)] as const)
     .sort((a, b) => a[0] - b[0]);
   const at = (hhmm: string) => Date.parse(`${day}T${hhmm}:00Z`);
