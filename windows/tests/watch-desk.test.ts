@@ -4,7 +4,7 @@ import {
   CONNECTOR_REGISTRY, advanceLead, approveAction, approveBatch, cadenceFor,
   communityLeadMatch, connectorById, connectorsByWave, detectForgotten,
   draftFollowUp, eventJobFires, executeApproved, findOpenSlots, jobDue,
-  meetingPrep, mineHistory, morningDigest, owedRanking, parseApproval,
+  evaluateJobs, meetingPrep, mineHistory, morningDigest, owedRanking, parseApproval,
   parseJobSpec, quoteDraft, scopeCheck, sharePageMarkdown, syntheticAdapter,
   syntheticRecords, watchDeskReceipt, type DraftAction,
 } from '../src/workspace/watch-desk.js';
@@ -78,6 +78,10 @@ describe('watch desk', () => {
     assert.match(sent.receipt!, /synthetic:gmail:a1/);
     const tampered = { ...approved.action!, text: 'Different text entirely.' };
     assert.equal((await executeApproved(adapter, tampered)).ok, false);
+    const unflagged = { ...approveAction({ ...action, id: 'a3', schoolEmail: true }, 'yes').action!, schoolEmail: false };
+    assert.equal((await executeApproved(adapter, unflagged)).ok, false);
+    const pay = approveAction({ ...action, id: 'a4', connectorId: 'bank-cards', verb: 'pay' }, 'yes').action!;
+    assert.equal((await executeApproved(syntheticAdapter('bank-cards', []), pay)).ok, false);
     const school = approveAction({ ...action, id: 'a2', schoolEmail: true }, 'yes').action!;
     const res = await executeApproved(adapter, school);
     assert.equal(res.copyPaste, action.text);
@@ -99,12 +103,17 @@ describe('watch desk', () => {
     assert.equal(job.time, '08:00');
     assert.equal(job.autonomy, 'approve-each');
     assert.equal(parseJobSpec('daily 07:30 digest, unattended just report')!.autonomy, 'unattended-report');
-    const monday = '2026-12-28T09:00:00Z'; // a Monday
+    const monday = new Date(2026, 11, 28, 9, 0).toISOString(); // local Monday 09:00
     assert.equal(jobDue(job, monday), true);
-    assert.equal(jobDue(job, monday, '2026-12-28T08:30:00Z'), false);
-    assert.equal(jobDue(job, '2026-12-29T09:00:00Z'), false); // Tuesday
+    assert.equal(jobDue(job, monday, new Date(2026, 11, 28, 8, 30).toISOString()), false);
+    assert.equal(jobDue(job, new Date(2026, 11, 29, 9, 0).toISOString()), false); // Tuesday
     const alert = parseJobSpec('tell me when a deposit is late')!;
     assert.equal(eventJobFires(alert, findings), true);
+    const leadJob = parseJobSpec('tell me when a new lead arrives')!;
+    assert.equal(eventJobFires(leadJob, findings, records, NOW), false); // synthetic lead is 3 days old
+    const fresh = [{ ...records.find((r) => r.kind === 'lead')!, updatedAt: '2026-12-24T07:00:00Z' }];
+    assert.equal(eventJobFires(leadJob, [], fresh, NOW), true);
+    assert.equal(evaluateJobs([alert], findings, records, NOW).length, 1);
     assert.equal(parseJobSpec('whenever'), null);
   });
 
@@ -125,6 +134,8 @@ describe('watch desk', () => {
     const slots = findOpenSlots(records, NOW, 60);
     assert.ok(slots.includes('09:00'));
     assert.ok(!slots.includes('10:00')); // busy/conflict block
+    const overnight = [{ id: 'e9', connectorId: 'google-calendar', kind: 'event' as const, title: 'Overnight', party: 'X', updatedAt: NOW, dueAt: '2026-12-23T23:00:00Z', endsAt: '2026-12-24T11:00:00Z', status: 'open' as const }];
+    assert.ok(!findOpenSlots(overnight, NOW, 60).includes('09:00'));
     assert.match(meetingPrep(records, NOW).join('\n'), /Site visit/);
     assert.equal(mineHistory(records, 'spring event').length, 1);
     const matched = communityLeadMatch(
