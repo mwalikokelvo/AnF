@@ -24,7 +24,12 @@ try {
     assert.match(text, /Businesses may still send/);
     assert.match(text, /Delete advertising ID/);
     assert.match(text, /DuckDuckGo Email Protection/);
+    // Skip then check done: skip label must resync (Codex P2 regression).
+    await panel.getByRole('button', { name: 'Skip for now' }).first().click();
+    assert.match(await panel.locator('.tracker-hardening-progress').innerText(), /skipped 1/);
     await panel.getByLabel(/Done: Browse with tracker blocking/).check();
+    assert.match(await panel.locator('.tracker-hardening-progress').innerText(), /skipped 0/);
+    assert.equal(await panel.getByRole('button', { name: 'Un-skip' }).count(), 0);
     await panel.getByLabel(/Done: Reject non-essential cookies/).check();
     let progress = await panel.locator('.tracker-hardening-progress').innerText();
     assert.match(progress, /Done 2\/5/);
