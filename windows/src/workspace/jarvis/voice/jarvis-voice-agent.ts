@@ -1267,6 +1267,34 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'is_last_track', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken current shuffle status: "is shuffle on" or "what is the shuffle status".
+    if (/^(?:is shuffle on|what is the shuffle status|shuffle status|is shuffle enabled)$/i.test(text.trim())) {
+      if (!this.context.getPlaybackModes) return { handled: true, actionName: 'shuffle_status', speechReply: 'Shuffle status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const modes = this.context.getPlaybackModes();
+      const reply = modes.shuffle ? 'Shuffle is on.' : 'Shuffle is off.';
+      return { handled: true, actionName: 'shuffle_status', speechReply: reply, status: 'success', verified: true, data: { shuffle: modes.shuffle } };
+    }
+
+    // Spoken current repeat mode: "what is the repeat mode" or "is repeat on".
+    if (/^(?:what is the repeat mode|is repeat on|repeat mode|what repeat is set)$/i.test(text.trim())) {
+      if (!this.context.getPlaybackModes) return { handled: true, actionName: 'repeat_mode', speechReply: 'Repeat mode needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const modes = this.context.getPlaybackModes();
+      let reply = 'Repeat is off.';
+      if (modes.repeat === 'all') reply = 'Repeat is on for all songs.';
+      else if (modes.repeat === 'track') reply = 'Repeat is on for this song.';
+      return { handled: true, actionName: 'repeat_mode', speechReply: reply, status: 'success', verified: true, data: { repeat: modes.repeat } };
+    }
+
+    // Spoken number of tracks in the current queue: "how many tracks in the queue" or "how many songs in the queue".
+    if (/^(?:how many tracks in the current queue|how many songs in the current queue|queue length|how many tracks are queued)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming || !this.context.getCurrentTrack) return { handled: true, actionName: 'queue_track_count', speechReply: 'Queue count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      const up = this.context.getUpcoming(1);
+      const total = (track ? 1 : 0) + (up.total || 0);
+      const reply = total === 0 ? 'There are no tracks in the queue.' : `There ${total === 1 ? 'is 1 track' : `are ${total} tracks`} in the queue.`;
+      return { handled: true, actionName: 'queue_track_count', speechReply: reply, status: 'success', verified: true, data: { total } };
+    }
+
     // Spoken number of songs in the current genre: "how many songs in this genre".
     if (/^(?:how many songs in this genre|how many tracks in this genre|songs in this genre)$/i.test(text.trim())) {
       if (!this.context.getCurrentTrack || !this.context.getMusicLibrary) return { handled: true, actionName: 'genre_song_count', speechReply: 'Genre song count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
@@ -1298,6 +1326,16 @@ export class JarvisVoiceAgent {
       const n = up.total || 0;
       const reply = n === 0 ? 'There are no songs in the queue.' : `There ${n === 1 ? 'is 1 song' : `are ${n} songs`} in the queue.`;
       return { handled: true, actionName: 'queue_length', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken number of tracks in the current queue (current + upcoming): "how many tracks in the current queue".
+    if (/^(?:how many tracks in the current queue|how many songs in the current queue|total tracks in the queue)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming || !this.context.getCurrentTrack) return { handled: true, actionName: 'queue_track_count', speechReply: 'Queue count needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      const up = this.context.getUpcoming(1);
+      const total = (track ? 1 : 0) + (up.total || 0);
+      const reply = total === 0 ? 'There are no tracks in the queue.' : `There ${total === 1 ? 'is 1 track' : `are ${total} tracks`} in the queue.`;
+      return { handled: true, actionName: 'queue_track_count', speechReply: reply, status: 'success', verified: true, data: { total } };
     }
 
     // Spoken remaining time: "how much time left" or "how long is left on this song".
