@@ -121,6 +121,7 @@ describe('watch desk', () => {
     assert.equal(eventJobFires(leadJob, [], fresh, NOW), true);
     assert.equal(evaluateJobs([alert], findings, records, NOW).length, 1);
     assert.equal(parseJobSpec('whenever'), null);
+    assert.notEqual(parseJobSpec('daily 08:00 unanswered list')!.id, parseJobSpec('daily 09:00 unanswered list')!.id);
   });
 
   test('lead pipeline moves one step; quote totals; scope check flags uncovered', () => {
