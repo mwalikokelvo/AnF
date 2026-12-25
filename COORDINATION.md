@@ -173,6 +173,30 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Interview: none — uses existing local player and timer, reversible by resume.
 - Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
 
+
+## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
+
+### Spoken current shuffle status
+- Outcome: Replies whether shuffle is on or off for the current Music Hub queue.
+- Pass/fail: Synthetic shuffle on replies "Shuffle is on."; off replies "Shuffle is off."; no Music Hub context is stated; no write.
+- Research: Existing getPlaybackModes; common Alexa/Siri queue status query. Local only. Sources: Alexa queue commands.
+- Interview: none — read-only on existing playback state.
+- Real example/taste: short reply "Shuffle is on."
+
+### Spoken current repeat mode
+- Outcome: Replies the current repeat mode (off, all, or track) for the Music Hub.
+- Pass/fail: Synthetic repeat track replies "Repeat is on for this song."; off replies "Repeat is off."; no context stated; no write.
+- Research: Existing getPlaybackModes; common music assistant query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Repeat is set to this song."
+
+### Spoken number of tracks in the current queue
+- Outcome: Replies the total number of tracks in the current Music Hub queue (current + upcoming).
+- Pass/fail: Synthetic queue of 5 replies "There are 5 songs in the queue."; empty replies "The queue is empty."; no write.
+- Research: Existing getUpcoming and current track; common queue length query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "There are 5 songs in the queue."
+
 ## Proposed
 
 - (Grok Builder, Dec 23 2026) Spoken current minute: voice "what minute is it" reports the current minute.
