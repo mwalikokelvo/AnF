@@ -9,6 +9,7 @@ import {createAiConsentPanel} from './ai-consent-panel';
 import {createResearchLoopPanel} from './research-loop-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
+import {createCaptureBoundary} from './boundary-nudge';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -40,7 +41,7 @@ export function createDashboard(a:Adapter){
     kanban.hidden=!kanbanMode;
     toggleView.textContent=kanbanMode?'List View':'Kanban Board';
   });
-  let working=false,epoch=0,currentOpenTasks:{text:string;source:string}[]=[];
+  let epoch=0,currentOpenTasks:{text:string;source:string}[]=[];
 
   const exportIcs=button('Export tasks (.ics)',()=>{
     if(!currentOpenTasks.length){state.textContent='No open tasks to export.';return;}
@@ -567,9 +568,8 @@ export function createDashboard(a:Adapter){
   // Community Support live in the Ctrl+K palette (main.ts dispatches their anf-open-* events).
   const companionStudioCard = h('div',{class:'bento-strip','aria-label':'Focus timer and vault health'}, pomodoroCard, vaultHealthCard, button('Semester desk', () => openSemesterDeskModal()));
 
-  const capture=button('Save to today’s log',()=>{if(working||!a.allowed())return;working=true;capture.disabled=true;const value=scratch.value;void a.capture(value).then(()=>{if(scratch.value===value){scratch.value='';try{localStorage.removeItem('coucou-quick-capture');}catch{}}state.textContent='Saved in '+dayName()+'.';void refresh();}).catch(e=>state.textContent=String(e).replace(/^Error: /,'')).finally(()=>{working=false;capture.disabled=false;});});
-  try{scratch.value=localStorage.getItem('coucou-quick-capture')||'';}catch{}
-  scratch.addEventListener('input',()=>{try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}});
+  let nudgeStorage:Storage|null=null;try{nudgeStorage=localStorage;}catch{}
+  const captureCard=createCaptureBoundary({scratch,state,storage:nudgeStorage,allowed:a.allowed,capture:a.capture,list:a.list,open:a.open,notify:a.notify,dayName,refresh});
   const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
   const root=h('div',{class:'dashboard'},
     h('div',{class:'dashboard-heading'},
@@ -579,12 +579,7 @@ export function createDashboard(a:Adapter){
     ),
     jump,
     companionStudioCard,
-    h('article',{class:'capture-card'},
-      h('h3',{text:'Quick capture'}),
-      scratch,
-      h('div',{class:'row'},capture,button('Open today’s log',()=>{if(!a.allowed())return;void a.list().then(entries=>{const today=entries.find(e=>e.name===dayName());if(today)return a.open(today.id);state.textContent='Save your first thought to create today’s log.';}).catch(e=>a.notify(String(e)));})),
-      state
-    ),
+    captureCard,
     h('h3',{text:'Daily habits · last seven days'}),
     habits,
     createReviewPanel((md)=>a.capture(md),a.notify),
