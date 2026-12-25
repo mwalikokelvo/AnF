@@ -8,7 +8,7 @@
 import { h } from '../views/dom';
 import {
   CONNECTOR_REGISTRY, DEFAULT_RULES, WATCH_DESK_LIMITS, approveAction,
-  connectorsByWave, detectForgotten, draftFollowUp, executeApproved,
+  connectorsByWave, detectForgotten, draftFollowUp, evaluateJobs, executeApproved,
   morningDigest, parseJobSpec, standingRulesLines, syntheticAdapter,
   syntheticRecords, watchDeskReceipt, type Finding, type WatchJob,
 } from './watch-desk';
@@ -31,6 +31,7 @@ export function createWatchDeskPanel(
     'aria-label': 'Approval: thumbs-up, yes, or voice-note transcript',
     placeholder: 'Approve with 👍, "yes", or a voice-note transcript',
   });
+  const pick = h('select', { class: 'review-input', 'aria-label': 'Finding to draft for' });
   const jobBox = h('input', {
     type: 'text', class: 'review-input',
     'aria-label': 'Watcher job, e.g. Monday 08:00 unanswered list',
@@ -50,13 +51,22 @@ export function createWatchDeskPanel(
 
   const run = h('button', { text: 'Run watchers (synthetic records)', type: 'button', onclick: () => {
     findings = detectForgotten(records, now, undefined, DEFAULT_RULES.suppressions);
-    const top = findings.find((f) => !f.schoolEmail) ?? findings[0];
-    if (top) draftBox.value = draftFollowUp(top, DEFAULT_RULES.voice);
+    pick.replaceChildren(...findings.map((f) => h('option', {
+      value: f.recordId, text: `${f.kind}: ${f.title} (${f.party})${f.schoolEmail ? ' [copy-paste only]' : ''}`,
+    })));
+    const top = findings[0];
+    if (top) { pick.value = top.recordId; draftBox.value = draftFollowUp(top, DEFAULT_RULES.voice); }
+    const fired = evaluateJobs(jobs, findings, records, new Date().toISOString());
+    if (fired.length) notify(fired.map((x) => x.report).join(' '));
     render(`${findings.length} finding(s) across ${CONNECTOR_REGISTRY.length} registered connectors. `
       + 'Draft for the top item is below — edit it, then approve that exact text. Nothing sends without approval.');
   } });
+  pick.addEventListener('change', () => {
+    const f = findings.find((x) => x.recordId === pick.value);
+    if (f) draftBox.value = draftFollowUp(f, DEFAULT_RULES.voice);
+  });
   const approve = h('button', { text: 'Approve exact draft', type: 'button', onclick: () => {
-    const top = findings.find((f) => !f.schoolEmail) ?? findings[0];
+    const top = findings.find((f) => f.recordId === pick.value) ?? findings[0];
     if (!top) { render('Run the watchers first.'); return; }
     const action = {
       id: `draft-${top.recordId}`, recordId: top.recordId, connectorId: top.connectorId,
@@ -65,14 +75,17 @@ export function createWatchDeskPanel(
     const approved = approveAction(action, approvalBox.value, approvalBox.value.trim() === '👍' ? 'thumbs-up' : 'text');
     if (!approved.ok || !approved.action) { render(approved.reason); return; }
     void executeApproved(syntheticAdapter(top.connectorId, records), approved.action)
-      .then((r) => render(`${r.reason}${r.receipt ? ` Receipt: ${r.receipt} (synthetic adapter).` : ''}`))
+      .then((r) => {
+        if (r.copyPaste) draftBox.value = r.copyPaste;
+        render(`${r.reason}${r.receipt ? ` Receipt: ${r.receipt} (synthetic adapter).` : ''}${r.copyPaste ? ' Draft is in the box above — copy and paste it yourself.' : ''}`);
+      })
       .catch((e) => { status.textContent = String(e); });
   } });
   const addJob = h('button', { text: 'Add watcher job', type: 'button', onclick: () => {
     const job = parseJobSpec(jobBox.value);
     if (!job) { render('Could not read that job. Try "Monday 08:00 unanswered list" or "tell me when a deposit is late".'); return; }
     jobs.push(job);
-    render(`Job added: ${job.name} (autonomy: ${job.autonomy}). It reports here; sends still need your approval.`);
+    const firedNow = evaluateJobs([job], findings, records, new Date().toISOString()); render(`Job added: ${job.name} (autonomy: ${job.autonomy}). Jobs are evaluated whenever watchers run in this panel${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}; sends still need your approval.`);
   } });
   const saveBtn = h('button', { text: 'Save watch-desk receipt to today’s log', type: 'button', onclick: () => {
     if (out.hidden || !out.textContent) { render('Run the watchers first — receipt shown above.'); return; }
@@ -84,7 +97,7 @@ export function createWatchDeskPanel(
     h('summary', { text: 'Watch desk — connect everything, watchers, digest, approve drafts' }),
     h('p', { class: 'hint watch-desk-limits', text: WATCH_DESK_LIMITS }),
     h('div', { class: 'row' }, run, addJob, saveBtn),
-    jobBox, draftBox, approvalBox,
+    jobBox, pick, draftBox, approvalBox,
     h('div', { class: 'row' }, approve),
     status, out);
 }
