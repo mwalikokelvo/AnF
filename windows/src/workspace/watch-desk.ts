@@ -271,7 +271,7 @@ export function detectForgotten(
       case 'event': break; // conflicts below
     }
   }
-  const events = records.filter((r) => r.kind === 'event' && r.dueAt && r.endsAt && r.status === 'open');
+  const events = records.filter((r) => r.kind === 'event' && r.status !== 'cancelled' && r.dueAt && r.endsAt && r.status === 'open' && Date.parse(r.endsAt) > now);
   for (let i = 0; i < events.length; i++) {
     for (let j = i + 1; j < events.length; j++) {
       const a = events[i], b = events[j];
@@ -311,7 +311,7 @@ export function morningDigest(
 export function meetingPrep(records: WatchRecord[], dayIso: string): string[] {
   const day = dayIso.slice(0, 10);
   const events = records
-    .filter((r) => r.kind === 'event' && r.dueAt?.startsWith(day))
+    .filter((r) => r.kind === 'event' && r.status !== 'cancelled' && r.dueAt?.startsWith(day))
     .sort((a, b) => (a.dueAt! < b.dueAt! ? -1 : 1));
   const lines: string[] = [];
   for (const e of events) {
@@ -350,10 +350,20 @@ export function draftFollowUp(f: Finding, voice: VoiceProfile = DEFAULT_VOICE): 
   const first = f.party.split(' ')[0] || 'there';
   const greet = voice.formality === 'formal' ? `Dear ${f.party},` : `Hi ${first},`;
   const stage = cadenceFor(f.ageDays);
+  // Recipient-facing wording per kind — never the dashboard explanation.
+  const context: Partial<Record<FindingKind, string>> = {
+    'unanswered': 'Sorry for the slow reply on my side.',
+    'open-promise': 'I said I would follow up on this, so here it is.',
+    'overdue-payment': 'This balance is now past its due date.',
+    'late-deposit': 'The deposit date has passed.',
+    'quiet-thread': 'I have not heard back, so I wanted to check in.',
+    'cold-lead': 'Thanks for reaching out.',
+  };
+  const ctx = context[f.kind] ?? '';
   const body: Record<CadenceStage, string> = {
-    'first': `Following up on ${f.title.toLowerCase()}. ${f.why} Happy to help with the next step whenever you are ready.`,
-    'nudge': `Checking in again on ${f.title.toLowerCase()}. ${f.why} A short reply is plenty — even just where things stand.`,
-    'close-loop': `Last check-in from me on ${f.title.toLowerCase()}. ${f.why} Should I close this out, or is it still live on your side?`,
+    'first': `Following up on ${f.title.toLowerCase()}. ${ctx} Happy to help with the next step whenever you are ready.`,
+    'nudge': `Checking in again on ${f.title.toLowerCase()}. ${ctx} A short reply is plenty — even just where things stand.`,
+    'close-loop': `Last check-in from me on ${f.title.toLowerCase()}. ${ctx} Should I close this out, or is it still live on your side?`,
   };
   let text = `${greet}\n\n${body[stage]}\n\n${voice.signOff}`;
   for (const w of voice.avoidWords) {
@@ -566,7 +576,7 @@ export function findOpenSlots(
   const winStart = Date.parse(`${day}T${dayStart}:00Z`);
   const winEnd = Date.parse(`${day}T${dayEnd}:00Z`);
   const busy = records
-    .filter((r) => r.kind === 'event' && r.dueAt && r.endsAt
+    .filter((r) => r.kind === 'event' && r.status !== 'cancelled' && r.dueAt && r.endsAt
       && Date.parse(r.dueAt) < winEnd && Date.parse(r.endsAt) > winStart)
     .map((r) => [Date.parse(r.dueAt!), Date.parse(r.endsAt!)] as const)
     .sort((a, b) => a[0] - b[0]);
