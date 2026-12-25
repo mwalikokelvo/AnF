@@ -2689,10 +2689,38 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'snooze_reminder', speechReply: 'Snoozing reminders is not available right now, sir.', status: 'failure', verified: false };
     }
 
+    // Spoken next alarm time: "when is my next alarm" or "what is the next alarm".
+    if (/^(?:when is my next alarm|what is the next alarm|next alarm time)$/i.test(text.trim())) {
+      const alarms = await getAlarms();
+      if (!alarms.length) {
+        return { handled: true, actionName: 'next_alarm', speechReply: 'You have no alarms set.', status: 'success', verified: true };
+      }
+      const sorted = alarms.sort((a, b) => a.trigger_at - b.trigger_at);
+      const next = sorted[0];
+      const when = new Date(next.trigger_at);
+      const timeStr = formatTimeOfDay(when.getHours(), when.getMinutes());
+      return { handled: true, actionName: 'next_alarm', speechReply: `The next alarm is at ${timeStr}.`, status: 'success', verified: true };
+    }
+
     // Spoken next reminder: "what is my next reminder" or "when is my next alarm".
     if (/^(?:what(?:'s| is) my next (?:reminder|alarm)|when is my next (?:reminder|alarm))$/i.test(text.trim())) {
       const reminders = this.context.listReminders ? await this.context.listReminders() : await listReminders();
       return { handled: true, actionName: 'next_reminder', speechReply: formatNextReminderReply(nextReminder(reminders || [])), status: 'success', verified: true };
+    }
+
+    // Spoken list of the next three alarms.
+    if (/^(?:what are my next three alarms|list the next three alarms|next three alarms)$/i.test(text.trim())) {
+      const alarms = await getAlarms();
+      if (!alarms.length) {
+        return { handled: true, actionName: 'next_three_alarms', speechReply: 'You have no alarms set.', status: 'success', verified: true };
+      }
+      const sorted = alarms.sort((a, b) => a.trigger_at - b.trigger_at).slice(0, 3);
+      const times = sorted.map(a => {
+        const when = new Date(a.trigger_at);
+        return formatTimeOfDay(when.getHours(), when.getMinutes());
+      });
+      const reply = times.length === 1 ? `Next alarm: ${times[0]}.` : `Next alarms: ${times.join(', ')}.`;
+      return { handled: true, actionName: 'next_three_alarms', speechReply: reply, status: 'success', verified: true };
     }
 
     // Spoken relative time to next reminder: "how long until my next reminder".
