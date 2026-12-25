@@ -2982,3 +2982,12 @@ deleting deployments, storage, or data; messages to other people.
 - Real example/taste: short reply "This is by Test Artist."
 
 
+
+### Spoken current minute
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the current minute from the system clock.
+- Pass/fail: On a known time it matches; no write.
+- Research: Existing time commands; no minute-only form. Local only.
+- Interview: none — mechanical.
+- Real example/taste: short reply "It is minute 42."
+

@@ -1,5 +1,6 @@
 ## Unreleased
 - Spoken count of habits (Grok (Builder), Dec 20): "how many habits do I have" reports the number from the existing store. Zero is stated clearly. UNVERIFIED on a real desktop.
+- Spoken current minute by voice: "what minute is it" reports the current minute (0-59) from the local clock. Covered by windows/tests/kevo-minute.test.ts. UNVERIFIED on a real desktop and by real voice.
 - Spoken part of the day by voice: "is it morning", "what part of the day is it" reports morning (5–12), afternoon (12–18) or evening from the local clock. Covered by windows/tests/kevo-part-of-day.test.ts. UNVERIFIED on a real desktop and by real voice.
 - Spoken count of shopping list items (Grok (Builder), Dec 20): "how many items on my shopping list" reports the number from the existing store. Empty is stated clearly. UNVERIFIED on a real desktop.
 - Spoken count of alarms (Grok (Builder), Dec 20): "how many alarms do I have" or "how many alarms are set" reports the number of set alarms from the existing store. Zero is stated clearly. UNVERIFIED on a real desktop.
