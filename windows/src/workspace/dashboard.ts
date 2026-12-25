@@ -3,6 +3,7 @@ import {h} from '../views/dom';
 import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {createReviewPanel} from './review-panel';
+import {createWikiPreviewPanel} from './wiki-preview-panel';
 import {createWritingIntegrityPanel} from './writing-integrity-panel';
 import {createAiConsentPanel} from './ai-consent-panel';
 import {createResearchLoopPanel} from './research-loop-panel';
@@ -311,7 +312,8 @@ export function createDashboard(a:Adapter){
     vaultSummaryText,
     h('div',{class:'row'}, runVaultAuditBtn, viewGraphBtn, exportVaultReportBtn, compileBrainBtn, exportWikiBtn),
     askRow,
-    askResult
+    askResult,
+    createWikiPreviewPanel(a)
   );
 
   // --- Security Challenge Modal ---
