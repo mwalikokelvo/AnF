@@ -4,7 +4,12 @@
 #   gh workflow run release.yml -f version=0.1.67
 # once main carries that version (all three version files must say it: see the
 # check job). The release and its tag v<version> are created at the end, on the
-# commit that was built. Pushing a v* tag also runs it.
+# commit that was built. Pushing a v* tag also runs it. A preview version
+# such as 0.1.67-christmas-preview (dispatched, or pushed as the tag
+# v0.1.67-christmas-preview) also works: the base version (0.1.67) must match
+# the version files, artifacts keep the base-version names, and the
+# prerelease is published under the full preview tag, so the proper v0.1.67
+# tag is not burned.
 #
 # This replaces the old release.yml, which only verified the macOS NotchBuddy
 # build on a clean machine. That check is preserved below as the
@@ -48,7 +53,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to release; main must already carry it (for example 0.1.67)
+        description: Version to release; main must already carry it (for example 0.1.67, or 0.1.67-christmas-preview for a preview prerelease)
         required: true
 
 permissions:
@@ -64,30 +69,47 @@ jobs:
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
+      full: ${{ steps.version.outputs.full }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Check the version
         id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          wanted="${{ github.event.inputs.version || '' }}"
+          wanted="$INPUT_VERSION"
           if [ -z "$wanted" ]; then wanted="${GITHUB_REF_NAME#v}"; fi
           wanted="${wanted#v}"
+          # A preview suffix (0.1.67-christmas-preview) publishes a
+          # prerelease under the full tag; the base version must still
+          # match the version files and names every artifact.
+          if ! printf '%s' "$wanted" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "::error title=Release check::$wanted is not a version like 0.1.67 or 0.1.67-christmas-preview."
+            exit 1
+          fi
+          base="${wanted%%-*}"
+          tag="v$wanted"
           conf=$(node -p "require('./windows/src-tauri/tauri.conf.json').version")
           pkg=$(node -p "require('./windows/package.json').version")
           cargo=$(sed -nE 's/^version\s*=\s*"(.+)"/\1/p' windows/Cargo.toml | head -1)
-          echo "wanted=$wanted tauri.conf=$conf package.json=$pkg Cargo.toml=$cargo"
+          echo "wanted=$wanted base=$base tag=$tag tauri.conf=$conf package.json=$pkg Cargo.toml=$cargo"
           bad=""
-          [ "$wanted" = "$conf" ]  || bad="$bad tauri.conf.json says $conf;"
-          [ "$wanted" = "$pkg" ]   || bad="$bad package.json says $pkg;"
-          [ "$wanted" = "$cargo" ] || bad="$bad Cargo.toml says $cargo;"
-          if [ -n "$bad" ]; then echo "::error title=Release check::wanted $wanted but$bad"; exit 1; fi
-          if [ "$GITHUB_REF_TYPE" != "tag" ] && git tag --list "v$wanted" | grep -q .; then
-            echo "::error title=Release check::v$wanted is already released."
+          [ "$base" = "$conf" ]  || bad="$bad tauri.conf.json says $conf;"
+          [ "$base" = "$pkg" ]   || bad="$bad package.json says $pkg;"
+          [ "$base" = "$cargo" ] || bad="$bad Cargo.toml says $cargo;"
+          if [ -n "$bad" ]; then echo "::error title=Release check::wanted $wanted (base $base) but$bad"; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" != "tag" ] && git tag --list "$tag" | grep -q .; then
+            echo "::error title=Release check::$tag is already released."
             exit 1
           fi
-          echo "version=$wanted" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$base"
+            echo "full=$wanted"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
 
   build-windows:
     needs: check
@@ -472,6 +494,8 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      FULL: ${{ needs.check.outputs.full }}
+      TAG: ${{ needs.check.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -532,6 +556,12 @@ jobs:
           # A rolling Release Drafter draft may already hold this tag, and
           # `gh release create` fails when the tag is taken. Remove only a
           # draft for this tag (never a published release).
-          existing_is_draft=$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null || echo "")
-          if [ "$existing_is_draft" = "true" ]; then gh release delete "v$VERSION" --yes --cleanup-tag; fi
-          gh release create "v$VERSION" "${assets[@]}" --target "$GITHUB_SHA" --title "AnF $VERSION" --prerelease --notes-file release-notes.md
+          existing_is_draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo "")
+          if [ "$existing_is_draft" = "true" ]; then gh release delete "$TAG" --yes --cleanup-tag; existing_is_draft=""; fi
+          if [ "$existing_is_draft" = "false" ]; then
+            # Re-run after a partial publish: replace this run's assets on
+            # the existing prerelease instead of failing on the taken tag.
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --target "$GITHUB_SHA" --title "AnF $FULL" --prerelease --notes-file release-notes.md
+          fi
