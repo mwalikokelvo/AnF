@@ -3,10 +3,12 @@ import {h} from '../views/dom';
 import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {createReviewPanel} from './review-panel';
+import {createWikiPreviewPanel} from './wiki-preview-panel';
 import {createWritingIntegrityPanel} from './writing-integrity-panel';
 import {createAiConsentPanel} from './ai-consent-panel';
 import {createResearchLoopPanel} from './research-loop-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
+import {createWatchDeskPanel} from './watch-desk-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -310,7 +312,8 @@ export function createDashboard(a:Adapter){
     vaultSummaryText,
     h('div',{class:'row'}, runVaultAuditBtn, viewGraphBtn, exportVaultReportBtn, compileBrainBtn, exportWikiBtn),
     askRow,
-    askResult
+    askResult,
+    createWikiPreviewPanel(a)
   );
 
   // --- Security Challenge Modal ---
@@ -589,6 +592,7 @@ export function createDashboard(a:Adapter){
     createAiConsentPanel((md)=>a.capture(md),a.notify),
     createResearchLoopPanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify),
+    createWatchDeskPanel((md)=>a.capture(md),a.notify),
     taskDrawer
   );
 

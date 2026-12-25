@@ -30,8 +30,12 @@ export function openTextCleanup(host: HTMLElement, restoreFocus: () => void): vo
   const status = h('p', { class: 'hint', role: 'status' });
   let revision = 0;
   let copying = false;
+  let disposed = false;
+  const visible = () => host.isConnected && host.getClientRects().length > 0;
+  const active = () => !disposed && dialog.open && dialog.isConnected && visible();
   const copy = h('button', { type: 'button', class: 'primary', text: 'Copy preview', disabled: true });
   const refresh = () => {
+    if (disposed) return;
     revision++;
     output.value = cleanPlainText(input.value, trim.checked, blanks.checked);
     copy.disabled = copying || output.value.length === 0;
@@ -41,7 +45,7 @@ export function openTextCleanup(host: HTMLElement, restoreFocus: () => void): vo
   };
   for (const event of [input, trim, blanks]) event.addEventListener(event === input ? 'input' : 'change', refresh);
   copy.addEventListener('click', async () => {
-    if (copying || !dialog.open || !output.value) return;
+    if (copying || !checkActive() || !output.value) return;
     const current = revision;
     const text = output.value;
     copying = true;
@@ -53,7 +57,7 @@ export function openTextCleanup(host: HTMLElement, restoreFocus: () => void): vo
       copied = true;
     } catch { /* manual selection remains available */ }
     copying = false;
-    if (!dialog.open) return;
+    if (!checkActive()) return;
     copy.disabled = output.value.length === 0;
     if (current !== revision) {
       status.textContent = copied ? 'Earlier preview copied. Current preview has not been copied.' :
@@ -67,13 +71,41 @@ export function openTextCleanup(host: HTMLElement, restoreFocus: () => void): vo
       output.select();
     }
   });
-  const close = () => dialog.close();
-  dialog.addEventListener('close', () => {
+  // The writer can be hidden by showView without closing the native dialog.
+  // Keep scratch data scoped to this opening, including a detached/reused host.
+  const dispose = (focus: boolean) => {
+    if (disposed) return;
+    disposed = true;
+    observer.disconnect();
+    document.removeEventListener('anf-view-changed', viewChanged);
     input.value = '';
     output.value = '';
+    trim.checked = false;
+    blanks.checked = false;
+    copy.disabled = true;
+    status.textContent = '';
+    if (dialog.open) dialog.close();
     dialog.remove();
-    restoreFocus();
+    if (focus && visible()) restoreFocus();
+  };
+  const viewChanged = () => { if (!active()) dispose(false); };
+  const ancestors = new Set<Node>();
+  const removed = (records: MutationRecord[]) =>
+    records.some(record => Array.from(record.removedNodes).some(node => ancestors.has(node)));
+  const observer = new MutationObserver(records => {
+    if (!active() || removed(records)) dispose(false);
   });
+  // A programmatic old control could run before mutation delivery.
+  const checkActive = () => {
+    if (!active() || removed(observer.takeRecords())) {
+      dispose(false);
+      return false;
+    }
+    return true;
+  };
+  const close = () => dispose(true);
+  dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  dialog.addEventListener('close', close);
   dialog.append(
     h('h3', { text: 'Plain-text cleanup' }),
     h('p', { class: 'hint', text: 'Local scratch space. Nothing is saved or sent. Not for Markdown: trailing spaces and blank lines may be meaningful.' }),
@@ -86,4 +118,10 @@ export function openTextCleanup(host: HTMLElement, restoreFocus: () => void): vo
   refresh();
   host.append(dialog);
   dialog.showModal();
+  document.addEventListener('anf-view-changed', viewChanged);
+  // Only watch the dialog's ancestry for removal, not unrelated subtree edits.
+  for (let node: Node | null = dialog; node; node = node.parentNode) {
+    ancestors.add(node);
+    if (node.parentNode) observer.observe(node.parentNode, { childList: true });
+  }
 }
