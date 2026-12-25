@@ -54,6 +54,12 @@ describe('watch desk', () => {
     assert.match(draft, /close this out/);
     assert.match(draft, /With thanks/);
     assert.ok(!/quiet/i.test(draft));
+    const school = findings.find((x) => x.recordId === 'syn-school-1')!;
+    assert.match(draftFollowUp(school), /Sorry for the slow reply/);
+    assert.ok(!draftFollowUp(school).includes('Waiting on your reply'));
+    const past = records.map((r) => r.kind === 'event'
+      ? { ...r, dueAt: '2026-12-01T10:00:00Z', endsAt: '2026-12-01T11:00:00Z' } : r);
+    assert.ok(!detectForgotten(past, NOW).some((x) => x.kind === 'calendar-conflict'));
   });
 
   test('approval: thumbs-up, short text, voice transcript; unclear never approves', () => {
@@ -136,6 +142,8 @@ describe('watch desk', () => {
     assert.ok(!slots.includes('10:00')); // busy/conflict block
     const overnight = [{ id: 'e9', connectorId: 'google-calendar', kind: 'event' as const, title: 'Overnight', party: 'X', updatedAt: NOW, dueAt: '2026-12-23T23:00:00Z', endsAt: '2026-12-24T11:00:00Z', status: 'open' as const }];
     assert.ok(!findOpenSlots(overnight, NOW, 60).includes('09:00'));
+    const cancelled = [{ ...overnight[0], dueAt: '2026-12-24T09:00:00Z', endsAt: '2026-12-24T17:00:00Z', status: 'cancelled' as const }];
+    assert.ok(findOpenSlots(cancelled, NOW, 60).includes('09:00'));
     assert.match(meetingPrep(records, NOW).join('\n'), /Site visit/);
     assert.equal(mineHistory(records, 'spring event').length, 1);
     const matched = communityLeadMatch(
