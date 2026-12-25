@@ -3,6 +3,7 @@
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
 import {h} from '../views/dom';
+import {modelClaimPanel} from './model-claim-panel';
 import {createLocalAiManager,describeInstall,OFFICIAL_PROFILES,type DownloadEvent,type ModelStatus} from './local-ai-manager';
 
 export function offlineModelsPanel(){
@@ -40,10 +41,12 @@ export function offlineModelsPanel(){
   try{statuses=await manager.getInstallStatus();}catch{statuses=[];}
   for(const r of rows)r.render();
  }
+ const checker=modelClaimPanel();
  const panel=h('details',{},h('summary',{text:'Offline models'}),
   h('p',{class:'hint',text:'Downloads come only from huggingface.co, are checked against a pinned SHA-256 and are installed only if the check passes. A model shows Ready only after that check. Other listed models are not available yet.'}),
-  ...rows.map(r=>r.node));
- panel.addEventListener('toggle',()=>{if((panel as HTMLDetailsElement).open)void refresh();});
+  checker.panel,...rows.map(r=>r.node));
+ const clearChecker=()=>{checker.panel.open=false;checker.clear();};
+ panel.addEventListener('toggle',()=>{if(panel.open)void refresh();else clearChecker();});
  for(const r of rows)r.render();
- return panel;
+ return {panel,clearChecker};
 }
