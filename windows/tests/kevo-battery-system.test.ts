@@ -21,6 +21,8 @@ describe('Kevo battery / system status', () => {
     assert.equal(isBatteryRequest('how much battery does my phone have'), false);
     assert.equal(isBatteryRequest('charge my battery'), false);
     assert.equal(isBatteryRequest('play music'), false);
+    for (const said of ['how much battery time do i have left', 'how long will my battery last', 'how much time is left on my battery', 'is my laptop charging', 'is the computer plugged in', 'how long until my battery is fully charged', 'battery remaining time']) assert.equal(isBatteryRequest(said), true, said);
+    for (const said of ['how long will my phone battery last','is my car charging','is the battery charging on my phone','how long does a tesla battery last','what is battery chemistry','charge my laptop','is it plugged in']) assert.equal(isBatteryRequest(said),false,said);
   });
 
   it('detects system-status requests', () => {
@@ -35,11 +37,11 @@ describe('Kevo battery / system status', () => {
   it('reports a real battery reading (charging and not)', async () => {
     assert.equal(
       await getBatteryStatus({ getBattery: async () => ({ level: 0.82, charging: true }) }),
-      'Battery is at 82 percent and charging.',
+      'Battery is at 82 percent and charging. The browser does not have a time to full charge estimate.',
     );
     assert.equal(
       await getBatteryStatus({ getBattery: async () => ({ level: 0.05, charging: false }) }),
-      'Battery is at 5 percent and not charging.',
+      'Battery is at 5 percent and not charging. The browser does not have a remaining battery time estimate.',
     );
   });
 
@@ -62,6 +64,37 @@ describe('Kevo battery / system status', () => {
     );
   });
 
+  it('prefers exact native snapshot, authoritative no-battery, unknown, AC and 0 percent', async () => {
+    let webReads = 0;
+    const snapshot = { batteryPresent: true, levelPercent: 70, onAc: false, charging: false, remainingSeconds: 8100 };
+    const web = async () => { webReads++; return {level:1, charging:true, chargingTime:0, dischargingTime:Infinity}; };
+    const say = (patch: Partial<{ batteryPresent:boolean|null; levelPercent:number|null; onAc:boolean|null; charging:boolean|null; remainingSeconds:number|null }>) => getBatteryStatus({nativeBattery:async()=>({...snapshot,...patch}), getBattery:web});
+    assert.equal(await say({}), 'Battery is at 70 percent; on battery power. Windows estimates about 2 hours 15 minutes remaining.');
+    assert.match(await say({onAc:true, charging:true}), /plugged in and charging.*does not provide time to full charge/);
+    assert.match(await say({onAc:true, charging:false}), /plugged in, not charging.*does not have a remaining battery time estimate/);
+    assert.equal(await say({batteryPresent:false}), 'Windows reports no system battery.');
+    assert.match(await say({batteryPresent:null, levelPercent:null, onAc:null, charging:null, remainingSeconds:null}), /Battery level is not available; power source is unknown/);
+    assert.match(await say({levelPercent:0, remainingSeconds:0}), /0 percent.*less than a minute remaining/);
+    assert.match(await say({levelPercent:70, remainingSeconds:0}), /does not have a remaining battery time estimate/);
+    assert.match(await say({onAc:false,charging:true}), /inconsistent power and charging status/);
+    assert.match(await say({onAc:true,charging:false,levelPercent:100}), /battery is full/);
+    assert.doesNotMatch(await say({remainingSeconds:0xffffffff}), /4294967295|0 seconds/);
+    assert.equal(await getBatteryStatus({nativeBattery:async()=>{throw Error('synthetic');},getBattery:web}), 'I could not read the battery status.');
+    assert.equal(webReads,0);
+    assert.match(await getBatteryStatus({nativeBattery:async()=>null,getBattery:web}), /cannot distinguish a full battery from unavailable/);
+    assert.equal(webReads,1);
+  });
+  it('labels actual Web Battery times and unavailable/ambiguous defaults honestly', async()=>{
+    const say = (level:number, charging:boolean, chargingTime:number, dischargingTime:number) => getBatteryStatus({getBattery:async()=>({level,charging,chargingTime,dischargingTime})});
+    assert.match(await say(.7,false,Infinity,8100), /The browser estimates about 2 hours 15 minutes remaining/);
+    assert.match(await say(.6,true,1800,Infinity), /The browser estimates about 30 minutes until fully charged/);
+    assert.match(await say(.6,true,0,Infinity), /does not have a time to full charge estimate/);
+    assert.match(await say(0,false,Infinity,0), /0 percent.*does not have a remaining battery time estimate/);
+    assert.match(await say(.7,false,Infinity,Infinity), /does not have a remaining battery time estimate/);
+    assert.match(await say(1,true,0,Infinity), /cannot distinguish/);
+    assert.equal(await say(NaN,false,Infinity,Infinity), 'Battery status is not available on this device.');
+    assert.equal(await say(1.2,false,Infinity,Infinity), 'Battery status is not available on this device.');
+  });
   it('formats uptime and gigabytes', () => {
     assert.equal(formatUptime(0), '0 seconds');
     assert.equal(formatUptime(45_000), '45 seconds');
@@ -104,6 +137,17 @@ describe('Kevo battery / system status', () => {
     assert.equal(status.handled, true);
     assert.equal(status.actionName, 'system_status');
     assert.match(status.speechReply, /Battery status is not available on this device\./);
+  });
+
+  it('uses the same actual voice/action dispatcher with a browser battery estimate', async () => {
+    const old = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {configurable:true,value:{ getBattery: async()=>({level:.7,charging:false,chargingTime:Infinity,dischargingTime:8100}) }});
+    try {
+      const agent = new JarvisVoiceAgent({switchView:()=>{}});
+      const reply = await agent.processVoiceInput('how much battery time do I have left?');
+      assert.equal(reply.actionName,'battery_status'); assert.match(reply.speechReply, /2 hours 15 minutes remaining/);
+      const action = await executeKevoAction('battery_status',{},{} as any); assert.equal(action.actionName,'battery_status'); assert.match(action.speechReply,/2 hours 15 minutes remaining/);
+    } finally { if(old) Object.defineProperty(globalThis,'navigator',old); else delete (globalThis as any).navigator; }
   });
 
   it('answers through KEVO_ACTIONS', async () => {
