@@ -192,6 +192,14 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Interview: none — read-only.
 - Real example/taste: short reply "Repeat is set to this song."
 
+### Spoken current system uptime
+- Status: Done on \`integration/grok-kevo\` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies how long the computer has been on, from process uptime.
+- Pass/fail: The query replies with a duration; no crash.
+- Research: Common voice assistant query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "The system has been up for 2 hours and 15 minutes."
+
 ### Spoken number of tracks in the current queue
 - Status: Done on \`integration/grok-kevo\` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies the total number of tracks in the current Music Hub queue (current + upcoming).

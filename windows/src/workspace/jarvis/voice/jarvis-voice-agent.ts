@@ -3221,6 +3221,16 @@ export class JarvisVoiceAgent {
     }
 
 
+    // Spoken system uptime: "how long has the computer been on".
+    if (/^(?:how long has the computer been on|system uptime|how long has the system been up)$/i.test(text.trim())) {
+      const uptime = process.uptime ? Math.floor(process.uptime()) : null;
+      if (uptime === null) return { handled: true, actionName: 'system_uptime', speechReply: 'System uptime is not available.', status: 'success', verified: true };
+      const hours = Math.floor(uptime / 3600);
+      const mins = Math.floor((uptime % 3600) / 60);
+      const reply = hours > 0 ? `The system has been up for ${hours} hour${hours === 1 ? '' : 's'} and ${mins} minute${mins === 1 ? '' : 's'}.` : `The system has been up for ${mins} minute${mins === 1 ? '' : 's'}.`;
+      return { handled: true, actionName: 'system_uptime', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken session uptime: "how long has the session been running".
     if (/^(?:how long has the session been running|app uptime|session uptime|how long have i been using the app)$/i.test(text.trim())) {
       const status = await getSystemStatus();
