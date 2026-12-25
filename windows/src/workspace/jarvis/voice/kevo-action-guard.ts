@@ -196,6 +196,57 @@ export type KevoGuardVerdict =
  */
 const TRADE_ACTION = /(?:^|_)(?:buy|sell|trade|place_order|execute_order)(?:_|$)/i;
 
+/**
+ * Typed-text verdict (Dec 25, 2026, from a phone-agent field test where
+ * dictation typed a message twice, repeated a shopping list, and glued a
+ * retry onto a half-typed address — "cchyroll.comruncrunchyroll.com" —
+ * then acted on the result). An attempt is not proof: before anything
+ * typed is sent or opened, what landed must match what was meant, once.
+ * Pure and original; callers compare their intended text with what a
+ * field actually holds and stop on anything but `ok`.
+ */
+export type KevoTypedVerdict =
+  | { ok: true }
+  | { ok: false; reason: 'REPEATED' | 'APPENDED' | 'MISMATCH' };
+
+const normTyped = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+export function kevoTypedTextVerdict(intended: string, observed: string): KevoTypedVerdict {
+  const want = normTyped(intended);
+  const got = normTyped(observed);
+  if (!want || got === want) return { ok: true };
+  // The whole text landed twice (with or without a separator between).
+  if (got === `${want} ${want}` || got === want + want) return { ok: false, reason: 'REPEATED' };
+  const first = got.indexOf(want);
+  if (first >= 0 && got.indexOf(want, first + want.length) >= 0) {
+    return { ok: false, reason: 'REPEATED' };
+  }
+  // A retry was appended to a partial attempt instead of replacing it.
+  if (got.endsWith(want) || got.startsWith(want)) return { ok: false, reason: 'APPENDED' };
+  return { ok: false, reason: 'MISMATCH' };
+}
+
+/**
+ * A host mangled by appended typing: a top-level domain glued to the
+ * next attempt inside one label ("…​.comruncrunchyroll.com",
+ * "example.comexample.com"), or the same host twice end to end.
+ * Ordinary subdomains ("mail.example.com", "example.co.uk") pass.
+ */
+const GLUED_TLD = /^(?:com|net|org|io|app|dev|me|tv|info|biz|online|site)[a-z0-9][a-z0-9-]{2,}$/;
+
+export function kevoMangledHost(rawUrl: string): boolean {
+  const host = rawUrl.trim().toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+    .split(/[/?#:]/)[0];
+  const labels = host.split('.').filter(Boolean);
+  if (labels.length < 3) return false;
+  // Middle label starting with a TLD glued to more letters: the seam
+  // where a second typing attempt was appended to the first.
+  if (labels.slice(1, -1).some((l) => GLUED_TLD.test(l))) return true;
+  const half = Math.floor(host.length / 2);
+  return host.length % 2 === 0 && host.slice(0, half) === host.slice(half);
+}
+
 export function guardKevoActionCall(name: string, args: unknown): KevoGuardVerdict {
   if (TRADE_ACTION.test(name)) {
     return {
@@ -223,6 +274,15 @@ export function guardKevoActionCall(name: string, args: unknown): KevoGuardVerdi
         ok: false,
         reason: 'BLOCKED_URL_SCHEME',
         speechReply: 'I only open web addresses, sir, not that kind of link.',
+      };
+    }
+    // Appended-typing mangle: refuse and ask again rather than open a
+    // wrong site built from two half-typed attempts.
+    if (kevoMangledHost(url)) {
+      return {
+        ok: false,
+        reason: 'MANGLED_TYPED_URL',
+        speechReply: `That address came through garbled, sir — "${url}". Say it once more and I will open it.`,
       };
     }
   }
