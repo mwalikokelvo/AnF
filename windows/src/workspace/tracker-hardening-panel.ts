@@ -12,6 +12,13 @@ import {
 
 const STORAGE_KEY = 'anf-tracker-hardening-v1';
 
+/** Local calendar date, same convention as the daily log destination. */
+function localDate(): string {
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0')].join('-');
+}
+
 function loadState(): TrackerState {
   try {
     return sanitizeTrackerState(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'));
@@ -29,6 +36,7 @@ export function createTrackerHardeningPanel(
   const progress = h('p', { class: 'hint tracker-hardening-progress' });
   const out = h('pre', { class: 'review-output tracker-hardening-output', hidden: true });
   const boxes = new Map<string, HTMLInputElement>();
+  const skipButtons = new Map<string, HTMLButtonElement>();
 
   const persist = () => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ticks stay in memory */ }
@@ -38,12 +46,14 @@ export function createTrackerHardeningPanel(
     const p = trackerProgress(state);
     progress.textContent = `Done ${p.done}/${p.total} · skipped ${p.skipped} · pending ${p.pending}` +
       (p.next ? ` · next: ${p.next.title}` : ' · no pending steps — re-check after app updates');
-    out.textContent = trackerReceipt(state, new Date().toISOString().slice(0, 10));
+    out.textContent = trackerReceipt(state, localDate());
     out.hidden = false;
     status.textContent = note;
     for (const step of TRACKER_STEPS) {
       const box = boxes.get(step.id);
       if (box) box.checked = state[step.id] === 'done';
+      const skip = skipButtons.get(step.id);
+      if (skip) skip.textContent = state[step.id] === 'skipped' ? 'Un-skip' : 'Skip for now';
     }
   };
 
@@ -64,11 +74,9 @@ export function createTrackerHardeningPanel(
     const skip = h('button', {
       text: state[step.id] === 'skipped' ? 'Un-skip' : 'Skip for now',
       type: 'button',
-      onclick: () => {
-        apply(step.id, state[step.id] === 'skipped' ? 'pending' : 'skipped');
-        skip.textContent = state[step.id] === 'skipped' ? 'Un-skip' : 'Skip for now';
-      },
-    });
+      onclick: () => apply(step.id, state[step.id] === 'skipped' ? 'pending' : 'skipped'),
+    }) as HTMLButtonElement;
+    skipButtons.set(step.id, skip);
     return h('div', { class: 'tracker-hardening-step' },
       h('h3', {}, box, ` ${i + 1}. ${step.title}`),
       h('p', { class: 'hint', text: step.doIt }),
