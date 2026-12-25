@@ -783,9 +783,11 @@ const linkNotice=h('p',{class:'hint',text:'Same Wi-Fi only. Find your IPv4 addre
 let linkPanelEl:HTMLDetailsElement|undefined;
 const settingsCatBtns=new Map<string,HTMLButtonElement>();
 const settingsPanels=new Map<string,HTMLElement>();
+let clearModelSnapshot:(()=>void)|undefined;
 function selectSettingsCategory(catId:string){
   ensureViewBuilt('settings');
   for(const [id,btn] of settingsCatBtns)btn.setAttribute('aria-selected',id===catId?'true':'false');
+  if(catId!=='ai')clearModelSnapshot?.();
   for(const [id,p] of settingsPanels)p.hidden=id!==catId;
 }
 
@@ -838,6 +840,9 @@ lazySection('settings','Settings',panel=>{
   );
   settingsPanels.set('general',generalPanel);
 
+  const offlineModels=offlineModelsPanel();
+  clearModelSnapshot=offlineModels.clearChecker;
+  document.addEventListener('anf-view-changed',()=>{if(panel.hidden)offlineModels.clearChecker();});
   const aiPanel=h('div',{class:'settings-panel-view',hidden:true},
     h('div',{class:'settings-card'},
       h('h3',{text:'Conversations and AI'}),
@@ -845,7 +850,7 @@ lazySection('settings','Settings',panel=>{
       button('Save project',async()=>{await saveProject();status.textContent='Conversation saved.';}),
       model,
       h('p',{class:'hint',text:'Answers come from the offline model files installed on this computer. Two local brains: Qwen3.5 4B always-on for routine work on machines up to 12 GB RAM, DeepSeek V4 Pro Qwen3.5 9B as escalation where the machine can carry it. Setup chooses for this machine and proves Ready with a self-test.' }),
-      offlineModelsPanel(),
+      offlineModels.panel,
       h('details',{},
         h('summary',{text:'Conversation memory'}),
         memory,
