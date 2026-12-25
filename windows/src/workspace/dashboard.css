@@ -72,5 +72,6 @@
 .pile-card{padding:10px 14px;border:1px solid var(--line,#28373b);border-radius:12px;background:var(--surface,#141f23);margin:8px 0;overflow-wrap:anywhere}
 .pile-card p{margin:4px 0}
 .pile-summary{font-weight:600}
+.pile-panel .row select{min-width:0;max-width:100%}
 .pile-move{max-width:100%;padding:6px 8px;border-radius:8px;background:var(--surface,#141f23);border:1px solid var(--line,#28373b);color:var(--ink,#fff)}
 @media(max-width:768px){.pile-board{grid-template-columns:1fr}}
