@@ -29,6 +29,7 @@ import {
 import { parseTimezoneRequest, placeName, timeInPlace } from './kevo-timezone';
 import { parsePartOfDayRequest, answerPartOfDay } from "./kevo-part-of-day";
 import { parseMinuteRequest, answerMinute } from "./kevo-minute";
+import { parseWeekdayRequest, answerWeekday } from "./kevo-weekday";
 import { answerTrivia, askTrivia, fetchTrivia, isTriviaRequest, type TriviaQuestion } from './kevo-trivia';
 import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
 import { isWhatsPlayingRequest, formatWhatsPlaying } from './kevo-whats-playing';
@@ -1127,6 +1128,11 @@ export class JarvisVoiceAgent {
     if (parseMinuteRequest(lower)) {
       return { handled: true, actionName: "current_minute", speechReply: answerMinute(this.now()), status: "success", verified: true };
     }
+    // Spoken whether it is a weekday: "is it a weekday".
+    if (parseWeekdayRequest(lower)) {
+      return { handled: true, actionName: "is_weekday", speechReply: answerWeekday(this.now()), status: "success", verified: true };
+    }
+
 
     if (/^(?:how long will the battery last|battery remaining time)$/i.test(text.trim())) {
     // Spoken part of the day: "is it morning", "what part of the day is it".

@@ -2991,3 +2991,12 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — mechanical.
 - Real example/taste: short reply "It is minute 42."
 
+
+### Spoken whether it is a weekday
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies yes or no based on current day of week.
+- Pass/fail: On Wednesday replies yes; on Saturday replies no; no write.
+- Research: Existing date commands; common query. Local only.
+- Interview: none — mechanical.
+- Real example/taste: short reply "Yes, it is a weekday."
+
