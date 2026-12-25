@@ -17,6 +17,7 @@ import {createConnectorGatewayPanel} from './connector-gateway-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {createOfferConnectorPanel} from './offer-connector-panel';
 import {createSelfHostPanel} from './self-host-panel';
+import {createMeshPresencePanel} from './mesh-presence-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -721,6 +722,7 @@ export function createDashboard(a:Adapter){
     createOfflineReadinessPanel(),
     createOfferConnectorPanel((md)=>a.capture(md),a.notify),
     createSelfHostPanel((md)=>a.capture(md),a.notify),
+    createMeshPresencePanel((md)=>a.capture(md),a.notify),
     taskDrawer
   );
 
