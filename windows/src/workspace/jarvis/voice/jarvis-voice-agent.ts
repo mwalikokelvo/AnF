@@ -1126,18 +1126,18 @@ export class JarvisVoiceAgent {
     // Spoken remaining battery time: "how long will the battery last".
     // Spoken current minute: "what minute is it".
     if (parseMinuteRequest(lower)) {
-      return { handled: true, actionName: "current_minute", speechReply: answerMinute(this.now()), status: "success", verified: true };
+      return { handled: true, actionName: "current_minute", speechReply: answerMinute(new Date(this.now())), status: "success", verified: true };
     }
     // Spoken whether it is a weekday: "is it a weekday".
     if (parseWeekdayRequest(lower)) {
-      return { handled: true, actionName: "is_weekday", speechReply: answerWeekday(this.now()), status: "success", verified: true };
+      return { handled: true, actionName: "is_weekday", speechReply: answerWeekday(new Date(this.now())), status: "success", verified: true };
     }
 
 
     if (/^(?:how long will the battery last|battery remaining time)$/i.test(text.trim())) {
     // Spoken part of the day: "is it morning", "what part of the day is it".
     if (parsePartOfDayRequest(lower)) {
-      return { handled: true, actionName: "part_of_day", speechReply: answerPartOfDay(this.now()), status: "success", verified: true };
+      return { handled: true, actionName: "part_of_day", speechReply: answerPartOfDay(new Date(this.now())), status: "success", verified: true };
     }
 
       return { handled: true, actionName: "battery_remaining", speechReply: "Battery remaining time is unknown." };
