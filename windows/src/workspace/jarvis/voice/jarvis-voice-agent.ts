@@ -4,7 +4,7 @@
  * When a voice instruction isn't an explicit command, it routes to local AI with conversational memory.
  */
 
-import { appendJarvisTurn, clearJarvisHistory, getJarvisHistory, rememberFact, listFacts, deleteFact, clearFacts, type JarvisTurn } from './jarvis-memory';
+import { appendJarvisTurn, getJarvisHistory, getJarvisSession, rememberFact, listFacts, deleteFact, clearFacts, type JarvisTurn } from './jarvis-memory';
 import type { KevoActionStatus } from './kevo-actions';
 import { recordCorrection } from '../../eval-case-store';
 import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFetch } from './kevo-online';
@@ -2790,7 +2790,8 @@ export class JarvisVoiceAgent {
         // A short history keeps the local model quick and stops old exchanges steering new answers.
         const asked = this.generation;
         const squash = (t: string) => t.replace(/\s+/g, '');
-        const previous = squash(getJarvisHistory().filter((t) => t.role === 'assistant').pop()?.text ?? '');
+        const session = getJarvisSession();
+        const previous = squash(session.at(-1)?.text ?? '');
         // Sentences are held back while they only repeat the previous answer, so a stuck answer is never spoken twice.
         const holding = () => {
           let held: string[] | null = previous ? [] : null;
@@ -2813,13 +2814,13 @@ export class JarvisVoiceAgent {
           pendingApproval: () => this.getPendingApproval(),
           recordUndo: (label: string, reverse: () => void | Promise<void>) => this.undoStack.record(label, reverse),
         };
-        let aiResult = await this.context.askAI(text, { history: getJarvisHistory(8), onPart: holding(), answerOnly, ...approvalDoors });
+        let aiResult = await this.context.askAI(text, { history: session, onPart: holding(), answerOnly, ...approvalDoors });
         let aiAnswer = typeof aiResult === 'string' ? aiResult : (aiResult?.text ?? '');
         let aiAction = (typeof aiResult === 'object' && aiResult?.actionName) ? aiResult.actionName : 'ai_conversation';
         if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
         // The same answer as last time means the model is stuck on the history, not answering: ask once more afresh.
         if (previous && squash(aiAnswer) === previous) {
-          clearJarvisHistory();
+          // Retry without context, but never erase saved memory.
           aiResult = await this.context.askAI(text, { history: [], onPart: holding(), answerOnly, ...approvalDoors });
           aiAnswer = typeof aiResult === 'string' ? aiResult : (aiResult?.text ?? '');
           aiAction = (typeof aiResult === 'object' && aiResult?.actionName) ? aiResult.actionName : 'ai_conversation';
@@ -2833,9 +2834,8 @@ export class JarvisVoiceAgent {
         // expected output is invented, it never blocks or delays the reply,
         // and anything that is not an explicit correction records nothing.
         try {
-          const history = getJarvisHistory();
-          const bad = [...history].reverse().find((t) => t.role === 'assistant');
-          const askedBefore = bad ? [...history.slice(0, history.indexOf(bad))].reverse().find((t) => t.role === 'user') : undefined;
+          const bad = session.at(-1);
+          const askedBefore = session.at(-2);
           if (bad && askedBefore) recordCorrection(text, askedBefore.text, bad.text);
         } catch {
           // Evidence only: a broken local store must never cost the reply.
