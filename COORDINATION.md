@@ -244,6 +244,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 ## Proposed by Grok research Dec 24 2026 (queue empty — waiting for claim)
 
 ### Spoken next alarm time
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the time of the next scheduled alarm; none is stated clearly.
 - Pass/fail: Synthetic alarm at 7:00 AM reports "The next alarm is at 7 AM."; no alarms reports none; no write.
 - Research: Existing alarm store and list_alarms; common voice assistant "when is my next alarm". Local only. Sources: Alexa/Siri alarm queries.
@@ -251,6 +252,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: short reply "The next alarm is at 7 AM."
 
 ### Clear the music queue by voice
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Empties the current Music Hub queue and confirms; empty queue is stated.
 - Pass/fail: Synthetic queue of three tracks becomes empty after the command; reply "Queue cleared."; already empty replies "The queue is already empty."; playback stops or continues as existing clear does.
 - Research: Existing queue management in Music Hub; common Spotify/Alexa "clear queue". Local only.
@@ -258,6 +260,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: short confirmation "Queue cleared."
 
 ### Spoken list of the next three alarms
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Speaks the next three upcoming alarms with times; fewer or none stated clearly.
 - Pass/fail: Synthetic three alarms lists them; one lists one; zero reports none; no write.
 - Research: Existing list_alarms; common voice assistant list query. Local only.
