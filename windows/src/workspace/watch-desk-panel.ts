@@ -77,8 +77,8 @@ export function createWatchDeskPanel(
     if (f) draftBox.value = draftFollowUp(f, rules.voice);
   });
   const approve = h('button', { text: 'Approve exact draft', type: 'button', onclick: () => {
-    const top = findings.find((f) => f.recordId === pick.value) ?? findings[0];
-    if (!top) { render('Run the watchers first.'); return; }
+    const top = findings.find((f) => f.recordId === pick.value);
+    if (!top) { render('Selected finding no longer exists (suppressed or stale) — run watchers and pick again. Nothing sent.'); return; }
     const spec = connectorById(top.connectorId);
     const verb = top.kind === 'unanswered-review' ? 'post'
       : spec?.change.some((v) => v.toLowerCase().includes('send')) ? 'send message'
@@ -100,6 +100,11 @@ export function createWatchDeskPanel(
     const job = parseJobSpec(jobBox.value);
     if (!job) { render('Could not read that job. Try "Monday 08:00 unanswered list" or "tell me when a deposit is late".'); return; }
     jobs.push(job);
+    if (!findings.length) {
+      now = new Date().toISOString();
+      records = syntheticRecords(now);
+      findings = detectForgotten(records, now, undefined, rules.suppressions);
+    }
     const firedAt = new Date().toISOString(); const firedNow = evaluateJobs([job], findings, records, firedAt, lastRuns); if (firedNow.length) lastRuns[job.id] = firedNow[0].handledIds ? firedNow[0].handledIds.join(',') : firedAt; render(`Job added: ${job.name} (autonomy: ${job.autonomy}). Jobs are evaluated whenever watchers run in this panel${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}; sends still need your approval.`);
   } });
   const rulesBtn = h('button', { text: 'Save voice rules', type: 'button', onclick: () => {
@@ -110,8 +115,15 @@ export function createWatchDeskPanel(
   const suppressBtn = h('button', { text: 'Stop bringing selected up', type: 'button', onclick: () => {
     if (!pick.value) { render('Run the watchers and select a finding first.'); return; }
     if (!rules.suppressions.includes(pick.value)) rules.suppressions.push(pick.value);
-    findings = findings.filter((f) => f.recordId !== pick.value);
-    render(`Suppressed ${pick.value}; watchers will skip it from now on.`);
+    const suppressedId = pick.value;
+    findings = findings.filter((f) => f.recordId !== suppressedId);
+    pick.replaceChildren(...findings.map((f) => h('option', {
+      value: f.recordId, text: `${f.kind}: ${f.title} (${f.party})${f.schoolEmail ? ' [copy-paste only]' : ''}`,
+    })));
+    const next = findings[0];
+    pick.value = next?.recordId ?? '';
+    draftBox.value = next ? draftFollowUp(next, rules.voice) : '';
+    render(`Suppressed ${suppressedId}; watchers will skip it from now on.`);
   } });
   const leadBtn = h('button', { text: 'Advance lead pipeline', type: 'button', onclick: () => {
     const order: LeadStage[] = ['inquiry', 'quoted', 'proposal', 'contract', 'won'];
