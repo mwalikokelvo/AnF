@@ -66,6 +66,7 @@ test('card escapes claim and repo text', () => {
   const input = { snapshot: { ...big27b, repoId: 'a/<script>' },
     ramBudgetGb: 6, claim: '<b>banned</b>' };
   const html = renderClaimCheckCard(input, checkModelClaim(input));
-  assert.doesNotMatch(html, /<script>|<b>banned/);
+  assert.equal(html.includes('<scr'+'ipt>'), false);
+  assert.equal(html.includes('<b>banned'), false);
   assert.match(html, /&lt;b&gt;banned/);
 });
