@@ -512,16 +512,33 @@ export function eventJobFires(
   return false;
 }
 
-/** Evaluate jobs now: due schedule jobs + fired event jobs, with report lines. */
+/** Evaluate jobs now: due schedule jobs + fired event jobs, with report lines.
+ * Event jobs report each matching record once: lastRuns[job.id] carries the
+ * handled record ids for event jobs, the last run instant for schedule jobs. */
 export function evaluateJobs(
   jobs: WatchJob[], findings: Finding[], records: WatchRecord[], nowIso: string,
   lastRuns: Record<string, string> = {},
-): { job: WatchJob; report: string }[] {
-  const out: { job: WatchJob; report: string }[] = [];
+): { job: WatchJob; report: string; handledIds?: string[] }[] {
+  const out: { job: WatchJob; report: string; handledIds?: string[] }[] = [];
   for (const job of jobs) {
-    const due = job.eventRule ? eventJobFires(job, findings, records, nowIso)
-      : jobDue(job, nowIso, lastRuns[job.id]);
-    if (due) out.push({ job, report: `${job.name}: ${findings.length} finding(s) waiting; top: ${findings[0]?.title ?? 'none'}. Autonomy ${job.autonomy} — sends still need approval unless you set otherwise.` });
+    if (job.eventRule) {
+      if (!job.enabled) continue;
+      const now = Date.parse(nowIso);
+      const matching = job.eventRule === 'deposit-late'
+        ? findings.filter((f) => f.kind === 'late-deposit')
+            .map((f) => ({ id: f.recordId, label: `${f.title} (${f.party})` }))
+        : records.filter((r) => r.kind === 'lead' && r.status === 'open'
+            && now - Date.parse(r.updatedAt) >= 0 && now - Date.parse(r.updatedAt) < DAY)
+            .map((r) => ({ id: r.id, label: `${r.title} (${r.party})` }));
+      const handled = new Set((lastRuns[job.id] ?? '').split(',').filter(Boolean));
+      const fresh = matching.filter((m) => !handled.has(m.id));
+      if (fresh.length) out.push({
+        job, handledIds: matching.map((m) => m.id),
+        report: `${job.name}: ${fresh.map((m) => m.label).join('; ')}. Autonomy ${job.autonomy} — sends still need approval unless you set otherwise.`,
+      });
+    } else if (jobDue(job, nowIso, lastRuns[job.id])) {
+      out.push({ job, report: `${job.name}: ${findings.length} finding(s) waiting; top: ${findings[0]?.title ?? 'none'}. Autonomy ${job.autonomy} — sends still need approval unless you set otherwise.` });
+    }
   }
   return out;
 }
