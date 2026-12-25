@@ -86,5 +86,5 @@ test('panel renders receipt, active tier, voice and API gate; escapes input', ()
   assert.match(html, /Whisper small/);
   assert.match(html, /Local API: off/);
   const evil = { ...PROOF_RECEIPT, device: { ...PROOF_RECEIPT.device, model: '<script>x</script>' } };
-  assert.doesNotMatch(renderPhoneBrainPanel(evil, DEFAULT_LOCAL_API), /<script>/);
+  assert.doesNotMatch(renderPhoneBrainPanel(evil, DEFAULT_LOCAL_API), /<script>/i);
 });
