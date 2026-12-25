@@ -119,7 +119,13 @@ describe('watch desk', () => {
     assert.equal(eventJobFires(leadJob, findings, records, NOW), false); // synthetic lead is 3 days old
     const fresh = [{ ...records.find((r) => r.kind === 'lead')!, updatedAt: '2026-12-24T07:00:00Z' }];
     assert.equal(eventJobFires(leadJob, [], fresh, NOW), true);
-    assert.equal(evaluateJobs([alert], findings, records, NOW).length, 1);
+    const firedAlert = evaluateJobs([alert], findings, records, NOW);
+    assert.equal(firedAlert.length, 1);
+    assert.match(firedAlert[0].report, /Event deposit/);
+    assert.equal(evaluateJobs([alert], findings, records, NOW,
+      { [alert.id]: firedAlert[0].handledIds!.join(',') }).length, 0); // unchanged: no repeat
+    const leadReport = evaluateJobs([leadJob], [], fresh, NOW);
+    assert.match(leadReport[0].report, /spring event/);
     assert.equal(parseJobSpec('whenever'), null);
     assert.notEqual(parseJobSpec('daily 08:00 unanswered list')!.id, parseJobSpec('daily 09:00 unanswered list')!.id);
   });
