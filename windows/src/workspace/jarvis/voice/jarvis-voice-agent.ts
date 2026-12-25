@@ -88,6 +88,7 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
+import { temperatureUnitReply } from './kevo-temperature-unit';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
 import { CAPTURE_COMMAND, CAPTURE_TRIAGE, captureCard, completeCaptureCard, describeCaptureInbox, listCaptureCards, removeCaptureCard, reopenCaptureCard } from './kevo-capture-inbox';
@@ -1412,6 +1413,13 @@ export class JarvisVoiceAgent {
       }
       const ok = res.kind === 'inserted';
       return { handled: true, actionName: 'insert_in_note', speechReply: formatNoteInsertReply(res), status: ok ? 'success' : 'failure', verified: ok };
+    }
+
+    // Temperature unit by voice ("use Fahrenheit"): the stored choice
+    // wins over the device-language default in main.ts useFahrenheit.
+    const unitReply = temperatureUnitReply(text, typeof navigator !== 'undefined' ? navigator.language : undefined, !!this.context.dryRun);
+    if (unitReply) {
+      return { handled: true, actionName: 'temperature_unit', speechReply: unitReply, status: 'success', verified: true };
     }
 
     // Fast path for shopping / grocery list
