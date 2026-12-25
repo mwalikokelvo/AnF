@@ -60,7 +60,7 @@ export function createWatchDeskPanel(
     if (top) { pick.value = top.recordId; draftBox.value = draftFollowUp(top, DEFAULT_RULES.voice); }
     const firedAt = new Date().toISOString();
     const fired = evaluateJobs(jobs, findings, records, firedAt, lastRuns);
-    for (const x of fired) lastRuns[x.job.id] = firedAt;
+    for (const x of fired) lastRuns[x.job.id] = x.handledIds ? x.handledIds.join(',') : firedAt;
     if (fired.length) notify(fired.map((x) => x.report).join(' '));
     render(`${findings.length} finding(s) across ${CONNECTOR_REGISTRY.length} registered connectors. `
       + 'Draft for the top item is below — edit it, then approve that exact text. Nothing sends without approval.');
@@ -93,7 +93,7 @@ export function createWatchDeskPanel(
     const job = parseJobSpec(jobBox.value);
     if (!job) { render('Could not read that job. Try "Monday 08:00 unanswered list" or "tell me when a deposit is late".'); return; }
     jobs.push(job);
-    const firedAt = new Date().toISOString(); const firedNow = evaluateJobs([job], findings, records, firedAt, lastRuns); if (firedNow.length) lastRuns[job.id] = firedAt; render(`Job added: ${job.name} (autonomy: ${job.autonomy}). Jobs are evaluated whenever watchers run in this panel${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}; sends still need your approval.`);
+    const firedAt = new Date().toISOString(); const firedNow = evaluateJobs([job], findings, records, firedAt, lastRuns); if (firedNow.length) lastRuns[job.id] = firedNow[0].handledIds ? firedNow[0].handledIds.join(',') : firedAt; render(`Job added: ${job.name} (autonomy: ${job.autonomy}). Jobs are evaluated whenever watchers run in this panel${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}; sends still need your approval.`);
   } });
   const leadBtn = h('button', { text: 'Advance lead pipeline', type: 'button', onclick: () => {
     const order: LeadStage[] = ['inquiry', 'quoted', 'proposal', 'contract', 'won'];
