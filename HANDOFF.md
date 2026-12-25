@@ -2589,3 +2589,6 @@ Notes questions leave the model path: compile pre-computes a sentence index + co
 
 ## 2026-12-23 — Music sessions: named queues/history/smart rules/repeat-N/sleep-by-tracks (kevo/music-queue-history-smart)
 Verified main first: single unnamed queue persisted, recent added on play, most-played current-year seconds only, repeat off/all/track, sleep minutes/end/chapter, mood smart mixes — named queues, threshold, any-range most-played, search rules, repeat-N, sleep-by-tracks were missing and are now built original in `music-sessions.ts` wired into Music Hub. Local/M3U/Navidrome ids only; no copied code/look. Device UNVERIFIED; no release.
+
+## 2026-12-24 — Device mesh presence & transport health (kevo/mesh-presence-dec24)
+Original slice from mesh-network patterns (node registry, last-heard presence, telemetry snapshot, watcher thresholds, transport-health receipt); no code/protocol copied from any mesh project. Heartbeats hand-recorded only — panel probes nothing, unknown telemetry stays unknown, stale replay refused. Core `mesh-presence.ts`, panel wired in dashboard beside watch desk, tests `mesh-presence.test.ts` (8), QA `scripts/app-qa/mesh-presence.mjs`. Next: a real transport adapter (relay/tunnel check-in) feeding `recordHeartbeat` once the user picks one. Device UNVERIFIED; no release.
