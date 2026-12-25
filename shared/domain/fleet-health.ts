@@ -150,7 +150,7 @@ export function checkFleetHealth(bots: BotSnapshot[], opts: FleetOptions): Fleet
     total: checked.length, healthy, counts, bots: checked, summary };
 }
 
-const mdCell = (t: string) => t.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
+const mdCell = (t: string) => t.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
 
 /** Exportable receipt. Snapshot-only honesty line leads; whitelisted
  *  fields only, so no secret from the paste can ride along. */
