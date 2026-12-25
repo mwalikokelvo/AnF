@@ -27,6 +27,7 @@ import {
   cancelPomodoroVoice,
 } from './kevo-pomodoro';
 import { parseTimezoneRequest, placeName, timeInPlace } from './kevo-timezone';
+import { parsePartOfDayRequest, answerPartOfDay } from "./kevo-part-of-day";
 import { answerTrivia, askTrivia, fetchTrivia, isTriviaRequest, type TriviaQuestion } from './kevo-trivia';
 import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
 import { isWhatsPlayingRequest, formatWhatsPlaying } from './kevo-whats-playing';
@@ -1122,6 +1123,11 @@ export class JarvisVoiceAgent {
 
     // Spoken remaining battery time: "how long will the battery last".
     if (/^(?:how long will the battery last|battery remaining time)$/i.test(text.trim())) {
+    // Spoken part of the day: "is it morning", "what part of the day is it".
+    if (parsePartOfDayRequest(lower)) {
+      return { handled: true, actionName: "part_of_day", speechReply: answerPartOfDay(this.now()), status: "success", verified: true };
+    }
+
       return { handled: true, actionName: "battery_remaining", speechReply: "Battery remaining time is unknown." };
     }
 

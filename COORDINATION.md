@@ -2853,6 +2853,7 @@ deleting deployments, storage, or data; messages to other people.
 - Real example/taste: short reply "The timezone is America/Los_Angeles."
 
 ### Spoken whether it is morning, afternoon or evening
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the part of day based on current hour; no change to settings.
 - Pass/fail: At 9 AM replies "It is morning."; at 15:00 "It is afternoon."; at 21:00 "It is evening."; no write.
 - Research: Existing time commands; common voice assistant greeting time. Local only.

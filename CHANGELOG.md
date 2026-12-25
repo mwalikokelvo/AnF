@@ -1,5 +1,6 @@
 ## Unreleased
 - Spoken count of habits (Grok (Builder), Dec 20): "how many habits do I have" reports the number from the existing store. Zero is stated clearly. UNVERIFIED on a real desktop.
+- Spoken part of the day by voice: "is it morning", "what part of the day is it" reports morning (5–12), afternoon (12–18) or evening from the local clock. Covered by windows/tests/kevo-part-of-day.test.ts. UNVERIFIED on a real desktop and by real voice.
 - Spoken count of shopping list items (Grok (Builder), Dec 20): "how many items on my shopping list" reports the number from the existing store. Empty is stated clearly. UNVERIFIED on a real desktop.
 - Spoken count of alarms (Grok (Builder), Dec 20): "how many alarms do I have" or "how many alarms are set" reports the number of set alarms from the existing store. Zero is stated clearly. UNVERIFIED on a real desktop.
 - Ctrl+K note queries stay on-device until explicitly shared (Grok (Builder), Dec 19): typing or editing in the studio search shows local notes only; the distinct "Search online media" button sends the current query to providers only when Online lookups are enabled. Changing the query clears prior online results. UNVERIFIED on a real desktop — zero outbound while typing needs a network monitor on the user's machine.
