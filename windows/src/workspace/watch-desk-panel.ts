@@ -17,8 +17,8 @@ export function createWatchDeskPanel(
   save: (md: string) => Promise<void>,
   notify: (t: string) => void,
 ) {
-  const now = new Date().toISOString();
-  const records = syntheticRecords(now);
+  let now = new Date().toISOString();
+  let records = syntheticRecords(now);
   let findings: Finding[] = [];
   const jobs: WatchJob[] = [];
   const lastRuns: Record<string, string> = {};
@@ -52,13 +52,15 @@ export function createWatchDeskPanel(
   };
 
   const run = h('button', { text: 'Run watchers (synthetic records)', type: 'button', onclick: () => {
+    now = new Date().toISOString();
+    records = syntheticRecords(now);
     findings = detectForgotten(records, now, undefined, DEFAULT_RULES.suppressions);
     pick.replaceChildren(...findings.map((f) => h('option', {
       value: f.recordId, text: `${f.kind}: ${f.title} (${f.party})${f.schoolEmail ? ' [copy-paste only]' : ''}`,
     })));
     const top = findings[0];
     if (top) { pick.value = top.recordId; draftBox.value = draftFollowUp(top, DEFAULT_RULES.voice); }
-    const firedAt = new Date().toISOString();
+    const firedAt = now;
     const fired = evaluateJobs(jobs, findings, records, firedAt, lastRuns);
     for (const x of fired) lastRuns[x.job.id] = x.handledIds ? x.handledIds.join(',') : firedAt;
     if (fired.length) notify(fired.map((x) => x.report).join(' '));
