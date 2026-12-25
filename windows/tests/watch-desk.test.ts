@@ -127,6 +127,8 @@ describe('watch desk', () => {
     const leadReport = evaluateJobs([leadJob], [], fresh, NOW);
     assert.match(leadReport[0].report, /spring event/);
     assert.equal(parseJobSpec('whenever'), null);
+    assert.equal(parseJobSpec('daily 24:00 unanswered list'), null);
+    assert.equal(parseJobSpec('daily 09:90 unanswered list'), null);
     assert.notEqual(parseJobSpec('daily 08:00 unanswered list')!.id, parseJobSpec('daily 09:00 unanswered list')!.id);
   });
 
