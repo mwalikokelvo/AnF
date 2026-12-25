@@ -90,7 +90,7 @@ import {
 } from './kevo-shopping';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
-import { CAPTURE_COMMAND, CAPTURE_TRIAGE, captureCard, completeCaptureCard, describeCaptureInbox, listCaptureCards, removeCaptureCard, reopenCaptureCard } from './kevo-capture-inbox';
+import { CAPTURE_ADD_PREFIX, captureCard, completeCaptureCard, removeCaptureCard, reopenCaptureCard } from './kevo-capture-inbox';
 import {
   addHabit,
   checkHabit,
@@ -306,6 +306,8 @@ export interface ActionResult {
   handled: boolean;
   actionName: string;
   speechReply: string;
+  /** Presentation marker only; private bodies are fetched by the local desk. */
+  showCaptureInbox?: true;
   data?: unknown;
   status?: KevoActionStatus;
   verified?: boolean;
@@ -433,16 +435,68 @@ function isQuotedCommand(lower: string): boolean {
   });
 }
 
-const COMMAND_START = /^(?:(?:open|launch|start|play|stream|pause|resume|skip|set|cancel|search|google|look up|go to|show|take a note|note that|write this down|remember|keep in mind|forget|remind me|capture)\b|(?:idea|task|errand)\s*[:,-]|(?:mark|complete|finish|clear)\s+(?:the\s+)?capture\b|done with\s+(?:the\s+)?capture\b)/i;
+const COMMAND_START = /^(?:open|launch|start|play|stream|pause|resume|skip|set|cancel|search|google|look up|go to|show|take a note|note that|write this down|remember|keep in mind|forget|remind me|capture)\b/i;
+
+function withoutCommandLeadIn(text: string): string {
+  return text.replace(/^(?:(?:in the meantime|meanwhile|also|now|and|ok(?:ay)?|so|then)[\s,]+)*(?:(?:can|could|would|will) you|please|i (?:need|want) you to|go ahead and)(?:\s+(?:please|just))*[\s,]+/i, '');
+}
 
 /** "In the meantime, can you open Brave browser?" is the command "open Brave browser". A question stays as it is. */
 export function stripLeadIn(text: string): string {
   const whole = text.trim();
-  const rest = whole
-    .replace(/^(?:(?:in the meantime|meanwhile|also|now|and|ok(?:ay)?|so|then)[\s,]+)*(?:(?:can|could|would|will) you|please|i (?:need|want) you to|go ahead and)(?:\s+(?:please|just))*[\s,]+/i, '')
+  const rest = withoutCommandLeadIn(whole)
     .replace(/[\s,]+please(?=[.!?]*$)/i, '')
     .replace(/\?+$/, '');
   return rest !== whole && COMMAND_START.test(rest) ? rest : whole;
+}
+
+function stripVoiceAddress(text: string): string {
+  return text.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo\b)|kevo\b|(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)(?=[,:]))[\s,.:!]+(?=\S)/i, '');
+}
+
+export type CaptureInboxRequest =
+  | {kind: 'add'; payload: string}
+  | {kind: 'list'}
+  | {kind: 'done'; fragment: string};
+
+const CAPTURE_CHAIN_BOUNDARY = /(?:,\s*|\s+)(?:and(?:\s+then)?|then)\s+/gi;
+
+/** Shared by dispatch, splitting and diagnostics; private fragments never become another command. */
+export function captureInboxRequest(text: string): CaptureInboxRequest | null {
+  const command = withoutCommandLeadIn(stripVoiceAddress(text));
+  if (/^(?:idea|task|errand)\s*[:,-]/i.test(command) || CAPTURE_ADD_PREFIX.test(command)) {
+    return {kind: 'add', payload: command};
+  }
+  const normalized = command.replace(/[\s,]+please(?=[.!?]*$)/i, '').replace(/[.!?,;:]+$/, '');
+  const triage = /^(?:(?:mark|complete|finish|clear)\s+(?:the\s+)?capture(?:\s+([\s\S]*))?|done with\s+(?:the\s+)?capture(?:\s+([\s\S]*))?)$/i.exec(normalized);
+  if (triage) return {kind: 'done', fragment: (triage[1]?.replace(/(?:^|\s+)done$/i, '') ?? triage[2] ?? '').trim()};
+  // A list request is terminal too; any chain-looking remainder is inert.
+  const first = normalized.split(CAPTURE_CHAIN_BOUNDARY, 1)[0].replace(/[.!?,;:]+$/, '');
+  if (/^(?:what(?:['’]s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(first)) {
+    return {kind: 'list'};
+  }
+  return null;
+}
+
+/**
+ * Reserve the first capture clause before the ordinary splitter sees any of
+ * its content. Only the preceding ordinary commands may reach dispatch.
+ */
+export function captureInboxTurn(text: string): {before: string; capture: CaptureInboxRequest} | null {
+  const command = stripVoiceAddress(text);
+  const first = captureInboxRequest(command);
+  if (first) return {before: '', capture: first};
+  // Legacy Socratic capture owns its text; do not reinterpret a title in it
+  // as a new inbox clause when searching for terminal commands.
+  const isSocratic = (part: string) => /^capture\s+(?:claim|quote)\b/i.test(withoutCommandLeadIn(part));
+  if (isSocratic(command)) return null;
+  for (const join of command.matchAll(CAPTURE_CHAIN_BOUNDARY)) {
+    const clause = command.slice(join.index + join[0].length);
+    if (isSocratic(clause)) return null;
+    const capture = captureInboxRequest(clause);
+    if (capture) return {before: command.slice(0, join.index).trim(), capture};
+  }
+  return null;
 }
 
 /** A volume wish trailing a request ("play jazz radio, but not too loud", "set a timer, quietly"): split off as its own volume step, run after the rest. The comma or "but" keeps a song title ending in "loudly" intact ("play say it loudly" stays one request). */
@@ -452,9 +506,7 @@ const VOLUME_MODIFIER_UP = new RegExp(`${VOLUME_MODIFIER_SEP}(?:loudly|nice and 
 
 /** "open Brave and play YouTube" is two requests. Only split where a new command starts ("rock and roll" stays one). */
 export function splitRequests(text: string): string[] {
-  // A capture is payload, not a chain: "idea: write a book and open the
-  // library" records the whole thought and must never run its tail.
-  if (CAPTURE_COMMAND.test(text.trim()) || CAPTURE_TRIAGE.test(text.trim().replace(/[.!?]+$/, ''))) return [text.trim()];
+  if (captureInboxRequest(text)) return [text.trim()];
   const parts = text
     .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:undo\b|open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock|date|air quality|air(?= (?:in|for|at|near|today|now|tonight|like)|$))|weather (?:in|for|today|tomorrow|now)|weather (?:this|next|coming) week|will it rain|chance of rain|when (?:does|is) the sun (?:rise|set)|when (?:is|does)(?: the)? (?:sunrise|sunset)|sun(?:rise|set)(?: time)?|next (?:public )?holidays?|when is (?:the )?next (?:public )?holidays?|what(?:'s| is) (?:the )?next (?:public )?holidays?|(?:how many days until|days until)|what day (?:is it|will it be)|tell me (?:a|another) joke|joke|flip (?:a|the) coin|roll (?:a |the |some )?(?:dice|die)|roll \w*d\d+|dj (?:for|something)|artist radio|play (?:a |an )?radio|start (?:a |an )?radio|shuffle|turn shuffle (?:on|off)|turn (?:on|off) shuffle|repeat (?:this|the) (?:song|track)|repeat (?:all|off|on)|wake me|remind me|list (?:my |the )?(?:playlists|habits|to-do|todo|shopping|reminders|alarms|memories)|add .+ to (?:the |my )?(?:(?:shopping|to-do|todo) list|habits|playlist)|check off|(?:pomodoro|focus timer)(?: status)?|extend (?:the |my )?(?:pomodoro|focus)|cancel (?:the |my )?(?:pomodoro|focus timer|alarm|reminder)|stop (?:the )?stopwatch|stopwatch|(?:crypto|stock) price of|what(?:'s| is) the price of|(?:football|soccer|live) scores|what(?:'s| is) the score|what are the lyrics|lyrics(?: to| for)?|show(?: me)? the lyrics|sing along|find (?:a |some )?podcasts? (?:about|on)|podcasts? (?:about|on)|find (?:a |an |some )?(?:\w+ )?radio stations?|play (?:a |an )?(?:\w+ )?radio station|find .+ on spotify|spotify search|discover(?: new)? (?:music|songs?|tracks?)|find new music (?:like|about|on)|translate|define|convert|spell (?:the word )?|how (?:do you )?spell|remember\b|schedule (?:a |the )?(?:daily |morning )?briefing|create (?:a )?playlist|make a playlist|next (?:track|song)|previous (?:track|song)|(?:tell|give) me (?:the )?(?:latest )?(?:news|headlines)|(?:the )?(?:latest )?(?:news|headlines)|what(?:'s| is) (?:happening|the news|in the news)|hacker news|tech news|what(?:'s| is) new in tech|top stories (?:on|from) hacker news|trivia|quiz me|(?:ask|give|tell) me (?:a |another )?(?:trivia|quiz) question|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
     .map((part) => part.trim())
@@ -880,19 +932,21 @@ export class JarvisVoiceAgent {
 
   /** Carries out a request and remembers what was said, so "say that again" repeats any kind of answer. */
   async processVoiceInput(spokenText: string, onPart?: (text: string) => void): Promise<ActionResult> {
-    spokenText = normalizeCommandText(spokenText);
-    // A typed "Hey Kevo, why…" is the question after the name.
-    // Only with a greeting, the exact name, or a comma after it: "Cave diving is fun" keeps its first word.
-    // "Calvo," is Kevo misheard; only that spelling, so "Calves, cows are livestock" keeps its first word.
-    const unnamed = spokenText.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo\b)|kevo\b|(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)(?=[,:]))[\s,.:!]+(?=\S)/i, '');
-    let requests = splitRequests(stripLeadIn(unnamed));
+    // Before normalizing or splitting, isolate any private command and its
+    // entire tail. A capture's text must not reach ordinary dispatch.
+    const privateTurn = captureInboxTurn(spokenText);
+    const ordinary = privateTurn
+      ? normalizeCommandText(privateTurn.before)
+      : stripVoiceAddress(normalizeCommandText(spokenText));
+    let requests = splitRequests(stripLeadIn(ordinary));
+    if (privateTurn) requests = requests.slice(0, 2); // existing three-step limit, including capture
     // "Open Brave and play YouTube": opening the site already opens the browser. Starting the browser as well
     // races it, and the late browser window lands a blank New Tab over YouTube (session 3).
     if (requests.length > 1 && requests.slice(1).some((r) => WEB_REQUEST.test(r))) {
       requests = requests.filter((r, i) => i > 0 || !opensOnlyABrowser(r));
     }
     let result: ActionResult;
-    if (requests.length > 1) {
+    if (requests.length > 1 || (privateTurn && requests.length)) {
       // One after another, each with its own short reply. Not streamed: the replies are joined.
       const results: ActionResult[] = [];
       const asked = this.generation;
@@ -901,6 +955,8 @@ export class JarvisVoiceAgent {
         // Stop pressed during one part: do not go on to open, play or write the next.
         if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
       }
+      const captureResult = privateTurn ? this.handleCaptureTurn(privateTurn.capture) : null;
+      if (captureResult) results.push(captureResult);
       // A part that was not understood, or that failed, is named as such: the joined reply never
       // claims success for an action that did not run. A failed first part does not stop the second.
       const parts = results.map((r, i) => (!r.handled ? `I didn't understand "${requests[i]}".` : r.speechReply));
@@ -909,13 +965,67 @@ export class JarvisVoiceAgent {
         handled: results.some((r) => r.handled),
         actionName: results.map((r) => r.actionName).join('+'),
         speechReply: parts.filter(Boolean).join(' '),
-        status: failed ? 'failure' : 'success',
+        status: failed ? 'failure' : captureResult?.status === 'unverified' ? 'unverified' : 'success',
+        ...(captureResult?.showCaptureInbox ? {showCaptureInbox: true} : {}),
       };
+    } else if (privateTurn) {
+      result = this.handleCaptureTurn(privateTurn.capture);
     } else {
       result = await this.handleOne(requests[0] ?? '', onPart);
     }
     if (result.speechReply && result.actionName !== 'repeat') this.lastSpoken = result.speechReply;
     return result;
+  }
+
+  private handleCaptureTurn(request: CaptureInboxRequest): ActionResult {
+    // Do not seed "open it" from a short private dictation or fragment.
+    this.lastSubject = '';
+    this.lastSubjectTime = 0;
+    const result = this.runCaptureInbox(request);
+    this.lastAction = result.actionName;
+    this.lastActionTime = this.now();
+    return result;
+  }
+
+  private runCaptureInbox(request: CaptureInboxRequest): ActionResult {
+    const actionName = `capture_inbox_${request.kind}`;
+    const reply = (speechReply: string, status: KevoActionStatus, verified: boolean): ActionResult =>
+      ({handled: true, actionName, speechReply, status, verified});
+    if (request.kind === 'list') {
+      return this.context.dryRun
+        ? reply('Capture inbox not opened in preview.', 'unverified', false)
+        : {...reply('You can read your capture inbox on this device.', 'success', true), showCaptureInbox: true};
+    }
+    if (request.kind === 'done') {
+      if (!request.fragment) return reply('Say which capture to mark done.', 'failure', false);
+      if (this.context.dryRun) return reply('Nothing changed. This was a preview.', 'unverified', false);
+      const done = completeCaptureCard(request.fragment);
+      if (done.kind !== 'done') {
+        return reply({
+          none: 'No waiting capture matches.',
+          ambiguous: 'More than one capture matches. Say a more specific part of the card.',
+          denied: 'The change could not be saved. The capture is still waiting.',
+        }[done.kind], 'failure', false);
+      }
+      this.undoStack.record('capture reopened', () => {
+        if (!reopenCaptureCard(done.card.id)) throw new Error('The inbox card could not be reopened.');
+      });
+      return done.persisted
+        ? reply('Capture marked done. Say undo to reopen it.', 'success', true)
+        : reply('Marked done for this session only. Say undo to reopen it.', 'unverified', false);
+    }
+    if (!request.payload.replace(CAPTURE_ADD_PREFIX, '').replace(/^(?:idea|task|errand)\s*[:,-]/i, '').trim()) {
+      return reply('I did not catch what to capture.', 'failure', false);
+    }
+    if (this.context.dryRun) return reply('Nothing saved. This was a preview.', 'unverified', false);
+    const saved = captureCard(request.payload, this.now());
+    if (!saved) return reply('I did not catch what to capture.', 'failure', false);
+    this.undoStack.record('capture inbox card', () => {
+      if (!removeCaptureCard(saved.card.id)) throw new Error('The inbox card could not be removed.');
+    });
+    return saved.persisted
+      ? reply('Saved to your capture inbox. Say undo to remove it.', 'success', true)
+      : reply('Kept for this session only. It was not saved to storage.', 'unverified', false);
   }
 
   /** Runs a named routine: resolves its plan, then runs the steps as one chained request. Steps with no voice action are named, never faked. */
@@ -1050,6 +1160,9 @@ export class JarvisVoiceAgent {
     // "Undo" reverses the newest reversible action at once — no confirmation,
     // because reversal is the safety. Irreversible actions never land here.
     if (/^(?:please\s+)?undo(?:\s+that|\s+it|\s+the last(?:\s+one|\s+action)?)?$/.test(lower.replace(/[.!?]+$/, '').trim())) {
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'undo', speechReply: 'Nothing changed. This was a preview.', status: 'unverified', verified: false };
+      }
       const result = await this.undoStack.undo();
       if (result.ok) {
         return { handled: true, actionName: 'undo', speechReply: `Undone, sir: ${result.label}.`, status: 'success', verified: true };
@@ -1526,37 +1639,6 @@ export class JarvisVoiceAgent {
         },
       });
       return { handled: true, actionName: 'approval_requested', speechReply: 'Clear all your habits? Say yes to confirm or no to cancel.', status: 'success', verified: true };
-    }
-
-    // Voice capture inbox ("idea: verb stories", "capture buy candles",
-    // "what's in my capture inbox"): spoken while walking/driving, stored
-    // offline as a triage card, reversible by saying "undo". No screen taps.
-    // Triage by voice: "mark capture verb stories done" clears that card;
-    // an ambiguous fragment asks instead of guessing, undo reopens it.
-    const captureDone = CAPTURE_TRIAGE.exec(shopText);
-    if (captureDone) {
-      const fragment = (captureDone[1] ?? captureDone[2]).trim();
-      const matches = listCaptureCards().filter(c => c.text.toLowerCase().includes(fragment.toLowerCase()));
-      if (!matches.length) return { handled: true, actionName: 'capture_inbox_done', speechReply: `No waiting capture matches "${fragment}", sir.`, status: 'failure', verified: false };
-      if (matches.length > 1) return { handled: true, actionName: 'capture_inbox_done', speechReply: `${matches.length} captures match "${fragment}": ${matches.slice(0, 3).map(c => c.text).join('; ')}. Say it more exactly, sir.`, status: 'failure', verified: false };
-      if (this.context.dryRun) return { handled: true, actionName: 'capture_inbox_done', speechReply: `Marked done: ${matches[0].text}.`, status: 'success', verified: true };
-      const done = completeCaptureCard(fragment);
-      if (!done) return { handled: true, actionName: 'capture_inbox_done', speechReply: `No waiting capture matches "${fragment}", sir.`, status: 'failure', verified: false };
-      this.undoStack.record(`capture reopened: ${done.kind}: ${done.text.slice(0, 40)}`, () => { reopenCaptureCard(done.id); });
-      return { handled: true, actionName: 'capture_inbox_done', speechReply: `Done: ${done.kind}: ${done.text}. Say undo to reopen it.`, status: 'success', verified: true };
-    }
-    if (CAPTURE_COMMAND.test(text.trim())) {
-      const spoken = text.trim();
-      if (this.context.dryRun) {
-        return { handled: true, actionName: 'capture_inbox_add', speechReply: 'Captured. It will wait in your capture inbox.', status: 'success', verified: true };
-      }
-      const card = captureCard(spoken, this.now());
-      if (!card) return { handled: true, actionName: 'capture_inbox_add', speechReply: 'I did not catch what to capture, sir.', status: 'failure', verified: false };
-      this.undoStack.record(`capture removed: ${card.kind}: ${card.text.slice(0, 40)}`, () => { removeCaptureCard(card.id); });
-      return { handled: true, actionName: 'capture_inbox_add', speechReply: `Captured as an ${card.kind === 'idea' ? 'idea' : card.kind}: ${card.text}. Say undo to remove it.`, status: 'success', verified: true };
-    }
-    if (/^(?:what(?:'s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(text.trim().replace(/[.!?]+$/, ''))) {
-      return { handled: true, actionName: 'capture_inbox_list', speechReply: describeCaptureInbox(), status: 'success', verified: true };
     }
 
     // Fast path for the voice to-do list ("add write report to my to-do
