@@ -86,6 +86,8 @@ test('receipt markdown leads with snapshot honesty and escapes pipes', () => {
   const md = fleetReceiptToMarkdown(r);
   assert.match(md, /pasted roster snapshot only — no live fleet/);
   assert.match(md, /\| A\\\|B \| healthy \|/);
+  const bs = fleetReceiptToMarkdown(checkFleetHealth([{ ...base, name: 'C:\\bots' }], { now: NOW }));
+  assert.match(bs, /C:\\\\bots/);
   assert.match(md, /America\/Chicago/);
   assert.match(md, /auto:mausbot/);
 });
