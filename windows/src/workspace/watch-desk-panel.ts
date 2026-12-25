@@ -7,10 +7,10 @@
  */
 import { h } from '../views/dom';
 import {
-  CONNECTOR_REGISTRY, DEFAULT_RULES, WATCH_DESK_LIMITS, approveAction,
+  CONNECTOR_REGISTRY, DEFAULT_RULES, WATCH_DESK_LIMITS, advanceLead, approveAction,
   connectorsByWave, detectForgotten, draftFollowUp, evaluateJobs, executeApproved,
   morningDigest, parseJobSpec, standingRulesLines, syntheticAdapter,
-  syntheticRecords, watchDeskReceipt, type Finding, type WatchJob,
+  syntheticRecords, watchDeskReceipt, type Finding, type LeadStage, type WatchJob,
 } from './watch-desk';
 
 export function createWatchDeskPanel(
@@ -21,6 +21,8 @@ export function createWatchDeskPanel(
   const records = syntheticRecords(now);
   let findings: Finding[] = [];
   const jobs: WatchJob[] = [];
+  const lastRuns: Record<string, string> = {};
+  let leadStage: LeadStage = 'inquiry';
   const status = h('p', { role: 'status', class: 'hint' });
   const out = h('pre', { class: 'review-output watch-desk-output', hidden: true });
   const draftBox = h('textarea', {
@@ -56,7 +58,9 @@ export function createWatchDeskPanel(
     })));
     const top = findings[0];
     if (top) { pick.value = top.recordId; draftBox.value = draftFollowUp(top, DEFAULT_RULES.voice); }
-    const fired = evaluateJobs(jobs, findings, records, new Date().toISOString());
+    const firedAt = new Date().toISOString();
+    const fired = evaluateJobs(jobs, findings, records, firedAt, lastRuns);
+    for (const x of fired) lastRuns[x.job.id] = firedAt;
     if (fired.length) notify(fired.map((x) => x.report).join(' '));
     render(`${findings.length} finding(s) across ${CONNECTOR_REGISTRY.length} registered connectors. `
       + 'Draft for the top item is below — edit it, then approve that exact text. Nothing sends without approval.');
@@ -85,7 +89,15 @@ export function createWatchDeskPanel(
     const job = parseJobSpec(jobBox.value);
     if (!job) { render('Could not read that job. Try "Monday 08:00 unanswered list" or "tell me when a deposit is late".'); return; }
     jobs.push(job);
-    const firedNow = evaluateJobs([job], findings, records, new Date().toISOString()); render(`Job added: ${job.name} (autonomy: ${job.autonomy}). Jobs are evaluated whenever watchers run in this panel${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}; sends still need your approval.`);
+    const firedAt = new Date().toISOString(); const firedNow = evaluateJobs([job], findings, records, firedAt, lastRuns); if (firedNow.length) lastRuns[job.id] = firedAt; render(`Job added: ${job.name} (autonomy: ${job.autonomy}). Jobs are evaluated whenever watchers run in this panel${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}; sends still need your approval.`);
+  } });
+  const leadBtn = h('button', { text: 'Advance lead pipeline', type: 'button', onclick: () => {
+    const order: LeadStage[] = ['inquiry', 'quoted', 'proposal', 'contract', 'won'];
+    const next = order[order.indexOf(leadStage) + 1];
+    if (!next) { render(`Lead pipeline: ${leadStage} (final).`); return; }
+    const r = advanceLead(leadStage, next);
+    leadStage = r.stage;
+    render(`Lead pipeline: ${r.reason} Stage now ${leadStage}. Quote/contract drafts still need your approval before sending.`);
   } });
   const saveBtn = h('button', { text: 'Save watch-desk receipt to today’s log', type: 'button', onclick: () => {
     if (out.hidden || !out.textContent) { render('Run the watchers first — receipt shown above.'); return; }
@@ -96,7 +108,7 @@ export function createWatchDeskPanel(
   return h('details', { class: 'dashboard-task-drawer review-panel watch-desk-panel' },
     h('summary', { text: 'Watch desk — connect everything, watchers, digest, approve drafts' }),
     h('p', { class: 'hint watch-desk-limits', text: WATCH_DESK_LIMITS }),
-    h('div', { class: 'row' }, run, addJob, saveBtn),
+    h('div', { class: 'row' }, run, addJob, leadBtn, saveBtn),
     jobBox, pick, draftBox, approvalBox,
     h('div', { class: 'row' }, approve),
     status, out);
