@@ -69,6 +69,32 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Spoken remaining time in the current track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the remaining duration from the existing track position and length.
+- Pass/fail: Synthetic 185s track at 60s reports about 2 minutes 5 seconds left; no track reports unknown; no write.
+- Research: Existing getCurrentTrack duration/position; common voice assistant "how much longer". Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "About 2 minutes 5 seconds left."
+
+### Spoken title of the next track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Names the next track from the existing upcoming list.
+- Pass/fail: Synthetic next "Summer Song" reports "Next is Summer Song."; none reports no next; no write.
+- Research: Existing getUpcoming; common queue query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Next is Summer Song."
+
+### Spoken whether the current track is the last in the queue
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Reports yes or no based on upcoming count.
+- Pass/fail: Zero upcoming reports last; one or more reports more songs; no write.
+- Research: Existing getUpcoming total; common queue end query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, this is the last song in the queue."
+
+
+
 ### Spoken number of upcoming tracks
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 22). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies how many songs are left after the current one.
