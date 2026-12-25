@@ -312,7 +312,14 @@ export interface ActionResult {
   verificationDetails?: string;
 }
 
-function speakClock24(): string {
+function formatTrackRemaining(duration: number, position: number): string {
+  const remaining = Math.max(0, duration - position);
+  const mins = Math.floor(remaining / 60);
+  const secs = Math.floor(remaining % 60);
+  return mins > 0 ? `About ${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} left.` : `About ${secs} second${secs === 1 ? '' : 's'} left.`;
+}
+
+export { formatTrackRemaining };
   const now = new Date();
   const time = now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
   return `It is ${time}.`;
@@ -1305,6 +1312,18 @@ export class JarvisVoiceAgent {
       const secs = Math.floor(track.duration % 60);
       const reply = mins > 0 ? `This song is ${mins} minute${mins === 1 ? '' : 's'} ${secs} second${secs === 1 ? '' : 's'} long.` : `This song is ${secs} second${secs === 1 ? '' : 's'} long.`;
       return { handled: true, actionName: 'track_duration', speechReply: reply, status: 'success', verified: true };
+    }
+
+    // Spoken remaining time in the current track: "how much is left in this song" or "how much longer".
+    if (/^(?:how much is left in this song|how much longer is this song|how much time left in this track|remaining time in this song)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'track_remaining', speechReply: 'Remaining time needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || track.duration === undefined || track.position === undefined) {
+        return { handled: true, actionName: 'track_remaining', speechReply: 'Nothing is playing, or the remaining time is unknown.', status: 'success', verified: true };
+      }
+      const remaining = Math.max(0, track.duration - track.position);
+      const reply = formatTrackRemaining(track.duration, track.position);
+      return { handled: true, actionName: 'track_remaining', speechReply: reply, status: 'success', verified: true };
     }
 
     // Spoken progress percent: "how far into the song am I" or "what percent of this song is done".
