@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  DEFAULT_LOCAL_API, PHONE_TIERS, PROOF_RECEIPT, defaultThreads, escalationAdvice,
+  formatReceipt, localApiAuthorized, localApiBlockers, tierForRam, verdictFor, voiceAllocation,
+} from '../../shared/domain/phone-brain.js';
+import { renderPhoneBrainPanel } from '../src/workspace/phone-brain-panel.js';
 import { SentenceStream, readyBrainModel, benchmarkLine, type BrainStatus } from '../../android/web/phone-brain.ts';
 
 // Pure phone-brain client rules: sentence streaming for speech, which
@@ -175,11 +180,8 @@ test('late stop cancels queued speech and late tokens stay silent', async () => 
     assert.equal(reply.spoken, true);
     assert.equal(reply.speechRefused, false);
   } finally { env.restore(); }
-import {
-  DEFAULT_LOCAL_API, PHONE_TIERS, PROOF_RECEIPT, defaultThreads, escalationAdvice,
-  formatReceipt, localApiAuthorized, localApiBlockers, tierForRam, verdictFor, voiceAllocation,
-} from '../../shared/domain/phone-brain.js';
-import { renderPhoneBrainPanel } from '../src/workspace/phone-brain-panel.js';
+
+});
 
 test('10.1 GB proof phone lands on the 4B Q4 ctx2048 tier', () => {
   const tier = tierForRam(10.1);
@@ -224,6 +226,13 @@ test('slow and too-slow receipts escalate down automatically, never up', () => {
   assert.equal(verdictFor(dead).verdict, 'too-slow');
   assert.equal(escalationAdvice(dead, tier).automatic, true);
   assert.equal(escalationAdvice(PROOF_RECEIPT, tier).action, 'keep');
+  const fast = { ...PROOF_RECEIPT, tgTokS: 9.5 };
+  const offer = escalationAdvice(fast, tier);
+  assert.equal(offer.action, 'offer-step-up');
+  assert.equal(offer.automatic, false);
+  assert.match(offer.detail, /ctx 4096 trial on the same model/);
+  const topTier = tierForRam(16);
+  assert.equal(escalationAdvice({ ...fast, device: { ...fast.device, ramGb: 24 } }, topTier).action, 'keep');
 });
 
 test('voice allocation fits the 10 GB budget with sequential peaks', () => {
