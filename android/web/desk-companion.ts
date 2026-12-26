@@ -217,6 +217,11 @@ export class DeskCompanionView {
       }
       try {
         recognition = new Recognition();
+        // Local recognition only: microphone audio must never go to a
+        // recognition service the owner did not configure. Builds without
+        // on-device recognition get the honest unavailable notice instead.
+        if (!('processLocally' in recognition)) { recognition = null; return; }
+        recognition.processLocally = true;
         recognition.interimResults = false;
         recognition.continuous = false;
         recognition.lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
@@ -477,7 +482,7 @@ export function processLocalPhoneVoiceCommand(
   }
 
   // Note capture keeps the words after the command, in their own case.
-  const capture = rawQuery.trim().match(/^(?:capture note|capture|note|remember)(?: that)?[:\s]+(.+)$/i);
+  const capture = rawQuery.trim().match(/^(?:capture note|note that|remember that|capture)(?: that)?[:\s]+(.+)$/i);
   if (capture) {
     const text = capture[1].trim();
     actions?.captureNote?.(text);
@@ -485,11 +490,11 @@ export function processLocalPhoneVoiceCommand(
   }
 
   // Time and date only when actually asked — never as a fallback.
-  if (/\b(what time|time is it|current time|the time)\b/.test(query)) {
+  if (/\b(what time|time is it|current time)\b/.test(query)) {
     const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     return say(`It is currently ${timeStr}.`, 'tell_time');
   }
-  if (/\b(what date|date is it|what day|the date|today)\b/.test(query)) {
+  if (/\b(what date|date is it|what day|day is it)\b/.test(query) || query === 'today') {
     const dateStr = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     return say(`Today is ${dateStr}.`, 'tell_date');
   }
