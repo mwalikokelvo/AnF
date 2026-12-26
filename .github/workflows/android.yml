@@ -19,7 +19,7 @@ on:
         options: [none, legacy-0.1.22]
         default: none
   pull_request:
-    paths: ['android/**', 'windows/src/workspace/**', 'scripts/build-android.mjs', 'scripts/sign-android.sh', 'scripts/check-styles.mjs', 'scripts/app-qa/android_archive_baseline.py', 'scripts/app-qa/test_android_archive_baseline.py', 'scripts/app-qa/android-upgrade-baselines.json', 'scripts/app-qa/run-android-upgrade.sh', '.github/workflows/android.yml']
+    paths: ['android/**', 'shared/domain/wake-ladder.ts', 'windows/src/workspace/**', 'scripts/build-android.mjs', 'scripts/sign-android.sh', 'scripts/check-styles.mjs', 'scripts/app-qa/android_archive_baseline.py', 'scripts/app-qa/test_android_archive_baseline.py', 'scripts/app-qa/android-upgrade-baselines.json', 'scripts/app-qa/run-android-upgrade.sh', '.github/workflows/android.yml']
 
 permissions:
   contents: read
@@ -85,6 +85,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/addon-check" android/java/com/coucou/workspace/AddonRules.java android/java-test/com/coucou/workspace/AddonRulesCheck.java
           java -cp "$RUNNER_TEMP/addon-check" com.coucou.workspace.AddonRulesCheck
+      - name: Wake ladder rules (Java)
+        run: |
+          javac -d "$RUNNER_TEMP/wake-check" android/java/com/coucou/workspace/WakeLadder.java android/java-test/com/coucou/workspace/WakeLadderCheck.java
+          java -cp "$RUNNER_TEMP/wake-check" com.coucou.workspace.WakeLadderCheck
       - name: Build installed-release instrumentation tests
         if: github.event_name == 'workflow_dispatch' && (inputs.baseline_run != '' || inputs.baseline_archive == 'legacy-0.1.22')
         working-directory: android
