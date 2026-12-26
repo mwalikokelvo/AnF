@@ -19,8 +19,32 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
  const watchdogMs = neural?.watchdogMs ?? 10000;
  const neuralTimeoutMs = neural?.neuralTimeoutMs ?? 30000;
  let neuralPlayer:ReturnType<typeof createNeuralUtterancePlayer>|undefined;
- const native=(window as unknown as {AnFAndroid?:{speakPart?:(text:string,rate:number,id:string)=>void;stopSpeaking?:()=>void}}).AnFAndroid;
+ const native=(window as unknown as {AnFAndroid?:{speakPart?:(text:string,rate:number,id:string)=>void;stopSpeaking?:()=>void;voicesJson?:()=>string;setVoice?:(name:string,pitch:number)=>void}}).AnFAndroid;
  const progress=h('input',{type:'range',min:0,max:0,value:0,'aria-label':'Read-aloud sentence'}),info=h('span',{role:'status',text:'Read aloud'}),rate=h('select',{'aria-label':'Reading speed'},...[.75,1,1.25,1.5,1.75,2,2.5].map(n=>h('option',{value:n,text:n+'×'})));rate.value='1';
+ // Voice picker: real system/native voices only. The voice pack is
+ // preview-only in this build and is never labelled as a system voice.
+ const voiceSelect=h('select',{'aria-label':'Reading voice'});
+ const pitch=h('select',{'aria-label':'Voice pitch'},...[['0.8','Lower pitch'],['1','Normal pitch'],['1.2','Higher pitch']].map(([value,text])=>h('option',{value,text})));
+ const stored=(key:string)=>{try{return localStorage.getItem(key)||'';}catch{return '';}};
+ const store=(key:string,value:string)=>{try{localStorage.setItem(key,value);}catch{}};
+ if(stored('anf-reader-rate'))rate.value=stored('anf-reader-rate');
+ if(stored('anf-reader-pitch'))pitch.value=stored('anf-reader-pitch');
+ let systemVoices:SpeechSynthesisVoice[]=[];
+ function chosenVoice(){return systemVoices.find(v=>v.voiceURI===voiceSelect.value||v.name===voiceSelect.value);}
+ function applyNativeVoice(){try{native?.setVoice?.(voiceSelect.value,Number(pitch.value)||1);}catch{}}
+ function populateVoices(){
+   const wanted=stored('anf-reader-voice');
+   let names:{value:string;label:string}[]=[];
+   try{const raw=native?.voicesJson?.();if(raw)names=(JSON.parse(raw) as {name:string;locale?:string}[]).map(v=>({value:v.name,label:v.name+(v.locale?' ('+v.locale+')':'')}));}catch{}
+   if(!names.length&&window.speechSynthesis?.getVoices){systemVoices=window.speechSynthesis.getVoices();names=systemVoices.map(v=>({value:v.voiceURI||v.name,label:v.name+' ('+v.lang+')'+(v.default?' — default':'')}));}
+   voiceSelect.innerHTML='';
+   voiceSelect.append(h('option',{value:'',text:names.length?'System default voice':'No voices listed on this device'}));
+   for(const n of names)voiceSelect.append(h('option',{value:n.value,text:n.label}));
+   if(wanted&&names.some(n=>n.value===wanted))voiceSelect.value=wanted;
+   applyNativeVoice();
+ }
+ populateVoices();
+ try{window.speechSynthesis?.addEventListener?.('voiceschanged',populateVoices);}catch{}
  const button=(text:string,fn:()=>void)=>h('button',{text,type:'button',onclick:fn});
  function resolveNeuralRegistration():NeuralSpeechRegistration|null{
    if(!neuralSpeechEnabled())return null;
@@ -34,8 +58,8 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
  function speakSystem(request:number,done:()=>void){
    // Native speech reports only completion, never start: bound the wait by sentence length (750 ms/word ≈ 80 wpm, slower than any working voice) so a native call that never reports back is surfaced instead of stuck on Pause forever.
    const watchdogMsFor=(text:string,rate:number)=>Math.max(watchdogMs,Math.ceil(text.trim().split(/\s+/).filter(Boolean).length*750/Math.max(rate,0.25)));
-   if(native?.speakPart){const timer=setTimeout(()=>{if(request!==token)return;stop();info.textContent='Voice unavailable. Check installed speech data.';},watchdogMsFor(parts[index],Number(rate.value)));(window as unknown as {coucouSpeechError:(id:string)=>void}).coucouSpeechError=id=>{if(id===String(request)){clearTimeout(timer);stop();info.textContent='Voice unavailable. Check installed speech data.';}};(window as unknown as {coucouSpeechDone:(id:string)=>void}).coucouSpeechDone=id=>{if(id===String(request)){clearTimeout(timer);done();}};native.speakPart(parts[index],Number(rate.value),String(request));}
-   else if(window.speechSynthesis){const utterance=new SpeechSynthesisUtterance(parts[index]);utterance.rate=Number(rate.value);let started=false;const timer=setTimeout(()=>{if(request!==token||started)return;window.speechSynthesis?.cancel();stop();info.textContent='Voice unavailable. Check installed speech data.';},watchdogMs);utterance.onstart=()=>{started=true;clearTimeout(timer);};utterance.onend=()=>{clearTimeout(timer);done();};utterance.onerror=()=>{clearTimeout(timer);if(request===token){stop();info.textContent='Voice unavailable. Check installed speech data.';}};window.speechSynthesis.speak(utterance);}
+   if(native?.speakPart){const timer=setTimeout(()=>{if(request!==token)return;stop();info.textContent='Voice unavailable. Check installed speech data.';},watchdogMsFor(parts[index],Number(rate.value)));(window as unknown as {coucouSpeechError:(id:string)=>void}).coucouSpeechError=id=>{if(id===String(request)){clearTimeout(timer);stop();info.textContent='Voice unavailable. Check installed speech data.';}};(window as unknown as {coucouSpeechDone:(id:string)=>void}).coucouSpeechDone=id=>{if(id===String(request)){clearTimeout(timer);done();}};applyNativeVoice();native.speakPart(parts[index],Number(rate.value),String(request));}
+   else if(window.speechSynthesis){const utterance=new SpeechSynthesisUtterance(parts[index]);utterance.rate=Number(rate.value);utterance.pitch=Number(pitch.value)||1;const voice=chosenVoice();if(voice){utterance.voice=voice;utterance.lang=voice.lang;}let started=false;const timer=setTimeout(()=>{if(request!==token||started)return;window.speechSynthesis?.cancel();stop();info.textContent='Voice unavailable. Check installed speech data.';},watchdogMs);utterance.onstart=()=>{started=true;clearTimeout(timer);};utterance.onend=()=>{clearTimeout(timer);done();};utterance.onerror=()=>{clearTimeout(timer);if(request===token){stop();info.textContent='Voice unavailable. Check installed speech data.';}};window.speechSynthesis.speak(utterance);}
    else{stop();info.textContent='Read-aloud is unavailable on this device.';}}
  async function speakNeural(engine:NeuralUtterancePlayer,request:number):Promise<NeuralSpeakOutcome|'timeout'>{
    let timer:ReturnType<typeof setTimeout>|undefined;
@@ -45,7 +69,11 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
  function speak(){if(!parts.length)return;playing=true;play.textContent='Pause';const request=++token;neuralPlayer?.stop();native?.stopSpeaking?.();window.speechSynthesis?.cancel();update();const done=()=>{if(request!==token||!playing)return;if(index+1<parts.length){index++;speak();}else{stop();info.textContent='Reading complete.';}};
    void (async()=>{const engine=neuralEngine();if(engine){const outcome=await speakNeural(engine,request);if(request!==token||!playing)return;if(outcome==='ok'){done();return;}if(outcome==='cancelled')return;if(outcome==='timeout')neuralPlayer?.stop();}speakSystem(request,done);})();}
  const play=button('Play',()=>playing?stop():speak());
- const root=h('div',{class:'speech-player',hidden:true},info,button('Previous sentence',()=>{index=Math.max(0,index-1);if(playing)speak();else update();}),play,button('Next sentence',next),progress,rate,button('Close audio',()=>{stop();root.hidden=true;}));
- progress.addEventListener('input',()=>{index=Number(progress.value);if(playing)speak();else update();});rate.addEventListener('change',()=>{if(playing)speak();});
- return{root,stop,index:()=>index,load(text:string,start=0){stop();parts=sentences(text);index=Math.max(0,Math.min(parts.length-1,start|0));progress.max=String(Math.max(0,parts.length-1));root.hidden=false;update();if(parts.length)speak();}};
+ const preview=button('Preview voice',()=>{const text='Hello, this is the voice that will read to you.';applyNativeVoice();if(native?.speakPart){native.speakPart(text,Number(rate.value),'voice-preview');}else if(window.speechSynthesis){window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=Number(rate.value);u.pitch=Number(pitch.value)||1;const voice=chosenVoice();if(voice){u.voice=voice;u.lang=voice.lang;}window.speechSynthesis.speak(u);}else{info.textContent='Read-aloud is unavailable on this device.';}});
+ const packNote=h('p',{class:'speech-voice-note',text:'Voice pack: pack samples are preview-only in this build and cannot read books yet. The voices above are system voices, not pack voices.'});
+ const root=h('div',{class:'speech-player',hidden:true},info,button('Previous sentence',()=>{index=Math.max(0,index-1);if(playing)speak();else update();}),play,button('Next sentence',next),progress,rate,button('Close audio',()=>{stop();root.hidden=true;}),voiceSelect,pitch,preview,packNote);
+ progress.addEventListener('input',()=>{index=Number(progress.value);if(playing)speak();else update();});rate.addEventListener('change',()=>{store('anf-reader-rate',rate.value);if(playing)speak();});
+ voiceSelect.addEventListener('change',()=>{store('anf-reader-voice',voiceSelect.value);applyNativeVoice();if(playing)speak();});
+ pitch.addEventListener('change',()=>{store('anf-reader-pitch',pitch.value);applyNativeVoice();if(playing)speak();});
+ return{root,stop,index:()=>index,load(text:string,start=0){populateVoices();stop();parts=sentences(text);index=Math.max(0,Math.min(parts.length-1,start|0));progress.max=String(Math.max(0,parts.length-1));root.hidden=false;update();if(parts.length)speak();}};
 }
