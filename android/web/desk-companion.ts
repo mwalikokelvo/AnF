@@ -489,7 +489,7 @@ export function processLocalPhoneVoiceCommand(
     const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     return say(`It is currently ${timeStr}.`, 'tell_time');
   }
-  if (/\b(what date|date is it|what day|today)\b/.test(query)) {
+  if (/\b(what date|date is it|what day|the date|today)\b/.test(query)) {
     const dateStr = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     return say(`Today is ${dateStr}.`, 'tell_date');
   }
