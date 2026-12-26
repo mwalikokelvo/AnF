@@ -51,16 +51,28 @@ for filename in sys.argv[1:]:
         if abis != {'arm64-v8a', 'x86_64'}:
             raise SystemExit(f'Unexpected native ABIs in {filename}: {sorted(abis)}')
         for abi in ('arm64-v8a', 'x86_64'):
-            if f'lib/{abi}/libjllama.so' not in names:
-                raise SystemExit(f'Missing phone-brain native library: lib/{abi}/libjllama.so in {filename}')
-            if not any(name.startswith(f'lib/{abi}/libggml') and name.endswith('.so') for name in names):
-                raise SystemExit(f'Missing ggml backend modules for {abi} in {filename}')
+            # The exact runtime set libjllama links against (AAR 6.0.0):
+            # a dropped transitive .so must fail here, not on the phone.
+            for lib in ('libjllama.so', 'libllama.so', 'libggml.so', 'libggml-base.so'):
+                route = f'lib/{abi}/{lib}'
+                if route not in names or not apk.getinfo(route).file_size:
+                    raise SystemExit(f'Missing phone-brain native library: {route} in {filename}')
+            if not any(name.startswith(f'lib/{abi}/libggml-cpu-') and name.endswith('.so')
+                       and apk.getinfo(name).file_size for name in names):
+                raise SystemExit(f'Missing ggml CPU backend modules for {abi} in {filename}')
         if any(name.lower().endswith('.gguf') for name in names):
             raise SystemExit(f'Model weights must never be bundled in {filename}')
-        if not any(name.startswith('classes') and name.endswith('.dex') for name in names):
+        if not any(name.startswith('classes') and name.endswith('.dex')
+                   and apk.getinfo(name).file_size for name in names):
             raise SystemExit(f'Missing classes dex in {filename}')
+        if 'AndroidManifest.xml' not in names:
+            raise SystemExit(f'Missing AndroidManifest.xml in {filename}')
+        bundle = apk.read('assets/web/main.js').decode('utf-8', errors='replace')
+        for needle in ('Phone brain (offline AI)', 'Hugging Face', 'Gemma Terms of Use'):
+            if needle not in bundle:
+                raise SystemExit(f'Packaged web bundle is stale or missing disclosure: {needle}')
         licence = apk.read('assets/web/THIRD-PARTY-PHONE-BRAIN-LICENSES.txt').decode('utf-8', errors='replace')
-        for needle in ('llama-android', 'Gemma Terms of Use'):
+        for needle in ('llama-android', 'Gemma Terms of Use', 'bartowski', 'ai.google.dev/gemma/terms'):
             if needle not in licence:
                 raise SystemExit(f'Phone-brain licence file is missing: {needle}')
         so_count = verify_alignment(filename)

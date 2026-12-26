@@ -108,6 +108,29 @@ public class PhoneBrainCheck {
     ok(PhoneBrainRules.MAX_PROMPT_CHARS + PhoneBrainRules.MAX_HISTORY_CHARS <= 5000,
         "prompt+history fit the 2048-token context with room to answer");
 
-    System.out.println("Phone brain rules passed: catalogue pins, checksum, resume, benchmark, arbiter, sentence splitter.");
+    // Threads and RAM floors.
+    ok(PhoneBrainRules.threadsFor(8) == 4, "threads capped at proven 4");
+    ok(PhoneBrainRules.threadsFor(2) == 2, "threads follow small phones");
+    ok(PhoneBrainRules.threadsFor(0) == 1, "threads unknown cores");
+    ok(PhoneBrainRules.modelFitsRam(PhoneBrainRules.DEFAULT_MODEL_ID, 12000), "4B fits 12 GB");
+    ok(PhoneBrainRules.modelFitsRam(PhoneBrainRules.DEFAULT_MODEL_ID, 5600), "4B fits marketed 6 GB");
+    ok(!PhoneBrainRules.modelFitsRam(PhoneBrainRules.DEFAULT_MODEL_ID, 3700), "4B refused on 4 GB");
+    ok(PhoneBrainRules.modelFitsRam(PhoneBrainRules.FALLBACK_MODEL_ID, 3700), "1B fits 4 GB");
+    ok(!PhoneBrainRules.modelFitsRam(PhoneBrainRules.FALLBACK_MODEL_ID, 1900), "1B refused on 2 GB");
+    ok(PhoneBrainRules.modelFitsRam(PhoneBrainRules.DEFAULT_MODEL_ID, 0), "unknown RAM not refused");
+
+    // Stateless history normalisation: start with user, alternate, merge.
+    java.util.List<String[]> turns = PhoneBrainRules.normalizeTurns(java.util.Arrays.asList(
+        new String[] {"assistant", "orphan reply"},
+        new String[] {"user", "saved question"},
+        new String[] {"user", "new question"},
+        new String[] {"assistant", "answer"},
+        new String[] {"user", "follow-up"}));
+    ok(turns.size() == 3, "normalised turn count: " + turns.size());
+    ok("user".equals(turns.get(0)[0]) && turns.get(0)[1].contains("saved question")
+        && turns.get(0)[1].contains("new question"), "consecutive user turns merged");
+    ok("assistant".equals(turns.get(1)[0]) && "user".equals(turns.get(2)[0]), "turns alternate");
+
+    System.out.println("Phone brain rules passed: catalogue pins, checksum, resume, benchmark, arbiter, sentence splitter, RAM/threads, history.");
   }
 }

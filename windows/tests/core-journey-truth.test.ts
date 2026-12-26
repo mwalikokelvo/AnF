@@ -55,7 +55,8 @@ test('home opens with an honest Start here card before the dashboard', () => {
   assert.ok(main.includes('Ask phone brain (offline)'));
   assert.equal(main.includes('phone brain is not in this build yet'), false);
   assert.equal(main.includes('phone AI brain is not in this build yet'), false);
-  assert.ok(main.indexOf('coreJourney') < main.indexOf("section('home','Home',coreJourney,dashboard.root"));
+  assert.ok(main.indexOf('coreJourney') < main.indexOf("section('home','Home',coreJourney,homeWake.root,dashboard.root"));
+  assert.ok(main.includes("section('companion','Desk',deskCompanion.root,deskWake.root)"));
 });
 
 test('preview release notes include the Unreleased section or fail loudly', () => {

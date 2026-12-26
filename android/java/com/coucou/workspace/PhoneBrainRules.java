@@ -87,6 +87,51 @@ public final class PhoneBrainRules {
   // (SM-G998U1, Gemma 3 4B Q4_K_M, ctx 2048, 4 threads, 6.26 tok/s).
   public static final int CONTEXT_TOKENS = 2048;
   public static final int THREADS = 4;
+
+  /** Never oversubscribe a small phone: at most the proven 4 threads. */
+  public static int threadsFor(int cores) {
+    if (cores <= 0) return 1;
+    return Math.min(THREADS, cores);
+  }
+
+  /**
+   * Hard RAM floor per model (total device RAM, MB). A marketed 6 GB
+   * phone reports roughly 5.5-5.8 GB, so the 4B floor sits below that;
+   * a 4 GB phone (about 3.7 GB reported) is refused the 4B instead of
+   * being killed by the low-memory killer mid-answer. Unknown RAM (0)
+   * is not a refusal. The UI warns and preselects the 1B well above
+   * these floors.
+   */
+  public static boolean modelFitsRam(String modelId, long totalMemMb) {
+    if (totalMemMb <= 0) return true;
+    if (DEFAULT_MODEL_ID.equals(modelId)) return totalMemMb >= 5000;
+    if (FALLBACK_MODEL_ID.equals(modelId)) return totalMemMb >= 2500;
+    return false;
+  }
+
+  /**
+   * Normalise chat turns for a stateless model: the whole bounded
+   * history is re-sent every ask, so it must start with the user and
+   * alternate. Leading assistant turns are dropped and consecutive
+   * same-role turns are merged (a saved-but-unanswered question followed
+   * by a new question is one user turn, not two).
+   */
+  public static List<String[]> normalizeTurns(List<String[]> turns) {
+    List<String[]> out = new ArrayList<>();
+    for (String[] turn : turns) {
+      if (turn == null || turn.length < 2 || turn[1] == null || turn[1].trim().isEmpty()) continue;
+      String role = turn[0];
+      if (!"user".equals(role) && !"assistant".equals(role)) continue;
+      if (out.isEmpty() && "assistant".equals(role)) continue;
+      if (!out.isEmpty() && out.get(out.size() - 1)[0].equals(role)) {
+        String[] last = out.get(out.size() - 1);
+        last[1] = last[1] + "\n" + turn[1].trim();
+      } else {
+        out.add(new String[] {role, turn[1].trim()});
+      }
+    }
+    return out;
+  }
   // Prompt + history + system text + 512 predicted tokens must fit the
   // 2048-token context. Character caps are a conservative proxy (roughly
   // four characters per English token); dense text can still be refused

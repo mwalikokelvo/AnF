@@ -52,8 +52,10 @@ interface BrainBridge {
   brainDownload?(id: string, modelId: string, token: string): void;
   brainAsk?(id: string, modelId: string, prompt: string, historyJson: string, token: string): void;
   brainCancel?(token: string): void;
+  brainCancelKind?(token: string, kind: string): void;
   brainDelete?(id: string, modelId: string, token: string): void;
-  speakQueued?(text: string, token: string): void;
+  speakQueued?(text: string, token: string, rate: number): boolean;
+  setVoice?(name: string, pitch: number): void;
   stopSpeaking?(): void;
 }
 
@@ -143,7 +145,10 @@ function call(
   start: (id: string) => void,
   timeoutMs: number,
   handlers?: Pick<Pending, 'onToken' | 'onProgress'>,
-  cancelOnTimeout = false,
+  // Which native work a timeout may stop. Kind-scoped so an ask timeout
+  // can never kill a download and vice versa; null stops nothing (a
+  // delete cannot be cancelled, so its timeout must not claim it was).
+  cancelKind: 'generate' | 'download' | null = null,
 ): Promise<string> {
   installCallbacks();
   return new Promise<string>((resolve, reject) => {
@@ -152,8 +157,10 @@ function call(
       pending.delete(id);
       // Never leave a native generation/download running orphaned behind
       // a timed-out caller; a partial download is kept for resume.
-      if (cancelOnTimeout) brainCancel();
-      reject(new Error('The phone brain did not answer in time and was stopped. Check its status in Chat and try again.'));
+      if (cancelKind) brainCancel(cancelKind);
+      reject(new Error(cancelKind
+        ? 'The phone brain did not answer in time and was stopped. Check its status in Chat and try again.'
+        : 'The phone brain is taking longer than expected and is still working. Check its status in Chat before trying again.'));
     }, timeoutMs);
     pending.set(id, { resolve, reject, timer, ...handlers });
     try {
@@ -175,7 +182,7 @@ export async function brainDownload(
   const token = brainToken();
   // A 2.49 GB model on a slow connection can take a long while; the
   // download itself is resumable, so this only bounds one attempt.
-  const json = await call((id) => native.brainDownload!(id, modelId, token), 6 * 60 * 60 * 1000, { onProgress }, true);
+  const json = await call((id) => native.brainDownload!(id, modelId, token), 6 * 60 * 60 * 1000, { onProgress }, 'download');
   return JSON.parse(json) as BrainStatus;
 }
 
@@ -187,12 +194,20 @@ export async function brainDelete(modelId: string): Promise<BrainStatus> {
   return JSON.parse(json) as BrainStatus;
 }
 
-export function brainCancel(): void {
+/**
+ * Stop phone-brain work. With a kind, only that work stops: a Desk stop
+ * ('generate') must never kill a background model download, and a
+ * download timeout must never kill an answer or its speech. No kind is
+ * the Chat Stop button: whatever is running, plus queued speech.
+ */
+export function brainCancel(kind?: 'generate' | 'download'): void {
   try {
-    bridge()?.brainCancel?.(brainToken());
+    const native = bridge();
+    if (kind && native?.brainCancelKind) native.brainCancelKind(brainToken(), kind);
+    else if (!kind) native?.brainCancel?.(brainToken());
   } catch { /* not started yet: nothing to cancel */ }
-  // Queued sentence speech stops too, not only generation.
-  bridge()?.stopSpeaking?.();
+  // Queued sentence speech stops with generation, not with a download.
+  if (kind !== 'download') bridge()?.stopSpeaking?.();
 }
 
 /**
@@ -261,11 +276,25 @@ export function speakSentence(text: string): void {
     rest = rest.slice(cut).trim();
   }
   if (rest) chunks.push(rest);
+  // The reader's chosen voice/rate/pitch apply to brain speech too.
+  const stored = (key: string): string => {
+    try { return localStorage.getItem(key) || ''; } catch { return ''; }
+  };
+  const rate = Number(stored('anf-reader-rate')) || 1;
+  const pitch = Number(stored('anf-reader-pitch')) || 1;
+  try { native?.setVoice?.(stored('anf-reader-voice'), pitch); } catch { /* voice stays */ }
   for (const chunk of chunks) {
+    let queued = false;
     if (native?.speakQueued) {
-      try { native.speakQueued(chunk, brainToken()); } catch { /* not started */ }
-    } else if ('speechSynthesis' in window) {
-      window.speechSynthesis.speak(new SpeechSynthesisUtterance(chunk));
+      try { queued = native.speakQueued(chunk, brainToken(), rate) === true; } catch { /* not started */ }
+    }
+    if (!queued && 'speechSynthesis' in window) {
+      // Native read-aloud not ready (no voice data): fall back instead
+      // of dropping the sentence silently.
+      const utterance = new SpeechSynthesisUtterance(chunk);
+      utterance.rate = rate;
+      utterance.pitch = pitch;
+      window.speechSynthesis.speak(utterance);
     }
   }
 }
@@ -298,7 +327,7 @@ export async function brainAsk(
         for (const sentence of splitter.feed(text)) speakSentence(sentence);
       }
     },
-  }, true);
+  }, 'generate');
   if (options?.speakSentences) {
     const rest = splitter.flush();
     if (rest) speakSentence(rest);
@@ -309,7 +338,9 @@ export async function brainAsk(
 export function benchmarkLine(benchmark: BrainBenchmark | null | undefined): string {
   if (!benchmark) return 'No benchmark yet — it is recorded from the first real answer on this phone.';
   const load = benchmark.loadMs >= 0 ? `load ${(benchmark.loadMs / 1000).toFixed(1)}s · ` : '';
-  return `Last answer on this phone: ${load}first token ${benchmark.ttftMs} ms · `
+  const model = benchmark.modelId === 'gemma3-1b-q4km' ? 'Gemma 3 1B'
+    : benchmark.modelId === 'gemma3-4b-q4km' ? 'Gemma 3 4B' : benchmark.modelId;
+  return `Last answer on this phone (${model}): ${load}first token ${benchmark.ttftMs} ms · `
     + `${benchmark.tokensPerSecond} tok/s · ${benchmark.tokens} tokens · `
     + `ctx ${benchmark.contextTokens} · ${benchmark.threads} threads.`;
 }

@@ -58,4 +58,5 @@ test('benchmark line is honest before and after a real answer', () => {
   assert.equal(line.includes('load '), false);
   assert.ok(line.includes('first token 1351 ms'));
   assert.ok(line.includes('6.26 tok/s'));
+  assert.ok(line.includes('(Gemma 3 4B)'));
 });

@@ -95,6 +95,18 @@ public class MainActivity extends Activity {
     web.loadUrl(origin);
   }
   @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);pendingCapture=intent;deliverCapture();}
+  @Override protected void onResume(){super.onResume();
+    // Returning from Settings (exact alarm, notifications, full-screen) or
+    // from a force-stop is a repair point: re-register a future wake alarm
+    // whose registration was deleted, ring a recent missed one, and let the
+    // wake cards re-read honest status instead of showing stale permissions.
+    try{WakeScheduler.ensureNotificationChannel(this);WakeScheduler.reschedulePersisted(this,"resume");}catch(RuntimeException ignored){}
+    if(web!=null&&!closing)web.evaluateJavascript("window.dispatchEvent(new Event('anf-wake-refresh'))",null);
+  }
+  @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+    super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+    if(requestCode==7108&&web!=null&&!closing)web.evaluateJavascript("window.dispatchEvent(new Event('anf-wake-refresh'))",null);
+  }
   private void deliverCapture(){
     if(!quickReady||pendingCapture==null||closing)return;
     Intent intent=pendingCapture;pendingCapture=null;String action=intent.getAction();
@@ -131,6 +143,28 @@ public class MainActivity extends Activity {
     @JavascriptInterface public String deskSnapshot(){return DeskAccessibilityService.snapshotJson();}
     @JavascriptInterface public String deskInvoke(String id,boolean approve,String name,String role,String windowId,double x,double y,double w,double h){return DeskAccessibilityService.invoke(id,approve,name,role,windowId,x,y,w,h);}
     @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
+    // Wake alarm bridge. wakeSet takes JSON {wakeAt, firstCommitmentAt?,
+    // prepMinutes?, travelMinutes?, bufferMinutes?, briefing?} (epoch ms)
+    // and returns status JSON; it never claims "scheduled" without the
+    // exact-alarm permission actually granted. See WakeScheduler.
+    @JavascriptInterface public String wakeSet(String json){
+      if(json==null||json.length()>4000)return WakeScheduler.errorStatus(MainActivity.this,"Wake request is too large. Existing alarm unchanged.").toString();
+      try{
+        JSONObject result=WakeScheduler.set(MainActivity.this,new JSONObject(json));
+        if(result.optBoolean("scheduled",false))runOnUiThread(()->{
+          if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7108);
+        });
+        return result.toString();
+      }
+      catch(Exception e){return WakeScheduler.errorStatus(MainActivity.this,"Wake request could not be read. Existing alarm unchanged.").toString();}
+    }
+    @JavascriptInterface public String wakeCancel(String session){try{long displayed=session==null||session.isEmpty()?0:Long.parseLong(session);return WakeScheduler.cancel(MainActivity.this,displayed).toString();}catch(Exception e){return WakeScheduler.errorStatus(MainActivity.this,"Wake alarm could not be cancelled. Check its status and try again.").toString();}}
+    @JavascriptInterface public String wakeStatus(){try{return WakeScheduler.status(MainActivity.this).toString();}catch(Exception e){return "{\"scheduled\":false,\"error\":\"Wake status could not be read from the Android app.\"}";}}
+    @JavascriptInterface public void wakeOpenExactAlarmSettings(){runOnUiThread(()->{try{WakeScheduler.openExactAlarmSettings(MainActivity.this);}catch(Exception e){notice("Open Android Settings > Apps > AnF > Alarms & reminders, and allow exact alarms.");}});}
+    @JavascriptInterface public void wakeOpenFullScreenSettings(){runOnUiThread(()->{try{WakeScheduler.openFullScreenSettings(MainActivity.this);}catch(Exception e){notice("Open Android Settings > Apps > AnF > Full-screen notifications, and allow them for the wake screen.");}});}
+    @JavascriptInterface public void wakeOpenNotificationSettings(){runOnUiThread(()->{try{WakeScheduler.openNotificationSettings(MainActivity.this);}catch(Exception e){notice("Open Android Settings > Apps > AnF > Notifications, and allow notifications for the wake alarm.");}});}
+    @JavascriptInterface public void wakeOpenBatterySettings(){runOnUiThread(()->{try{WakeScheduler.openBatterySettings(MainActivity.this);}catch(Exception e){notice("Open Android Settings > Apps > AnF > Battery, and allow unrestricted background use for the wake alarm.");}});}
     @JavascriptInterface public void mediaRequest(String id,String operation,String json){if(media!=null)media.request(id,operation,json);}
     @JavascriptInterface public void addonRequest(String id,String operation,String json){if(addons!=null)addons.request(id,operation,json);}
     @JavascriptInterface public void vaultRequest(String id,String operation,String json){
@@ -229,8 +263,9 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void brainDownload(String id,String modelId,String token){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;if(!brainTokenOk(token)){brainResult(id,"","Phone brain is still starting. Try again in a moment.");return;}brain.download(id,modelId);}
     @JavascriptInterface public void brainAsk(String id,String modelId,String prompt,String historyJson,String token){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;if(!brainTokenOk(token)){brainResult(id,"","Phone brain is still starting. Try again in a moment.");return;}if(historyJson!=null&&historyJson.length()>20000){brainResult(id,"","Recent chat is too long for the phone brain.");return;}brain.ask(id,modelId,prompt,historyJson);}
     @JavascriptInterface public void brainCancel(String token){if(brain!=null&&brainTokenOk(token))brain.cancel();}
+    @JavascriptInterface public void brainCancelKind(String token,String kind){if(brain==null||!brainTokenOk(token))return;if("generate".equals(kind))brain.cancel(PhoneBrainRules.Arbiter.Holder.GENERATE);else if("download".equals(kind))brain.cancel(PhoneBrainRules.Arbiter.Holder.DOWNLOAD);}
     @JavascriptInterface public void brainDelete(String id,String modelId,String token){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;if(!brainTokenOk(token)){brainResult(id,"","Phone brain is still starting. Try again in a moment.");return;}brain.delete(id,modelId);}
-    @JavascriptInterface public void speakQueued(String text,String token){if(text==null||text.length()>2000||!brainTokenOk(token))return;runOnUiThread(()->{if(!speechReady)return;speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());});}
+    @JavascriptInterface public boolean speakQueued(String text,String token,float rate){if(text==null||text.length()>2000||!brainTokenOk(token)||!speechReady||speech==null)return false;runOnUiThread(()->{if(!speechReady)return;speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());});return true;}
     @JavascriptInterface public void haptic(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));}
     @JavascriptInterface public void stopSpeaking(){runOnUiThread(()->speech.stop());}
   }
@@ -245,5 +280,6 @@ public class MainActivity extends Activity {
     }
     if(request==2){byte[] bytes=exportBytes;exportBytes=null;if(result==RESULT_OK&&data!=null&&bytes!=null){new Thread(()->{try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException();out.write(bytes);notice("Export saved.");}catch(Exception e){notice("Could not save this export.");}}).start();}else notice("Export cancelled.");}
   }
+  @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(brain!=null&&level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)brain.trimMemory();}
   @Override protected void onDestroy(){closing=true;if(brain!=null)brain.close();if(media!=null)media.close();if(addons!=null)addons.close();vaultWorker.shutdown();if(picker!=null)picker.onReceiveValue(null);if(speech!=null){speech.stop();speech.shutdown();}if(web!=null)web.destroy();super.onDestroy();}
 }

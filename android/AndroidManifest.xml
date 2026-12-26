@@ -6,6 +6,15 @@
   <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <!-- Wake alarm: re-arm after reboot/clock change; exact alarm is the
+       user-granted SCHEDULE_EXACT_ALARM (Settings flow), deliberately not
+       the auto-granted USE_EXACT_ALARM. Full-screen intent shows the wake
+       surface over the lock screen where the platform permits it. -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
   <application android:label="AnF" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true" android:supportsRtl="true">
     <activity android:name=".MainActivity" android:launchMode="singleTop" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -17,6 +26,29 @@
     </service>
     <service android:name=".PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback">
       <intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter>
+    </service>
+    <!-- Wake components are Direct Boot aware: a locked, file-encrypted
+         phone that reboots overnight must re-arm and ring before first
+         unlock. Scheduling state is in device-protected storage; the
+         spoken briefing line stays in credential-protected storage. -->
+    <activity android:name=".WakeActivity" android:exported="false" android:directBootAware="true" android:launchMode="singleTop" android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true" android:theme="@android:style/Theme.Material.NoActionBar"/>
+    <receiver android:name=".WakeReceiver" android:exported="false" android:directBootAware="true"/>
+    <receiver android:name=".WakeBootReceiver" android:exported="true" android:directBootAware="true">
+      <intent-filter>
+        <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.USER_UNLOCKED"/>
+        <action android:name="android.intent.action.TIME_SET"/>
+        <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+        <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+      </intent-filter>
+    </receiver>
+    <!-- specialUse, not mediaPlayback: this service rings and escalates a
+         wake alarm (tone, spoken briefing, vibration) until the user
+         responds; it does not play media. Subtype declared as required. -->
+    <service android:name=".WakeService" android:exported="false" android:directBootAware="true" android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Wake alarm rings and escalates with tone, spoken briefing and vibration until the user responds or snoozes"/>
     </service>
     <service android:name=".DeskAccessibilityService" android:label="AnF Desk" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
       <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

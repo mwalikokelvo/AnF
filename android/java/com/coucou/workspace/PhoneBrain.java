@@ -120,6 +120,7 @@ public final class PhoneBrain {
     File file = modelFile(entry);
     try (FileOutputStream out = new FileOutputStream(stampFile(entry))) {
       out.write((entry.sha256 + " " + file.length() + " " + file.lastModified()).getBytes("UTF-8"));
+      out.getFD().sync();
     } catch (IOException ignored) {
       // Without a stamp the next load simply re-verifies the checksum.
     }
@@ -133,7 +134,7 @@ public final class PhoneBrain {
       root.put("state", arbiter.current().name().toLowerCase(Locale.ROOT));
       root.put("loadedModel", loadedModelId == null ? JSONObject.NULL : loadedModelId);
       root.put("contextTokens", PhoneBrainRules.CONTEXT_TOKENS);
-      root.put("threads", PhoneBrainRules.THREADS);
+      root.put("threads", PhoneBrainRules.threadsFor(Runtime.getRuntime().availableProcessors()));
       root.put("totalMemMb", totalMemMb());
       JSONArray models = new JSONArray();
       String ready = null;
@@ -206,12 +207,20 @@ public final class PhoneBrain {
       events.result(id, "", "The on-phone brain is unavailable on this processor.");
       return;
     }
+    if (!PhoneBrainRules.modelFitsRam(entry.id, totalMemMb())) {
+      events.result(id, "", entry.label + " needs more RAM than this phone has (about "
+          + Math.round(totalMemMb() / 1024.0) + " GB)."
+          + (PhoneBrainRules.DEFAULT_MODEL_ID.equals(entry.id)
+              ? " Choose the smaller 1B model instead." : ""));
+      return;
+    }
     if (!arbiter.tryAcquire(PhoneBrainRules.Arbiter.Holder.DOWNLOAD)) {
       events.result(id, "", busyMessage());
       return;
     }
     cancelRequested.set(false);
-    worker.execute(() -> {
+    try {
+      worker.execute(() -> {
       try {
         downloadModel(id, entry);
         events.result(id, statusJson(), "");
@@ -228,7 +237,11 @@ public final class PhoneBrain {
       } finally {
         arbiter.release(PhoneBrainRules.Arbiter.Holder.DOWNLOAD);
       }
-    });
+      });
+    } catch (RuntimeException e) {
+      arbiter.release(PhoneBrainRules.Arbiter.Holder.DOWNLOAD);
+      events.result(id, "", "The phone brain is closing. Reopen the app and try again.");
+    }
   }
 
   private void downloadModel(String id, PhoneBrainRules.Model entry) throws Exception {
@@ -240,12 +253,19 @@ public final class PhoneBrain {
       partial.delete(); // stale partial beside a verified model only wastes space
       return; // already downloaded and verified — nothing to do
     }
-    if (!target.isFile() && partial.isFile() && partial.length() == entry.sizeBytes) {
+    if (partial.isFile() && partial.length() == entry.sizeBytes) {
       // A finished download whose rename was interrupted: verify it in
-      // place instead of throwing away gigabytes and starting over.
+      // place instead of throwing away gigabytes and starting over. This
+      // holds even beside a damaged target file, which the verified
+      // partial then replaces.
       progress(id, entry, entry.sizeBytes, "verifying");
       if (verifyFile(partial, entry)) {
         if (cancelRequested.get()) throw new CancelledException();
+        unloadIf(entry.id);
+        if (target.isFile() && !target.delete()) {
+          throw new IOException("Could not remove the damaged model file.");
+        }
+        stampFile(entry).delete();
         if (!partial.renameTo(target)) throw new IOException("Could not finish saving the model.");
         writeStamp(entry);
         return;
@@ -269,6 +289,7 @@ public final class PhoneBrain {
 
     String url = entry.downloadUrl();
     for (int redirect = 0; redirect < 8; redirect++) {
+      if (cancelRequested.get()) throw new CancelledException();
       HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
       activeConnection = conn;
       conn.setInstanceFollowRedirects(false);
@@ -279,6 +300,10 @@ public final class PhoneBrain {
       String range = PhoneBrainRules.rangeHeader(offset);
       if (range != null) conn.setRequestProperty("Range", range);
       int code = conn.getResponseCode();
+      if (cancelRequested.get()) {
+        conn.disconnect();
+        throw new CancelledException();
+      }
       if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
         String location = conn.getHeaderField("Location");
         conn.disconnect();
@@ -294,6 +319,7 @@ public final class PhoneBrain {
         conn.disconnect();
         partial.delete();
         offset = 0;
+        url = entry.downloadUrl(); // restart from Hugging Face, not a stale CDN link
         continue;
       }
       if (code != 200 && code != 206) {
@@ -343,7 +369,11 @@ public final class PhoneBrain {
         throw new IOException("Download stopped at " + PhoneBrainRules.percent(done, entry.sizeBytes)
             + "%. Download again to resume.");
       }
-      // Verify before the file earns its final name.
+      // Verify before the file earns its final name; sync first so a
+      // power cut cannot leave a renamed-but-truncated model behind.
+      try (FileOutputStream sync = new FileOutputStream(partial, true)) {
+        sync.getFD().sync();
+      }
       progress(id, entry, entry.sizeBytes, "verifying");
       if (!verifyFile(partial, entry)) {
         partial.delete();
@@ -408,7 +438,8 @@ public final class PhoneBrain {
       events.result(id, "", busyMessage());
       return;
     }
-    worker.execute(() -> {
+    try {
+      worker.execute(() -> {
       try {
         unloadIf(entry.id);
         boolean ok = true;
@@ -425,7 +456,11 @@ public final class PhoneBrain {
       } finally {
         arbiter.release(PhoneBrainRules.Arbiter.Holder.DELETE);
       }
-    });
+      });
+    } catch (RuntimeException e) {
+      arbiter.release(PhoneBrainRules.Arbiter.Holder.DELETE);
+      events.result(id, "", "The phone brain is closing. Reopen the app and try again.");
+    }
   }
 
   // ---- Ask -------------------------------------------------------------------
@@ -477,12 +512,20 @@ public final class PhoneBrain {
         return;
       }
     }
+    if (!PhoneBrainRules.modelFitsRam(entry.id, totalMemMb())) {
+      events.result(id, "", entry.label + " needs more RAM than this phone has (about "
+          + Math.round(totalMemMb() / 1024.0) + " GB), so it was not loaded."
+          + (PhoneBrainRules.DEFAULT_MODEL_ID.equals(entry.id)
+              ? " Choose the smaller 1B model instead." : ""));
+      return;
+    }
     if (!arbiter.tryAcquire(PhoneBrainRules.Arbiter.Holder.GENERATE)) {
       events.result(id, "", busyMessage());
       return;
     }
     cancelRequested.set(false);
-    worker.execute(() -> {
+    try {
+      worker.execute(() -> {
       try {
         JSONObject reply = generate(id, entry, prompt.trim(), history);
         events.result(id, reply.toString(), "");
@@ -497,7 +540,11 @@ public final class PhoneBrain {
       } finally {
         arbiter.release(PhoneBrainRules.Arbiter.Holder.GENERATE);
       }
-    });
+      });
+    } catch (RuntimeException e) {
+      arbiter.release(PhoneBrainRules.Arbiter.Holder.GENERATE);
+      events.result(id, "", "The phone brain is closing. Reopen the app and try again.");
+    }
   }
 
   private PhoneBrainRules.Model readyModel() {
@@ -537,8 +584,27 @@ public final class PhoneBrain {
     events.stopSpeech();
     long loadMs = ensureLoaded(entry);
     if (cancelRequested.get()) throw new CancelledException();
-    List<Pair<String, String>> messages = new ArrayList<>(history);
-    messages.add(new Pair<>("user", prompt));
+    List<String[]> turns = new ArrayList<>();
+    for (Pair<String, String> turn : history) turns.add(new String[] {turn.getKey(), turn.getValue()});
+    turns.add(new String[] {"user", prompt});
+    turns = PhoneBrainRules.normalizeTurns(turns);
+    // Real token guard: character caps are only a proxy, and dense text
+    // (code, CJK, emoji) can overflow the 2048-token context. Count with
+    // the model's own tokenizer, drop the oldest history until the
+    // prompt plus a full answer fits, and refuse a prompt that alone
+    // cannot fit instead of letting the native side truncate silently.
+    while (turns.size() > 1 && promptTokens(turns) > PhoneBrainRules.CONTEXT_TOKENS
+        - PhoneBrainRules.MAX_PREDICT_TOKENS) {
+      turns.remove(0);
+      if (!turns.isEmpty() && "assistant".equals(turns.get(0)[0])) turns.remove(0);
+    }
+    if (promptTokens(turns) > PhoneBrainRules.CONTEXT_TOKENS - PhoneBrainRules.MAX_PREDICT_TOKENS) {
+      throw new IOException("That question is too long for the phone model's "
+          + PhoneBrainRules.CONTEXT_TOKENS + "-token context. Shorten it and ask again.");
+    }
+    if (cancelRequested.get()) throw new CancelledException();
+    List<Pair<String, String>> messages = new ArrayList<>();
+    for (String[] turn : turns) messages.add(new Pair<>(turn[0], turn[1]));
     InferenceParameters params = new InferenceParameters("")
         .withMessages(SYSTEM_PROMPT, messages)
         .withNPredict(PhoneBrainRules.MAX_PREDICT_TOKENS)
@@ -551,13 +617,23 @@ public final class PhoneBrain {
     long tokens = 0;
     LlamaIterable stream = model.generateChat(params);
     activeStream = stream;
+    // A cancel that landed while the stream was being created found no
+    // active stream to close; honour it now instead of generating on.
+    if (cancelRequested.get()) {
+      try { stream.close(); } catch (Exception ignored) {}
+      activeStream = null;
+      throw new CancelledException();
+    }
     try {
       for (LlamaOutput output : stream) {
         if (cancelRequested.get()) throw new CancelledException();
+        // One output is one generated token, even when its text is
+        // empty (partial UTF-8, the stop token): the benchmark must
+        // count tokens, not only visible fragments.
+        tokens++;
+        if (firstTokenMs < 0) firstTokenMs = (System.nanoTime() - started) / 1_000_000;
         String text = output == null ? "" : output.text;
         if (text == null || text.isEmpty()) continue;
-        if (firstTokenMs < 0) firstTokenMs = (System.nanoTime() - started) / 1_000_000;
-        tokens++;
         answer.append(text);
         events.token(id, text);
       }
@@ -578,7 +654,7 @@ public final class PhoneBrain {
     benchmark.put("tokensPerSecond",
         Math.round(PhoneBrainRules.tokensPerSecond(tokens, elapsedMs) * 100) / 100.0);
     benchmark.put("contextTokens", PhoneBrainRules.CONTEXT_TOKENS);
-    benchmark.put("threads", PhoneBrainRules.THREADS);
+    benchmark.put("threads", PhoneBrainRules.threadsFor(Runtime.getRuntime().availableProcessors()));
     benchmark.put("at", System.currentTimeMillis());
     prefs().edit().putString("benchmark", benchmark.toString()).apply();
 
@@ -589,11 +665,21 @@ public final class PhoneBrain {
     return reply;
   }
 
+  /** Token count of system + turns by the loaded model's tokenizer,
+   *  plus template overhead margin. */
+  private int promptTokens(List<String[]> turns) {
+    StringBuilder text = new StringBuilder(SYSTEM_PROMPT);
+    for (String[] turn : turns) text.append('\n').append(turn[0]).append(": ").append(turn[1]);
+    int[] encoded = model.encode(text.toString());
+    return (encoded == null ? 0 : encoded.length) + 32;
+  }
+
   /** Loads the model if needed; returns this ask's load time, or -1 when
    *  the model was already resident (the benchmark must not claim a load
    *  that did not happen for this answer). */
   private long ensureLoaded(PhoneBrainRules.Model entry) throws Exception {
     if (model != null && entry.id.equals(loadedModelId)) return -1;
+    long started = System.nanoTime();
     unload();
     // SHA-256 before load: full check unless this exact file already passed.
     if (!stampMatches(entry)) {
@@ -604,12 +690,11 @@ public final class PhoneBrain {
       writeStamp(entry);
     }
     events.stopSpeech();
-    long started = System.nanoTime();
     ModelParameters params = new ModelParameters()
         .setModel(modelFile(entry).getAbsolutePath())
         .setCtxSize(PhoneBrainRules.CONTEXT_TOKENS)
-        .setThreads(PhoneBrainRules.THREADS)
-        .setThreadsBatch(PhoneBrainRules.THREADS)
+        .setThreads(PhoneBrainRules.threadsFor(Runtime.getRuntime().availableProcessors()))
+        .setThreadsBatch(PhoneBrainRules.threadsFor(Runtime.getRuntime().availableProcessors()))
         .setGpuLayers(0)
         .setOffline(true);
     if (cancelRequested.get()) throw new CancelledException();
@@ -633,6 +718,16 @@ public final class PhoneBrain {
   // ---- Cancel / close ----------------------------------------------------------
 
   public void cancel() {
+    cancel(null);
+  }
+
+  /**
+   * Cancel only the named holder's work (null = whatever is running).
+   * A Desk stop or an ask timeout must never kill a background model
+   * download, and a download timeout must never kill an answer.
+   */
+  public void cancel(PhoneBrainRules.Arbiter.Holder expected) {
+    if (expected != null && arbiter.current() != expected) return;
     cancelRequested.set(true);
     HttpURLConnection conn = activeConnection;
     if (conn != null) conn.disconnect();
@@ -642,9 +737,26 @@ public final class PhoneBrain {
     }
   }
 
+  /**
+   * Android memory pressure: drop the resident model when idle so the
+   * system recogniser, read-aloud and other apps are not competing with
+   * gigabytes of weights. The next ask reloads (and re-verifies only if
+   * the stamp no longer matches). Never interrupts running work: the
+   * unload queues on the same single worker, so a later ask simply
+   * reloads after it.
+   */
+  public void trimMemory() {
+    if (arbiter.busy() || model == null) return;
+    try {
+      worker.execute(this::unload);
+    } catch (RuntimeException ignored) {}
+  }
+
   public void close() {
     cancel();
-    worker.execute(this::unload);
+    try {
+      worker.execute(this::unload);
+    } catch (RuntimeException ignored) {}
     worker.shutdown();
   }
 
