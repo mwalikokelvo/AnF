@@ -114,6 +114,23 @@ public class MainActivity extends Activity {
     @JavascriptInterface public String deskSnapshot(){return DeskAccessibilityService.snapshotJson();}
     @JavascriptInterface public String deskInvoke(String id,boolean approve,String name,String role,String windowId,double x,double y,double w,double h){return DeskAccessibilityService.invoke(id,approve,name,role,windowId,x,y,w,h);}
     @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
+    // Wake alarm bridge. wakeSet takes JSON {wakeAt, firstCommitmentAt?,
+    // prepMinutes?, travelMinutes?, bufferMinutes?, briefing?} (epoch ms)
+    // and returns status JSON; it never claims "scheduled" without the
+    // exact-alarm permission actually granted. See WakeScheduler.
+    @JavascriptInterface public String wakeSet(String json){
+      if(json==null||json.length()>4000)return "{\"scheduled\":false,\"error\":\"Wake request is too large. Nothing was scheduled.\"}";
+      runOnUiThread(()->{
+        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+          requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},3);
+      });
+      try{return WakeScheduler.set(MainActivity.this,new JSONObject(json)).toString();}
+      catch(Exception e){return "{\"scheduled\":false,\"error\":\"Wake request could not be read. Nothing was scheduled.\"}";}
+    }
+    @JavascriptInterface public String wakeCancel(){return WakeScheduler.cancel(MainActivity.this).toString();}
+    @JavascriptInterface public String wakeStatus(){return WakeScheduler.status(MainActivity.this).toString();}
+    @JavascriptInterface public void wakeOpenExactAlarmSettings(){runOnUiThread(()->{try{WakeScheduler.openExactAlarmSettings(MainActivity.this);}catch(Exception e){notice("Open Android Settings > Apps > AnF > Alarms & reminders, and allow exact alarms.");}});}
+    @JavascriptInterface public void wakeOpenFullScreenSettings(){runOnUiThread(()->{try{WakeScheduler.openFullScreenSettings(MainActivity.this);}catch(Exception e){notice("Open Android Settings > Apps > AnF > Full-screen notifications, and allow them for the wake screen.");}});}
     @JavascriptInterface public void mediaRequest(String id,String operation,String json){if(media!=null)media.request(id,operation,json);}
     @JavascriptInterface public void addonRequest(String id,String operation,String json){if(addons!=null)addons.request(id,operation,json);}
     @JavascriptInterface public void vaultRequest(String id,String operation,String json){
