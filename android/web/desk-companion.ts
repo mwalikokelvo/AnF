@@ -27,7 +27,7 @@ export interface DeskCompanionApprovalRequest {
 
 export interface DeskCompanionOptions {
   onHoldToTalkStart?: () => void;
-  onHoldToTalkEnd?: () => void;
+  onHoldToTalkEnd?: (transcript?: string) => void;
   onExit?: () => void;
   onApprove?: (id: string, approved: boolean) => void;
   notify?: (msg: string) => void;
@@ -84,11 +84,13 @@ export class DeskCompanionView {
 
     // ── Build Status Display
     this.statusLineEl = h('h2', { class: 'desk-kevo-status', text: STATE_MESSAGES.idle });
-    this.subtitleEl = h('p', { class: 'desk-kevo-sub', text: 'Desk Companion Active · Local Wi-Fi' });
+    this.subtitleEl = h('p', { class: 'desk-kevo-sub', text: 'Desk Companion · PC not connected yet' });
 
+    // Truthful default: nothing has verified a PC link yet. setConnected(true)
+    // is called only after the paired PC actually responds.
     this.connectionBadge = h('span', {
-      class: 'desk-connection-badge connected',
-      text: '● PC Connected',
+      class: 'desk-connection-badge disconnected',
+      text: '○ Offline — PC not connected',
     });
 
     // ── Exit Button
@@ -154,15 +156,70 @@ export class DeskCompanionView {
 
   private attachHoldListeners(): void {
     let pressed = false;
+    // Real speech recognition when the WebView provides it; otherwise the
+    // honest unavailable notice below. A command is never invented.
+    let recognition: any = null;
+    let transcript = '';
+    let settled = true;
+    let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const unavailable = () => {
+      const msg = 'Voice input is not available in this build yet — type in Chat instead.';
+      this.setState('idle');
+      this.statusLineEl.textContent = msg;
+      this.options.notify?.(msg);
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (releaseTimer !== undefined) { clearTimeout(releaseTimer); releaseTimer = undefined; }
+      recognition = null;
+      const heard = transcript.trim();
+      transcript = '';
+      if (heard) {
+        this.options.onHoldToTalkEnd?.(heard);
+      } else {
+        unavailable();
+        this.options.onHoldToTalkEnd?.(undefined);
+      }
+    };
 
     const start = (e: Event) => {
       e.preventDefault();
       if (pressed) return;
       pressed = true;
+      transcript = '';
+      settled = false;
       this.holdBtn.classList.add('active');
       this.holdBtn.textContent = 'Listening… (Release to send)';
       try { getNativeAndroid()?.haptic?.(); } catch {}
       this.options.onHoldToTalkStart?.();
+      const Recognition = typeof window !== 'undefined'
+        ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
+        : undefined;
+      if (!Recognition) {
+        recognition = null;
+        return;
+      }
+      try {
+        recognition = new Recognition();
+        recognition.interimResults = false;
+        recognition.continuous = false;
+        recognition.lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+        recognition.onresult = (event: any) => {
+          const results = event?.results;
+          const last = results?.[results.length - 1];
+          const text = last?.[0]?.transcript;
+          if (typeof text === 'string' && text.trim()) transcript = text.trim();
+          if (!pressed) finish();
+        };
+        recognition.onerror = () => { if (!pressed) finish(); };
+        recognition.onend = () => { if (!pressed) finish(); };
+        recognition.start();
+      } catch {
+        recognition = null;
+      }
     };
 
     const end = (e: Event) => {
@@ -172,7 +229,15 @@ export class DeskCompanionView {
       this.holdBtn.classList.remove('active');
       this.holdBtn.textContent = '🎙 Hold to talk';
       try { getNativeAndroid()?.haptic?.(); } catch {}
-      this.options.onHoldToTalkEnd?.();
+      if (!recognition) {
+        finish();
+        return;
+      }
+      try { recognition.stop(); } catch { finish(); return; }
+      // Recognition that never reports back must not hang the button or
+      // invent a command: after a short wait, finish with what was heard
+      // (possibly nothing, which reads as the honest unavailable notice).
+      releaseTimer = setTimeout(finish, 1500);
     };
 
     this.holdBtn.addEventListener('touchstart', start, { passive: false });
@@ -230,7 +295,10 @@ export class DeskCompanionView {
     this.connectionBadge.className = `desk-connection-badge ${connected ? 'connected' : 'disconnected'}`;
     this.connectionBadge.textContent = connected
       ? `● ${hostName ? `${hostName} Connected` : 'PC Connected'}`
-      : '○ Offline (Local Phone)';
+      : '○ Offline — PC not connected';
+    this.subtitleEl.textContent = connected
+      ? 'Desk Companion Active · Local Wi-Fi'
+      : 'Desk Companion · PC not connected yet';
   }
 
   /** Display an approval request from PC Kevo (HUD Step H.4 / Step 8.3) */
@@ -260,7 +328,7 @@ export class DeskCompanionView {
     this.activeApproval = null;
     this.approvalCard.hidden = true;
     if (this.state === 'alert') {
-      this.setState('idle', 'Desk Companion Active');
+      this.setState('idle');
     }
   }
 
