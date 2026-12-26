@@ -156,3 +156,20 @@ export function loadWatchlist(store: WatchStore): WatchItem[] {
 export function saveWatchlist(store: WatchStore, items: WatchItem[]): void {
   store.setItem(WATCH_STORAGE_KEY, JSON.stringify(normalizeWatchlist(items)));
 }
+
+export const SUBS_STORAGE_KEY = 'anf-legal-watch-subs-v1';
+export function normalizeSubscriptions(raw: unknown): Subscription[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as Subscription[]).map((x) => ({
+    name: cleanTitle(x?.name ?? ''),
+    monthly: Math.max(0, Math.min(10000, Number(x?.monthly) || 0)),
+    usedThisMonth: Boolean(x?.usedThisMonth),
+  })).filter((x) => x.name).slice(0, 100);
+}
+export function loadSubscriptions(store: WatchStore): Subscription[] {
+  try { return normalizeSubscriptions(JSON.parse(store.getItem(SUBS_STORAGE_KEY) ?? '[]')); }
+  catch { return []; }
+}
+export function saveSubscriptions(store: WatchStore, subs: Subscription[]): void {
+  store.setItem(SUBS_STORAGE_KEY, JSON.stringify(normalizeSubscriptions(subs)));
+}

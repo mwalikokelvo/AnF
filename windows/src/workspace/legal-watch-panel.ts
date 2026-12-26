@@ -1,7 +1,8 @@
 import {h} from '../views/dom';
-import {Bridge} from '../core/bridge';
+import {Bridge, IS_TAURI} from '../core/bridge';
 import {
-  auditSubscriptions, cleanTitle, loadWatchlist, routesFor, saveWatchlist,
+  auditSubscriptions, cleanTitle, loadSubscriptions, loadWatchlist, routesFor,
+  saveSubscriptions, saveWatchlist,
   type Subscription, type WatchItem, type WatchKind,
 } from '../../../shared/domain/legal-watch';
 
@@ -12,7 +13,8 @@ import {
 export function createLegalWatchPanel() {
   let items: WatchItem[] = [];
   try { items = loadWatchlist(localStorage); } catch { items = []; }
-  const subs: Subscription[] = [];
+  let subs: Subscription[] = [];
+  try { subs = loadSubscriptions(localStorage); } catch { subs = []; }
   const status = h('p', {class: 'hint', role: 'status',
     text: 'Free means ads, a library card, or public domain — never an unofficial site. Availability changes; the official title page is the final check.'});
   const routes = h('div', {});
@@ -42,7 +44,9 @@ export function createLegalWatchPanel() {
             void navigator.clipboard?.writeText(title).catch(() => {});
           }
           status.textContent = r.step + '. ' + r.cost + '. Offline: ' + r.offline + '.';
-          void Bridge.openUrl(r.url).catch(() => window.open(r.url, '_blank'));
+          // Android mounts this dashboard without Tauri: open directly.
+          if (IS_TAURI) void Bridge.openUrl(r.url);
+          else window.open(r.url, '_blank', 'noopener');
         }});
       routes.append(h('div', {class: 'row'},
         h('span', {style:'flex:1;min-width:220px', text: `${r.name} — ${r.cost}. Offline: ${r.offline}.`}), open));
@@ -102,6 +106,8 @@ export function createLegalWatchPanel() {
       const name = cleanTitle(subName.value);
       if (!name) return;
       subs.push({name, monthly: Number(subCost.value) || 0, usedThisMonth: subUsed.checked});
+      try { saveSubscriptions(localStorage, subs); }
+      catch { status.textContent = 'Could not save subscriptions on this device.'; }
       subName.value = ''; subCost.value = ''; subUsed.checked = false;
       renderAudit();
     }});

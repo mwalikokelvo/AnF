@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   WATCH_PROVIDERS, auditSubscriptions, cleanTitle, loadWatchlist,
-  normalizeWatchlist, routesFor, saveWatchlist, type WatchStore,
+  loadSubscriptions, normalizeWatchlist, routesFor, saveSubscriptions,
+  saveWatchlist, type WatchStore,
 } from '../../shared/domain/legal-watch.js';
 
 test('movie routes rank free-ads, library, public-domain; official hosts only', () => {
@@ -70,4 +71,19 @@ test('watchlist normalizes, dedupes, persists locally', () => {
     [{title: 'Spirited Away', kind: 'anime', done: false}]);
   assert.deepEqual(normalizeWatchlist('nope'), []);
   assert.equal(WATCH_PROVIDERS.length, 10);
+});
+
+test('subscriptions persist locally and normalize', () => {
+  const map = new Map<string, string>();
+  const store: WatchStore = {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => { map.set(k, v); },
+    removeItem: (k) => { map.delete(k); },
+  };
+  saveSubscriptions(store, [
+    {name: 'Netflix', monthly: 15.49, usedThisMonth: false},
+    {name: ' ', monthly: 5, usedThisMonth: true},
+  ]);
+  assert.deepEqual(loadSubscriptions(store),
+    [{name: 'Netflix', monthly: 15.49, usedThisMonth: false}]);
 });
