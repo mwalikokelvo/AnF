@@ -176,6 +176,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
 
+### Spoken whether there is a next track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies yes or no if more tracks remain in the queue.
+- Pass/fail: Upcoming total > 0 reports yes; zero reports last; missing hub stated; no write.
+- Research: Existing getUpcoming; common queue status. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, there is a next song."
+
+
 ### Spoken relative time until next alarm
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies how long until the next set alarm.
@@ -3078,6 +3087,15 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
+
+### Spoken whether there is a next track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies yes or no if more tracks remain in the queue.
+- Pass/fail: Upcoming total > 0 reports yes; zero reports last; missing hub stated; no write.
+- Research: Existing getUpcoming; common queue status. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, there is a next song."
+
 
 ### Spoken relative time until next alarm
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.

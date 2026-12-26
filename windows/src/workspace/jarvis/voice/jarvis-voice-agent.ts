@@ -1491,6 +1491,14 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'is_current_liked', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Spoken whether there is a next track: "is there a next song" or "is there more in the queue".
+    if (/^(?:is there a next song|is there a next track|is there more in the queue|any more songs)$/i.test(text.trim())) {
+      if (!this.context.getUpcoming) return { handled: true, actionName: 'has_next_track', speechReply: 'Next track status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const up = this.context.getUpcoming(1);
+      const reply = up.total > 0 ? 'Yes, there is a next song.' : 'No, this is the last song.';
+      return { handled: true, actionName: 'has_next_track', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Spoken artist of the next track: "who is the next artist" or "what artist is next".
     if (/^(?:who is the next artist|what artist is next|next artist)$/i.test(text.trim())) {
       if (!this.context.getUpcoming) return { handled: true, actionName: 'next_artist', speechReply: 'Next artist needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
