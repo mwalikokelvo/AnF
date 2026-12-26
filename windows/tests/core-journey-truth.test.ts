@@ -113,7 +113,11 @@ test('phone-proof fixes are present in source', () => {
   assert.ok(player.includes('pack samples are preview-only'));
   assert.ok(player.includes('anf-reader-voice'));
   assert.ok(main.includes("linkCall<{text:string;notice:string}>('/v1/ask'"));
-  assert.ok(main.includes('No phone model is downloaded yet, so there is no offline reply to give'));
+  assert.ok(main.includes('No phone model is downloaded yet. Download the phone brain model in Chat'));
+  assert.ok(main.includes('The phone brain cannot answer in its current state. Check its status in Chat. Your question stayed on this phone.'));
+  assert.ok(main.includes('Awaiting verification: '));
+  assert.ok(main.includes('is size-complete. Ask phone brain checks SHA-256 locally before answering'));
+  assert.ok(main.includes('if(brainCanUsePcFallback(status)&&pairing.value.trim())'));
   assert.ok(main.includes('Phone brain (offline AI)'));
   // The Stop button must survive run() disabling every other control,
   // or a generation could not be cancelled from Chat.
