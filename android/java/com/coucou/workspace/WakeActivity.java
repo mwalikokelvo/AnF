@@ -87,8 +87,9 @@ public final class WakeActivity extends Activity {
     awakeButton.setText("I'm awake");
     awakeButton.setTextSize(20);
     awakeButton.setOnClickListener(v -> {
-      sendToService(WakeService.ACTION_RESPONDED);
-      finish();
+      if (!sessionIsCurrent()) { refresh(); return; }
+      if (sendToService(WakeService.ACTION_RESPONDED)) finish();
+      else refresh();
     });
     root.addView(awakeButton, matchWrap());
 
@@ -96,6 +97,7 @@ public final class WakeActivity extends Activity {
     snoozeButton.setText("Snooze " + WakeLadder.SNOOZE_MINUTES + " minutes");
     snoozeButton.setTextSize(17);
     snoozeButton.setOnClickListener(v -> {
+      if (!sessionIsCurrent()) { refresh(); return; }
       SharedPreferences store = WakeScheduler.prefs(this);
       String stage = store.getString("stage", WakeLadder.GENTLE);
       int snoozes = store.getInt("snoozes", 0);
@@ -109,8 +111,10 @@ public final class WakeActivity extends Activity {
         refresh();
         return;
       }
-      sendToService(WakeService.ACTION_SNOOZE);
-      finish();
+      // Stay on screen if the snooze could not be delivered: finishing
+      // would hide the reason while the alarm keeps ringing.
+      if (sendToService(WakeService.ACTION_SNOOZE)) finish();
+      else refresh();
     });
     LinearLayout.LayoutParams snoozeParams = matchWrap();
     snoozeParams.topMargin = 24;
@@ -120,8 +124,15 @@ public final class WakeActivity extends Activity {
     cancelButton.setText("Cancel wake alarm");
     cancelButton.setTextSize(17);
     cancelButton.setOnClickListener(v -> {
-      WakeScheduler.cancel(this);
-      finish();
+      // Bound to the displayed session: a stale screen from a replaced
+      // alarm can never cancel its replacement.
+      if (WakeScheduler.cancelIfSession(this, sessionId)) {
+        finish();
+      } else {
+        notice = "This wake screen is out of date, or the cancel could not "
+            + "be saved. Nothing was cancelled.";
+        refresh();
+      }
     });
     LinearLayout.LayoutParams cancelParams = matchWrap();
     cancelParams.topMargin = 24;
@@ -174,12 +185,18 @@ public final class WakeActivity extends Activity {
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
   }
 
-  private void sendToService(String action) {
-    long session = sessionId != 0 ? sessionId : WakeScheduler.sessionId(this);
+  private boolean sessionIsCurrent() {
+    return sessionId != 0 && sessionId == WakeScheduler.sessionId(this);
+  }
+
+  /** Returns true only when the action was actually delivered/acted on. */
+  private boolean sendToService(String action) {
+    long session = sessionId;
     Intent intent = new Intent(this, WakeService.class).setAction(action)
         .putExtra(WakeScheduler.EXTRA_SESSION, session);
     try {
       startForegroundService(intent);
+      return true;
     } catch (RuntimeException e) {
       // The service could not be started from here. Ending the alarm must
       // still work from the wake screen; a snooze that cannot be delivered
@@ -188,10 +205,13 @@ public final class WakeActivity extends Activity {
         if (WakeScheduler.markResponded(this, session)) {
           stopService(new Intent(this, WakeService.class));
           WakeScheduler.restorePersistedVolume(this);
+          return true;
         }
+        notice = "Could not stop the alarm from here; it keeps ringing.";
       } else {
         notice = "Snooze could not be delivered; the alarm keeps ringing.";
       }
+      return false;
     }
   }
 

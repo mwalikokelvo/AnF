@@ -24,6 +24,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.speech.tts.UtteranceProgressListener;
 import android.widget.Toast;
 import java.text.DateFormat;
@@ -55,7 +56,6 @@ public final class WakeService extends Service {
   static final String ACTION_CLIMB = "com.coucou.workspace.WAKE_CLIMB";
   static final String ACTION_RESPONDED = "com.coucou.workspace.WAKE_RESPONDED";
   static final String ACTION_SNOOZE = "com.coucou.workspace.WAKE_SNOOZE";
-  static final String ACTION_STOP = "com.coucou.workspace.WAKE_STOP";
   private static final int NOTIFICATION_ID = 7103;
   private static final String BRIEFING_UTTERANCE = "anf-wake-briefing";
 
@@ -74,6 +74,8 @@ public final class WakeService extends Service {
   private boolean briefingSpoken;
   private PowerManager.WakeLock wakeLock;
   private AudioFocusRequest audioFocus;
+  private Runnable climbTimer;
+  private Runnable briefingTimer;
   private long sessionId;
   private String stage = WakeLadder.GENTLE;
   private long stageEndsAt;
@@ -95,7 +97,10 @@ public final class WakeService extends Service {
               .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
           int language = speech.setLanguage(Locale.getDefault());
           if (language == TextToSpeech.LANG_MISSING_DATA
-              || language == TextToSpeech.LANG_NOT_SUPPORTED) {
+              || language == TextToSpeech.LANG_NOT_SUPPORTED
+              || !selectLocalVoice()) {
+            // No installed local-only voice: the private briefing line is
+            // never sent to a network speech service; tone fallback instead.
             speechReady = false;
             speechFailed = true;
           }
@@ -113,6 +118,7 @@ public final class WakeService extends Service {
           handler.post(() -> {
             if (BRIEFING_UTTERANCE.equals(utteranceId)) {
               briefingSpoken = true;
+              briefingPending = false;
               stopTone();
             }
           });
@@ -121,6 +127,7 @@ public final class WakeService extends Service {
           handler.post(() -> {
             if (BRIEFING_UTTERANCE.equals(utteranceId)
                 && ringingInInstance && WakeLadder.BRIEFING.equals(stage)) {
+              briefingPending = false;
               // The spoken summary is over; keep a soft tone for the rest of
               // the stage instead of silence the user can sleep through.
               WakeScheduler.setAlarmVolumeFraction(WakeService.this, 0.3);
@@ -132,6 +139,7 @@ public final class WakeService extends Service {
           handler.post(() -> {
             if (BRIEFING_UTTERANCE.equals(utteranceId)
                 && ringingInInstance && WakeLadder.BRIEFING.equals(stage)) {
+              briefingPending = false;
               speechFailed = true;
               playBriefingFallbackTone();
             }
@@ -142,6 +150,49 @@ public final class WakeService extends Service {
       speech = null;
       speechReady = false;
       speechFailed = true;
+    }
+  }
+
+  /**
+   * Require an installed voice that synthesises on-device for the current
+   * locale. The engine default may be network-backed; if no local voice
+   * exists (or the engine cannot prove one), speech is marked failed and
+   * the briefing stage uses the tone fallback.
+   */
+  private boolean selectLocalVoice() {
+    if (speech == null) return false;
+    java.util.Set<Voice> voices;
+    try {
+      voices = speech.getVoices();
+    } catch (RuntimeException e) {
+      return false;
+    }
+    if (voices == null || voices.isEmpty()) return false;
+    Locale wanted = Locale.getDefault();
+    Voice best = null;
+    int bestScore = -1;
+    for (Voice voice : voices) {
+      if (voice == null || voice.getLocale() == null) continue;
+      java.util.Set<String> features = voice.getFeatures();
+      boolean usable = WakeLadder.localVoiceUsable(
+          voice.isNetworkConnectionRequired(),
+          features != null && features.contains(
+              TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED),
+          features != null && features.contains(
+              TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS));
+      if (!usable) continue;
+      if (!wanted.getLanguage().equals(voice.getLocale().getLanguage())) continue;
+      int score = voice.getQuality();
+      if (wanted.getCountry().equals(voice.getLocale().getCountry())) score += 1000;
+      if (score > bestScore) { best = voice; bestScore = score; }
+    }
+    if (best == null) return false;
+    try {
+      if (speech.setVoice(best) == TextToSpeech.ERROR) return false;
+      Voice active = speech.getVoice();
+      return active != null && !active.isNetworkConnectionRequired();
+    } catch (RuntimeException e) {
+      return false;
     }
   }
 
@@ -164,11 +215,6 @@ public final class WakeService extends Service {
       // this start existed only for the stale action, so retire it.
       if (ringingInInstance && sessionId == currentSession) return START_STICKY;
       return retireOrKeepRinging(currentSession);
-    }
-    if (ACTION_STOP.equals(action)) {
-      finishRinging();
-      stopSelf();
-      return START_NOT_STICKY;
     }
     if (ACTION_RESPONDED.equals(action)) {
       if (!isRingingSession(store, currentSession)) return retireOrKeepRinging(currentSession);
@@ -292,7 +338,10 @@ public final class WakeService extends Service {
     stage = nextStage;
     stageEndsAt = endsAt;
     ringingInInstance = true;
-    handler.removeCallbacksAndMessages(null);
+    // Remove only our stage timers: wiping every callback would also kill
+    // a queued TTS-init result and silence the briefing stage for good.
+    if (climbTimer != null) handler.removeCallbacks(climbTimer);
+    if (briefingTimer != null) handler.removeCallbacks(briefingTimer);
     store.edit()
         .putBoolean("ringing", true)
         .putString("stage", stage)
@@ -305,7 +354,8 @@ public final class WakeService extends Service {
     WakeScheduler.scheduleClimbAt(this, stageEndsAt, session);
     final long expectedEnds = stageEndsAt;
     final long expectedSession = session;
-    handler.postDelayed(() -> climb(expectedSession, expectedEnds),
+    climbTimer = () -> climb(expectedSession, expectedEnds);
+    handler.postDelayed(climbTimer,
         Math.max(0, stageEndsAt - System.currentTimeMillis()));
     if (WakeLadder.BRIEFING.equals(stage)) {
       stopTone();
@@ -322,14 +372,15 @@ public final class WakeService extends Service {
         briefingPending = true;
         // A TTS engine that never finishes initialising must not leave the
         // whole briefing stage silent.
-        handler.postDelayed(() -> {
+        briefingTimer = () -> {
           if (briefingPending && ringingInInstance
               && WakeLadder.BRIEFING.equals(stage) && !briefingSpoken) {
             // Tone now, but keep the briefing pending: if TTS finishes
             // initialising late, speakBriefing stops the tone and speaks.
             playBriefingFallbackTone(true);
           }
-        }, 5000);
+        };
+        handler.postDelayed(briefingTimer, 5000);
       }
     } else {
       briefingPending = false;
@@ -389,9 +440,10 @@ public final class WakeService extends Service {
       return false;
     }
     long previousRingAt = store.getLong("ringAt", store.getLong("wakeAt", 0));
+    long previousRegistered = store.getLong("registeredRingAt", 0);
     long previousEndsAt = stageEndsAt;
     long againAt = System.currentTimeMillis() + WakeLadder.SNOOZE_MINUTES * 60_000L;
-    store.edit()
+    boolean snoozeCommitted = store.edit()
         .putInt("snoozes", snoozes + 1)
         .putLong("ringAt", againAt)
         .putLong("registeredRingAt", 0)
@@ -399,11 +451,12 @@ public final class WakeService extends Service {
         .putString("stage", decision.stage)
         .putLong("stageEndsAt", 0)
         .commit();
-    if (!WakeScheduler.scheduleFireAt(this, againAt, sessionId, true)) {
+    if (!snoozeCommitted || !WakeScheduler.scheduleFireAt(this, againAt, sessionId, true)) {
       // Roll the snooze back completely and keep ringing.
       store.edit()
           .putInt("snoozes", snoozes)
           .putLong("ringAt", previousRingAt)
+          .putLong("registeredRingAt", previousRegistered)
           .putBoolean("ringing", true)
           .putString("stage", stage)
           .putLong("stageEndsAt", previousEndsAt)
@@ -423,13 +476,22 @@ public final class WakeService extends Service {
 
   private void responded() {
     // Bumps the session and clears the alarm; stale actions die with it.
-    WakeScheduler.markResponded(this, sessionId);
+    if (!WakeScheduler.markResponded(this, sessionId)) {
+      // Could not be saved durably: keep ringing and say so instead of
+      // stopping now and resurrecting unexplained on the next boot/resume.
+      Toast.makeText(this, "Could not save that you are awake, so the wake "
+          + "alarm keeps ringing. Tap I'm awake again.", Toast.LENGTH_LONG).show();
+      beginStage(sessionId, stage, Math.max(stageEndsAt,
+          System.currentTimeMillis() + 60_000L));
+      return;
+    }
     finishRinging();
     stopSelf();
   }
 
   private void finishRinging() {
-    handler.removeCallbacksAndMessages(null);
+    if (climbTimer != null) handler.removeCallbacks(climbTimer);
+    if (briefingTimer != null) handler.removeCallbacks(briefingTimer);
     briefingPending = false;
     briefingSpoken = false;
     ringingInInstance = false;
@@ -467,7 +529,8 @@ public final class WakeService extends Service {
   }
 
   private void speakBriefing() {
-    briefingPending = false;
+    briefingPending = true;
+    briefingSpoken = false;
     if (speech == null || !speechReady) {
       playBriefingFallbackTone();
       return;
@@ -500,9 +563,21 @@ public final class WakeService extends Service {
     stopTone();
     if (speech.speak(text.toString(), TextToSpeech.QUEUE_FLUSH, params, BRIEFING_UTTERANCE)
         == TextToSpeech.ERROR) {
+      briefingPending = false;
       speechFailed = true;
       playBriefingFallbackTone();
+      return;
     }
+    // An engine that accepts the utterance but never starts it must not
+    // leave the briefing stage silent; a late start still stops the tone.
+    if (briefingTimer != null) handler.removeCallbacks(briefingTimer);
+    briefingTimer = () -> {
+      if (briefingPending && ringingInInstance
+          && WakeLadder.BRIEFING.equals(stage) && !briefingSpoken) {
+        playBriefingFallbackTone(true);
+      }
+    };
+    handler.postDelayed(briefingTimer, 6000);
   }
 
   /**
@@ -511,13 +586,19 @@ public final class WakeService extends Service {
    * alarm sound is missing or unplayable. Vibration repeats regardless.
    */
   private void playTone() {
-    stopTone();
     Uri[] candidates = new Uri[]{
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)};
-    for (Uri uri : candidates) {
+    playToneFrom(candidates, 0);
+  }
+
+  private void playToneFrom(Uri[] candidates, int index) {
+    stopTone();
+    for (int i = index; i < candidates.length; i++) {
+      Uri uri = candidates[i];
       if (uri == null) continue;
+      final int candidateIndex = i;
       MediaPlayer candidate = new MediaPlayer();
       try {
         candidate.setAudioAttributes(new AudioAttributes.Builder()
@@ -527,9 +608,10 @@ public final class WakeService extends Service {
         candidate.setLooping(true);
         candidate.setOnErrorListener((mp, what, extra) -> {
           handler.post(() -> {
-            if (player == mp) {
-              stopTone();
-              vibrate(new long[]{0, 700, 300, 700, 700});
+            // A corrupt/unplayable alarm sound falls through to the next
+            // candidate instead of silence for the rest of every stage.
+            if (player == mp && ringingInInstance) {
+              playToneFrom(candidates, candidateIndex + 1);
             }
           });
           return true;
@@ -583,11 +665,33 @@ public final class WakeService extends Service {
   }
 
   private Vibrator vibrator() {
+    return vibratorFor(this);
+  }
+
+  static Vibrator vibratorFor(Context context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      VibratorManager manager = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+      VibratorManager manager =
+          (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
       return manager == null ? null : manager.getDefaultVibrator();
     }
-    return (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+    return (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+  }
+
+  static void stopVibration(Context context) {
+    Vibrator vibrator = vibratorFor(context);
+    if (vibrator != null) {
+      try { vibrator.cancel(); } catch (RuntimeException ignored) {}
+    }
+  }
+
+  static void vibratePattern(Context context, long[] pattern) {
+    try {
+      Vibrator vibrator = vibratorFor(context);
+      if (vibrator == null || !vibrator.hasVibrator()) return;
+      vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0));
+    } catch (RuntimeException ignored) {
+      // Vibration is a fallback layer; never let it block the notification.
+    }
   }
 
   private void vibrate(long[] pattern) {
@@ -634,17 +738,50 @@ public final class WakeService extends Service {
    * valid for this session.
    */
   static void postFallbackNotification(Context context) {
+    postFallbackNotification(context, false);
+  }
+
+  /**
+   * @param climbDue true when this fallback replaces a due escalation climb:
+   *        the ladder still advances a stage (loud repeats) instead of
+   *        re-posting the same stage forever with no tone.
+   */
+  static void postFallbackNotification(Context context, boolean climbDue) {
     SharedPreferences store = WakeScheduler.prefs(context);
     if (!store.getBoolean("active", false)) return;
     long session = store.getLong("sessionId", 0);
-    String stage = store.getString("stage", WakeLadder.GENTLE);
-    if (!WakeLadder.isStage(stage)) stage = WakeLadder.GENTLE;
-    long endsAt = System.currentTimeMillis()
-        + WakeLadder.stageDelayMinutes(stage) * 60_000L;
+    String persisted = store.getString("stage", WakeLadder.GENTLE);
+    if (!WakeLadder.isStage(persisted)) persisted = WakeLadder.GENTLE;
+    long now = System.currentTimeMillis();
+    String stage;
+    long endsAt;
+    if (climbDue) {
+      stage = WakeLadder.nextStage(persisted, false, store.getInt("snoozes", 0),
+          WakeLadder.DEFAULT_MAX_SNOOZES, false).stage;
+      if (WakeLadder.DONE.equals(stage)) stage = WakeLadder.LOUD_REPEAT;
+      endsAt = now + WakeLadder.stageDelayMinutes(stage) * 60_000L;
+    } else if (store.getBoolean("ringing", false)) {
+      WakeLadder.Resume resume = WakeLadder.resumeStage(persisted,
+          store.getLong("stageEndsAt", 0), now);
+      stage = resume.stage;
+      endsAt = resume.stageEndsAt;
+    } else {
+      stage = persisted;
+      endsAt = now + WakeLadder.stageDelayMinutes(stage) * 60_000L;
+    }
     store.edit().putBoolean("ringing", true).putString("stage", stage)
         .putLong("stageEndsAt", endsAt).commit();
     WakeScheduler.ensureNotificationChannel(context);
     WakeScheduler.scheduleClimbAt(context, endsAt, session);
+    // No service means no tone: raise the alarm stream for the notification
+    // sound and vibrate repeating until a response/cancel stops it.
+    double fraction = WakeLadder.GENTLE.equals(stage) ? 0.3
+        : WakeLadder.BRIEFING.equals(stage) ? 0.5
+        : WakeLadder.FIRM.equals(stage) ? 0.7 : 1.0;
+    WakeScheduler.setAlarmVolumeFraction(context, fraction);
+    vibratePattern(context, WakeLadder.LOUD_REPEAT.equals(stage)
+        ? new long[]{0, 700, 300, 700, 700}
+        : new long[]{0, 400, 600, 400, 1600});
     NotificationManager notifications =
         (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
     if (notifications != null) {

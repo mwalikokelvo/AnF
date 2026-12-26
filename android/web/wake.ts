@@ -9,7 +9,7 @@ import { planWake } from '../../shared/domain/wake-ladder';
 
 export interface WakeBridge {
   wakeSet?(json: string): string;
-  wakeCancel?(): string;
+  wakeCancel?(session: string): string;
   wakeStatus?(): string;
   wakeOpenExactAlarmSettings?(): void;
   wakeOpenFullScreenSettings?(): void;
@@ -18,6 +18,7 @@ export interface WakeBridge {
 }
 
 interface WakeStatus {
+  sessionId?: number;
   scheduled?: boolean;
   active?: boolean;
   ringing?: boolean;
@@ -161,9 +162,13 @@ export function createWakeCard(native: WakeBridge | undefined, notify: (s: strin
     },
   });
 
+  // Cancel is bound to the session this card last displayed, so a stale
+  // card cannot cancel a replacement alarm set from the other card.
+  let displayedSession: number | undefined;
   let setButtonRef: HTMLButtonElement | undefined;
   let cancelButtonRef: HTMLButtonElement | undefined;
   const applyStatus = (status: WakeStatus, fillInputs: boolean) => {
+    if (status.sessionId !== undefined) displayedSession = status.sessionId;
     if (fillInputs && status.wakeAt) {
       wakeInput.value = localInputValue(status.wakeAt);
       commitmentInput.value = status.firstCommitmentAt
@@ -300,7 +305,8 @@ export function createWakeCard(native: WakeBridge | undefined, notify: (s: strin
         notify('Wake alarms need the installed Android app.');
         return;
       }
-      const status = parse(native.wakeCancel());
+      const status = parse(native.wakeCancel(
+        displayedSession !== undefined ? String(displayedSession) : ''));
       if (!status.error) dirty = false;
       applyStatus(status, false);
       notify(status.message ?? 'Wake alarm cancelled.');

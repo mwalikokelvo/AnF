@@ -68,30 +68,118 @@ public final class WakeScheduler {
     return users == null || users.isUserUnlocked();
   }
 
-  /** Device-protected scheduling state; migrates the pre-Direct-Boot copy once. */
+  private static final java.util.Set<String> KNOWN_KEYS = new java.util.HashSet<>(
+      java.util.Arrays.asList("active", "ringing", "sessionId", "wakeAt", "ringAt",
+          "registeredRingAt", "firstCommitmentAt", "prepMinutes", "travelMinutes",
+          "bufferMinutes", "summary", "stage", "stageEndsAt", "snoozes",
+          "ringRetryCount", "ringRetryAt", "wakeLocal", "commitmentLocal",
+          "originalAlarmVolume", "lastSetAlarmVolume", "migrated"));
+
+  private static boolean putTyped(SharedPreferences.Editor editor, String key, Object value) {
+    if (value instanceof Boolean) editor.putBoolean(key, (Boolean) value);
+    else if (value instanceof Long) editor.putLong(key, (Long) value);
+    else if (value instanceof Integer) editor.putInt(key, (Integer) value);
+    else if (value instanceof String) editor.putString(key, (String) value);
+    else return false;
+    return true;
+  }
+
+  /**
+   * Device-protected scheduling state; migrates the pre-Direct-Boot
+   * credential-protected copy once. The legacy record is preserved until
+   * the destination copy has committed AND been read back verified, the
+   * private briefing line has committed, and the migrated flag itself has
+   * committed — only then is legacy cleared, so an interrupted or failed
+   * commit at any point retries from the intact original instead of
+   * losing the only copy. ringAt is initialised from the actual legacy
+   * value (a snoozed ring survives; old plans without ringAt ring at
+   * wakeAt). Before first unlock nothing here touches credential storage.
+   */
   static SharedPreferences prefs(Context context) {
     SharedPreferences store = context.createDeviceProtectedStorageContext()
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    if (userUnlocked(context) && !store.contains("migrated")) {
-      SharedPreferences legacy = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-      if (legacy.contains("active") && !store.contains("active")) {
-        SharedPreferences.Editor copy = store.edit();
-        for (java.util.Map.Entry<String, ?> entry : legacy.getAll().entrySet()) {
-          Object value = entry.getValue();
-          if ("briefing".equals(entry.getKey())) {
-            if (value instanceof String) storeBriefing(context, (String) value);
-          } else if (value instanceof Boolean) copy.putBoolean(entry.getKey(), (Boolean) value);
-          else if (value instanceof Long) copy.putLong(entry.getKey(), (Long) value);
-          else if (value instanceof Integer) copy.putInt(entry.getKey(), (Integer) value);
-          else if (value instanceof String) copy.putString(entry.getKey(), (String) value);
+    if (!userUnlocked(context)) return store;
+    SharedPreferences legacy = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    java.util.Map<String, ?> legacyAll = legacy.getAll();
+    if (store.getBoolean("migrated", false)) {
+      // A legacy clear that failed after the flag committed is retried here;
+      // the flag already prevents the legacy copy resurrecting anything.
+      if (!legacyAll.isEmpty()) legacy.edit().clear().commit();
+      return store;
+    }
+    long legacyWakeAt = legacyAll.get("wakeAt") instanceof Long
+        ? (Long) legacyAll.get("wakeAt") : 0;
+    long legacyRingAt = legacyAll.get("ringAt") instanceof Long
+        ? (Long) legacyAll.get("ringAt") : 0;
+    long expectedRingAt = WakeLadder.migrationRingAt(legacyRingAt, legacyWakeAt);
+    boolean destinationAuthoritative = store.contains("active")
+        && (store.getLong("sessionId", 0)
+                != (legacyAll.get("sessionId") instanceof Long
+                    ? (Long) legacyAll.get("sessionId") : 0)
+            || store.getLong("wakeAt", 0) != legacyWakeAt
+            || store.getLong("ringAt", store.getLong("wakeAt", 0)) != expectedRingAt
+            || store.getBoolean("ringing", false)
+                != Boolean.TRUE.equals(legacyAll.get("ringing"))
+            || store.getInt("snoozes", 0)
+                != (legacyAll.get("snoozes") instanceof Integer
+                    ? (Integer) legacyAll.get("snoozes") : 0));
+    String action = WakeLadder.migrationAction(true, false,
+        !legacyAll.isEmpty(), destinationAuthoritative);
+    if (WakeLadder.MIGRATION_DONE.equals(action)) {
+      store.edit().putBoolean("migrated", true).commit();
+      return store;
+    }
+    Object legacyBriefing = legacyAll.get("briefing");
+    if (legacyBriefing != null && !(legacyBriefing instanceof String)) {
+      return store; // corrupt private line: preserve legacy, retry later
+    }
+    boolean copyCommitted = true;
+    boolean copyVerified = true;
+    if (WakeLadder.MIGRATION_COPY.equals(action)) {
+      SharedPreferences.Editor copy = store.edit();
+      for (java.util.Map.Entry<String, ?> entry : legacyAll.entrySet()) {
+        if ("briefing".equals(entry.getKey()) || "migrated".equals(entry.getKey())) {
+          continue;
         }
-        long wakeAt = store.getLong("wakeAt", 0);
-        if (!store.contains("ringAt")) copy.putLong("ringAt", wakeAt);
-        copy.putBoolean("migrated", true).commit();
-      } else {
-        store.edit().putBoolean("migrated", true).commit();
+        if (!putTyped(copy, entry.getKey(), entry.getValue())
+            && KNOWN_KEYS.contains(entry.getKey())) {
+          return store; // known key with a corrupt type: preserve legacy
+        }
       }
-      // The credential-protected copy must never resurrect a cancelled alarm.
+      copy.putLong("ringAt", expectedRingAt);
+      copyCommitted = copy.commit();
+      if (copyCommitted) {
+        java.util.Map<String, ?> written = store.getAll();
+        for (java.util.Map.Entry<String, ?> entry : legacyAll.entrySet()) {
+          if ("briefing".equals(entry.getKey()) || "migrated".equals(entry.getKey())) {
+            continue;
+          }
+          if (KNOWN_KEYS.contains(entry.getKey())
+              && !entry.getValue().equals(written.get(entry.getKey()))) {
+            copyVerified = false;
+          }
+        }
+        if (!Long.valueOf(expectedRingAt).equals(written.get("ringAt"))) {
+          copyVerified = false;
+        }
+      }
+    }
+    // Briefing: copy the legacy line, or clear a stale private line when the
+    // legacy plan had none and this copy is the plan being adopted. When the
+    // destination is authoritative its own briefing is already private.
+    boolean briefingCommitted;
+    if (legacyBriefing instanceof String
+        && (WakeLadder.MIGRATION_COPY.equals(action) || briefingText(context).isEmpty())) {
+      briefingCommitted = storeBriefing(context, (String) legacyBriefing);
+    } else if (WakeLadder.MIGRATION_COPY.equals(action)) {
+      briefingCommitted = clearBriefing(context);
+    } else {
+      briefingCommitted = true;
+    }
+    boolean migratedFlagCommitted = copyCommitted && copyVerified && briefingCommitted
+        && store.edit().putBoolean("migrated", true).commit();
+    if (WakeLadder.legacyClearAllowed(copyCommitted, copyVerified,
+        briefingCommitted, migratedFlagCommitted)) {
       legacy.edit().clear().commit();
     }
     return store;
@@ -110,9 +198,28 @@ public final class WakeScheduler {
     return briefing == null ? "" : briefing;
   }
 
-  private static void storeBriefing(Context context, String briefing) {
+  private static boolean storeBriefing(Context context, String briefing) {
     SharedPreferences store = privatePrefs(context);
-    if (store != null) store.edit().putString("briefing", briefing).commit();
+    return store != null && store.edit().putString("briefing", briefing).commit();
+  }
+
+  private static boolean clearBriefing(Context context) {
+    SharedPreferences store = privatePrefs(context);
+    return store != null && store.edit().remove("briefing").commit();
+  }
+
+  /** Snapshot/restore for commit-failure rollback of the scheduling store. */
+  static java.util.Map<String, ?> snapshot(SharedPreferences store) {
+    return new java.util.HashMap<>(store.getAll());
+  }
+
+  static void restoreSnapshot(SharedPreferences store,
+                              java.util.Map<String, ?> snapshot) {
+    SharedPreferences.Editor editor = store.edit().clear();
+    for (java.util.Map.Entry<String, ?> entry : snapshot.entrySet()) {
+      putTyped(editor, entry.getKey(), entry.getValue());
+    }
+    editor.commit();
   }
 
   static long sessionId(Context context) {
@@ -307,18 +414,23 @@ public final class WakeScheduler {
     int original = store.getInt("originalAlarmVolume", -1);
     int lastSet = store.getInt("lastSetAlarmVolume", -1);
     if (original < 0) return;
+    AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+    if (audio == null) return; // keep the persisted original for a later retry
     // Clear first: restoration must happen at most once, whoever gets here.
     store.edit().putInt("originalAlarmVolume", -1)
         .putInt("lastSetAlarmVolume", -1).commit();
-    AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-    if (audio == null) return;
     try {
       int current = audio.getStreamVolume(AudioManager.STREAM_ALARM);
       // A volume the user changed by hand while ringing is theirs to keep.
       if (lastSet < 0 || current == lastSet || current == original) {
         audio.setStreamVolume(AudioManager.STREAM_ALARM, original, 0);
       }
-    } catch (RuntimeException ignored) {}
+    } catch (RuntimeException e) {
+      // Refused (e.g. Do Not Disturb): re-persist so status/resume retries
+      // instead of leaving the alarm stream at the ringing level forever.
+      store.edit().putInt("originalAlarmVolume", original)
+          .putInt("lastSetAlarmVolume", lastSet).commit();
+    }
   }
 
   // ---------------------------------------------------------------------- set
@@ -432,12 +544,8 @@ public final class WakeScheduler {
       ensureNotificationChannel(context);
       SharedPreferences store = prefs(context);
       long session = nextSession(store);
-      // Retire the old alarm before installing the new one, so its tone,
-      // timers and notification actions cannot outlive the replacement.
-      cancelAlarm(context);
-      context.stopService(new Intent(context, WakeService.class));
-      restorePersistedVolume(context);
-      store.edit()
+      java.util.Map<String, ?> previous = snapshot(store);
+      boolean committed = store.edit()
           .putLong("sessionId", session)
           .putBoolean("active", true)
           .putBoolean("ringing", false)
@@ -455,8 +563,26 @@ public final class WakeScheduler {
           .putInt("ringRetryCount", 0)
           .putString("wakeLocal", localFields(wakeAt))
           .putString("commitmentLocal", commitmentAt > 0 ? localFields(commitmentAt) : "")
+          .putBoolean("migrated", true)
           .commit();
-      storeBriefing(context, briefing);
+      if (!committed) {
+        // Nothing was retired yet: restore the previous plan in memory to
+        // match disk, so the existing alarm keeps ringing/scheduled.
+        restoreSnapshot(store, previous);
+        return refuse(context, out, "Wake plan could not be saved on this phone, "
+            + "so no new alarm was set. Existing alarm unchanged.");
+      }
+      // Retire the old alarm now the new plan is durable: its tone, timers
+      // and notification actions cannot outlive the replacement (the bumped
+      // session already invalidates any stale action still in flight).
+      cancelAlarm(context);
+      context.stopService(new Intent(context, WakeService.class));
+      WakeService.stopVibration(context);
+      restorePersistedVolume(context);
+      if (!storeBriefing(context, briefing)) {
+        // Never let a previous alarm's private line attach to this one.
+        clearBriefing(context);
+      }
       if (!scheduleFireAt(context, wakeAt, session, true)) {
         out.put("needsExactAlarmPermission", true);
         return refuse(context, out, "Wake plan saved but NOT scheduled: exact alarms "
@@ -471,10 +597,20 @@ public final class WakeScheduler {
     }
   }
 
-  public static JSONObject cancel(Context context) {
+  /**
+   * Cancel only the session the caller is displaying. A stale wake screen
+   * or card from a replaced alarm gets false and the replacement keeps its
+   * registration. Returns false too when the cancel cannot be committed
+   * durably (previous state restored, alarm re-registered to match).
+   */
+  static boolean cancelIfSession(Context context, long displayedSession) {
     SharedPreferences store = prefs(context);
+    if (!WakeLadder.cancelAllowed(store.getLong("sessionId", 0), displayedSession)) {
+      return false;
+    }
+    java.util.Map<String, ?> previous = snapshot(store);
     cancelAlarm(context);
-    store.edit()
+    boolean committed = store.edit()
         .putLong("sessionId", nextSession(store))
         .putBoolean("active", false)
         .putBoolean("ringing", false)
@@ -482,10 +618,29 @@ public final class WakeScheduler {
         .putLong("stageEndsAt", 0)
         .putLong("registeredRingAt", 0)
         .putInt("ringRetryCount", 0)
+        .putBoolean("migrated", true)
         .commit();
+    if (!committed) {
+      restoreSnapshot(store, previous);
+      reschedulePersisted(context, "cancel-rollback");
+      return false;
+    }
     context.stopService(new Intent(context, WakeService.class));
+    WakeService.stopVibration(context);
     restorePersistedVolume(context);
+    return true;
+  }
+
+  public static JSONObject cancel(Context context, long displayedSession) {
     JSONObject out = new JSONObject();
+    if (!cancelIfSession(context, displayedSession)) {
+      try {
+        out.put("error", "Wake alarm changed since this screen was shown, or "
+            + "the cancel could not be saved. Nothing was cancelled; "
+            + "check the current status and try again.");
+      } catch (JSONException ignored) {}
+      return status(context, out);
+    }
     try {
       out.put("message", "Wake alarm cancelled.");
     } catch (JSONException ignored) {}
@@ -502,8 +657,9 @@ public final class WakeScheduler {
       return false;
     }
     if (session != 0 && session != store.getLong("sessionId", 0)) return false;
+    java.util.Map<String, ?> previous = snapshot(store);
     cancelAlarm(context);
-    store.edit()
+    boolean committed = store.edit()
         .putLong("sessionId", nextSession(store))
         .putBoolean("active", false)
         .putBoolean("ringing", false)
@@ -511,7 +667,16 @@ public final class WakeScheduler {
         .putLong("stageEndsAt", 0)
         .putLong("registeredRingAt", 0)
         .putInt("ringRetryCount", 0)
+        .putBoolean("migrated", true)
         .commit();
+    if (!committed) {
+      // Fail safe toward ringing: restored state re-rings rather than a
+      // cancelled-on-disk-never alarm silently vanishing or resurrecting.
+      restoreSnapshot(store, previous);
+      return false;
+    }
+    WakeService.stopVibration(context);
+    restorePersistedVolume(context);
     return true;
   }
 
@@ -530,7 +695,11 @@ public final class WakeScheduler {
    */
   public static void reschedulePersisted(Context context, String reason) {
     SharedPreferences store = prefs(context);
-    if (!store.getBoolean("active", false)) return;
+    if (!store.getBoolean("active", false)) {
+      WakeService.stopVibration(context);
+      restorePersistedVolume(context);
+      return;
+    }
     long now = System.currentTimeMillis();
     if (Intent.ACTION_TIMEZONE_CHANGED.equals(reason)
         && !store.getBoolean("ringing", false)
@@ -589,8 +758,10 @@ public final class WakeScheduler {
         .putLong("stageEndsAt", 0)
         .putLong("registeredRingAt", 0)
         .putInt("ringRetryCount", 0)
+        .putBoolean("migrated", true)
         .commit();
     context.stopService(new Intent(context, WakeService.class));
+    WakeService.stopVibration(context);
     restorePersistedVolume(context);
   }
 
@@ -614,6 +785,11 @@ public final class WakeScheduler {
     // here rather than reported as scheduled on faith.
     SharedPreferences store = prefs(context);
     long now = System.currentTimeMillis();
+    if (!store.getBoolean("ringing", false)
+        && store.getInt("originalAlarmVolume", -1) >= 0) {
+      restorePersistedVolume(context);
+      store = prefs(context);
+    }
     if (store.getBoolean("active", false) && !store.getBoolean("ringing", false)) {
       long ringAt = store.getLong("ringAt", store.getLong("wakeAt", 0));
       if (ringAt > now && canScheduleExact(context)) {
@@ -641,6 +817,7 @@ public final class WakeScheduler {
       boolean exact = canScheduleExact(context);
       boolean scheduled = active && !ringing && ringAt > now && exact
           && store.getLong("registeredRingAt", 0) == ringAt;
+      out.put("sessionId", store.getLong("sessionId", 0));
       out.put("active", active);
       out.put("ringing", ringing);
       out.put("scheduled", scheduled);

@@ -147,6 +147,63 @@ public final class WakeLadder {
     return new Resume(current, endsAt);
   }
 
+  /**
+   * A cancel may only act on the alarm session the cancelling surface is
+   * actually displaying. An old wake screen or card left over from a
+   * replaced alarm (session A) must never cancel its replacement (B).
+   */
+  public static boolean cancelAllowed(long currentSession, long displayedSession) {
+    return displayedSession != 0 && displayedSession == currentSession;
+  }
+
+  // Migration of the pre-Direct-Boot credential-protected plan into
+  // device-protected storage. The legacy record is the only copy until the
+  // destination copy is committed and verified, so it is cleared last.
+  public static final String MIGRATION_SKIP_LOCKED = "skip-locked";
+  public static final String MIGRATION_DONE = "done";
+  public static final String MIGRATION_COPY = "copy";
+  public static final String MIGRATION_ADOPT_DESTINATION = "adopt-destination";
+
+  public static String migrationAction(boolean userUnlocked, boolean alreadyMigrated,
+                                       boolean legacyHasState,
+                                       boolean destinationAuthoritative) {
+    if (!userUnlocked) return MIGRATION_SKIP_LOCKED;
+    if (alreadyMigrated) return MIGRATION_DONE;
+    if (!legacyHasState) return MIGRATION_DONE;
+    if (destinationAuthoritative) return MIGRATION_ADOPT_DESTINATION;
+    return MIGRATION_COPY;
+  }
+
+  /** Old plans have no ringAt; a snoozed legacy ringAt must survive as-is. */
+  public static long migrationRingAt(long legacyRingAt, long legacyWakeAt) {
+    return legacyRingAt > 0 ? legacyRingAt : legacyWakeAt;
+  }
+
+  /**
+   * The legacy record may be cleared only after the destination copy
+   * committed, was read back and verified, the private briefing line was
+   * stored, and the migrated flag itself committed. Any failure preserves
+   * the original so the next attempt retries from intact data.
+   */
+  public static boolean legacyClearAllowed(boolean copyCommitted, boolean copyVerified,
+                                           boolean briefingCommitted,
+                                           boolean migratedFlagCommitted) {
+    return copyCommitted && copyVerified && briefingCommitted && migratedFlagCommitted;
+  }
+
+  /**
+   * The spoken briefing is private user text: it may only be synthesised by
+   * an installed voice that needs no network. Anything else (network voice,
+   * voice data not installed, network-synthesis feature) falls back to tone
+   * instead of sending the briefing to a remote speech service.
+   */
+  public static boolean localVoiceUsable(boolean networkConnectionRequired,
+                                         boolean voiceDataNotInstalled,
+                                         boolean networkSynthesisFeature) {
+    return !networkConnectionRequired && !voiceDataNotInstalled
+        && !networkSynthesisFeature;
+  }
+
   public static boolean snoozeAllowed(String stage, int snoozes) {
     return isStage(stage) && !LOUD_REPEAT.equals(stage)
         && Math.max(0, snoozes) < DEFAULT_MAX_SNOOZES;

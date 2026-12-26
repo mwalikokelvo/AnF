@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
       }
       catch(Exception e){return WakeScheduler.errorStatus(MainActivity.this,"Wake request could not be read. Existing alarm unchanged.").toString();}
     }
-    @JavascriptInterface public String wakeCancel(){try{return WakeScheduler.cancel(MainActivity.this).toString();}catch(Exception e){return WakeScheduler.errorStatus(MainActivity.this,"Wake alarm could not be cancelled. Check its status and try again.").toString();}}
+    @JavascriptInterface public String wakeCancel(String session){try{long displayed=session==null||session.isEmpty()?0:Long.parseLong(session);return WakeScheduler.cancel(MainActivity.this,displayed).toString();}catch(Exception e){return WakeScheduler.errorStatus(MainActivity.this,"Wake alarm could not be cancelled. Check its status and try again.").toString();}}
     @JavascriptInterface public String wakeStatus(){try{return WakeScheduler.status(MainActivity.this).toString();}catch(Exception e){return "{\"scheduled\":false,\"error\":\"Wake status could not be read from the Android app.\"}";}}
     @JavascriptInterface public void wakeOpenExactAlarmSettings(){runOnUiThread(()->{try{WakeScheduler.openExactAlarmSettings(MainActivity.this);}catch(Exception e){notice("Open Android Settings > Apps > AnF > Alarms & reminders, and allow exact alarms.");}});}
     @JavascriptInterface public void wakeOpenFullScreenSettings(){runOnUiThread(()->{try{WakeScheduler.openFullScreenSettings(MainActivity.this);}catch(Exception e){notice("Open Android Settings > Apps > AnF > Full-screen notifications, and allow them for the wake screen.");}});}

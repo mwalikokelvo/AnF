@@ -35,7 +35,7 @@ public final class WakeReceiver extends BroadcastReceiver {
         // The in-process timer is the primary climb path; if the service is
         // gone and cannot be started, the fallback notification at least
         // keeps the wake visible with working actions.
-        if (!WakeService.isRunning()) WakeService.postFallbackNotification(context);
+        if (!WakeService.isRunning()) WakeService.postFallbackNotification(context, true);
       }
       return;
     }

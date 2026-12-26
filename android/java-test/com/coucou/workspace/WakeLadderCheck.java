@@ -101,6 +101,48 @@ public class WakeLadderCheck {
     ok(!WakeLadder.snoozeAllowed("loud-repeat", 0), "snooze allowed at loud");
     ok(!WakeLadder.snoozeAllowed("done", 0), "snooze allowed when done");
 
-    System.out.println("Wake ladder passed: plan back-timing, missing-input honesty, escalation, snooze cap, responded stop.");
+    // Session-bound cancel: an old screen showing session A cannot cancel
+    // replacement session B; only the displayed current session may cancel.
+    ok(WakeLadder.cancelAllowed(200, 200), "cancel current session refused");
+    ok(!WakeLadder.cancelAllowed(200, 100), "stale screen cancelled replacement");
+    ok(!WakeLadder.cancelAllowed(200, 0), "unbound cancel allowed");
+
+    // Migration: locked reboot never touches credential-protected legacy
+    // state; an authoritative destination is adopted, not overwritten.
+    eq(WakeLadder.migrationAction(false, false, true, false),
+        WakeLadder.MIGRATION_SKIP_LOCKED, "locked migration not skipped");
+    eq(WakeLadder.migrationAction(true, true, true, false),
+        WakeLadder.MIGRATION_DONE, "migrated plan re-migrated");
+    eq(WakeLadder.migrationAction(true, false, false, false),
+        WakeLadder.MIGRATION_DONE, "empty legacy migrated");
+    eq(WakeLadder.migrationAction(true, false, true, true),
+        WakeLadder.MIGRATION_ADOPT_DESTINATION, "new destination overwritten by legacy");
+    eq(WakeLadder.migrationAction(true, false, true, false),
+        WakeLadder.MIGRATION_COPY, "legacy plan not copied");
+    // Old plan without ringAt rings at wakeAt; snoozed legacy ringAt is kept.
+    eq(WakeLadder.migrationRingAt(0, wake), wake, "old plan ringAt not wakeAt");
+    eq(WakeLadder.migrationRingAt(wake + 9 * min, wake), wake + 9 * min,
+        "snoozed legacy ringAt lost");
+    // Legacy is cleared only when every durable step succeeded; a failed or
+    // interrupted commit at any point preserves the original record.
+    ok(WakeLadder.legacyClearAllowed(true, true, true, true),
+        "verified migration cannot clear legacy");
+    ok(!WakeLadder.legacyClearAllowed(false, true, true, true),
+        "legacy cleared after failed copy commit");
+    ok(!WakeLadder.legacyClearAllowed(true, false, true, true),
+        "legacy cleared without verification");
+    ok(!WakeLadder.legacyClearAllowed(true, true, false, true),
+        "legacy cleared after failed briefing commit");
+    ok(!WakeLadder.legacyClearAllowed(true, true, true, false),
+        "legacy cleared after failed migrated-flag commit");
+
+    // Private briefing speech: installed local voice only, never network.
+    ok(WakeLadder.localVoiceUsable(false, false, false), "local voice refused");
+    ok(!WakeLadder.localVoiceUsable(true, false, false), "network voice allowed");
+    ok(!WakeLadder.localVoiceUsable(false, true, false), "uninstalled voice allowed");
+    ok(!WakeLadder.localVoiceUsable(false, false, true),
+        "network-synthesis voice allowed");
+
+    System.out.println("Wake ladder passed: plan back-timing, missing-input honesty, escalation, snooze cap, responded stop, session-bound cancel, migration safety, local-only voice.");
   }
 }
