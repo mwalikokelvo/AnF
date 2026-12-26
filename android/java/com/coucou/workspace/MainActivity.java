@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
     s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
     web.addJavascriptInterface(new LocalActions(),"AnFAndroid");
     web.setWebViewClient(new WebViewClient(){
-      @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.getUrl().toString().startsWith(origin);}
+      @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){Uri u=r.getUrl();if(u.toString().startsWith(origin))return false;String host=u.getHost();return !(!r.isForMainFrame()&&"https".equals(u.getScheme())&&host!=null&&(host.equals("youtube-nocookie.com")||host.endsWith(".youtube-nocookie.com")));}
       @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
         Uri u=r.getUrl();
         // Music catalogue/stream sources the hub actually queries. Everything
