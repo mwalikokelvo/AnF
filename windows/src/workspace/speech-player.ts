@@ -31,7 +31,7 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
  if(stored('anf-reader-pitch'))pitch.value=stored('anf-reader-pitch');
  let systemVoices:SpeechSynthesisVoice[]=[];
  function chosenVoice(){return systemVoices.find(v=>v.voiceURI===voiceSelect.value||v.name===voiceSelect.value);}
- function applyNativeVoice(){try{native?.setVoice?.(voiceSelect.value,Number(pitch.value)||1);}catch{}}
+ function applyNativeVoice(){try{native?.setVoice?.(voiceSelect.value||stored('anf-reader-voice'),Number(pitch.value)||1);}catch{}}
  function populateVoices(){
    const wanted=stored('anf-reader-voice');
    let names:{value:string;label:string}[]=[];
@@ -41,6 +41,7 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
    voiceSelect.append(h('option',{value:'',text:names.length?'System default voice':'No voices listed on this device'}));
    for(const n of names)voiceSelect.append(h('option',{value:n.value,text:n.label}));
    if(wanted&&names.some(n=>n.value===wanted))voiceSelect.value=wanted;
+   else if(wanted&&names.length)store('anf-reader-voice','');
    applyNativeVoice();
  }
  populateVoices();
@@ -69,7 +70,7 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
  function speak(){if(!parts.length)return;playing=true;play.textContent='Pause';const request=++token;neuralPlayer?.stop();native?.stopSpeaking?.();window.speechSynthesis?.cancel();update();const done=()=>{if(request!==token||!playing)return;if(index+1<parts.length){index++;speak();}else{stop();info.textContent='Reading complete.';}};
    void (async()=>{const engine=neuralEngine();if(engine){const outcome=await speakNeural(engine,request);if(request!==token||!playing)return;if(outcome==='ok'){done();return;}if(outcome==='cancelled')return;if(outcome==='timeout')neuralPlayer?.stop();}speakSystem(request,done);})();}
  const play=button('Play',()=>playing?stop():speak());
- const preview=button('Preview voice',()=>{const text='Hello, this is the voice that will read to you.';applyNativeVoice();if(native?.speakPart){native.speakPart(text,Number(rate.value),'voice-preview');}else if(window.speechSynthesis){window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=Number(rate.value);u.pitch=Number(pitch.value)||1;const voice=chosenVoice();if(voice){u.voice=voice;u.lang=voice.lang;}window.speechSynthesis.speak(u);}else{info.textContent='Read-aloud is unavailable on this device.';}});
+ const preview=button('Preview voice',()=>{stop();const text='Hello, this is the voice that will read to you.';applyNativeVoice();if(native?.speakPart){native.speakPart(text,Number(rate.value),'voice-preview');}else if(window.speechSynthesis){window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=Number(rate.value);u.pitch=Number(pitch.value)||1;const voice=chosenVoice();if(voice){u.voice=voice;u.lang=voice.lang;}window.speechSynthesis.speak(u);}else{info.textContent='Read-aloud is unavailable on this device.';}});
  const packNote=h('p',{class:'speech-voice-note',text:'Voice pack: pack samples are preview-only in this build and cannot read books yet. The voices above are system voices, not pack voices.'});
  const root=h('div',{class:'speech-player',hidden:true},info,button('Previous sentence',()=>{index=Math.max(0,index-1);if(playing)speak();else update();}),play,button('Next sentence',next),progress,rate,button('Close audio',()=>{stop();root.hidden=true;}),voiceSelect,pitch,preview,packNote);
  progress.addEventListener('input',()=>{index=Number(progress.value);if(playing)speak();else update();});rate.addEventListener('change',()=>{store('anf-reader-rate',rate.value);if(playing)speak();});
