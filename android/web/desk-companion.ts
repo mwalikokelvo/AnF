@@ -29,6 +29,7 @@ export interface DeskCompanionOptions {
   onHoldToTalkStart?: () => void;
   onHoldToTalkEnd?: (transcript?: string) => void;
   onExit?: () => void;
+  onSwitchView?: (view: string) => void;
   onApprove?: (id: string, approved: boolean) => void;
   notify?: (msg: string) => void;
 }
@@ -45,6 +46,7 @@ const STATE_MESSAGES: Record<DeskCompanionState, string> = {
 export class DeskCompanionView {
   readonly root: HTMLElement;
   private state: DeskCompanionState = 'idle';
+  private connected = false;
   private level: number = 0;
   private activeApproval: DeskCompanionApprovalRequest | null = null;
   private approvalTimeoutTimer?: ReturnType<typeof setTimeout>;
@@ -161,6 +163,10 @@ export class DeskCompanionView {
     let recognition: any = null;
     let transcript = '';
     let settled = true;
+    let ended = true;
+    // Each press is a generation: a late result/timer from a previous
+    // press must never settle or speak for the current one.
+    let generation = 0;
     let releaseTimer: ReturnType<typeof setTimeout> | undefined;
 
     const unavailable = () => {
@@ -170,8 +176,8 @@ export class DeskCompanionView {
       this.options.notify?.(msg);
     };
 
-    const finish = () => {
-      if (settled) return;
+    const finish = (gen: number) => {
+      if (gen !== generation || settled) return;
       settled = true;
       if (releaseTimer !== undefined) { clearTimeout(releaseTimer); releaseTimer = undefined; }
       recognition = null;
@@ -189,6 +195,11 @@ export class DeskCompanionView {
       e.preventDefault();
       if (pressed) return;
       pressed = true;
+      ended = false;
+      generation++;
+      const gen = generation;
+      if (releaseTimer !== undefined) { clearTimeout(releaseTimer); releaseTimer = undefined; }
+      if (recognition) { try { recognition.abort?.(); } catch {} recognition = null; }
       transcript = '';
       settled = false;
       this.holdBtn.classList.add('active');
@@ -211,11 +222,12 @@ export class DeskCompanionView {
           const results = event?.results;
           const last = results?.[results.length - 1];
           const text = last?.[0]?.transcript;
+          if (gen !== generation) return;
           if (typeof text === 'string' && text.trim()) transcript = text.trim();
-          if (!pressed) finish();
+          if (ended) finish(gen);
         };
-        recognition.onerror = () => { if (!pressed) finish(); };
-        recognition.onend = () => { if (!pressed) finish(); };
+        recognition.onerror = () => { if (ended) finish(gen); };
+        recognition.onend = () => { if (ended) finish(gen); };
         recognition.start();
       } catch {
         recognition = null;
@@ -226,18 +238,20 @@ export class DeskCompanionView {
       e.preventDefault();
       if (!pressed) return;
       pressed = false;
+      ended = true;
+      const gen = generation;
       this.holdBtn.classList.remove('active');
       this.holdBtn.textContent = '🎙 Hold to talk';
       try { getNativeAndroid()?.haptic?.(); } catch {}
       if (!recognition) {
-        finish();
+        finish(gen);
         return;
       }
-      try { recognition.stop(); } catch { finish(); return; }
+      try { recognition.stop(); } catch { finish(gen); return; }
       // Recognition that never reports back must not hang the button or
       // invent a command: after a short wait, finish with what was heard
       // (possibly nothing, which reads as the honest unavailable notice).
-      releaseTimer = setTimeout(finish, 1500);
+      releaseTimer = setTimeout(() => finish(gen), 1500);
     };
 
     this.holdBtn.addEventListener('touchstart', start, { passive: false });
@@ -292,6 +306,7 @@ export class DeskCompanionView {
 
   /** Update connection indicator */
   setConnected(connected: boolean, hostName?: string): void {
+    this.connected = connected;
     this.connectionBadge.className = `desk-connection-badge ${connected ? 'connected' : 'disconnected'}`;
     this.connectionBadge.textContent = connected
       ? `● ${hostName ? `${hostName} Connected` : 'PC Connected'}`
@@ -328,7 +343,10 @@ export class DeskCompanionView {
     this.activeApproval = null;
     this.approvalCard.hidden = true;
     if (this.state === 'alert') {
-      this.setState('idle');
+      // Reset the subtitle too: 'Approval Required' must not linger.
+      this.setState('idle', this.connected
+        ? 'Desk Companion Active · Local Wi-Fi'
+        : 'Desk Companion · PC not connected yet');
     }
   }
 
@@ -419,7 +437,7 @@ export class DeskCompanionView {
   /** Handle instant voice command locally when phone is offline/disconnected from PC (Step 8.4) */
   handleStandaloneCommand(query: string): { handled: boolean; reply: string; action?: string } {
     const res = processLocalPhoneVoiceCommand(query, {
-      switchView: (v) => this.options.onExit ? (v === 'home' ? this.options.onExit() : undefined) : undefined,
+      switchView: (v) => this.options.onSwitchView ? this.options.onSwitchView(v) : (v === 'home' ? this.options.onExit?.() : undefined),
       speak: (t) => this.speakLocal(t),
       stopSpeaking: () => this.stopSpeakingLocal(),
     });
