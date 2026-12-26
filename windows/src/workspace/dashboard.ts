@@ -10,6 +10,7 @@ import {createResearchLoopPanel} from './research-loop-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
+import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -707,6 +708,7 @@ export function createDashboard(a:Adapter){
     createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createJustInCasePanel(),
+    createOfflineReadinessPanel(),
     taskDrawer
   );
 
