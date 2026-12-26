@@ -1,7 +1,7 @@
 import {h} from '../../windows/src/views/dom';
 import {durationText} from '../../windows/src/workspace/audio-data';
 import type {AudioTrack} from '../../windows/src/workspace/audio-library';
-type State={title:string;position:number;duration:number;playing:boolean;count:number;error:boolean};
+type State={title:string;position:number;duration:number;playing:boolean;count:number;error:boolean;ended?:boolean};
 const pending=new Map<string,{resolve:(s:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();let sequence=0;
 declare global{interface Window{coucouMediaResult:(id:string,value:string,error:string)=>void;}}
 window.coucouMediaResult=(id,value,error)=>{const p=pending.get(id);if(!p)return;pending.delete(id);clearTimeout(p.timer);if(error)p.reject(Error(error));else try{p.resolve(JSON.parse(value));}catch{p.reject(Error('Invalid native audio response.'));}};
@@ -56,12 +56,12 @@ export function phoneMusicPanel(stopBrowser:()=>void|Promise<void>,notify:(s:str
  seek.addEventListener('change',()=>{seeking=false;if(state.duration)void command('seek',{position:Math.round(Number(seek.value)/1000*state.duration)}).catch(e=>report(String(e).replace(/^Error: /,'')));});
  function renderList(){
   const shown=searchPhoneTracks(items,search.value||'');
-  list.replaceChildren(...(shown.length?shown.slice(0,200).map(track=>h('button',{type:'button',class:'phone-music-track',text:track.title+(track.artist?' — '+track.artist:'')+(track.duration?' · '+durationText(track.duration/1000):''),onclick:()=>void (async()=>{try{const queue=shown.slice(0,500);await command('queue_phone',{items:queue,index:Math.min(queue.indexOf(track),queue.length-1)});report(state.error?'This phone cannot decode that track.':'Playing '+track.title+' — queue of '+queue.length+', background and lock-screen controls on.');}catch(e){report(String(e).replace(/^Error: /,''));}})()})):[h('p',{class:'muted',text:items.length?'No phone tracks match that search.':'No phone music listed yet. Scan, or import audio files into the library above.'})]));
+  list.replaceChildren(...(shown.length?shown.slice(0,200).map(track=>h('button',{type:'button',class:'phone-music-track',text:track.title+(track.artist?' — '+track.artist:'')+(track.duration?' · '+durationText(track.duration/1000):''),onclick:()=>void (async()=>{try{const at=shown.indexOf(track);const from=Math.max(0,Math.min(at,shown.length-100));const queue=shown.slice(from,from+100);await command('queue_phone',{items:queue,index:at-from});report(state.error?'This phone cannot decode that track.':'Playing '+track.title+' — queue of '+queue.length+', background and lock-screen controls on.');}catch(e){report(String(e).replace(/^Error: /,''));}})()})):[h('p',{class:'muted',text:items.length?'No phone tracks match that search.':'No phone music listed yet. Scan, or import audio files into the library above.'})]));
  }
  search.addEventListener('input',renderList);
  const scan=h('button',{text:'Scan phone music',onclick:()=>void (async()=>{try{let result=await call<{permission:boolean;items:PhoneTrack[]}>('library_list');if(!result.permission){await call('library_permission');report('Allow music access, then tap Scan again.');return;}items=result.items||[];renderList();report(items.length?'Found '+items.length+' song'+(items.length===1?'':'s')+' on this phone. Tap one to play; the list becomes the queue.':'No songs found on this phone. Import audio files into the library above instead.');}catch(e){report(String(e).replace(/^Error: /,''));}})()});
  root.append(h('h3',{text:'Music on this phone'}),message,h('div',{class:'row'},scan,search),list,now,controls,seek);
- const timer=setInterval(()=>{if(!active||document.hidden||polling)return;polling=true;void call<State>('status').then(s=>{state=s;renderControls();}).catch(()=>{}).finally(()=>polling=false);},1000);
+ const timer=setInterval(()=>{if(!active||!state.playing||state.ended||document.hidden||polling)return;polling=true;void call<State>('status').then(s=>{state=s;renderControls();}).catch(()=>{}).finally(()=>polling=false);},1000);
  window.addEventListener('pagehide',()=>clearInterval(timer));
  renderList();renderControls();
  return{root};
