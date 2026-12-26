@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
     private void feedResult(String id,String text,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouFeedResult && window.coucouFeedResult("+JSONObject.quote(id)+","+JSONObject.quote(text)+","+JSONObject.quote(error)+")",null);});}
     @JavascriptInterface public void speak(String text){runOnUiThread(()->{if(!speechReady){notice("Android read-aloud is not ready. Check installed voice data.");return;}speech.stop();int max=TextToSpeech.getMaxSpeechInputLength()-100;for(int start=0;start<text.length();){int end=Math.min(text.length(),start+max);if(end<text.length()){int stop=text.lastIndexOf('.',end);if(stop>start+max/2)end=stop+1;}speech.speak(text.substring(start,end),TextToSpeech.QUEUE_ADD,null,"coucou-"+start);start=end;}notice("Reading with your Android voice.");});}
     @JavascriptInterface public void speakPart(String text,float rate,String id){if(text.length()>2000||id.length()>30)return;runOnUiThread(()->{if(!speechReady){speechError(id);return;}speech.stop();speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));if(speech.speak(text,TextToSpeech.QUEUE_FLUSH,null,id)==TextToSpeech.ERROR)speechError(id);});}
-    @JavascriptInterface public String voicesJson(){if(!speechReady||speech.getVoices()==null)return "[]";org.json.JSONArray out=new org.json.JSONArray();for(android.speech.tts.Voice v:speech.getVoices()){try{org.json.JSONObject o=new org.json.JSONObject();o.put("name",v.getName());o.put("locale",v.getLocale()==null?"":v.getLocale().toLanguageTag());out.put(o);}catch(Exception ignored){}}return out.toString();}
+    @JavascriptInterface public String voicesJson(){if(!speechReady||speech.getVoices()==null)return "[]";org.json.JSONArray out=new org.json.JSONArray();for(android.speech.tts.Voice v:speech.getVoices()){try{org.json.JSONObject o=new org.json.JSONObject();o.put("name",v.getName());o.put("locale",v.getLocale()==null?"":v.getLocale().toLanguageTag());o.put("network",v.isNetworkConnectionRequired());o.put("installed",v.getFeatures()!=null&&!v.getFeatures().contains(PhoneBrainRules.VOICE_NOT_INSTALLED));o.put("local",isLocalInstalled(v));out.put(o);}catch(Exception ignored){}}return out.toString();}
     @JavascriptInterface public void setVoice(String name,float pitch){speechPitch=Math.max(.5f,Math.min(2f,pitch));runOnUiThread(()->{if(!speechReady)return;speech.setPitch(speechPitch);if(name!=null&&!name.isEmpty()&&speech.getVoices()!=null){for(android.speech.tts.Voice v:speech.getVoices()){if(name.equals(v.getName())){speech.setVoice(v);break;}}}});}
     @JavascriptInterface public String brainStatus(){return brain==null?"{\"available\":false,\"state\":\"none\",\"models\":[],\"readyModel\":null}":brain.statusJson();}
     @JavascriptInterface public void brainDownload(String id,String modelId,String token){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;if(!brainTokenOk(token)){brainResult(id,"","Phone brain is still starting. Try again in a moment.");return;}brain.download(id,modelId);}
@@ -265,7 +265,48 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void brainCancel(String token){if(brain!=null&&brainTokenOk(token))brain.cancel();}
     @JavascriptInterface public void brainCancelKind(String token,String kind){if(brain==null||!brainTokenOk(token))return;if("generate".equals(kind))brain.cancel(PhoneBrainRules.Arbiter.Holder.GENERATE);else if("download".equals(kind))brain.cancel(PhoneBrainRules.Arbiter.Holder.DOWNLOAD);}
     @JavascriptInterface public void brainDelete(String id,String modelId,String token){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;if(!brainTokenOk(token)){brainResult(id,"","Phone brain is still starting. Try again in a moment.");return;}brain.delete(id,modelId);}
-    @JavascriptInterface public boolean speakQueued(String text,String token,float rate){if(text==null||text.length()>2000||!brainTokenOk(token)||!speechReady||speech==null)return false;runOnUiThread(()->{if(!speechReady)return;speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());});return true;}
+    // Private generated text is spoken only by a verified installed,
+    // non-network voice. A chosen reader voice that needs the network (or
+    // whose data is not installed) is refused, never silently replaced by
+    // the default voice; with no chosen voice the current voice must pass
+    // the same check, else a local voice for its language is used, else
+    // the caller stays text-only. No automatic download, no cloud fallback.
+    private boolean isLocalInstalled(android.speech.tts.Voice v){
+      try{return v!=null&&PhoneBrainRules.isLocalInstalledVoice(v.isNetworkConnectionRequired(),v.getFeatures());}
+      catch(RuntimeException e){return false;}
+    }
+    private android.speech.tts.Voice resolveLocalVoice(String chosenName){
+      java.util.Set<android.speech.tts.Voice> voices;
+      try{voices=speech.getVoices();}catch(RuntimeException e){return null;}
+      if(voices==null||voices.isEmpty())return null;
+      if(chosenName!=null&&!chosenName.isEmpty()){
+        for(android.speech.tts.Voice v:voices)if(chosenName.equals(v.getName()))return isLocalInstalled(v)?v:null;
+        return null;
+      }
+      android.speech.tts.Voice current=null;
+      try{current=speech.getVoice();}catch(RuntimeException ignored){}
+      if(isLocalInstalled(current))return current;
+      String language=current!=null&&current.getLocale()!=null?current.getLocale().getLanguage():Locale.getDefault().getLanguage();
+      for(android.speech.tts.Voice v:voices)
+        if(isLocalInstalled(v)&&v.getLocale()!=null&&language.equals(v.getLocale().getLanguage()))return v;
+      return null;
+    }
+    @JavascriptInterface public boolean speakQueued(String text,String token,float rate,String voiceName,float pitch){
+      if(text==null||text.isEmpty()||text.length()>2000||!brainTokenOk(token)||!speechReady||speech==null)return false;
+      final android.speech.tts.Voice voice=resolveLocalVoice(voiceName);
+      if(voice==null)return false;
+      runOnUiThread(()->{
+        // Re-verify at speak time and re-apply the verified voice, so a
+        // voice change queued in between cannot route this text to a
+        // network voice.
+        if(!speechReady||!isLocalInstalled(voice))return;
+        if(speech.setVoice(voice)==TextToSpeech.ERROR)return;
+        speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));
+        speech.setPitch(Math.max(.5f,Math.min(2f,pitch)));
+        speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());
+      });
+      return true;
+    }
     @JavascriptInterface public void haptic(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));}
     @JavascriptInterface public void stopSpeaking(){runOnUiThread(()->speech.stop());}
   }

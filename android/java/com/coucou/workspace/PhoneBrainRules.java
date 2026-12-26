@@ -330,6 +330,25 @@ public final class PhoneBrainRules {
     }
   }
 
+  // ---- Private-speech voice rule --------------------------------------
+
+  /** Android Voice feature flag: voice data is not installed on device. */
+  public static final String VOICE_NOT_INSTALLED = "notInstalled";
+
+  /**
+   * A voice may speak private generated text only when it is verified
+   * installed and non-network. A network voice would send the text to a
+   * speech service, and a not-installed voice may download data (or fall
+   * back to a network voice) before speaking, so both fail closed, as
+   * does unknown feature data (null). Empty features on a non-network
+   * voice is the normal installed-local shape.
+   */
+  public static boolean isLocalInstalledVoice(boolean networkRequired,
+      java.util.Set<String> features) {
+    if (networkRequired || features == null) return false;
+    return !features.contains(VOICE_NOT_INSTALLED);
+  }
+
   static byte[] utf8(String text) {
     return text.getBytes(StandardCharsets.UTF_8);
   }

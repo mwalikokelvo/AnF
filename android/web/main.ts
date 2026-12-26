@@ -36,9 +36,9 @@ import {paginatedResponse} from '../../windows/src/workspace/response-pages';
 import {followups,needsClarification,documentQuestion} from '../../windows/src/workspace/followups';
 import {restoreInPlace,mergeReply,type Project} from './project-data';
 import {createDeskCompanionView} from './desk-companion';
-import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,readyBrainModel,benchmarkLine} from './phone-brain';
+import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,readyBrainModel,benchmarkLine,speakSentence} from './phone-brain';
 import {createWakeCard} from './wake';
-declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
+declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
 const status=h('p',{role:'status',class:'status',text:'Opening your workspace…'});
@@ -136,13 +136,29 @@ const deskCompanion = createDeskCompanionView({
   notify,
 });
 function boundedBrainHistory(){if(contextScope.value==='none')return[];const history=project.notes.slice(-6).map(n=>({role:(n.role==='You'?'user':'assistant') as 'user'|'assistant',text:Array.from(n.text).slice(-800).join('')})).filter(n=>n.text.trim());while(history.reduce((sum,n)=>sum+n.text.length,0)>1500)history.shift();return history;}
+let deskSpeakTimer:ReturnType<typeof setTimeout>|undefined;
+// Desk shows Speaking only when a verified local voice actually queued
+// the reply, and always returns to idle: on a safety timer when spoken
+// (native completion is not wired to Desk), immediately when speech was
+// refused and the reply is text-only.
+function deskReplyState(text:string,spoken:boolean,refused:boolean){
+  if(deskSpeakTimer)clearTimeout(deskSpeakTimer);
+  if(spoken){
+    deskCompanion.setState('speaking',text.slice(0,600));
+    deskSpeakTimer=setTimeout(()=>{deskCompanion.setState('idle');},Math.min(180000,Math.max(3000,text.length*75)));
+  }else{
+    deskCompanion.setState('idle',text.slice(0,600));
+  }
+  if(refused)notify(text+'\n\n(Not read aloud: no installed offline voice is available, so the reply stayed on this phone as text. Install a local voice in Android speech settings to hear replies.)');
+  else notify(text);
+}
 function routeVoiceQuestion(query:string){
   const status=brainStatus();const ready=readyBrainModel(status);
   if(ready){
     deskCompanion.setState('thinking','Thinking on this phone (offline)…');
     notify('Asking the phone brain: '+query);
     brainAsk(query,{speakSentences:true,history:boundedBrainHistory(),onToken:(_text,soFar)=>deskCompanion.setState('thinking',soFar.slice(-180))})
-      .then((reply)=>{deskCompanion.setState('speaking',reply.text.slice(0,600));notify(reply.text);refreshBrainPanel();})
+      .then((reply)=>{deskReplyState(reply.text,reply.spoken===true,reply.speechRefused===true);refreshBrainPanel();})
       .catch((e)=>{prompt.value=query;show('chat');autosave();refreshBrainPanel();notify('Phone brain did not answer ('+String(e).replace(/^Error: /,'')+'). Your question is ready in Chat.');});
     return;
   }
@@ -150,7 +166,7 @@ function routeVoiceQuestion(query:string){
     deskCompanion.setState('thinking','Asking your PC…');
     notify('No phone model downloaded, so asking your PC: ' + query);
     linkCall<{text:string;notice:string}>('/v1/ask',{query,history:[],sources:[],memory:'',model:'fast',longResponse:false})
-      .then((result)=>{const reply=(result.text||'').trim();if(!reply)throw Error('Your PC sent an empty reply.');notify(reply);deskCompanion.speakLocal(reply.slice(0,600));})
+      .then((result)=>{const reply=(result.text||'').trim();if(!reply)throw Error('Your PC sent an empty reply.');const outcome=speakSentence(reply.slice(0,1800));deskReplyState(reply,outcome.spoken,outcome.refused);})
       .catch((e)=>{prompt.value=query;show('chat');autosave();notify('PC brain did not answer (' + String(e).replace(/^Error: /,'') + '). Your question is ready in Chat — download the phone model there for offline answers, or copy it to a browser AI.');});
   }else{
     prompt.value=query;show('chat');autosave();refreshBrainPanel();
@@ -246,7 +262,7 @@ const askPhone=button('Ask phone brain (offline)',()=>void run(async()=>{
   const reply=await brainAsk(query,{modelId:model.id,history:boundedHistory,speakSentences:brainSpeak.checked,onToken:(_text,soFar)=>{brainStream.textContent=soFar;}});
   project.notes.push({role:'You',text:query},{role:'Phone offline AI',text:reply.text});
   const merged=mergeReply(draft.value,reply.text,replyPlacement.value);draft.value=merged.draft;renderNotes();editor.refresh(project.id);await save();refreshBrainPanel();
-  notify('Answered offline on this phone. '+benchmarkLine(reply.benchmark)+(merged.full?' Reply saved in History; writing is full.':''));
+  notify('Answered offline on this phone. '+benchmarkLine(reply.benchmark)+(merged.full?' Reply saved in History; writing is full.':'')+(reply.speechRefused?' Not read aloud: no installed offline voice is available, so the reply stayed as text. Install a local voice in Android speech settings to hear replies.':''));
 }),'primary');
 refreshBrainPanel();
 const askPC=button('Ask my Windows PC',()=>void run(async()=>{

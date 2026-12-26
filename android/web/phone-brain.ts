@@ -45,6 +45,11 @@ export interface BrainReply {
   text: string;
   modelId: string;
   benchmark: BrainBenchmark;
+  /** Sentence speech actually queued on a verified local voice. */
+  spoken?: boolean;
+  /** Speech was asked for but refused: no verified local voice, so the
+   *  reply stayed text-only instead of using a network/default voice. */
+  speechRefused?: boolean;
 }
 
 interface BrainBridge {
@@ -54,7 +59,7 @@ interface BrainBridge {
   brainCancel?(token: string): void;
   brainCancelKind?(token: string, kind: string): void;
   brainDelete?(id: string, modelId: string, token: string): void;
-  speakQueued?(text: string, token: string, rate: number): boolean;
+  speakQueued?(text: string, token: string, rate: number, voiceName: string, pitch: number): boolean;
   setVoice?(name: string, pitch: number): void;
   stopSpeaking?(): void;
 }
@@ -200,6 +205,10 @@ export async function brainDelete(modelId: string): Promise<BrainStatus> {
  * download timeout must never kill an answer or its speech. No kind is
  * the Chat Stop button: whatever is running, plus queued speech.
  */
+// Bumped on every generation stop so tokens that arrive late (after
+// Stop) can never queue speech for a cancelled answer.
+let speechEpoch = 0;
+
 export function brainCancel(kind?: 'generate' | 'download'): void {
   try {
     const native = bridge();
@@ -207,7 +216,12 @@ export function brainCancel(kind?: 'generate' | 'download'): void {
     else if (!kind) native?.brainCancel?.(brainToken());
   } catch { /* not started yet: nothing to cancel */ }
   // Queued sentence speech stops with generation, not with a download.
-  if (kind !== 'download') bridge()?.stopSpeaking?.();
+  // Both the native queue and any Web Speech utterance are cancelled.
+  if (kind !== 'download') {
+    speechEpoch++;
+    bridge()?.stopSpeaking?.();
+    try { window.speechSynthesis?.cancel(); } catch { /* no web speech */ }
+  }
 }
 
 /**
@@ -262,8 +276,50 @@ function isAbbreviation(text: string, start: number, dot: number): boolean {
     'gen', 'sen', 'rep', 'gov', 'sgt', 'capt', 'lt', 'col'].includes(word);
 }
 
-/** Queue one finished sentence for Android read-aloud without cutting off the last. */
-export function speakSentence(text: string): void {
+export interface LocalWebVoice {
+  name: string;
+  voiceURI?: string;
+  lang: string;
+  localService?: boolean;
+  default?: boolean;
+}
+
+/**
+ * The only Web Speech voice allowed to speak private generated text: one
+ * the browser reports as a local service. A chosen voice that is remote
+ * (or unknown) is refused, never replaced by the default voice; with no
+ * chosen voice, a local voice for the page language is required.
+ */
+export function pickLocalWebVoice(
+  voices: readonly LocalWebVoice[] | null | undefined,
+  chosenName: string,
+  language: string,
+): LocalWebVoice | null {
+  if (!voices?.length) return null;
+  if (chosenName) {
+    const chosen = voices.find((v) => v.voiceURI === chosenName || v.name === chosenName);
+    return chosen?.localService === true ? chosen : null;
+  }
+  const lang = (language || '').toLowerCase().split('-')[0];
+  return voices.find((v) => v.localService === true && v.lang.toLowerCase().split('-')[0] === lang)
+    ?? null;
+}
+
+export interface SpeakOutcome {
+  /** At least one chunk was queued on a verified local voice. */
+  spoken: boolean;
+  /** At least one chunk was refused (no verified local voice). */
+  refused: boolean;
+}
+
+/**
+ * Queue one finished sentence for read-aloud without cutting off the
+ * last. Private generated text is spoken only by a verified installed
+ * non-network Android voice, or a Web Speech voice reported as a local
+ * service; otherwise it stays text-only — no default voice, no network
+ * voice, no automatic voice-data download.
+ */
+export function speakSentence(text: string): SpeakOutcome {
   const native = bridge();
   // The native queue drops utterances over 2000 chars; chunk long
   // sentences at word boundaries instead of losing them silently.
@@ -276,27 +332,40 @@ export function speakSentence(text: string): void {
     rest = rest.slice(cut).trim();
   }
   if (rest) chunks.push(rest);
-  // The reader's chosen voice/rate/pitch apply to brain speech too.
+  // The reader's chosen voice/rate/pitch apply to brain speech too, but
+  // only when that voice is verified local (checked natively / below).
   const stored = (key: string): string => {
     try { return localStorage.getItem(key) || ''; } catch { return ''; }
   };
   const rate = Number(stored('anf-reader-rate')) || 1;
   const pitch = Number(stored('anf-reader-pitch')) || 1;
-  try { native?.setVoice?.(stored('anf-reader-voice'), pitch); } catch { /* voice stays */ }
+  const chosenVoice = stored('anf-reader-voice');
+  const outcome: SpeakOutcome = { spoken: false, refused: false };
   for (const chunk of chunks) {
     let queued = false;
     if (native?.speakQueued) {
-      try { queued = native.speakQueued(chunk, brainToken(), rate) === true; } catch { /* not started */ }
+      try { queued = native.speakQueued(chunk, brainToken(), rate, chosenVoice, pitch) === true; } catch { /* not started */ }
     }
-    if (!queued && 'speechSynthesis' in window) {
-      // Native read-aloud not ready (no voice data): fall back instead
-      // of dropping the sentence silently.
-      const utterance = new SpeechSynthesisUtterance(chunk);
-      utterance.rate = rate;
-      utterance.pitch = pitch;
-      window.speechSynthesis.speak(utterance);
+    if (!queued && typeof window !== 'undefined' && window.speechSynthesis) {
+      const voice = pickLocalWebVoice(
+        window.speechSynthesis.getVoices?.(),
+        chosenVoice,
+        window.navigator?.language ?? '',
+      );
+      if (voice) {
+        const utterance = new SpeechSynthesisUtterance(chunk);
+        utterance.voice = voice as SpeechSynthesisVoice;
+        utterance.lang = voice.lang;
+        utterance.rate = rate;
+        utterance.pitch = pitch;
+        window.speechSynthesis.speak(utterance);
+        queued = true;
+      }
     }
+    if (queued) outcome.spoken = true;
+    else outcome.refused = true;
   }
+  return outcome;
 }
 
 export async function brainAsk(
@@ -316,6 +385,15 @@ export async function brainAsk(
   const token = brainToken();
   const historyJson = JSON.stringify((options?.history ?? []).slice(-6));
   const splitter = new SentenceStream();
+  const epoch = speechEpoch;
+  let spoken = false;
+  let speechRefused = false;
+  const speak = (sentence: string): void => {
+    if (epoch !== speechEpoch) return; // stopped: late tokens stay silent
+    const outcome = speakSentence(sentence);
+    spoken = spoken || outcome.spoken;
+    speechRefused = speechRefused || outcome.refused;
+  };
   let soFar = '';
   const json = await call(
     (id) => native.brainAsk!(id, options?.modelId ?? '', prompt, historyJson, token),
@@ -324,15 +402,20 @@ export async function brainAsk(
       soFar += text;
       options?.onToken?.(text, soFar);
       if (options?.speakSentences) {
-        for (const sentence of splitter.feed(text)) speakSentence(sentence);
+        for (const sentence of splitter.feed(text)) speak(sentence);
       }
     },
   }, 'generate');
   if (options?.speakSentences) {
     const rest = splitter.flush();
-    if (rest) speakSentence(rest);
+    if (rest) speak(rest);
   }
-  return JSON.parse(json) as BrainReply;
+  const reply = JSON.parse(json) as BrainReply;
+  if (options?.speakSentences) {
+    reply.spoken = spoken;
+    reply.speechRefused = speechRefused;
+  }
+  return reply;
 }
 
 export function benchmarkLine(benchmark: BrainBenchmark | null | undefined): string {

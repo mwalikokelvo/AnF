@@ -131,6 +131,24 @@ public class PhoneBrainCheck {
         && turns.get(0)[1].contains("new question"), "consecutive user turns merged");
     ok("assistant".equals(turns.get(1)[0]) && "user".equals(turns.get(2)[0]), "turns alternate");
 
-    System.out.println("Phone brain rules passed: catalogue pins, checksum, resume, benchmark, arbiter, sentence splitter, RAM/threads, history.");
+    // Private speech: only a verified installed non-network voice may
+    // speak generated text; network, not-installed and unknown fail closed.
+    ok(PhoneBrainRules.isLocalInstalledVoice(false, java.util.Collections.emptySet()),
+        "installed local voice allowed");
+    ok(PhoneBrainRules.isLocalInstalledVoice(false,
+        new java.util.HashSet<>(java.util.Arrays.asList("embeddedSynth"))),
+        "local voice with other features allowed");
+    ok(!PhoneBrainRules.isLocalInstalledVoice(true, java.util.Collections.emptySet()),
+        "network voice refused for private text");
+    ok(!PhoneBrainRules.isLocalInstalledVoice(false,
+        new java.util.HashSet<>(java.util.Arrays.asList(PhoneBrainRules.VOICE_NOT_INSTALLED))),
+        "not-installed voice refused for private text");
+    ok(!PhoneBrainRules.isLocalInstalledVoice(true,
+        new java.util.HashSet<>(java.util.Arrays.asList(PhoneBrainRules.VOICE_NOT_INSTALLED))),
+        "network not-installed voice refused");
+    ok(!PhoneBrainRules.isLocalInstalledVoice(false, null),
+        "unknown voice features refused");
+
+    System.out.println("Phone brain rules passed: catalogue pins, checksum, resume, benchmark, arbiter, sentence splitter, RAM/threads, history, local-voice rule.");
   }
 }
