@@ -30,6 +30,8 @@ export interface DeskCompanionOptions {
   onHoldToTalkEnd?: (transcript?: string) => void;
   onExit?: () => void;
   onSwitchView?: (view: string) => void;
+  onCaptureNote?: (text: string) => void;
+  onUnknownCommand?: (query: string) => void;
   onApprove?: (id: string, approved: boolean) => void;
   notify?: (msg: string) => void;
 }
@@ -438,6 +440,8 @@ export class DeskCompanionView {
   handleStandaloneCommand(query: string): { handled: boolean; reply: string; action?: string } {
     const res = processLocalPhoneVoiceCommand(query, {
       switchView: (v) => this.options.onSwitchView ? this.options.onSwitchView(v) : (v === 'home' ? this.options.onExit?.() : undefined),
+      captureNote: (t) => this.options.onCaptureNote?.(t),
+      openChatWithPrompt: (q) => this.options.onUnknownCommand?.(q),
       speak: (t) => this.speakLocal(t),
       stopSpeaking: () => this.stopSpeakingLocal(),
     });
@@ -451,6 +455,8 @@ export function processLocalPhoneVoiceCommand(
   rawQuery: string,
   actions?: {
     switchView?: (view: string) => void;
+    captureNote?: (text: string) => void;
+    openChatWithPrompt?: (query: string) => void;
     speak?: (text: string) => void;
     stopSpeaking?: () => void;
   }
@@ -460,59 +466,58 @@ export function processLocalPhoneVoiceCommand(
     return { handled: false, reply: 'I did not catch that.' };
   }
 
-  // Time query
-  if (query.includes('time') || query === 'what time is it') {
+  const say = (reply: string, action: string) => {
+    actions?.speak?.(reply);
+    return { handled: true, reply, action };
+  };
+
+  // Help first, so "help" never falls through to a view or the clock.
+  if (/^(help|what can you do|what do you do|commands)$/.test(query)) {
+    return say('I can tell the time and date, open Chat, Music, Documents, Writing, Settings or Home, and capture a note — say "capture note" then your words. For real questions, connect your PC: the phone brain is not in this build yet.', 'help');
+  }
+
+  // Note capture keeps the words after the command, in their own case.
+  const capture = rawQuery.trim().match(/^(?:capture note|capture|note|remember)(?: that)?[:\s]+(.+)$/i);
+  if (capture) {
+    const text = capture[1].trim();
+    actions?.captureNote?.(text);
+    return say(`Note captured: ${text}`, 'capture_note');
+  }
+
+  // Time and date only when actually asked — never as a fallback.
+  if (/\b(what time|time is it|current time|the time)\b/.test(query)) {
     const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    const reply = `It is currently ${timeStr}.`;
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'tell_time' };
+    return say(`It is currently ${timeStr}.`, 'tell_time');
   }
-
-  // Date query
-  if (query.includes('date') || query === 'what is the date' || query === 'today') {
+  if (/\b(what date|date is it|what day|today)\b/.test(query)) {
     const dateStr = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-    const reply = `Today is ${dateStr}.`;
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'tell_date' };
+    return say(`Today is ${dateStr}.`, 'tell_date');
   }
 
-  // Stop speaking
   if (query === 'stop' || query === 'quiet' || query === 'cancel') {
     actions?.stopSpeaking?.();
     return { handled: true, reply: 'Stopped.', action: 'stop' };
   }
 
-  // View navigation
-  if (query.includes('writing') || query.includes('write')) {
-    actions?.switchView?.('writing');
-    const reply = 'Opening Writing.';
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'open_writing' };
+  // View navigation only with an opening verb (or the bare view name), so
+  // real questions mentioning music or writing reach Chat/PC instead.
+  const nav = query.match(/^(?:open|show|go to|take me to|play|read)?\s*(chat|music|documents?|reader|writing|write|settings|home|workspace|desk|companion)$/);
+  if (nav) {
+    const view = { chat: 'chat', music: 'music', document: 'documents', documents: 'documents', reader: 'documents', writing: 'writing', write: 'writing', settings: 'settings', home: 'home', workspace: 'home', desk: 'companion', companion: 'companion' }[nav[1]]!;
+    actions?.switchView?.(view);
+    const label = { chat: 'Chat', music: 'Music Hub', documents: 'Documents — pick a book to read', writing: 'Writing', settings: 'Settings', home: 'Home', companion: 'Desk companion' }[view]!;
+    return say(`Opening ${label}.`, 'open_' + view);
   }
 
-  if (query.includes('document') || query.includes('documents') || query.includes('reader')) {
-    actions?.switchView?.('documents');
-    const reply = 'Opening Documents.';
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'open_documents' };
+  // Unknown: honest about the missing phone brain, and route the actual
+  // question onward (paired PC brain, or Chat prefilled) instead of
+  // repeating the time or inventing an answer.
+  const defaultReply = 'Phone offline voice mode: the phone brain is not in this build yet. Connect your PC for chat — your question is ready in Chat.';
+  if (actions?.openChatWithPrompt) {
+    actions.openChatWithPrompt(rawQuery.trim());
+  } else {
+    actions?.speak?.(defaultReply);
   }
-
-  if (query.includes('music') || query.includes('audio')) {
-    actions?.switchView?.('music');
-    const reply = 'Opening Music Hub.';
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'open_music' };
-  }
-
-  if (query.includes('home') || query.includes('workspace')) {
-    actions?.switchView?.('home');
-    const reply = 'Returning Home.';
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'open_home' };
-  }
-
-  const defaultReply = 'Phone offline voice mode active. Connect to PC for full workspace actions.';
-  actions?.speak?.(defaultReply);
   return { handled: true, reply: defaultReply, action: 'offline_notice' };
 }
 
