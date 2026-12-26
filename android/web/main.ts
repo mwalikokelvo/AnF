@@ -111,13 +111,16 @@ const deskCompanion = createDeskCompanionView({
   onHoldToTalkStart: () => {
     notify('Listening… Speak to Kevo');
   },
-  onHoldToTalkEnd: () => {
+  onHoldToTalkEnd: (transcript) => {
+    const query = transcript?.trim();
+    if (!query) return; // desk companion already said voice is unavailable
     if (pairing.value.trim()) {
-      linkCall<{ ok: boolean }>('/v1/kevo/command', { query: 'voice_command' }).catch(() => {});
-      notify('Voice command dispatched to PC');
+      notify('Sending to your PC: ' + query);
+      linkCall<{ ok: boolean }>('/v1/kevo/command', { query })
+        .then(() => notify('Sent to your PC: ' + query))
+        .catch((e) => notify('Could not reach your PC: ' + String(e).replace(/^Error: /, '')));
     } else {
-      deskCompanion.handleStandaloneCommand('time');
-      notify('Handled by local phone voice engine');
+      deskCompanion.handleStandaloneCommand(query);
     }
   },
   onApprove: (id, approved) => {
@@ -128,7 +131,9 @@ const deskCompanion = createDeskCompanionView({
   },
   notify,
 });
-section('home','Home',dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
+const startHereBtn=(label:string,view:string,cls='')=>{const b=button(label,()=>show(view),cls);b.style.minHeight='48px';return b;};
+const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to Kevo, chat, or connect your PC. The phone AI brain is not in this build yet, so AI replies need your paired Windows PC; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to Kevo','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat needs a paired PC for an AI reply, or copy a question to a browser AI and paste the reply back. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
+section('home','Home',coreJourney,dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
 section('companion','Desk',deskCompanion.root);
 section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'PDF · EPUB · Word · Text. Up to four documents, 50 MB each; 600 PDF pages and 2 MB of extracted text. Protected books and scanned PDFs are not supported in this edition.'}),file,libraryControls(sourceList),sourceList,webResearch);
 let nativeMedia:ReturnType<typeof nativeMediaPanel>|undefined;
@@ -166,10 +171,10 @@ const pairing=h('textarea',{'aria-label':'Windows pairing code',placeholder:'Pas
 const connectionStatus=h('p',{class:'muted',role:'status',text:'Connection not checked. Your pairing code stays only in memory.'});
 const lastSync=h('p',{class:'muted'});
 function showLastSync(){let stamp='';try{stamp=localStorage.getItem('coucou-last-sync')||'';}catch{}const time=Number(stamp);lastSync.textContent=time&&Number.isFinite(time)?'Last completed sync on this device: '+new Date(time).toLocaleString():'No completed sync on this device yet.';}
-showLastSync();pairing.addEventListener('input',()=>{connectionStatus.textContent='Code changed. Check the connection before syncing.';});
+showLastSync();pairing.addEventListener('input',()=>{connectionStatus.textContent='Code changed. Check the connection before syncing.';deskCompanion.setConnected(false);});
 const syncDocuments=h('input',{type:'checkbox','aria-label':'Include document text when syncing'});
 let linkSequence=0;const linkPending=new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
-window.linkResult=(id,value,error)=>{const pending=linkPending.get(id);if(!pending)return;clearTimeout(pending.timer);linkPending.delete(id);try{if(error)throw Error(error);const result=JSON.parse(value);if(result.error)throw Error(result.error);connectionStatus.textContent='PC responded at '+new Date().toLocaleTimeString()+'.';pending.resolve(result.ok);}catch(e){connectionStatus.textContent='Connection needs attention. Check the message below.';pending.reject(e instanceof Error?e:Error(String(e)));}};
+window.linkResult=(id,value,error)=>{const pending=linkPending.get(id);if(!pending)return;clearTimeout(pending.timer);linkPending.delete(id);try{if(error)throw Error(error);const result=JSON.parse(value);if(result.error)throw Error(result.error);connectionStatus.textContent='PC responded at '+new Date().toLocaleTimeString()+'.';deskCompanion.setConnected(true);pending.resolve(result.ok);}catch(e){connectionStatus.textContent='Connection needs attention. Check the message below.';deskCompanion.setConnected(false);pending.reject(e instanceof Error?e:Error(String(e)));}};
 function linkCall<T>(path:string,value:unknown):Promise<T>{return new Promise((resolve,reject)=>{if(!native){reject(Error('Install the Android app to connect to Windows.'));return;}const id=String(++linkSequence);const timer=setTimeout(()=>{linkPending.delete(id);connectionStatus.textContent='Connection timed out. Check Windows sharing and Wi-Fi.';reject(Error('Connection timed out. Keep Windows awake and sharing, then try Sync now again.'));},path==='/v1/ask'?940000:45000);linkPending.set(id,{resolve,reject,timer});native.linkRequest(id,pairing.value.trim(),path,JSON.stringify(value));});}
 async function syncCompanionState():Promise<void>{
   if(!pairing.value.trim()){deskCompanion.setConnected(false);return;}
@@ -207,7 +212,7 @@ async function syncNow(){
   try{localStorage.setItem('coucou-last-sync',String(Date.now()));}catch{}showLastSync();connectionStatus.textContent='Sync completed. You can continue on either device.';
   notify('Synced '+count+' conversations. '+(conflicts?conflicts+' conflicting versions kept as separate copies.':'Saved conversations exchanged.')+(documents?' Document text included.':' Document text stayed on each device.')+(skipped.length?' Skipped on this phone until shortened: '+skipped.join(', ')+'.':''));
 }
-const connection=h('article',{class:'callout connection-card'},h('h2',{text:'Connect to Windows'}),h('p',{text:'On the same private Wi-Fi, start sharing in Windows Settings, then paste the pairing code below.'}),pairing,connectionStatus,button('Check connection',()=>void run(async()=>{if(!pairing.value.trim())throw Error('Paste the pairing code from Windows first.');const result=await linkCall<{entries:unknown[]}>('/v1/list',{});notify('Connected securely. '+result.entries.length+' saved Windows conversations available. Nothing has been synced yet.');})),lastSync,h('label',{},syncDocuments,' Include document text and reading notes'),h('p',{class:'muted',text:'Optional: exchange extracted document text, bookmarks and reading notes with your PC. Original files and API keys stay on their devices. Keep the pairing code private.'}),button('Sync now',()=>void run(syncNow),'primary'),button('Forget pairing code',()=>{pairing.value='';connectionStatus.textContent='Pairing code forgotten. Connection not checked.';notify('Pairing code removed from this device. Stop sharing on Windows to revoke access.');}),h('p',{class:'muted',text:'Press Sync now when switching devices. Windows must stay awake. Sharing stops when AnF exits; start it again for a new code. If both versions changed, both are kept in History. Export a backup for long-term safekeeping.'}));
+const connection=h('article',{class:'callout connection-card'},h('h2',{text:'Connect to Windows'}),h('p',{text:'On the same private Wi-Fi, start sharing in Windows Settings, then paste the pairing code below.'}),pairing,connectionStatus,button('Check connection',()=>void run(async()=>{if(!pairing.value.trim())throw Error('Paste the pairing code from Windows first.');const result=await linkCall<{entries:unknown[]}>('/v1/list',{});deskCompanion.setConnected(true);notify('Connected securely. '+result.entries.length+' saved Windows conversations available. Nothing has been synced yet.');})),lastSync,h('label',{},syncDocuments,' Include document text and reading notes'),h('p',{class:'muted',text:'Optional: exchange extracted document text, bookmarks and reading notes with your PC. Original files and API keys stay on their devices. Keep the pairing code private.'}),button('Sync now',()=>void run(syncNow),'primary'),button('Forget pairing code',()=>{pairing.value='';deskCompanion.setConnected(false);connectionStatus.textContent='Pairing code forgotten. Connection not checked.';notify('Pairing code removed from this device. Stop sharing on Windows to revoke access.');}),h('p',{class:'muted',text:'Press Sync now when switching devices. Windows must stay awake. Sharing stops when AnF exits; start it again for a new code. If both versions changed, both are kept in History. Export a backup for long-term safekeeping.'}));
 const backups=backupTools({allowed:()=>!busy,collect:async every=>{await save();return{kind:'coucou-mobile-backup',version:1,projects:every?await all():[collect()]};},export:async text=>exportText('AnF-backup.anfpack',text,'application/octet-stream'),restore:async value=>{const valid=restoreEitherHost(value,()=>crypto.randomUUID());await save();await putProjects(valid);return valid.length;}});
 const vault=vaultPanel({platform:'android',allowed:()=>!busy,status:repository.status,enable:async()=>{let result:Awaited<ReturnType<typeof repository.enable>>|undefined;await run(async()=>{await save();result=await repository.enable();});if(!result)throw Error('Migration did not complete. See the workspace status.');return result;},key:()=>vaultCall<string>('recovery'),recover:key=>vaultCall<void>('recover',{key}),export:async text=>exportText('AnF-recovery.anfpack',text,'application/octet-stream')});
 let snapshotOwner='';
