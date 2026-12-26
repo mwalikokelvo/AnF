@@ -55,6 +55,7 @@ export interface FitVerdict {
   fits: boolean;
   headline: string;
   blockers: string[];
+  warnings: string[];
 }
 
 export function evaluateFit(candidate: FreeHostCandidate, job: HostJob): FitVerdict {
@@ -74,11 +75,17 @@ export function evaluateFit(candidate: FreeHostCandidate, job: HostJob): FitVerd
   if (job === 'small-service' && candidate.maxRunMinutes !== null) {
     blockers.push(`runs cap at ${candidate.maxRunMinutes} minutes — a service would keep dying`);
   }
+  const warnings: string[] = [];
+  if (candidate.cardRequired) warnings.push('a payment card must be added before first use');
+  if (candidate.cpuThrottled) warnings.push('sustained CPU is throttled below the headline vCPUs');
+  if (job === 'small-service' && candidate.idlePauseMinutes !== null) {
+    warnings.push(`sleeps after ${candidate.idlePauseMinutes} idle minutes and wakes slowly`);
+  }
   const fits = blockers.length === 0;
   const headline = fits
     ? `${candidate.name}: fits ${job} on checked figures (${candidate.checkedAt}).`
     : `${candidate.name}: does not fit ${job} — ${blockers[0]}.`;
-  return { candidate, job, fits, headline, blockers };
+  return { candidate, job, fits, headline, blockers, warnings };
 }
 
 export function renderFreeHostText(job: HostJob): string {
@@ -95,6 +102,7 @@ export function renderFreeHostText(job: HostJob): string {
       `${c.idlePauseMinutes !== null ? `, idle pause ${c.idlePauseMinutes} min` : ''}` +
       `${c.cpuThrottled ? ', CPU throttled under load' : ''} (checked ${c.checkedAt})`);
     for (const b of v.blockers) lines.push(`       blocker: ${b}`);
+    for (const w of v.warnings) lines.push(`       warning: ${w}`);
     lines.push(`       ${c.note}`);
   }
   lines.push('', 'Figures checked against provider docs on the dates shown; free tiers shrink — re-check before signing up. AnF signs up for nothing.');
