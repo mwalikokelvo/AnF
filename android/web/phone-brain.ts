@@ -35,6 +35,7 @@ export interface BrainStatus {
   readyModel: string | null;
   contextTokens: number;
   threads: number;
+  totalMemMb?: number;
   models: BrainModelStatus[];
   benchmark: BrainBenchmark | null;
   unavailableReason?: string;
@@ -48,12 +49,30 @@ export interface BrainReply {
 
 interface BrainBridge {
   brainStatus?(): string;
-  brainDownload?(id: string, modelId: string): void;
-  brainAsk?(id: string, prompt: string): void;
-  brainCancel?(): void;
-  brainDelete?(id: string, modelId: string): void;
-  speakQueued?(text: string): void;
+  brainDownload?(id: string, modelId: string, token: string): void;
+  brainAsk?(id: string, modelId: string, prompt: string, historyJson: string, token: string): void;
+  brainCancel?(token: string): void;
+  brainDelete?(id: string, modelId: string, token: string): void;
+  speakQueued?(text: string, token: string): void;
   stopSpeaking?(): void;
+}
+
+export interface BrainHistoryTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+/**
+ * Per-activity token the native side delivers only to the local main
+ * frame. The JS bridge also exists in allowed subframes (YouTube embed),
+ * which cannot read this value, so they cannot download/delete/ask.
+ */
+function brainToken(): string {
+  const token = (window as unknown as { __anfBrainToken?: unknown }).__anfBrainToken;
+  if (typeof token !== 'string' || !token) {
+    throw new Error('Phone brain is still starting. Try again in a moment.');
+  }
+  return token;
 }
 
 const bridge = (): BrainBridge | undefined =>
@@ -73,21 +92,27 @@ export function brainStatus(): BrainStatus | null {
   }
 }
 
-/** The downloaded model that would answer, preferring the 4B catalogue order. */
+/** The downloaded model that would answer: a verified model always wins
+ *  over a merely size-complete one, then catalogue order (4B first). */
 export function readyBrainModel(status: BrainStatus | null): BrainModelStatus | null {
   if (!status?.available) return null;
-  return status.models.find((model) => model.downloaded) ?? null;
+  return status.models.find((model) => model.downloaded && model.verified)
+    ?? status.models.find((model) => model.downloaded)
+    ?? null;
 }
 
 interface Pending {
   resolve: (json: string) => void;
   reject: (error: Error) => void;
   onToken?: (text: string) => void;
-  onProgress?: (percent: number, doneBytes: number, totalBytes: number) => void;
+  onProgress?: (percent: number, doneBytes: number, totalBytes: number, phase: string) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
-let sequence = 0;
+// Random start: after a page reload the pending map is empty while a
+// native operation may still be running, and its result must not land
+// on a new call that reused the same small id.
+let sequence = 100_000_000 + Math.floor(Math.random() * 800_000_000);
 const pending = new Map<string, Pending>();
 
 function installCallbacks(): void {
@@ -105,8 +130,8 @@ function installCallbacks(): void {
     const entry = pending.get(id);
     if (!entry?.onProgress) return;
     try {
-      const progress = JSON.parse(json) as { percent: number; doneBytes: number; totalBytes: number };
-      entry.onProgress(progress.percent, progress.doneBytes, progress.totalBytes);
+      const progress = JSON.parse(json) as { percent: number; doneBytes: number; totalBytes: number; phase?: string };
+      entry.onProgress(progress.percent, progress.doneBytes, progress.totalBytes, progress.phase ?? 'downloading');
     } catch { /* a malformed progress note must not kill the download */ }
   };
   target.anfBrainToken = (id: string, text: string) => {
@@ -118,13 +143,17 @@ function call(
   start: (id: string) => void,
   timeoutMs: number,
   handlers?: Pick<Pending, 'onToken' | 'onProgress'>,
+  cancelOnTimeout = false,
 ): Promise<string> {
   installCallbacks();
   return new Promise<string>((resolve, reject) => {
     const id = String(++sequence);
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error('The phone brain did not answer in time. It may still be working — check its status in Chat.'));
+      // Never leave a native generation/download running orphaned behind
+      // a timed-out caller; a partial download is kept for resume.
+      if (cancelOnTimeout) brainCancel();
+      reject(new Error('The phone brain did not answer in time and was stopped. Check its status in Chat and try again.'));
     }, timeoutMs);
     pending.set(id, { resolve, reject, timer, ...handlers });
     try {
@@ -139,25 +168,31 @@ function call(
 
 export async function brainDownload(
   modelId: string,
-  onProgress?: (percent: number, doneBytes: number, totalBytes: number) => void,
+  onProgress?: (percent: number, doneBytes: number, totalBytes: number, phase: string) => void,
 ): Promise<BrainStatus> {
   const native = bridge();
   if (!native?.brainDownload) throw new Error('Model downloads need the updated Android app.');
+  const token = brainToken();
   // A 2.49 GB model on a slow connection can take a long while; the
   // download itself is resumable, so this only bounds one attempt.
-  const json = await call((id) => native.brainDownload!(id, modelId), 6 * 60 * 60 * 1000, { onProgress });
+  const json = await call((id) => native.brainDownload!(id, modelId, token), 6 * 60 * 60 * 1000, { onProgress }, true);
   return JSON.parse(json) as BrainStatus;
 }
 
 export async function brainDelete(modelId: string): Promise<BrainStatus> {
   const native = bridge();
   if (!native?.brainDelete) throw new Error('Model deletion needs the updated Android app.');
-  const json = await call((id) => native.brainDelete!(id, modelId), 120_000);
+  const token = brainToken();
+  const json = await call((id) => native.brainDelete!(id, modelId, token), 120_000);
   return JSON.parse(json) as BrainStatus;
 }
 
 export function brainCancel(): void {
-  bridge()?.brainCancel?.();
+  try {
+    bridge()?.brainCancel?.(brainToken());
+  } catch { /* not started yet: nothing to cancel */ }
+  // Queued sentence speech stops too, not only generation.
+  bridge()?.stopSpeaking?.();
 }
 
 /**
@@ -176,14 +211,20 @@ export class SentenceStream {
     for (let i = 0; i < this.buffer.length; i++) {
       const c = this.buffer[i];
       if (c !== '.' && c !== '!' && c !== '?' && c !== '\n') continue;
-      if (i + 1 >= this.buffer.length) break;
-      const next = this.buffer[i + 1];
+      let end = i + 1;
+      if (c !== '\n') {
+        while (end < this.buffer.length && '\"\')\u201d\u2019'.includes(this.buffer[end])) end++;
+      }
+      if (end >= this.buffer.length) break;
+      const next = this.buffer[end];
       if (c === '.' && next === '.') continue;
       if (c === '.' && i > 0 && /\d/.test(this.buffer[i - 1]) && /\d/.test(next)) continue;
-      if (c !== '\n' && next !== ' ' && next !== '\n' && next !== '"' && next !== "'") continue;
-      const sentence = this.buffer.slice(start, i + 1).trim();
+      if (c === '.' && isAbbreviation(this.buffer, start, i)) continue;
+      if (c !== '\n' && !/\s/.test(next)) continue;
+      const sentence = this.buffer.slice(start, end).trim();
       if (sentence) sentences.push(sentence);
-      start = i + 1;
+      start = end;
+      i = end - 1;
     }
     if (start > 0) this.buffer = this.buffer.slice(start);
     return sentences;
@@ -196,11 +237,37 @@ export class SentenceStream {
   }
 }
 
+/** Titles and initials ("Dr. Smith", "J. R. Tolkien") are not full stops. */
+function isAbbreviation(text: string, start: number, dot: number): boolean {
+  let begin = dot;
+  while (begin > start && /[A-Za-z]/.test(text[begin - 1])) begin--;
+  const word = text.slice(begin, dot).toLowerCase();
+  if (word.length === 1) return true;
+  return ['dr', 'mr', 'mrs', 'ms', 'prof', 'sr', 'jr', 'st', 'mt', 'rev', 'hon',
+    'gen', 'sen', 'rep', 'gov', 'sgt', 'capt', 'lt', 'col'].includes(word);
+}
+
 /** Queue one finished sentence for Android read-aloud without cutting off the last. */
 export function speakSentence(text: string): void {
   const native = bridge();
-  if (native?.speakQueued) native.speakQueued(text);
-  else if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  // The native queue drops utterances over 2000 chars; chunk long
+  // sentences at word boundaries instead of losing them silently.
+  const chunks: string[] = [];
+  let rest = text.trim();
+  while (rest.length > 1800) {
+    let cut = rest.lastIndexOf(' ', 1800);
+    if (cut < 900) cut = 1800;
+    chunks.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) chunks.push(rest);
+  for (const chunk of chunks) {
+    if (native?.speakQueued) {
+      try { native.speakQueued(chunk, brainToken()); } catch { /* not started */ }
+    } else if ('speechSynthesis' in window) {
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(chunk));
+    }
+  }
 }
 
 export async function brainAsk(
@@ -209,13 +276,21 @@ export async function brainAsk(
     onToken?: (text: string, soFar: string) => void;
     /** Speak each sentence as it completes (Desk voice replies). */
     speakSentences?: boolean;
+    /** Named model must be downloaded; empty means the ready model. */
+    modelId?: string;
+    /** Bounded recent chat, oldest first. */
+    history?: BrainHistoryTurn[];
   },
 ): Promise<BrainReply> {
   const native = bridge();
   if (!native?.brainAsk) throw new Error('The phone brain needs the updated Android app.');
+  const token = brainToken();
+  const historyJson = JSON.stringify((options?.history ?? []).slice(-6));
   const splitter = new SentenceStream();
   let soFar = '';
-  const json = await call((id) => native.brainAsk!(id, prompt), 15 * 60 * 1000, {
+  const json = await call(
+    (id) => native.brainAsk!(id, options?.modelId ?? '', prompt, historyJson, token),
+    15 * 60 * 1000, {
     onToken: (text) => {
       soFar += text;
       options?.onToken?.(text, soFar);
@@ -223,7 +298,7 @@ export async function brainAsk(
         for (const sentence of splitter.feed(text)) speakSentence(sentence);
       }
     },
-  });
+  }, true);
   if (options?.speakSentences) {
     const rest = splitter.flush();
     if (rest) speakSentence(rest);

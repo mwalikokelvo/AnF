@@ -19,6 +19,12 @@ public class MainActivity extends Activity {
   private MediaBridge media;
   private AddonsBridge addons;
   private PhoneBrain brain;
+  // The JS bridge is injected into every frame, including the allowed
+  // YouTube embed. Mutating phone-brain calls therefore need this
+  // per-activity token, delivered only to the local main frame in
+  // onPageFinished; a cross-origin subframe cannot read it.
+  private final String brainToken=java.util.UUID.randomUUID().toString();
+  private boolean brainTokenOk(String token){return token!=null&&java.security.MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),brainToken.getBytes(StandardCharsets.UTF_8));}
   private void brainResult(String id,String json,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainResult && window.anfBrainResult("+JSONObject.quote(id)+","+JSONObject.quote(json)+","+JSONObject.quote(error)+")",null);});}
   private void brainProgress(String id,String json){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainProgress && window.anfBrainProgress("+JSONObject.quote(id)+","+JSONObject.quote(json)+")",null);});}
   private void brainToken(String id,String text){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainToken && window.anfBrainToken("+JSONObject.quote(id)+","+JSONObject.quote(text)+")",null);});}
@@ -58,6 +64,7 @@ public class MainActivity extends Activity {
     s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
     web.addJavascriptInterface(new LocalActions(),"AnFAndroid");
     web.setWebViewClient(new WebViewClient(){
+      @Override public void onPageFinished(WebView w,String url){if(url!=null&&url.startsWith(origin))w.evaluateJavascript("window.__anfBrainToken="+JSONObject.quote(brainToken),null);}
       @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){Uri u=r.getUrl();if(u.toString().startsWith(origin))return false;String host=u.getHost();return !(!r.isForMainFrame()&&"https".equals(u.getScheme())&&host!=null&&(host.equals("youtube-nocookie.com")||host.endsWith(".youtube-nocookie.com")));}
       @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
         Uri u=r.getUrl();
@@ -219,11 +226,11 @@ public class MainActivity extends Activity {
     @JavascriptInterface public String voicesJson(){if(!speechReady||speech.getVoices()==null)return "[]";org.json.JSONArray out=new org.json.JSONArray();for(android.speech.tts.Voice v:speech.getVoices()){try{org.json.JSONObject o=new org.json.JSONObject();o.put("name",v.getName());o.put("locale",v.getLocale()==null?"":v.getLocale().toLanguageTag());out.put(o);}catch(Exception ignored){}}return out.toString();}
     @JavascriptInterface public void setVoice(String name,float pitch){speechPitch=Math.max(.5f,Math.min(2f,pitch));runOnUiThread(()->{if(!speechReady)return;speech.setPitch(speechPitch);if(name!=null&&!name.isEmpty()&&speech.getVoices()!=null){for(android.speech.tts.Voice v:speech.getVoices()){if(name.equals(v.getName())){speech.setVoice(v);break;}}}});}
     @JavascriptInterface public String brainStatus(){return brain==null?"{\"available\":false,\"state\":\"none\",\"models\":[],\"readyModel\":null}":brain.statusJson();}
-    @JavascriptInterface public void brainDownload(String id,String modelId){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;brain.download(id,modelId);}
-    @JavascriptInterface public void brainAsk(String id,String prompt){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;brain.ask(id,prompt);}
-    @JavascriptInterface public void brainCancel(){if(brain!=null)brain.cancel();}
-    @JavascriptInterface public void brainDelete(String id,String modelId){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;brain.delete(id,modelId);}
-    @JavascriptInterface public void speakQueued(String text){if(text==null||text.length()>2000)return;runOnUiThread(()->{if(!speechReady)return;speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());});}
+    @JavascriptInterface public void brainDownload(String id,String modelId,String token){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;if(!brainTokenOk(token)){brainResult(id,"","Phone brain is still starting. Try again in a moment.");return;}brain.download(id,modelId);}
+    @JavascriptInterface public void brainAsk(String id,String modelId,String prompt,String historyJson,String token){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;if(!brainTokenOk(token)){brainResult(id,"","Phone brain is still starting. Try again in a moment.");return;}if(historyJson!=null&&historyJson.length()>20000){brainResult(id,"","Recent chat is too long for the phone brain.");return;}brain.ask(id,modelId,prompt,historyJson);}
+    @JavascriptInterface public void brainCancel(String token){if(brain!=null&&brainTokenOk(token))brain.cancel();}
+    @JavascriptInterface public void brainDelete(String id,String modelId,String token){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;if(!brainTokenOk(token)){brainResult(id,"","Phone brain is still starting. Try again in a moment.");return;}brain.delete(id,modelId);}
+    @JavascriptInterface public void speakQueued(String text,String token){if(text==null||text.length()>2000||!brainTokenOk(token))return;runOnUiThread(()->{if(!speechReady)return;speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());});}
     @JavascriptInterface public void haptic(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));}
     @JavascriptInterface public void stopSpeaking(){runOnUiThread(()->speech.stop());}
   }

@@ -62,9 +62,9 @@ public final class PhoneBrain {
   private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
   private volatile HttpURLConnection activeConnection;
   private volatile LlamaIterable activeStream;
-  private LlamaModel model;
-  private String loadedModelId;
-  private long lastLoadMs = -1;
+  // Mutated on the worker thread, read by statusJson() on the bridge thread.
+  private volatile LlamaModel model;
+  private volatile String loadedModelId;
 
   public PhoneBrain(Context context, Events events) {
     this.context = context.getApplicationContext();
@@ -101,7 +101,12 @@ public final class PhoneBrain {
     try {
       byte[] raw = new byte[(int) Math.min(stamp.length(), 256)];
       try (InputStream in = new FileInputStream(stamp)) {
-        int read = in.read(raw);
+        int read = 0;
+        while (read < raw.length) {
+          int n = in.read(raw, read, raw.length - read);
+          if (n < 0) break;
+          read += n;
+        }
         if (read <= 0) return false;
       }
       String text = new String(raw, "UTF-8").trim();
@@ -129,8 +134,10 @@ public final class PhoneBrain {
       root.put("loadedModel", loadedModelId == null ? JSONObject.NULL : loadedModelId);
       root.put("contextTokens", PhoneBrainRules.CONTEXT_TOKENS);
       root.put("threads", PhoneBrainRules.THREADS);
+      root.put("totalMemMb", totalMemMb());
       JSONArray models = new JSONArray();
       String ready = null;
+      String readyVerified = null;
       for (PhoneBrainRules.Model entry : PhoneBrainRules.CATALOG) {
         File file = modelFile(entry);
         File partial = partialFile(entry);
@@ -145,11 +152,16 @@ public final class PhoneBrain {
         item.put("sha256", entry.sha256);
         item.put("downloaded", downloaded);
         item.put("damaged", damaged);
-        item.put("verified", downloaded && stampMatches(entry));
+        boolean verified = downloaded && stampMatches(entry);
+        item.put("verified", verified);
         item.put("partialBytes", partial.isFile() ? partial.length() : 0);
         models.put(item);
         if (downloaded && ready == null) ready = entry.id;
+        if (verified && readyVerified == null) readyVerified = entry.id;
       }
+      // A verified model always wins over a merely size-complete one, so a
+      // damaged 4B file never shadows a working verified 1B fallback.
+      if (readyVerified != null) ready = readyVerified;
       root.put("models", models);
       root.put("readyModel", ready == null ? JSONObject.NULL : ready);
       String benchmark = prefs().getString("benchmark", null);
@@ -163,6 +175,18 @@ public final class PhoneBrain {
     } catch (Exception e) {
       return "{\"available\":false,\"state\":\"none\",\"models\":[],\"readyModel\":null,"
           + "\"unavailableReason\":\"Phone brain status could not be read.\"}";
+    }
+  }
+
+  private long totalMemMb() {
+    try {
+      android.app.ActivityManager manager = (android.app.ActivityManager)
+          context.getSystemService(Context.ACTIVITY_SERVICE);
+      android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+      manager.getMemoryInfo(info);
+      return info.totalMem / (1024 * 1024);
+    } catch (Exception e) {
+      return 0;
     }
   }
 
@@ -195,7 +219,12 @@ public final class PhoneBrain {
         events.result(id, statusJson(),
             "Download paused. The partial file is kept — download again to resume where it stopped.");
       } catch (Exception e) {
-        events.result(id, statusJson(), honest(e, "Download failed. Check the connection and try again; it will resume."));
+        if (cancelRequested.get()) {
+          events.result(id, statusJson(),
+              "Download paused. The partial file is kept — download again to resume where it stopped.");
+        } else {
+          events.result(id, statusJson(), honest(e, "Download failed. Check the connection and try again; it will resume."));
+        }
       } finally {
         arbiter.release(PhoneBrainRules.Arbiter.Holder.DOWNLOAD);
       }
@@ -205,9 +234,23 @@ public final class PhoneBrain {
   private void downloadModel(String id, PhoneBrainRules.Model entry) throws Exception {
     if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Could not create model storage.");
     File target = modelFile(entry);
+    File partial = partialFile(entry);
     if (target.isFile() && target.length() == entry.sizeBytes && verifyFile(entry)) {
       writeStamp(entry);
+      partial.delete(); // stale partial beside a verified model only wastes space
       return; // already downloaded and verified — nothing to do
+    }
+    if (!target.isFile() && partial.isFile() && partial.length() == entry.sizeBytes) {
+      // A finished download whose rename was interrupted: verify it in
+      // place instead of throwing away gigabytes and starting over.
+      progress(id, entry, entry.sizeBytes, "verifying");
+      if (verifyFile(partial, entry)) {
+        if (cancelRequested.get()) throw new CancelledException();
+        if (!partial.renameTo(target)) throw new IOException("Could not finish saving the model.");
+        writeStamp(entry);
+        return;
+      }
+      partial.delete(); // complete but wrong bytes: never resumed, never loaded
     }
     if (target.isFile()) {
       // Repair: a wrong-size or wrong-checksum file is never loaded.
@@ -215,7 +258,6 @@ public final class PhoneBrain {
       if (!target.delete()) throw new IOException("Could not remove the damaged model file.");
       stampFile(entry).delete();
     }
-    File partial = partialFile(entry);
     long offset = PhoneBrainRules.resumeOffset(partial.isFile() ? partial.length() : 0, entry.sizeBytes);
     if (partial.isFile() && offset == 0 && partial.length() > 0) partial.delete();
     long free = dir.getUsableSpace();
@@ -233,16 +275,19 @@ public final class PhoneBrain {
       conn.setConnectTimeout(30_000);
       conn.setReadTimeout(60_000);
       conn.setRequestProperty("User-Agent", "AnF-Android");
+      conn.setRequestProperty("Accept-Encoding", "identity"); // byte ranges + declared lengths must be exact
       String range = PhoneBrainRules.rangeHeader(offset);
       if (range != null) conn.setRequestProperty("Range", range);
       int code = conn.getResponseCode();
       if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
         String location = conn.getHeaderField("Location");
         conn.disconnect();
-        if (location == null || !location.startsWith("https://")) {
+        URL next = location == null ? null : new URL(new URL(url), location);
+        if (next == null || !"https".equals(next.getProtocol())
+            || !PhoneBrainRules.allowedDownloadHost(next.getHost())) {
           throw new IOException("The model server sent an unsafe redirect.");
         }
-        url = location;
+        url = next.toString();
         continue;
       }
       if (code == 416 && offset > 0) { // partial no longer resumable
@@ -256,7 +301,19 @@ public final class PhoneBrain {
         throw new IOException("Model server answered " + code + ". Try again later.");
       }
       boolean append = code == 206 && offset > 0;
+      if (code == 206 && !PhoneBrainRules.validContentRange(
+          conn.getHeaderField("Content-Range"), offset, entry.sizeBytes)) {
+        conn.disconnect();
+        throw new IOException("The model server resumed from the wrong place; "
+            + "the partial file is kept. Download again to retry the resume.");
+      }
       if (!append) offset = 0;
+      long declared = conn.getContentLengthLong();
+      if (declared >= 0 && declared != entry.sizeBytes - offset) {
+        conn.disconnect();
+        throw new IOException("The model server sent an unexpected size; nothing was appended. "
+            + "Download again to resume.");
+      }
       long done = offset;
       long lastReport = 0;
       try (InputStream in = conn.getInputStream();
@@ -275,12 +332,7 @@ public final class PhoneBrain {
           long now = System.currentTimeMillis();
           if (now - lastReport >= 500 || done == entry.sizeBytes) {
             lastReport = now;
-            JSONObject progress = new JSONObject();
-            progress.put("modelId", entry.id);
-            progress.put("doneBytes", done);
-            progress.put("totalBytes", entry.sizeBytes);
-            progress.put("percent", PhoneBrainRules.percent(done, entry.sizeBytes));
-            events.progress(id, progress.toString());
+            progress(id, entry, done, "downloading");
           }
         }
       } finally {
@@ -292,10 +344,12 @@ public final class PhoneBrain {
             + "%. Download again to resume.");
       }
       // Verify before the file earns its final name.
+      progress(id, entry, entry.sizeBytes, "verifying");
       if (!verifyFile(partial, entry)) {
         partial.delete();
         throw new IOException("The downloaded file failed its SHA-256 checksum and was discarded. Download it again.");
       }
+      if (cancelRequested.get()) throw new CancelledException();
       if (!partial.renameTo(target)) throw new IOException("Could not finish saving the model.");
       writeStamp(entry);
       return;
@@ -303,11 +357,25 @@ public final class PhoneBrain {
     throw new IOException("Too many redirects from the model server.");
   }
 
-  private boolean verifyFile(PhoneBrainRules.Model entry) throws IOException {
+  private void progress(String id, PhoneBrainRules.Model entry, long done, String phase) {
+    try {
+      JSONObject progress = new JSONObject();
+      progress.put("modelId", entry.id);
+      progress.put("doneBytes", done);
+      progress.put("totalBytes", entry.sizeBytes);
+      progress.put("percent", PhoneBrainRules.percent(done, entry.sizeBytes));
+      progress.put("phase", phase);
+      events.progress(id, progress.toString());
+    } catch (Exception ignored) {
+      // Progress is advisory; losing one update must not fail a download.
+    }
+  }
+
+  private boolean verifyFile(PhoneBrainRules.Model entry) throws Exception {
     return verifyFile(modelFile(entry), entry);
   }
 
-  private boolean verifyFile(File file, PhoneBrainRules.Model entry) throws IOException {
+  private boolean verifyFile(File file, PhoneBrainRules.Model entry) throws Exception {
     if (!file.isFile() || file.length() != entry.sizeBytes) return false;
     MessageDigest digest;
     try {
@@ -318,7 +386,10 @@ public final class PhoneBrain {
     try (InputStream in = new FileInputStream(file)) {
       byte[] buffer = new byte[256 * 1024];
       int read;
-      while ((read = in.read(buffer)) >= 0) digest.update(buffer, 0, read);
+      while ((read = in.read(buffer)) >= 0) {
+        if (cancelRequested.get()) throw new CancelledException();
+        digest.update(buffer, 0, read);
+      }
     }
     StringBuilder hex = new StringBuilder(64);
     for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 0xff));
@@ -344,6 +415,12 @@ public final class PhoneBrain {
         for (File file : new File[] {modelFile(entry), partialFile(entry), stampFile(entry)}) {
           if (file.exists() && !file.delete()) ok = false;
         }
+        try {
+          String benchmark = prefs().getString("benchmark", null);
+          if (benchmark != null && entry.id.equals(new JSONObject(benchmark).optString("modelId"))) {
+            prefs().edit().remove("benchmark").apply();
+          }
+        } catch (Exception ignored) {}
         events.result(id, statusJson(), ok ? "" : "Some model files could not be deleted.");
       } finally {
         arbiter.release(PhoneBrainRules.Arbiter.Holder.DELETE);
@@ -353,19 +430,52 @@ public final class PhoneBrain {
 
   // ---- Ask -------------------------------------------------------------------
 
-  public void ask(String id, String prompt) {
-    if (!PhoneBrainRules.promptWithinLimit(prompt)) {
-      events.result(id, "", "Ask a question of up to " + PhoneBrainRules.MAX_PROMPT_CHARS + " characters.");
+  /**
+   * Ask one question. {@code modelId} empty means "the ready model"
+   * (verified first); a named model must itself be downloaded, so a
+   * selection is never silently swapped for a different model.
+   * {@code historyJson} is a bounded recent-chat array
+   * ([{"role":"user"|"assistant","text":...}]) or empty.
+   */
+  public void ask(String id, String modelId, String prompt, String historyJson) {
+    List<Pair<String, String>> history;
+    try {
+      history = parseHistory(historyJson);
+    } catch (Exception e) {
+      events.result(id, "", "Recent chat could not be read for the phone brain. Ask again.");
+      return;
+    }
+    int historyChars = 0;
+    for (Pair<String, String> turn : history) historyChars += turn.getValue().length();
+    if (!PhoneBrainRules.promptWithinLimit(prompt, historyChars)) {
+      events.result(id, "", "Ask a question of up to " + PhoneBrainRules.MAX_PROMPT_CHARS
+          + " characters (recent chat counts toward the phone model's "
+          + PhoneBrainRules.CONTEXT_TOKENS + "-token context).");
       return;
     }
     if (!supportedAbi()) {
       events.result(id, "", "The on-phone brain is unavailable on this processor.");
       return;
     }
-    PhoneBrainRules.Model entry = readyModel();
-    if (entry == null) {
-      events.result(id, "", "NO_MODEL: No phone model is downloaded yet.");
-      return;
+    PhoneBrainRules.Model entry;
+    if (modelId == null || modelId.isEmpty()) {
+      entry = readyModel();
+      if (entry == null) {
+        events.result(id, "", "NO_MODEL: No phone model is downloaded yet.");
+        return;
+      }
+    } else {
+      entry = PhoneBrainRules.byId(modelId);
+      if (entry == null) {
+        events.result(id, "", "Unknown model. Choose one from the list.");
+        return;
+      }
+      File file = modelFile(entry);
+      if (!file.isFile() || file.length() != entry.sizeBytes) {
+        events.result(id, "", "NO_MODEL: " + entry.label
+            + " is not downloaded yet. Download it above, or choose a downloaded model.");
+        return;
+      }
     }
     if (!arbiter.tryAcquire(PhoneBrainRules.Arbiter.Holder.GENERATE)) {
       events.result(id, "", busyMessage());
@@ -374,12 +484,16 @@ public final class PhoneBrain {
     cancelRequested.set(false);
     worker.execute(() -> {
       try {
-        JSONObject reply = generate(id, entry, prompt.trim());
+        JSONObject reply = generate(id, entry, prompt.trim(), history);
         events.result(id, reply.toString(), "");
       } catch (CancelledException e) {
         events.result(id, "", "Stopped. The phone brain was cancelled.");
       } catch (Exception | LinkageError e) {
-        events.result(id, "", honest(e, "The phone brain could not answer. The model file is kept; try again, or delete and re-download it if this repeats."));
+        if (cancelRequested.get()) {
+          events.result(id, "", "Stopped. The phone brain was cancelled.");
+        } else {
+          events.result(id, "", honest(e, "The phone brain could not answer. The model file is kept; try again, or delete and re-download it if this repeats."));
+        }
       } finally {
         arbiter.release(PhoneBrainRules.Arbiter.Holder.GENERATE);
       }
@@ -387,19 +501,43 @@ public final class PhoneBrain {
   }
 
   private PhoneBrainRules.Model readyModel() {
+    PhoneBrainRules.Model downloaded = null;
     for (PhoneBrainRules.Model entry : PhoneBrainRules.CATALOG) {
       File file = modelFile(entry);
-      if (file.isFile() && file.length() == entry.sizeBytes) return entry;
+      if (!file.isFile() || file.length() != entry.sizeBytes) continue;
+      if (stampMatches(entry)) return entry; // verified wins, catalogue order
+      if (downloaded == null) downloaded = entry;
     }
-    return null;
+    return downloaded;
   }
 
-  private JSONObject generate(String id, PhoneBrainRules.Model entry, String prompt) throws Exception {
+  private List<Pair<String, String>> parseHistory(String historyJson) throws Exception {
+    List<Pair<String, String>> history = new ArrayList<>();
+    if (historyJson == null || historyJson.trim().isEmpty()) return history;
+    JSONArray array = new JSONArray(historyJson);
+    if (array.length() > PhoneBrainRules.MAX_HISTORY_MESSAGES) throw new IOException("history too long");
+    int total = 0;
+    for (int i = 0; i < array.length(); i++) {
+      JSONObject turn = array.getJSONObject(i);
+      String role = turn.getString("role");
+      String text = turn.getString("text").trim();
+      if (!"user".equals(role) && !"assistant".equals(role)) throw new IOException("history role");
+      if (text.isEmpty() || text.length() > 800) throw new IOException("history text");
+      total += text.length();
+      if (total > PhoneBrainRules.MAX_HISTORY_CHARS) throw new IOException("history chars");
+      history.add(new Pair<>(role, text));
+    }
+    return history;
+  }
+
+  private JSONObject generate(String id, PhoneBrainRules.Model entry, String prompt,
+      List<Pair<String, String>> history) throws Exception {
     // Speech output stops before load/generate; finished sentences are
     // spoken by the caller as they stream, after generation has begun.
     events.stopSpeech();
-    ensureLoaded(entry);
-    List<Pair<String, String>> messages = new ArrayList<>();
+    long loadMs = ensureLoaded(entry);
+    if (cancelRequested.get()) throw new CancelledException();
+    List<Pair<String, String>> messages = new ArrayList<>(history);
     messages.add(new Pair<>("user", prompt));
     InferenceParameters params = new InferenceParameters("")
         .withMessages(SYSTEM_PROMPT, messages)
@@ -433,7 +571,7 @@ public final class PhoneBrain {
 
     JSONObject benchmark = new JSONObject();
     benchmark.put("modelId", entry.id);
-    benchmark.put("loadMs", lastLoadMs);
+    benchmark.put("loadMs", loadMs);
     benchmark.put("ttftMs", firstTokenMs);
     benchmark.put("tokens", tokens);
     benchmark.put("elapsedMs", elapsedMs);
@@ -451,8 +589,11 @@ public final class PhoneBrain {
     return reply;
   }
 
-  private void ensureLoaded(PhoneBrainRules.Model entry) throws Exception {
-    if (model != null && entry.id.equals(loadedModelId)) return;
+  /** Loads the model if needed; returns this ask's load time, or -1 when
+   *  the model was already resident (the benchmark must not claim a load
+   *  that did not happen for this answer). */
+  private long ensureLoaded(PhoneBrainRules.Model entry) throws Exception {
+    if (model != null && entry.id.equals(loadedModelId)) return -1;
     unload();
     // SHA-256 before load: full check unless this exact file already passed.
     if (!stampMatches(entry)) {
@@ -471,9 +612,10 @@ public final class PhoneBrain {
         .setThreadsBatch(PhoneBrainRules.THREADS)
         .setGpuLayers(0)
         .setOffline(true);
+    if (cancelRequested.get()) throw new CancelledException();
     model = new LlamaModel(params);
     loadedModelId = entry.id;
-    lastLoadMs = (System.nanoTime() - started) / 1_000_000;
+    return (System.nanoTime() - started) / 1_000_000;
   }
 
   private void unloadIf(String modelId) {
@@ -485,7 +627,6 @@ public final class PhoneBrain {
       try { model.close(); } catch (Exception ignored) {}
       model = null;
       loadedModelId = null;
-      lastLoadMs = -1;
     }
   }
 
@@ -511,7 +652,6 @@ public final class PhoneBrain {
     switch (arbiter.current()) {
       case DOWNLOAD: return "A model download is already running. Wait for it, or cancel it first.";
       case GENERATE: return "The phone brain is already answering. Wait for it, or stop it first.";
-      case LOAD: return "The phone model is loading. Try again in a moment.";
       case DELETE: return "A model is being deleted. Try again in a moment.";
       default: return "The phone brain is busy. Try again in a moment.";
     }

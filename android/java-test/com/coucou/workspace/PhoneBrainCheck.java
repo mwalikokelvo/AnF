@@ -19,6 +19,10 @@ public class PhoneBrainCheck {
     ok(small.sizeBytes < main.sizeBytes, "fallback is smaller");
     ok(main.downloadUrl().startsWith("https://huggingface.co/bartowski/"), "download url");
     ok(main.downloadUrl().contains(main.fileName), "download url file");
+    ok("71506238f970075ca85125cd749c28b1b0eee84e".equals(main.revision), "4B revision pinned");
+    ok("116f76234503685a98f572982177b11d44ec8ff1".equals(small.revision), "1B revision pinned");
+    ok(main.downloadUrl().contains("/resolve/" + main.revision + "/"), "url uses pinned revision");
+    ok(!main.downloadUrl().contains("/resolve/main/"), "url never uses moving main");
     ok(PhoneBrainRules.byId("nope") == null && PhoneBrainRules.byId(null) == null, "unknown model");
     ok(PhoneBrainRules.CONTEXT_TOKENS == 2048 && PhoneBrainRules.THREADS == 4, "proven ctx/threads");
 
@@ -42,6 +46,20 @@ public class PhoneBrainCheck {
     ok(PhoneBrainRules.percent(50, 200) == 25, "percent");
     ok(PhoneBrainRules.percent(300, 200) == 100, "percent clamped");
     ok(PhoneBrainRules.percent(1, 0) == 0, "percent unknown total");
+
+    // Download redirect hosts and resume range validation.
+    ok(PhoneBrainRules.allowedDownloadHost("huggingface.co"), "hf host");
+    ok(PhoneBrainRules.allowedDownloadHost("cdn-lfs.huggingface.co"), "hf cdn host");
+    ok(PhoneBrainRules.allowedDownloadHost("cas-bridge.xethub.hf.co"), "hf xet host");
+    ok(!PhoneBrainRules.allowedDownloadHost("evil.example"), "foreign host refused");
+    ok(!PhoneBrainRules.allowedDownloadHost("huggingface.co.evil.example"), "lookalike host refused");
+    ok(!PhoneBrainRules.allowedDownloadHost(null), "null host refused");
+    ok(PhoneBrainRules.validContentRange("bytes 40-99/100", 40, 100), "content range ok");
+    ok(!PhoneBrainRules.validContentRange("bytes 0-99/100", 40, 100), "content range wrong start");
+    ok(!PhoneBrainRules.validContentRange("bytes 40-99/200", 40, 100), "content range wrong total");
+    ok(!PhoneBrainRules.validContentRange("bytes 40-100/100", 40, 100), "content range end past total");
+    ok(!PhoneBrainRules.validContentRange(null, 40, 100), "content range missing");
+    ok(!PhoneBrainRules.validContentRange("bytes */100", 40, 100), "content range star refused");
 
     // Benchmark arithmetic.
     ok(Math.abs(PhoneBrainRules.tokensPerSecond(626, 100_000) - 6.26) < 0.001, "tok/s");
@@ -75,12 +93,20 @@ public class PhoneBrainCheck {
     PhoneBrainRules.SentenceSplitter lines = new PhoneBrainRules.SentenceSplitter();
     List<String> line = lines.feed("First line\nSecond");
     ok(line.size() == 1 && "First line".equals(line.get(0)), "newline sentence: " + line);
+    PhoneBrainRules.SentenceSplitter quoted = new PhoneBrainRules.SentenceSplitter();
+    List<String> quote = quoted.feed("Dr. Smith said \"go now.\" Then J. R. left. Done");
+    ok(quote.size() == 2 && "Dr. Smith said \"go now.\"".equals(quote.get(0)), "title+quote sentence: " + quote);
+    ok("Then J. R. left.".equals(quote.get(1)), "initials kept together: " + quote);
 
     // Prompt limits.
     ok(PhoneBrainRules.promptWithinLimit("hello"), "prompt ok");
     ok(!PhoneBrainRules.promptWithinLimit("  "), "blank prompt");
     ok(!PhoneBrainRules.promptWithinLimit(null), "null prompt");
     ok(!PhoneBrainRules.promptWithinLimit("x".repeat(PhoneBrainRules.MAX_PROMPT_CHARS + 1)), "long prompt");
+    ok(PhoneBrainRules.promptWithinLimit("hello", PhoneBrainRules.MAX_HISTORY_CHARS), "history at limit");
+    ok(!PhoneBrainRules.promptWithinLimit("hello", PhoneBrainRules.MAX_HISTORY_CHARS + 1), "history over limit");
+    ok(PhoneBrainRules.MAX_PROMPT_CHARS + PhoneBrainRules.MAX_HISTORY_CHARS <= 5000,
+        "prompt+history fit the 2048-token context with room to answer");
 
     System.out.println("Phone brain rules passed: catalogue pins, checksum, resume, benchmark, arbiter, sentence splitter.");
   }

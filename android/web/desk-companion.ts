@@ -32,6 +32,8 @@ export interface DeskCompanionOptions {
   onSwitchView?: (view: string) => void;
   onCaptureNote?: (text: string) => void;
   onUnknownCommand?: (query: string) => void;
+  /** Voice/UI stop: also cancel any phone-brain generation, not just TTS. */
+  onStop?: () => void;
   onApprove?: (id: string, approved: boolean) => void;
   notify?: (msg: string) => void;
 }
@@ -428,6 +430,7 @@ export class DeskCompanionView {
 
   /** Stop speaking on local phone */
   stopSpeakingLocal(): void {
+    this.options.onStop?.();
     if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
     const native = getNativeAndroid();
     if (native?.stopSpeaking) {

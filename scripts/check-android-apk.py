@@ -1,4 +1,4 @@
-"""Verify that APK assets match MainActivity's web/ URL handler and 16 KB page alignment."""
+"""Verify APK assets, the packaged phone-brain native libraries, and 16 KB alignment."""
 import struct
 import sys
 import zipfile
@@ -44,5 +44,26 @@ for filename in sys.argv[1:]:
                 raise SystemExit(f'Missing PDF runtime directory: {directory}')
         if 'assets/index.html' in names:
             raise SystemExit('Stale root assets would hide an incorrect native routing layout')
+        # Phone brain: llama.cpp natives for exactly the supported ABIs,
+        # and model weights are downloaded by the user, never bundled.
+        abis = {name.split('/')[1] for name in names
+                if name.startswith('lib/') and len(name.split('/')) > 2}
+        if abis != {'arm64-v8a', 'x86_64'}:
+            raise SystemExit(f'Unexpected native ABIs in {filename}: {sorted(abis)}')
+        for abi in ('arm64-v8a', 'x86_64'):
+            if f'lib/{abi}/libjllama.so' not in names:
+                raise SystemExit(f'Missing phone-brain native library: lib/{abi}/libjllama.so in {filename}')
+            if not any(name.startswith(f'lib/{abi}/libggml') and name.endswith('.so') for name in names):
+                raise SystemExit(f'Missing ggml backend modules for {abi} in {filename}')
+        if any(name.lower().endswith('.gguf') for name in names):
+            raise SystemExit(f'Model weights must never be bundled in {filename}')
+        if not any(name.startswith('classes') and name.endswith('.dex') for name in names):
+            raise SystemExit(f'Missing classes dex in {filename}')
+        licence = apk.read('assets/web/THIRD-PARTY-PHONE-BRAIN-LICENSES.txt').decode('utf-8', errors='replace')
+        for needle in ('llama-android', 'Gemma Terms of Use'):
+            if needle not in licence:
+                raise SystemExit(f'Phone-brain licence file is missing: {needle}')
         so_count = verify_alignment(filename)
-        print(f'PASS: packaged WebView, PDF assets, and 16 KB page-alignment in {filename} ({so_count} uncompressed .so libraries aligned)')
+        if so_count == 0:
+            raise SystemExit(f'No uncompressed .so libraries found in {filename}')
+        print(f'PASS: packaged WebView, PDF assets, phone-brain natives (arm64-v8a + x86_64, no bundled model), and 16 KB page-alignment in {filename} ({so_count} uncompressed .so libraries aligned)')
