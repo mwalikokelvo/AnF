@@ -4,6 +4,9 @@
  * archiving, and 1-click Markdown export over conversations the user
  * creates on this device. A fresh install starts empty — no example
  * conversations are seeded as if they were real support threads.
+ * A stored thread matching an older build's example is ambiguous
+ * (it may have been edited and reverted), so it is preserved and
+ * labelled, never automatically deleted; only the user deletes it.
  */
 
 export type ConversationStatus = 'open' | 'pending' | 'resolved';
@@ -33,7 +36,8 @@ export interface ChatwootConversation {
 const STORAGE_KEY = 'anf-chatwoot-inbox-data';
 
 /** Example threads from older builds; never seeded, only recognised so
- * untouched copies saved by those builds can be removed on load. */
+ * stored copies matching them can be labelled. A match does not prove
+ * a thread is untouched, so it is never removed automatically. */
 export const EXAMPLE_CONVERSATIONS: readonly ChatwootConversation[] = [
   {
     id: 'cw-101',
@@ -99,11 +103,11 @@ export class ChatwootInboxManager {
       }
       const raw = localStorage.getItem(STORAGE_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
-      // Drop untouched example threads older builds seeded and saved;
-      // a thread the user replied to or changed is theirs and stays.
-      this.conversations = Array.isArray(parsed)
-        ? parsed.filter((c: ChatwootConversation) => !isUntouchedExample(c))
-        : [];
+      // Preserve every stored thread, including one matching an
+      // older example: content alone cannot prove it was never
+      // edited and reverted. Such threads are labelled in the
+      // UI/export; deletion is the user's explicit action.
+      this.conversations = Array.isArray(parsed) ? parsed : [];
     } catch {
       this.conversations = [];
     }
@@ -191,6 +195,16 @@ export class ChatwootInboxManager {
     this.persist();
   }
 
+  /** Delete only on the user's explicit action. Returns false when
+   * no such thread exists; nothing is deleted automatically. */
+  deleteConversation(convoId: string): boolean {
+    const before = this.conversations.length;
+    this.conversations = this.conversations.filter(c => c.id !== convoId);
+    if (this.conversations.length === before) return false;
+    this.persist();
+    return true;
+  }
+
   exportToMarkdown(convoId: string): string {
     const convo = this.getConversation(convoId);
     if (!convo) throw Error(`Conversation ${convoId} not found.`);
@@ -212,7 +226,7 @@ tags:
 > **Contact:** ${convo.contactName}${convo.contactEmail ? ` <${convo.contactEmail}>` : ''}  
 > **Channel:** \`${convo.channel}\` · **Status:** \`${convo.status.toUpperCase()}\`  
 > **Updated:** ${convo.updatedAt}
-
+${matchesExampleConversation(convo) ? '> **Note:** Matches an example thread from an older build — kept, not deleted. Delete it yourself if it is not yours.\n' : ''}
 ## Transcript
 
 ${convo.messages.map(m => `### ${m.senderName} (${m.sender}) · *${m.timestamp}*
@@ -222,10 +236,12 @@ ${m.text}
   }
 }
 
-/** True only for an example thread exactly as older builds seeded it.
- * Every field must match: any edit (email, tags, channel, a message
- * sender or timestamp) makes it the user's thread, kept on load. */
-export function isUntouchedExample(c: ChatwootConversation): boolean {
+/** True when a thread exactly matches an example thread older
+ * builds seeded. This does NOT prove it is untouched: a thread
+ * edited and then returned to its original fields also matches.
+ * Provenance is ambiguous — use this only to label the thread,
+ * never to delete or drop it from persisted data. */
+export function matchesExampleConversation(c: ChatwootConversation): boolean {
   const seed = EXAMPLE_CONVERSATIONS.find((e) => e.id === c?.id);
   return !!seed && canonical(c) === canonical(seed);
 }
@@ -239,6 +255,9 @@ function canonical(value: unknown): string {
   }
   return JSON.stringify(value) ?? 'undefined';
 }
+
+/** @deprecated Misleading name: a match does not prove untouched. Use matchesExampleConversation; label only, never delete on it. */
+export const isUntouchedExample = matchesExampleConversation;
 
 /** @deprecated Examples are never seeded now; kept for older imports. */
 export const INITIAL_CONVERSATIONS = EXAMPLE_CONVERSATIONS;

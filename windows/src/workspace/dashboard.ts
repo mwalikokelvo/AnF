@@ -14,7 +14,7 @@ import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
 import {SECURITY_CARDS_DECK, evaluateCardAnswer} from './security-cards';
-import {ChatwootInboxManager, type ConversationStatus} from './chatwoot-inbox';
+import {ChatwootInboxManager, matchesExampleConversation, type ConversationStatus} from './chatwoot-inbox';
 import {AppFlowyManager, createAppFlowyBoard} from './appflowy-workspace';
 import {CalDeskManager, createCalDeskPanel} from './cal-desk';
 import {createSemesterDeskPanel} from './semester-desk';
@@ -422,7 +422,7 @@ export function createDashboard(a:Adapter){
             h('strong', {text: c.subject}),
             h('span', {class:`badge badge-${c.status}`, text: c.status.toUpperCase()})
           ),
-          h('p', {class:'hint', text: `${c.contactName} · channel: ${c.channel} · ${c.messages.length} messages`})
+          h('p', {class:'hint', text: `${c.contactName} · channel: ${c.channel} · ${c.messages.length} messages${matchesExampleConversation(c) ? ' · matches an example thread from an older build — kept, not deleted' : ''}`})
         );
         listContainer.append(item);
       }
@@ -451,6 +451,10 @@ export function createDashboard(a:Adapter){
         a.notify('Exported local support thread to Markdown. Nothing was sent.');
       });
 
+      const deleteBtn = button('Delete thread', () => {
+        if (!confirm('Delete this thread from this device? This cannot be undone.')) return;
+        if (cw.deleteConversation(id)) { threadView.hidden = true; listContainer.hidden = false; renderList(); a.notify('Thread deleted from this device.'); }
+      });
       const resolveBtn = button(c.status === 'resolved' ? 'Re-open' : 'Mark Resolved', () => {
         cw.updateStatus(id, c.status === 'resolved' ? 'open' : 'resolved');
         showThread(id);
@@ -480,9 +484,9 @@ export function createDashboard(a:Adapter){
       });
 
       threadView.append(
-        h('div', {class:'row'}, backBtn, resolveBtn, exportThreadBtn),
+        h('div', {class:'row'}, backBtn, resolveBtn, exportThreadBtn, deleteBtn),
         h('h3', {text: c.subject}),
-        h('p', {class:'hint', text: `From: ${c.contactName || '(no name recorded)'}${c.contactEmail ? ` (${c.contactEmail})` : ''} · Status: ${c.status} · Local only — replies here are notes on this device, never sent`}),
+        h('p', {class:'hint', text: `From: ${c.contactName || '(no name recorded)'}${c.contactEmail ? ` (${c.contactEmail})` : ''} · Status: ${c.status} · Local only — replies here are notes on this device, never sent${matchesExampleConversation(c) ? ' · Matches an example thread from an older build — kept, not deleted. Delete it yourself if it is not yours.' : ''}`}),
         msgsDiv,
         h('div', {class:'row chatwoot-reply-row'}, replyInput, sendReplyBtn)
       );
@@ -498,7 +502,7 @@ export function createDashboard(a:Adapter){
 
     dialog.append(
       h('div', {class:'dialog-header'}, h('h2', {text:'Local support inbox'})),
-      h('p', {class:'hint', text:'Local only — not connected to Chatwoot. Empty until you create a conversation here; no example threads are shown.'}),
+      h('p', {class:'hint', text:'Local only — not connected to Chatwoot. A fresh install starts empty; a stored thread matching an older example is labelled and kept until you delete it.'}),
       h('div', {class:'row filter-row'}, filterAll, filterOpen, filterPending, filterResolved),
       listContainer,
       threadView,

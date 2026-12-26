@@ -3,6 +3,9 @@
  * AppFlowy). Kanban boards and table databases over cards the user
  * creates on this device, with zero cloud requirements. A fresh
  * install starts empty — no example cards are seeded as real work.
+ * A stored card matching an older build's example is ambiguous (it
+ * may have been edited and reverted), so it is preserved and
+ * labelled, never automatically deleted; only the user deletes it.
  */
 import { h } from '../views/dom';
 
@@ -43,9 +46,10 @@ export class AppFlowyManager {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed.cards)) {
-          // Drop untouched example cards older builds seeded and saved;
-          // a card the user edited or moved is theirs and stays.
-          parsed.cards = parsed.cards.filter((c: AppFlowyCard) => !isUntouchedExampleCard(c));
+          // Preserve every stored card, including one matching an
+          // older example: content alone cannot prove it was never
+          // edited/moved and reverted. Such cards are labelled in
+          // the UI/export; deletion is the user's explicit action.
           return parsed;
         }
       }
@@ -115,7 +119,8 @@ export class AppFlowyManager {
   exportMarkdownTable(): string {
     let md = `| Title | Status | Priority | Due Date | Tags |\n| --- | --- | --- | --- | --- |\n`;
     for (const c of this.db.cards) {
-      md += `| ${c.title.replace(/\|/g, '-')} | ${c.status} | ${c.priority} | ${c.dueDate || 'N/A'} | ${c.tags.join(', ')} |\n`;
+      const label = matchesExampleCard(c) ? ' (matches an example card from an older build — kept, not deleted)' : '';
+      md += `| ${(c.title + label).replace(/\|/g, '-')} | ${c.status} | ${c.priority} | ${c.dueDate || 'N/A'} | ${c.tags.join(', ')} |\n`;
     }
     return md;
   }
@@ -168,6 +173,9 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
       for (const card of cards) {
         const cardEl = h('div', { class: 'appflowy-card', 'data-priority': card.priority });
         const cardTitle = h('strong', { class: 'appflowy-card-title', text: card.title });
+        const exampleLabel = matchesExampleCard(card)
+          ? h('p', { class: 'hint', text: 'Matches an example card from an older build — kept, not deleted. Delete it yourself if it is not yours.' })
+          : null;
         const cardDesc = card.description ? h('p', { class: 'hint', text: card.description }) : null;
         const priorityBadge = h('span', { class: `badge priority-${card.priority}`, text: card.priority.toUpperCase() });
         const tagsRow = h('div', { class: 'appflowy-card-tags' }, ...card.tags.map(t => h('span', { class: 'tag-chip', text: '#' + t })));
@@ -208,7 +216,7 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
         });
 
         const cardFooter = h('div', { class: 'appflowy-card-footer' }, priorityBadge, h('div', { class: 'row' }, moveBtn, deleteBtn));
-        cardEl.append(cardTitle, cardDesc || '', tagsRow, cardFooter);
+        cardEl.append(cardTitle, exampleLabel || '', cardDesc || '', tagsRow, cardFooter);
         cardsList.append(cardEl);
       }
 
@@ -235,7 +243,7 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
 
     for (const card of manager.getCards()) {
       const tr = h('tr');
-      const titleTd = h('td', { text: card.title });
+      const titleTd = h('td', { text: card.title + (matchesExampleCard(card) ? ' (matches an older example — kept, not deleted)' : '') });
       const statusTd = h('td', { text: card.status.replace('_', ' ') });
       const priorityTd = h('td', {}, h('span', { class: `badge priority-${card.priority}`, text: card.priority }));
       const dueTd = h('td', { text: card.dueDate || '—' });
@@ -313,11 +321,13 @@ const EXAMPLE_CARDS: readonly Omit<AppFlowyCard, 'createdAt' | 'updatedAt'>[] = 
   { id: 'card-3', title: 'Configure Cal.com appointment scheduler', description: 'Design visual calendar and slot generator desk.', status: 'todo', priority: 'medium', tags: ['calcom', 'scheduling'], dueDate: '2026-11-20' },
 ];
 
-/** True only for an example card exactly as older builds seeded it.
- * Every content field must match (timestamps were relative at seed
- * time, so they prove nothing): a card the user edited in any field,
- * or moved and moved back, is theirs and stays. */
-export function isUntouchedExampleCard(c: AppFlowyCard): boolean {
+/** True when a card's content exactly matches an example card older
+ * builds seeded. This does NOT prove it is untouched: timestamps
+ * were relative at seed time and are ignored here, so a card edited
+ * or moved and then returned to its original fields also matches.
+ * Provenance is ambiguous — use this only to label the card, never
+ * to delete or drop it from persisted data. */
+export function matchesExampleCard(c: AppFlowyCard): boolean {
   return EXAMPLE_CARDS.some((e) => e.id === c?.id
     && e.title === c.title
     && e.description === c.description
@@ -328,3 +338,6 @@ export function isUntouchedExampleCard(c: AppFlowyCard): boolean {
     && e.tags.length === c.tags.length
     && e.tags.every((t, i) => t === c.tags[i]));
 }
+
+/** @deprecated Misleading name: a match does not prove untouched. Use matchesExampleCard; label only, never delete on it. */
+export const isUntouchedExampleCard = matchesExampleCard;

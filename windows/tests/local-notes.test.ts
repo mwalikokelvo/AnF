@@ -6,8 +6,8 @@ import {
   scanPileItems, type LocalNote,
 } from '../src/workspace/local-notes.js';
 import { detectForgotten, morningDigest } from '../src/workspace/watch-desk.js';
-import { AppFlowyManager, isUntouchedExampleCard } from '../src/workspace/appflowy-workspace.js';
-import { ChatwootInboxManager, EXAMPLE_CONVERSATIONS, isUntouchedExample } from '../src/workspace/chatwoot-inbox.js';
+import { AppFlowyManager, matchesExampleCard } from '../src/workspace/appflowy-workspace.js';
+import { ChatwootInboxManager, EXAMPLE_CONVERSATIONS, matchesExampleConversation } from '../src/workspace/chatwoot-inbox.js';
 
 const NOW = '2026-12-26T08:00:00Z';
 const notes: LocalNote[] = [
@@ -125,37 +125,114 @@ describe('local notes records (real, passed in)', () => {
   });
 });
 
-describe('seeded dashboard data removed', () => {
-  test('support inbox starts empty; untouched examples recognised, edited ones kept', () => {
-    assert.deepEqual(new ChatwootInboxManager().listConversations(), []);
+describe('legacy example-matching records: preserved and labelled, never auto-deleted', () => {
+  // Synthetic storage only; no real records are touched.
+  const withStorage = (initial: Record<string, string>, fn: (store: Map<string, string>) => void) => {
+    const store = new Map(Object.entries(initial));
+    const g = globalThis as { localStorage?: unknown };
+    const prev = g.localStorage;
+    g.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+    try { fn(store); } finally {
+      if (prev === undefined) delete g.localStorage; else g.localStorage = prev;
+    }
+  };
+
+  test('support inbox: fresh empty; exact-match legacy thread survives unrelated save/reopen, edit/revert and status move/back', () => {
     const seed = EXAMPLE_CONVERSATIONS[0];
-    assert.equal(isUntouchedExample(structuredClone(seed)), true);
+    assert.equal(matchesExampleConversation(structuredClone(seed)), true);
     const replied = structuredClone(seed);
     replied.messages.push({ id: 'm9', sender: 'agent', senderName: 'Me', text: 'Hi', timestamp: NOW });
-    assert.equal(isUntouchedExample(replied), false);
+    assert.equal(matchesExampleConversation(replied), false);
     const retagged = structuredClone(seed);
     retagged.tags = ['mine'];
-    assert.equal(isUntouchedExample(retagged), false);
-    const renamed = structuredClone(seed);
-    renamed.messages[0].senderName = 'Me';
-    assert.equal(isUntouchedExample(renamed), false);
+    assert.equal(matchesExampleConversation(retagged), false);
+
+    withStorage({}, (store) => {
+      assert.deepEqual(new ChatwootInboxManager().listConversations(), []);
+      assert.equal(store.has('anf-chatwoot-inbox-data'), false, 'fresh install seeds nothing');
+    });
+
+    // Stored record edited then returned to its original fields: it
+    // matches the example exactly, so provenance is ambiguous.
+    const reverted = structuredClone(seed);
+    reverted.subject = 'Mine for a while';
+    reverted.tags = ['mine'];
+    reverted.subject = seed.subject;
+    reverted.tags = [...seed.tags];
+    assert.equal(matchesExampleConversation(reverted), true);
+
+    withStorage({ 'anf-chatwoot-inbox-data': JSON.stringify([reverted]) }, () => {
+      const mgr = new ChatwootInboxManager();
+      assert.deepEqual(mgr.listConversations().map((c) => c.id), ['cw-101'], 'exact match is preserved, not filtered on load');
+      assert.match(mgr.exportToMarkdown('cw-101'), /Matches an example thread from an older build — kept, not deleted/);
+      // Unrelated save must not overwrite storage without it.
+      mgr.createConversation({ contactName: 'Synthetic Person', subject: 'Unrelated synthetic', initialMessage: 'Hello' });
+      const reopened = new ChatwootInboxManager();
+      assert.ok(reopened.getConversation('cw-101'), 'survives unrelated save + reopen');
+      assert.equal(reopened.listConversations().length, 2);
+      // Status move and back, then another unrelated save/reopen.
+      reopened.updateStatus('cw-101', 'resolved');
+      reopened.updateStatus('cw-101', 'open');
+      reopened.createConversation({ contactName: 'Synthetic Two', subject: 'Another unrelated', initialMessage: 'Hi' });
+      const again = new ChatwootInboxManager();
+      assert.ok(again.getConversation('cw-101'), 'survives status move/back + unrelated save + reopen');
+      // Only the user's explicit delete removes it.
+      assert.equal(again.deleteConversation('cw-101'), true);
+      assert.equal(again.deleteConversation('cw-101'), false);
+      assert.equal(new ChatwootInboxManager().getConversation('cw-101'), undefined);
+      assert.equal(new ChatwootInboxManager().listConversations().length, 2, 'unrelated threads remain');
+    });
   });
 
-  test('local board starts empty; untouched example cards recognised', () => {
-    assert.deepEqual(new AppFlowyManager().getCards(), []);
+  test('local board: fresh empty; exact-match legacy card survives unrelated save/reopen, edit/revert and move/back', () => {
     const seedCard = {
       id: 'card-1', title: 'Architect offline-first studio pipeline',
       description: 'Ensure all media processing stays private and local on device.',
       status: 'done' as const, priority: 'urgent' as const,
       tags: ['architecture', 'security'], dueDate: '2026-11-15',
-      createdAt: 0, updatedAt: 0,
+      createdAt: 1000, updatedAt: 1000,
     };
-    assert.equal(isUntouchedExampleCard(seedCard), true);
-    // Any edit — description, priority, tags, due date — keeps the card.
-    assert.equal(isUntouchedExampleCard({ ...seedCard, description: 'Mine' }), false);
-    assert.equal(isUntouchedExampleCard({ ...seedCard, priority: 'low' }), false);
-    assert.equal(isUntouchedExampleCard({ ...seedCard, tags: [] }), false);
-    assert.equal(isUntouchedExampleCard({ ...seedCard, dueDate: '2027-01-01' }), false);
-    assert.equal(isUntouchedExampleCard({ ...seedCard, title: 'My own card' }), false);
+    assert.equal(matchesExampleCard(seedCard), true);
+    assert.equal(matchesExampleCard({ ...seedCard, description: 'Mine' }), false);
+    assert.equal(matchesExampleCard({ ...seedCard, priority: 'low' }), false);
+    assert.equal(matchesExampleCard({ ...seedCard, tags: [] }), false);
+    assert.equal(matchesExampleCard({ ...seedCard, dueDate: '2027-01-01' }), false);
+    assert.equal(matchesExampleCard({ ...seedCard, title: 'My own card' }), false);
+
+    withStorage({}, (store) => {
+      assert.deepEqual(new AppFlowyManager().getCards(), []);
+      assert.equal(store.has('anf-appflowy-board'), false, 'fresh install seeds nothing');
+    });
+
+    const db = { id: 'appflowy-default', name: 'Project Workspace', cards: [seedCard] };
+    withStorage({ 'anf-appflowy-board': JSON.stringify(db) }, () => {
+      const mgr = new AppFlowyManager();
+      assert.deepEqual(mgr.getCards().map((c) => c.id), ['card-1'], 'exact match is preserved, not filtered on load');
+      assert.match(mgr.exportMarkdownTable(), /matches an example card from an older build — kept, not deleted/);
+      // Unrelated save must not overwrite storage without it.
+      mgr.addCard({ title: 'Unrelated synthetic card', status: 'todo', priority: 'medium', tags: [] });
+      const reopened = new AppFlowyManager();
+      assert.ok(reopened.getCards().some((c) => c.id === 'card-1'), 'survives unrelated save + reopen');
+      // Edit and revert (updatedAt changes; content matches again),
+      // then move and move back: still ambiguous, still preserved.
+      reopened.updateCard('card-1', { description: 'Mine for a while' });
+      reopened.updateCard('card-1', { description: seedCard.description });
+      reopened.moveCard('card-1', 'todo');
+      reopened.moveCard('card-1', 'done');
+      const edited = reopened.getCards().find((c) => c.id === 'card-1')!;
+      assert.equal(matchesExampleCard(edited), true, 'edit/revert + move/back still matches: label only, never delete');
+      reopened.addCard({ title: 'Second unrelated synthetic', status: 'todo', priority: 'low', tags: [] });
+      const again = new AppFlowyManager();
+      assert.ok(again.getCards().some((c) => c.id === 'card-1'), 'survives edit/revert + move/back + unrelated save + reopen');
+      assert.equal(again.getCards().length, 3);
+      // Only the user's explicit delete removes it.
+      assert.equal(again.deleteCard('card-1'), true);
+      assert.ok(!new AppFlowyManager().getCards().some((c) => c.id === 'card-1'));
+      assert.equal(new AppFlowyManager().getCards().length, 2, 'unrelated cards remain');
+    });
   });
 });
