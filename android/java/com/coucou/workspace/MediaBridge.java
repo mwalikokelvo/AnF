@@ -1,6 +1,12 @@
 package com.coucou.workspace;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.ContentUris;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.os.Build;
+import android.provider.MediaStore;
 import android.content.ComponentName;
 import android.net.Uri;
 import android.util.Base64;
@@ -41,7 +47,9 @@ final class MediaBridge {
       try{
         if(closed)return;
         JSONObject data=new JSONObject(json);
-        if(operation.startsWith("import_")){
+        if(operation.startsWith("library_")){
+          reply.send(request,library(operation).toString(),"");
+        }else if(operation.startsWith("import_")){
           try{reply.send(request,importFile(operation,data).toString(),"");}
           catch(Exception e){if(data.optString("track").equals(importId))abortImport();throw e;}
         }else{
@@ -56,6 +64,34 @@ final class MediaBridge {
       }catch(Exception e){reply.send(request,"","Audio action failed. Check storage, file size and format, or try again after the player starts. Originals are unchanged.");}
       finally{if(!handedOff)pending.decrementAndGet();}
     });}catch(RejectedExecutionException e){pending.decrementAndGet();reply.send(request,"","Audio is closing.");}
+  }
+  private boolean libraryPermission(){
+    String permission=Build.VERSION.SDK_INT>=33?Manifest.permission.READ_MEDIA_AUDIO:Manifest.permission.READ_EXTERNAL_STORAGE;
+    return activity.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;
+  }
+  private JSONObject library(String operation)throws Exception{
+    if(operation.equals("library_permission")){
+      ArrayList<String> wanted=new ArrayList<>();
+      wanted.add(Build.VERSION.SDK_INT>=33?Manifest.permission.READ_MEDIA_AUDIO:Manifest.permission.READ_EXTERNAL_STORAGE);
+      if(Build.VERSION.SDK_INT>=33)wanted.add(Manifest.permission.POST_NOTIFICATIONS);
+      activity.runOnUiThread(()->activity.requestPermissions(wanted.toArray(new String[0]),41));
+      return new JSONObject().put("requested",true).put("permission",libraryPermission());
+    }
+    if(!operation.equals("library_list"))throw new IOException("Unknown library action");
+    if(!libraryPermission())return new JSONObject().put("permission",false).put("items",new JSONArray());
+    JSONArray items=new JSONArray();
+    String[] projection={MediaStore.Audio.Media._ID,MediaStore.Audio.Media.TITLE,MediaStore.Audio.Media.ARTIST,MediaStore.Audio.Media.ALBUM,MediaStore.Audio.Media.DURATION};
+    try(Cursor cursor=activity.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,projection,
+        MediaStore.Audio.Media.IS_MUSIC+"!=0",null,MediaStore.Audio.Media.TITLE+" COLLATE NOCASE ASC")){
+      if(cursor!=null)while(cursor.moveToNext()&&items.length()<1000){
+        String title=cursor.getString(1);if(title==null||title.trim().isEmpty())continue;
+        items.put(new JSONObject().put("id",cursor.getLong(0)).put("title",title)
+          .put("artist",cursor.isNull(2)?"":cursor.getString(2))
+          .put("album",cursor.isNull(3)?"":cursor.getString(3))
+          .put("duration",Math.max(0,cursor.getLong(4))));
+      }
+    }
+    return new JSONObject().put("permission",true).put("items",items);
   }
   private synchronized JSONObject importFile(String operation,JSONObject data)throws Exception{
     String track=id(data);
@@ -86,11 +122,23 @@ final class MediaBridge {
         queue.add(new MediaItem.Builder().setMediaId(track).setUri(Uri.fromFile(file)).setMediaMetadata(metadata).build());
       }
       player.setMediaItems(queue);player.setRepeatMode(data.optString("repeat","off").equals("all")?Player.REPEAT_MODE_ALL:data.optString("repeat","off").equals("track")?Player.REPEAT_MODE_ONE:Player.REPEAT_MODE_OFF);player.prepare();player.play();
+    }else if(operation.equals("queue_phone")){
+      JSONArray items=data.getJSONArray("items");if(items.length()<1||items.length()>500)throw new IOException("Invalid queue size");
+      int index=Math.max(0,Math.min(items.length()-1,data.optInt("index",0)));
+      ArrayList<MediaItem> queue=new ArrayList<>();
+      for(int i=0;i<items.length();i++){JSONObject item=items.getJSONObject(i);long mediaId=item.getLong("id");if(mediaId<1)throw new IOException("Invalid phone track");
+        String title=item.optString("title","Audio");if(title.length()>160)title=title.substring(0,160);
+        MediaMetadata metadata=new MediaMetadata.Builder().setTitle(title).setArtist(item.optString("artist","")).setAlbumTitle(item.optString("album","")).build();
+        queue.add(new MediaItem.Builder().setMediaId("phone:"+mediaId)
+          .setUri(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,mediaId))
+          .setMediaMetadata(metadata).build());
+      }
+      player.setMediaItems(queue,index,0);player.prepare();player.play();
     }else if(operation.equals("play_remote")){String url=data.getString("url");if(!url.startsWith("https://")||url.length()>2000||url.contains("@"))throw new IOException("Only https audio");String title=data.optString("title","Podcast");if(title.length()>160)title=title.substring(0,160);MediaMetadata metadata=new MediaMetadata.Builder().setTitle(title).setArtist(data.optString("artist","")).build();player.setMediaItem(new MediaItem.Builder().setUri(Uri.parse(url)).setMediaMetadata(metadata).build());double positionSec=data.optDouble("position",0.0);if(positionSec>0)player.seekTo((long)(positionSec*1000));player.prepare();player.play();
     }else if(operation.equals("clear")){
       if(output!=null)throw new IOException("Finish the active import first");player.stop();player.clearMediaItems();File[] copies=folder.listFiles();if(copies!=null)for(File copy:copies){if(copy.isFile()&&copy.getName().matches("[a-zA-Z0-9-]{1,110}\\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|aif|aiff|amr|alac|part)")&&!copy.delete())throw new IOException("Could not remove a background copy");}
     }else if(operation.equals("play"))player.play();else if(operation.equals("pause"))player.pause();else if(operation.equals("next"))player.seekToNextMediaItem();else if(operation.equals("previous"))player.seekToPreviousMediaItem();else if(operation.equals("seek")){long position=data.getLong("position");if(position<0||position>86_400_000)throw new IOException("Invalid position");player.seekTo(position);}else if(operation.equals("stop")){player.stop();player.clearMediaItems();}else if(!operation.equals("status"))throw new IOException("Unknown media action");
-    MediaItem item=player.getCurrentMediaItem();return new JSONObject().put("title",item==null?"":String.valueOf(item.mediaMetadata.title)).put("position",Math.max(0,player.getCurrentPosition())).put("duration",Math.max(0,player.getDuration())).put("playing",player.getPlayWhenReady()).put("count",player.getMediaItemCount()).put("error",player.getPlayerError()!=null);
+    MediaItem item=player.getCurrentMediaItem();return new JSONObject().put("title",item==null?"":String.valueOf(item.mediaMetadata.title)).put("position",Math.max(0,player.getCurrentPosition())).put("duration",Math.max(0,player.getDuration())).put("playing",player.getPlayWhenReady()).put("count",player.getMediaItemCount()).put("index",player.getCurrentMediaItemIndex()).put("error",player.getPlayerError()!=null);
   }
   void close(){closed=true;worker.execute(this::abortImport);worker.shutdown();MediaController.releaseFuture(controller);}
 }
