@@ -18,6 +18,10 @@ public class MainActivity extends Activity {
   private VaultRepository vault;
   private MediaBridge media;
   private AddonsBridge addons;
+  private PhoneBrain brain;
+  private void brainResult(String id,String json,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainResult && window.anfBrainResult("+JSONObject.quote(id)+","+JSONObject.quote(json)+","+JSONObject.quote(error)+")",null);});}
+  private void brainProgress(String id,String json){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainProgress && window.anfBrainProgress("+JSONObject.quote(id)+","+JSONObject.quote(json)+")",null);});}
+  private void brainToken(String id,String text){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainToken && window.anfBrainToken("+JSONObject.quote(id)+","+JSONObject.quote(text)+")",null);});}
   private void addonResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfAddonResult && window.anfAddonResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
   private void mediaResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouMediaResult && window.coucouMediaResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
   private final java.util.concurrent.ExecutorService vaultWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -40,6 +44,12 @@ public class MainActivity extends Activity {
     web=new WebView(this);setContentView(web);
     media=new MediaBridge(this,this::mediaResult);
     addons=new AddonsBridge(new java.io.File(getFilesDir(),"addons/themes"),this::addonResult);
+    brain=new PhoneBrain(this,new PhoneBrain.Events(){
+      public void result(String id,String json,String error){brainResult(id,json,error);}
+      public void progress(String id,String json){brainProgress(id,json);}
+      public void token(String id,String text){brainToken(id,text);}
+      public void stopSpeech(){runOnUiThread(()->{if(speech!=null)speech.stop();});}
+    });
     web.setOnApplyWindowInsetsListener((v,insets)->{
       if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);boolean shown=insets.isVisible(android.view.WindowInsets.Type.ime());web.evaluateJavascript("window.nativeKeyboard && window.nativeKeyboard("+shown+")",null);}
       else v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;
@@ -208,6 +218,12 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void speakPart(String text,float rate,String id){if(text.length()>2000||id.length()>30)return;runOnUiThread(()->{if(!speechReady){speechError(id);return;}speech.stop();speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));if(speech.speak(text,TextToSpeech.QUEUE_FLUSH,null,id)==TextToSpeech.ERROR)speechError(id);});}
     @JavascriptInterface public String voicesJson(){if(!speechReady||speech.getVoices()==null)return "[]";org.json.JSONArray out=new org.json.JSONArray();for(android.speech.tts.Voice v:speech.getVoices()){try{org.json.JSONObject o=new org.json.JSONObject();o.put("name",v.getName());o.put("locale",v.getLocale()==null?"":v.getLocale().toLanguageTag());out.put(o);}catch(Exception ignored){}}return out.toString();}
     @JavascriptInterface public void setVoice(String name,float pitch){speechPitch=Math.max(.5f,Math.min(2f,pitch));runOnUiThread(()->{if(!speechReady)return;speech.setPitch(speechPitch);if(name!=null&&!name.isEmpty()&&speech.getVoices()!=null){for(android.speech.tts.Voice v:speech.getVoices()){if(name.equals(v.getName())){speech.setVoice(v);break;}}}});}
+    @JavascriptInterface public String brainStatus(){return brain==null?"{\"available\":false,\"state\":\"none\",\"models\":[],\"readyModel\":null}":brain.statusJson();}
+    @JavascriptInterface public void brainDownload(String id,String modelId){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;brain.download(id,modelId);}
+    @JavascriptInterface public void brainAsk(String id,String prompt){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;brain.ask(id,prompt);}
+    @JavascriptInterface public void brainCancel(){if(brain!=null)brain.cancel();}
+    @JavascriptInterface public void brainDelete(String id,String modelId){if(id==null||!id.matches("[0-9]{1,12}")||brain==null)return;brain.delete(id,modelId);}
+    @JavascriptInterface public void speakQueued(String text){if(text==null||text.length()>2000)return;runOnUiThread(()->{if(!speechReady)return;speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());});}
     @JavascriptInterface public void haptic(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));}
     @JavascriptInterface public void stopSpeaking(){runOnUiThread(()->speech.stop());}
   }
@@ -222,5 +238,5 @@ public class MainActivity extends Activity {
     }
     if(request==2){byte[] bytes=exportBytes;exportBytes=null;if(result==RESULT_OK&&data!=null&&bytes!=null){new Thread(()->{try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException();out.write(bytes);notice("Export saved.");}catch(Exception e){notice("Could not save this export.");}}).start();}else notice("Export cancelled.");}
   }
-  @Override protected void onDestroy(){closing=true;if(media!=null)media.close();if(addons!=null)addons.close();vaultWorker.shutdown();if(picker!=null)picker.onReceiveValue(null);if(speech!=null){speech.stop();speech.shutdown();}if(web!=null)web.destroy();super.onDestroy();}
+  @Override protected void onDestroy(){closing=true;if(brain!=null)brain.close();if(media!=null)media.close();if(addons!=null)addons.close();vaultWorker.shutdown();if(picker!=null)picker.onReceiveValue(null);if(speech!=null){speech.stop();speech.shutdown();}if(web!=null)web.destroy();super.onDestroy();}
 }

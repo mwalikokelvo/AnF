@@ -85,6 +85,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/addon-check" android/java/com/coucou/workspace/AddonRules.java android/java-test/com/coucou/workspace/AddonRulesCheck.java
           java -cp "$RUNNER_TEMP/addon-check" com.coucou.workspace.AddonRulesCheck
+      - name: Phone brain rules (Java)
+        run: |
+          javac -d "$RUNNER_TEMP/brain-check" android/java/com/coucou/workspace/PhoneBrainRules.java android/java-test/com/coucou/workspace/PhoneBrainCheck.java
+          java -cp "$RUNNER_TEMP/brain-check" com.coucou.workspace.PhoneBrainCheck
       - name: Build installed-release instrumentation tests
         if: github.event_name == 'workflow_dispatch' && (inputs.baseline_run != '' || inputs.baseline_archive == 'legacy-0.1.22')
         working-directory: android

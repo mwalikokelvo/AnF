@@ -34,7 +34,8 @@ for filename in sys.argv[1:]:
     with zipfile.ZipFile(filename) as apk:
         names = set(apk.namelist())
         for name in ['index.html', 'main.js', 'main.css', 'pdf.worker.mjs',
-                     'THIRD-PARTY-LICENSES.txt', 'THIRD-PARTY-STORAGE-LICENSES.txt']:
+                     'THIRD-PARTY-LICENSES.txt', 'THIRD-PARTY-STORAGE-LICENSES.txt',
+                     'THIRD-PARTY-PHONE-BRAIN-LICENSES.txt']:
             route = 'assets/web/' + name
             if route not in names or not apk.getinfo(route).file_size:
                 raise SystemExit(f'Missing native WebView asset: {route} in {filename}')
