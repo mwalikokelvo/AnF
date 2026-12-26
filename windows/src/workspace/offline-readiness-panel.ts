@@ -3,6 +3,7 @@ import {
   PILLARS, loadReadiness, planKit, renderKitText, saveReadiness, summarize,
   type PillarStatus, type ReadinessState,
 } from '../../../shared/domain/offline-readiness';
+import {renderFreeHostText, type HostJob} from '../../../shared/domain/free-host-fit';
 
 // Offline readiness kit panel: plan the five offline pillars (knowledge,
 // on-device AI, maps, translate, mesh messaging) plus power against the
@@ -64,6 +65,18 @@ export function createOfflineReadinessPanel() {
       preview.hidden = false;
     }});
 
+  const jobSelect = h('select', {'aria-label': 'Free-host job'},
+    h('option', {value: 'always-on', text: 'Always-on host'}),
+    h('option', {value: 'burst', text: 'Burst sandbox (builds, models)'}),
+    h('option', {value: 'small-service', text: 'Small always-on service'}));
+  const hostOut = h('pre', {class: 'free-host-fit-preview',
+    style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
+  const refreshHost = () => {
+    hostOut.textContent = renderFreeHostText(jobSelect.value as HostJob);
+  };
+  jobSelect.addEventListener('change', refreshHost);
+  refreshHost();
+
   refresh();
   return h('details', {class: 'offline-readiness-panel'},
     h('summary', {text: 'OFFLINE READINESS KIT — if the internet goes down tomorrow'}),
@@ -77,5 +90,11 @@ export function createOfflineReadinessPanel() {
     status,
     rows,
     h('div', {class: 'row'}, exportBtn),
-    preview);
+    preview,
+    h('p', {class: 'hint', text:
+      'Free-host fit: "free VPS" offers quote RAM and CPUs; the card gate, ' +
+      'run cap, idle pause and CPU throttling decide if one can host ' +
+      'anything always-on. Checked figures, re-check before signing up.'}),
+    h('label', {}, 'Job ', jobSelect),
+    hostOut);
 }
