@@ -74,3 +74,16 @@
 .pile-summary{font-weight:600}
 .pile-move{max-width:100%;padding:6px 8px;border-radius:8px;background:var(--surface,#141f23);border:1px solid var(--line,#28373b);color:var(--ink,#fff)}
 @media(max-width:768px){.pile-board{grid-template-columns:1fr}}
+
+/* Mobile home: cards and the habits grid must fit the phone width instead
+   of overlapping or clipping. */
+.dashboard{min-width:0;overflow-wrap:anywhere}
+.dashboard .resume-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.dashboard .resume-card{min-width:0;overflow-wrap:anywhere}
+.dashboard .habit-matrix{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;overflow:visible}
+.dashboard .habit-matrix>div{min-width:0}
+.dashboard .habit-matrix label{display:flex;gap:4px;align-items:center;min-height:48px;overflow-wrap:anywhere}
+@media(max-width:600px){
+  .dashboard .habit-matrix{padding:12px 8px}
+  .dashboard .dashboard-kanban,.dashboard .companion-grid,.dashboard .pile-board{grid-template-columns:1fr}
+}
