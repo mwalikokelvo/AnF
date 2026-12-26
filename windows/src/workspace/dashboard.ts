@@ -7,6 +7,7 @@ import {createWikiPreviewPanel} from './wiki-preview-panel';
 import {createWritingIntegrityPanel} from './writing-integrity-panel';
 import {createAiConsentPanel} from './ai-consent-panel';
 import {createResearchLoopPanel} from './research-loop-panel';
+import {createSelfHostStarterPanel} from './self-host-starter-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {PomodoroSession, playChime} from './pomodoro';
@@ -591,6 +592,7 @@ export function createDashboard(a:Adapter){
     createWritingIntegrityPanel((md)=>a.capture(md),a.notify),
     createAiConsentPanel((md)=>a.capture(md),a.notify),
     createResearchLoopPanel((md)=>a.capture(md),a.notify),
+    createSelfHostStarterPanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify),
     createWatchDeskPanel((md)=>a.capture(md),a.notify),
     taskDrawer
