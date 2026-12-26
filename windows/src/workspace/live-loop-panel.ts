@@ -14,6 +14,7 @@ export function createLiveLoopPanel(
 ) {
   let plan: LivePlan | null = null;
   let stop = false;
+  let running = false;
   const status = h('p', {class: 'hint', role: 'status',
     text: 'One intent, planned in the open. Safe steps run on your tap; send/delete always pause for approval.'});
   const context = h('input', {'aria-label': 'Current item this refers to',
@@ -22,7 +23,11 @@ export function createLiveLoopPanel(
   const intent = h('textarea', {'aria-label': 'What do you want done?', rows: 2,
     maxlength: 500, style: 'width:100%',
     placeholder: 'e.g. Draft an email to Andrew and make the subject Skydive'});
+  const source = h('textarea', {'aria-label': 'Source text for a list', rows: 2,
+    maxlength: 4000, style: 'width:100%',
+    placeholder: 'Paste source text here for "make it a list"'});
   const correction = h('input', {'aria-label': 'Correction', maxlength: 200,
+    'data-keep-enabled': 'true',
     placeholder: 'Correct it: "make the subject …" or "stop"', style: 'width:100%'});
   const stepsBox = h('div', {});
 
@@ -39,11 +44,12 @@ export function createLiveLoopPanel(
 
   const planBtn = h('button', {text: 'Plan it', onclick: () => {
     stop = false;
-    plan = planIntent(intent.value, {currentTitle: context.value || undefined});
+    plan = planIntent(intent.value, {currentTitle: context.value || undefined,
+      currentText: source.value || undefined});
     render();
     status.textContent = `${plan.steps.length} step(s) planned. Nothing has run yet.`;
   }});
-  const correctBtn = h('button', {text: 'Apply correction', onclick: () => {
+  const correctBtn = h('button', {text: 'Apply correction', 'data-keep-enabled': 'true', onclick: () => {
     if (!plan) { status.textContent = 'Plan something first.'; return; }
     status.textContent = applyCorrection(plan, correction.value);
     correction.value = '';
@@ -51,7 +57,9 @@ export function createLiveLoopPanel(
   }});
   const runBtn = h('button', {text: 'Run safe steps', onclick: async () => {
     if (!plan) { status.textContent = 'Plan something first.'; return; }
-    stop = false;
+    if (running) { status.textContent = 'Already running — Stop first.'; return; }
+    running = true; stop = false;
+    try {
     const save = async (detail: string) => { await capture(detail); };
     await runPlan(plan, {
       captureNote: save, draftMessage: save, moveTask: save, extractList: save,
@@ -61,8 +69,9 @@ export function createLiveLoopPanel(
     status.textContent = paused
       ? `Safe steps done. ${paused} risky step(s) paused — approval is yours, in the owning app.`
       : 'Done. Receipt below can save to today\'s log.';
+    } finally { running = false; }
   }});
-  const stopBtn = h('button', {text: 'Stop', onclick: () => {
+  const stopBtn = h('button', {text: 'Stop', 'data-keep-enabled': 'true', onclick: () => {
     stop = true;
     if (plan) status.textContent = applyCorrection(plan, 'stop');
     render();
@@ -77,6 +86,6 @@ export function createLiveLoopPanel(
     h('h3', {text: 'Live loop — say it, see the plan, correct it'}),
     status, context, intent,
     h('div', {class: 'row'}, planBtn, runBtn, stopBtn),
-    stepsBox, correction,
+    stepsBox, source, correction,
     h('div', {class: 'row'}, correctBtn, receiptBtn));
 }
