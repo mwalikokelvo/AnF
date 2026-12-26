@@ -1,6 +1,6 @@
 import {h} from '../views/dom';
 import {
-  DOC_CHECKS, PACKET_LABEL, PACKET_SECTIONS, completeness, deletePacket,
+  DOC_CHECKS, PACKET_LABEL, PACKET_SECTIONS, completeness, deletePacket, renderPacketPages,
   emptyPacket, loadPacket, packetProgress, renderPacketText, savePacket,
   type DocStatus, type PacketAnswers,
 } from '../../../shared/domain/just-in-case-packet';
@@ -10,8 +10,9 @@ import {
 // to a model, or uploaded; export/print happens only on the user's tap.
 // Locator/checklist only — no legal drafting or advice.
 export function createJustInCasePanel() {
-  let packet: PacketAnswers = loadPacket(localStorage);
-  const chosen = new Set(PACKET_SECTIONS.map((s) => s.id));
+  let packet: PacketAnswers;
+  try { packet = loadPacket(localStorage); } catch { packet = emptyPacket(); }
+  const chosen = new Set<string>(); // nothing pre-shared; user picks sections
   const status = h('p', {class: 'hint', role: 'status'});
   const preview = h('pre', {class: 'just-in-case-preview', hidden: true,
     style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
@@ -20,14 +21,17 @@ export function createJustInCasePanel() {
   const refreshStatus = () => {
     const p = packetProgress(packet);
     const docs = completeness(packet);
-    const present = docs.filter((d) => d.status === 'present').length;
+    const present = docs.filter((d) => d.status === 'present' && d.location.trim()).length;
     status.textContent =
       `${p.answered}/${p.total} questions answered · ${present}/${docs.length} ` +
-      `documents located. Answers stay on this device; nothing is synced or ` +
-      `sent to a model. ${PACKET_LABEL}.`;
+      `documents present with a location. Answers stay on this device; ` +
+      `nothing is synced or sent to a model. ${PACKET_LABEL}.`;
   };
 
-  const persist = () => { savePacket(localStorage, packet); refreshStatus(); };
+  const persist = () => {
+    try { savePacket(localStorage, packet); refreshStatus(); }
+    catch { status.textContent = 'Could not save on this device (storage full or blocked). Answers are not saved.'; }
+  };
 
   function renderFields() {
     fields.replaceChildren();
@@ -81,7 +85,7 @@ export function createJustInCasePanel() {
   }
 
   const showPreview = () => {
-    const text = renderPacketText(packet, [...chosen]);
+    const text = renderPacketText(packet, [...chosen], new Date().toLocaleDateString());
     preview.textContent = text || 'Choose at least one section to include.';
     preview.hidden = false;
     return text;
@@ -95,11 +99,16 @@ export function createJustInCasePanel() {
       if (!text) return;
       const win = window.open('', '_blank');
       if (!win) { status.textContent = 'Print window blocked; use Export instead.'; return; }
-      const pre = win.document.createElement('pre');
-      pre.style.whiteSpace = 'pre-wrap';
-      pre.textContent = text;
+      const style = win.document.createElement('style');
+      style.textContent = 'pre{white-space:pre-wrap;break-after:page}';
+      win.document.head.append(style);
+      for (const page of renderPacketPages(packet, [...chosen],
+          new Date().toLocaleDateString())) {
+        const pre = win.document.createElement('pre');
+        pre.textContent = page;
+        win.document.body.append(pre);
+      }
       win.document.title = 'Just in case packet';
-      win.document.body.append(pre);
       win.focus();
       win.print();
     }});
@@ -110,25 +119,37 @@ export function createJustInCasePanel() {
       const url = URL.createObjectURL(
         new Blob([text], {type: 'text/plain;charset=utf-8'}));
       const a = h('a', {href: url, download: 'just-in-case-packet.txt'});
+      document.body.append(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
     }});
+  let deleteArmed = false;
   const deleteBtn = h('button', {type: 'button', text: 'Delete my answers',
     onclick: () => {
-      deletePacket(localStorage);
+      if (!deleteArmed) {
+        deleteArmed = true;
+        deleteBtn.textContent = 'Tap again to permanently delete';
+        return;
+      }
+      deleteArmed = false;
+      deleteBtn.textContent = 'Delete my answers';
+      try { deletePacket(localStorage); } catch { /* already gone/blocked */ }
       packet = emptyPacket();
+      preview.textContent = '';
       preview.hidden = true;
       renderFields();
       status.textContent = 'Answers deleted from this device.';
     }});
 
   renderFields();
-  return h('div', {class: 'just-in-case-panel'},
-    h('span', {class: 'eyebrow', text: 'JUST IN CASE PACKET'}),
+  return h('details', {class: 'just-in-case-panel'},
+    h('summary', {text: 'JUST IN CASE PACKET — locator/checklist, local only'}),
     h('p', {class: 'hint', text:
       'Answer a few questions so family can find people, things, and the ' +
       'original documents. This records where things are — it does not ' +
-      `draft legal documents. Every page is labelled: ${PACKET_LABEL}.`}),
+      'draft legal documents and is not legal advice. Every page is ' +
+      `labelled: ${PACKET_LABEL}.`}),
     status,
     fields,
     h('div', {class: 'row'}, previewBtn, printBtn, exportBtn, deleteBtn),

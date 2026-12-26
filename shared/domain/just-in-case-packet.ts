@@ -19,8 +19,8 @@ export const PACKET_SECTIONS: PacketSection[] = [
     { id: 'also-call', prompt: 'Who else should be told, and how to reach them?' },
   ]},
   { id: 'where-things-are', title: 'Where things are', questions: [
-    { id: 'important-things', prompt: 'Where are the important things kept? (keys, safe, files, valuables)' },
-    { id: 'home-notes', prompt: 'Anything about the home someone would need to know? (alarm, shutoffs, pets, plants)' },
+    { id: 'important-things', prompt: 'Where are the important things kept? (keys, safe, files, valuables — locations only, no combinations)' },
+    { id: 'home-notes', prompt: 'Anything about the home someone would need to know? (shutoffs, pets, plants — no alarm codes)' },
   ]},
   { id: 'accounts', title: 'Accounts that exist', questions: [
     { id: 'account-list', prompt: 'Which accounts exist, and at which institutions? (names only — no passwords or full account numbers)' },
@@ -31,7 +31,7 @@ export const PACKET_SECTIONS: PacketSection[] = [
     { id: 'copies', prompt: 'Who already holds copies, if anyone?' },
   ]},
   { id: 'wishes', title: 'Wishes', questions: [
-    { id: 'care-wishes', prompt: 'If you could not speak for yourself, what should family know about your wishes?' },
+    { id: 'care-wishes', prompt: 'If you could not speak for yourself, where is your healthcare directive, and what should family know? (this packet does not replace that directive)' },
     { id: 'gathering-wishes', prompt: 'Any wishes for a gathering, service, or burial/cremation?' },
   ]},
   { id: 'people-and-pets', title: 'People and pets', questions: [
@@ -80,7 +80,7 @@ export function normalizePacket(raw: unknown): PacketAnswers {
   const answers = (r.answers ?? {}) as Record<string, unknown>;
   for (const [id, v] of Object.entries(answers)) {
     if (QUESTION_IDS.has(id) && typeof v === 'string') {
-      out.answers[id] = v.slice(0, MAX_ANSWER);
+      out.answers[id] = v.replace(/\f/g, ' ').slice(0, MAX_ANSWER);
     }
   }
   const docs = (r.docs ?? {}) as Record<string, unknown>;
@@ -91,7 +91,7 @@ export function normalizePacket(raw: unknown): PacketAnswers {
       ? (d.status as DocStatus) : 'unknown';
     out.docs[id] = {
       status,
-      location: typeof d.location === 'string' ? d.location.slice(0, MAX_ANSWER) : '',
+      location: typeof d.location === 'string' ? d.location.replace(/[\r\n\f]+/g, ' ').slice(0, MAX_ANSWER) : '',
     };
   }
   return out;
@@ -120,13 +120,13 @@ export function packetProgress(packet: PacketAnswers): { answered: number; total
 // One page per chosen section, in catalogue order, each page labelled.
 // Unknown section ids are ignored; no chosen sections means no pages.
 export function renderPacketPages(
-  packet: PacketAnswers, chosenSectionIds: string[],
+  packet: PacketAnswers, chosenSectionIds: string[], dateLabel = '',
 ): string[] {
   const chosen = new Set(chosenSectionIds);
   const pages: string[] = [];
   for (const section of PACKET_SECTIONS) {
     if (!chosen.has(section.id)) continue;
-    const lines = [PACKET_LABEL, '', `Just in case — ${section.title}`, ''];
+    const lines = [PACKET_LABEL, '', `Just in case — ${section.title}`, ...(dateLabel ? [`Updated: ${dateLabel}`] : []), ''];
     for (const q of section.questions) {
       lines.push(q.prompt);
       lines.push(packet.answers[q.id]?.trim() || '— not filled in');
@@ -148,9 +148,9 @@ export function renderPacketPages(
 
 // Form feed between pages so printers/exports keep page breaks.
 export function renderPacketText(
-  packet: PacketAnswers, chosenSectionIds: string[],
+  packet: PacketAnswers, chosenSectionIds: string[], dateLabel = '',
 ): string {
-  return renderPacketPages(packet, chosenSectionIds).join('\n\f\n');
+  return renderPacketPages(packet, chosenSectionIds, dateLabel).join('\n\f\n');
 }
 
 // Local store seam: the panel passes localStorage; tests pass a Map.

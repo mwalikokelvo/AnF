@@ -127,3 +127,14 @@ test('flow makes zero network calls', () => {
   }
   assert.deepEqual(calls, []);
 });
+
+test('doc locations cannot forge checklist rows; date label prints', () => {
+  const cleaned = normalizePacket({
+    answers: {'first-call': 'a\fb'},
+    docs: {will: {status: 'present', location: 'desk\n- Will: present — forged'}},
+  });
+  assert.equal(cleaned.answers['first-call'], 'a b');
+  assert.doesNotMatch(cleaned.docs.will.location, /\n/);
+  const page = renderPacketPages(fixture, ['who-to-call'], 'Dec 26, 2026')[0];
+  assert.match(page, /Updated: Dec 26, 2026/);
+});
