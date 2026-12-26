@@ -15,7 +15,7 @@
  *   failure and never a fake AI result.
  */
 
-import { redactSecrets } from './security/secret-scanner';
+import { scanTextForSecrets } from './security/secret-scanner';
 
 export type Pile = 'needs-you' | 'worth-a-look' | 'low';
 export type PileKind = 'notification' | 'task' | 'message';
@@ -48,17 +48,18 @@ export interface SortedItem {
   why: string;
 }
 
-const SECRET = /(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+)/gi;
-/** Existing scanner first (known shapes incl. Google keys), then assignment-style. */
+// Best-effort recognized shapes; omit the whole value rather than retain
+// fragments of a credential or multiline key. This is not a safety guarantee.
+const SECRET = /(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|glpat-[A-Za-z0-9_-]{10,}|xox[baprs]-[A-Za-z0-9_-]{10,}|Bearer\s+[A-Za-z0-9._-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+)/i;
 export const redactPileSecrets = (text: string) =>
-  redactSecrets(text, Infinity).replace(SECRET, '[redacted]');
+  SECRET.test(text) || scanTextForSecrets(text, Infinity).length ? '[redacted]' : text;
 
 const URGENT = /\b(urgent|blocked|blocking|approve|approval|decide|decision needed|overdue|expires? today|action required|waiting on you)\b/i;
 const FYI = /\b(fyi|newsletter|digest|promo|promotion|no reply needed|for information|weekly roundup|sale ends)\b/i;
 const QUESTION = /\?\s*$|^(can|could|would|will|do|does|is|are|what|when|where|who|why|how)\b/i;
 
 const oneLine = (text: string, max = 110) => {
-  const clean = redactPileSecrets(text.replace(/\s+/g, ' ').trim());
+  const clean = redactPileSecrets(text).replace(/\s+/g, ' ').trim();
   const first = clean.split(/(?<=[.!?])\s/)[0] || clean;
   return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first;
 };
@@ -68,12 +69,13 @@ export function sortItem(item: PileItem, now = new Date()): SortedItem {
   const text = `${item.title} ${item.body ?? ''}`;
   const reasons: string[] = [];
   let score = 0;
+  let dueNow = false;
 
   const due = item.dueAt ? new Date(item.dueAt).getTime() : NaN;
   if (Number.isFinite(due)) {
     const hours = (due - now.getTime()) / 3_600_000;
-    if (hours < 0) { score += 3; reasons.push('it is overdue'); }
-    else if (hours <= 24) { score += 3; reasons.push('it is due within a day'); }
+    if (hours < 0) { dueNow = true; score += 3; reasons.push('it is overdue'); }
+    else if (hours <= 24) { dueNow = true; score += 3; reasons.push('it is due within a day'); }
     else if (hours <= 24 * 7) { score += 1; reasons.push('it is due this week'); }
   }
   if (URGENT.test(text)) { score += 2; reasons.push('it asks for a decision or says it is blocked/urgent'); }
@@ -84,7 +86,7 @@ export function sortItem(item: PileItem, now = new Date()): SortedItem {
   if (item.unread) { score += 1; reasons.push('it is unread'); }
   if (FYI.test(text)) { score -= 3; reasons.push('it reads as FYI / digest, no reply needed'); }
 
-  const pile: Pile = score >= 3 ? 'needs-you' : score >= 1 ? 'worth-a-look' : 'low';
+  const pile: Pile = dueNow || score >= 3 ? 'needs-you' : score >= 1 ? 'worth-a-look' : 'low';
   const why = reasons.length
     ? `Here because ${reasons.join('; ')}.`
     : 'Here because nothing in it asks for you, a reply, or a near deadline.';
@@ -124,7 +126,7 @@ export function proposeAction(sorted: SortedItem): ActionProposal {
 export function confirmAction(proposal: ActionProposal, confirmed: boolean): ActionProposal {
   if (!confirmed) throw new Error('Not confirmed — the draft stays a proposal and nothing happens.');
   if (proposal.status === 'confirmed') throw new Error('Already confirmed — refusing to apply it twice.');
-  return { ...proposal, status: 'confirmed', sourcePreserved: true };
+  return { ...proposal, draft: redactPileSecrets(proposal.draft), status: 'confirmed', sourcePreserved: true };
 }
 
 export type AiQuotaState = 'ready' | 'paused';
@@ -141,8 +143,8 @@ export class AiSummaryQuota {
   get state(): AiQuotaState { return this.used >= this.limit ? 'paused' : 'ready'; }
   banner(): string {
     return this.state === 'paused'
-      ? `AI summaries paused — quota used up (${this.used}/${this.limit}). Local piles and summaries keep working.`
-      : `AI summaries ready — ${this.limit - this.used} of ${this.limit} left. Local sorting never needs them.`;
+      ? `Demo counter paused (${this.used}/${this.limit}) — no AI provider is connected. Local piles and summaries keep working.`
+      : `Demo counter: ${this.limit - this.used} of ${this.limit} simulated slots left. No AI provider is connected.`;
   }
   /** Spend one AI summary, or report the pause honestly. Never fakes one. */
   spend(): { ok: boolean; state: AiQuotaState; message: string } {
