@@ -11,7 +11,7 @@
 import { h } from '../views/dom';
 import { EXAMPLE_BANNER, scanPileItems, type LocalNotesLoad } from './local-notes';
 import {
-  EXAMPLE_PILE_ITEMS, PILE_LABELS, confirmAction, movePile,
+  EXAMPLE_PILE_ITEMS, PILE_LABELS, confirmAction, movePile, redactPileSecrets,
   proposeAction, sortPiles, type ActionProposal, type Pile, type PileItem, type SortedItem,
 } from './pile-triage';
 
@@ -71,19 +71,20 @@ export function createPileTriagePanel(
   };
 
   const card = (s: SortedItem) => {
-    const move = h('select', { class: 'pile-move', 'aria-label': `Move “${s.item.title}” to another pile` },
+    const move = h('select', { class: 'pile-move', 'aria-label': `Move “${s.summary}” to another pile` },
       ...PILES.map((p) => h('option', { value: p, text: PILE_LABELS[p] })));
     move.value = s.pile;
     move.addEventListener('change', () => {
+      proposal = null; // a draft for the old arrangement is stale
       overrides.set(s.item.id, move.value as Pile);
       sorted = sorted.map((x) => (x.item.id === s.item.id ? movePile(x, move.value as Pile) : x));
-      status.textContent = 'Moved in this view only — the source stays exactly where it was.';
+      status.textContent = 'Moved in this view only, for this session (not saved) — the source stays exactly where it was.';
       render();
     });
     return h('article', { class: 'pile-card' },
       h('p', { class: 'pile-summary', text: s.summary }),
       h('p', { class: 'hint', text: s.why }),
-      h('p', { class: 'hint', text: `${s.item.kind} · ${s.item.source} · source kept, never deleted or archived` }),
+      h('p', { class: 'hint', text: `${s.item.kind} · ${redactPileSecrets(s.item.source)} · source kept, never deleted or archived` }),
       h('div', { class: 'row' },
         h('button', { text: 'Draft / next step', type: 'button', onclick: () => {
           if (saving) { status.textContent = 'A confirmed draft is still saving — wait for it to settle first.'; return; }
@@ -102,6 +103,7 @@ export function createPileTriagePanel(
       const notes = Array.isArray(loaded) ? loaded : loaded.notes;
       const totalNotes = Array.isArray(loaded) ? notes.length : loaded.totalNotes;
       const scan = scanPileItems(notes);
+      proposal = null;
       noteItems = scan.items;
       resort();
       const coverage = [
@@ -113,7 +115,7 @@ export function createPileTriagePanel(
         ? `${noteItems.length} item(s) from ${notes.length} of your local note(s), sorted locally.${coverageNote} Nothing left this device.`
         : `No open tasks or waiting lines in ${notes.length} local note(s) scanned.${coverageNote} Piles stay empty; type an item below if you want one.`;
       render();
-    }).catch((e) => { status.textContent = String(e); });
+    }).catch((e) => { if (generation === loadGeneration && !example) status.textContent = `Could not load your local notes: ${String(e)} Piles were not replaced with example data.`; });
   } });
 
   const addBtn = h('button', { text: 'Add & sort locally', type: 'button', onclick: () => {
@@ -121,10 +123,11 @@ export function createPileTriagePanel(
     if (!title) { status.textContent = 'Type an item first.'; return; }
     if (example) { status.textContent = 'Example data is on — turn it off so your item is not mixed with examples.'; return; }
     titleIn.value = '';
+    proposal = null;
     typedItems = [...typedItems,
       { id: `local-${++seq}`, kind: kindSel.value as PileItem['kind'], title, source: 'Typed here, this device only' }];
     resort();
-    status.textContent = 'Sorted locally. Nothing left this device.';
+    status.textContent = 'Sorted locally for this session only (typed items are not saved). Nothing left this device.';
     render();
   } });
 

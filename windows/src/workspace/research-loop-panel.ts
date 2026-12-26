@@ -17,6 +17,7 @@ export function createResearchLoopPanel(
   notify: (t: string) => void,
 ) {
   let state: LoopState = initialLoop();
+  let savingReceipt = false;
   const status = h('p', { role: 'status', class: 'hint' });
   const out = h('pre', { class: 'review-output research-loop-output', hidden: true });
 
@@ -78,9 +79,13 @@ export function createResearchLoopPanel(
     render(`Evolve next (${s.kind}): ${s.why}${s.draft ? ' Draft placed in the hypothesis box — edit it before recording.' : ''}`);
   } });
   const saveBtn = h('button', { text: 'Save trace receipt to today’s log', type: 'button', onclick: () => {
+    if (savingReceipt) { status.textContent = 'Receipt is already saving — wait for it to settle.'; return; }
     if (out.hidden || !out.textContent) { render('Turn it on or record an iteration first — receipt shown above.'); return; }
-    void save('\n\n' + out.textContent).then(() => notify('Research loop trace saved to today’s log.'))
-      .catch((e) => { status.textContent = String(e); });
+    savingReceipt = true;
+    const receipt = out.textContent;
+    void save('\n\n' + receipt).then(() => notify('Research loop trace saved to today’s log.'))
+      .catch((e) => { status.textContent = String(e); })
+      .finally(() => { savingReceipt = false; });
   } });
 
   status.textContent = 'Not connected and empty: no iterations are recorded until you record one you ran yourself. Caps below are limits you set, not counts of anything done.';

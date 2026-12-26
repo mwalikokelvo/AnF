@@ -52,10 +52,13 @@ describe('Local support inbox (not connected to Chatwoot)', () => {
       initialMessage: 'How do I export a 30s audio clip in Audio Studio?',
     });
 
-    const reply = manager.replyToConversation(convo.id, 'Use the Export Clip action in Audio Studio with your desired duration.');
+    const reply = manager.replyToConversation(convo.id, 'Local reply note for review.');
     assert.equal(reply.sender, 'agent');
-    assert.ok(convo.messages.length >= 2);
-    assert.equal(convo.status, 'pending');
+    // Returned objects are clones: mutating them must not rewrite storage.
+    convo.messages.push(reply);
+    const after = manager.getConversation(convo.id)!;
+    assert.equal(after.messages.length, 2);
+    assert.equal(after.status, 'pending');
 
     manager.updateStatus(convo.id, 'resolved');
     assert.equal(manager.getConversation(convo.id)?.status, 'resolved');
@@ -81,5 +84,20 @@ describe('Local support inbox (not connected to Chatwoot)', () => {
     const manager = new ChatwootInboxManager();
     assert.throws(() => manager.replyToConversation('cw-invalid', 'Hello'), /Conversation cw-invalid not found/);
     assert.throws(() => manager.updateStatus('cw-invalid', 'resolved'), /Conversation cw-invalid not found/);
+  });
+});
+
+describe('inbox export honesty', () => {
+  test('frontmatter cannot be injected and real tags are exported', () => {
+    const manager = new ChatwootInboxManager();
+    const convo = manager.createConversation({
+      contactName: 'Eve"\ntype: hacked', subject: 'Hi"\nstatus: resolved',
+      initialMessage: 'hello', tags: ['real-tag'],
+    });
+    const md = manager.exportToMarkdown(convo.id);
+    assert.ok(!md.includes('\ntype: hacked'));
+    assert.ok(!md.includes('\nstatus: resolved\ncontact'));
+    assert.match(md, /- "real-tag"/);
+    assert.ok(!md.includes('- support\n  - local-only'), 'no invented tags');
   });
 });

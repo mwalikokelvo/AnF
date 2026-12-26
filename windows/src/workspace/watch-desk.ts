@@ -22,8 +22,16 @@
  * Example records exist solely behind an explicit example toggle.
  */
 
+import { redactSecrets } from './security/secret-scanner';
+
+const SECRET_ASSIGN = /\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+/gi;
+/** Single-line, credential-redacted text for digests/receipts/drafts:
+ * a record title must never inject markdown or leak a secret. */
+export const safeLine = (v: unknown): string =>
+  redactSecrets(String(v ?? '').replace(/\s+/g, ' ').trim(), Infinity).replace(SECRET_ASSIGN, '[redacted]');
+
 export const WATCH_DESK_LIMITS =
-  'Your digest is computed from your own local notes, sources and daily-log history in this install — ' +
+  'Your digest is computed from your own local notes and daily-log history in this install (attached source names are counted, their text is not scanned) — ' +
   'nothing is exported anywhere else. The connector registry is a catalogue only: every entry is not connected, ' +
   'no account is live here, and each entry names the wall (sign-in, verification or cost) between it and real use. ' +
   'Nothing is sent, posted, cancelled, or paid from this panel; drafts are copy-paste until a real connection exists. ' +
@@ -163,6 +171,9 @@ export interface WatchRecord {
   /** Drafts to this party are copy-paste only, never adapter-sent. */
   schoolEmail?: boolean;
   note?: string;
+  /** False when the source has no trustworthy date: age-based
+   * findings must not clear (or accuse) this record by guess. */
+  ageKnown?: boolean;
 }
 
 /** Every real connection implements this; the core never talks past it. */
@@ -243,13 +254,22 @@ export function detectForgotten(
       score: Math.round(ageDays * 2 + money + boost), why,
     });
   };
+  const localDay = (ms: number) => {
+    const d = new Date(ms);
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  };
   for (const r of records) {
     if (r.status === 'done' || r.status === 'paid' || r.status === 'cancelled') continue;
-    const age = daysBetween(Date.parse(r.updatedAt), now);
-    const dueIn = !r.dueAt ? undefined
+    // Date-only records age by local calendar days; undated records
+    // (ageKnown false) and future/invalid stamps never age-accuse.
+    const age = r.ageKnown === false || !Number.isFinite(Date.parse(r.updatedAt))
+      ? -1
+      : r.dueDateOnly || r.ageKnown
+        ? Math.round((localDay(now) - Date.parse(`${r.updatedAt.slice(0, 10)}T00:00:00Z`)) / DAY)
+        : daysBetween(Date.parse(r.updatedAt), now);
+    const dueIn = !r.dueAt || !Number.isFinite(Date.parse(r.dueAt)) ? undefined
       : r.dueDateOnly
-        ? Math.round((Date.parse(`${r.dueAt.slice(0, 10)}T00:00:00Z`)
-            - Date.parse(`${nowIso.slice(0, 10)}T00:00:00Z`)) / DAY)
+        ? Math.round((Date.parse(`${r.dueAt.slice(0, 10)}T00:00:00Z`) - localDay(now)) / DAY)
         : daysBetween(now, Date.parse(r.dueAt));
     switch (r.kind) {
       case 'thread':
@@ -286,7 +306,7 @@ export function detectForgotten(
           push(r, 'open-promise', age, `You promised this ${age} day(s) ago; still open.`, 20);
         break;
       case 'review':
-        if (r.status === 'waiting-on-me')
+        if (r.status === 'waiting-on-me' && age >= 0)
           push(r, 'unanswered-review', age, 'Review waiting on your reply draft.', 5);
         break;
       case 'task':
@@ -301,7 +321,12 @@ export function detectForgotten(
     for (let j = i + 1; j < events.length; j++) {
       const a = events[i], b = events[j];
       if (Date.parse(a.dueAt!) < Date.parse(b.endsAt!) && Date.parse(b.dueAt!) < Date.parse(a.endsAt!)) {
-        push(a, 'calendar-conflict', 0, `Overlaps "${b.title}" — which one moves?`, 35);
+        if (!out.some((f) => f.recordId === a.id && f.kind === 'calendar-conflict')) {
+          push(a, 'calendar-conflict', 0, `Overlaps "${safeLine(b.title)}" — which one moves?`, 35);
+        }
+        if (!out.some((f) => f.recordId === b.id && f.kind === 'calendar-conflict')) {
+          push(b, 'calendar-conflict', 0, `Overlaps "${safeLine(a.title)}" — which one moves?`, 35);
+        }
       }
     }
   }
@@ -324,7 +349,7 @@ export function morningDigest(
   const shown = findings.slice(0, Math.max(0, cap));
   const money = (cents?: number) => (cents ? ` — $${(cents / 100).toFixed(2)}` : '');
   const lines = shown.map((f, i) =>
-    `${i + 1}. [${f.kind}] ${f.title} (${f.party})${money(f.amountCents)} — ${f.why}` +
+    `${i + 1}. [${f.kind}] ${safeLine(f.title)} (${safeLine(f.party)})${money(f.amountCents)} — ${safeLine(f.why)}` +
     (f.schoolEmail ? ' [copy-paste only]' : ''));
   const partialNote = connectedCount !== undefined && connectedCount < CONNECTOR_REGISTRY.length
     ? `Partial picture: ${connectedCount} of ${CONNECTOR_REGISTRY.length} connectors connected; totals cover connected sources only.`
@@ -336,15 +361,15 @@ export function morningDigest(
 export function meetingPrep(records: WatchRecord[], dayIso: string): string[] {
   const day = dayIso.slice(0, 10);
   const events = records
-    .filter((r) => r.kind === 'event' && r.status !== 'cancelled' && r.dueAt?.startsWith(day))
+    .filter((r) => r.kind === 'event' && r.status === 'open' && r.dueAt?.startsWith(day))
     .sort((a, b) => (a.dueAt! < b.dueAt! ? -1 : 1));
   const lines: string[] = [];
   for (const e of events) {
-    lines.push(`${e.dueAt!.slice(11, 16)} ${e.title} (${e.party})`);
+    lines.push(`${e.dueAt!.slice(11, 16)} ${safeLine(e.title)} (${safeLine(e.party)})`);
     for (const r of records) {
       if (r.party === e.party && r.id !== e.id && (r.kind === 'promise' || r.kind === 'thread')
-        && r.status !== 'done') {
-        lines.push(`  - ${r.kind}: ${r.title}`);
+        && r.status !== 'done' && r.status !== 'cancelled' && r.status !== 'paid') {
+        lines.push(`  - ${r.kind}: ${safeLine(r.title)}`);
       }
     }
   }
@@ -373,8 +398,9 @@ export function cadenceFor(ageDays: number): CadenceStage {
 
 /** Draft a follow-up in the user's voice. Draft only — approval sends. */
 export function draftFollowUp(f: Finding, voice: VoiceProfile = DEFAULT_VOICE): string {
-  const first = f.party.split(' ')[0] || 'there';
-  const greet = voice.formality === 'formal' ? `Dear ${f.party},` : `Hi ${first},`;
+  const party = safeLine(f.party);
+  const first = party.split(' ')[0] || 'there';
+  const greet = voice.formality === 'formal' ? `Dear ${party},` : `Hi ${first},`;
   const stage = cadenceFor(f.ageDays);
   // Recipient-facing wording per kind — never the dashboard explanation.
   const context: Partial<Record<FindingKind, string>> = {
@@ -387,11 +413,11 @@ export function draftFollowUp(f: Finding, voice: VoiceProfile = DEFAULT_VOICE): 
   };
   const ctx = context[f.kind] ?? '';
   const body: Record<CadenceStage, string> = {
-    'first': `Following up on ${f.title.toLowerCase()}. ${ctx} Happy to help with the next step whenever you are ready.`,
-    'nudge': `Checking in again on ${f.title.toLowerCase()}. ${ctx} A short reply is plenty — even just where things stand.`,
-    'close-loop': `Last check-in from me on ${f.title.toLowerCase()}. ${ctx} Should I close this out, or is it still live on your side?`,
+    'first': `Following up on ${safeLine(f.title).toLowerCase()}. ${ctx} Happy to help with the next step whenever you are ready.`,
+    'nudge': `Checking in again on ${safeLine(f.title).toLowerCase()}. ${ctx} A short reply is plenty — even just where things stand.`,
+    'close-loop': `Last check-in from me on ${safeLine(f.title).toLowerCase()}. ${ctx} Should I close this out, or is it still live on your side?`,
   };
-  let text = `${greet}\n\n${body[stage]}${voice.signOff ? `\n\n${voice.signOff}` : ''}`;
+  let text = `${greet}\n\n${body[stage]}${voice.signOff ? `\n\n${safeLine(voice.signOff)}` : ''}`;
   for (const w of voice.avoidWords) {
     if (w) text = text.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '').replace(/ {2,}/g, ' ');
   }
@@ -445,8 +471,9 @@ export function approveAction(
 
 /** Batch approval: one "send both" approves each named action, no others. */
 export function approveBatch(actions: DraftAction[], input: string): ApprovedAction[] {
-  if (!/^(send both|send all|approve all|yes to all)[.!]?$/i.test(input.trim())
-    && parseApproval(input) !== 'approve') return [];
+  // A plain "yes" approves one action, never a batch: batch needs
+  // words that name the whole set.
+  if (!/^(send both|send all|approve all|yes to all|approve both)[.!]?$/i.test(input.trim())) return [];
   return actions
     .map((a) => approveAction(a, 'yes', 'batch').action)
     .filter((a): a is ApprovedAction => !!a);
@@ -459,6 +486,8 @@ export function approveBatch(actions: DraftAction[], input: string): ApprovedAct
 export async function executeApproved(
   adapter: WatchAdapter, action: ApprovedAction,
 ): Promise<{ ok: boolean; receipt?: string; copyPaste?: string; reason: string }> {
+  if (!action.text?.trim() || !action.to?.trim())
+    return { ok: false, reason: 'Approved action has no recipient or text. Nothing sent.' };
   if (action.approval.token !== actionToken(action))
     return { ok: false, reason: 'Approval does not match this exact text/action. Nothing sent.' };
   if (action.schoolEmail)
@@ -467,13 +496,18 @@ export async function executeApproved(
   if (!spec) return { ok: false, reason: `Unknown connector ${action.connectorId}. Nothing sent.` };
   if (!spec.change.length)
     return { ok: false, reason: `${spec.label} is read-only in the registry; "${action.verb}" is not a change it can make. Nothing sent.` };
-  const verbHead = action.verb.split(' ')[0].toLowerCase();
-  if (!spec.change.some((v) => v.toLowerCase().includes(verbHead)))
+  const verbHead = action.verb.trim().split(' ')[0].toLowerCase();
+  if (!verbHead || !spec.change.some((v) => v.toLowerCase().startsWith(verbHead)))
     return { ok: false, reason: `"${action.verb}" is not a registered change verb for ${spec.label} (${spec.change.join(', ')}). Nothing sent.` };
   if (adapter.connectorId !== action.connectorId || !adapter.perform)
     return { ok: false, reason: `No connected adapter can "${action.verb}" on ${action.connectorId}. Nothing sent.` };
-  const { receipt } = await adapter.perform(action);
-  return { ok: true, receipt, reason: `Sent via ${action.connectorId} after your approval.` };
+  try {
+    const { receipt } = await adapter.perform(action);
+    if (!receipt?.trim()) return { ok: false, reason: 'Adapter returned no receipt, so no send is claimed. Nothing is marked sent.' };
+    return { ok: true, receipt, reason: `Sent via ${action.connectorId} after your approval.` };
+  } catch (e) {
+    return { ok: false, reason: `Adapter failed (${e instanceof Error ? e.message : String(e)}). Nothing is marked sent.` };
+  }
 }
 
 // --------------------------------------------------------------------- jobs
@@ -553,18 +587,23 @@ export function evaluateJobs(
       const now = Date.parse(nowIso);
       const matching = job.eventRule === 'deposit-late'
         ? findings.filter((f) => f.kind === 'late-deposit')
-            .map((f) => ({ id: f.recordId, label: `${f.title} (${f.party})` }))
+            .map((f) => ({ id: f.recordId, label: `${safeLine(f.title)} (${safeLine(f.party)})` }))
         : records.filter((r) => r.kind === 'lead' && r.status === 'open'
             && now - Date.parse(r.updatedAt) >= 0 && now - Date.parse(r.updatedAt) < DAY)
-            .map((r) => ({ id: r.id, label: `${r.title} (${r.party})` }));
-      const handled = new Set((lastRuns[job.id] ?? '').split(',').filter(Boolean));
+            .map((r) => ({ id: r.id, label: `${safeLine(r.title)} (${safeLine(r.party)})` }));
+      const handledRaw = lastRuns[job.id] ?? '';
+      let handled: Set<string>;
+      try {
+        const parsed = handledRaw.startsWith('[') ? JSON.parse(handledRaw) : null;
+        handled = new Set(Array.isArray(parsed) ? parsed.map(String) : handledRaw.split(',').filter(Boolean));
+      } catch { handled = new Set(handledRaw.split(',').filter(Boolean)); }
       const fresh = matching.filter((m) => !handled.has(m.id));
       if (fresh.length) out.push({
         job, handledIds: matching.map((m) => m.id),
-        report: `${job.name}: ${fresh.map((m) => m.label).join('; ')}. Report only — nothing was sent, and no connection exists to send with.`,
+        report: `${safeLine(job.name)}: ${fresh.map((m) => m.label).join('; ')}. Report only — nothing was sent, and no connection exists to send with.`,
       });
     } else if (jobDue(job, nowIso, lastRuns[job.id])) {
-      out.push({ job, report: `${job.name}: ${findings.length} finding(s) waiting; top: ${findings[0]?.title ?? 'none'}. Report only — nothing was sent.` });
+      out.push({ job, report: `${safeLine(job.name)}: ${findings.length} finding(s) waiting; top: ${findings[0] ? safeLine(findings[0].title) : 'none'}. Report only — nothing was sent.` });
     }
   }
   return out;
@@ -586,10 +625,11 @@ export function advanceLead(stage: LeadStage, to: LeadStage): { ok: boolean; sta
 export interface QuoteLine { label: string; qty: number; unitCents: number }
 
 export function quoteDraft(party: string, lines: QuoteLine[], terms: string): string {
+  if (!lines.length || lines.some((l) => !Number.isFinite(l.qty) || !Number.isFinite(l.unitCents) || l.qty <= 0 || l.unitCents < 0)) throw new Error('Quote lines need a positive quantity and a non-negative price; no total was invented.');
   const total = lines.reduce((s, l) => s + l.qty * l.unitCents, 0);
   const rows = lines.map((l) =>
-    `- ${l.label} × ${l.qty} @ $${(l.unitCents / 100).toFixed(2)} = $${((l.qty * l.unitCents) / 100).toFixed(2)}`);
-  return [`Quote for ${party}`, ...rows, `Total: $${(total / 100).toFixed(2)}`, `Terms: ${terms}`,
+    `- ${safeLine(l.label)} × ${l.qty} @ $${(l.unitCents / 100).toFixed(2)} = $${((l.qty * l.unitCents) / 100).toFixed(2)}`);
+  return [`Quote for ${safeLine(party)}`, ...rows, `Total: $${(total / 100).toFixed(2)}`, `Terms: ${safeLine(terms)}`,
     'Draft only — send after your approval.'].join('\n');
 }
 
@@ -616,6 +656,7 @@ export function findOpenSlots(
   records: WatchRecord[], dayIso: string, durationMin: number,
   dayStart = '09:00', dayEnd = '17:00',
 ): string[] {
+  if (!Number.isFinite(durationMin) || durationMin <= 0) return [];
   const day = dayIso.slice(0, 10);
   const winStart = Date.parse(`${day}T${dayStart}:00Z`);
   const winEnd = Date.parse(`${day}T${dayEnd}:00Z`);
@@ -628,6 +669,7 @@ export function findOpenSlots(
   const slots: string[] = [];
   let cursor = at(dayStart);
   const end = at(dayEnd);
+  if (!Number.isFinite(cursor) || !Number.isFinite(end) || end <= cursor) return [];
   for (const [s, e] of [...busy, [end, end] as const]) {
     while (cursor + durationMin * 60_000 <= Math.min(s, end)) {
       slots.push(new Date(cursor).toISOString().slice(11, 16));
@@ -677,7 +719,7 @@ export const DEFAULT_RULES: StandingRules = {
 /** Editable memory surface: what AnF learned, in plain lines. */
 export function standingRulesLines(rules: StandingRules): string[] {
   return [
-    `Voice: ${rules.voice.formality}, sign-off ${rules.voice.signOff ? `"${rules.voice.signOff}"` : 'not set (none is added for you)'}, max ${rules.voice.maxSentences} sentences` +
+    `Voice: ${rules.voice.formality}, sign-off ${rules.voice.signOff ? `"${safeLine(rules.voice.signOff)}"` : 'not set (none is added for you)'}, max ${rules.voice.maxSentences} sentences` +
       (rules.voice.avoidWords.length ? `, avoid: ${rules.voice.avoidWords.join(', ')}` : ''),
     `Suppressed (stop bringing up): ${rules.suppressions.length ? rules.suppressions.join(', ') : 'none'}`,
     `Source precedence: ${rules.sourcePrecedence.length ? rules.sourcePrecedence.join(' · ') : 'none set'}`,
@@ -686,8 +728,8 @@ export function standingRulesLines(rules: StandingRules): string[] {
 
 /** Local share-page artifact: one markdown page, shared by the user. */
 export function sharePageMarkdown(title: string, sections: { heading: string; lines: string[] }[]): string {
-  const out = [`# ${title}`, ''];
-  for (const s of sections) out.push(`## ${s.heading}`, ...s.lines.map((l) => `- ${l}`), '');
+  const out = [`# ${safeLine(title)}`, ''];
+  for (const s of sections) out.push(`## ${safeLine(s.heading)}`, ...s.lines.map((l) => `- ${safeLine(l)}`), '');
   out.push('Made locally in AnF from records you chose; share it only where you choose.');
   return out.join('\n');
 }
@@ -699,12 +741,12 @@ export function watchDeskReceipt(
   opts: { sourceLabel?: string; example?: boolean } = {},
 ): string {
   const lines = [
-    `## Watch desk — ${date}`, '',
+    `## Watch desk — ${safeLine(date)}`, '',
     ...(opts.example
       ? ['Example data — not connected. The records below are made up to show the shape; they are not yours.', '']
       : []),
     WATCH_DESK_LIMITS, '',
-    `Source scanned: ${opts.sourceLabel ?? 'your local notes in this install'}.`,
+    `Source scanned: ${safeLine(opts.sourceLabel ?? 'your local notes in this install')}.`,
     `Connector registry: ${CONNECTOR_REGISTRY.length} catalogue entries ` +
       `(wave 1: ${connectorsByWave(1).length}, wave 2: ${connectorsByWave(2).length}, ` +
       `wave 3: ${connectorsByWave(3).length}, wave 4: ${connectorsByWave(4).length}) — none connected in this panel.`,
@@ -715,7 +757,7 @@ export function watchDeskReceipt(
   if (digest.partialNote) lines.push(digest.partialNote);
   lines.push('', '### Watcher jobs');
   lines.push(...(jobs.length
-    ? [...jobs.map((j) => `- ${j.name} — ${j.eventRule ? `when ${j.eventRule}` : `${j.weekdays.length ? j.weekdays.join('/') : 'daily'} ${j.time}`} · autonomy: ${j.autonomy}`),
+    ? [...jobs.map((j) => `- ${safeLine(j.name)} — ${j.eventRule ? `when ${j.eventRule}` : `${j.weekdays.length ? j.weekdays.join('/') : 'daily'} ${j.time}`} · autonomy: ${j.autonomy}`),
       'Jobs live in this panel session only and are checked only when you run the watchers here. Nothing runs on a schedule and nothing is sent.']
     : ['No jobs set in this session. Example: "Monday 08:00 unanswered list".']));
   lines.push('', `Findings: ${findings.length}. Nothing was sent; drafts wait for your approval.`);

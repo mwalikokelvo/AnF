@@ -42,9 +42,16 @@ const emptyDb = (): AppFlowyDatabase => ({ id: 'appflowy-default', name: 'Projec
 function isStoredCard(c: unknown): boolean {
   if (!c || typeof c !== 'object') return false;
   const card = c as Record<string, unknown>;
-  return typeof card.id === 'string' && typeof card.title === 'string'
-    && typeof card.status === 'string' && typeof card.priority === 'string'
-    && Array.isArray(card.tags) && card.tags.every((t) => typeof t === 'string');
+  // Unknown status/priority would hide a card from the kanban columns,
+  // so unknown shapes are unreadable (preserved), never half-shown.
+  return typeof card.id === 'string' && !!card.id && typeof card.title === 'string'
+    && ['todo', 'in_progress', 'review', 'done'].includes(card.status as string)
+    && ['low', 'medium', 'high', 'urgent'].includes(card.priority as string)
+    && Array.isArray(card.tags) && card.tags.every((t) => typeof t === 'string')
+    && (card.description === undefined || typeof card.description === 'string')
+    && (card.dueDate === undefined || typeof card.dueDate === 'string')
+    && (card.createdAt === undefined || (typeof card.createdAt === 'number' && Number.isFinite(card.createdAt)))
+    && (card.updatedAt === undefined || (typeof card.updatedAt === 'number' && Number.isFinite(card.updatedAt)));
 }
 
 export class AppFlowyManager {
@@ -52,6 +59,10 @@ export class AppFlowyManager {
   private listeners: (() => void)[] = [];
   private state: BoardStorageState = 'ready';
   private error: string | null = null;
+  /** Exact stored payload this manager last read/wrote. A different
+   * payload at write time means another tab/manager saved first:
+   * adopt theirs and refuse, rather than overwriting their cards. */
+  private lastSeenRaw: string | null = null;
 
   constructor() {
     this.db = emptyDb();
@@ -61,21 +72,21 @@ export class AppFlowyManager {
   get storageState(): BoardStorageState { return this.state; }
   get storageError(): string | null { return this.error; }
 
-  private readStored(): { state: BoardStorageState; db: AppFlowyDatabase; error: string | null } {
+  private readStored(): { state: BoardStorageState; db: AppFlowyDatabase; error: string | null; raw: string | null } {
     let storage: Storage | undefined;
     try { storage = typeof localStorage === 'undefined' ? undefined : localStorage; }
     catch {
-      return { state: 'unreadable', db: emptyDb(), error: 'Saved board storage could not be accessed, so changes are blocked rather than overwriting it.' };
+      return { state: 'unreadable', db: emptyDb(), raw: null, error: 'Saved board storage could not be accessed, so changes are blocked rather than overwriting it.' };
     }
     if (!storage) {
-      return { state: 'session-only', db: emptyDb(), error: 'Board storage is unavailable here; cards last only for this session and are not saved.' };
+      return { state: 'session-only', db: emptyDb(), raw: null, error: 'Board storage is unavailable here; cards last only for this session and are not saved.' };
     }
     let raw: string | null;
     try { raw = storage.getItem(STORAGE_KEY); }
     catch {
-      return { state: 'unreadable', db: emptyDb(), error: 'Your saved board could not be read, so changes are blocked rather than overwriting it. Nothing was deleted.' };
+      return { state: 'unreadable', db: emptyDb(), raw: null, error: 'Your saved board could not be read, so changes are blocked rather than overwriting it. Nothing was deleted.' };
     }
-    if (raw === null) return { state: 'ready', db: emptyDb(), error: null }; // fresh: empty, nothing seeded
+    if (raw === null) return { state: 'ready', db: emptyDb(), raw: null, error: null }; // fresh: empty, nothing seeded
     try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -84,16 +95,37 @@ export class AppFlowyManager {
         // example: content alone cannot prove it was never
         // edited/moved and reverted. Such cards are labelled in the
         // UI/export; deletion is the user's explicit action.
-        return { state: 'ready', db: parsed, error: null };
+        return { state: 'ready', db: parsed, raw, error: null };
       }
     } catch { /* corrupt: fall through to unreadable, never overwrite */ }
-    return { state: 'unreadable', db: emptyDb(), error: 'Your saved board could not be read (its stored data is damaged or in an unknown shape), so changes are blocked rather than overwriting it. Nothing was deleted.' };
+    return { state: 'unreadable', db: emptyDb(), raw, error: 'Your saved board could not be read (its stored data is damaged or in an unknown shape), so changes are blocked rather than overwriting it. Nothing was deleted.' };
   }
 
   private adopt(read: ReturnType<AppFlowyManager['readStored']>): void {
     this.state = read.state;
     this.db = read.db;
     this.error = read.error;
+    this.lastSeenRaw = read.raw;
+  }
+
+  /** True when storage still holds what this manager last saw. On an
+   * external change, adopt the stored board (or unreadable) and say
+   * so — the pending mutation is refused, never written over theirs. */
+  private storageUnchanged(): boolean {
+    if (this.state === 'session-only') return true;
+    let raw: string | null;
+    try { raw = localStorage.getItem(STORAGE_KEY); } catch {
+      this.state = 'unreadable';
+      this.error = 'Your saved board could not be read, so changes are blocked rather than overwriting it. Nothing was deleted.';
+      return false;
+    }
+    if (raw === this.lastSeenRaw) return true;
+    const read = this.readStored();
+    this.adopt(read);
+    if (read.state !== 'unreadable') {
+      this.error = 'Your board changed elsewhere (another tab or window), so this change was not kept and the saved board is shown instead. Try again.';
+    }
+    return false;
   }
 
   /** Re-read after a failed load. Adopts the stored board only when the
@@ -116,10 +148,12 @@ export class AppFlowyManager {
    * board was never successfully read: callers must not claim it saved,
    * and nothing is written over unread data. */
   save(): boolean {
-    if (this.state !== 'ready') { this.notifyListeners(); return false; }
+    if (this.state !== 'ready' || !this.storageUnchanged()) { this.notifyListeners(); return false; }
     let ok = true;
+    const raw = JSON.stringify(this.db);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.db));
+      localStorage.setItem(STORAGE_KEY, raw);
+      this.lastSeenRaw = raw;
     } catch { ok = false; }
     this.notifyListeners();
     return ok;
@@ -131,9 +165,12 @@ export class AppFlowyManager {
    * memory (storageError says they are not saved). */
   private commit(snapshot: AppFlowyDatabase): boolean {
     if (this.state === 'session-only') { this.notifyListeners(); return true; }
+    if (!this.storageUnchanged()) { this.notifyListeners(); return false; }
     let ok = true;
+    const raw = JSON.stringify(this.db);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.db));
+      localStorage.setItem(STORAGE_KEY, raw);
+      this.lastSeenRaw = raw;
     } catch { ok = false; }
     if (!ok) {
       this.db = snapshot;
@@ -153,31 +190,51 @@ export class AppFlowyManager {
   }
 
   getCards(filterStatus?: TaskStatus): AppFlowyCard[] {
-    return filterStatus ? this.db.cards.filter(c => c.status === filterStatus) : [...this.db.cards];
+    return structuredClone(filterStatus ? this.db.cards.filter(c => c.status === filterStatus) : this.db.cards);
   }
 
   /** Throws when the saved board is unreadable or the write is refused;
    * the card is not kept in either case. */
   addCard(card: Omit<AppFlowyCard, 'id' | 'createdAt' | 'updatedAt'>): AppFlowyCard {
     if (!this.retryLoad()) throw new Error(this.error ?? 'Saved board could not be read; card not added.');
+    if (!card.title?.trim()
+      || !['todo', 'in_progress', 'review', 'done'].includes(card.status)
+      || !['low', 'medium', 'high', 'urgent'].includes(card.priority)
+      || !Array.isArray(card.tags) || !card.tags.every((t) => typeof t === 'string')) {
+      throw new Error('Card needs a title and a known status/priority; it was not added.');
+    }
     const snapshot = structuredClone(this.db);
+    let id = '';
+    do {
+      const rand = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10);
+      id = 'card-' + Date.now() + '-' + rand;
+    } while (this.db.cards.some((c) => c.id === id));
     const newCard: AppFlowyCard = {
       ...card,
-      id: 'card-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      title: card.title.trim(),
+      id,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
     this.db.cards.push(newCard);
     if (!this.commit(snapshot)) throw new Error(this.error ?? 'Card could not be saved; it was not kept.');
-    return newCard;
+    return structuredClone(newCard);
   }
 
   updateCard(id: string, updates: Partial<Omit<AppFlowyCard, 'id' | 'createdAt'>>): boolean {
     if (!this.retryLoad()) return false;
     const card = this.db.cards.find(c => c.id === id);
     if (!card) return false;
+    if ((updates.status !== undefined && !['todo', 'in_progress', 'review', 'done'].includes(updates.status))
+      || (updates.priority !== undefined && !['low', 'medium', 'high', 'urgent'].includes(updates.priority))
+      || (updates.title !== undefined && !updates.title.trim())
+      || (updates.tags !== undefined && (!Array.isArray(updates.tags) || !updates.tags.every((t) => typeof t === 'string')))) {
+      return false;
+    }
     const snapshot = structuredClone(this.db);
-    Object.assign(card, updates, { updatedAt: Date.now() });
+    const { id: _id, createdAt: _createdAt, ...safe } = updates as Record<string, unknown>;
+    Object.assign(card, safe, { updatedAt: Date.now() });
     return this.commit(snapshot);
   }
 
@@ -189,9 +246,10 @@ export class AppFlowyManager {
    * session-only). A refused write restores the card and returns false. */
   deleteCard(id: string): boolean {
     if (!this.retryLoad()) return false;
-    if (!this.db.cards.some(c => c.id === id)) return false;
+    const idx = this.db.cards.findIndex(c => c.id === id);
+    if (idx < 0) return false;
     const snapshot = structuredClone(this.db);
-    this.db.cards = this.db.cards.filter(c => c.id !== id);
+    this.db.cards = this.db.cards.filter((_, i) => i !== idx);
     return this.commit(snapshot);
   }
 
@@ -199,7 +257,8 @@ export class AppFlowyManager {
     let md = `| Title | Status | Priority | Due Date | Tags |\n| --- | --- | --- | --- | --- |\n`;
     for (const c of this.db.cards) {
       const label = matchesExampleCard(c) ? ' (matches an example card from an older build — kept, not deleted)' : '';
-      md += `| ${(c.title + label).replace(/\|/g, '-')} | ${c.status} | ${c.priority} | ${c.dueDate || 'N/A'} | ${c.tags.join(', ')} |\n`;
+      const cell = (v: string) => String(v ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+      md += `| ${cell(c.title + label)} | ${cell(c.status)} | ${cell(c.priority)} | ${cell(c.dueDate || '—')} | ${cell(c.tags.join(', '))} |\n`;
     }
     return md;
   }

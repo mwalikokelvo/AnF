@@ -8,7 +8,7 @@
  * Fenced code examples are not actionable content.
  */
 import { draftTasks, outsideCodeLines } from './dashboard-data';
-import type { PileItem } from './pile-triage';
+import { redactPileSecrets, type PileItem } from './pile-triage';
 import type { WatchRecord } from './watch-desk';
 
 /** Loader may report how many notes exist beyond the ones passed in,
@@ -67,11 +67,20 @@ function validDate(iso: string): boolean {
  * no anchor, so they yield no date instead of a guessed one.
  */
 export function parseDue(text: string, anchorDate: string | null): string | undefined {
-  const m = DATE_RE.exec(text);
-  if (m) {
-    const iso = `${m[1]}-${m[2]}-${m[3]}`;
-    if (validDate(iso)) return `${iso}T00:00:00Z`;
-  }
+  // A labelled due date wins. With several unlabelled dates (created /
+  // invoice date / due date) guessing the first invents a deadline,
+  // so only a single unlabelled date is taken as the due date.
+  const labelled = /\b(?:due|deadline|by|before|on)\b[^\d]{0,12}(\d{4})-(\d{2})-(\d{2})\b/i.exec(text);
+  const all = [...text.matchAll(new RegExp(DATE_RE.source, 'g'))]
+    .filter((m) => validDate(`${m[1]}-${m[2]}-${m[3]}`));
+  const single = all.length === 1 ? all[0] : null;
+  // A lone date introduced as dated/created/issued/sent is that
+  // event's date, not a deadline.
+  const singleIsStamp = !!single
+    && /\b(?:dated|created|issued|sent|written)\b[^\d]{0,12}$/i.test(text.slice(0, single.index));
+  const m = labelled && validDate(`${labelled[1]}-${labelled[2]}-${labelled[3]}`)
+    ? labelled : single && !singleIsStamp ? single : null;
+  if (m) return `${m[1]}-${m[2]}-${m[3]}T00:00:00Z`;
   if (anchorDate && /\btomorrow\b/i.test(text)) {
     const d = new Date(`${anchorDate}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 1);
@@ -82,7 +91,10 @@ export function parseDue(text: string, anchorDate: string | null): string | unde
 }
 
 const clean = (text: string) =>
-  text.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  // Titles leave the note (digest, draft, receipt): credential-looking
+  // text is redacted here, not copied into a follow-up or saved log.
+  redactPileSecrets(text.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '').replace(/\s+/g, ' ').trim()).slice(0, 160);
+const cleanName = (name: string) => redactPileSecrets(name.replace(/\s+/g, ' ').trim());
 
 const PROMISE = /\b(i promised|promise to|i will send|i'll send|i will follow up|follow up with)\b/i;
 const WAITING_THEM = /\b(waiting (?:on|for)|awaiting)\b[^.]*\b(reply|response|answer|them|him|her)\b/i;
@@ -112,9 +124,14 @@ export function scanLocalNotes(notes: readonly LocalNote[], nowIso: string): Loc
     totalFound++;
     out.push(r); // cap applied after urgency ranking, below
   };
+  const noteOccurrence = new Map<string, number>();
   for (const note of notes) {
     const dated = noteDate(note.name);
     const updatedAt = dated ? `${dated}T00:00:00Z` : nowIso;
+    const occ = noteOccurrence.get(note.id) ?? 0;
+    noteOccurrence.set(note.id, occ + 1);
+    const noteKey = occ ? `${note.id}#${occ}` : note.id;
+    const party = cleanName(note.name);
     const taskLines = new Set<number>();
     for (const task of draftTasks(note.draft)) {
       taskLines.add(task.line);
@@ -122,16 +139,17 @@ export function scanLocalNotes(notes: readonly LocalNote[], nowIso: string): Loc
       const dueAt = parseDue(task.text, dated);
       const title = clean(task.text);
       push({
-        id: nextId(note.id, title),
+        id: nextId(noteKey, title),
         connectorId: 'local-notes',
         kind: dueAt ? 'task' : 'commitment',
         title,
-        party: note.name,
+        party,
         updatedAt,
         dueAt,
         dueDateOnly: !!dueAt,
         status: 'open',
-        note: `Open task in your note “${note.name}”.`,
+        note: `Open task in your note “${party}”.`,
+        ageKnown: !!dated,
       });
     }
     for (const { line, text } of outsideCodeLines(note.draft)) {
@@ -140,13 +158,14 @@ export function scanLocalNotes(notes: readonly LocalNote[], nowIso: string): Loc
       if (title.length < 4) continue;
       const dueAt = parseDue(text, dated);
       const base = {
-        id: nextId(note.id, title),
+        id: nextId(noteKey, title),
         connectorId: 'local-notes',
         title,
-        party: note.name,
+        party,
         updatedAt,
         dueDateOnly: !!dueAt,
         status: 'open' as const,
+        ageKnown: !!dated,
       };
       const amount = AMOUNT.exec(text);
       const amountCents = amount
@@ -158,16 +177,16 @@ export function scanLocalNotes(notes: readonly LocalNote[], nowIso: string): Loc
           kind: /\bdeposit\b/i.test(text) ? 'deposit' : 'invoice',
           dueAt: parseDue(text, dated),
           amountCents,
-          note: `Money line in your note “${note.name}”.`,
+          note: `Money line in your note “${party}”.`,
         });
       } else if (PROMISE.test(text)) {
-        push({ ...base, kind: 'promise', dueAt: parseDue(text, dated), note: `Promise written in your note “${note.name}”.` });
+        push({ ...base, kind: 'promise', dueAt: parseDue(text, dated), note: `Promise written in your note “${party}”.` });
       } else if (WAITING_THEM.test(text)) {
-        push({ ...base, kind: 'thread', status: 'waiting-on-them', note: `Waiting noted in your note “${note.name}”.` });
+        push({ ...base, kind: 'thread', status: 'waiting-on-them', note: `Waiting noted in your note “${party}”.` });
       } else if (WAITING_ME.test(text)) {
-        push({ ...base, kind: 'thread', status: 'waiting-on-me', note: `Reply owed, from your note “${note.name}”.` });
+        push({ ...base, kind: 'thread', status: 'waiting-on-me', note: `Reply owed, from your note “${party}”.` });
       } else if (EVENT.test(text) && parseDue(text, dated)) {
-        push({ ...base, kind: 'event', dueAt: parseDue(text, dated), note: `Event written in your note “${note.name}”.` });
+        push({ ...base, kind: 'event', dueAt: parseDue(text, dated), note: `Event written in your note “${party}”.` });
       }
     }
   }
@@ -187,17 +206,21 @@ export function recordsFromLocalNotes(notes: readonly LocalNote[], nowIso: strin
 export function scanPileItems(notes: readonly LocalNote[]): LocalScan<PileItem> {
   const out: PileItem[] = [];
   const nextId = occurrenceCounter();
+  const noteOccurrence = new Map<string, number>();
   for (const note of notes) {
     const dated = noteDate(note.name);
+    const occ = noteOccurrence.get(note.id) ?? 0;
+    noteOccurrence.set(note.id, occ + 1);
+    const noteKey = occ ? `${note.id}#${occ}` : note.id;
     for (const task of draftTasks(note.draft)) {
       if (task.status === 'done') continue;
       const title = clean(task.text);
       const dueAt = parseDue(task.text, dated);
       out.push({
-        id: nextId(note.id, title),
+        id: nextId(noteKey, title),
         kind: 'task',
         title,
-        source: `Your note “${note.name}”`,
+        source: `Your note “${cleanName(note.name)}”`,
         dueAt,
         dueDateOnly: !!dueAt,
         asksReply: /\?|approve|decide/i.test(task.text),
@@ -209,10 +232,10 @@ export function scanPileItems(notes: readonly LocalNote[]): LocalScan<PileItem> 
       const title = clean(text);
       const dueAt = parseDue(text, dated);
       out.push({
-        id: nextId(note.id, title),
+        id: nextId(noteKey, title),
         kind: 'message',
         title,
-        source: `Your note “${note.name}”`,
+        source: `Your note “${cleanName(note.name)}”`,
         dueAt,
         dueDateOnly: !!dueAt,
         asksReply: WAITING_ME.test(text),
@@ -236,8 +259,12 @@ export function localNotesSummary(notes: readonly LocalNote[], records: readonly
     (sum, n) => sum + draftTasks(n.draft).filter((t) => t.status !== 'done').length, 0);
   const lines = [
     `Scanned ${notes.length} of your local note(s) in this install; ${records.length} watch record(s) found in their own words.`,
-    `Open tasks in those notes: ${openTasks}. Attached sources named on them: ${sources}.`,
+    `Open tasks in those notes: ${openTasks}. Attached sources named on them: ${sources} (names counted only — source text was not scanned).`,
   ];
+  const unaged = records.filter((r) => r.ageKnown === false).length;
+  if (unaged) {
+    lines.push(`${unaged} record(s) came from undated notes and cannot be aged, so age-based watchers cannot clear them; only their written due dates were judged.`);
+  }
   lines.push(dated.length
     ? `Daily-log history scanned: ${dated.length} dated log(s), ${dated[0]} to ${dated[dated.length - 1]}. Ages come from those dates only.`
     : 'No dated daily logs were scanned, so nothing is aged by guess.');

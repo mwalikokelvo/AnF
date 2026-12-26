@@ -409,3 +409,96 @@ describe('storage receipts: failed reads/writes never claim success or overwrite
     }
   });
 });
+
+describe('remaining fake/data-loss/privacy blockers', () => {
+  test('multiple unlabelled dates are not guessed as a deadline; labelled due wins', () => {
+    assert.equal(parseDue('Invoice dated 2026-01-01, amount due', null), undefined);
+    assert.equal(parseDue('Created 2026-01-01, due 2026-02-02', null), '2026-02-02T00:00:00Z');
+    assert.equal(parseDue('Meeting 2026-02-02', null), '2026-02-02T00:00:00Z');
+  });
+
+  test('credential-looking note text is redacted from records and pile items', () => {
+    const secretNotes: LocalNote[] = [{
+      id: 'sec1', name: 'Project',
+      draft: '- [ ] Rotate api_key=supersecretvalue due 2026-12-20\nI promised to send password=hunter2secret',
+    }];
+    const records = recordsFromLocalNotes(secretNotes, NOW);
+    assert.ok(!JSON.stringify(records).includes('supersecretvalue'));
+    assert.ok(!JSON.stringify(records).includes('hunter2secret'));
+    assert.ok(!JSON.stringify(pileItemsFromLocalNotes(secretNotes)).includes('supersecretvalue'));
+  });
+
+  test('undated records are named unaged, not silently cleared', () => {
+    const undated: LocalNote[] = [{ id: 'u1', name: 'Project', draft: 'I promised to send the photos.' }];
+    const records = recordsFromLocalNotes(undated, NOW);
+    assert.equal(records[0].ageKnown, false);
+    assert.deepEqual(detectForgotten(records, NOW), []);
+    const summary = localNotesSummary(undated, records).join('\n');
+    assert.match(summary, /cannot be aged/);
+    assert.match(summary, /source text was not scanned/);
+  });
+
+  test('stale board/inbox manager cannot overwrite a newer save from elsewhere', () => {
+    const store = new Map<string, string>();
+    const g = globalThis as { localStorage?: unknown };
+    const prev = g.localStorage;
+    g.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+    try {
+      const boardA = new AppFlowyManager();
+      const boardB = new AppFlowyManager();
+      boardA.addCard({ title: 'From A', status: 'todo', priority: 'low', tags: [] });
+      assert.throws(
+        () => boardB.addCard({ title: 'From stale B', status: 'todo', priority: 'low', tags: [] }),
+        /changed elsewhere/);
+      assert.deepEqual(new AppFlowyManager().getCards().map((c) => c.title), ['From A'],
+        'newer card survives; stale write refused and stored board adopted');
+
+      const inboxA = new ChatwootInboxManager();
+      const inboxB = new ChatwootInboxManager();
+      inboxA.createConversation({ contactName: 'A', subject: 'From A', initialMessage: 'hi' });
+      assert.throws(
+        () => inboxB.createConversation({ contactName: 'B', subject: 'From stale B', initialMessage: 'hi' }),
+        /changed elsewhere/);
+      assert.deepEqual(new ChatwootInboxManager().listConversations().map((c) => c.subject), ['From A']);
+    } finally {
+      if (prev === undefined) delete g.localStorage; else g.localStorage = prev;
+    }
+  });
+
+  test('unknown card/thread status is unreadable and preserved, never hidden', () => {
+    const store = new Map<string, string>([
+      ['anf-appflowy-board', JSON.stringify({ id: 'x', name: 'x', cards: [{
+        id: 'card-x', title: 'Odd', status: 'doing', priority: 'low', tags: [],
+        createdAt: 1, updatedAt: 1,
+      }] })],
+      ['anf-chatwoot-inbox-data', JSON.stringify([{
+        ...structuredClone(EXAMPLE_CONVERSATIONS[0]), status: 'waiting',
+      }])],
+    ]);
+    const g = globalThis as { localStorage?: unknown };
+    const prev = g.localStorage;
+    g.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+    try {
+      const boardRaw = store.get('anf-appflowy-board');
+      const board = new AppFlowyManager();
+      assert.equal(board.storageState, 'unreadable');
+      assert.equal(board.deleteCard('card-x'), false);
+      assert.equal(store.get('anf-appflowy-board'), boardRaw);
+      const inboxRaw = store.get('anf-chatwoot-inbox-data');
+      const inbox = new ChatwootInboxManager();
+      assert.equal(inbox.storageState, 'unreadable');
+      assert.equal(inbox.deleteConversation('cw-101'), false);
+      assert.equal(store.get('anf-chatwoot-inbox-data'), inboxRaw);
+    } finally {
+      if (prev === undefined) delete g.localStorage; else g.localStorage = prev;
+    }
+  });
+});

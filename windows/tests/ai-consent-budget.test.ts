@@ -97,3 +97,32 @@ describe('AI consent / budget / health', () => {
     assert.match(receipt, /Off by default/);
   });
 });
+
+describe('AI budget blockers', () => {
+  test('zero estimate, double settle and foreign reservation never move spend', () => {
+    let s = on(100);
+    assert.equal(reserve(s, 0).ok, false);
+    const r = reserve(s, 40);
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    s = settle(r.state, r.reservation, 40).state;
+    assert.equal(s.spentCents, 40);
+    const again = settle(s, r.reservation, 40);
+    assert.equal(again.state.spentCents, 40, 'double settle does not double-count');
+    assert.match(again.reason, /not outstanding/);
+    const foreign = settle(s, { id: 'rsv-foreign', estimateCents: 10 }, 10);
+    assert.equal(foreign.state.spentCents, 40);
+  });
+
+  test('unknown place excludes all text; resume cannot invent budget at cap', () => {
+    assert.equal(eligibleText('before-my-place', 'secret after place', Number.POSITIVE_INFINITY), '');
+    assert.equal(eligibleText('before-my-place', 'abcdef', Number.NaN), '');
+    let s = on(50);
+    const r = reserve(s, 50);
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    s = settle(r.state, r.reservation, 50).state;
+    assert.equal(s.paused, 'cap-reached');
+    assert.equal(resume(s).ok, false);
+  });
+});

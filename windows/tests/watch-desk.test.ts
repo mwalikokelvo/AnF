@@ -179,3 +179,57 @@ describe('watch desk', () => {
     assert.match(sharePageMarkdown('Recap', [{ heading: 'Next', lines: ['Send quote'] }]), /Made locally/);
   });
 });
+
+describe('watch desk blockers: approval, slots, secrets, local due day', () => {
+  test('plain yes never batch-approves; zero-duration slots terminate empty', () => {
+    const mk = (id: string): DraftAction => ({
+      id, recordId: id, connectorId: 'gmail', verb: 'send message', to: 'X', text: 'Hi', schoolEmail: false,
+    });
+    assert.equal(approveBatch([mk('a'), mk('b')], 'yes').length, 0);
+    assert.equal(approveBatch([mk('a'), mk('b')], 'send all').length, 2);
+    assert.deepEqual(findOpenSlots(records, NOW, 0), []);
+    assert.deepEqual(findOpenSlots(records, NOW, -30), []);
+    assert.throws(() => quoteDraft('X', [{ label: 'y', qty: -1, unitCents: 100 }], 'terms'), /no total was invented/);
+  });
+
+  test('adapter failure or empty receipt is never claimed sent', async () => {
+    const action: DraftAction = {
+      id: 'a9', recordId: 'r9', connectorId: 'gmail', verb: 'send message',
+      to: 'Ada Example', text: 'Hi', schoolEmail: false,
+    };
+    const approved = approveAction(action, 'yes').action!;
+    const throwing = { connectorId: 'gmail', fetchRecords: async () => [], perform: async () => { throw new Error('boom'); } };
+    assert.equal((await executeApproved(throwing, approved)).ok, false);
+    const empty = { connectorId: 'gmail', fetchRecords: async () => [], perform: async () => ({ receipt: '' }) };
+    const res = await executeApproved(empty, approved);
+    assert.equal(res.ok, false);
+    assert.match(res.reason, /no send is claimed/);
+  });
+
+  test('date-only due today is not overdue late in the local day; conflicts dedupe; secrets redacted', () => {
+    const todayLocal = new Date(); todayLocal.setHours(23, 30, 0, 0);
+    const due = [todayLocal.getFullYear(), String(todayLocal.getMonth() + 1).padStart(2, '0'),
+      String(todayLocal.getDate()).padStart(2, '0')].join('-');
+    const task = [{
+      id: 't1', connectorId: 'local-notes', kind: 'task' as const,
+      title: 'Submit password=hunter2secret', party: 'Project',
+      updatedAt: todayLocal.toISOString(), dueAt: `${due}T00:00:00Z`, dueDateOnly: true,
+      status: 'open' as const, ageKnown: false,
+    }];
+    assert.deepEqual(detectForgotten(task, todayLocal.toISOString()), []);
+    const ev = (id: string, title: string) => ({
+      id, connectorId: 'google-calendar', kind: 'event' as const, title, party: 'X',
+      updatedAt: NOW, dueAt: '2026-12-24T10:00:00Z', endsAt: '2026-12-24T11:00:00Z', status: 'open' as const,
+    });
+    const conflicts = detectForgotten([ev('e1', 'A'), ev('e2', 'B'), ev('e3', 'C')], NOW)
+      .filter((f) => f.kind === 'calendar-conflict');
+    assert.equal(conflicts.length, 3, 'one finding per event, not per pair');
+    const digest = morningDigest([{
+      recordId: 't1', kind: 'overdue-follow-up', title: 'Pay api_key=supersecretvalue',
+      party: 'Project\n## Injected', connectorId: 'local-notes', ageDays: 1,
+      schoolEmail: false, score: 1, why: 'overdue',
+    }], 7, 0);
+    assert.ok(!digest.lines[0].includes('supersecretvalue'));
+    assert.ok(!digest.lines[0].includes('\n'));
+  });
+});

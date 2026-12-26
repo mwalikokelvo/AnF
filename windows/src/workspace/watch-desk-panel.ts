@@ -28,6 +28,8 @@ export function createWatchDeskPanel(
   let findings: Finding[] = [];
   let example = false;
   let runGeneration = 0;
+  let savingReceipt = false;
+  let activeRun = 0;
   let summary: string[] = [
     'No records scanned yet. Run the watchers to compute a digest from your local notes.',
   ];
@@ -67,7 +69,7 @@ export function createWatchDeskPanel(
       example,
       sourceLabel: example
         ? 'example records (made up, behind the example toggle)'
-        : 'your local notes, sources and daily-log history in this install',
+        : 'your local notes and daily-log history in this install (source names counted, source text not scanned)',
     })
       + '\n\nWhat was scanned:\n' + summary.map((l) => `- ${l}`).join('\n')
       + '\n\nStanding rules (editable memory):\n'
@@ -97,6 +99,7 @@ export function createWatchDeskPanel(
   const runWatchers = async () => {
     now = new Date().toISOString();
     const generation = ++runGeneration;
+    activeRun = generation;
     const mode = example;
     let coverageNote = '';
     if (mode) {
@@ -124,23 +127,34 @@ export function createWatchDeskPanel(
     findings = detectForgotten(records, now, undefined, rules.suppressions);
     showFindings();
     const fired = evaluateJobs(jobs, findings, records, now, lastRuns);
-    for (const x of fired) lastRuns[x.job.id] = x.handledIds ? x.handledIds.join(',') : now;
+    for (const x of fired) lastRuns[x.job.id] = x.handledIds ? JSON.stringify(x.handledIds) : now;
     if (fired.length) notify(fired.map((x) => x.report).join(' '));
     render(example
       ? `${findings.length} example finding(s). Example data — not connected, not yours. Turn the toggle off for your local notes.`
       : findings.length
         ? `${findings.length} finding(s) from your local notes.${coverageNote} Draft for the top item is below — edit it, then approve that exact text. Nothing sends from this panel.`
-        : `Nothing needs you in the local notes scanned.${coverageNote} No example records are shown in their place.`);
+        : records.some((r) => r.ageKnown === false)
+          ? `Nothing dated needs you in the local notes scanned, but ${records.filter((r) => r.ageKnown === false).length} record(s) from undated notes cannot be aged and are not cleared.${coverageNote} No example records are shown in their place.`
+          : `Nothing needs you in the local notes scanned.${coverageNote} No example records are shown in their place.`);
   };
 
   const run = h('button', { text: 'Run watchers on my local notes', type: 'button', onclick: () => {
-    void runWatchers().catch((e) => { status.textContent = String(e); });
+    const before = runGeneration;
+    void runWatchers().catch((e) => {
+      // A superseded/mode-changed run must not overwrite current state
+      // with its error; stale findings are cleared on toggle already.
+      if (activeRun > before && activeRun === runGeneration) {
+        findings = []; records = []; showFindings();
+        status.textContent = `Could not scan your local notes: ${String(e)} Nothing is shown in their place.`;
+      }
+    });
   } });
   exampleToggle.addEventListener('change', () => {
     runGeneration++; // invalidate any in-flight scan from the other mode
     example = exampleToggle.checked;
     records = [];
     findings = [];
+    approvalBox.value = '';
     showFindings();
     summary = example
       ? ['Example mode on. Run the watchers to see labelled example records; your notes are not scanned.']
@@ -156,11 +170,13 @@ export function createWatchDeskPanel(
   const approve = h('button', { text: 'Approve exact draft', type: 'button', onclick: () => {
     const top = findings.find((f) => f.recordId === pick.value);
     if (!top) { render('Selected finding no longer exists (suppressed or stale) — run watchers and pick again. Nothing sent.'); return; }
+    if (!draftBox.value.trim()) { render('Draft is empty — type the exact draft first. Nothing sent.'); return; }
     const action = {
       id: `draft-${top.recordId}`, recordId: top.recordId, connectorId: top.connectorId,
       verb: 'send message', to: top.party, text: draftBox.value, schoolEmail: top.schoolEmail,
     };
     const approved = approveAction(action, approvalBox.value, approvalBox.value.trim() === '👍' ? 'thumbs-up' : 'text');
+    approvalBox.value = ''; // one approval, one exact draft; never reusable
     if (!approved.ok || !approved.action) { render(approved.reason); return; }
     if (example) {
       // Example mode proves the shape only; the adapter sends nothing.
@@ -174,10 +190,11 @@ export function createWatchDeskPanel(
   const addJob = h('button', { text: 'Add watcher job', type: 'button', onclick: () => {
     const job = parseJobSpec(jobBox.value);
     if (!job) { render('Could not read that job. Try "Monday 08:00 unanswered list" or "tell me when a deposit is late".'); return; }
+    if (jobs.some((j) => j.id === job.id)) { render(`That job is already added for this session: ${job.name}. It was not added twice.`); return; }
     jobs.push(job);
     const firedAt = new Date().toISOString();
     const firedNow = evaluateJobs([job], findings, records, firedAt, lastRuns);
-    if (firedNow.length) lastRuns[job.id] = firedNow[0].handledIds ? firedNow[0].handledIds.join(',') : firedAt;
+    if (firedNow.length) lastRuns[job.id] = firedNow[0].handledIds ? JSON.stringify(firedNow[0].handledIds) : firedAt;
     render(`Job added for this session only: ${job.name} (autonomy: ${job.autonomy}). It is checked only when you run the watchers in this panel — nothing runs on a schedule, it is not saved, and nothing is sent${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}.`);
   } });
   const rulesBtn = h('button', { text: 'Use voice rules this session', type: 'button', onclick: () => {
@@ -194,9 +211,14 @@ export function createWatchDeskPanel(
     render('Suppressed for this panel session only (not saved); watchers here skip it until you reload.');
   } });
   const saveBtn = h('button', { text: 'Save watch-desk receipt to today’s log', type: 'button', onclick: () => {
+    if (example) { render('Example data — not connected. Example receipts are not saved to your log, so made-up records never become real notes.'); return; }
+    if (savingReceipt) { status.textContent = 'Receipt is already saving — wait for it to settle.'; return; }
     if (out.hidden || !out.textContent) { render('Run the watchers first — receipt shown above.'); return; }
-    void save('\n\n' + out.textContent).then(() => notify('Watch-desk receipt saved to today’s log.'))
-      .catch((e) => { status.textContent = String(e); });
+    savingReceipt = true;
+    const receipt = out.textContent;
+    void save('\n\n' + receipt).then(() => notify('Watch-desk receipt saved to today’s log.'))
+      .catch((e) => { status.textContent = String(e); })
+      .finally(() => { savingReceipt = false; });
   } });
 
   status.textContent = 'Empty until you run it: the digest comes from your local notes. Connectors: none connected.';

@@ -96,18 +96,29 @@ export type InboxStorageState = 'ready' | 'unreadable' | 'session-only';
 function isStoredConversation(c: unknown): boolean {
   if (!c || typeof c !== 'object') return false;
   const convo = c as Record<string, unknown>;
-  return typeof convo.id === 'string' && typeof convo.subject === 'string'
-    && typeof convo.contactName === 'string' && typeof convo.status === 'string'
-    && Array.isArray(convo.tags) && Array.isArray(convo.messages)
+  return typeof convo.id === 'string' && !!convo.id && typeof convo.subject === 'string'
+    && typeof convo.contactName === 'string'
+    && ['open', 'pending', 'resolved'].includes(convo.status as string)
+    && ['community', 'feedback', 'support', 'reader-note'].includes(convo.channel as string)
+    && typeof convo.createdAt === 'string' && typeof convo.updatedAt === 'string'
+    && (convo.contactEmail === undefined || typeof convo.contactEmail === 'string')
+    && Array.isArray(convo.tags) && convo.tags.every((t) => typeof t === 'string')
+    && Array.isArray(convo.messages)
     && convo.messages.every((m) => !!m && typeof m === 'object'
+      && typeof (m as Record<string, unknown>).id === 'string'
+      && ['contact', 'agent', 'system'].includes((m as Record<string, unknown>).sender as string)
       && typeof (m as Record<string, unknown>).senderName === 'string'
-      && typeof (m as Record<string, unknown>).text === 'string');
+      && typeof (m as Record<string, unknown>).text === 'string'
+      && typeof (m as Record<string, unknown>).timestamp === 'string');
 }
 
 export class ChatwootInboxManager {
   private conversations: ChatwootConversation[] = [];
   private state: InboxStorageState = 'ready';
   private error: string | null = null;
+  /** Exact stored payload last read/written; a change at write time
+   * means another tab/manager saved first — adopt theirs, refuse. */
+  private lastSeenRaw: string | null = null;
 
   constructor() {
     this.adopt(this.readStored());
@@ -116,21 +127,21 @@ export class ChatwootInboxManager {
   get storageState(): InboxStorageState { return this.state; }
   get storageError(): string | null { return this.error; }
 
-  private readStored(): { state: InboxStorageState; conversations: ChatwootConversation[]; error: string | null } {
+  private readStored(): { state: InboxStorageState; conversations: ChatwootConversation[]; error: string | null; raw: string | null } {
     let storage: Storage | undefined;
     try { storage = typeof localStorage === 'undefined' ? undefined : localStorage; }
     catch {
-      return { state: 'unreadable', conversations: [], error: 'Saved inbox storage could not be accessed, so changes are blocked rather than overwriting it.' };
+      return { state: 'unreadable', conversations: [], raw: null, error: 'Saved inbox storage could not be accessed, so changes are blocked rather than overwriting it.' };
     }
     if (!storage) {
-      return { state: 'session-only', conversations: [], error: 'Inbox storage is unavailable here; threads last only for this session and are not saved.' };
+      return { state: 'session-only', conversations: [], raw: null, error: 'Inbox storage is unavailable here; threads last only for this session and are not saved.' };
     }
     let raw: string | null;
     try { raw = storage.getItem(STORAGE_KEY); }
     catch {
-      return { state: 'unreadable', conversations: [], error: 'Your saved threads could not be read, so changes are blocked rather than overwriting them. Nothing was deleted.' };
+      return { state: 'unreadable', conversations: [], raw: null, error: 'Your saved threads could not be read, so changes are blocked rather than overwriting them. Nothing was deleted.' };
     }
-    if (raw === null) return { state: 'ready', conversations: [], error: null }; // fresh: empty, nothing seeded
+    if (raw === null) return { state: 'ready', conversations: [], raw: null, error: null }; // fresh: empty, nothing seeded
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.every(isStoredConversation)) {
@@ -138,16 +149,34 @@ export class ChatwootInboxManager {
         // older example: content alone cannot prove it was never
         // edited and reverted. Such threads are labelled in the
         // UI/export; deletion is the user's explicit action.
-        return { state: 'ready', conversations: parsed, error: null };
+        return { state: 'ready', conversations: parsed, raw, error: null };
       }
     } catch { /* corrupt: fall through to unreadable, never overwrite */ }
-    return { state: 'unreadable', conversations: [], error: 'Your saved threads could not be read (their stored data is damaged or in an unknown shape), so changes are blocked rather than overwriting them. Nothing was deleted.' };
+    return { state: 'unreadable', conversations: [], raw, error: 'Your saved threads could not be read (their stored data is damaged or in an unknown shape), so changes are blocked rather than overwriting them. Nothing was deleted.' };
   }
 
   private adopt(read: ReturnType<ChatwootInboxManager['readStored']>): void {
     this.state = read.state;
     this.conversations = read.conversations;
     this.error = read.error;
+    this.lastSeenRaw = read.raw;
+  }
+
+  private storageUnchanged(): boolean {
+    if (this.state === 'session-only') return true;
+    let raw: string | null;
+    try { raw = localStorage.getItem(STORAGE_KEY); } catch {
+      this.state = 'unreadable';
+      this.error = 'Your saved threads could not be read, so changes are blocked rather than overwriting them. Nothing was deleted.';
+      return false;
+    }
+    if (raw === this.lastSeenRaw) return true;
+    const read = this.readStored();
+    this.adopt(read);
+    if (read.state !== 'unreadable') {
+      this.error = 'Your inbox changed elsewhere (another tab or window), so this change was not kept and the saved threads are shown instead. Try again.';
+    }
+    return false;
   }
 
   /** Re-read after a failed load. Adopts the stored threads only when
@@ -166,8 +195,11 @@ export class ChatwootInboxManager {
    * (storageError says they are not saved). */
   private commit(snapshot: ChatwootConversation[]): boolean {
     if (this.state === 'session-only') return true;
+    if (!this.storageUnchanged()) return false;
+    const raw = JSON.stringify(this.conversations);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.conversations));
+      localStorage.setItem(STORAGE_KEY, raw);
+      this.lastSeenRaw = raw;
     } catch {
       this.conversations = snapshot;
       this.error = 'The inbox could not be saved on this device, so the change was not kept. Your previous threads are unchanged.';
@@ -178,12 +210,25 @@ export class ChatwootInboxManager {
   }
 
   listConversations(filterStatus?: ConversationStatus): ChatwootConversation[] {
-    if (!filterStatus) return [...this.conversations];
-    return this.conversations.filter(c => c.status === filterStatus);
+    return structuredClone(filterStatus
+      ? this.conversations.filter(c => c.status === filterStatus)
+      : this.conversations);
   }
 
   getConversation(id: string): ChatwootConversation | undefined {
-    return this.conversations.find(c => c.id === id);
+    const found = this.conversations.find(c => c.id === id);
+    return found ? structuredClone(found) : undefined;
+  }
+
+  private freshId(prefix: string): string {
+    let id = '';
+    do {
+      const rand = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10);
+      id = prefix + rand;
+    } while (this.conversations.some((c) => c.id === id
+      || c.messages.some((m) => m.id === id)));
+    return id;
   }
 
   createConversation(data: {
@@ -198,10 +243,19 @@ export class ChatwootInboxManager {
     // the new thread is not kept in either case, and unread stored
     // threads are never overwritten by it.
     if (!this.retryLoad()) throw new Error(this.error ?? 'Saved threads could not be read; thread not created.');
+    if (!data.contactName?.trim() || !data.subject?.trim() || !data.initialMessage?.trim()) {
+      throw new Error('A thread needs a contact name, subject and first message; nothing was created.');
+    }
+    if (data.channel && !['community', 'feedback', 'support', 'reader-note'].includes(data.channel)) {
+      throw new Error('Unknown channel; thread not created.');
+    }
+    if (data.contactEmail?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.contactEmail.trim())) {
+      throw new Error('That contact email does not look complete, or leave it empty; thread not created.');
+    }
     const snapshot = structuredClone(this.conversations);
     const now = new Date().toISOString();
     const convo: ChatwootConversation = {
-      id: 'cw-' + crypto.randomUUID().slice(0, 8),
+      id: this.freshId('cw-'),
       contactName: data.contactName.trim(),
       contactEmail: data.contactEmail?.trim(),
       channel: data.channel || 'community',
@@ -212,7 +266,7 @@ export class ChatwootInboxManager {
       tags: data.tags || [],
       messages: [
         {
-          id: 'msg-' + crypto.randomUUID().slice(0, 8),
+          id: this.freshId('msg-'),
           sender: 'contact',
           senderName: data.contactName.trim(),
           text: data.initialMessage.trim(),
@@ -222,7 +276,7 @@ export class ChatwootInboxManager {
     };
     this.conversations.unshift(convo);
     if (!this.commit(snapshot)) throw new Error(this.error ?? 'Thread could not be saved; it was not kept.');
-    return convo;
+    return structuredClone(convo);
   }
 
   /** Append a reply to the local thread only. Not connected: nothing
@@ -230,12 +284,13 @@ export class ChatwootInboxManager {
    * the thread is then unchanged. */
   replyToConversation(convoId: string, text: string, agentName = 'Me (local note)'): ChatMessage {
     if (!this.retryLoad()) throw new Error(this.error ?? 'Saved threads could not be read; reply not kept.');
-    const convo = this.getConversation(convoId);
+    if (!text.trim()) throw new Error('Type a reply first; nothing was kept or sent.');
+    const convo = this.conversations.find(c => c.id === convoId);
     if (!convo) throw Error(`Conversation ${convoId} not found.`);
     const snapshot = structuredClone(this.conversations);
     const now = new Date().toISOString();
     const msg: ChatMessage = {
-      id: 'msg-' + crypto.randomUUID().slice(0, 8),
+      id: this.freshId('msg-'),
       sender: 'agent',
       senderName: agentName,
       text: text.trim(),
@@ -247,14 +302,15 @@ export class ChatwootInboxManager {
       convo.status = 'pending';
     }
     if (!this.commit(snapshot)) throw new Error(this.error ?? 'Reply could not be saved; it was not kept.');
-    return msg;
+    return structuredClone(msg);
   }
 
   /** True only when the status change actually persisted (or the inbox
    * is session-only); a refused write restores the previous status. */
   updateStatus(convoId: string, status: ConversationStatus): boolean {
     if (!this.retryLoad()) return false;
-    const convo = this.getConversation(convoId);
+    if (!['open', 'pending', 'resolved'].includes(status)) return false;
+    const convo = this.conversations.find(c => c.id === convoId);
     if (!convo) throw Error(`Conversation ${convoId} not found.`);
     const snapshot = structuredClone(this.conversations);
     convo.status = status;
@@ -267,39 +323,42 @@ export class ChatwootInboxManager {
    * is then restored); nothing is deleted automatically. */
   deleteConversation(convoId: string): boolean {
     if (!this.retryLoad()) return false;
-    if (!this.conversations.some(c => c.id === convoId)) return false;
+    const idx = this.conversations.findIndex(c => c.id === convoId);
+    if (idx < 0) return false;
     const snapshot = structuredClone(this.conversations);
-    this.conversations = this.conversations.filter(c => c.id !== convoId);
+    this.conversations = this.conversations.filter((_, i) => i !== idx);
     return this.commit(snapshot);
   }
 
   exportToMarkdown(convoId: string): string {
-    const convo = this.getConversation(convoId);
+    const convo = this.conversations.find(c => c.id === convoId);
     if (!convo) throw Error(`Conversation ${convoId} not found.`);
-
+    // YAML values are JSON-quoted and headings single-line: a subject
+    // or contact must never inject frontmatter fields or fake sections.
+    const q = (v: string) => JSON.stringify(String(v ?? ''));
+    const one = (v: string) => String(v ?? '').replace(/\r?\n/g, ' ').trim();
+    const tags = convo.tags.length
+      ? `\n${convo.tags.map((t) => `  - ${q(t)}`).join('\n')}`
+      : ' []';
     return `---
-title: "Local support thread · ${convo.subject}"
+title: ${q(`Local support thread · ${one(convo.subject)}`)}
 type: support-thread
-id: "${convo.id}"
-channel: "${convo.channel}"
-status: "${convo.status}"
-contact: "${convo.contactName}"
-tags:
-  - support
-  - local-only
+id: ${q(convo.id)}
+channel: ${q(convo.channel)}
+status: ${q(convo.status)}
+contact: ${q(one(convo.contactName))}
+tags:${tags}
 ---
 
-# ${convo.subject}
+# ${one(convo.subject)}
 
-> **Contact:** ${convo.contactName}${convo.contactEmail ? ` <${convo.contactEmail}>` : ''}  
-> **Channel:** \`${convo.channel}\` · **Status:** \`${convo.status.toUpperCase()}\`  
-> **Updated:** ${convo.updatedAt}
+> **Contact:** ${one(convo.contactName)}${convo.contactEmail ? ` <${one(convo.contactEmail)}>` : ''}  
+> **Channel:** \`${one(convo.channel)}\` · **Status:** \`${one(convo.status).toUpperCase()}\`  
+> **Updated:** ${one(convo.updatedAt)}
 ${matchesExampleConversation(convo) ? '> **Note:** Matches an example thread from an older build — kept, not deleted. Delete it yourself if it is not yours.\n' : ''}
 ## Transcript
 
-${convo.messages.map(m => `### ${m.senderName} (${m.sender}) · *${m.timestamp}*
-${m.text}
-`).join('\n')}
+${convo.messages.map(m => `### ${one(m.senderName)} (${one(m.sender)}) · *${one(m.timestamp)}*\n${m.text}\n`).join('\n')}
 `;
   }
 }

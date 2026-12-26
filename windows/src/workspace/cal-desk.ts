@@ -175,16 +175,22 @@ async function idbSet(db: IDBDatabase, key: string, value: unknown): Promise<boo
 function isStoredAppointment(a: unknown): boolean {
   if (!a || typeof a !== 'object') return false;
   const appt = a as Record<string, unknown>;
-  return typeof appt.id === 'string' && typeof appt.title === 'string'
+  return typeof appt.id === 'string' && !!appt.id && typeof appt.title === 'string'
     && typeof appt.dateStr === 'string' && typeof appt.timeStr === 'string'
-    && typeof appt.durationMinutes === 'number' && Number.isFinite(appt.durationMinutes);
+    && typeof appt.durationMinutes === 'number' && Number.isFinite(appt.durationMinutes)
+    && appt.durationMinutes > 0
+    && (appt.attendeeName === undefined || typeof appt.attendeeName === 'string')
+    && (appt.attendeeEmail === undefined || typeof appt.attendeeEmail === 'string')
+    && (appt.notes === undefined || typeof appt.notes === 'string')
+    && (appt.createdAt === undefined
+      || (typeof appt.createdAt === 'number' && Number.isFinite(appt.createdAt)));
 }
 
 /** Legacy plaintext bookings: 'absent' only when provably nothing is
  * stored; a throw/corrupt/unknown shape is 'unreadable', never empty. */
 function readLegacyBookings():
   | { kind: 'absent' }
-  | { kind: 'present'; appointments: BookedAppointment[] }
+  | { kind: 'present'; appointments: BookedAppointment[]; raw: string }
   | { kind: 'unreadable' } {
   let raw: string | null;
   try {
@@ -197,14 +203,18 @@ function readLegacyBookings():
   try {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.every(isStoredAppointment)) {
-      return { kind: 'present', appointments: parsed };
+      return { kind: 'present', appointments: parsed, raw };
     }
   } catch { /* corrupt */ }
   return { kind: 'unreadable' };
 }
 
-/** True only for the starter appointment seeded by versions before Dec 2026. */
-function isGeneratedStarter(a: BookedAppointment): boolean {
+/** True when an appointment matches the starter seeded by versions
+ * before Dec 2026. Date and createdAt are deliberately ignored (the
+ * seed date was relative), so a user who moved/edited and reverted
+ * such an appointment also matches: provenance is ambiguous. Use this
+ * only to label it, never to delete or drop it from persisted data. */
+export function matchesExampleAppointment(a: BookedAppointment): boolean {
   return typeof a?.id === 'string'
     && /^cal-\d+$/.test(a.id)
     && a.title === 'AnF Architecture & Product Review'
@@ -214,6 +224,11 @@ function isGeneratedStarter(a: BookedAppointment): boolean {
     && a.durationMinutes === 30
     && a.notes === 'Review native Cap and Cal.com integration milestones.';
 }
+
+/** @deprecated Misleading name: a match does not prove generated/untouched. Label only. */
+export const isGeneratedStarter = matchesExampleAppointment;
+export const EXAMPLE_APPOINTMENT_LABEL =
+  'Matches an example appointment from an older build — kept, not deleted. Delete it yourself if it is not yours.';
 
 /** 'unreadable' is not an empty desk: saved bookings exist (or may
  * exist) but could not be read, so booking/cancelling/writing stay
@@ -231,6 +246,10 @@ export class CalDeskManager {
   private writeBlocked = false;
   private dirty = false;
   private cancelledIds = new Set<string>();
+  /** Exact legacy payload this session migrated; only that payload may
+   * be removed after the encrypted copy lands. A legacy copy that
+   * appears/changes later is never deleted by an unrelated save. */
+  private migratedLegacyRaw: string | null = null;
 
   constructor() {
     this.hydrateSettled = this.hydrate();
@@ -280,6 +299,30 @@ export class CalDeskManager {
           const parsed = JSON.parse(new TextDecoder().decode(plain));
           if (!Array.isArray(parsed) || !parsed.every(isStoredAppointment)) throw new Error('unknown shape');
           this.mergeHydrated(parsed);
+          // A legacy copy beside the encrypted record may hold bookings
+          // the encrypted copy lacks (failed removal, older build, other
+          // tab). Preserve/merge it; never let a later save delete it
+          // unread. Same-id different content is ambiguous: block writes.
+          const legacy = readLegacyBookings();
+          if (legacy.kind === 'unreadable') {
+            this.markUnreadable('Your saved bookings were read, but an older copy beside them could not be read, so changes are blocked rather than deleting it. Nothing was deleted.');
+            return;
+          }
+          if (legacy.kind === 'present') {
+            const byId = new Map(this.appointments.map((a) => [a.id, a]));
+            const conflict = legacy.appointments.some((a) => {
+              const cur = byId.get(a.id);
+              return !!cur && JSON.stringify(cur) !== JSON.stringify(a);
+            });
+            if (conflict) {
+              this.markUnreadable('An older copy of your bookings disagrees with the saved copy, so changes are blocked rather than overwriting either. Nothing was deleted.');
+              return;
+            }
+            for (const a of legacy.appointments) {
+              if (!byId.has(a.id)) this.appointments.push(a);
+            }
+            this.migratedLegacyRaw = legacy.raw;
+          }
           this.state = 'ready';
           this.error = null;
           this.notify();
@@ -296,6 +339,7 @@ export class CalDeskManager {
       }
       if (legacy.kind === 'present') {
         this.mergeHydrated(legacy.appointments);
+        this.migratedLegacyRaw = legacy.raw;
         const saved = await this.persistEncrypted();
         if (saved) {
           this.state = 'ready';
@@ -329,18 +373,22 @@ export class CalDeskManager {
       this.markUnreadable('Your older saved bookings could not be read, so changes are blocked rather than overwriting them. Nothing was deleted.');
       return;
     }
-    if (legacy.kind === 'present') this.mergeHydrated(legacy.appointments);
+    if (legacy.kind === 'present') {
+      this.mergeHydrated(legacy.appointments);
+      this.migratedLegacyRaw = legacy.raw;
+    }
     this.state = 'session-only';
     this.error = 'Encrypted booking storage is unavailable here; bookings last only for this session and are not saved.';
     this.notify();
   }
 
   private mergeHydrated(stored: BookedAppointment[]): void {
-    // Drop the old made-up starter appointment that earlier versions saved along
-    // with real bookings. Only an untouched generated seed matches: its id has no
-    // random suffix (user bookings are `cal-<time>-<rand>`), plus its exact
-    // title, attendee and notes.
-    const parsed = stored.filter(a => !isGeneratedStarter(a));
+    // Preserve every stored appointment, including one matching an
+    // older example (even date-edited): content cannot prove it was
+    // never edited/moved and reverted. It is labelled in the UI and
+    // export; only the user's explicit cancel removes it. The full
+    // payload therefore survives migration and unrelated saves.
+    const parsed = structuredClone(stored);
     if (!this.dirty) {
       this.appointments = parsed;
       return;
@@ -358,7 +406,7 @@ export class CalDeskManager {
   /** True only when the encrypted write actually landed. Blocked
    * outright when saved bookings were never successfully read, so an
    * unread record is never overwritten. */
-  private async persistEncrypted(): Promise<boolean> {
+  private async persistEncrypted(snapshot: BookedAppointment[] = structuredClone(this.appointments)): Promise<boolean> {
     if (this.writeBlocked) return false;
     try {
       const opened = await openVaultDb();
@@ -394,14 +442,21 @@ export class CalDeskManager {
         }
       }
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const encoded = new TextEncoder().encode(JSON.stringify(this.appointments));
+      const encoded = new TextEncoder().encode(JSON.stringify(snapshot));
       const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
       const ok = await idbSet(db, IDB_DATA_ID, { iv, cipher });
       if (ok) {
-        // Legacy plaintext is removed only after the encrypted copy landed.
+        // Legacy plaintext is removed only after the encrypted copy
+        // landed, and only the exact payload this session migrated
+        // (and included in that copy). A changed/new legacy copy is
+        // kept untouched for the next load to merge or block on.
         try {
-          if (typeof localStorage !== 'undefined') localStorage.removeItem(LEGACY_STORAGE_KEY);
-        } catch { /* encrypted copy is authoritative; stale legacy is ignored */ }
+          if (typeof localStorage !== 'undefined' && this.migratedLegacyRaw !== null
+            && localStorage.getItem(LEGACY_STORAGE_KEY) === this.migratedLegacyRaw) {
+            localStorage.removeItem(LEGACY_STORAGE_KEY);
+            this.migratedLegacyRaw = null;
+          }
+        } catch { /* encrypted copy landed; legacy kept, merged next load */ }
         if (this.state === 'ready') this.error = null;
       } else {
         this.error = 'Bookings could not be saved on this device; the change was not kept in storage.';
@@ -422,9 +477,16 @@ export class CalDeskManager {
   /** Queue a save behind loading and earlier saves. The returned
    * promise is the receipt: true only when the write landed. */
   save(): Promise<boolean> {
+    // Snapshot now: this receipt must describe this state, not whatever
+    // the desk happens to hold when the queued write finally runs.
+    const wasLoading = this.state === 'loading';
+    const snapshot = structuredClone(this.appointments);
     const run = async (): Promise<boolean> => {
       await this.hydrateSettled;
-      const ok = await this.persistEncrypted();
+      // A save queued while loading must persist the hydrated desk,
+      // never the empty pre-load snapshot over saved bookings.
+      const ok = await this.persistEncrypted(
+        wasLoading ? structuredClone(this.appointments) : snapshot);
       this.notify();
       return ok;
     };
@@ -446,31 +508,35 @@ export class CalDeskManager {
   }
 
   getAppointments(forDate?: string): BookedAppointment[] {
-    return forDate
+    // Clones: callers must not mutate saved bookings past the receipts.
+    return structuredClone(forDate
       ? this.appointments.filter(a => a.dateStr === forDate)
-      : [...this.appointments];
+      : this.appointments);
   }
 
   getSlotsForDate(dateStr: string): AppointmentSlot[] {
-    const bookedTimes = new Set(
-      this.appointments.filter(a => a.dateStr === dateStr).map(a => a.timeStr)
-    );
+    const dayBookings = this.appointments.filter(a => a.dateStr === dateStr);
     const standardTimes = [
       '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
       '13:00', '13:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30',
     ];
 
-    return standardTimes.map(time => ({
-      time,
-      available: !bookedTimes.has(time),
-    }));
+    return standardTimes.map(time => {
+      const start = localTimeMs(dateStr, time);
+      const available = start !== null && !dayBookings.some((a) => {
+        const s = localTimeMs(a.dateStr, a.timeStr);
+        return s !== null && Number.isFinite(a.durationMinutes) && a.durationMinutes > 0
+          && start < s + a.durationMinutes * 60_000 && s < start + 30 * 60_000;
+      });
+      return { time, available };
+    });
   }
 
   /** Success means accepted on this desk; whether it persisted is the
    * whenSaved() receipt. Refused while saved bookings are loading or
    * unreadable, so conflicts are never checked against a partial desk
    * and unread bookings are never overwritten. */
-  bookAppointment(appt: Omit<BookedAppointment, 'id' | 'createdAt'>): { success: boolean; error?: string; appointment?: BookedAppointment } {
+  bookAppointment(appt: Omit<BookedAppointment, 'id' | 'createdAt'>): { success: boolean; error?: string; appointment?: BookedAppointment; saved?: Promise<boolean> } {
     if (this.state === 'loading') {
       return { success: false, error: 'Saved bookings are still loading; try again in a moment.' };
     }
@@ -479,8 +545,15 @@ export class CalDeskManager {
     }
     // Overlap against local bookings only, by real duration — a 60-minute
     // booking blocks the half hour after it too.
+    if (!appt.title?.trim() || !appt.attendeeName?.trim()) {
+      return { success: false, error: 'Type a meeting title and attendee name first — nothing is prefilled for you.' };
+    }
+    if (appt.attendeeEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(appt.attendeeEmail.trim())) {
+      return { success: false, error: 'That attendee email does not look complete, or leave it empty — it is optional and nothing is sent to it.' };
+    }
     const start = localTimeMs(appt.dateStr, appt.timeStr);
-    if (start === null || !Number.isFinite(appt.durationMinutes) || appt.durationMinutes <= 0) {
+    if (start === null || !Number.isFinite(appt.durationMinutes) || appt.durationMinutes <= 0
+      || appt.durationMinutes > 24 * 60) {
       return { success: false, error: 'That date, time or duration does not exist.' };
     }
     const end = start + appt.durationMinutes * 60_000;
@@ -493,61 +566,97 @@ export class CalDeskManager {
       return { success: false, error: `${appt.timeStr} on ${appt.dateStr} is already booked locally: it overlaps "${conflict.title}" (${conflict.timeStr}, ${conflict.durationMinutes} mins).` };
     }
 
+    let id = '';
+    do {
+      const rand = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID().slice(0, 8)
+        : Math.random().toString(36).slice(2, 10);
+      id = 'cal-' + Date.now() + '-' + rand;
+    } while (this.appointments.some((a) => a.id === id));
     const created: BookedAppointment = {
       ...appt,
-      id: 'cal-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      title: appt.title.trim(), attendeeName: appt.attendeeName.trim(),
+      attendeeEmail: (appt.attendeeEmail ?? '').trim(),
+      id,
       createdAt: Date.now(),
     };
     this.dirty = true;
     this.appointments.push(created);
-    this.save();
-    return { success: true, appointment: created };
+    const saved = this.save();
+    return { success: true, appointment: structuredClone(created), saved };
   }
 
   /** True means accepted on this desk; whether the removal persisted
    * is the whenSaved() receipt. If a ready desk's write is refused,
    * the booking is restored rather than vanishing until reopen. */
   cancelAppointment(id: string): boolean {
-    if (this.state === 'loading' || this.state === 'unreadable') return false;
-    const snapshot = [...this.appointments];
-    if (!snapshot.some(a => a.id === id)) return false;
-    this.appointments = this.appointments.filter(a => a.id !== id);
+    return this.cancelAppointmentWithReceipt(id).accepted;
+  }
+
+  /** Accepted plus the exact save receipt for this removal. */
+  cancelAppointmentWithReceipt(id: string): { accepted: boolean; saved: Promise<boolean> } {
+    if (this.state === 'loading' || this.state === 'unreadable') {
+      return { accepted: false, saved: Promise.resolve(false) };
+    }
+    const idx = this.appointments.findIndex(a => a.id === id);
+    if (idx < 0) return { accepted: false, saved: Promise.resolve(false) };
+    const snapshot = structuredClone(this.appointments);
+    // Remove one occurrence only: duplicate ids in stored data must not
+    // turn one explicit cancel into deleting every matching booking.
+    this.appointments = this.appointments.filter((_, i) => i !== idx);
     this.cancelledIds.add(id);
     this.dirty = true;
-    void this.save().then((ok) => {
-      if (!ok && this.state === 'ready' && !this.appointments.some(a => a.id === id)) {
+    const saved = this.save();
+    void saved.then((ok) => {
+      if (!ok && this.state === 'ready'
+        && this.appointments.filter(a => a.id === id).length
+          < snapshot.filter(a => a.id === id).length) {
         const addedSince = this.appointments.filter(a => !snapshot.some(s => s.id === a.id));
         this.appointments = [...snapshot, ...addedSince];
         this.cancelledIds.delete(id);
         this.notify();
+        // Persist the restoration too, so visible and stored agree
+        // even if a later queued save already landed without it.
+        void this.save();
       }
     });
-    return true;
+    return { accepted: true, saved };
   }
 
   exportIcs(appt: BookedAppointment): string {
-    const cleanDate = appt.dateStr.replace(/-/g, '');
-    const [h, m] = appt.timeStr.split(':').map(Number);
-    const startTime = `${String(h).padStart(2, '0')}${String(m).padStart(2, '0')}00`;
-    const endMinutes = m + appt.durationMinutes;
-    const endHour = h + Math.floor(endMinutes / 60);
-    const endRemMin = endMinutes % 60;
-    const endTime = `${String(endHour).padStart(2, '0')}${String(endRemMin).padStart(2, '0')}00`;
-
+    const startMs = localTimeMs(appt.dateStr, appt.timeStr);
+    if (startMs === null || !Number.isFinite(appt.durationMinutes) || appt.durationMinutes <= 0) {
+      throw new Error('That booking has no valid date, time or duration to export.');
+    }
+    const fmt = (ms: number) => {
+      const d = new Date(ms);
+      const p = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`;
+    };
+    // Escape ICS text/params: a title/note/name must never inject
+    // extra calendar lines (fake attendees, events or alarms).
+    const esc = (v: string) => String(v ?? '').replace(/\\/g, '\\\\')
+      .replace(/\r\n|\r|\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
+    const param = (v: string) => String(v ?? '').replace(/[\r\n:;,"]/g, ' ').trim();
+    const email = String(appt.attendeeEmail ?? '').trim();
+    const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
+    const notes = [appt.notes, matchesExampleAppointment(appt) ? EXAMPLE_APPOINTMENT_LABEL : '']
+      .filter(Boolean).join('\n');
     // Local record only: no invite was sent, so the .ics claims none.
-    // An attendee line exists only when the user typed an email.
+    // An attendee line exists only for a valid email the user typed.
+    // End rolls to the next day correctly instead of hour 24+.
     return [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//AnF//LocalSchedulingDesk//EN',
       'BEGIN:VEVENT',
-      `UID:${appt.id}@anf.local`,
+      `UID:${param(appt.id)}@anf.local`,
       `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`,
-      `DTSTART:${cleanDate}T${startTime}`,
-      `DTEND:${cleanDate}T${endTime}`,
-      `SUMMARY:${appt.title}`,
-      ...(appt.notes ? [`DESCRIPTION:${appt.notes}`] : []),
-      ...(appt.attendeeEmail ? [`ATTENDEE;CN=${appt.attendeeName}:mailto:${appt.attendeeEmail}`] : []),
+      `DTSTART:${fmt(startMs)}`,
+      `DTEND:${fmt(startMs + appt.durationMinutes * 60_000)}`,
+      `SUMMARY:${esc(appt.title)}`,
+      ...(notes ? [`DESCRIPTION:${esc(notes)}`] : []),
+      ...(validEmail ? [`ATTENDEE;CN=${param(appt.attendeeName)}:mailto:${validEmail}`] : []),
       'STATUS:CONFIRMED',
       'END:VEVENT',
       'END:VCALENDAR',
@@ -671,7 +780,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
         renderSlots();
         renderAppts();
         // "Saved" is claimed only on the storage receipt.
-        if (await manager.whenSaved()) {
+        if (await (res.saved ?? manager.whenSaved())) {
           notify?.(`Saved on this device: ${title}, ${res.appointment.dateStr} at ${res.appointment.timeStr}. No invite was sent.`);
         } else {
           notify?.(`Booking shown here but NOT saved on this device: ${title}, ${res.appointment.dateStr} at ${res.appointment.timeStr}. It will be lost when this closes unless you export the .ics. No invite was sent.`);
@@ -710,15 +819,22 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
     apptsList.replaceChildren();
     const today = new Date();
     const todayStr = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
+    // All bookings, past included: a past (or example-matching) booking
+    // must stay visible so the user can export or delete it; hiding it
+    // would keep it stored forever with no way to remove it.
     const appts = manager.getAppointments()
-      .filter((a) => a.dateStr >= todayStr)
-      .sort((a, b) => `${a.dateStr} ${a.timeStr}`.localeCompare(`${b.dateStr} ${b.timeStr}`));
+      .sort((a, b) => {
+        const aPast = a.dateStr < todayStr, bPast = b.dateStr < todayStr;
+        return aPast === bPast
+          ? `${a.dateStr} ${a.timeStr}`.localeCompare(`${b.dateStr} ${b.timeStr}`)
+          : aPast ? 1 : -1;
+      });
     if (!appts.length) {
       apptsList.append(h('p', { class: 'hint', text: manager.storageState === 'loading'
         ? 'Loading your saved bookings…'
         : manager.storageState === 'unreadable'
           ? 'Your saved bookings are kept as stored, but they could not be read here. Changes are blocked so nothing overwrites them.'
-          : 'No upcoming bookings on this device yet.' }));
+          : 'No bookings on this device yet.' }));
       return;
     }
 
@@ -728,14 +844,18 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
         h('strong', { text: a.title }),
         h('span', { class: 'badge', text: `${a.dateStr} @ ${a.timeStr}` })
       );
-      const details = h('p', { class: 'hint', text: `With ${a.attendeeName}${a.attendeeEmail ? ` (${a.attendeeEmail})` : ''} · ${a.durationMinutes} mins · ${manager.storageState === 'ready' ? 'saved locally' : 'shown here, not saved'}, no invite sent` });
+      const details = h('p', { class: 'hint', text: `With ${a.attendeeName || '(no name recorded)'}${a.attendeeEmail ? ` (${a.attendeeEmail})` : ''} · ${a.durationMinutes} mins · ${a.dateStr < todayStr ? 'past · ' : ''}${manager.storageState === 'ready' ? 'saved locally' : 'shown here, not saved'}, no invite sent${matchesExampleAppointment(a) ? ` · ${EXAMPLE_APPOINTMENT_LABEL}` : ''}` });
 
       const exportIcsBtn = h('button', {
         type: 'button',
         class: 'chip',
         text: 'Export .ics',
         onclick: () => {
-          const ics = manager.exportIcs(a);
+          let ics: string;
+          try { ics = manager.exportIcs(a); } catch (e) {
+            notify?.(e instanceof Error ? e.message : 'That booking could not be exported.');
+            return;
+          }
           const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
           const url = URL.createObjectURL(blob);
           const link = h('a', { href: url, download: `meeting-${a.dateStr}-${a.timeStr.replace(':', '')}.ics` }) as HTMLAnchorElement;
@@ -751,7 +871,8 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
         text: 'Cancel',
         onclick: async () => {
           await manager.ready();
-          if (!manager.cancelAppointment(a.id)) {
+          const removal = manager.cancelAppointmentWithReceipt(a.id);
+          if (!removal.accepted) {
             notify?.(manager.storageError ?? 'Booking could not be removed; it is still here.');
             renderSlots();
             renderAppts();
@@ -759,7 +880,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
           }
           renderSlots();
           renderAppts();
-          if (await manager.whenSaved()) {
+          if (await removal.saved) {
             notify?.('Removed from this device. No cancellation was sent anywhere.');
           } else if (manager.storageState === 'ready') {
             // The manager restored the booking when the write was refused.
@@ -779,7 +900,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
   }
 
   rightCol.append(
-    h('span', { class: 'eyebrow', text: 'UPCOMING BOOKINGS ON THIS DEVICE' }),
+    h('span', { class: 'eyebrow', text: 'BOOKINGS ON THIS DEVICE (PAST INCLUDED)' }),
     apptsList
   );
 
@@ -805,7 +926,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
     for (const [select, empty] of [[defFlexible, 'Nothing may move'], [leaveAppt, 'Pick an appointment']] as const) {
       const keep = select.value;
       select.replaceChildren(h('option', { value: '', text: empty }),
-        ...day.map((a) => h('option', { value: a.id, text: `${a.timeStr} ${a.title}` })));
+        ...day.map((a) => h('option', { value: a.id, text: `${a.timeStr} ${a.title}${matchesExampleAppointment(a) ? ' (matches an older example — kept)' : ''}` })));
       if ([...select.options].some((o) => o.value === keep)) select.value = keep;
     }
     defOut.replaceChildren();

@@ -18,6 +18,7 @@ export function createAiConsentPanel(
   notify: (t: string) => void,
 ) {
   let state: BudgetState = initialBudget(0);
+  let savingReceipt = false;
   const status = h('p', { role: 'status', class: 'hint' });
   const out = h('pre', { class: 'review-output ai-consent-output', hidden: true });
 
@@ -42,9 +43,14 @@ export function createAiConsentPanel(
 
   const turnOn = h('button', { text: 'Turn on with this scope (records consent)', type: 'button', onclick: () => {
     if (cap.value.trim() === '') { render('Type a monthly cap in cents first — none is prefilled for you. Nothing is spent here either way.'); return; }
-    state = { ...state, monthlyCapCents: Math.max(0, Math.floor(Number(cap.value) || 0)) };
-    const r = grantConsent(state, scope.value as AiScope, new Date().toISOString().slice(0, 10), ack.checked);
-    state = r.state;
+    const capCents = Number(cap.value);
+    if (!Number.isInteger(capCents) || capCents < 0 || capCents > 100_000) {
+      render('Monthly cap must be a whole number of cents from 0 to 100000 — it was not recorded.'); return;
+    }
+    // Cap applies only if consent is actually granted: a refused
+    // whole-document ack must not silently change the recorded cap.
+    const r = grantConsent({ ...state, monthlyCapCents: capCents }, scope.value as AiScope, new Date().toISOString().slice(0, 10), ack.checked);
+    if (r.ok) state = r.state;
     render(`${r.reason} Not connected: no provider is wired in, so nothing can be sent or spent from here yet. Consent is held in this session unless you save the receipt.`);
   } });
   const turnOff = h('button', { text: 'Turn off (revokes consent)', type: 'button', onclick: () => {
@@ -57,9 +63,13 @@ export function createAiConsentPanel(
     render(r.reason);
   } });
   const saveBtn = h('button', { text: 'Save receipt to today’s log', type: 'button', onclick: () => {
+    if (savingReceipt) { status.textContent = 'Receipt is already saving — wait for it to settle.'; return; }
     if (out.hidden || !out.textContent) { render('Turn it on first — receipt shown above. Nothing has been spent.'); return; }
-    void save('\n\n' + out.textContent).then(() => notify('AI consent/budget receipt saved to today’s log.'))
-      .catch((e) => { status.textContent = String(e); });
+    savingReceipt = true;
+    const receipt = out.textContent;
+    void save('\n\n' + receipt).then(() => notify('AI consent/budget receipt saved to today’s log. Consent itself is session-only and does not persist from that receipt.'))
+      .catch((e) => { status.textContent = String(e); })
+      .finally(() => { savingReceipt = false; });
   } });
 
   status.textContent = 'Not connected — no AI provider, no demo jobs, no spend. Health is unknown until a real probe exists.';

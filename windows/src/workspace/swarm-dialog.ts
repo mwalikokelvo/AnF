@@ -7,7 +7,8 @@ export function openSwarmDialog(options: {
   onAppend?: (markdown: string) => void;
   notify: (msg: string) => void;
 }) {
-  const result = simulateSwarmConsensus(options.topic, [options.context]);
+  const topic = options.topic.replace(/\s+/g, ' ').replace(/"/g, "'").trim();
+  const result = simulateSwarmConsensus(topic, [options.context]);
   const md = simulationToMarkdownNote(result);
 
   const dialog = h('dialog', {class: 'music-dialog swarm-dialog', 'aria-label': 'Swarm simulation (local rules, no agents ran)'});
@@ -63,10 +64,12 @@ export function openSwarmDialog(options: {
   const appendBtn = options.onAppend ? h('button', {
     type: 'button',
     class: 'primary',
-    text: 'Insert Review to Draft',
+    text: 'Insert Review to Log',
     onclick: () => {
       options.onAppend!(md);
-      options.notify('Swarm simulation review inserted into document.');
+      // The append is async in the caller: success/failure is notified
+      // there on the save receipt, never claimed here in advance.
+      options.notify('Inserting swarm simulation review…');
       dialog.close();
       dialog.remove();
     }

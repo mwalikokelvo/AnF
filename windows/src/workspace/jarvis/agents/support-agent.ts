@@ -37,19 +37,21 @@ export interface SupportBriefing {
 const AUTO_RESOLVE_PATTERNS: Array<{ pattern: RegExp; reply: string }> = [
   {
     pattern: /how.*(cancel|unsubscribe|refund)/i,
-    reply: 'You can cancel or request a refund from Settings → Subscription. Reply if you need further help.',
+    // No unverified product/billing instructions: acknowledge and
+    // ask for the details a person needs to check the actual account.
+    reply: 'Thanks for writing — I have noted your cancel/refund question for a person to check against your account. Please do not send card details here; we will confirm the next step once it has been checked.',
   },
   {
     pattern: /password|forgot|reset|login/i,
-    reply: 'Use the "Forgot password?" link on the sign-in screen. Check your spam folder if you don\'t see the email.',
+    reply: 'Thanks for writing — I have noted your sign-in question for a person to check. Please never send your password here; we will confirm a safe next step once it has been checked.',
   },
   {
     pattern: /offline|no internet|not connect/i,
-    reply: 'AnF works fully offline. Download content when connected; it\'s available offline afterward.',
+    reply: 'Thanks for writing — I have noted the connection problem for a person to check. If you can, tell us what you were trying to open and any error wording you saw; do not send passwords or keys.',
   },
   {
     pattern: /epub|pdf|import|upload/i,
-    reply: 'Go to Documents → Import. We support EPUB, PDF, TXT, and DOCX files up to 50 MB.',
+    reply: 'Thanks for writing — I have noted your import question for a person to check. If you can, tell us the file type and any error wording you saw; please do not upload private documents here.',
   },
 ];
 
@@ -62,15 +64,17 @@ function matchAutoResolve(text: string): string | null {
 
 export class SupportOperationsAgent {
   private conversations: ChatwootConversation[];
-  private autoResolvedCount = 0;
-  private autoReplies: Map<string, string> = new Map();
+  /** Draft per conversation, bound to the contact message it answered:
+   * a newer message makes the old draft stale, never reusable. */
+  private autoReplies: Map<string, { messageId: string; reply: string }> = new Map();
 
   constructor(conversations?: ChatwootConversation[]) {
-    this.conversations = conversations ? [...conversations] : [];
+    this.conversations = conversations ? structuredClone(conversations) : [];
   }
 
   loadConversations(convs: ChatwootConversation[]): void {
-    this.conversations = [...convs];
+    this.conversations = structuredClone(convs);
+    this.autoReplies.clear(); // drafts belonged to the previous set
   }
 
   /**
@@ -85,17 +89,23 @@ export class SupportOperationsAgent {
       const lastMsg = conv.messages[conv.messages.length - 1];
       if (!lastMsg || lastMsg.sender !== 'contact') continue;
       const reply = matchAutoResolve(lastMsg.text);
-      if (reply && !this.autoReplies.has(conv.id)) {
-        this.autoReplies.set(conv.id, reply);
+      const existing = this.autoReplies.get(conv.id);
+      if (reply && existing?.messageId !== lastMsg.id) {
+        this.autoReplies.set(conv.id, { messageId: lastMsg.id, reply });
         drafted++;
-        this.autoResolvedCount++;
+      } else if (!reply && existing) {
+        this.autoReplies.delete(conv.id);
       }
     }
     return drafted;
   }
 
   getAutoReply(convId: string): string | undefined {
-    return this.autoReplies.get(convId);
+    const conv = this.conversations.find((c) => c.id === convId);
+    const lastMsg = conv?.messages[conv.messages.length - 1];
+    const draft = this.autoReplies.get(convId);
+    return draft && lastMsg?.sender === 'contact' && draft.messageId === lastMsg.id
+      ? draft.reply : undefined;
   }
 
   getSummary(): SupportSummary {
@@ -107,12 +117,15 @@ export class SupportOperationsAgent {
       .map(c => ({
         id: c.id,
         subject: c.subject,
-        reason: `Tagged: ${c.tags.filter(t => ['billing', 'urgent', 'critical'].includes(t)).join(', ')}`,
+        reason: `Tagged: ${c.tags.filter(t => ['billing', 'urgent', 'critical', 'escalation'].includes(t)).join(', ')}`,
       }));
     const responseMinutes: number[] = [];
     for (const c of this.conversations) {
       const firstContact = c.messages.find((m) => m.sender === 'contact');
-      const firstAgent = c.messages.find((m) => m.sender === 'agent');
+      const firstAgent = firstContact
+        ? c.messages.find((m) => m.sender === 'agent'
+          && Date.parse(m.timestamp) >= Date.parse(firstContact.timestamp))
+        : undefined;
       if (firstContact && firstAgent) {
         const mins = (Date.parse(firstAgent.timestamp) - Date.parse(firstContact.timestamp)) / 60_000;
         if (Number.isFinite(mins) && mins >= 0) responseMinutes.push(mins);
@@ -123,7 +136,7 @@ export class SupportOperationsAgent {
       open,
       pending,
       resolved,
-      autoResolved: this.autoResolvedCount,
+      autoResolved: this.autoReplies.size,
       avgResponseTimeMinutes: responseMinutes.length
         ? Math.round(responseMinutes.reduce((a, b) => a + b, 0) / responseMinutes.length)
         : null,
@@ -135,7 +148,10 @@ export class SupportOperationsAgent {
   getTopIssues(): string[] {
     const tagCounts: Record<string, number> = {};
     for (const c of this.conversations) {
-      for (const tag of c.tags) tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
+      for (const raw of c.tags) {
+        const tag = raw.trim().toLowerCase();
+        if (tag) tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
+      }
     }
     return Object.entries(tagCounts)
       .sort((a, b) => b[1] - a[1])
@@ -153,7 +169,9 @@ export class SupportOperationsAgent {
       topIssues,
       recommendation: summary.criticalEscalations.length > 0
         ? `⚠️ ${summary.criticalEscalations.length} critical escalation(s) need your attention: "${summary.criticalEscalations[0].subject}"`
-        : `All clear. Satisfaction not measured (no survey connected). Avg response time ${summary.avgResponseTimeMinutes === null ? 'not measured yet' : `${summary.avgResponseTimeMinutes} min`}.`,
+        : summary.open + summary.pending > 0
+          ? `${summary.open} open and ${summary.pending} pending conversation(s) still need a person. Satisfaction not measured (no survey connected). Avg response time ${summary.avgResponseTimeMinutes === null ? 'not measured yet' : `${summary.avgResponseTimeMinutes} min`}.`
+          : `No open or pending conversations in the set passed in. Satisfaction not measured (no survey connected). Avg response time ${summary.avgResponseTimeMinutes === null ? 'not measured yet' : `${summary.avgResponseTimeMinutes} min`}.`,
     };
   }
 
