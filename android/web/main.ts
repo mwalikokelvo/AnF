@@ -109,20 +109,18 @@ const dashboard=createDashboard({current:()=>({...project,draft:draft.value,name
 const deskCompanion = createDeskCompanionView({
   onExit: () => show('home'),
   onSwitchView: (view) => show(view),
+  onCaptureNote: (text) => { void captureDaily(text).then(() => notify('Note captured: ' + text)).catch((e) => notify(String(e).replace(/^Error: /, ''))); },
+  onUnknownCommand: (query) => routeVoiceQuestion(query),
   onHoldToTalkStart: () => {
     notify('Listening… Speak to Kevo');
   },
   onHoldToTalkEnd: (transcript) => {
     const query = transcript?.trim();
     if (!query) return; // desk companion already said voice is unavailable
-    if (pairing.value.trim()) {
-      notify('Sending to your PC: ' + query);
-      linkCall<{ ok: boolean }>('/v1/kevo/command', { query })
-        .then(() => notify('Sent to your PC: ' + query))
-        .catch((e) => notify('Could not reach your PC: ' + String(e).replace(/^Error: /, '')));
-    } else {
-      deskCompanion.handleStandaloneCommand(query);
-    }
+    // Known local commands (time, date, help, open a view, capture a note)
+    // run on the phone; anything else routes onward honestly — paired PC
+    // brain via /v1/ask, or Chat prefilled. No fake local LLM, no fake time.
+    deskCompanion.handleStandaloneCommand(query);
   },
   onApprove: (id, approved) => {
     if (pairing.value.trim()) {
@@ -132,6 +130,18 @@ const deskCompanion = createDeskCompanionView({
   },
   notify,
 });
+function routeVoiceQuestion(query:string){
+  if(pairing.value.trim()){
+    deskCompanion.setState('thinking','Asking your PC…');
+    notify('Asking your PC: ' + query);
+    linkCall<{text:string;notice:string}>('/v1/ask',{query,history:[],sources:[],memory:'',model:'fast',longResponse:false})
+      .then((result)=>{const reply=(result.text||'').trim();if(!reply)throw Error('Your PC sent an empty reply.');notify(reply);deskCompanion.speakLocal(reply.slice(0,600));})
+      .catch((e)=>{prompt.value=query;show('chat');autosave();notify('PC brain did not answer (' + String(e).replace(/^Error: /,'') + '). Your question is ready in Chat — enable phone AI on Windows, or copy it to a browser AI.');});
+  }else{
+    prompt.value=query;show('chat');autosave();
+    notify('The phone brain is not in this build yet. Connect your PC for chat, or copy this question to a browser AI.');
+  }
+}
 const startHereBtn=(label:string,view:string,cls='')=>{const b=button(label,()=>show(view),cls);b.style.minHeight='48px';return b;};
 const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to Kevo, chat, or connect your PC. The phone AI brain is not in this build yet, so AI replies need your paired Windows PC; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to Kevo','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat needs a paired PC for an AI reply, or copy a question to a browser AI and paste the reply back. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
 section('home','Home',coreJourney,dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
@@ -163,7 +173,7 @@ const askPC=button('Ask my Windows PC',()=>void run(async()=>{
   project.notes.push({role:'You',text:query},{role:'PC offline AI',text:result.text});
   const merged=mergeReply(draft.value,result.text,replyPlacement.value);draft.value=merged.draft;renderNotes();editor.refresh(project.id);await save();notify(result.notice+(merged.full?' Reply saved in History; writing is full.':''));
 }),'primary');
-section('chat','Chat',workflowButtons(()=>({sources:project.sources,draft:draft.value}),(text,scope)=>{if(scope==='none'&&!syncDocuments.checked)throw Error('Enable document-text sharing in Settings before preparing highlights for your paired PC.');prompt.value=text;contextScope.value=scope;documentReview.replaceChildren();autosave();},notify,()=>!busy),h('h1',{text:'Chat'}),h('p',{class:'muted',text:'These buttons open your existing browser accounts. AnF does not read their replies or bypass their limits. Nothing from your documents is sent automatically.'}),followupHost,contextScope,prompt,responseLength,h('article',{class:'callout'},askPC,h('p',{class:'muted',text:'Uses the offline model saved for this conversation on your PC. The default is Fast. Enable phone AI in Windows Settings. Questions and recent chat go to that PC; document text is included only when enabled in Android Settings. Windows stays awake while answering.'})),h('div',{class:'row'},button('Save question',()=>void run(async()=>{if(!prompt.value.trim())return;if(needsClarification(prompt.value)){notify('What would you like: a summary, explanation, comparison, or draft? Add the audience or purpose.');return;}if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'You',text:prompt.value});if(project.name==='New conversation')title.value=prompt.value.slice(0,60);renderNotes();await save();})),button('Copy question',()=>{if(native)native.copy(browserQuestion());else void navigator.clipboard.writeText(browserQuestion()).then(()=>notify('Question copied.')).catch(()=>notify('Clipboard is unavailable. Select and copy the question manually.'));})),button('Continue to next part',()=>{replyPlacement.value='append';prompt.value='Continue with the next part, picking up from your previous answer without repeating it.';autosave();notify('Choose Ask my Windows PC, or copy this question into the same browser conversation. The next reply will append to your writing.');}),h('div',{class:'providers'},...['chatgpt','gemini','claude','notebooklm'].map(id=>button(({chatgpt:'ChatGPT',gemini:'Gemini',claude:'Claude',notebooklm:'NotebookLM'} as Record<string,string>)[id],()=>{if(native)native.openProvider(id);else notify('Browser account links open from the Android app.');}))),h('article',{class:'callout'},h('h2',{text:'Ask about your documents'}),h('p',{class:'muted',text:'Review a small selection of matching excerpts before copying them. Full documents are never sent automatically.'}),chosenProvider,reviewQuestion,documentReview),notes,reply,replyPlacement,button('Save pasted reply',()=>void run(async()=>{if(!reply.value.trim())return;if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'Browser reply',text:reply.value});const merged=mergeReply(draft.value,reply.value,replyPlacement.value);draft.value=merged.draft;editor.refresh(project.id);reply.value='';renderNotes();await save();if(merged.full)notify('Reply saved in history. Writing is full; export it or start a new conversation.');})));
+section('chat','Chat',workflowButtons(()=>({sources:project.sources,draft:draft.value}),(text,scope)=>{if(scope==='none'&&!syncDocuments.checked)throw Error('Enable document-text sharing in Settings before preparing highlights for your paired PC.');prompt.value=text;contextScope.value=scope;documentReview.replaceChildren();autosave();},notify,()=>!busy),h('h1',{text:'Chat'}),h('article',{class:'callout'},h('p',{text:'The phone brain is not in this build yet. AI replies need your paired Windows PC (Ask my Windows PC below), or copy a question to a browser AI and paste the reply back.'}),startHereBtn('Connect my PC','settings','primary')),h('p',{class:'muted',text:'These buttons open your existing browser accounts. AnF does not read their replies or bypass their limits. Nothing from your documents is sent automatically.'}),followupHost,contextScope,prompt,responseLength,h('article',{class:'callout'},askPC,h('p',{class:'muted',text:'Uses the offline model saved for this conversation on your PC. The default is Fast. Enable phone AI in Windows Settings. Questions and recent chat go to that PC; document text is included only when enabled in Android Settings. Windows stays awake while answering.'})),h('div',{class:'row'},button('Save question',()=>void run(async()=>{if(!prompt.value.trim())return;if(needsClarification(prompt.value)){notify('What would you like: a summary, explanation, comparison, or draft? Add the audience or purpose.');return;}if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'You',text:prompt.value});if(project.name==='New conversation')title.value=prompt.value.slice(0,60);renderNotes();await save();})),button('Copy question',()=>{if(native)native.copy(browserQuestion());else void navigator.clipboard.writeText(browserQuestion()).then(()=>notify('Question copied.')).catch(()=>notify('Clipboard is unavailable. Select and copy the question manually.'));})),button('Continue to next part',()=>{replyPlacement.value='append';prompt.value='Continue with the next part, picking up from your previous answer without repeating it.';autosave();notify('Choose Ask my Windows PC, or copy this question into the same browser conversation. The next reply will append to your writing.');}),h('div',{class:'providers'},...['chatgpt','gemini','claude','notebooklm'].map(id=>button(({chatgpt:'ChatGPT',gemini:'Gemini',claude:'Claude',notebooklm:'NotebookLM'} as Record<string,string>)[id],()=>{if(native)native.openProvider(id);else notify('Browser account links open from the Android app.');}))),h('article',{class:'callout'},h('h2',{text:'Ask about your documents'}),h('p',{class:'muted',text:'Review a small selection of matching excerpts before copying them. Full documents are never sent automatically.'}),chosenProvider,reviewQuestion,documentReview),notes,reply,replyPlacement,button('Save pasted reply',()=>void run(async()=>{if(!reply.value.trim())return;if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'Browser reply',text:reply.value});const merged=mergeReply(draft.value,reply.value,replyPlacement.value);draft.value=merged.draft;editor.refresh(project.id);reply.value='';renderNotes();await save();if(merged.full)notify('Reply saved in history. Writing is full; export it or start a new conversation.');})));
 const appearance=h('select',{'aria-label':'Appearance'},h('option',{value:'dark',text:'Dark'}),h('option',{value:'light',text:'Light'}),h('option',{value:'system',text:'Follow device'}));appearance.value=localStorage.getItem('appearance')||'system';document.documentElement.dataset.theme=appearance.value;appearance.addEventListener('change',()=>{document.documentElement.dataset.theme=appearance.value;localStorage.setItem('appearance',appearance.value);});
 void restoreTheme();
 const restore=h('input',{type:'file',accept:'.json,.anfpack','aria-label':'Restore a AnF backup'});
