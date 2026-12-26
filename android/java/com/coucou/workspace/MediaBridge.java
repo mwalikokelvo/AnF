@@ -123,7 +123,7 @@ final class MediaBridge {
       }
       player.setMediaItems(queue);player.setRepeatMode(data.optString("repeat","off").equals("all")?Player.REPEAT_MODE_ALL:data.optString("repeat","off").equals("track")?Player.REPEAT_MODE_ONE:Player.REPEAT_MODE_OFF);player.prepare();player.play();
     }else if(operation.equals("queue_phone")){
-      JSONArray items=data.getJSONArray("items");if(items.length()<1||items.length()>500)throw new IOException("Invalid queue size");
+      JSONArray items=data.getJSONArray("items");if(items.length()<1||items.length()>100)throw new IOException("Invalid queue size");
       int index=Math.max(0,Math.min(items.length()-1,data.optInt("index",0)));
       ArrayList<MediaItem> queue=new ArrayList<>();
       for(int i=0;i<items.length();i++){JSONObject item=items.getJSONObject(i);long mediaId=item.getLong("id");if(mediaId<1)throw new IOException("Invalid phone track");
@@ -133,12 +133,12 @@ final class MediaBridge {
           .setUri(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,mediaId))
           .setMediaMetadata(metadata).build());
       }
-      player.setMediaItems(queue,index,0);player.prepare();player.play();
+      player.setRepeatMode(Player.REPEAT_MODE_OFF);player.setMediaItems(queue,index,0);player.prepare();player.play();
     }else if(operation.equals("play_remote")){String url=data.getString("url");if(!url.startsWith("https://")||url.length()>2000||url.contains("@"))throw new IOException("Only https audio");String title=data.optString("title","Podcast");if(title.length()>160)title=title.substring(0,160);MediaMetadata metadata=new MediaMetadata.Builder().setTitle(title).setArtist(data.optString("artist","")).build();player.setMediaItem(new MediaItem.Builder().setUri(Uri.parse(url)).setMediaMetadata(metadata).build());double positionSec=data.optDouble("position",0.0);if(positionSec>0)player.seekTo((long)(positionSec*1000));player.prepare();player.play();
     }else if(operation.equals("clear")){
       if(output!=null)throw new IOException("Finish the active import first");player.stop();player.clearMediaItems();File[] copies=folder.listFiles();if(copies!=null)for(File copy:copies){if(copy.isFile()&&copy.getName().matches("[a-zA-Z0-9-]{1,110}\\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|aif|aiff|amr|alac|part)")&&!copy.delete())throw new IOException("Could not remove a background copy");}
     }else if(operation.equals("play"))player.play();else if(operation.equals("pause"))player.pause();else if(operation.equals("next"))player.seekToNextMediaItem();else if(operation.equals("previous"))player.seekToPreviousMediaItem();else if(operation.equals("seek")){long position=data.getLong("position");if(position<0||position>86_400_000)throw new IOException("Invalid position");player.seekTo(position);}else if(operation.equals("stop")){player.stop();player.clearMediaItems();}else if(!operation.equals("status"))throw new IOException("Unknown media action");
-    MediaItem item=player.getCurrentMediaItem();return new JSONObject().put("title",item==null?"":String.valueOf(item.mediaMetadata.title)).put("position",Math.max(0,player.getCurrentPosition())).put("duration",Math.max(0,player.getDuration())).put("playing",player.getPlayWhenReady()).put("count",player.getMediaItemCount()).put("index",player.getCurrentMediaItemIndex()).put("error",player.getPlayerError()!=null);
+    MediaItem item=player.getCurrentMediaItem();return new JSONObject().put("title",item==null?"":String.valueOf(item.mediaMetadata.title)).put("position",Math.max(0,player.getCurrentPosition())).put("duration",Math.max(0,player.getDuration())).put("playing",player.getPlayWhenReady()).put("count",player.getMediaItemCount()).put("index",player.getCurrentMediaItemIndex()).put("ended",player.getPlaybackState()==Player.STATE_ENDED).put("error",player.getPlayerError()!=null);
   }
   void close(){closed=true;worker.execute(this::abortImport);worker.shutdown();MediaController.releaseFuture(controller);}
 }
