@@ -2589,3 +2589,6 @@ Notes questions leave the model path: compile pre-computes a sentence index + co
 
 ## 2026-12-23 — Music sessions: named queues/history/smart rules/repeat-N/sleep-by-tracks (kevo/music-queue-history-smart)
 Verified main first: single unnamed queue persisted, recent added on play, most-played current-year seconds only, repeat off/all/track, sleep minutes/end/chapter, mood smart mixes — named queues, threshold, any-range most-played, search rules, repeat-N, sleep-by-tracks were missing and are now built original in `music-sessions.ts` wired into Music Hub. Local/M3U/Navidrome ids only; no copied code/look. Device UNVERIFIED; no release.
+
+## 2026-12-26 — Legal Watch Shelf (feat/legal-watch-shelf-dec26)
+Video lane 5/10: "cancel subscriptions, watch free" reel promoted unofficial aggregators; adopted legally instead. Dashboard panel: title+kind -> ranked legal routes (free-ads/library/public-domain/official-paid, cost+offline truth, official hosts only), local watchlist, subscription audit. Core `shared/domain/legal-watch.ts`, tests 5 + QA screenshots desktop/mobile. Also fixed stale core-journey-truth assertion broken by #543 homeWake insertion. Device UNVERIFIED; no release.
