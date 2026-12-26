@@ -180,7 +180,7 @@ export class SentenceStream {
       const next = this.buffer[i + 1];
       if (c === '.' && next === '.') continue;
       if (c === '.' && i > 0 && /\d/.test(this.buffer[i - 1]) && /\d/.test(next)) continue;
-      if (next !== ' ' && next !== '\n' && next !== '"' && next !== "'") continue;
+      if (c !== '\n' && next !== ' ' && next !== '\n' && next !== '"' && next !== "'") continue;
       const sentence = this.buffer.slice(start, i + 1).trim();
       if (sentence) sentences.push(sentence);
       start = i + 1;

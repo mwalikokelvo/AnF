@@ -202,7 +202,7 @@ public final class PhoneBrainRules {
         char next = buffer.charAt(i + 1);
         if (c == '.' && next == '.') continue; // ellipsis, not a full stop
         if (c == '.' && i > 0 && Character.isDigit(buffer.charAt(i - 1)) && Character.isDigit(next)) continue;
-        if (next != ' ' && next != '\n' && next != '"' && next != '\'') continue;
+        if (c != '\n' && next != ' ' && next != '\n' && next != '"' && next != '\'') continue;
         String sentence = buffer.substring(start, i + 1).trim();
         if (!sentence.isEmpty()) sentences.add(sentence);
         start = i + 1;
