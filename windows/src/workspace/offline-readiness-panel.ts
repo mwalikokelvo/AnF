@@ -1,6 +1,6 @@
 import {h} from '../views/dom';
 import {
-  PILLARS, loadReadiness, planKit, renderKitText, saveReadiness, summarize,
+  PILLARS, describeKitPlan, isStale, loadReadiness, planKit, renderKitText, saveReadiness, summarize,
   type PillarStatus, type ReadinessState,
 } from '../../../shared/domain/offline-readiness';
 
@@ -11,47 +11,64 @@ import {
 // pillar counts as ready only when the user marks it checked.
 export function createOfflineReadinessPanel() {
   let state: ReadinessState;
-  try { state = loadReadiness(localStorage); } catch { state = {pillars: {}}; }
+  let readable = true;
+  try { state = loadReadiness(localStorage); } catch { state = {pillars: {}}; readable = false; }
+  const readError = 'Could not read the saved checklist. Marks are unavailable and editing is disabled; reopen the workspace to retry. Existing data was not changed.';
+  let saveError = false;
   const today = () => new Date().toISOString().slice(0, 10);
   const status = h('p', {class: 'hint offline-readiness-status', role: 'status'});
   const planOut = h('p', {class: 'hint offline-readiness-plan'});
   const preview = h('pre', {class: 'offline-readiness-preview', hidden: true,
     style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
-  const freeInput = h('input', {type: 'number', min: '0', step: '1', value: '32',
+  const freeInput = h('input', {type: 'number', min: '0', step: 'any', placeholder: 'Enter free GB',
     'aria-label': 'Free space on this device in gigabytes'});
 
+  const refreshPreview = () => {
+    preview.textContent = readable
+      ? renderKitText(state, freeInput.valueAsNumber, today())
+      : readError + '\n\n' + describeKitPlan(planKit(freeInput.valueAsNumber));
+  };
   const refresh = () => {
-    status.textContent = summarize(state, today()).headline +
-      ' Marks stay on this device; AnF downloads nothing.';
-    const plan = planKit(Number(freeInput.value));
-    planOut.textContent = plan.tier
-      ? `With ${plan.freeGb} GB free: ${plan.tier.label} (${plan.tier.gb} GB) + fixed kit ` +
-        `${plan.fixedKitGb.toFixed(2)} GB = ${plan.totalGb.toFixed(2)} GB total, ` +
-        `${plan.headroomGb.toFixed(1)} GB headroom kept. ${plan.note}`
-      : plan.note;
+    status.textContent = readable
+      ? (saveError ? 'Could not save on this device. Previous marks retained. ' : '') +
+        summarize(state, today()).headline + ' Marks stay on this device; AnF downloads nothing.'
+      : readError;
+    planOut.textContent = describeKitPlan(planKit(freeInput.valueAsNumber));
+    if (!preview.hidden) refreshPreview();
   };
-  const persist = () => {
-    try { saveReadiness(localStorage, state); } catch {
-      status.textContent = 'Could not save on this device (storage full or blocked). Marks are not saved.';
-      return;
-    }
-    refresh();
-  };
+  freeInput.addEventListener('input', refresh);
   freeInput.addEventListener('change', refresh);
 
   const rows = h('div', {class: 'offline-readiness-pillars'});
   for (const pillar of PILLARS) {
-    const select = h('select', {'aria-label': `${pillar.title} status`},
+    const select = h('select', {'aria-label': `${pillar.title} status`, disabled: !readable},
       h('option', {value: 'unknown', text: 'Not checked'}),
-      h('option', {value: 'ready', text: 'Ready — checked offline'}),
+      h('option', {value: 'ready', text: 'Ready — self-reported offline check'}),
+      h('option', {value: 'stale', text: 'Previous ready mark — re-check', disabled: true}),
       h('option', {value: 'missing', text: 'Missing'}));
-    select.value = state.pillars[pillar.id]?.status ?? 'unknown';
+    const refreshSelect = () => {
+      const entry = state.pillars[pillar.id];
+      select.value = entry?.status === 'ready' && isStale(entry.checkedAt, today())
+        ? 'stale' : entry?.status ?? 'unknown';
+    };
+    refreshSelect();
     select.addEventListener('change', () => {
-      state.pillars[pillar.id] = {
-        status: select.value as PillarStatus,
-        checkedAt: select.value === 'ready' ? today() : (state.pillars[pillar.id]?.checkedAt ?? ''),
-      };
-      persist();
+      if (!readable) { refreshSelect(); return; }
+      const value = select.value;
+      if (value !== 'ready' && value !== 'missing' && value !== 'unknown') {
+        refreshSelect(); return;
+      }
+      const candidate: ReadinessState = {pillars: {...state.pillars, [pillar.id]: {
+        status: value as PillarStatus,
+        checkedAt: value === 'ready' ? today() : '',
+      }}};
+      try {
+        saveReadiness(localStorage, candidate);
+        state = candidate;
+        saveError = false;
+      } catch { saveError = true; }
+      refreshSelect();
+      refresh();
     });
     rows.append(h('div', {class: 'row'},
       h('span', {text: pillar.title}), select),
@@ -60,7 +77,7 @@ export function createOfflineReadinessPanel() {
 
   const exportBtn = h('button', {type: 'button', text: 'Show my kit plan',
     onclick: () => {
-      preview.textContent = renderKitText(state, Number(freeInput.value), today());
+      refreshPreview();
       preview.hidden = false;
     }});
 

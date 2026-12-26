@@ -28,7 +28,7 @@ export const PILLARS: Pillar[] = [
     why: 'Answers without search: the whole encyclopedia, or a smaller tier, in one file that opens with no internet.',
     steps: ['Install a free offline reader (e.g. Kiwix).',
       'Pick the largest Wikipedia tier that fits your free space (planner below).',
-      'Add the small medical and survival packs — they cost almost nothing.',
+      'The estimate includes only the selected knowledge tier; any additional packs need their own storage budget.',
       'Open one article in airplane mode to prove it works.'],
     typicalGb: 6.5 },
   { id: 'ai', title: 'An AI that lives on the device',
@@ -83,7 +83,7 @@ export const KNOWLEDGE_TIERS: KnowledgeTier[] = [
 export const FIXED_KIT_GB = 0.81 + 1.5 + 0.2 + 0.016;
 
 export interface KitPlan {
-  freeGb: number;
+  freeGb: number | null;
   headroomGb: number;
   budgetGb: number;
   fixedKitGb: number;
@@ -99,15 +99,18 @@ export interface KitPlan {
  * 2 GB when there is room) so the device is not filled to the brim.
  */
 export function planKit(freeGb: number): KitPlan {
-  const free = Number.isFinite(freeGb) && freeGb > 0 ? freeGb : 0;
+  const free = Number.isFinite(freeGb) && freeGb >= 0 ? freeGb : null;
+  if (free === null) return { freeGb: null, headroomGb: 0, budgetGb: 0,
+    fixedKitGb: FIXED_KIT_GB, tier: null, totalGb: FIXED_KIT_GB, fits: false,
+    note: 'Enter your measured free space (GB) to size a plan.' };
   const headroomGb = free > 4 ? Math.max(2, free * 0.1) : free * 0.1;
   const budgetGb = Math.max(0, free - headroomGb - FIXED_KIT_GB);
   const tier = KNOWLEDGE_TIERS.find((t) => t.gb <= budgetGb) ?? null;
   const totalGb = FIXED_KIT_GB + (tier?.gb ?? 0);
   const fits = tier !== null;
   const note = fits
-    ? `Largest tier that fits with headroom kept. Pack sizes move between editions — re-check the listing before downloading.`
-    : `Not enough free space for even the smallest knowledge pack plus the fixed kit (${FIXED_KIT_GB.toFixed(2)} GB). Free space or use a larger device/drive.`;
+    ? `Largest tier that fits the estimated budget. Extra packs are not included; budget separately. Pack sizes move between editions — re-check the listing before downloading.`
+    : `Not enough free space for a complete kit with the target reserve (fixed kit alone: ${FIXED_KIT_GB.toFixed(2)} GB). Free space or use a larger device/drive.`;
   return { freeGb: free, headroomGb, budgetGb, fixedKitGb: FIXED_KIT_GB, tier, totalGb, fits, note };
 }
 
@@ -128,7 +131,7 @@ export function normalizeReadiness(raw: unknown): ReadinessState {
     if (status !== 'ready' && status !== 'missing' && status !== 'unknown') continue;
     out.pillars[p.id] = {
       status,
-      checkedAt: typeof checkedAt === 'string' ? checkedAt.slice(0, 10) : '',
+      checkedAt: typeof checkedAt === 'string' ? checkedAt : '',
     };
   }
   return out;
@@ -141,10 +144,21 @@ export interface ReadinessStore {
 }
 
 export function loadReadiness(store: ReadinessStore): ReadinessState {
-  try {
-    const raw = store.getItem(OFFLINE_STORAGE_KEY);
-    return raw ? normalizeReadiness(JSON.parse(raw)) : emptyReadiness();
-  } catch { return emptyReadiness(); }
+  const raw = store.getItem(OFFLINE_STORAGE_KEY);
+  if (raw === null) return emptyReadiness();
+  const parsed = JSON.parse(raw);
+  const record = (v: unknown): v is Record<string, unknown> =>
+    !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!record(parsed) || Object.keys(parsed).some(k => k !== 'pillars') || !record(parsed.pillars))
+    throw new Error('Invalid readiness checklist');
+  for (const [id, entry] of Object.entries(parsed.pillars)) {
+    if (!PILLARS.some(p => p.id === id) || !record(entry) ||
+        Object.keys(entry).some(k => k !== 'status' && k !== 'checkedAt') ||
+        (entry.status !== 'ready' && entry.status !== 'missing' && entry.status !== 'unknown') ||
+        typeof entry.checkedAt !== 'string')
+      throw new Error('Invalid readiness checklist entry');
+  }
+  return normalizeReadiness(parsed);
 }
 
 export function saveReadiness(store: ReadinessStore, state: ReadinessState): void {
@@ -152,11 +166,14 @@ export function saveReadiness(store: ReadinessStore, state: ReadinessState): voi
 }
 
 export function isStale(checkedAt: string, todayIso: string): boolean {
-  if (!checkedAt) return true;
-  const then = Date.parse(checkedAt);
-  const now = Date.parse(todayIso);
-  if (!Number.isFinite(then) || !Number.isFinite(now)) return true;
-  return (now - then) / 86400000 > STALE_AFTER_DAYS;
+  const date = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+    const millis = Date.parse(value);
+    return Number.isFinite(millis) && new Date(millis).toISOString().slice(0, 10) === value
+      ? millis : NaN;
+  };
+  const ageDays = (date(todayIso) - date(checkedAt)) / 86400000;
+  return !Number.isFinite(ageDays) || ageDays < 0 || ageDays > STALE_AFTER_DAYS;
 }
 
 export interface ReadinessSummary {
@@ -174,19 +191,27 @@ export function summarize(state: ReadinessState, todayIso: string): ReadinessSum
   for (const p of PILLARS) {
     const entry = state.pillars[p.id];
     if (entry?.status === 'ready') {
-      ready++;
       if (isStale(entry.checkedAt, todayIso)) stale.push(p.id);
+      else ready++;
     } else if (!next) {
       next = p;
     }
   }
   if (!next && stale.length) next = PILLARS.find((p) => p.id === stale[0]) ?? null;
   const headline = ready === PILLARS.length && !stale.length
-    ? 'All pillars ready and freshly checked. Re-check in airplane mode every few months.'
-    : `${ready}/${PILLARS.length} pillars ready` +
-      (stale.length ? ` · ${stale.length} check${stale.length === 1 ? '' : 's'} older than ${STALE_AFTER_DAYS} days` : '') +
+    ? 'All pillars marked ready with fresh self-reported checks. Re-check in airplane mode every few months.'
+    : `${ready}/${PILLARS.length} pillars ready (fresh self-reports)` +
+      (stale.length ? ` · ${stale.length} previous ready mark${stale.length === 1 ? ' needs' : 's need'} re-checking` : '') +
       (next ? ` · next: ${next.title}` : '');
   return { ready, total: PILLARS.length, stale, next, headline };
+}
+
+export function describeKitPlan(plan: KitPlan): string {
+  if (plan.freeGb === null) return plan.note;
+  if (!plan.tier) return `With ${plan.freeGb} GB entered, target reserve ${plan.headroomGb.toFixed(1)} GB. ${plan.note}`;
+  return `With ${plan.freeGb} GB entered: ${plan.tier.label} (${plan.tier.gb} GB) + fixed kit ` +
+    `${plan.fixedKitGb.toFixed(2)} GB = ${plan.totalGb.toFixed(2)} GB estimated total, ` +
+    `${plan.headroomGb.toFixed(1)} GB target reserve. ${plan.note}`;
 }
 
 export function renderKitText(state: ReadinessState, freeGb: number, todayIso: string): string {
@@ -196,18 +221,16 @@ export function renderKitText(state: ReadinessState, freeGb: number, todayIso: s
     'OFFLINE READINESS KIT',
     summary.headline,
     '',
-    `Free space entered: ${plan.freeGb} GB · headroom kept: ${plan.headroomGb.toFixed(1)} GB`,
-    `Fixed kit (on-device AI + maps + translate + mesh): ${plan.fixedKitGb.toFixed(2)} GB`,
-    plan.tier
-      ? `Recommended knowledge pack: ${plan.tier.label} — ${plan.tier.contents} (${plan.tier.gb} GB)`
-      : 'Recommended knowledge pack: none fits — free space first.',
-    `Total kit: ${plan.totalGb.toFixed(2)} GB. ${plan.note}`,
+    describeKitPlan(plan),
     '',
   ];
   for (const p of PILLARS) {
     const entry = state.pillars[p.id];
-    const mark = entry?.status === 'ready' ? '[x]' : '[ ]';
-    const checked = entry?.checkedAt ? ` (checked ${entry.checkedAt}${isStale(entry.checkedAt, todayIso) ? ', stale — re-check' : ''})` : '';
+    const fresh = entry?.status === 'ready' && !isStale(entry.checkedAt, todayIso);
+    const mark = fresh ? '[x]' : '[ ]';
+    const checked = entry?.status === 'ready'
+      ? fresh ? ` (self-reported check ${entry.checkedAt})` : ' (previous ready mark — re-check; date missing, invalid, future or stale)'
+      : '';
     lines.push(`${mark} ${p.title}${checked}`, `    ${p.why}`);
     for (const step of p.steps) lines.push(`    - ${step}`);
   }
