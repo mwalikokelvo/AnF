@@ -69,6 +69,31 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Queued
 
+### Spoken whether music is currently playing or paused
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies yes or no based on the existing playback state.
+- Pass/fail: Playing reports yes; paused reports no; missing context mentions Music Hub; no write.
+- Research: Existing getCurrentTrack and pause commands; no current playing/paused query. Common voice assistant status query.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, the music is playing."
+
+### Spoken year of the current track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the year from the current track metadata.
+- Pass/fail: Synthetic year 2015 reports it; no track reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing track metadata year; no current year-only voice path. Common music query.
+- Interview: none — read-only.
+- Real example/taste: short reply "This is from 2015."
+
+### Spoken title of the current track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the title from the current track.
+- Pass/fail: Synthetic title "Hello" reports it; no track reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing getCurrentTrack title; no current title-only voice path (distinct from "what is playing"). Common query.
+- Interview: none — read-only.
+- Real example/taste: short reply "The title is Hello."
+
+
 ### Spoken remaining time in the current track
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 24). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the remaining duration from the existing track position and length.

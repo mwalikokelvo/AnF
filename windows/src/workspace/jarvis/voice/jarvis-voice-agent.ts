@@ -142,6 +142,8 @@ export interface JarvisActionContext {
   previousTrack?: () => void;
   /** Returns the currently playing or loaded music track from Music Hub, or null if nothing is playing. */
   getCurrentTrack?: () => { title: string; artist?: string; album?: string; genre?: string; year?: number; duration?: number; position?: number } | null;
+  /** Returns true if music is currently playing (not paused). */
+  isMusicPlaying?: () => boolean;
   /** Seeks the current track by a relative number of seconds (positive forward, negative back). Returns true if a track was seeking. */
   seekRelative?: (seconds: number) => boolean;
   /** Seeks the current track to the start. Returns true if done. */
@@ -1683,6 +1685,37 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'current_artist', speechReply: `This is ${track.artist}.`, status: 'success', verified: true };
     }
 
+
+
+
+
+    // Spoken title of the current track: "what is the title of this song" or "what is the song title".
+    if (/^(?:what is the title of this song|what is the song title|current song title)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'track_title', speechReply: 'Track title needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || !track.title) {
+        return { handled: true, actionName: 'track_title', speechReply: 'Nothing is playing, or the title is unknown.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'track_title', speechReply: `The title is ${track.title}.`, status: 'success', verified: true };
+    }
+
+    // Spoken year of the current track: "what year is this" or "when was this released".
+    if (/^(?:what year is this|when was this released|track year)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: 'track_year', speechReply: 'Track year needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || !track.year) {
+        return { handled: true, actionName: 'track_year', speechReply: 'Nothing is playing, or the year is unknown.', status: 'success', verified: true };
+      }
+      return { handled: true, actionName: 'track_year', speechReply: `This is from ${track.year}.`, status: 'success', verified: true };
+    }
+
+    // Spoken whether music is currently playing or paused: "is the music playing" or "is it paused".
+    if (/^(?:is the music playing|is it playing|is the music paused|is it paused|is music playing)$/i.test(text.trim())) {
+      if (!this.context.isMusicPlaying) return { handled: true, actionName: 'music_playing', speechReply: 'Playback status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const playing = this.context.isMusicPlaying();
+      const reply = playing ? 'Yes, the music is playing.' : 'No, the music is paused.';
+      return { handled: true, actionName: 'music_playing', speechReply: reply, status: 'success', verified: true };
+    }
 
     // Spoken count of alarms: "how many alarms do I have" or "how many alarms are set".
     if (/\bhow many alarms? (?:do i have|are set|are there)\b/i.test(lower)) {
