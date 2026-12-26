@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PACKET_LABEL, PACKET_SECTIONS, completeness, deletePacket, emptyPacket,
-  loadPacket, normalizePacket, packetProgress, renderPacketPages,
+  loadPacket, readPacketSnapshot, saveCurrentPacket, deleteCurrentPacket, normalizePacket, packetProgress, renderPacketPages,
   renderPacketText, savePacket, type PacketAnswers, type PacketStore,
 } from '../../shared/domain/just-in-case-packet.js';
 
@@ -137,4 +137,40 @@ test('doc locations cannot forge checklist rows; date label prints', () => {
   assert.doesNotMatch(cleaned.docs.will.location, /\n/);
   const page = renderPacketPages(fixture, ['who-to-call'], 'Dec 26, 2026')[0];
   assert.match(page, /Updated: Dec 26, 2026/);
+});
+
+test('current record writes and removal verify exact snapshot and readback', () => {
+  let raw: string | null = null;
+  let mode = 'normal';
+  const store: PacketStore = {
+    getItem: () => {
+      if (mode === 'read failure') throw new Error('synthetic read failure');
+      return raw;
+    },
+    setItem: (_, value) => { if (mode !== 'noop save') raw = value; },
+    removeItem: () => {
+      if (mode === 'blocked removal') throw new Error('synthetic blocked removal');
+      if (mode !== 'noop removal') raw = null;
+    },
+  };
+  const first = saveCurrentPacket(store, null, fixture);
+  assert.equal(readPacketSnapshot(store).raw, first);
+  assert.throws(() => saveCurrentPacket(store, null, emptyPacket()), /changed/i);
+  assert.throws(() => deleteCurrentPacket(store, null), /changed/i);
+  for (const failure of ['blocked removal', 'noop removal', 'read failure']) {
+    mode = failure;
+    assert.throws(() => deleteCurrentPacket(store, first));
+    assert.equal(raw, first);
+  }
+  mode = 'noop save';
+  assert.throws(() => saveCurrentPacket(store, first, emptyPacket()), /not verified/i);
+  mode = 'normal';
+  deleteCurrentPacket(store, first);
+  assert.equal(readPacketSnapshot(store).raw, null);
+  assert.throws(() => saveCurrentPacket(store, first, fixture), /changed/i);
+  const second = saveCurrentPacket(store, null, emptyPacket());
+  assert.equal(readPacketSnapshot(store).raw, second);
+  assert.throws(() => deleteCurrentPacket(store, first), /changed/i);
+  mode = 'read failure';
+  assert.throws(() => readPacketSnapshot(store), /read failure/i);
 });
