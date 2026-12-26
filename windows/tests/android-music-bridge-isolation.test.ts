@@ -116,3 +116,23 @@ test('Android autoplay and explicit play leave unsupported candidates out of pla
  assert.equal(manual.ctx.current,seed);
  assert.deepEqual(manual.reports,[]);
 });
+
+test('all new wake methods remain on the one locally fenced Android bridge',()=>{
+ const names=['wakeSet','wakeCancel','wakeStatus','wakeOpenExactAlarmSettings','wakeOpenFullScreenSettings','wakeOpenNotificationSettings','wakeOpenBatterySettings'];
+ const exposed=[...java.matchAll(/@JavascriptInterface\s+public\s+\w+\s+(wake\w+)\(/g)];
+ assert.deepEqual(exposed.map(m=>m[1]),names);
+ const bridge=java.indexOf('web.addJavascriptInterface(new LocalActions(),"AnFAndroid")');
+ const guard=java.indexOf('web.setWebViewClient(',bridge);
+ const load=java.indexOf('web.loadUrl(origin)',guard);
+ const actions=java.indexOf('public class LocalActions {',load);
+ assert.ok(bridge>=0&&guard>bridge&&load>guard&&actions>load);
+ for(const method of exposed)assert.ok(method.index!>actions);
+ assert.equal([...java.matchAll(/\.addJavascriptInterface\(/g)].length,1);
+ assert.equal([...java.matchAll(/\.loadUrl\(/g)].length,1);
+ assert.match(java,/private final String origin="https:\/\/coucou\.local\/";/);
+ assert.match(java.slice(guard,load),/return !r\.isForMainFrame\(\)\|\|!isLocalOrigin\(r\.getUrl\(\)\)/);
+ assert.match(java.slice(guard,load),/if\(!isLocalOrigin\(u\)\)\{[\s\S]*?if\(r\.isForMainFrame\(\)\)return blocked\(\)/);
+ assert.match(html,/frame-src 'none'/);
+ assert.match(java,/WakeScheduler\.reschedulePersisted\(this,"resume"\)/);
+ assert.match(java,/if\(requestCode==7108&&web!=null&&!closing\)/);
+});
