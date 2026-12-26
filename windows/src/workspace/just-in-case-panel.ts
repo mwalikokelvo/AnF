@@ -1,7 +1,7 @@
 import {h} from '../views/dom';
 import {
-  DOC_CHECKS, PACKET_LABEL, PACKET_SECTIONS, completeness, deletePacket, renderPacketPages,
-  emptyPacket, loadPacket, packetProgress, renderPacketText, savePacket,
+  DOC_CHECKS, PACKET_LABEL, PACKET_SECTIONS, completeness, deleteCurrentPacket, renderPacketPages,
+  emptyPacket, readPacketSnapshot, packetProgress, renderPacketText, saveCurrentPacket, PACKET_STORAGE_KEY,
   type DocStatus, type PacketAnswers,
 } from '../../../shared/domain/just-in-case-packet';
 
@@ -10,15 +10,33 @@ import {
 // to a model, or uploaded; export/print happens only on the user's tap.
 // Locator/checklist only — no legal drafting or advice.
 export function createJustInCasePanel() {
-  let packet: PacketAnswers;
-  try { packet = loadPacket(localStorage); } catch { packet = emptyPacket(); }
+  let packet: PacketAnswers = emptyPacket();
+  let revision: string | null | undefined;
+  try {
+    const initial = readPacketSnapshot(localStorage);
+    revision = initial.raw;
+    packet = initial.packet;
+  } catch { /* unavailable; never treat an unreadable record as empty */ }
   const chosen = new Set<string>(); // nothing pre-shared; user picks sections
   const status = h('p', {class: 'hint', role: 'status'});
   const preview = h('pre', {class: 'just-in-case-preview', hidden: true,
     style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
   const fields = h('div', {});
 
+  let generation = 0;
+  let deleteArmed = false;
+  let listening = false;
+  const invalidate = () => {
+    deleteArmed = false;
+    deleteBtn.textContent = 'Delete my answers';
+    preview.textContent = '';
+    preview.hidden = true;
+  };
   const refreshStatus = () => {
+    if (revision === undefined) {
+      status.textContent = 'Could not read local answers. Reload or retry after storage is available.';
+      return;
+    }
     const p = packetProgress(packet);
     const docs = completeness(packet);
     const present = docs.filter((d) => d.status === 'present' && d.location.trim()).length;
@@ -28,12 +46,42 @@ export function createJustInCasePanel() {
       `nothing is synced or sent to a model. ${PACKET_LABEL}.`;
   };
 
+  const current = (forceRefresh = false) => {
+    if (!panel.isConnected) {
+      revision = undefined;
+      invalidate();
+      return false;
+    }
+    listen();
+    try {
+      const snapshot = readPacketSnapshot(localStorage);
+      if (!forceRefresh && revision !== undefined && snapshot.raw === revision) return true;
+      revision = snapshot.raw;
+      packet = snapshot.packet;
+      chosen.clear();
+      invalidate();
+      renderFields();
+      status.textContent = 'Local answers changed or were unreadable. Review the current answers before trying again.';
+    } catch {
+      revision = undefined;
+      invalidate();
+      status.textContent = 'Could not verify local answers. No change made; retry when storage is available.';
+    }
+    return false;
+  };
   const persist = () => {
-    try { savePacket(localStorage, packet); refreshStatus(); }
-    catch { status.textContent = 'Could not save on this device (storage full or blocked). Answers are not saved.'; }
+    try {
+      revision = saveCurrentPacket(localStorage, revision!, packet);
+      refreshStatus();
+      window.dispatchEvent(new CustomEvent('anf-packet-changed', {detail: panel}));
+    } catch {
+      revision = undefined;
+      status.textContent = 'Could not verify this save on this device. Changes may not be saved.';
+    }
   };
 
   function renderFields() {
+    const rendered = ++generation;
     fields.replaceChildren();
     for (const section of PACKET_SECTIONS) {
       const box = h('fieldset', {}, h('legend', {text: section.title}));
@@ -41,7 +89,9 @@ export function createJustInCasePanel() {
         const input = h('textarea', {'aria-label': q.prompt, rows: 2,
           maxlength: 2000, style: 'width:100%'});
         input.value = packet.answers[q.id] ?? '';
-        input.addEventListener('change', () => {
+        input.addEventListener('input', () => {
+          if (rendered !== generation || !current()) return;
+          invalidate();
           packet.answers[q.id] = input.value;
           persist();
         });
@@ -59,13 +109,15 @@ export function createJustInCasePanel() {
             placeholder: 'Where is the original?', maxlength: 2000});
           where.value = entry.location;
           const update = () => {
+            if (rendered !== generation || !current()) return;
+            invalidate();
             packet.docs[doc.id] = {
               status: select.value as DocStatus, location: where.value,
             };
             persist();
           };
           select.addEventListener('change', update);
-          where.addEventListener('change', update);
+          where.addEventListener('input', update);
           box.append(h('div', {class: 'row'},
             h('span', {text: doc.label}), select, where));
         }
@@ -74,6 +126,8 @@ export function createJustInCasePanel() {
         'aria-label': `Include ${section.title} in packet`});
       include.checked = chosen.has(section.id);
       include.addEventListener('change', () => {
+        if (rendered !== generation || !current()) return;
+        invalidate();
         if (include.checked) chosen.add(section.id);
         else chosen.delete(section.id);
       });
@@ -85,6 +139,8 @@ export function createJustInCasePanel() {
   }
 
   const showPreview = () => {
+    if (!current()) return '';
+    invalidate();
     const text = renderPacketText(packet, [...chosen], new Date().toLocaleDateString());
     preview.textContent = text || 'Choose at least one section to include.';
     preview.hidden = false;
@@ -124,34 +180,61 @@ export function createJustInCasePanel() {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     }});
-  let deleteArmed = false;
   const deleteBtn = h('button', {type: 'button', text: 'Delete my answers',
     onclick: () => {
+      if (!current()) return;
       if (!deleteArmed) {
         deleteArmed = true;
-        deleteBtn.textContent = 'Tap again to permanently delete';
+        deleteBtn.textContent = 'Tap again to remove local answers';
         return;
       }
-      deleteArmed = false;
-      deleteBtn.textContent = 'Delete my answers';
-      try { deletePacket(localStorage); } catch { /* already gone/blocked */ }
+      invalidate();
+      try { deleteCurrentPacket(localStorage, revision!); }
+      catch {
+        revision = undefined;
+        status.textContent = 'Could not verify removal. Local answers may remain; try again.';
+        return;
+      }
+      revision = null;
       packet = emptyPacket();
-      preview.textContent = '';
-      preview.hidden = true;
+      chosen.clear();
       renderFields();
-      status.textContent = 'Answers deleted from this device.';
+      status.textContent = 'Local answer record removed. Previously printed or exported copies are not removed.';
+      window.dispatchEvent(new CustomEvent('anf-packet-changed', {detail: panel}));
     }});
 
   renderFields();
-  return h('details', {class: 'just-in-case-panel'},
+  const panel = h('details', {class: 'just-in-case-panel'},
     h('summary', {text: 'JUST IN CASE PACKET — locator/checklist, local only'}),
     h('p', {class: 'hint', text:
       'Answer a few questions so family can find people, things, and the ' +
       'original documents. This records where things are — it does not ' +
-      'draft legal documents and is not legal advice. Every page is ' +
+      'draft legal documents and is not legal advice. Answers use local browser storage, not an encrypted vault. ' +
+      'Prints and exported text are separate copies. Every page is ' +
       `labelled: ${PACKET_LABEL}.`}),
     status,
     fields,
     h('div', {class: 'row'}, previewBtn, printBtn, exportBtn, deleteBtn),
     preview);
+  const externalChange = (event: Event) => {
+    if (event instanceof StorageEvent && event.key !== null && event.key !== PACKET_STORAGE_KEY) return;
+    if (event instanceof CustomEvent && event.detail === panel) return;
+    if (!panel.isConnected) {
+      revision = undefined;
+      invalidate();
+      listening = false;
+      window.removeEventListener('storage', externalChange);
+      window.removeEventListener('anf-packet-changed', externalChange);
+      return;
+    }
+    current(true);
+  };
+  function listen() {
+    if (listening) return;
+    listening = true;
+    window.addEventListener('storage', externalChange);
+    window.addEventListener('anf-packet-changed', externalChange);
+  }
+  listen();
+  return panel;
 }

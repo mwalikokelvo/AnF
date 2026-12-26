@@ -172,3 +172,24 @@ export function savePacket(store: PacketStore, packet: PacketAnswers): void {
 export function deletePacket(store: PacketStore): void {
   store.removeItem(PACKET_STORAGE_KEY);
 }
+
+// Strict snapshot seam for a mounted editor. Unlike loadPacket, storage errors
+// must not look like an empty record; compare the exact serialized value.
+export function readPacketSnapshot(store: PacketStore): {raw: string | null; packet: PacketAnswers} {
+  const raw = store.getItem(PACKET_STORAGE_KEY);
+  return {raw, packet: raw === null ? emptyPacket() : normalizePacket(JSON.parse(raw))};
+}
+
+export function saveCurrentPacket(store: PacketStore, expected: string | null, packet: PacketAnswers): string | null {
+  if (store.getItem(PACKET_STORAGE_KEY) !== expected) throw new Error('Packet changed');
+  const raw = JSON.stringify(normalizePacket(packet));
+  store.setItem(PACKET_STORAGE_KEY, raw);
+  if (store.getItem(PACKET_STORAGE_KEY) !== raw) throw new Error('Packet save not verified');
+  return raw;
+}
+
+export function deleteCurrentPacket(store: PacketStore, expected: string | null): void {
+  if (store.getItem(PACKET_STORAGE_KEY) !== expected) throw new Error('Packet changed');
+  deletePacket(store);
+  if (store.getItem(PACKET_STORAGE_KEY) !== null) throw new Error('Packet removal not verified');
+}
