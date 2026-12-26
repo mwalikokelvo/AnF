@@ -1,7 +1,8 @@
 /**
- * AppFlowy Local-First Workspace & Relational Grid Database
- * Native AppFlowy integration providing interactive Kanban boards and
- * customizable relational table databases with zero cloud requirements.
+ * Local board & relational grid (AppFlowy-style, not connected to
+ * AppFlowy). Kanban boards and table databases over cards the user
+ * creates on this device, with zero cloud requirements. A fresh
+ * install starts empty — no example cards are seeded as real work.
  */
 import { h } from '../views/dom';
 
@@ -42,51 +43,16 @@ export class AppFlowyManager {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed.cards)) {
+          // Drop untouched example cards older builds seeded and saved;
+          // a card the user edited or moved is theirs and stays.
+          parsed.cards = parsed.cards.filter((c: AppFlowyCard) => !isUntouchedExampleCard(c));
           return parsed;
         }
       }
     } catch {}
 
-    // Default starter AppFlowy workspace
-    return {
-      id: 'appflowy-default',
-      name: 'Project Workspace',
-      cards: [
-        {
-          id: 'card-1',
-          title: 'Architect offline-first studio pipeline',
-          description: 'Ensure all media processing stays private and local on device.',
-          status: 'done',
-          priority: 'urgent',
-          tags: ['architecture', 'security'],
-          dueDate: '2026-11-15',
-          createdAt: Date.now() - 86400000,
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'card-2',
-          title: 'Integrate Cap screen recording engine',
-          description: 'Embed WebM/MP4 recording studio directly in AnF.',
-          status: 'in_progress',
-          priority: 'high',
-          tags: ['cap', 'video'],
-          dueDate: '2026-11-18',
-          createdAt: Date.now() - 43200000,
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'card-3',
-          title: 'Configure Cal.com appointment scheduler',
-          description: 'Design visual calendar and slot generator desk.',
-          status: 'todo',
-          priority: 'medium',
-          tags: ['calcom', 'scheduling'],
-          dueDate: '2026-11-20',
-          createdAt: Date.now() - 21600000,
-          updatedAt: Date.now(),
-        },
-      ],
-    };
+    // Fresh board: empty until the user adds a card. Nothing is seeded.
+    return { id: 'appflowy-default', name: 'Project Workspace', cards: [] };
   }
 
   save(): void {
@@ -168,7 +134,7 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
   header.append(
     h('div', { class: 'appflowy-title-wrap' },
       h('strong', { text: 'AppFlowy Workspace' }),
-      h('span', { class: 'badge quiet', text: 'Local-First' })
+      h('span', { class: 'badge quiet', text: 'Local only — not connected to AppFlowy' })
     ),
     h('div', { class: 'row' }, viewToggleBtn, addCardBtn, exportBtn)
   );
@@ -177,6 +143,9 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
 
   function renderKanban(): HTMLElement {
     const kanbanGrid = h('div', { class: 'appflowy-kanban-board' });
+    if (!manager.getCards().length) {
+      kanbanGrid.append(h('p', { class: 'hint', text: 'Empty board — no example cards. Add your first card with + Add Card.' }));
+    }
     const cols: { status: TaskStatus; label: string }[] = [
       { status: 'todo', label: 'To Do' },
       { status: 'in_progress', label: 'In Progress' },
@@ -332,4 +301,15 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
 
   container.append(header, mainView);
   return container;
+}
+
+const EXAMPLE_CARDS: readonly { id: string; title: string; status: TaskStatus }[] = [
+  { id: 'card-1', title: 'Architect offline-first studio pipeline', status: 'done' },
+  { id: 'card-2', title: 'Integrate Cap screen recording engine', status: 'in_progress' },
+  { id: 'card-3', title: 'Configure Cal.com appointment scheduler', status: 'todo' },
+];
+
+/** True only for an example card exactly as older builds seeded it. */
+export function isUntouchedExampleCard(c: AppFlowyCard): boolean {
+  return EXAMPLE_CARDS.some((e) => e.id === c?.id && e.title === c.title && e.status === c.status);
 }

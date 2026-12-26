@@ -1,8 +1,9 @@
 /**
- * Chatwoot Community & Support Inbox Integration
- * Inspired by chatwoot/chatwoot.
- * Provides offline-first support thread triage, feedback capture,
- * conversation archiving, and 1-click Markdown export.
+ * Local support inbox (Chatwoot-style, not connected to Chatwoot).
+ * Offline-first thread triage, feedback capture, conversation
+ * archiving, and 1-click Markdown export over conversations the user
+ * creates on this device. A fresh install starts empty — no example
+ * conversations are seeded as if they were real support threads.
  */
 
 export type ConversationStatus = 'open' | 'pending' | 'resolved';
@@ -31,7 +32,9 @@ export interface ChatwootConversation {
 
 const STORAGE_KEY = 'anf-chatwoot-inbox-data';
 
-export const INITIAL_CONVERSATIONS: readonly ChatwootConversation[] = [
+/** Example threads from older builds; never seeded, only recognised so
+ * untouched copies saved by those builds can be removed on load. */
+export const EXAMPLE_CONVERSATIONS: readonly ChatwootConversation[] = [
   {
     id: 'cw-101',
     contactName: 'Elena Rostova',
@@ -91,17 +94,18 @@ export class ChatwootInboxManager {
   private hydrate(): void {
     try {
       if (typeof localStorage === 'undefined') {
-        this.conversations = [...INITIAL_CONVERSATIONS];
+        this.conversations = [];
         return;
       }
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        this.conversations = JSON.parse(raw);
-      } else {
-        this.conversations = [...INITIAL_CONVERSATIONS];
-      }
+      const parsed = raw ? JSON.parse(raw) : [];
+      // Drop untouched example threads older builds seeded and saved;
+      // a thread the user replied to or changed is theirs and stays.
+      this.conversations = Array.isArray(parsed)
+        ? parsed.filter((c: ChatwootConversation) => !isUntouchedExample(c))
+        : [];
     } catch {
-      this.conversations = [...INITIAL_CONVERSATIONS];
+      this.conversations = [];
     }
   }
 
@@ -216,3 +220,18 @@ ${m.text}
 `;
   }
 }
+
+/** True only for an example thread exactly as older builds seeded it. */
+export function isUntouchedExample(c: ChatwootConversation): boolean {
+  const seed = EXAMPLE_CONVERSATIONS.find((e) => e.id === c?.id);
+  return !!seed
+    && c.subject === seed.subject
+    && c.contactName === seed.contactName
+    && c.status === seed.status
+    && Array.isArray(c.messages)
+    && c.messages.length === seed.messages.length
+    && c.messages.every((m, i) => m.id === seed.messages[i].id && m.text === seed.messages[i].text);
+}
+
+/** @deprecated Examples are never seeded now; kept for older imports. */
+export const INITIAL_CONVERSATIONS = EXAMPLE_CONVERSATIONS;

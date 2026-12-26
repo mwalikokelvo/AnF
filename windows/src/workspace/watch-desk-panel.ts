@@ -1,30 +1,40 @@
 /**
- * Watch desk panel (dashboard). Full-access connector framework:
- * registry with read/change verbs in waves, watchers over adapter
- * records, capped morning digest, draft-in-voice, exact-action
- * approval, recurring jobs. Records here are synthetic until the user
- * connects a real account; data stays in this install.
+ * Watch desk panel (dashboard). By default the digest is computed from
+ * the user's real local notes, sources and daily-log history passed in
+ * by the dashboard — no synthetic records are shown as real. Example
+ * records exist only behind an explicit toggle, under an example-data
+ * banner. The connector registry is a not-connected catalogue with its
+ * walls named; this panel claims nothing live and sends nothing, so an
+ * approved draft is copy-paste until a real connection exists.
  */
 import { h } from '../views/dom';
 import {
-  CONNECTOR_REGISTRY, DEFAULT_RULES, WATCH_DESK_LIMITS, advanceLead, approveAction,
-  connectorById, connectorsByWave, detectForgotten, draftFollowUp, evaluateJobs, executeApproved,
-  morningDigest, parseJobSpec, standingRulesLines, syntheticAdapter,
-  syntheticRecords, watchDeskReceipt, type Finding, type LeadStage, type StandingRules, type WatchJob,
+  EXAMPLE_BANNER, localNotesSummary, recordsFromLocalNotes, type LocalNote,
+} from './local-notes';
+import {
+  DEFAULT_RULES, WATCH_DESK_LIMITS, approveAction, connectorRegistryLines,
+  detectForgotten, draftFollowUp, evaluateJobs, exampleAdapter, exampleRecords,
+  morningDigest, parseJobSpec, standingRulesLines, watchDeskReceipt,
+  type Finding, type StandingRules, type WatchJob, type WatchRecord,
 } from './watch-desk';
 
 export function createWatchDeskPanel(
   save: (md: string) => Promise<void>,
   notify: (t: string) => void,
+  loadLocalNotes: () => Promise<LocalNote[]> = async () => [],
 ) {
   let now = new Date().toISOString();
-  let records = syntheticRecords(now);
+  let records: WatchRecord[] = [];
   let findings: Finding[] = [];
+  let example = false;
+  let summary: string[] = [
+    'No records scanned yet. Run the watchers to compute a digest from your local notes.',
+  ];
   const jobs: WatchJob[] = [];
   const lastRuns: Record<string, string> = {};
-  let leadStage: LeadStage = 'inquiry';
   const rules: StandingRules = { voice: { ...DEFAULT_RULES.voice }, suppressions: [], sourcePrecedence: [] };
   const status = h('p', { role: 'status', class: 'hint' });
+  const banner = h('p', { role: 'status', class: 'hint watch-desk-example-banner', hidden: true, text: EXAMPLE_BANNER });
   const out = h('pre', { class: 'review-output watch-desk-output', hidden: true });
   const draftBox = h('textarea', {
     class: 'review-input', rows: 6, 'aria-label': 'Draft follow-up (edit before approving)',
@@ -44,68 +54,112 @@ export function createWatchDeskPanel(
     'aria-label': 'Watcher job, e.g. Monday 08:00 unanswered list',
     placeholder: 'Job: Monday 08:00 unanswered list',
   });
+  const exampleToggle = h('input', {
+    type: 'checkbox', class: 'watch-desk-example-toggle',
+    'aria-label': 'Show example data (not connected)',
+  });
 
   const render = (note: string) => {
-    const digest = morningDigest(findings, 7, 3);
-    out.textContent = watchDeskReceipt(findings, digest, jobs, now.slice(0, 10))
+    // Zero connectors are connected in this panel; say so in the maths.
+    const digest = morningDigest(findings, 7, 0);
+    out.textContent = watchDeskReceipt(findings, digest, jobs, now.slice(0, 10), {
+      example,
+      sourceLabel: example
+        ? 'example records (made up, behind the example toggle)'
+        : 'your local notes, sources and daily-log history in this install',
+    })
+      + '\n\nWhat was scanned:\n' + summary.map((l) => `- ${l}`).join('\n')
       + '\n\nStanding rules (editable memory):\n'
       + standingRulesLines(rules).map((l) => `- ${l}`).join('\n')
-      + '\n\nConnectors by wave: '
-      + [1, 2, 3, 4].map((w) => `wave ${w}: ${connectorsByWave(w).map((s) => s.label).join(', ')}`).join('\n');
+      + '\n\nConnector registry (catalogue only — none connected, no live claim):\n'
+      + connectorRegistryLines().join('\n');
     out.hidden = false;
+    banner.hidden = !example;
     status.textContent = note;
   };
 
-  const run = h('button', { text: 'Run watchers (synthetic records)', type: 'button', onclick: () => {
-    now = new Date().toISOString();
-    records = syntheticRecords(now);
-    findings = detectForgotten(records, now, undefined, rules.suppressions);
+  // Local-note findings are partied to their note, not a person, so the
+  // draft must not greet the note by name.
+  const draftFor = (f: Finding) => f.connectorId === 'local-notes'
+    ? `Following up on “${f.title}” (from your note “${f.party}”). ${f.why} Next step: [what you will do], by [when]. ${rules.voice.signOff}`
+    : draftFollowUp(f, rules.voice);
+
+  const showFindings = () => {
     pick.replaceChildren(...findings.map((f) => h('option', {
       value: f.recordId, text: `${f.kind}: ${f.title} (${f.party})${f.schoolEmail ? ' [copy-paste only]' : ''}`,
     })));
     const top = findings[0];
-    if (top) { pick.value = top.recordId; draftBox.value = draftFollowUp(top, rules.voice); }
-    const firedAt = now;
-    const fired = evaluateJobs(jobs, findings, records, firedAt, lastRuns);
-    for (const x of fired) lastRuns[x.job.id] = x.handledIds ? x.handledIds.join(',') : firedAt;
+    pick.value = top?.recordId ?? '';
+    draftBox.value = top ? draftFor(top) : '';
+  };
+
+  const runWatchers = async () => {
+    now = new Date().toISOString();
+    if (example) {
+      records = exampleRecords(now);
+      summary = ['Example records only — your notes were not scanned in example mode.'];
+    } else {
+      const notes = await loadLocalNotes();
+      records = recordsFromLocalNotes(notes, now);
+      summary = localNotesSummary(notes, records);
+    }
+    findings = detectForgotten(records, now, undefined, rules.suppressions);
+    showFindings();
+    const fired = evaluateJobs(jobs, findings, records, now, lastRuns);
+    for (const x of fired) lastRuns[x.job.id] = x.handledIds ? x.handledIds.join(',') : now;
     if (fired.length) notify(fired.map((x) => x.report).join(' '));
-    render(`${findings.length} finding(s) across ${CONNECTOR_REGISTRY.length} registered connectors. `
-      + 'Draft for the top item is below — edit it, then approve that exact text. Nothing sends without approval.');
+    render(example
+      ? `${findings.length} example finding(s). Example data — not connected, not yours. Turn the toggle off for your local notes.`
+      : findings.length
+        ? `${findings.length} finding(s) from your local notes. Draft for the top item is below — edit it, then approve that exact text. Nothing sends from this panel.`
+        : 'Nothing needs you in the local notes scanned. No example records are shown in their place.');
+  };
+
+  const run = h('button', { text: 'Run watchers on my local notes', type: 'button', onclick: () => {
+    void runWatchers().catch((e) => { status.textContent = String(e); });
   } });
+  exampleToggle.addEventListener('change', () => {
+    example = exampleToggle.checked;
+    records = [];
+    findings = [];
+    showFindings();
+    summary = example
+      ? ['Example mode on. Run the watchers to see labelled example records; your notes are not scanned.']
+      : ['Example mode off. Run the watchers to compute a digest from your local notes.'];
+    render(example
+      ? 'Example data — not connected. Run the watchers to see the labelled example.'
+      : 'Example data off. Nothing example remains on screen; run the watchers for your local notes.');
+  });
   pick.addEventListener('change', () => {
     const f = findings.find((x) => x.recordId === pick.value);
-    if (f) draftBox.value = draftFollowUp(f, rules.voice);
+    if (f) draftBox.value = draftFor(f);
   });
   const approve = h('button', { text: 'Approve exact draft', type: 'button', onclick: () => {
     const top = findings.find((f) => f.recordId === pick.value);
     if (!top) { render('Selected finding no longer exists (suppressed or stale) — run watchers and pick again. Nothing sent.'); return; }
-    const spec = connectorById(top.connectorId);
-    const verb = top.kind === 'unanswered-review' ? 'post'
-      : spec?.change.some((v) => v.toLowerCase().includes('send')) ? 'send message'
-      : (spec?.change[0] ?? 'send message');
     const action = {
       id: `draft-${top.recordId}`, recordId: top.recordId, connectorId: top.connectorId,
-      verb, to: top.party, text: draftBox.value, schoolEmail: top.schoolEmail,
+      verb: 'send message', to: top.party, text: draftBox.value, schoolEmail: top.schoolEmail,
     };
     const approved = approveAction(action, approvalBox.value, approvalBox.value.trim() === '👍' ? 'thumbs-up' : 'text');
     if (!approved.ok || !approved.action) { render(approved.reason); return; }
-    void executeApproved(syntheticAdapter(top.connectorId, records), approved.action)
-      .then((r) => {
-        if (r.copyPaste) draftBox.value = r.copyPaste;
-        render(`${r.reason}${r.receipt ? ` Receipt: ${r.receipt} (synthetic adapter).` : ''}${r.copyPaste ? ' Draft is in the box above — copy and paste it yourself.' : ''}`);
-      })
-      .catch((e) => { status.textContent = String(e); });
+    if (example) {
+      // Example mode proves the shape only; the adapter sends nothing.
+      void exampleAdapter(top.connectorId, records).perform?.(approved.action)
+        .then((r) => render(`Approved example draft. Receipt: ${r.receipt} (example adapter — nothing was sent, no account is connected).`))
+        .catch((e) => { status.textContent = String(e); });
+      return;
+    }
+    render('Approved. Not connected — nothing was sent. The draft stays in the box above; copy and paste it yourself where it belongs.');
   } });
   const addJob = h('button', { text: 'Add watcher job', type: 'button', onclick: () => {
     const job = parseJobSpec(jobBox.value);
     if (!job) { render('Could not read that job. Try "Monday 08:00 unanswered list" or "tell me when a deposit is late".'); return; }
     jobs.push(job);
-    if (!findings.length) {
-      now = new Date().toISOString();
-      records = syntheticRecords(now);
-      findings = detectForgotten(records, now, undefined, rules.suppressions);
-    }
-    const firedAt = new Date().toISOString(); const firedNow = evaluateJobs([job], findings, records, firedAt, lastRuns); if (firedNow.length) lastRuns[job.id] = firedNow[0].handledIds ? firedNow[0].handledIds.join(',') : firedAt; render(`Job added: ${job.name} (autonomy: ${job.autonomy}). Jobs are evaluated whenever watchers run in this panel${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}; sends still need your approval.`);
+    const firedAt = new Date().toISOString();
+    const firedNow = evaluateJobs([job], findings, records, firedAt, lastRuns);
+    if (firedNow.length) lastRuns[job.id] = firedNow[0].handledIds ? firedNow[0].handledIds.join(',') : firedAt;
+    render(`Job added: ${job.name} (autonomy: ${job.autonomy}). Jobs are evaluated whenever watchers run in this panel${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}; sends still need your approval and a real connection.`);
   } });
   const rulesBtn = h('button', { text: 'Save voice rules', type: 'button', onclick: () => {
     rules.voice.signOff = signOffBox.value.trim() || rules.voice.signOff;
@@ -117,21 +171,8 @@ export function createWatchDeskPanel(
     if (!rules.suppressions.includes(pick.value)) rules.suppressions.push(pick.value);
     const suppressedId = pick.value;
     findings = findings.filter((f) => f.recordId !== suppressedId);
-    pick.replaceChildren(...findings.map((f) => h('option', {
-      value: f.recordId, text: `${f.kind}: ${f.title} (${f.party})${f.schoolEmail ? ' [copy-paste only]' : ''}`,
-    })));
-    const next = findings[0];
-    pick.value = next?.recordId ?? '';
-    draftBox.value = next ? draftFollowUp(next, rules.voice) : '';
+    showFindings();
     render(`Suppressed ${suppressedId}; watchers will skip it from now on.`);
-  } });
-  const leadBtn = h('button', { text: 'Advance lead pipeline', type: 'button', onclick: () => {
-    const order: LeadStage[] = ['inquiry', 'quoted', 'proposal', 'contract', 'won'];
-    const next = order[order.indexOf(leadStage) + 1];
-    if (!next) { render(`Lead pipeline: ${leadStage} (final).`); return; }
-    const r = advanceLead(leadStage, next);
-    leadStage = r.stage;
-    render(`Lead pipeline: ${r.reason} Stage now ${leadStage}. Quote/contract drafts still need your approval before sending.`);
   } });
   const saveBtn = h('button', { text: 'Save watch-desk receipt to today’s log', type: 'button', onclick: () => {
     if (out.hidden || !out.textContent) { render('Run the watchers first — receipt shown above.'); return; }
@@ -139,10 +180,13 @@ export function createWatchDeskPanel(
       .catch((e) => { status.textContent = String(e); });
   } });
 
+  status.textContent = 'Empty until you run it: the digest comes from your local notes. Connectors: none connected.';
   return h('details', { class: 'dashboard-task-drawer review-panel watch-desk-panel' },
-    h('summary', { text: 'Watch desk — connect everything, watchers, digest, approve drafts' }),
+    h('summary', { text: 'Watch desk — digest from your local notes, approve drafts' }),
     h('p', { class: 'hint watch-desk-limits', text: WATCH_DESK_LIMITS }),
-    h('div', { class: 'row' }, run, addJob, leadBtn, rulesBtn, suppressBtn, saveBtn),
+    banner,
+    h('label', { class: 'hint' }, exampleToggle, ' Show example data — not connected (off by default)'),
+    h('div', { class: 'row' }, run, addJob, rulesBtn, suppressBtn, saveBtn),
     jobBox, signOffBox, avoidBox, pick, draftBox, approvalBox,
     h('div', { class: 'row' }, approve),
     status, out);

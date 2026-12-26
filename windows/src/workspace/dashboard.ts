@@ -61,8 +61,12 @@ export function createDashboard(a:Adapter){
       const s = card.querySelector('.kanban-card-source')?.textContent || '';
       if(t) doneTasks.push({text:t, source:s});
     }
+    if (!doneTasks.length && !currentOpenTasks.length) {
+      state.textContent = 'Nothing to export yet — no completed or open tasks in your drafts. No example accomplishments are invented.';
+      return;
+    }
     const doc = buildBragDocument({
-      completedTasks: doneTasks.length ? doneTasks : [{text:'System reliability and 100% test gate coverage', category:'Quality'}],
+      completedTasks: doneTasks,
       inProgressTasks: currentOpenTasks.map(t => ({text:t.text, source:t.source})),
     });
     const blob=new Blob([doc],{type:'text/markdown;charset=utf-8'});
@@ -409,7 +413,7 @@ export function createDashboard(a:Adapter){
       listContainer.replaceChildren();
       const convos = cw.listConversations(currentFilter);
       if (!convos.length) {
-        listContainer.append(h('p', {class:'hint', text:'No support conversations matching filter.'}));
+        listContainer.append(h('p', {class:'hint', text:'No conversations here yet. Nothing example is shown in their place.'}));
         return;
       }
       for (const c of convos) {
@@ -493,7 +497,8 @@ export function createDashboard(a:Adapter){
     renderList();
 
     dialog.append(
-      h('div', {class:'dialog-header'}, h('h2', {text:'Chatwoot Community & Support Inbox'})),
+      h('div', {class:'dialog-header'}, h('h2', {text:'Local support inbox'})),
+      h('p', {class:'hint', text:'Local only — not connected to Chatwoot. Empty until you create a conversation here; no example threads are shown.'}),
       h('div', {class:'row filter-row'}, filterAll, filterOpen, filterPending, filterResolved),
       listContainer,
       threadView,
@@ -572,6 +577,17 @@ export function createDashboard(a:Adapter){
   try{scratch.value=localStorage.getItem('coucou-quick-capture')||'';}catch{}
   scratch.addEventListener('input',()=>{try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}});
   const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
+  // Real local notes for the watch desk / piles: the user's own drafts,
+  // attached sources and daily-log history, exactly as stored here.
+  const loadLocalNotes=async()=>{
+    const entries=await a.list(),current=a.current(),notes=[];
+    for(const entry of entries.slice(0,200)){
+      const p=entry.id===current.id?current:await a.load(entry.id);
+      notes.push({id:p.id,name:p.name,draft:p.draft,sources:(p.sources||[]).map(s=>({name:s.name}))});
+    }
+    if(!notes.some(n=>n.id===current.id))notes.unshift({id:current.id,name:current.name,draft:current.draft,sources:(current.sources||[]).map(s=>({name:s.name}))});
+    return notes;
+  };
   const root=h('div',{class:'dashboard'},
     h('div',{class:'dashboard-heading'},
       h('p',{class:'eyebrow',text:'YOUR DAY, YOUR SPACE'}),
@@ -592,8 +608,8 @@ export function createDashboard(a:Adapter){
     createWritingIntegrityPanel((md)=>a.capture(md),a.notify),
     createAiConsentPanel((md)=>a.capture(md),a.notify),
     createResearchLoopPanel((md)=>a.capture(md),a.notify),
-    createPileTriagePanel((md)=>a.capture(md),a.notify),
-    createWatchDeskPanel((md)=>a.capture(md),a.notify),
+    createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
+    createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createJustInCasePanel(),
     taskDrawer
   );

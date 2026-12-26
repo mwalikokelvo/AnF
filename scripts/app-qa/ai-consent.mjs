@@ -4,8 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { start } from './fixture.mjs';
 
-// Synthetic only: off by default, consent scope recorded, reserve up
-// front, >3x settle pauses for a human decision, nothing sent.
+// Honest panel: off by default, not connected, no demo jobs or invented
+// spend; consent scope recorded locally, health unknown, nothing sent.
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = path.join(root, 'releases/ai-consent-previews');
 await mkdir(output, { recursive: true });
@@ -18,21 +18,17 @@ try {
     await panel.locator('summary').click();
     const banner = await panel.locator('.ai-consent-limits').innerText();
     assert.match(banner, /Off by default/);
-    // Reserve before consent must refuse.
-    await panel.getByRole('button', { name: /reserve a 40c job/ }).click();
-    let out = await panel.locator('.ai-consent-output').innerText();
-    assert.match(out, /off \(default\)/);
-    assert.match(out, /Consent scope: none recorded/);
-    // Consent to before-my-place scope, reserve, then overrun-settle.
+    assert.match(banner, /No provider is connected/);
+    // No demo reserve/settle buttons may exist.
+    assert.equal(await panel.getByRole('button', { name: /reserve a 40c job/ }).count(), 0);
+    assert.equal(await panel.getByRole('button', { name: /settle at 150c/ }).count(), 0);
+    // Consent to before-my-place scope; spend stays a real zero.
     await panel.getByLabel(/What AI help may see/).selectOption('before-my-place');
     await panel.getByRole('button', { name: /Turn on with this scope/ }).click();
-    await panel.getByRole('button', { name: /reserve a 40c job/ }).click();
-    out = await panel.locator('.ai-consent-output').innerText();
-    assert.match(out, /reserved 40c · remaining 60c/);
-    await panel.getByRole('button', { name: /settle at 150c/ }).click();
-    out = await panel.locator('.ai-consent-output').innerText();
-    assert.match(out, /paused: overrun-needs-decision/);
-    assert.match(out, /no provider was called/);
+    const out = await panel.locator('.ai-consent-output').innerText();
+    assert.match(out, /spent 0c · reserved 0c/);
+    assert.match(out, /no provider is connected, none was called/);
+    assert.match(out, /\[unknown\] Provider reachable/);
     await panel.locator('.ai-consent-output').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, name + '-ai-consent.png') });
     await fx.closeContext(context);

@@ -23,7 +23,7 @@ export const AI_SCOPE_LABELS: Record<AiScope, string> = {
 export const AI_CONSENT_LIMITS =
   'Off by default. Nothing is sent anywhere by this panel: it records ' +
   'consent scope, reserves against a monthly cap, and checks health ' +
-  'signals you supply. A real provider call would still need its own ' +
+  'signals you supply (none supplied means unknown, never a pass). No provider is connected here; a real provider call would still need its own ' +
   'connection, and whole-document scope means the full text would leave ' +
   'this device — that warning must be acknowledged before consent counts.';
 
@@ -262,7 +262,7 @@ export function budgetReceipt(state: BudgetState, health: HealthRow[], dateIso: 
     'Health (supplied signals, unknown stays unknown):',
     ...health.map((r) => `- [${r.status}] ${r.check}: ${r.detail}`),
     '',
-    'Synthetic/local receipt — no provider was called and nothing was sent.',
+    'Local receipt — no provider is connected, none was called, and nothing was sent.',
   ];
   return lines.join('\n');
 }

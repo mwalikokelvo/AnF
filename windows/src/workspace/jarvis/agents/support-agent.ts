@@ -1,13 +1,15 @@
 /**
  * Support Operations Agent
- * Triages conversations from Chatwoot inbox, auto-resolves common issues,
- * surfaces critical escalations.
- * "I resolved 13 automatically, mostly [billing questions]" — Cindy Zhu video
+ * Triages conversations passed in from the local support inbox,
+ * auto-resolves common issues, surfaces critical escalations.
+ * Not connected to any support service: with no conversations passed
+ * in it reports an honest empty inbox, and metrics it cannot measure
+ * (response time without replies, satisfaction) stay null/unknown
+ * instead of invented numbers.
  */
 import {
   type ChatwootConversation,
   type ConversationStatus,
-  INITIAL_CONVERSATIONS,
 } from '../../chatwoot-inbox';
 
 export interface SupportSummary {
@@ -16,9 +18,11 @@ export interface SupportSummary {
   pending: number;
   resolved: number;
   autoResolved: number;         // Auto-resolved in this session
-  avgResponseTimeMinutes: number;
+  /** Measured from contact→agent timestamps, or null when unmeasured. */
+  avgResponseTimeMinutes: number | null;
   criticalEscalations: Array<{ id: string; subject: string; reason: string }>;
-  satisfactionScore: number;    // 0-5
+  /** No satisfaction survey is connected, so this stays null (unknown). */
+  satisfactionScore: number | null;
 }
 
 export interface SupportBriefing {
@@ -61,7 +65,7 @@ export class SupportOperationsAgent {
   private autoReplies: Map<string, string> = new Map();
 
   constructor(conversations?: ChatwootConversation[]) {
-    this.conversations = conversations ? [...conversations] : [...INITIAL_CONVERSATIONS];
+    this.conversations = conversations ? [...conversations] : [];
   }
 
   loadConversations(convs: ChatwootConversation[]): void {
@@ -104,15 +108,26 @@ export class SupportOperationsAgent {
         subject: c.subject,
         reason: `Tagged: ${c.tags.filter(t => ['billing', 'urgent', 'critical'].includes(t)).join(', ')}`,
       }));
+    const responseMinutes: number[] = [];
+    for (const c of this.conversations) {
+      const firstContact = c.messages.find((m) => m.sender === 'contact');
+      const firstAgent = c.messages.find((m) => m.sender === 'agent');
+      if (firstContact && firstAgent) {
+        const mins = (Date.parse(firstAgent.timestamp) - Date.parse(firstContact.timestamp)) / 60_000;
+        if (Number.isFinite(mins) && mins >= 0) responseMinutes.push(mins);
+      }
+    }
     return {
       total: this.conversations.length,
       open,
       pending,
       resolved,
       autoResolved: this.autoResolvedCount,
-      avgResponseTimeMinutes: 12,
+      avgResponseTimeMinutes: responseMinutes.length
+        ? Math.round(responseMinutes.reduce((a, b) => a + b, 0) / responseMinutes.length)
+        : null,
       criticalEscalations,
-      satisfactionScore: 4.3,
+      satisfactionScore: null,
     };
   }
 
@@ -137,7 +152,7 @@ export class SupportOperationsAgent {
       topIssues,
       recommendation: summary.criticalEscalations.length > 0
         ? `⚠️ ${summary.criticalEscalations.length} critical escalation(s) need your attention: "${summary.criticalEscalations[0].subject}"`
-        : `All clear. CSAT at ${summary.satisfactionScore}/5. Avg response time ${summary.avgResponseTimeMinutes} min.`,
+        : `All clear. Satisfaction not measured (no survey connected). Avg response time ${summary.avgResponseTimeMinutes === null ? 'not measured yet' : `${summary.avgResponseTimeMinutes} min`}.`,
     };
   }
 
@@ -154,7 +169,7 @@ export class SupportOperationsAgent {
       <div class="agent-body">
         <div class="agent-metric"><span>Open</span><strong>${summary.open}</strong></div>
         <div class="agent-metric"><span>Auto-resolved</span><strong>${summary.autoResolved}</strong></div>
-        <div class="agent-metric"><span>CSAT</span><strong>${summary.satisfactionScore}/5</strong></div>
+        <div class="agent-metric"><span>CSAT</span><strong>${summary.satisfactionScore === null ? 'not measured' : `${summary.satisfactionScore}/5`}</strong></div>
       </div>
     `;
     return card;

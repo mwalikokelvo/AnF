@@ -154,12 +154,15 @@ export class AiSummaryQuota {
   reset(): void { this.used = 0; }
 }
 
-/** Clearly synthetic local demo items — no email, no private data. */
-export const SYNTHETIC_PILE_ITEMS: PileItem[] = [
-  { id: 'syn-1', kind: 'message', title: 'Synthetic: can you approve the draft?', body: 'Waiting on you before it can go out.', source: 'Synthetic local demo', unread: true, mentionsYou: true, asksReply: true },
-  { id: 'syn-2', kind: 'task', title: 'Synthetic: renew the library card', body: 'Due tomorrow morning.', source: 'Synthetic local demo', dueAt: new Date(Date.now() + 20 * 3_600_000).toISOString() },
-  { id: 'syn-3', kind: 'notification', title: 'Synthetic: weekly digest is ready', body: 'FYI, no reply needed.', source: 'Synthetic local demo', unread: true },
-  { id: 'syn-4', kind: 'message', title: 'Synthetic: photos from the walk', body: 'Sharing when you have a moment?', source: 'Synthetic local demo', unread: true },
-  { id: 'syn-5', kind: 'task', title: 'Synthetic: sort the reading list', body: 'Someday, no deadline.', source: 'Synthetic local demo' },
-  { id: 'syn-6', kind: 'notification', title: 'Synthetic: backup finished', body: 'Completed without errors.', source: 'Synthetic local demo' },
+/** Example items, shown only behind the explicit example toggle. */
+export const EXAMPLE_PILE_ITEMS: PileItem[] = [
+  { id: 'syn-1', kind: 'message', title: 'Example: can you approve the draft?', body: 'Waiting on you before it can go out.', source: 'Example data — not connected', unread: true, mentionsYou: true, asksReply: true },
+  { id: 'syn-2', kind: 'task', title: 'Example: renew the library card', body: 'Due tomorrow morning.', source: 'Example data — not connected', dueAt: new Date(Date.now() + 20 * 3_600_000).toISOString() },
+  { id: 'syn-3', kind: 'notification', title: 'Example: weekly digest is ready', body: 'FYI, no reply needed.', source: 'Example data — not connected', unread: true },
+  { id: 'syn-4', kind: 'message', title: 'Example: photos from the walk', body: 'Sharing when you have a moment?', source: 'Example data — not connected', unread: true },
+  { id: 'syn-5', kind: 'task', title: 'Example: sort the reading list', body: 'Someday, no deadline.', source: 'Example data — not connected' },
+  { id: 'syn-6', kind: 'notification', title: 'Example: backup finished', body: 'Completed without errors.', source: 'Example data — not connected' },
 ];
+
+/** @deprecated Use EXAMPLE_PILE_ITEMS; kept so older imports keep working. */
+export const SYNTHETIC_PILE_ITEMS = EXAMPLE_PILE_ITEMS;

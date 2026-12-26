@@ -1,13 +1,13 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AiSummaryQuota, SYNTHETIC_PILE_ITEMS, confirmAction, movePile,
+  AiSummaryQuota, EXAMPLE_PILE_ITEMS, confirmAction, movePile,
   proposeAction, sortItem, sortPiles, type PileItem,
 } from '../src/workspace/pile-triage.js';
 
 const now = new Date('2026-12-23T15:00:00Z');
 const item = (p: Partial<PileItem>): PileItem =>
-  ({ id: 'x', kind: 'message', title: 'Hello', source: 'Synthetic local demo', ...p });
+  ({ id: 'x', kind: 'message', title: 'Hello', source: 'Example data — not connected', ...p });
 
 describe('three-pile triage', () => {
   test('sorts into Needs you / Worth a look / Low with one-line summary and why', () => {
@@ -24,9 +24,11 @@ describe('three-pile triage', () => {
     assert.equal(low.pile, 'low');
     assert.match(low.why, /FYI/);
 
-    const piles = sortPiles(SYNTHETIC_PILE_ITEMS, now);
+    assert.ok(EXAMPLE_PILE_ITEMS.every((i) => i.title.startsWith('Example: ')
+      && i.source === 'Example data — not connected'));
+    const piles = sortPiles(EXAMPLE_PILE_ITEMS, now);
     assert.ok(piles['needs-you'].length >= 1 && piles.low.length >= 1);
-    assert.equal(Object.values(piles).flat().length, SYNTHETIC_PILE_ITEMS.length);
+    assert.equal(Object.values(piles).flat().length, EXAMPLE_PILE_ITEMS.length);
     for (const s of Object.values(piles).flat()) {
       assert.ok(s.summary.length > 0 && !s.summary.includes('\n'));
       assert.match(s.why, /^Here because /);

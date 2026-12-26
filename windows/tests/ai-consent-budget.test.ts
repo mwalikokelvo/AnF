@@ -85,14 +85,15 @@ describe('AI consent / budget / health', () => {
     assert.doesNotMatch(JSON.stringify(ok), /sk-|api[_-]?key/i, 'no key material in health rows');
   });
 
-  test('receipt names scope, cap maths, and the synthetic boundary', () => {
+  test('receipt names scope, cap maths, and the not-connected boundary', () => {
     const r = reserve(on(100), 40);
     assert.equal(r.ok, true);
     if (!r.ok) return;
     const receipt = budgetReceipt(r.state, healthCheck({}), '2026-12-23');
     assert.match(receipt, /before my place/);
     assert.match(receipt, /cap: 100c · spent 0c · reserved 40c · remaining 60c/);
-    assert.match(receipt, /no provider was called/);
+    assert.match(receipt, /no provider is connected, none was called/);
+    assert.match(receipt, /unknown stays unknown/);
     assert.match(receipt, /Off by default/);
   });
 });

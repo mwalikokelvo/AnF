@@ -394,7 +394,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
 
   const titleInput = h('input', { type: 'text', placeholder: 'Meeting Title (e.g. Design Sync)', value: 'Product Consultation' }) as HTMLInputElement;
   const nameInput = h('input', { type: 'text', placeholder: 'Attendee Name', value: 'Alex Morgan' }) as HTMLInputElement;
-  const emailInput = h('input', { type: 'email', placeholder: 'Attendee Email', value: 'alex@example.com' }) as HTMLInputElement;
+  const emailInput = h('input', { type: 'email', placeholder: 'Attendee email (optional)' }) as HTMLInputElement;
   const durationSelect = h('select', { 'aria-label': 'Duration' },
     h('option', { value: '15', text: '15 minutes' }),
     h('option', { value: '30', text: '30 minutes', selected: true }),

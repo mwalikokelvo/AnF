@@ -5,12 +5,12 @@ import {
   communityLeadMatch, connectorById, connectorsByWave, detectForgotten,
   draftFollowUp, eventJobFires, executeApproved, findOpenSlots, jobDue,
   evaluateJobs, meetingPrep, mineHistory, morningDigest, owedRanking, parseApproval,
-  parseJobSpec, quoteDraft, scopeCheck, sharePageMarkdown, syntheticAdapter,
-  syntheticRecords, watchDeskReceipt, type DraftAction,
+  parseJobSpec, quoteDraft, scopeCheck, sharePageMarkdown, exampleAdapter, connectorRegistryLines,
+  exampleRecords, watchDeskReceipt, type DraftAction,
 } from '../src/workspace/watch-desk.js';
 
 const NOW = '2026-12-24T08:00:00Z';
-const records = syntheticRecords(NOW);
+const records = exampleRecords(NOW);
 const findings = detectForgotten(records, NOW);
 
 describe('watch desk', () => {
@@ -78,16 +78,16 @@ describe('watch desk', () => {
     };
     const approved = approveAction(action, '👍', 'thumbs-up');
     assert.equal(approved.ok, true);
-    const adapter = syntheticAdapter('gmail', records);
+    const adapter = exampleAdapter('gmail', records);
     const sent = await executeApproved(adapter, approved.action!);
     assert.equal(sent.ok, true);
-    assert.match(sent.receipt!, /synthetic:gmail:a1/);
+    assert.match(sent.receipt!, /example:gmail:a1/);
     const tampered = { ...approved.action!, text: 'Different text entirely.' };
     assert.equal((await executeApproved(adapter, tampered)).ok, false);
     const unflagged = { ...approveAction({ ...action, id: 'a3', schoolEmail: true }, 'yes').action!, schoolEmail: false };
     assert.equal((await executeApproved(adapter, unflagged)).ok, false);
     const pay = approveAction({ ...action, id: 'a4', connectorId: 'bank-cards', verb: 'pay' }, 'yes').action!;
-    assert.equal((await executeApproved(syntheticAdapter('bank-cards', []), pay)).ok, false);
+    assert.equal((await executeApproved(exampleAdapter('bank-cards', []), pay)).ok, false);
     const school = approveAction({ ...action, id: 'a2', schoolEmail: true }, 'yes').action!;
     const res = await executeApproved(adapter, school);
     assert.equal(res.copyPaste, action.text);
@@ -116,7 +116,7 @@ describe('watch desk', () => {
     const alert = parseJobSpec('tell me when a deposit is late')!;
     assert.equal(eventJobFires(alert, findings), true);
     const leadJob = parseJobSpec('tell me when a new lead arrives')!;
-    assert.equal(eventJobFires(leadJob, findings, records, NOW), false); // synthetic lead is 3 days old
+    assert.equal(eventJobFires(leadJob, findings, records, NOW), false); // example lead is 3 days old
     const fresh = [{ ...records.find((r) => r.kind === 'lead')!, updatedAt: '2026-12-24T07:00:00Z' }];
     assert.equal(eventJobFires(leadJob, [], fresh, NOW), true);
     const firedAlert = evaluateJobs([alert], findings, records, NOW);
@@ -165,8 +165,17 @@ describe('watch desk', () => {
   test('receipt + share page are local, honest, and send nothing', () => {
     const job = parseJobSpec('Monday 08:00 unanswered list')!;
     const receipt = watchDeskReceipt(findings, morningDigest(findings, 7, 3), [job], '2026-12-24');
-    assert.match(receipt, /not exported anywhere else/);
+    assert.match(receipt, /nothing is exported anywhere else/);
     assert.match(receipt, /Nothing was sent/);
+    assert.match(receipt, /none connected in this panel/);
+    assert.ok(!receipt.includes('Example data — not connected. The records below'));
+    const exampleReceipt = watchDeskReceipt(findings, morningDigest(findings, 7, 0), [job], '2026-12-24', { example: true });
+    assert.match(exampleReceipt, /Example data — not connected/);
+    assert.match(exampleReceipt, /0 of \d+ connectors connected/);
+    // Registry is a catalogue: every entry not-connected, wall named.
+    assert.ok(CONNECTOR_REGISTRY.every((c) => c.status === 'not-connected' && !!c.wall));
+    assert.match(connectorRegistryLines().join('\n'), /WhatsApp — not connected \(wall:/);
+    assert.ok(records.every((r) => r.title.startsWith('Example: ')));
     assert.match(sharePageMarkdown('Recap', [{ heading: 'Next', lines: ['Send quote'] }]), /Made locally/);
   });
 });

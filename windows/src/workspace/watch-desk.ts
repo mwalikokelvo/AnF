@@ -16,14 +16,18 @@
  * cancelled, or paid without approval bound to that exact action —
  * unless the user set that job's autonomy dial themselves. School-
  * email drafts are copy-paste only. No connection is claimed live
- * here: adapters are interfaces, and the bundled adapter is synthetic.
+ * here: adapters are interfaces, the registry below is a catalogue in
+ * which every entry is not connected, and the only records the panel
+ * shows by default are computed from the user's own local notes.
+ * Example records exist solely behind an explicit example toggle.
  */
 
 export const WATCH_DESK_LIMITS =
-  'Connect anything you grant, wave by wave; your data stays in this install and is not exported anywhere else. ' +
-  'Watchers only read through adapters you connected. Nothing is sent, posted, cancelled, or paid without your ' +
-  'approval of that exact action (or a job autonomy dial you set yourself). School-email drafts are copy-paste only. ' +
-  'The records below are synthetic until you connect a real account.';
+  'Your digest is computed from your own local notes, sources and daily-log history in this install — ' +
+  'nothing is exported anywhere else. The connector registry is a catalogue only: every entry is not connected, ' +
+  'no account is live here, and each entry names the wall (sign-in, verification or cost) between it and real use. ' +
+  'Nothing is sent, posted, cancelled, or paid from this panel; drafts are copy-paste until a real connection exists. ' +
+  'Example records appear only behind the explicit example toggle, labelled as example data.';
 
 // ---------------------------------------------------------------- registry
 
@@ -41,12 +45,14 @@ export interface ConnectorSpec {
   change: string[];
   /** Account/API/spending wall between interface and live use, if any. */
   wall?: string;
+  /** This panel connects nothing; the registry never claims otherwise. */
+  status: 'not-connected';
 }
 
 const c = (
   id: string, label: string, category: ConnectorCategory, wave: 1 | 2 | 3 | 4,
   read: string[], change: string[], wall?: string,
-): ConnectorSpec => ({ id, label, category, wave, read, change, wall });
+): ConnectorSpec => ({ id, label, category, wave, read, change, wall, status: 'not-connected' });
 
 /** Read/change verbs shown before connecting; read-first, write on need. */
 export const CONNECTOR_REGISTRY: ConnectorSpec[] = [
@@ -55,7 +61,7 @@ export const CONNECTOR_REGISTRY: ConnectorSpec[] = [
   c('sms', 'SMS / business number', 'channel', 1, ['texts', 'missed calls'], ['send text from your number'], 'Telephony account + per-message cost (spending tap)'),
   c('imessage', 'iMessage', 'channel', 1, ['group chats'], ['reply in thread'], 'No Apple third-party API; route via SMS/WhatsApp/app or a user-granted Mac relay'),
   c('slack', 'Slack', 'channel', 1, ['channels', 'DMs', 'people'], ['send message', 'post update', 'start DM'], 'Workspace OAuth sign-in'),
-  c('browser', 'Browser app', 'channel', 1, ['same account, every channel'], ['approve', 'edit drafts']),
+  c('browser', 'Browser app', 'channel', 1, ['same account, every channel'], ['approve', 'edit drafts'], 'Needs a signed-in browser session you grant'),
   c('gmail', 'Gmail', 'mail', 1, ['inbox', 'sent (voice learning)', 'attachments'], ['save draft', 'send on approval'], 'Google OAuth sign-in; restricted-scope verification for public distribution'),
   c('outlook', 'Outlook mail', 'mail', 1, ['inbox', 'attachments'], ['save draft', 'send on approval'], 'Microsoft OAuth sign-in'),
   c('icloud-mail', 'iCloud mail', 'mail', 1, ['inbox'], ['save draft', 'send on approval'], 'Apple sign-in / app password'),
@@ -97,11 +103,11 @@ export const CONNECTOR_REGISTRY: ConnectorSpec[] = [
   c('metricool', 'Metricool', 'social', 3, ['analytics', 'planned posts'], ['draft', 'schedule on approval'], 'Account sign-in'),
   c('flodesk', 'Flodesk', 'social', 3, ['newsletters', 'subscribers'], ['draft newsletter'], 'Account sign-in'),
   c('substack', 'Substack', 'social', 3, ['posts', 'subscribers'], ['draft post'], 'Account sign-in'),
-  c('fathom', 'Fathom', 'meeting-notes', 3, ['meeting notes', 'transcripts'], []),
-  c('fellow', 'Fellow', 'meeting-notes', 3, ['meeting notes'], ['add action item']),
-  c('granola', 'Granola', 'meeting-notes', 3, ['meeting notes', 'transcripts'], []),
-  c('omi', 'Omi', 'meeting-notes', 3, ['captured conversations'], []),
-  c('pocket', 'Pocket', 'meeting-notes', 3, ['saved items'], []),
+  c('fathom', 'Fathom', 'meeting-notes', 3, ['meeting notes', 'transcripts'], [], 'Account sign-in'),
+  c('fellow', 'Fellow', 'meeting-notes', 3, ['meeting notes'], ['add action item'], 'Account sign-in'),
+  c('granola', 'Granola', 'meeting-notes', 3, ['meeting notes', 'transcripts'], [], 'Account sign-in'),
+  c('omi', 'Omi', 'meeting-notes', 3, ['captured conversations'], [], 'Account sign-in'),
+  c('pocket', 'Pocket', 'meeting-notes', 3, ['saved items'], [], 'Account sign-in'),
   c('google-forms', 'Google Forms', 'forms', 3, ['responses'], ['build form'], 'Google OAuth sign-in'),
   c('tally', 'Tally', 'forms', 3, ['submissions'], [], 'API key the user pastes'),
   c('airtable', 'Airtable', 'docs', 3, ['records'], ['update record'], 'Account sign-in / token'),
@@ -119,6 +125,15 @@ export function connectorsByWave(wave: number): ConnectorSpec[] {
 }
 export function connectorById(id: string): ConnectorSpec | undefined {
   return CONNECTOR_REGISTRY.find((s) => s.id === id);
+}
+
+/** Registry as honest lines: catalogue, not-connected, wall named. */
+export function connectorRegistryLines(): string[] {
+  return [1, 2, 3, 4].map((wave) => {
+    const entries = connectorsByWave(wave).map((s) =>
+      `${s.label} — not connected${s.wall ? ` (wall: ${s.wall})` : ' (no wall recorded; still not connected)'}`);
+    return `Wave ${wave}: ${entries.join('; ')}`;
+  });
 }
 
 // ------------------------------------------------------------------ records
@@ -155,20 +170,23 @@ export interface WatchAdapter {
   perform?(action: ApprovedAction): Promise<{ receipt: string }>;
 }
 
-/** Synthetic adapter: proof of shape, no account, no network. */
-export function syntheticAdapter(connectorId: string, records: WatchRecord[]): WatchAdapter {
+/** Example adapter: proof of shape, no account, no network, sends nothing. */
+export function exampleAdapter(connectorId: string, records: WatchRecord[]): WatchAdapter {
   const sent: string[] = [];
   return {
     connectorId,
     fetchRecords: async () => records.filter((r) => r.connectorId === connectorId),
     perform: async (action) => {
       if (!connectorById(connectorId)?.change.length)
-        throw new Error(`${connectorId} is read-only; synthetic adapter cannot perform.`);
+        throw new Error(`${connectorId} is read-only; the example adapter cannot perform.`);
       sent.push(action.id);
-      return { receipt: `synthetic:${connectorId}:${action.id}` };
+      return { receipt: `example:${connectorId}:${action.id}` };
     },
   };
 }
+
+/** @deprecated Use exampleAdapter; kept so older imports keep working. */
+export const syntheticAdapter = exampleAdapter;
 
 // ----------------------------------------------------------------- watchers
 
@@ -323,7 +341,7 @@ export function meetingPrep(records: WatchRecord[], dayIso: string): string[] {
       }
     }
   }
-  return lines.length ? lines : ['No meetings on the connected calendars for that day.'];
+  return lines.length ? lines : ['No meetings in the records scanned for that day.'];
 }
 
 // ------------------------------------------------------------- voice drafts
@@ -662,7 +680,7 @@ export function standingRulesLines(rules: StandingRules): string[] {
 export function sharePageMarkdown(title: string, sections: { heading: string; lines: string[] }[]): string {
   const out = [`# ${title}`, ''];
   for (const s of sections) out.push(`## ${s.heading}`, ...s.lines.map((l) => `- ${l}`), '');
-  out.push('Made locally in AnF from your connected records; share it only where you choose.');
+  out.push('Made locally in AnF from records you chose; share it only where you choose.');
   return out.join('\n');
 }
 
@@ -670,14 +688,20 @@ export function sharePageMarkdown(title: string, sections: { heading: string; li
 
 export function watchDeskReceipt(
   findings: Finding[], digest: Digest, jobs: WatchJob[], date: string,
+  opts: { sourceLabel?: string; example?: boolean } = {},
 ): string {
   const lines = [
-    `## Watch desk — ${date}`, '', WATCH_DESK_LIMITS, '',
-    `Connectors in registry: ${CONNECTOR_REGISTRY.length} ` +
+    `## Watch desk — ${date}`, '',
+    ...(opts.example
+      ? ['Example data — not connected. The records below are made up to show the shape; they are not yours.', '']
+      : []),
+    WATCH_DESK_LIMITS, '',
+    `Source scanned: ${opts.sourceLabel ?? 'your local notes in this install'}.`,
+    `Connector registry: ${CONNECTOR_REGISTRY.length} catalogue entries ` +
       `(wave 1: ${connectorsByWave(1).length}, wave 2: ${connectorsByWave(2).length}, ` +
-      `wave 3: ${connectorsByWave(3).length}, wave 4: ${connectorsByWave(4).length})`,
+      `wave 3: ${connectorsByWave(3).length}, wave 4: ${connectorsByWave(4).length}) — none connected in this panel.`,
     '', '### Morning digest (capped, ranked)',
-    ...(digest.lines.length ? digest.lines : ['Nothing needs you from the connected records.']),
+    ...(digest.lines.length ? digest.lines : ['Nothing needs you from the records scanned.']),
   ];
   if (digest.omitted) lines.push(`…and ${digest.omitted} more, below the cap.`);
   if (digest.partialNote) lines.push(digest.partialNote);
@@ -689,21 +713,24 @@ export function watchDeskReceipt(
   return lines.join('\n');
 }
 
-/** Synthetic records so the panel proves every watcher without an account. */
-export function syntheticRecords(nowIso: string): WatchRecord[] {
+/** Example records, shown only behind the explicit example toggle. */
+export function exampleRecords(nowIso: string): WatchRecord[] {
   const at = (days: number) => new Date(Date.parse(nowIso) + days * DAY).toISOString();
   return [
-    { id: 'syn-thread-1', connectorId: 'gmail', kind: 'thread', title: 'Hall booking question', party: 'Ada Example', updatedAt: at(-4), status: 'waiting-on-me' },
-    { id: 'syn-thread-2', connectorId: 'whatsapp', kind: 'thread', title: 'Quote sent, no reply', party: 'Ben Example', updatedAt: at(-9), status: 'waiting-on-them', channel: 'whatsapp' },
-    { id: 'syn-lead-1', connectorId: 'gmail', kind: 'lead', title: 'New inquiry: spring event', party: 'Cora Example', updatedAt: at(-3), status: 'open' },
-    { id: 'syn-invoice-1', connectorId: 'quickbooks', kind: 'invoice', title: 'Invoice 1042', party: 'Dan Example', updatedAt: at(-20), dueAt: at(-6), amountCents: 125000, status: 'open' },
-    { id: 'syn-deposit-1', connectorId: 'quickbooks', kind: 'deposit', title: 'Event deposit', party: 'Eve Example', updatedAt: at(-10), dueAt: at(-2), amountCents: 50000, status: 'open' },
-    { id: 'syn-sub-1', connectorId: 'bank-cards', kind: 'subscription', title: 'Design tool subscription', party: 'Vendor Example', updatedAt: at(-25), dueAt: at(3), amountCents: 1900, status: 'open' },
-    { id: 'syn-promise-1', connectorId: 'gmail', kind: 'promise', title: 'Send the price list', party: 'Fay Example', updatedAt: at(-5), status: 'open' },
-    { id: 'syn-commit-1', connectorId: 'slack', kind: 'commitment', title: 'Review the rota draft', party: 'Team Example', updatedAt: at(-12), status: 'open' },
-    { id: 'syn-school-1', connectorId: 'gmail', kind: 'thread', title: 'Course question', party: 'Prof Example', updatedAt: at(-3), status: 'waiting-on-me', schoolEmail: true },
-    { id: 'syn-event-1', connectorId: 'google-calendar', kind: 'event', title: 'Site visit', party: 'Ada Example', updatedAt: at(-1), dueAt: at(0).slice(0, 11) + '10:00:00Z', endsAt: at(0).slice(0, 11) + '11:00:00Z', status: 'open' },
-    { id: 'syn-event-2', connectorId: 'google-calendar', kind: 'event', title: 'Call with supplier', party: 'Gus Example', updatedAt: at(-1), dueAt: at(0).slice(0, 11) + '10:30:00Z', endsAt: at(0).slice(0, 11) + '11:30:00Z', status: 'open' },
-    { id: 'syn-review-1', connectorId: 'google-business', kind: 'review', title: 'Five-star review', party: 'Hal Example', updatedAt: at(-2), status: 'waiting-on-me' },
+    { id: 'syn-thread-1', connectorId: 'gmail', kind: 'thread', title: 'Example: Hall booking question', party: 'Ada Example', updatedAt: at(-4), status: 'waiting-on-me' },
+    { id: 'syn-thread-2', connectorId: 'whatsapp', kind: 'thread', title: 'Example: Quote sent, no reply', party: 'Ben Example', updatedAt: at(-9), status: 'waiting-on-them', channel: 'whatsapp' },
+    { id: 'syn-lead-1', connectorId: 'gmail', kind: 'lead', title: 'Example: New inquiry: spring event', party: 'Cora Example', updatedAt: at(-3), status: 'open' },
+    { id: 'syn-invoice-1', connectorId: 'quickbooks', kind: 'invoice', title: 'Example: Invoice 1042', party: 'Dan Example', updatedAt: at(-20), dueAt: at(-6), amountCents: 125000, status: 'open' },
+    { id: 'syn-deposit-1', connectorId: 'quickbooks', kind: 'deposit', title: 'Example: Event deposit', party: 'Eve Example', updatedAt: at(-10), dueAt: at(-2), amountCents: 50000, status: 'open' },
+    { id: 'syn-sub-1', connectorId: 'bank-cards', kind: 'subscription', title: 'Example: Design tool subscription', party: 'Vendor Example', updatedAt: at(-25), dueAt: at(3), amountCents: 1900, status: 'open' },
+    { id: 'syn-promise-1', connectorId: 'gmail', kind: 'promise', title: 'Example: Send the price list', party: 'Fay Example', updatedAt: at(-5), status: 'open' },
+    { id: 'syn-commit-1', connectorId: 'slack', kind: 'commitment', title: 'Example: Review the rota draft', party: 'Team Example', updatedAt: at(-12), status: 'open' },
+    { id: 'syn-school-1', connectorId: 'gmail', kind: 'thread', title: 'Example: Course question', party: 'Prof Example', updatedAt: at(-3), status: 'waiting-on-me', schoolEmail: true },
+    { id: 'syn-event-1', connectorId: 'google-calendar', kind: 'event', title: 'Example: Site visit', party: 'Ada Example', updatedAt: at(-1), dueAt: at(0).slice(0, 11) + '10:00:00Z', endsAt: at(0).slice(0, 11) + '11:00:00Z', status: 'open' },
+    { id: 'syn-event-2', connectorId: 'google-calendar', kind: 'event', title: 'Example: Call with supplier', party: 'Gus Example', updatedAt: at(-1), dueAt: at(0).slice(0, 11) + '10:30:00Z', endsAt: at(0).slice(0, 11) + '11:30:00Z', status: 'open' },
+    { id: 'syn-review-1', connectorId: 'google-business', kind: 'review', title: 'Example: Five-star review', party: 'Hal Example', updatedAt: at(-2), status: 'waiting-on-me' },
   ];
 }
+
+/** @deprecated Use exampleRecords; kept so older imports keep working. */
+export const syntheticRecords = exampleRecords;

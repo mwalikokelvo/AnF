@@ -79,9 +79,11 @@ export function createResearchLoopPanel(
       .catch((e) => { status.textContent = String(e); });
   } });
 
+  status.textContent = 'Not connected and empty: no iterations are recorded until you record one you ran yourself. Caps below are limits you set, not counts of anything done.';
   return h('details', { class: 'dashboard-task-drawer review-panel research-loop-panel' },
     h('summary', { text: 'Research loop — hypothesis → experiment → score → evolve, off by default' }),
     h('p', { class: 'hint research-loop-limits', text: RESEARCH_LOOP_LIMITS }),
+    h('p', { class: 'hint', text: 'Real local data only: every iteration, score and cost here is one you typed after running it yourself. No example iterations are shown.' }),
     h('h3', { text: 'Caps (required before anything records)' }),
     h('label', { class: 'hint' }, 'Iteration cap', maxIter),
     h('label', { class: 'hint' }, 'Budget cap (units)', budget),
