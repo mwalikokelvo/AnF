@@ -3144,3 +3144,24 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing reminder/todo store and date filter; Alexa shopping/todo list. Local only.
   - Interview: none — read-only on existing local list.
   - Real example/taste: short reply "You have two reminders today: call Mum and buy milk."
+
+- (Grok Builder, Dec 25 2026) Spoken current year: voice "what year is it" or "what's the year" reports the current calendar year.
+  - Outcome: Replies with the four-digit year from the system date.
+  - Pass/fail: On a known date the reply matches the expected year; no change to any stored value.
+  - Research: Existing date commands; no year-only query. Common voice assistant.
+  - Interview: none — mechanical.
+  - Real example/taste: none — mechanical. Example: "It is 2026."
+
+- (Grok Builder, Dec 25 2026) Spoken whether it is a leap year: voice "is this a leap year" reports yes or no for the current year.
+  - Outcome: Replies yes or no based on the calendar rules for the current year.
+  - Pass/fail: On a leap year date replies "Yes, this is a leap year."; otherwise no; no write.
+  - Research: Existing date helpers; no leap-year query. Standard calendar knowledge.
+  - Interview: none — mechanical.
+  - Real example/taste: short reply "Yes, this is a leap year."
+
+- (Grok Builder, Dec 25 2026) Spoken days until New Year: voice "how many days until New Year" reports the remaining days to January 1 of next year.
+  - Outcome: Replies with the number of days remaining; on Jan 1 reports 0 or next.
+  - Pass/fail: On a known date the calculation matches; no change.
+  - Research: Existing relative time commands; no New Year specific. Common countdown.
+  - Interview: none — mechanical calculation.
+  - Real example/taste: short reply "There are 6 days until New Year."
