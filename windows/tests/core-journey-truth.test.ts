@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { normalizeExtractedText } from '../../shared/domain/reader-data.ts';
+import { processLocalPhoneVoiceCommand } from '../../android/web/desk-companion.ts';
 
 // Source-level truth checks for the first-run journey: hold-to-talk must
 // never invent a command, the connection badge must not claim a PC link
@@ -63,4 +65,41 @@ test('review fixes: timeout drops connection claim, approval subtitle resets, re
   // Standalone parser view claims are wired to real navigation.
   assert.ok(main.includes('onSwitchView: (view) => show(view)'));
   assert.ok(desk.includes('this.options.onSwitchView(v)'));
+});
+
+test('extracted text spacing fixture: glued EPUB words and punctuation repair', () => {
+  // Element-boundary spaces from the extractor, then normalization:
+  assert.equal(
+    normalizeExtractedText('early fifteenth century Tretyakov Gallery , Moscow , Russia . © HIP / Art Resource , New York . Italy © Cameraphoto'),
+    'early fifteenth century Tretyakov Gallery, Moscow, Russia. © HIP/Art Resource, New York. Italy © Cameraphoto',
+  );
+  assert.equal(normalizeExtractedText('the Eastern Fathers / SS . Gregory'), 'the Eastern Fathers/SS. Gregory');
+});
+
+test('standalone parser: help, date, views, capture, unknown never repeats time', () => {
+  const spoken: string[] = []; const views: string[] = []; const notes: string[] = []; const chat: string[] = [];
+  const actions = { speak: (s: string) => spoken.push(s), switchView: (v: string) => views.push(v), captureNote: (s: string) => notes.push(s), openChatWithPrompt: (q: string) => chat.push(q) };
+  assert.equal(processLocalPhoneVoiceCommand('help', actions).action, 'help');
+  assert.equal(processLocalPhoneVoiceCommand('what day is it', actions).action, 'tell_date');
+  assert.equal(processLocalPhoneVoiceCommand('open music', actions).action, 'open_music');
+  assert.equal(processLocalPhoneVoiceCommand('open reader', actions).action, 'open_documents');
+  assert.equal(processLocalPhoneVoiceCommand('capture note buy milk', actions).action, 'capture_note');
+  assert.deepEqual(notes, ['buy milk']);
+  const unknown = processLocalPhoneVoiceCommand('explain music theory to me', actions);
+  assert.equal(unknown.action, 'offline_notice');
+  assert.ok(unknown.reply.includes('phone brain is not in this build yet'));
+  assert.deepEqual(chat, ['explain music theory to me']);
+  assert.equal(spoken.some((s) => s.includes('currently')), false);
+});
+
+test('phone-proof fixes are present in source', () => {
+  const music = readFileSync(new URL('../../windows/src/workspace/music-hub.ts', import.meta.url), 'utf8');
+  assert.ok(music.includes('no streaming catalog in this build'));
+  assert.ok(music.includes('Search your local music library'));
+  const player = readFileSync(new URL('../../windows/src/workspace/speech-player.ts', import.meta.url), 'utf8');
+  assert.ok(player.includes('Preview voice'));
+  assert.ok(player.includes('pack samples are preview-only'));
+  assert.ok(player.includes('anf-reader-voice'));
+  assert.ok(main.includes("linkCall<{text:string;notice:string}>('/v1/ask'"));
+  assert.ok(main.includes('The phone brain is not in this build yet. AI replies need your paired Windows PC'));
 });
