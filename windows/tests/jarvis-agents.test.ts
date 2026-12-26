@@ -124,6 +124,10 @@ describe('SupportOperationsAgent', () => {
   it('generateBriefing returns valid briefing', async () => {
     const b = await support.generateBriefing();
     assert.ok(b.greeting.length > 0);
-    assert.ok(b.summary.total > 0);
+    // No conversations passed in: honest empty inbox, unmeasured metrics.
+    assert.strictEqual(b.summary.total, 0);
+    assert.strictEqual(b.summary.satisfactionScore, null);
+    assert.strictEqual(b.summary.avgResponseTimeMinutes, null);
+    assert.match(b.recommendation, /not measured/);
   });
 });

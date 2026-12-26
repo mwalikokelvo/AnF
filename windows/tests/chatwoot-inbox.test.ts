@@ -2,11 +2,17 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ChatwootInboxManager } from '../src/workspace/chatwoot-inbox.js';
 
-describe('Chatwoot Support & Community Inbox Integration', () => {
-  test('ChatwootInboxManager initializes and lists conversations with status filters', () => {
+describe('Local support inbox (not connected to Chatwoot)', () => {
+  test('inbox starts empty — no example conversations seeded as real', () => {
     const manager = new ChatwootInboxManager();
+    assert.deepEqual(manager.listConversations(), []);
+    const convo = manager.createConversation({
+      contactName: 'Amara Chen', subject: 'Offline sync',
+      initialMessage: 'Can AnF sync without internet?',
+    });
+    manager.updateStatus(convo.id, 'resolved');
     const all = manager.listConversations();
-    assert.ok(all.length >= 2);
+    assert.equal(all.length, 1);
 
     const openList = manager.listConversations('open');
     assert.ok(openList.every(c => c.status === 'open'));
@@ -57,7 +63,10 @@ describe('Chatwoot Support & Community Inbox Integration', () => {
 
   test('exportToMarkdown creates complete Markdown conversation log with frontmatter', () => {
     const manager = new ChatwootInboxManager();
-    const convo = manager.listConversations()[0];
+    const convo = manager.createConversation({
+      contactName: 'Amara Chen', subject: 'Offline sync',
+      initialMessage: 'Can AnF sync without internet?',
+    });
     const md = manager.exportToMarkdown(convo.id);
 
     assert.ok(md.startsWith('---'));
