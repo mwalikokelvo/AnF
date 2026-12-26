@@ -136,3 +136,27 @@ test('all new wake methods remain on the one locally fenced Android bridge',()=>
  assert.match(java,/WakeScheduler\.reschedulePersisted\(this,"resume"\)/);
  assert.match(java,/if\(requestCode==7108&&web!=null&&!closing\)/);
 });
+
+test('phone brain methods remain on the one locally fenced token-gated Android bridge',()=>{
+ const names=['brainStatus','brainDownload','brainAsk','brainCancel','brainCancelKind','brainDelete','speakQueued'];
+ const exposed=[...java.matchAll(/@JavascriptInterface\s+public\s+\w+\s+(brain\w+|speakQueued)\(/g)];
+ assert.deepEqual(exposed.map(m=>m[1]),names);
+ const bridge=java.indexOf('web.addJavascriptInterface(new LocalActions(),"AnFAndroid")');
+ const guard=java.indexOf('web.setWebViewClient(',bridge);
+ const load=java.indexOf('web.loadUrl(origin)',guard);
+ const actions=java.indexOf('public class LocalActions {',load);
+ assert.ok(bridge>=0&&guard>bridge&&load>guard&&actions>load);
+ for(const method of exposed)assert.ok(method.index!>actions);
+ const callbacks=java.slice(guard,load);
+ assert.match(callbacks,/onPageFinished\(WebView w,String url\)\{if\(url!=null&&url\.startsWith\(origin\)\)w\.evaluateJavascript\("window\.__anfBrainToken="\+JSONObject\.quote\(brainToken\),null\);\}/);
+ assert.match(callbacks,/return !r\.isForMainFrame\(\)\|\|!isLocalOrigin\(r\.getUrl\(\)\)/);
+ assert.match(html,/frame-src 'none'/);
+ assert.match(java,/brainTokenOk\(String token\)\{return token!=null&&java\.security\.MessageDigest\.isEqual/);
+ for(const method of names.slice(1)){
+   const start=java.indexOf('@JavascriptInterface public',exposed.find(m=>m[1]===method)!.index);
+   const next=java.indexOf('@JavascriptInterface public',start+1);
+   assert.match(java.slice(start,next<0?undefined:next),/brainTokenOk\(token\)/);
+ }
+ assert.match(java,/if\(!speechReady\|\|!isLocalInstalled\(voice\)\)return;/);
+ assert.match(java,/PhoneBrainRules\.isLocalInstalledVoice\(v\.isNetworkConnectionRequired\(\),v\.getFeatures\(\)\)/);
+});

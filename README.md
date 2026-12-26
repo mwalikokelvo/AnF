@@ -72,7 +72,7 @@ The Windows and Linux app keeps the upstream Coucou island at the top of the scr
 | Platform | What you get |
 |---|---|
 | **Windows 10/11** | The full app, including Kevo and the offline models. |
-| **Android 8+** | Documents, reader with read-aloud, writing, Music Hub, Audio Studio, encrypted backups and the link to your PC. AI questions open in your own browser accounts or go to your PC; there is no on-device AI. |
+| **Android 9+ (64-bit)** | Documents, reader with read-aloud, writing, Music Hub, Audio Studio, encrypted backups and the link to your PC. Chat can answer fully offline with an on-device Gemma 3 model (downloaded once in Chat, SHA-256 verified, never bundled); AI questions can also open in your own browser accounts or go to your PC. |
 | **Linux** | The same app as Windows (Kevo is made for Windows and isn't tested on Linux), as AppImage, .deb and .rpm (x86_64). The island sits on the top edge on layer-shell compositors (KDE Plasma, COSMIC, Hyprland, Sway); on GNOME it opens as a normal window. |
 | **macOS** | Only the upstream notch companion in `NotchBuddy/`, without the AnF workspace. |
 
