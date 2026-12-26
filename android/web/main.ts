@@ -1,6 +1,6 @@
 import {createNativeMusicPlayer} from '../../windows/src/workspace/native-music-player';
 import {spotubeAvailable,spotubeRequest} from './spotube';
-import {nativeMediaPanel} from './native-media';
+import {nativeMediaPanel,phoneMusicPanel} from './native-media';
 import {marketplacePanel,restoreTheme} from './addons';
 import {snapshotPanel,type SavedVersion} from '../../windows/src/workspace/snapshot-panel';
 import {createRepository,vaultCall} from './native-vault';
@@ -136,11 +136,12 @@ let nativeMusic:ReturnType<typeof createNativeMusicPlayer>|undefined;
 const musicHub=createMusicHub({notify,beforePlay:async()=>{audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();}});
 const audioStudio=createAudioStudio(notify,async(name,blob)=>{if(!native?.exportAudio)throw Error('Audio export requires the updated Android app.');const bytes=new Uint8Array(await blob.arrayBuffer());let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));native.exportAudio(name,btoa(text));},undefined,async()=>{musicHub.suspend();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();});
 if(native?.mediaRequest){nativeMedia=nativeMediaPanel(audioStudio.tracks,audioStudio.repeat,async()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');},notify);audioStudio.root.append(nativeMedia.root);}
+if(native?.mediaRequest){musicHub.root.append(phoneMusicPanel(async()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');},notify).root);}
 if(spotubeAvailable()){
  nativeMusic=createNativeMusicPlayer({request:spotubeRequest,notify,beforePlay:async()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();await nativeMedia?.suspend();},open:async()=>{show('music');await spotubeRequest('open');}});
  musicHub.root.querySelector('.music-heading')!.append(button('Open Spotube',()=>void nativeMusic!.open()));
 }
-if(!spotubeAvailable()){musicHub.root.prepend(h('p',{class:'muted',text:'Spotube music is not available in this build. Local Audio Studio tracks still work when the Android media bridge is present.'}));}
+if(!spotubeAvailable()){musicHub.root.prepend(h('p',{class:'muted',text:'Spotube streaming is not available in this build — no fake catalogue is shown. Music on this phone and imported local tracks below play offline; online search only returns what its sources allow.'}));}
 musicHub.root.querySelector('.music-heading')!.append(button('Open Spotify',()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();void spotubeRequest('pause').catch(()=>{});void nativeMedia?.suspend();if(native?.openSpotify)native.openSpotify();else notify('Open Spotify from the installed Android app.');}));
 section('music','Music Hub',musicHub.root);
 section('audio','Audio Studio',audioStudio.root);
