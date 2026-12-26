@@ -236,3 +236,176 @@ describe('legacy example-matching records: preserved and labelled, never auto-de
     });
   });
 });
+
+describe('storage receipts: failed reads/writes never claim success or overwrite', () => {
+  // Synthetic storage only; no real records are touched.
+  const install = (storage: unknown) => {
+    const g = globalThis as { localStorage?: unknown };
+    const prev = g.localStorage;
+    g.localStorage = storage;
+    return () => { if (prev === undefined) delete g.localStorage; else g.localStorage = prev; };
+  };
+  const mineThread = () => {
+    const t = structuredClone(EXAMPLE_CONVERSATIONS[1]);
+    t.id = 'cw-999';
+    t.subject = 'Synthetic mine';
+    return t;
+  };
+  const mineCard = {
+    id: 'card-999', title: 'Synthetic mine', description: 'Mine.',
+    status: 'todo' as const, priority: 'low' as const, tags: [] as string[],
+    createdAt: 2000, updatedAt: 2000,
+  };
+
+  test('inbox: write refusal rolls back delete/status/reply/create; reopening keeps both threads', () => {
+    const store = new Map([['anf-chatwoot-inbox-data', JSON.stringify([EXAMPLE_CONVERSATIONS[0], mineThread()])]]);
+    const rawBefore = store.get('anf-chatwoot-inbox-data');
+    let refuseWrites = true;
+    const restore = install({
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { if (refuseWrites) throw new Error('quota'); store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+    try {
+      const mgr = new ChatwootInboxManager();
+      assert.equal(mgr.storageState, 'ready');
+      assert.equal(mgr.listConversations().length, 2);
+      assert.equal(mgr.deleteConversation('cw-101'), false, 'delete must not claim success when the write is refused');
+      assert.equal(mgr.listConversations().length, 2, 'thread stays visible');
+      assert.equal(mgr.updateStatus('cw-999', 'open'), false);
+      assert.equal(mgr.getConversation('cw-999')?.status, 'resolved', 'status rolls back');
+      assert.throws(() => mgr.replyToConversation('cw-999', 'Synthetic reply'), /could not be saved/);
+      assert.equal(mgr.getConversation('cw-999')?.messages.length, 2, 'reply rolls back');
+      assert.throws(
+        () => mgr.createConversation({ contactName: 'Synthetic', subject: 'Nope', initialMessage: 'Hi' }),
+        /could not be saved/);
+      assert.equal(mgr.listConversations().length, 2, 'create rolls back');
+      assert.equal(store.get('anf-chatwoot-inbox-data'), rawBefore, 'stored data untouched');
+      assert.equal(new ChatwootInboxManager().listConversations().length, 2, 'reopen restores nothing false');
+      refuseWrites = false;
+      assert.equal(mgr.deleteConversation('cw-101'), true, 'delete succeeds once writes work');
+      assert.deepEqual(new ChatwootInboxManager().listConversations().map((c) => c.id), ['cw-999']);
+    } finally { restore(); }
+  });
+
+  test('inbox: failed read is not empty — writes blocked until a read succeeds, then records survive', () => {
+    const store = new Map([['anf-chatwoot-inbox-data', JSON.stringify([EXAMPLE_CONVERSATIONS[0], mineThread()])]]);
+    const rawBefore = store.get('anf-chatwoot-inbox-data');
+    let refuseReads = true;
+    const restore = install({
+      getItem: (k: string) => { if (refuseReads) throw new Error('denied'); return store.get(k) ?? null; },
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+    try {
+      const mgr = new ChatwootInboxManager();
+      assert.equal(mgr.storageState, 'unreadable');
+      assert.throws(
+        () => mgr.createConversation({ contactName: 'Synthetic', subject: 'Nope', initialMessage: 'Hi' }),
+        /could not be read/);
+      assert.equal(mgr.deleteConversation('cw-101'), false);
+      assert.equal(store.get('anf-chatwoot-inbox-data'), rawBefore, 'unread records are never overwritten');
+      refuseReads = false;
+      const created = mgr.createConversation({ contactName: 'Synthetic', subject: 'After recovery', initialMessage: 'Hi' });
+      const reopened = new ChatwootInboxManager();
+      assert.equal(reopened.listConversations().length, 3, 'recovered read preserves both stored threads');
+      assert.ok(reopened.getConversation('cw-101'));
+      assert.ok(reopened.getConversation(created.id));
+    } finally { restore(); }
+  });
+
+  test('inbox: corrupt stored data stays blocked and byte-identical', () => {
+    const store = new Map([['anf-chatwoot-inbox-data', '{broken synthetic']]);
+    const restore = install({
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+    try {
+      const mgr = new ChatwootInboxManager();
+      assert.equal(mgr.storageState, 'unreadable');
+      assert.throws(
+        () => mgr.createConversation({ contactName: 'Synthetic', subject: 'Nope', initialMessage: 'Hi' }),
+        /could not be read/);
+      assert.equal(store.get('anf-chatwoot-inbox-data'), '{broken synthetic');
+    } finally { restore(); }
+  });
+
+  test('board: write refusal rolls back delete/move/update/add; reopening keeps both cards', () => {
+    const db = { id: 'appflowy-default', name: 'Project Workspace', cards: [mineCard, { ...mineCard, id: 'card-1000', title: 'Second synthetic' }] };
+    const store = new Map([['anf-appflowy-board', JSON.stringify(db)]]);
+    const rawBefore = store.get('anf-appflowy-board');
+    let refuseWrites = true;
+    const restore = install({
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { if (refuseWrites) throw new Error('quota'); store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+    try {
+      const mgr = new AppFlowyManager();
+      assert.equal(mgr.storageState, 'ready');
+      assert.equal(mgr.deleteCard('card-999'), false, 'delete must not claim success when the write is refused');
+      assert.equal(mgr.getCards().length, 2, 'card stays visible');
+      assert.equal(mgr.moveCard('card-999', 'done'), false);
+      assert.equal(mgr.getCards().find((c) => c.id === 'card-999')?.status, 'todo', 'move rolls back');
+      assert.equal(mgr.updateCard('card-999', { title: 'Changed' }), false);
+      assert.equal(mgr.getCards().find((c) => c.id === 'card-999')?.title, 'Synthetic mine', 'update rolls back');
+      assert.throws(
+        () => mgr.addCard({ title: 'Nope', status: 'todo', priority: 'low', tags: [] }),
+        /could not be saved/);
+      assert.equal(mgr.getCards().length, 2, 'add rolls back');
+      assert.equal(mgr.save(), false);
+      assert.equal(store.get('anf-appflowy-board'), rawBefore, 'stored data untouched');
+      assert.equal(new AppFlowyManager().getCards().length, 2, 'reopen restores nothing false');
+      refuseWrites = false;
+      assert.equal(mgr.deleteCard('card-999'), true, 'delete succeeds once writes work');
+      assert.deepEqual(new AppFlowyManager().getCards().map((c) => c.id), ['card-1000']);
+    } finally { restore(); }
+  });
+
+  test('board: failed read is not empty — writes blocked until a read succeeds, then cards survive', () => {
+    const db = { id: 'appflowy-default', name: 'Project Workspace', cards: [mineCard, { ...mineCard, id: 'card-1000', title: 'Second synthetic' }] };
+    const store = new Map([['anf-appflowy-board', JSON.stringify(db)]]);
+    const rawBefore = store.get('anf-appflowy-board');
+    let refuseReads = true;
+    const restore = install({
+      getItem: (k: string) => { if (refuseReads) throw new Error('denied'); return store.get(k) ?? null; },
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+    try {
+      const mgr = new AppFlowyManager();
+      assert.equal(mgr.storageState, 'unreadable');
+      assert.throws(
+        () => mgr.addCard({ title: 'Nope', status: 'todo', priority: 'low', tags: [] }),
+        /could not be read/);
+      assert.equal(mgr.deleteCard('card-999'), false);
+      assert.equal(mgr.save(), false, 'save never overwrites unread data');
+      assert.equal(store.get('anf-appflowy-board'), rawBefore, 'unread cards are never overwritten');
+      refuseReads = false;
+      mgr.addCard({ title: 'After recovery', status: 'todo', priority: 'low', tags: [] });
+      const reopened = new AppFlowyManager();
+      assert.equal(reopened.getCards().length, 3, 'recovered read preserves both stored cards');
+      assert.ok(reopened.getCards().some((c) => c.id === 'card-999'));
+    } finally { restore(); }
+  });
+
+  test('board: corrupt or unknown-shape stored data stays blocked and byte-identical', () => {
+    for (const raw of ['{broken synthetic', JSON.stringify({ cards: 'nope' }), JSON.stringify({ cards: [null] })]) {
+      const store = new Map([['anf-appflowy-board', raw]]);
+      const restore = install({
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => { store.set(k, String(v)); },
+        removeItem: (k: string) => { store.delete(k); },
+      });
+      try {
+        const mgr = new AppFlowyManager();
+        assert.equal(mgr.storageState, 'unreadable');
+        assert.throws(
+          () => mgr.addCard({ title: 'Nope', status: 'todo', priority: 'low', tags: [] }),
+          /could not be read/);
+        assert.equal(store.get('anf-appflowy-board'), raw);
+      } finally { restore(); }
+    }
+  });
+});

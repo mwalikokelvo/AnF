@@ -32,42 +32,116 @@ export interface AppFlowyDatabase {
 
 const STORAGE_KEY = 'anf-appflowy-board';
 
+/** 'unreadable' is not fresh-empty: stored data exists (or may exist)
+ * but could not be read/parsed, so writes stay blocked rather than
+ * overwriting it. 'session-only' means no storage exists at all. */
+export type BoardStorageState = 'ready' | 'unreadable' | 'session-only';
+
+const emptyDb = (): AppFlowyDatabase => ({ id: 'appflowy-default', name: 'Project Workspace', cards: [] });
+
+function isStoredCard(c: unknown): boolean {
+  if (!c || typeof c !== 'object') return false;
+  const card = c as Record<string, unknown>;
+  return typeof card.id === 'string' && typeof card.title === 'string'
+    && typeof card.status === 'string' && typeof card.priority === 'string'
+    && Array.isArray(card.tags) && card.tags.every((t) => typeof t === 'string');
+}
+
 export class AppFlowyManager {
   private db: AppFlowyDatabase;
   private listeners: (() => void)[] = [];
+  private state: BoardStorageState = 'ready';
+  private error: string | null = null;
 
   constructor() {
-    this.db = this.load();
+    this.db = emptyDb();
+    this.adopt(this.readStored());
   }
 
-  private load(): AppFlowyDatabase {
+  get storageState(): BoardStorageState { return this.state; }
+  get storageError(): string | null { return this.error; }
+
+  private readStored(): { state: BoardStorageState; db: AppFlowyDatabase; error: string | null } {
+    let storage: Storage | undefined;
+    try { storage = typeof localStorage === 'undefined' ? undefined : localStorage; }
+    catch {
+      return { state: 'unreadable', db: emptyDb(), error: 'Saved board storage could not be accessed, so changes are blocked rather than overwriting it.' };
+    }
+    if (!storage) {
+      return { state: 'session-only', db: emptyDb(), error: 'Board storage is unavailable here; cards last only for this session and are not saved.' };
+    }
+    let raw: string | null;
+    try { raw = storage.getItem(STORAGE_KEY); }
+    catch {
+      return { state: 'unreadable', db: emptyDb(), error: 'Your saved board could not be read, so changes are blocked rather than overwriting it. Nothing was deleted.' };
+    }
+    if (raw === null) return { state: 'ready', db: emptyDb(), error: null }; // fresh: empty, nothing seeded
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.cards)) {
-          // Preserve every stored card, including one matching an
-          // older example: content alone cannot prove it was never
-          // edited/moved and reverted. Such cards are labelled in
-          // the UI/export; deletion is the user's explicit action.
-          return parsed;
-        }
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        && Array.isArray(parsed.cards) && parsed.cards.every(isStoredCard)) {
+        // Preserve every stored card, including one matching an older
+        // example: content alone cannot prove it was never
+        // edited/moved and reverted. Such cards are labelled in the
+        // UI/export; deletion is the user's explicit action.
+        return { state: 'ready', db: parsed, error: null };
       }
-    } catch {}
-
-    // Fresh board: empty until the user adds a card. Nothing is seeded.
-    return { id: 'appflowy-default', name: 'Project Workspace', cards: [] };
+    } catch { /* corrupt: fall through to unreadable, never overwrite */ }
+    return { state: 'unreadable', db: emptyDb(), error: 'Your saved board could not be read (its stored data is damaged or in an unknown shape), so changes are blocked rather than overwriting it. Nothing was deleted.' };
   }
 
-  /** False when storage refused: callers must not claim it saved. */
+  private adopt(read: ReturnType<AppFlowyManager['readStored']>): void {
+    this.state = read.state;
+    this.db = read.db;
+    this.error = read.error;
+  }
+
+  /** Re-read after a failed load. Adopts the stored board only when the
+   * read now succeeds; a still-failing read leaves storage untouched. */
+  retryLoad(): boolean {
+    if (this.state !== 'unreadable') return true;
+    const read = this.readStored();
+    if (read.state === 'unreadable') { this.error = read.error; return false; }
+    this.adopt(read);
+    return true;
+  }
+
+  private notifyListeners(): void {
+    for (const l of this.listeners) {
+      try { l(); } catch {}
+    }
+  }
+
+  /** Persist the current board. False when storage refused or the saved
+   * board was never successfully read: callers must not claim it saved,
+   * and nothing is written over unread data. */
   save(): boolean {
+    if (this.state !== 'ready') { this.notifyListeners(); return false; }
     let ok = true;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.db));
     } catch { ok = false; }
-    for (const l of this.listeners) {
-      try { l(); } catch {}
+    this.notifyListeners();
+    return ok;
+  }
+
+  /** Commit a mutation already applied to this.db. On a refused write
+   * the previous board is restored, so the visible state never claims
+   * a change that reopening would undo. Session-only boards commit in
+   * memory (storageError says they are not saved). */
+  private commit(snapshot: AppFlowyDatabase): boolean {
+    if (this.state === 'session-only') { this.notifyListeners(); return true; }
+    let ok = true;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.db));
+    } catch { ok = false; }
+    if (!ok) {
+      this.db = snapshot;
+      this.error = 'The board could not be saved on this device, so the change was not kept. Your previous board is unchanged.';
+    } else if (this.state === 'ready') {
+      this.error = null;
     }
+    this.notifyListeners();
     return ok;
   }
 
@@ -82,7 +156,11 @@ export class AppFlowyManager {
     return filterStatus ? this.db.cards.filter(c => c.status === filterStatus) : [...this.db.cards];
   }
 
+  /** Throws when the saved board is unreadable or the write is refused;
+   * the card is not kept in either case. */
   addCard(card: Omit<AppFlowyCard, 'id' | 'createdAt' | 'updatedAt'>): AppFlowyCard {
+    if (!this.retryLoad()) throw new Error(this.error ?? 'Saved board could not be read; card not added.');
+    const snapshot = structuredClone(this.db);
     const newCard: AppFlowyCard = {
       ...card,
       id: 'card-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
@@ -90,30 +168,31 @@ export class AppFlowyManager {
       updatedAt: Date.now(),
     };
     this.db.cards.push(newCard);
-    this.save();
+    if (!this.commit(snapshot)) throw new Error(this.error ?? 'Card could not be saved; it was not kept.');
     return newCard;
   }
 
   updateCard(id: string, updates: Partial<Omit<AppFlowyCard, 'id' | 'createdAt'>>): boolean {
+    if (!this.retryLoad()) return false;
     const card = this.db.cards.find(c => c.id === id);
     if (!card) return false;
+    const snapshot = structuredClone(this.db);
     Object.assign(card, updates, { updatedAt: Date.now() });
-    this.save();
-    return true;
+    return this.commit(snapshot);
   }
 
   moveCard(id: string, newStatus: TaskStatus): boolean {
     return this.updateCard(id, { status: newStatus });
   }
 
+  /** True only when the deletion actually persisted (or the board is
+   * session-only). A refused write restores the card and returns false. */
   deleteCard(id: string): boolean {
-    const before = this.db.cards.length;
+    if (!this.retryLoad()) return false;
+    if (!this.db.cards.some(c => c.id === id)) return false;
+    const snapshot = structuredClone(this.db);
     this.db.cards = this.db.cards.filter(c => c.id !== id);
-    if (this.db.cards.length !== before) {
-      this.save();
-      return true;
-    }
-    return false;
+    return this.commit(snapshot);
   }
 
   exportMarkdownTable(): string {
@@ -147,6 +226,7 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
     h('div', { class: 'row' }, viewToggleBtn, addCardBtn, exportBtn)
   );
 
+  const storageWarning = h('p', { class: 'hint', role: 'alert', hidden: true });
   const mainView = h('div', { class: 'appflowy-main' });
 
   function renderKanban(): HTMLElement {
@@ -199,7 +279,9 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
           class: 'appflowy-move-btn',
           text: nextLabels[card.status],
           onclick: () => {
-            manager.moveCard(card.id, nextStatus[card.status]);
+            if (!manager.moveCard(card.id, nextStatus[card.status])) {
+              notify?.(manager.storageError ?? 'Card could not be moved or saved; it stays where it was.');
+            }
             render();
           },
         });
@@ -210,7 +292,9 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
           text: '✕',
           title: 'Delete card',
           onclick: () => {
-            manager.deleteCard(card.id);
+            if (!manager.deleteCard(card.id)) {
+              notify?.(manager.storageError ?? 'Card could not be deleted or saved; it is still on your board.');
+            }
             render();
           },
         });
@@ -253,7 +337,9 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
         type: 'button',
         text: 'Delete',
         onclick: () => {
-          manager.deleteCard(card.id);
+          if (!manager.deleteCard(card.id)) {
+            notify?.(manager.storageError ?? 'Card could not be deleted or saved; it is still on your board.');
+          }
           render();
         },
       });
@@ -269,6 +355,15 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
   }
 
   function render(): void {
+    manager.retryLoad();
+    storageWarning.hidden = !manager.storageError;
+    storageWarning.textContent = manager.storageError ?? '';
+    if (manager.storageState === 'unreadable') {
+      // Not an empty board: the saved board is preserved unread, and
+      // showing zero cards would claim it is gone.
+      mainView.replaceChildren(h('p', { class: 'hint', text: 'Your saved board is kept as stored, but it could not be read here. Changes are blocked so nothing overwrites it.' }));
+      return;
+    }
     mainView.replaceChildren(activeView === 'kanban' ? renderKanban() : renderGrid());
   }
 
@@ -279,6 +374,11 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
   });
 
   exportBtn.addEventListener('click', () => {
+    if (!manager.retryLoad()) {
+      notify?.(manager.storageError ?? 'Saved board could not be read; nothing was exported.');
+      render();
+      return;
+    }
     const md = manager.exportMarkdownTable();
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -297,21 +397,29 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
 
     // No invented due date or priority claim: due stays empty until
     // the user sets one; priority is the board's plain default.
-    manager.addCard({
-      title: title.trim(),
-      description: desc.trim(),
-      status: 'todo',
-      priority: 'medium',
-      tags,
-    });
+    try {
+      manager.addCard({
+        title: title.trim(),
+        description: desc.trim(),
+        status: 'todo',
+        priority: 'medium',
+        tags,
+      });
+    } catch (e) {
+      render();
+      notify?.(e instanceof Error ? e.message : 'Card could not be saved; it was not kept.');
+      return;
+    }
     render();
-    notify?.('Card added to your local board.');
+    notify?.(manager.storageState === 'session-only'
+      ? 'Card added for this session only — board storage is unavailable, so it is not saved.'
+      : 'Card added to your local board.');
   });
 
   render();
   manager.subscribe(render);
 
-  container.append(header, mainView);
+  container.append(header, storageWarning, mainView);
   return container;
 }
 

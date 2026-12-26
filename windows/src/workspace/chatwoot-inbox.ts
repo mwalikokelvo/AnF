@@ -88,38 +88,93 @@ export const EXAMPLE_CONVERSATIONS: readonly ChatwootConversation[] = [
   },
 ];
 
+/** 'unreadable' is not fresh-empty: stored threads exist (or may exist)
+ * but could not be read/parsed, so writes stay blocked rather than
+ * overwriting them. 'session-only' means no storage exists at all. */
+export type InboxStorageState = 'ready' | 'unreadable' | 'session-only';
+
+function isStoredConversation(c: unknown): boolean {
+  if (!c || typeof c !== 'object') return false;
+  const convo = c as Record<string, unknown>;
+  return typeof convo.id === 'string' && typeof convo.subject === 'string'
+    && typeof convo.contactName === 'string' && typeof convo.status === 'string'
+    && Array.isArray(convo.tags) && Array.isArray(convo.messages)
+    && convo.messages.every((m) => !!m && typeof m === 'object'
+      && typeof (m as Record<string, unknown>).senderName === 'string'
+      && typeof (m as Record<string, unknown>).text === 'string');
+}
+
 export class ChatwootInboxManager {
   private conversations: ChatwootConversation[] = [];
+  private state: InboxStorageState = 'ready';
+  private error: string | null = null;
 
   constructor() {
-    this.hydrate();
+    this.adopt(this.readStored());
   }
 
-  private hydrate(): void {
-    try {
-      if (typeof localStorage === 'undefined') {
-        this.conversations = [];
-        return;
-      }
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      // Preserve every stored thread, including one matching an
-      // older example: content alone cannot prove it was never
-      // edited and reverted. Such threads are labelled in the
-      // UI/export; deletion is the user's explicit action.
-      this.conversations = Array.isArray(parsed) ? parsed : [];
-    } catch {
-      this.conversations = [];
+  get storageState(): InboxStorageState { return this.state; }
+  get storageError(): string | null { return this.error; }
+
+  private readStored(): { state: InboxStorageState; conversations: ChatwootConversation[]; error: string | null } {
+    let storage: Storage | undefined;
+    try { storage = typeof localStorage === 'undefined' ? undefined : localStorage; }
+    catch {
+      return { state: 'unreadable', conversations: [], error: 'Saved inbox storage could not be accessed, so changes are blocked rather than overwriting it.' };
     }
+    if (!storage) {
+      return { state: 'session-only', conversations: [], error: 'Inbox storage is unavailable here; threads last only for this session and are not saved.' };
+    }
+    let raw: string | null;
+    try { raw = storage.getItem(STORAGE_KEY); }
+    catch {
+      return { state: 'unreadable', conversations: [], error: 'Your saved threads could not be read, so changes are blocked rather than overwriting them. Nothing was deleted.' };
+    }
+    if (raw === null) return { state: 'ready', conversations: [], error: null }; // fresh: empty, nothing seeded
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.every(isStoredConversation)) {
+        // Preserve every stored thread, including one matching an
+        // older example: content alone cannot prove it was never
+        // edited and reverted. Such threads are labelled in the
+        // UI/export; deletion is the user's explicit action.
+        return { state: 'ready', conversations: parsed, error: null };
+      }
+    } catch { /* corrupt: fall through to unreadable, never overwrite */ }
+    return { state: 'unreadable', conversations: [], error: 'Your saved threads could not be read (their stored data is damaged or in an unknown shape), so changes are blocked rather than overwriting them. Nothing was deleted.' };
   }
 
-  private persist(): void {
+  private adopt(read: ReturnType<ChatwootInboxManager['readStored']>): void {
+    this.state = read.state;
+    this.conversations = read.conversations;
+    this.error = read.error;
+  }
+
+  /** Re-read after a failed load. Adopts the stored threads only when
+   * the read now succeeds; a still-failing read leaves storage untouched. */
+  retryLoad(): boolean {
+    if (this.state !== 'unreadable') return true;
+    const read = this.readStored();
+    if (read.state === 'unreadable') { this.error = read.error; return false; }
+    this.adopt(read);
+    return true;
+  }
+
+  /** Commit a mutation already applied. On a refused write the previous
+   * threads are restored, so the visible state never claims a change
+   * that reopening would undo. Session-only inboxes commit in memory
+   * (storageError says they are not saved). */
+  private commit(snapshot: ChatwootConversation[]): boolean {
+    if (this.state === 'session-only') return true;
     try {
-      if (typeof localStorage === 'undefined') return;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.conversations));
     } catch {
-      // Storage quota or unavailable
+      this.conversations = snapshot;
+      this.error = 'The inbox could not be saved on this device, so the change was not kept. Your previous threads are unchanged.';
+      return false;
     }
+    if (this.state === 'ready') this.error = null;
+    return true;
   }
 
   listConversations(filterStatus?: ConversationStatus): ChatwootConversation[] {
@@ -139,6 +194,11 @@ export class ChatwootInboxManager {
     initialMessage: string;
     tags?: string[];
   }): ChatwootConversation {
+    // Throws when saved threads are unreadable or the write is refused;
+    // the new thread is not kept in either case, and unread stored
+    // threads are never overwritten by it.
+    if (!this.retryLoad()) throw new Error(this.error ?? 'Saved threads could not be read; thread not created.');
+    const snapshot = structuredClone(this.conversations);
     const now = new Date().toISOString();
     const convo: ChatwootConversation = {
       id: 'cw-' + crypto.randomUUID().slice(0, 8),
@@ -161,15 +221,18 @@ export class ChatwootInboxManager {
       ],
     };
     this.conversations.unshift(convo);
-    this.persist();
+    if (!this.commit(snapshot)) throw new Error(this.error ?? 'Thread could not be saved; it was not kept.');
     return convo;
   }
 
   /** Append a reply to the local thread only. Not connected: nothing
-   * is sent to the contact. */
+   * is sent to the contact. Throws when the reply could not be saved;
+   * the thread is then unchanged. */
   replyToConversation(convoId: string, text: string, agentName = 'Me (local note)'): ChatMessage {
+    if (!this.retryLoad()) throw new Error(this.error ?? 'Saved threads could not be read; reply not kept.');
     const convo = this.getConversation(convoId);
     if (!convo) throw Error(`Conversation ${convoId} not found.`);
+    const snapshot = structuredClone(this.conversations);
     const now = new Date().toISOString();
     const msg: ChatMessage = {
       id: 'msg-' + crypto.randomUUID().slice(0, 8),
@@ -183,26 +246,31 @@ export class ChatwootInboxManager {
     if (convo.status === 'open') {
       convo.status = 'pending';
     }
-    this.persist();
+    if (!this.commit(snapshot)) throw new Error(this.error ?? 'Reply could not be saved; it was not kept.');
     return msg;
   }
 
-  updateStatus(convoId: string, status: ConversationStatus): void {
+  /** True only when the status change actually persisted (or the inbox
+   * is session-only); a refused write restores the previous status. */
+  updateStatus(convoId: string, status: ConversationStatus): boolean {
+    if (!this.retryLoad()) return false;
     const convo = this.getConversation(convoId);
     if (!convo) throw Error(`Conversation ${convoId} not found.`);
+    const snapshot = structuredClone(this.conversations);
     convo.status = status;
     convo.updatedAt = new Date().toISOString();
-    this.persist();
+    return this.commit(snapshot);
   }
 
-  /** Delete only on the user's explicit action. Returns false when
-   * no such thread exists; nothing is deleted automatically. */
+  /** Delete only on the user's explicit action. Returns false when no
+   * such thread exists or the deletion could not be saved (the thread
+   * is then restored); nothing is deleted automatically. */
   deleteConversation(convoId: string): boolean {
-    const before = this.conversations.length;
+    if (!this.retryLoad()) return false;
+    if (!this.conversations.some(c => c.id === convoId)) return false;
+    const snapshot = structuredClone(this.conversations);
     this.conversations = this.conversations.filter(c => c.id !== convoId);
-    if (this.conversations.length === before) return false;
-    this.persist();
-    return true;
+    return this.commit(snapshot);
   }
 
   exportToMarkdown(convoId: string): string {

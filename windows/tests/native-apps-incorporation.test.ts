@@ -150,8 +150,9 @@ describe('Cal.com (Cal.diy) Scheduling Desk Native Integration', () => {
     assert.ok(slots.every(s => s.available === true));
   });
 
-  test('CalDeskManager books appointment and marks slot unavailable', () => {
+  test('CalDeskManager books appointment and marks slot unavailable', async () => {
     const cal = new CalDeskManager();
+    await cal.ready();
     // A week ahead: the fixed '2026-11-20' failed on 19 Nov 2026.
     const testDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const res = cal.bookAppointment({
@@ -186,8 +187,9 @@ describe('Cal.com (Cal.diy) Scheduling Desk Native Integration', () => {
     assert.ok(conflict.error?.includes('already booked'));
   });
 
-  test('CalDeskManager generates valid .ics iCalendar file content', () => {
+  test('CalDeskManager generates valid .ics iCalendar file content', async () => {
     const cal = new CalDeskManager();
+    await cal.ready();
     // Fresh desks start empty (no starter appointment), so book one to export.
     const booked = cal.bookAppointment({
       title: 'Quarterly Security Audit',

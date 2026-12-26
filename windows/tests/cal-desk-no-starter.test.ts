@@ -85,3 +85,50 @@ test('a saved appointment that only looks like the starter is left alone', async
   await tick();
   assert.deepEqual(cal.getAppointments().map(a => a.id), [lookalike.id, edited.id]);
 });
+
+test('booking is refused while saved bookings are still loading', async () => {
+  const cal = new CalDeskManager();
+  const early = cal.bookAppointment({
+    title: 'Too early', attendeeName: 'Owner', attendeeEmail: '',
+    dateStr: '2030-01-02', timeStr: '09:00', durationMinutes: 30,
+  });
+  assert.equal(early.success, false);
+  assert.match(early.error ?? '', /still loading/);
+  await cal.ready();
+  const res = cal.bookAppointment({
+    title: 'After load', attendeeName: 'Owner', attendeeEmail: '',
+    dateStr: '2030-01-02', timeStr: '09:00', durationMinutes: 30,
+  });
+  assert.equal(res.success, true);
+});
+
+test('corrupt legacy bookings are unreadable, never overwritten or treated as empty', async () => {
+  for (const raw of ['{broken synthetic', JSON.stringify({ nope: true }), JSON.stringify([null])]) {
+    mockStorage.clear();
+    globalThis.localStorage.setItem('anf-calcom-bookings', raw);
+    const cal = new CalDeskManager();
+    assert.equal(await cal.ready(), 'unreadable');
+    assert.deepEqual(cal.getAppointments(), []);
+    const res = cal.bookAppointment({
+      title: 'Nope', attendeeName: 'Owner', attendeeEmail: '',
+      dateStr: '2030-01-02', timeStr: '09:00', durationMinutes: 30,
+    });
+    assert.equal(res.success, false, 'booking blocked rather than overwriting unread bookings');
+    assert.equal(cal.cancelAppointment('cal-anything'), false);
+    assert.equal(await cal.whenSaved(), false);
+    assert.equal(globalThis.localStorage.getItem('anf-calcom-bookings'), raw, 'stored data byte-identical');
+  }
+});
+
+test('without encrypted storage the save receipt is false, never a false saved claim', async () => {
+  // Node has no IndexedDB: the desk is session-only and must say so.
+  const cal = new CalDeskManager();
+  assert.equal(await cal.ready(), 'session-only');
+  const res = cal.bookAppointment({
+    title: 'Session only', attendeeName: 'Owner', attendeeEmail: '',
+    dateStr: '2030-01-02', timeStr: '09:00', durationMinutes: 30,
+  });
+  assert.equal(res.success, true, 'accepted on the desk for this session');
+  assert.equal(await cal.whenSaved(), false, 'but not saved');
+  assert.match(cal.storageError ?? '', /not saved|session only|could not be saved/);
+});

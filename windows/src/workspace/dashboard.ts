@@ -411,6 +411,13 @@ export function createDashboard(a:Adapter){
 
     function renderList() {
       listContainer.replaceChildren();
+      cw.retryLoad();
+      if (cw.storageState === 'unreadable') {
+        // Not an empty inbox: saved threads are preserved unread, and
+        // claiming none exist would be false.
+        listContainer.append(h('p', {class:'hint', role:'alert', text: cw.storageError ?? 'Your saved threads could not be read; changes are blocked so nothing overwrites them.'}));
+        return;
+      }
       const convos = cw.listConversations(currentFilter);
       if (!convos.length) {
         listContainer.append(h('p', {class:'hint', text:'No conversations here yet. Nothing example is shown in their place.'}));
@@ -453,10 +460,20 @@ export function createDashboard(a:Adapter){
 
       const deleteBtn = button('Delete thread', () => {
         if (!confirm('Delete this thread from this device? This cannot be undone.')) return;
-        if (cw.deleteConversation(id)) { threadView.hidden = true; listContainer.hidden = false; renderList(); a.notify('Thread deleted from this device.'); }
+        if (cw.deleteConversation(id)) {
+          threadView.hidden = true; listContainer.hidden = false; renderList();
+          a.notify(cw.storageState === 'session-only'
+            ? 'Thread removed for this session — inbox storage is unavailable, so nothing was saved.'
+            : 'Thread deleted from this device.');
+        } else {
+          a.notify(cw.storageError ?? 'Thread could not be deleted or saved; it is still here.');
+          showThread(id);
+        }
       });
       const resolveBtn = button(c.status === 'resolved' ? 'Re-open' : 'Mark Resolved', () => {
-        cw.updateStatus(id, c.status === 'resolved' ? 'open' : 'resolved');
+        if (!cw.updateStatus(id, c.status === 'resolved' ? 'open' : 'resolved')) {
+          a.notify(cw.storageError ?? 'Status could not be saved; it stays as it was.');
+        }
         showThread(id);
       });
 
@@ -474,7 +491,13 @@ export function createDashboard(a:Adapter){
       const sendReplyBtn = button('Add local reply (not sent)', () => {
         const val = replyInput.value.trim();
         if (!val) return;
-        cw.replyToConversation(id, val);
+        try {
+          cw.replyToConversation(id, val);
+        } catch (e) {
+          // Keep the typed reply in the box; it was not kept or sent.
+          a.notify(e instanceof Error ? e.message : 'Reply could not be saved; it was not kept.');
+          return;
+        }
         replyInput.value = '';
         showThread(id);
       });
@@ -503,6 +526,7 @@ export function createDashboard(a:Adapter){
     dialog.append(
       h('div', {class:'dialog-header'}, h('h2', {text:'Local support inbox'})),
       h('p', {class:'hint', text:'Local only — not connected to Chatwoot. A fresh install starts empty; a stored thread matching an older example is labelled and kept until you delete it.'}),
+      ...(cw.storageState === 'session-only' ? [h('p', {class:'hint', role:'alert', text: cw.storageError ?? 'Inbox storage is unavailable; threads are not saved.'})] : []),
       h('div', {class:'row filter-row'}, filterAll, filterOpen, filterPending, filterResolved),
       listContainer,
       threadView,
@@ -572,7 +596,8 @@ export function createDashboard(a:Adapter){
       topic: cur.name,
       context,
       onAppend: (md) => {
-        void a.capture('\n\n' + md).then(() => a.notify('Swarm review appended to daily note.'));
+        void a.capture('\n\n' + md).then(() => a.notify('Swarm review appended to daily note.'))
+          .catch(e => a.notify('Swarm review could not be saved to the daily note: ' + String(e).replace(/^Error: /, '')));
       },
       notify: a.notify
     });
@@ -582,9 +607,23 @@ export function createDashboard(a:Adapter){
   // Community Support live in the Ctrl+K palette (main.ts dispatches their anf-open-* events).
   const companionStudioCard = h('div',{class:'bento-strip','aria-label':'Focus timer and vault health'}, pomodoroCard, vaultHealthCard, button('Semester desk', () => openSemesterDeskModal()));
 
-  const capture=button('Save to today’s log',()=>{if(working||!a.allowed())return;working=true;capture.disabled=true;const value=scratch.value;void a.capture(value).then(()=>{if(scratch.value===value){scratch.value='';try{localStorage.removeItem('coucou-quick-capture');}catch{}}state.textContent='Saved in '+dayName()+'.';void refresh();}).catch(e=>state.textContent=String(e).replace(/^Error: /,'')).finally(()=>{working=false;capture.disabled=false;});});
-  try{scratch.value=localStorage.getItem('coucou-quick-capture')||'';}catch{}
-  scratch.addEventListener('input',()=>{try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}});
+  // A failed scratchpad read is not an empty scratchpad: autosave stays
+  // blocked until the stored text is known, so typing cannot overwrite
+  // a saved thought that merely failed to load.
+  let scratchStoredKnown = true;
+  try { scratch.value = localStorage.getItem('coucou-quick-capture') || ''; }
+  catch { scratchStoredKnown = false; }
+  const capture=button('Save to today’s log',()=>{if(working||!a.allowed())return;working=true;capture.disabled=true;const value=scratch.value;void a.capture(value).then(()=>{let keptCopy=false;if(scratch.value===value){scratch.value='';try{if(localStorage.getItem('coucou-quick-capture')===value){localStorage.removeItem('coucou-quick-capture');scratchStoredKnown=true;}else{keptCopy=!scratchStoredKnown;}}catch{keptCopy=true;}}state.textContent='Saved in '+dayName()+'.'+(keptCopy?' An earlier scratchpad copy could not be read, so it was kept rather than deleted.':'');void refresh();}).catch(e=>state.textContent=String(e).replace(/^Error: /,'')).finally(()=>{working=false;capture.disabled=false;});});
+  scratch.addEventListener('input',()=>{
+    if (!scratchStoredKnown) {
+      try {
+        const stored = localStorage.getItem('coucou-quick-capture');
+        if (stored) { state.textContent='An earlier scratchpad thought could not be loaded, so autosave is paused rather than overwriting it; use Save to today’s log for what you typed.'; return; }
+        scratchStoredKnown = true;
+      } catch { state.textContent='Scratchpad cannot be read or saved automatically here; use Save to today’s log.'; return; }
+    }
+    try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}
+  });
   const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
   // Real local notes for the watch desk / piles: the user's own drafts,
   // attached sources and daily-log history, exactly as stored here.
