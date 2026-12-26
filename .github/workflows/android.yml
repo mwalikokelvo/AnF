@@ -19,7 +19,7 @@ on:
         options: [none, legacy-0.1.22]
         default: none
   pull_request:
-    paths: ['android/**', 'windows/src/workspace/**', 'windows/tests/core-journey-truth.test.ts', 'windows/tests/phone-brain.test.ts', 'scripts/build-android.mjs', 'scripts/check-android-apk.py', 'scripts/sign-android.sh', 'scripts/check-styles.mjs', 'scripts/app-qa/android_archive_baseline.py', 'scripts/app-qa/test_android_archive_baseline.py', 'scripts/app-qa/android-upgrade-baselines.json', 'scripts/app-qa/run-android-upgrade.sh', '.github/workflows/android.yml']
+    paths: ['android/**', 'windows/src/workspace/**', 'windows/tests/core-journey-truth.test.ts', 'windows/tests/phone-brain.test.ts', 'windows/tests/kevo-desk-companion.test.ts', 'scripts/build-android.mjs', 'scripts/check-android-apk.py', 'scripts/sign-android.sh', 'scripts/check-styles.mjs', 'scripts/app-qa/android_archive_baseline.py', 'scripts/app-qa/test_android_archive_baseline.py', 'scripts/app-qa/android-upgrade-baselines.json', 'scripts/app-qa/run-android-upgrade.sh', '.github/workflows/android.yml']
 
 permissions:
   contents: read
@@ -95,6 +95,7 @@ jobs:
         run: |
           node windows/scripts/test.mjs core-journey-truth
           node windows/scripts/test.mjs phone-brain
+          node windows/scripts/test.mjs kevo-desk-companion
       - name: Build installed-release instrumentation tests
         if: github.event_name == 'workflow_dispatch' && (inputs.baseline_run != '' || inputs.baseline_archive == 'legacy-0.1.22')
         working-directory: android
