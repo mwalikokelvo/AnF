@@ -48,7 +48,7 @@ export function createKitchenPanel(
       ...r.ingredients.map((ing, i) => {
         const box = h('input', {type: 'checkbox', 'aria-label': `Ready: ${ing.name}`});
         box.checked = runner!.checked.has(i);
-        box.addEventListener('change', () => { runner!.toggleIngredient(i); persist(); render(); });
+        box.addEventListener('change', () => { runner!.toggleIngredient(i); persist(); status.textContent = `${r.title} · ${runner!.progress()} · scale ×${factor}`; });
         return h('label', {style: 'display:block;padding:6px 0;font-size:1.05em'}, box,
           ` ${scaleIngredient(ing, factor)}`);
       }));
