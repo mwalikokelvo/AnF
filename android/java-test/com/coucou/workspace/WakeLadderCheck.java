@@ -80,6 +80,27 @@ public class WakeLadderCheck {
     eq(bogus.stage, "briefing", "unknown stage climbs from gentle");
     ok(bogus.nextInMinutes != null && bogus.nextInMinutes > 0, "unknown stage silent");
 
+    // Resume after process/phone death: time at a stage counts, deadlines
+    // that passed while nothing could ring climb, loud repeats from now.
+    long t0 = commitment;
+    WakeLadder.Resume midStage = WakeLadder.resumeStage("gentle", t0 + 3 * min, t0 + min);
+    eq(midStage.stage, "gentle", "resume mid-stage keeps stage");
+    eq(midStage.stageEndsAt, t0 + 3 * min, "resume mid-stage keeps deadline");
+    WakeLadder.Resume overdue = WakeLadder.resumeStage("gentle", t0 + 3 * min, t0 + 8 * min);
+    eq(overdue.stage, "firm", "resume overdue climbs past briefing");
+    eq(overdue.stageEndsAt, t0 + 10 * min, "resume overdue deadline");
+    WakeLadder.Resume loud = WakeLadder.resumeStage("firm", t0 + 3 * min, t0 + 90 * min);
+    eq(loud.stage, "loud-repeat", "resume long-dead reaches loud");
+    eq(loud.stageEndsAt, t0 + 95 * min, "resume loud repeats from now");
+    WakeLadder.Resume fresh = WakeLadder.resumeStage("bogus", 0, t0);
+    eq(fresh.stage, "gentle", "resume unknown stage is gentle");
+    eq(fresh.stageEndsAt, t0 + 3 * min, "resume unknown deadline");
+
+    ok(WakeLadder.snoozeAllowed("gentle", 0), "snooze allowed gentle");
+    ok(!WakeLadder.snoozeAllowed("gentle", 2), "snooze allowed at cap");
+    ok(!WakeLadder.snoozeAllowed("loud-repeat", 0), "snooze allowed at loud");
+    ok(!WakeLadder.snoozeAllowed("done", 0), "snooze allowed when done");
+
     System.out.println("Wake ladder passed: plan back-timing, missing-input honesty, escalation, snooze cap, responded stop.");
   }
 }

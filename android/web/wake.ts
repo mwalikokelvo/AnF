@@ -13,13 +13,18 @@ export interface WakeBridge {
   wakeStatus?(): string;
   wakeOpenExactAlarmSettings?(): void;
   wakeOpenFullScreenSettings?(): void;
+  wakeOpenNotificationSettings?(): void;
+  wakeOpenBatterySettings?(): void;
 }
 
 interface WakeStatus {
   scheduled?: boolean;
   active?: boolean;
   ringing?: boolean;
+  missed?: boolean;
+  snoozed?: boolean;
   wakeAt?: number;
+  ringAt?: number;
   firstCommitmentAt?: number;
   prepMinutes?: number;
   travelMinutes?: number;
@@ -34,6 +39,9 @@ interface WakeStatus {
   canScheduleExact?: boolean;
   needsExactAlarmPermission?: boolean;
   canUseFullScreenIntent?: boolean;
+  notificationsEnabled?: boolean;
+  needsNotificationPermission?: boolean;
+  batteryOptimizationIgnored?: boolean;
   message?: string;
   error?: string;
 }
@@ -98,19 +106,24 @@ export function createWakeCard(native: WakeBridge | undefined, notify: (s: strin
   };
 
   const paintSummary = () => {
-    const { wakeAt, commitmentAt, prep, travel, plan } = readPlan();
+    const { wakeAt, commitmentAt, prep, travel, buffer, plan } = readPlan();
     const parts: string[] = [];
     if (Number.isFinite(wakeAt)) parts.push(`Wake ${fmtDayTime(wakeAt)}`);
-    if (Number.isFinite(commitmentAt)) parts.push(`first commitment ${fmtTime(commitmentAt)}`);
+    if (Number.isFinite(commitmentAt)) parts.push(`first commitment ${fmtDayTime(commitmentAt)}`);
     if (prep !== undefined) parts.push(`prep ${prep} min`);
     if (travel !== undefined) parts.push(`travel ${travel} min`);
+    if (buffer) parts.push(`buffer ${buffer} min`);
     if (plan.leaveBy) parts.push(`leave by ${fmtTime(plan.leaveBy)}`);
     summary.textContent = (parts.length ? parts.join(' · ') + '. ' : '') + plan.summary;
     summary.dataset.state = plan.state;
   };
-  for (const el of [wakeInput, commitmentInput, prepInput, travelInput, bufferInput]) {
-    el.addEventListener('input', paintSummary);
-    el.addEventListener('change', paintSummary);
+  // Unsaved edits are never clobbered by a status refresh (navigating
+  // Home/Desk, returning from Settings, the other card changing the alarm).
+  // A clean card still syncs its inputs from the persisted alarm.
+  let dirty = false;
+  for (const el of [wakeInput, commitmentInput, prepInput, travelInput, bufferInput, briefingInput]) {
+    el.addEventListener('input', () => { dirty = true; paintSummary(); });
+    el.addEventListener('change', () => { dirty = true; paintSummary(); });
   }
   paintSummary();
 
@@ -131,18 +144,55 @@ export function createWakeCard(native: WakeBridge | undefined, notify: (s: strin
     },
   });
 
+  const notificationButton = h('button', {
+    type: 'button', class: 'wake-permission', hidden: true,
+    text: 'Allow notifications in Settings',
+    onclick: () => {
+      if (native?.wakeOpenNotificationSettings) native.wakeOpenNotificationSettings();
+      else notify('Open Android Settings > Apps > AnF > Notifications, and allow notifications.');
+    },
+  });
+  const batteryButton = h('button', {
+    type: 'button', class: 'wake-permission', hidden: true,
+    text: 'Allow unrestricted battery use in Settings',
+    onclick: () => {
+      if (native?.wakeOpenBatterySettings) native.wakeOpenBatterySettings();
+      else notify('Open Android Settings > Apps > AnF > Battery, and allow unrestricted background use.');
+    },
+  });
+
+  let setButtonRef: HTMLButtonElement | undefined;
+  let cancelButtonRef: HTMLButtonElement | undefined;
   const applyStatus = (status: WakeStatus, fillInputs: boolean) => {
     if (fillInputs && status.wakeAt) {
       wakeInput.value = localInputValue(status.wakeAt);
-      if (status.firstCommitmentAt) commitmentInput.value = localInputValue(status.firstCommitmentAt);
-      if (status.prepMinutes !== undefined && status.prepMinutes >= 0) prepInput.value = String(status.prepMinutes);
-      if (status.travelMinutes !== undefined && status.travelMinutes >= 0) travelInput.value = String(status.travelMinutes);
-      if (status.bufferMinutes) bufferInput.value = String(status.bufferMinutes);
-      if (status.briefing) briefingInput.value = status.briefing;
+      commitmentInput.value = status.firstCommitmentAt
+        ? localInputValue(status.firstCommitmentAt) : '';
+      prepInput.value = status.prepMinutes !== undefined && status.prepMinutes >= 0
+        ? String(status.prepMinutes) : '';
+      travelInput.value = status.travelMinutes !== undefined && status.travelMinutes >= 0
+        ? String(status.travelMinutes) : '';
+      bufferInput.value = String(status.bufferMinutes ?? 0);
+      briefingInput.value = status.briefing ?? '';
+      dirty = false;
       paintSummary();
     }
-    exactButton.hidden = !(status.needsExactAlarmPermission || status.canScheduleExact === false);
-    fullScreenButton.hidden = status.canUseFullScreenIntent !== false;
+    if (status.canScheduleExact !== undefined || status.needsExactAlarmPermission !== undefined) {
+      exactButton.hidden = !(status.needsExactAlarmPermission || status.canScheduleExact === false);
+    }
+    if (status.canUseFullScreenIntent !== undefined) {
+      fullScreenButton.hidden = status.canUseFullScreenIntent !== false;
+    }
+    if (status.notificationsEnabled !== undefined) {
+      notificationButton.hidden = status.notificationsEnabled !== false;
+    }
+    if (status.batteryOptimizationIgnored !== undefined) {
+      batteryButton.hidden = !(status.active && status.batteryOptimizationIgnored === false);
+    }
+    if (setButtonRef) setButtonRef.textContent = status.ringing
+      ? 'Stop ringing and set new wake alarm' : 'Set wake alarm';
+    if (cancelButtonRef) cancelButtonRef.textContent = status.ringing
+      ? 'Stop ringing and cancel' : 'Cancel wake alarm';
     if (status.error) {
       statusLine.textContent = status.error;
       return;
@@ -152,18 +202,36 @@ export function createWakeCard(native: WakeBridge | undefined, notify: (s: strin
         `Ringing now — stage ${status.stage ?? 'gentle'}, snoozes ${status.snoozes ?? 0} of ${status.maxSnoozes ?? 2}. ` +
         'Tap I\'m awake on the wake screen or notification to stop it.';
     } else if (status.active && status.scheduled && status.wakeAt) {
-      statusLine.textContent =
-        `Wake alarm set for ${fmtDayTime(status.wakeAt)}` +
-        (status.leaveBy ? ` · leave by ${fmtTime(status.leaveBy)}` : '') +
-        '. It escalates gentle → spoken briefing → firm → loud repeat until you respond, ' +
-        `with at most ${status.maxSnoozes ?? 2} snoozes.`;
+      statusLine.textContent = status.snoozed && status.ringAt
+        ? `Snoozed — rings again at ${fmtTime(status.ringAt)} ` +
+          `(planned wake ${fmtDayTime(status.wakeAt)}` +
+          (status.leaveBy ? ` · leave by ${fmtTime(status.leaveBy)}` : '') + ').'
+        : `Wake alarm set for ${fmtDayTime(status.wakeAt)}` +
+          (status.leaveBy ? ` · leave by ${fmtTime(status.leaveBy)}` : '') +
+          '. It escalates gentle → spoken briefing → firm → loud repeat until you respond, ' +
+          `with at most ${status.maxSnoozes ?? 2} snoozes.`;
     } else if (status.active && status.needsExactAlarmPermission) {
       statusLine.textContent =
         'Wake plan saved but NOT scheduled: exact alarms are not allowed for AnF yet. ' +
-        'Allow them in Settings, then set the alarm again.';
+        'Allow them in Settings and it will be re-registered.';
+    } else if (status.active && status.missed) {
+      statusLine.textContent =
+        'Wake time passed without ringing. If it was recent it rings now; ' +
+        'otherwise set a new wake alarm.';
+    } else if (status.active) {
+      statusLine.textContent =
+        'Wake plan saved but NOT scheduled. Check the permission buttons above, then refresh.';
     } else {
       statusLine.textContent = status.message ??
         'No wake alarm set. The alarm rings on this phone only; wake-from-sleep is not proven until you test it on your device.';
+    }
+    if (!status.error && status.notificationsEnabled === false) {
+      statusLine.textContent +=
+        ' Notifications are off, so the wake screen and its actions may not appear.';
+    }
+    if (!status.error && status.canUseFullScreenIntent === false) {
+      statusLine.textContent +=
+        ' Full-screen wake screen is not allowed; the alarm rings with a notification instead.';
     }
   };
 
@@ -177,18 +245,34 @@ export function createWakeCard(native: WakeBridge | undefined, notify: (s: strin
       statusLine.textContent = 'Wake alarms need the installed Android app. This preview only checks the plan math.';
       exactButton.hidden = true;
       fullScreenButton.hidden = true;
+      notificationButton.hidden = true;
+      batteryButton.hidden = true;
       return;
     }
-    applyStatus(parse(native.wakeStatus()), true);
+    applyStatus(parse(native.wakeStatus()), !dirty);
   };
 
-  const setButton = h('button', {
+  const setButton = setButtonRef = h('button', {
     type: 'button', class: 'primary', text: 'Set wake alarm',
     onclick: () => {
       const { wakeAt, commitmentAt, prep, travel, buffer, plan } = readPlan();
       if (!Number.isFinite(wakeAt) || wakeAt <= Date.now()) {
         notify('Choose a wake time in the future.');
-        statusLine.textContent = 'Choose a wake time in the future. Nothing was scheduled.';
+        statusLine.textContent = 'Choose a wake time in the future. Existing alarm unchanged.';
+        return;
+      }
+      if (Number.isFinite(commitmentAt) && commitmentAt <= wakeAt) {
+        notify('First commitment must be after the wake time.');
+        statusLine.textContent = 'First commitment must be after the wake time. Existing alarm unchanged.';
+        return;
+      }
+      const badMinutes = [prep, travel, buffer].some(
+        (value) => value !== undefined
+          && (!Number.isInteger(value) || value < 0 || value > 1440));
+      if (badMinutes) {
+        notify('Prep, travel and buffer must be whole minutes between 0 and 1440.');
+        statusLine.textContent =
+          'Prep, travel and buffer must be whole minutes between 0 and 1440. Existing alarm unchanged.';
         return;
       }
       if (!native?.wakeSet) {
@@ -204,11 +288,12 @@ export function createWakeCard(native: WakeBridge | undefined, notify: (s: strin
         bufferMinutes: buffer,
         briefing: briefingInput.value.trim(),
       })));
+      if (!status.error) dirty = false;
       applyStatus(status, false);
       notify(status.error ?? status.message ?? 'Wake alarm updated.');
     },
   });
-  const cancelButton = h('button', {
+  const cancelButton = cancelButtonRef = h('button', {
     type: 'button', text: 'Cancel wake alarm',
     onclick: () => {
       if (!native?.wakeCancel) {
@@ -216,6 +301,7 @@ export function createWakeCard(native: WakeBridge | undefined, notify: (s: strin
         return;
       }
       const status = parse(native.wakeCancel());
+      if (!status.error) dirty = false;
       applyStatus(status, false);
       notify(status.message ?? 'Wake alarm cancelled.');
     },
@@ -239,8 +325,17 @@ export function createWakeCard(native: WakeBridge | undefined, notify: (s: strin
     h('div', { class: 'row' }, setButton, cancelButton, refreshButton),
     exactButton,
     fullScreenButton,
+    notificationButton,
+    batteryButton,
     statusLine,
   );
+  // Returning from a Settings screen or the notification-permission dialog
+  // must repaint permission state without waiting for a manual refresh.
+  window.addEventListener('focus', refresh);
+  window.addEventListener('anf-wake-refresh', refresh);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refresh();
+  });
   refresh();
   return { root, refresh };
 }

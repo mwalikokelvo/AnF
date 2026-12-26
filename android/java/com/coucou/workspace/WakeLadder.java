@@ -111,6 +111,47 @@ public final class WakeLadder {
     return 5; // loud-repeat (and anything unknown treated as the loud end)
   }
 
+  public static final class Resume {
+    public final String stage;
+    public final long stageEndsAt;
+    Resume(String stage, long stageEndsAt) {
+      this.stage = stage;
+      this.stageEndsAt = stageEndsAt;
+    }
+  }
+
+  /**
+   * Where a ringing ladder should resume after the process or phone died.
+   * Time already spent at a stage counts: a stage whose deadline passed
+   * while nothing could ring climbs instead of restarting its full delay,
+   * and the loud stage repeats from now rather than ending in silence.
+   */
+  public static Resume resumeStage(String stage, long stageEndsAt, long now) {
+    String current = isStage(stage) ? stage : GENTLE;
+    if (stageEndsAt <= 0) {
+      return new Resume(current, now + stageDelayMinutes(current) * MINUTE_MS);
+    }
+    if (now < stageEndsAt) return new Resume(current, stageEndsAt);
+    long endsAt = stageEndsAt;
+    while (now >= endsAt && !LOUD_REPEAT.equals(current)) {
+      int index = 0;
+      for (int i = 0; i < STAGE_ORDER.length; i++) {
+        if (STAGE_ORDER[i].equals(current)) index = i;
+      }
+      current = STAGE_ORDER[Math.min(index + 1, STAGE_ORDER.length - 1)];
+      endsAt += stageDelayMinutes(current) * MINUTE_MS;
+    }
+    if (LOUD_REPEAT.equals(current) && now >= endsAt) {
+      endsAt = now + stageDelayMinutes(LOUD_REPEAT) * MINUTE_MS;
+    }
+    return new Resume(current, endsAt);
+  }
+
+  public static boolean snoozeAllowed(String stage, int snoozes) {
+    return isStage(stage) && !LOUD_REPEAT.equals(stage)
+        && Math.max(0, snoozes) < DEFAULT_MAX_SNOOZES;
+  }
+
   public static boolean isStage(String stage) {
     for (String known : STAGE_ORDER) if (known.equals(stage)) return true;
     return false;

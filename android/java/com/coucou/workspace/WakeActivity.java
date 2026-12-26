@@ -6,7 +6,10 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -18,12 +21,34 @@ import java.util.Locale;
 
 /**
  * Full-screen wake surface shown over the lock screen where the platform
- * permits the notification's full-screen intent. Two honest choices only:
- * "I'm awake" stops the ladder; "Snooze" is capped by WakeLadder and the
- * service says plainly when a snooze is refused.
+ * permits the notification's full-screen intent. While ringing it offers
+ * exactly two honest choices: "I'm awake" stops the ladder; "Snooze" is
+ * capped by WakeLadder, hidden when it would be refused, and the screen
+ * stays up with the refusal explained instead of vanishing. Opened before
+ * the alarm rings (the alarm-clock "show" intent), it is a plain alarm
+ * summary with Close/Cancel — never awake/snooze buttons that would act on
+ * an alarm that has not rung. The screen re-reads persisted state every
+ * second, so stage changes, snooze counts and a response tapped on the
+ * notification are reflected without reopening it.
  */
 public final class WakeActivity extends Activity {
+  private final Handler handler = new Handler(Looper.getMainLooper());
+  private TextView title;
   private TextView detail;
+  private Button awakeButton;
+  private Button snoozeButton;
+  private Button cancelButton;
+  private Button closeButton;
+  private long sessionId;
+  private boolean ringing;
+  private String notice = "";
+
+  private final Runnable ticker = new Runnable() {
+    @Override public void run() {
+      refresh();
+      handler.postDelayed(this, 1000);
+    }
+  };
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -32,10 +57,10 @@ public final class WakeActivity extends Activity {
       setTurnScreenOn(true);
     } else {
       getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-          | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-          | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+          | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
     }
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    sessionId = getIntent() == null ? 0
+        : getIntent().getLongExtra(WakeScheduler.EXTRA_SESSION, 0);
 
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
@@ -43,7 +68,7 @@ public final class WakeActivity extends Activity {
     root.setPadding(64, 64, 64, 64);
     root.setBackgroundColor(Color.rgb(16, 25, 35));
 
-    TextView title = new TextView(this);
+    title = new TextView(this);
     title.setText("Time to wake up");
     title.setTextColor(Color.rgb(237, 244, 243));
     title.setTextSize(34);
@@ -57,33 +82,90 @@ public final class WakeActivity extends Activity {
     detail.setPadding(0, 32, 0, 48);
     root.addView(detail, matchWrap());
 
-    Button awake = new Button(this);
-    awake.setText("I'm awake");
-    awake.setTextSize(20);
-    awake.setOnClickListener(v -> {
+    awakeButton = new Button(this);
+    awakeButton.setText("I'm awake");
+    awakeButton.setTextSize(20);
+    awakeButton.setOnClickListener(v -> {
       sendToService(WakeService.ACTION_RESPONDED);
       finish();
     });
-    root.addView(awake, matchWrap());
+    root.addView(awakeButton, matchWrap());
 
-    Button snooze = new Button(this);
-    snooze.setText("Snooze " + WakeLadder.SNOOZE_MINUTES + " minutes");
-    snooze.setTextSize(17);
-    snooze.setOnClickListener(v -> {
+    snoozeButton = new Button(this);
+    snoozeButton.setText("Snooze " + WakeLadder.SNOOZE_MINUTES + " minutes");
+    snoozeButton.setTextSize(17);
+    snoozeButton.setOnClickListener(v -> {
+      SharedPreferences store = WakeScheduler.prefs(this);
+      String stage = store.getString("stage", WakeLadder.GENTLE);
+      int snoozes = store.getInt("snoozes", 0);
+      if (!WakeLadder.snoozeAllowed(stage, snoozes)) {
+        // Refused snoozes climb the ladder; stay on screen and say why
+        // instead of finishing into a locked phone with no wake surface.
+        notice = WakeLadder.LOUD_REPEAT.equals(stage)
+            ? "No snooze at the loud stage; it repeats until you respond."
+            : "Snooze cap reached; the alarm climbs instead of snoozing again.";
+        sendToService(WakeService.ACTION_SNOOZE);
+        refresh();
+        return;
+      }
       sendToService(WakeService.ACTION_SNOOZE);
       finish();
     });
     LinearLayout.LayoutParams snoozeParams = matchWrap();
     snoozeParams.topMargin = 24;
-    root.addView(snooze, snoozeParams);
+    root.addView(snoozeButton, snoozeParams);
+
+    cancelButton = new Button(this);
+    cancelButton.setText("Cancel wake alarm");
+    cancelButton.setTextSize(17);
+    cancelButton.setOnClickListener(v -> {
+      WakeScheduler.cancel(this);
+      finish();
+    });
+    LinearLayout.LayoutParams cancelParams = matchWrap();
+    cancelParams.topMargin = 24;
+    root.addView(cancelButton, cancelParams);
+
+    closeButton = new Button(this);
+    closeButton.setText("Close");
+    closeButton.setTextSize(17);
+    closeButton.setOnClickListener(v -> finish());
+    LinearLayout.LayoutParams closeParams = matchWrap();
+    closeParams.topMargin = 24;
+    root.addView(closeButton, closeParams);
 
     setContentView(root);
     refresh();
   }
 
+  @Override protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    if (intent != null) {
+      sessionId = intent.getLongExtra(WakeScheduler.EXTRA_SESSION, sessionId);
+    }
+    notice = "";
+    refresh();
+  }
+
   @Override protected void onResume() {
     super.onResume();
-    refresh();
+    handler.removeCallbacks(ticker);
+    handler.post(ticker);
+  }
+
+  @Override protected void onPause() {
+    handler.removeCallbacks(ticker);
+    super.onPause();
+  }
+
+  @Override public void onBackPressed() {
+    if (ringing) {
+      notice = "Tap I'm awake or Snooze to answer the alarm.";
+      refresh();
+      return;
+    }
+    super.onBackPressed();
   }
 
   private LinearLayout.LayoutParams matchWrap() {
@@ -92,17 +174,39 @@ public final class WakeActivity extends Activity {
   }
 
   private void sendToService(String action) {
-    Intent intent = new Intent(this, WakeService.class).setAction(action);
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    long session = sessionId != 0 ? sessionId : WakeScheduler.sessionId(this);
+    Intent intent = new Intent(this, WakeService.class).setAction(action)
+        .putExtra(WakeScheduler.EXTRA_SESSION, session);
+    try {
       startForegroundService(intent);
-    } else {
-      startService(intent);
+    } catch (RuntimeException e) {
+      // The service could not be started from here. Ending the alarm must
+      // still work from the wake screen; a snooze that cannot be delivered
+      // leaves the alarm ringing, which the notice states plainly.
+      if (WakeService.ACTION_RESPONDED.equals(action)) {
+        if (WakeScheduler.markResponded(this, session)) {
+          stopService(new Intent(this, WakeService.class));
+          WakeScheduler.restorePersistedVolume(this);
+        }
+      } else {
+        notice = "Snooze could not be delivered; the alarm keeps ringing.";
+      }
     }
   }
 
   private void refresh() {
     SharedPreferences store = WakeScheduler.prefs(this);
+    boolean active = store.getBoolean("active", false);
+    ringing = active && store.getBoolean("ringing", false);
+    long currentSession = store.getLong("sessionId", 0);
+    if (sessionId != 0 && sessionId != currentSession) {
+      // This screen belongs to a replaced/cancelled alarm.
+      finish();
+      return;
+    }
+    if (sessionId == 0) sessionId = currentSession;
     long wakeAt = store.getLong("wakeAt", 0);
+    long ringAt = store.getLong("ringAt", wakeAt);
     long commitmentAt = store.getLong("firstCommitmentAt", 0);
     int prep = store.getInt("prepMinutes", -1);
     int travel = store.getInt("travelMinutes", -1);
@@ -114,19 +218,53 @@ public final class WakeActivity extends Activity {
         commitmentAt > 0 ? commitmentAt : WakeLadder.MISSING_TIME,
         prep, travel, buffer, 10);
     DateFormat time = DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault());
+    DateFormat dayTime = DateFormat.getDateTimeInstance(
+        DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault());
+
+    if (ringing) {
+      getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+      title.setText(WakeLadder.LOUD_REPEAT.equals(stage)
+          ? "Wake up" : "Time to wake up");
+    } else {
+      getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+      title.setText(active ? "Wake alarm set" : "No wake alarm");
+    }
+    awakeButton.setVisibility(ringing ? View.VISIBLE : View.GONE);
+    snoozeButton.setVisibility(
+        ringing && WakeLadder.snoozeAllowed(stage, snoozes) ? View.VISIBLE : View.GONE);
+    cancelButton.setVisibility(active && !ringing ? View.VISIBLE : View.GONE);
+    closeButton.setVisibility(ringing ? View.GONE : View.VISIBLE);
+
     StringBuilder text = new StringBuilder();
-    text.append("Stage: ").append(stage == null ? WakeLadder.GENTLE : stage).append('\n');
-    if (wakeAt > 0) text.append("Wake: ").append(time.format(new Date(wakeAt))).append('\n');
-    if (plan.leaveBy != null) {
-      text.append("Leave by: ").append(time.format(new Date(plan.leaveBy))).append('\n');
+    if (!notice.isEmpty()) text.append(notice).append("\n\n");
+    if (!active) {
+      text.append("No wake alarm is set.");
+    } else {
+      if (ringing) text.append("Stage: ").append(stage).append('\n');
+      if (wakeAt > 0) {
+        text.append(ringing ? "Wake: " : "Wake: ")
+            .append(dayTime.format(new Date(wakeAt))).append('\n');
+      }
+      if (ringAt != wakeAt && ringAt > 0) {
+        text.append(ringing ? "Snoozed ring: " : "Snoozed until: ")
+            .append(time.format(new Date(ringAt))).append('\n');
+      }
+      if (plan.leaveBy != null) {
+        text.append("Leave by: ").append(time.format(new Date(plan.leaveBy))).append('\n');
+      }
+      if (commitmentAt > 0) {
+        text.append("First commitment: ")
+            .append(dayTime.format(new Date(commitmentAt))).append('\n');
+      }
+      text.append(plan.summary).append('\n');
+      text.append("Snoozes used: ").append(snoozes).append(" of ")
+          .append(WakeLadder.DEFAULT_MAX_SNOOZES).append('.');
+      if (ringing && !WakeLadder.snoozeAllowed(stage, snoozes)) {
+        text.append(WakeLadder.LOUD_REPEAT.equals(stage)
+            ? " No snooze at the loud stage."
+            : " Snooze cap reached; the alarm climbs instead.");
+      }
     }
-    if (commitmentAt > 0) {
-      text.append("First commitment: ").append(time.format(new Date(commitmentAt))).append('\n');
-    }
-    text.append(plan.summary).append('\n');
-    text.append("Snoozes used: ").append(snoozes).append(" of ")
-        .append(WakeLadder.DEFAULT_MAX_SNOOZES)
-        .append(". Past the cap, and at the loud stage, snooze is refused and the alarm climbs.");
     detail.setText(text.toString());
   }
 }
