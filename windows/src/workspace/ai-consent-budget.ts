@@ -23,7 +23,7 @@ export const AI_SCOPE_LABELS: Record<AiScope, string> = {
 export const AI_CONSENT_LIMITS =
   'Off by default. Nothing is sent anywhere by this panel: it records ' +
   'consent scope, reserves against a monthly cap, and checks health ' +
-  'signals you supply. A real provider call would still need its own ' +
+  'signals you supply (none supplied means unknown, never a pass). No provider is connected here; a real provider call would still need its own ' +
   'connection, and whole-document scope means the full text would leave ' +
   'this device — that warning must be acknowledged before consent counts.';
 
@@ -43,9 +43,12 @@ export interface BudgetState {
   reservedCents: number;
   requests: number;
   paused: PauseReason | null;
+  /** Outstanding reservations; settle only accepts these, once. */
+  outstanding?: Reservation[];
+  settledIds?: string[];
 }
 
-export function initialBudget(monthlyCapCents = 100): BudgetState {
+export function initialBudget(monthlyCapCents = 0): BudgetState {
   return {
     enabled: false, // off by default, always
     consent: null,
@@ -58,7 +61,7 @@ export function initialBudget(monthlyCapCents = 100): BudgetState {
 }
 
 function clampCap(cents: number): number {
-  if (!Number.isFinite(cents)) return 100;
+  if (!Number.isFinite(cents)) return 0; // no cap is invented
   return Math.min(100_000, Math.max(0, Math.floor(cents)));
 }
 
@@ -69,6 +72,10 @@ export function grantConsent(
   grantedAt: string,
   wholeTextWarningAck = false,
 ): { state: BudgetState; ok: boolean; reason: string } {
+  if (!['local-only', 'before-my-place', 'whole-document'].includes(scope)
+    || !/^\d{4}-\d{2}-\d{2}/.test(grantedAt)) {
+    return { state, ok: false, reason: 'Consent scope or date was not recognised; nothing was recorded.' };
+  }
   if (scope === 'whole-document' && !wholeTextWarningAck) {
     return { state, ok: false, reason: 'Whole-document scope needs the full-text warning acknowledged first.' };
   }
@@ -83,7 +90,7 @@ export function grantConsent(
 
 /** Turning off drops consent, releases outstanding reservations, and pauses; spend history is kept, not erased. */
 export function revokeConsent(state: BudgetState): BudgetState {
-  return { ...state, enabled: false, consent: null, reservedCents: 0, paused: 'turned-off' };
+  return { ...state, enabled: false, consent: null, reservedCents: 0, outstanding: [], paused: 'turned-off' };
 }
 
 export function remainingCents(state: BudgetState): number {
@@ -113,7 +120,10 @@ let reservationSeq = 0;
  * crossing the cap pauses the budget until a person resumes it.
  */
 export function reserve(state: BudgetState, estimateCents: number): ReserveOutcome {
-  const estimate = Math.max(0, Math.floor(Number.isFinite(estimateCents) ? estimateCents : 0));
+  const estimate = Math.floor(Number.isFinite(estimateCents) ? estimateCents : 0);
+  if (estimate <= 0) {
+    return { ok: false, reason: 'Estimate must be at least 1c — a zero estimate would bypass the cap, so nothing was reserved.', state };
+  }
   if (!state.enabled || !state.consent) {
     return { ok: false, reason: 'AI help is off — no consent recorded, nothing reserved.', state };
   }
@@ -129,15 +139,17 @@ export function reserve(state: BudgetState, estimateCents: number): ReserveOutco
     };
   }
   reservationSeq += 1;
+  const reservation = { id: `rsv-${reservationSeq}-${Math.random().toString(36).slice(2, 8)}`, estimateCents: estimate };
   const next: BudgetState = {
     ...state,
     reservedCents: state.reservedCents + estimate,
     requests: state.requests + 1,
+    outstanding: [...(state.outstanding ?? []), reservation],
   };
   const warning = committedFraction(next) >= 0.8
     ? 'At or past 80% of the monthly cap.'
     : null;
-  return { ok: true, reservation: { id: `rsv-${reservationSeq}`, estimateCents: estimate }, warning, state: next };
+  return { ok: true, reservation, warning, state: next };
 }
 
 /**
@@ -151,10 +163,19 @@ export function settle(
   actualCents: number,
 ): { state: BudgetState; pausedForDecision: boolean; reason: string } {
   const actual = Math.max(0, Math.floor(Number.isFinite(actualCents) ? actualCents : 0));
+  const outstanding = state.outstanding ?? [];
+  const held = outstanding.find((r) => r.id === reservation.id);
+  if (!held || held.estimateCents !== reservation.estimateCents
+    || (state.settledIds ?? []).includes(reservation.id)) {
+    // Double-settle / foreign reservation must never double-count spend.
+    return { state, pausedForDecision: false, reason: 'That reservation is not outstanding (already settled or never reserved here); spend was not counted again.' };
+  }
   const next: BudgetState = {
     ...state,
-    reservedCents: Math.max(0, state.reservedCents - reservation.estimateCents),
+    reservedCents: Math.max(0, state.reservedCents - held.estimateCents),
     spentCents: state.spentCents + actual,
+    outstanding: outstanding.filter((r) => r.id !== reservation.id),
+    settledIds: [...(state.settledIds ?? []), reservation.id],
   };
   if (actual > 3 * Math.max(1, reservation.estimateCents)) {
     return {
@@ -174,6 +195,9 @@ export function resume(state: BudgetState): { state: BudgetState; ok: boolean; r
   if (!state.enabled || !state.consent) {
     return { state, ok: false, reason: 'Still off — consent is required before resuming.' };
   }
+  if (state.paused === 'cap-reached' && remainingCents(state) <= 0) {
+    return { state, ok: false, reason: 'Cap is still reached — raise the cap yourself before resuming; resume alone does not create budget.' };
+  }
   return { state: { ...state, paused: null }, ok: true, reason: 'Resumed by you. The cap itself is unchanged.' };
 }
 
@@ -186,7 +210,8 @@ export function resume(state: BudgetState): { state: BudgetState; ok: boolean; r
 export function eligibleText(scope: AiScope, text: string, placeOffset: number): string {
   if (scope === 'local-only') return '';
   if (scope === 'whole-document') return text;
-  const at = Math.min(text.length, Math.max(0, Math.floor(placeOffset) || 0));
+  if (!Number.isFinite(placeOffset)) return ''; // unknown place: nothing is eligible
+  const at = Math.min(text.length, Math.max(0, Math.floor(placeOffset)));
   return text.slice(0, at);
 }
 
@@ -224,7 +249,7 @@ export function healthCheck(signals: HealthSignals): HealthRow[] {
     bool('Structured reply', signals.jsonOk, 'Reply parsed as structured data.', 'Reply did not parse — do not trust its fields.'),
     bool('Usage reported', signals.usageReported, 'Provider reports usage, so caps can be checked.', 'No usage reported — cap checks would be estimates only.'),
   ];
-  if (signals.freeSpaceMb === undefined) {
+  if (signals.freeSpaceMb === undefined || !Number.isFinite(signals.freeSpaceMb)) {
     rows.push({ check: 'Free space', status: 'unknown', detail: 'Not checked yet.' });
   } else {
     rows.push({
@@ -250,7 +275,7 @@ export function healthCheck(signals: HealthSignals): HealthRow[] {
 
 export function budgetReceipt(state: BudgetState, health: HealthRow[], dateIso: string): string {
   const lines = [
-    `## AI consent / budget / health — ${dateIso}`,
+    `## AI consent / budget / health — ${String(dateIso).replace(/\s+/g, ' ')}`,
     '',
     AI_CONSENT_LIMITS,
     '',
@@ -260,9 +285,9 @@ export function budgetReceipt(state: BudgetState, health: HealthRow[], dateIso: 
     `- Requests reserved: ${state.requests}`,
     '',
     'Health (supplied signals, unknown stays unknown):',
-    ...health.map((r) => `- [${r.status}] ${r.check}: ${r.detail}`),
+    ...health.map((r) => `- [${r.status}] ${String(r.check).replace(/\s+/g, ' ')}: ${String(r.detail).replace(/\s+/g, ' ')}`),
     '',
-    'Synthetic/local receipt — no provider was called and nothing was sent.',
+    'Local receipt — no provider is connected, none was called, and nothing was sent.',
   ];
   return lines.join('\n');
 }

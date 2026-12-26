@@ -10,9 +10,8 @@
  *   produces a view; moving a card changes the view, not the source.
  * - A draft/action is only a proposal until the user confirms it.
  *   Nothing is sent, saved, or applied by proposing.
- * - AI summaries have a quota. When it runs out the state is an honest
- *   "paused" and the local summaries keep working — never a silent
- *   failure and never a fake AI result.
+ * - AI summaries are not connected here, so no quota is claimed; the
+ *   one-line summaries are local rules only.
  */
 
 import { redactSecrets } from './security/secret-scanner';
@@ -34,6 +33,8 @@ export interface PileItem {
   /** Where the item lives, shown so the source stays findable. */
   source: string;
   dueAt?: string;
+  /** dueAt is a calendar date only: due through that whole day. */
+  dueDateOnly?: boolean;
   unread?: boolean;
   mentionsYou?: boolean;
   asksReply?: boolean;
@@ -69,7 +70,9 @@ export function sortItem(item: PileItem, now = new Date()): SortedItem {
   const reasons: string[] = [];
   let score = 0;
 
-  const due = item.dueAt ? new Date(item.dueAt).getTime() : NaN;
+  const due = item.dueAt
+    ? new Date(item.dueAt).getTime() + (item.dueDateOnly ? 86_400_000 : 0)
+    : NaN;
   if (Number.isFinite(due)) {
     const hours = (due - now.getTime()) / 3_600_000;
     if (hours < 0) { score += 3; reasons.push('it is overdue'); }
@@ -127,39 +130,26 @@ export function confirmAction(proposal: ActionProposal, confirmed: boolean): Act
   return { ...proposal, status: 'confirmed', sourcePreserved: true };
 }
 
-export type AiQuotaState = 'ready' | 'paused';
-
-/**
- * AI-summary quota. Exhaustion is a visible paused state; the local
- * one-line summaries above never depend on it.
- */
-export class AiSummaryQuota {
-  used = 0;
-  constructor(readonly limit = 5) {
-    if (!Number.isInteger(limit) || limit < 0) throw new Error('Quota limit must be a whole number, 0 or more.');
-  }
-  get state(): AiQuotaState { return this.used >= this.limit ? 'paused' : 'ready'; }
-  banner(): string {
-    return this.state === 'paused'
-      ? `AI summaries paused — quota used up (${this.used}/${this.limit}). Local piles and summaries keep working.`
-      : `AI summaries ready — ${this.limit - this.used} of ${this.limit} left. Local sorting never needs them.`;
-  }
-  /** Spend one AI summary, or report the pause honestly. Never fakes one. */
-  spend(): { ok: boolean; state: AiQuotaState; message: string } {
-    if (this.state === 'paused')
-      return { ok: false, state: 'paused', message: this.banner() };
-    this.used += 1;
-    return { ok: true, state: this.state, message: this.banner() };
-  }
-  reset(): void { this.used = 0; }
+/** Example items, shown only behind the explicit example toggle.
+ * Generated fresh so the due example does not decay into overdue. */
+export function examplePileItems(now = new Date()): PileItem[] {
+  return [
+  { id: 'syn-1', kind: 'message', title: 'Example: can you approve the draft?', body: 'Waiting on you before it can go out.', source: 'Example data — not connected', unread: true, mentionsYou: true, asksReply: true },
+  { id: 'syn-2', kind: 'task', title: 'Example: renew the library card', body: 'Due tomorrow morning.', source: 'Example data — not connected', dueAt: new Date(now.getTime() + 20 * 3_600_000).toISOString() },
+  { id: 'syn-3', kind: 'notification', title: 'Example: weekly digest is ready', body: 'FYI, no reply needed.', source: 'Example data — not connected', unread: true },
+  { id: 'syn-4', kind: 'message', title: 'Example: photos from the walk', body: 'Sharing when you have a moment?', source: 'Example data — not connected', unread: true },
+  { id: 'syn-5', kind: 'task', title: 'Example: sort the reading list', body: 'Someday, no deadline.', source: 'Example data — not connected' },
+  { id: 'syn-6', kind: 'notification', title: 'Example: backup finished', body: 'Completed without errors.', source: 'Example data — not connected' },
+  ];
 }
-
-/** Clearly synthetic local demo items — no email, no private data. */
-export const SYNTHETIC_PILE_ITEMS: PileItem[] = [
-  { id: 'syn-1', kind: 'message', title: 'Synthetic: can you approve the draft?', body: 'Waiting on you before it can go out.', source: 'Synthetic local demo', unread: true, mentionsYou: true, asksReply: true },
-  { id: 'syn-2', kind: 'task', title: 'Synthetic: renew the library card', body: 'Due tomorrow morning.', source: 'Synthetic local demo', dueAt: new Date(Date.now() + 20 * 3_600_000).toISOString() },
-  { id: 'syn-3', kind: 'notification', title: 'Synthetic: weekly digest is ready', body: 'FYI, no reply needed.', source: 'Synthetic local demo', unread: true },
-  { id: 'syn-4', kind: 'message', title: 'Synthetic: photos from the walk', body: 'Sharing when you have a moment?', source: 'Synthetic local demo', unread: true },
-  { id: 'syn-5', kind: 'task', title: 'Synthetic: sort the reading list', body: 'Someday, no deadline.', source: 'Synthetic local demo' },
-  { id: 'syn-6', kind: 'notification', title: 'Synthetic: backup finished', body: 'Completed without errors.', source: 'Synthetic local demo' },
+export const EXAMPLE_PILE_ITEMS: PileItem[] = [
+  { id: 'syn-1', kind: 'message', title: 'Example: can you approve the draft?', body: 'Waiting on you before it can go out.', source: 'Example data — not connected', unread: true, mentionsYou: true, asksReply: true },
+  { id: 'syn-2', kind: 'task', title: 'Example: renew the library card', body: 'Due tomorrow morning.', source: 'Example data — not connected', dueAt: new Date(Date.now() + 20 * 3_600_000).toISOString() },
+  { id: 'syn-3', kind: 'notification', title: 'Example: weekly digest is ready', body: 'FYI, no reply needed.', source: 'Example data — not connected', unread: true },
+  { id: 'syn-4', kind: 'message', title: 'Example: photos from the walk', body: 'Sharing when you have a moment?', source: 'Example data — not connected', unread: true },
+  { id: 'syn-5', kind: 'task', title: 'Example: sort the reading list', body: 'Someday, no deadline.', source: 'Example data — not connected' },
+  { id: 'syn-6', kind: 'notification', title: 'Example: backup finished', body: 'Completed without errors.', source: 'Example data — not connected' },
 ];
+
+/** @deprecated Use EXAMPLE_PILE_ITEMS; kept so older imports keep working. */
+export const SYNTHETIC_PILE_ITEMS = EXAMPLE_PILE_ITEMS;

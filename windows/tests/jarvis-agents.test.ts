@@ -90,7 +90,7 @@ describe('SupportOperationsAgent', () => {
     assert.strictEqual(s.total, s.open + s.pending + s.resolved);
   });
 
-  it('autoTriage resolves pattern-matched conversations', () => {
+  it('autoTriage drafts replies without resolving or sending', () => {
     const support2 = new SupportOperationsAgent([
       {
         id: 'test-1',
@@ -110,10 +110,15 @@ describe('SupportOperationsAgent', () => {
         }],
       }
     ]);
-    const resolved = support2.autoTriage();
-    assert.ok(resolved >= 1, 'at least 1 resolved');
+    const drafted = support2.autoTriage();
+    assert.equal(drafted, 1);
     const reply = support2.getAutoReply('test-1');
     assert.ok(typeof reply === 'string' && reply.length > 0);
+    // Draft only: still open, not counted resolved, second run no double-count.
+    assert.equal(support2.getSummary().open, 1);
+    assert.equal(support2.getSummary().resolved, 0);
+    assert.equal(support2.autoTriage(), 0);
+    assert.equal(support2.getSummary().autoResolved, 1);
   });
 
   it('getTopIssues returns array', () => {
@@ -124,6 +129,43 @@ describe('SupportOperationsAgent', () => {
   it('generateBriefing returns valid briefing', async () => {
     const b = await support.generateBriefing();
     assert.ok(b.greeting.length > 0);
-    assert.ok(b.summary.total > 0);
+    // No conversations passed in: honest empty inbox, unmeasured metrics.
+    assert.strictEqual(b.summary.total, 0);
+    assert.strictEqual(b.summary.satisfactionScore, null);
+    assert.strictEqual(b.summary.avgResponseTimeMinutes, null);
+    assert.match(b.recommendation, /not measured/);
+  });
+});
+
+describe('SupportOperationsAgent honesty blockers', () => {
+  const conv = (id: string, text: string, status: 'open' | 'pending' | 'resolved' = 'open') => ({
+    id, contactName: 'Test', channel: 'support' as const, status,
+    subject: 'Help', createdAt: '2026-12-24T00:00:00Z', updatedAt: '2026-12-24T00:00:00Z',
+    tags: [] as string[],
+    messages: [{ id: `${id}-m1`, sender: 'contact' as const, senderName: 'Test', text, timestamp: '2026-12-24T00:00:00Z' }],
+  });
+
+  it('canned drafts make no unverified product or billing claims', () => {
+    const agent = new SupportOperationsAgent([
+      conv('c1', 'How do I cancel and get a refund?'),
+      conv('c2', 'I forgot my password'),
+      conv('c3', 'Can I import a PDF?'),
+    ]);
+    assert.equal(agent.autoTriage(), 3);
+    const drafts = ['c1', 'c2', 'c3'].map((id) => agent.getAutoReply(id) ?? '').join('\n');
+    assert.ok(!/Settings|Subscription|Forgot password|50 MB|fully offline/.test(drafts));
+    assert.match(drafts, /never send your password/);
+  });
+
+  it('loadConversations clears stale drafts; newer message invalidates a draft', async () => {
+    const agent = new SupportOperationsAgent([conv('c1', 'I forgot my password')]);
+    agent.autoTriage();
+    assert.ok(agent.getAutoReply('c1'));
+    agent.loadConversations([conv('c2', 'hello')]);
+    assert.equal(agent.getAutoReply('c1'), undefined);
+    assert.equal(agent.getSummary().autoResolved, 0);
+    const briefing = await new SupportOperationsAgent([conv('c3', 'hello')]).generateBriefing();
+    assert.ok(!briefing.recommendation.startsWith('All clear'));
+    assert.match(briefing.recommendation, /still need a person/);
   });
 });
