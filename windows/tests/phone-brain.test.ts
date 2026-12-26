@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SentenceStream, readyBrainModel, benchmarkLine, type BrainStatus } from '../../android/web/phone-brain.ts';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { SentenceStream, readyBrainModel, brainAskModel, brainCanUsePcFallback, BrainStoppedError, brainStatus, benchmarkLine, type BrainStatus } from '../../android/web/phone-brain.ts';
 
 // Pure phone-brain client rules: sentence streaming for speech, which
 // downloaded model answers, and the benchmark receipt wording. The
@@ -42,7 +44,16 @@ test('ready model prefers verified over merely downloaded', () => {
   const both = status([model('gemma3-4b-q4km', true, false), model('gemma3-1b-q4km', true, true)]);
   assert.equal(readyBrainModel(both)?.id, 'gemma3-1b-q4km');
   const unverifiedOnly = status([model('gemma3-4b-q4km', true, false)]);
-  assert.equal(readyBrainModel(unverifiedOnly)?.id, 'gemma3-4b-q4km');
+  assert.equal(readyBrainModel(unverifiedOnly), null);
+  assert.equal(brainAskModel(unverifiedOnly)?.id, 'gemma3-4b-q4km');
+  assert.equal(brainCanUsePcFallback(unverifiedOnly), false);
+  assert.equal(brainCanUsePcFallback({...both,available:false}), false);
+  assert.equal(brainCanUsePcFallback(null), false);
+  assert.equal(brainAskModel({...both,totalMemMb:2000}),null);
+  assert.equal(brainCanUsePcFallback({...both,totalMemMb:2000}),false);
+  assert.equal(brainCanUsePcFallback(status([{...model('gemma3-4b-q4km',false,false),damaged:true}])),false);
+  assert.equal(brainCanUsePcFallback(status([{...model('gemma3-4b-q4km',false,false),partialBytes:10}])),false);
+  assert.equal(brainCanUsePcFallback(status([model('gemma3-4b-q4km',false,false)])),true);
   assert.equal(readyBrainModel(status([model('gemma3-4b-q4km', false, false)])), null);
   assert.equal(readyBrainModel(null), null);
   assert.equal(readyBrainModel({ ...both, available: false }), null);
@@ -157,7 +168,9 @@ test('speakSentence passes the chosen voice to native and never falls back past 
 test('late stop cancels queued speech and late tokens stay silent', async () => {
   const env = fakeSpeechEnv({ nativeQueued: true });
   try {
-    const ask = brainAsk('synthetic question', { speakSentences: true });
+    const seen:string[]=[];
+    const ask = brainAsk('synthetic question', { speakSentences: true,onToken:(_text,soFar)=>seen.push(soFar) });
+    const rejected=assert.rejects(ask,BrainStoppedError);
     const w = (globalThis as Record<string, unknown>).window as Record<string, (...args: string[]) => void>;
     const id = String((w as unknown as Record<string, unknown>).__askId);
     w.anfBrainToken(id, 'First private sentence. ');
@@ -171,8 +184,60 @@ test('late stop cancels queued speech and late tokens stay silent', async () => 
       text: 'First private sentence. Late private sentence.', modelId: 'gemma3-1b-q4km',
       benchmark: { modelId: 'gemma3-1b-q4km', loadMs: -1, ttftMs: 1, tokens: 2, elapsedMs: 10, tokensPerSecond: 1, contextTokens: 2048, threads: 4, at: 0 },
     }), '');
-    const reply = await ask;
-    assert.equal(reply.spoken, true);
-    assert.equal(reply.speechRefused, false);
+    await rejected;
+    assert.deepEqual(seen,['First private sentence. ']);
+  } finally { env.restore(); }
+});
+
+test('actual Android run enables only its phone Stop exception while answering', async () => {
+  const source=readFileSync(new URL('../../android/web/main.ts',import.meta.url),'utf8');
+  const code=source.split('const run=')[1].split('\n')[0];
+  const control=(keep=false,disabled=false)=>({dataset:keep?{keepEnabled:'1'}:{},disabled});
+  const stop=control(true), other=control(), initiallyDisabled=control(false,true), existingException=control(true);
+  const root={querySelectorAll:()=>[stop,other,initiallyDisabled,existingException],setAttribute:()=>{}};
+  const editor={setReadOnly:()=>{}};
+  const run=new Function('root','editor','brainStopBtn','notify',
+    'let busy=false;const run='+stripTypeScriptTypes(code)+'return run;')(root,editor,stop,(error:string)=>{throw Error(error);});
+  await run(async()=>{assert.equal(stop.disabled,false);assert.equal(other.disabled,true);assert.equal(initiallyDisabled.disabled,true);assert.equal(existingException.disabled,false);},true);
+  await run(async()=>{assert.equal(stop.disabled,true);assert.equal(other.disabled,true);});
+  assert.equal(stop.disabled,false);assert.equal(other.disabled,false);assert.equal(initiallyDisabled.disabled,true);
+});
+
+test('actual Desk voice route verifies local first and never falls back from invalid state', async () => {
+  const source=readFileSync(new URL('../../android/web/main.ts',import.meta.url),'utf8');
+  const code=source.slice(source.indexOf('function routeVoiceQuestion('),source.indexOf('const startHereBtn='));
+  const calls:string[]=[];
+  let raw:unknown=null;
+  const env=fakeSpeechEnv({});
+  const native=(globalThis as unknown as {window:{AnFAndroid:{brainStatus:()=>string}}}).window.AnFAndroid;
+  native.brainStatus=()=>JSON.stringify(raw);
+  const route=new Function('brainStatus','brainAskModel','brainCanUsePcFallback','deskCompanion','notify','brainAsk','boundedBrainHistory','deskReplyState','refreshBrainPanel','BrainStoppedError','prompt','show','autosave','pairing','linkCall','speakSentence',
+    stripTypeScriptTypes(code)+'return routeVoiceQuestion;')(
+    brainStatus,brainAskModel,brainCanUsePcFallback,{setState:()=>{}},()=>{},
+    async(_query:string,options:{modelId:string})=>{calls.push('local:'+options.modelId);return {text:'ok'};},()=>[],()=>{},()=>{},BrainStoppedError,{value:''},()=>{},()=>{},{value:'paired'},
+    async()=>{calls.push('pc');return {text:'ok'};},()=>({spoken:false,refused:false}));
+  const run=async(s:unknown)=>{calls.length=0;raw=s;route('synthetic question');await Promise.resolve();await Promise.resolve();return [...calls];};
+  try {
+  assert.deepEqual(await run(status([model('gemma3-4b-q4km',true,false)])),['local:gemma3-4b-q4km']);
+  assert.deepEqual(await run({...status([model('gemma3-4b-q4km',true,true),model('gemma3-1b-q4km',true,false)]),totalMemMb:3000}),['local:gemma3-1b-q4km']);
+  assert.deepEqual(await run(null),[]);
+  assert.deepEqual(await run({...status([model('gemma3-4b-q4km',false,false)]),available:false}),[]);
+  assert.deepEqual(await run({...status([model('gemma3-4b-q4km',false,false)]),totalMemMb:2000}),[]);
+  assert.deepEqual(await run(status([{...model('gemma3-4b-q4km',true,false),damaged:true}])),[]);
+  const empty=status([model('gemma3-4b-q4km',false,false)]);
+  for(const totalMemMb of ['malformed',null,-1,{},true]){
+    assert.deepEqual(await run({...empty,totalMemMb}),[]);
+    assert.equal(brainStatus(),null);
+  }
+  for(const state of ['invalid',null,undefined]){
+    assert.deepEqual(await run({...empty,state}),[]);
+    assert.equal(brainStatus(),null);
+  }
+  for(const state of ['download','generate','delete']){
+    assert.deepEqual(await run({...empty,state}),[]);
+    assert.equal(brainStatus()?.state,state);
+  }
+  assert.deepEqual(await run({...empty,totalMemMb:0}),['pc']);
+  assert.deepEqual(await run(empty),['pc']);
   } finally { env.restore(); }
 });
