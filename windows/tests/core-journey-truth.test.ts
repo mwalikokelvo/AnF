@@ -19,7 +19,7 @@ test('hold-to-talk never fakes a command', () => {
   assert.equal(main.includes("handleStandaloneCommand('time')"), false);
   assert.equal(main.includes("'voice_command'"), false);
   // The actual transcript is what reaches the PC / the standalone parser.
-  assert.ok(main.includes("linkCall<{ ok: boolean }>('/v1/kevo/command', { query })"));
+  assert.ok(main.includes("linkCall<{text:string;notice:string}>('/v1/ask'"));
   assert.ok(main.includes('deskCompanion.handleStandaloneCommand(query)'));
 });
 
