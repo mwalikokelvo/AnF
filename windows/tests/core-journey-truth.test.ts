@@ -50,7 +50,7 @@ test('home opens with an honest Start here card before the dashboard', () => {
   assert.ok(main.includes("'Connect my PC'"));
   assert.ok(main.includes('phone AI brain is not in this build yet'));
   assert.ok(main.includes('Chat needs a paired PC for an AI reply'));
-  assert.ok(main.indexOf('coreJourney') < main.indexOf("section('home','Home',coreJourney,dashboard.root"));
+  assert.match(main, /^\s*section\(\s*'home'\s*,\s*'Home'\s*,\s*coreJourney\s*,(?:\s*[\w$.]+\s*,)*\s*dashboard\.root\s*(?:,|\))/m);
 });
 
 test('preview release notes include the Unreleased section or fail loudly', () => {
