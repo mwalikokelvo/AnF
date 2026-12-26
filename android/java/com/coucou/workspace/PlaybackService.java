@@ -35,6 +35,9 @@ public final class PlaybackService extends MediaSessionService {
             if(item.localConfiguration==null)throw new SecurityException("Local audio only");
             String scheme=item.localConfiguration.uri.getScheme();
             if("https".equals(scheme))continue;
+            if("content".equals(scheme)&&"media".equals(item.localConfiguration.uri.getAuthority())
+              &&item.localConfiguration.uri.getPath()!=null
+              &&item.localConfiguration.uri.getPath().startsWith("/external/audio/media/"))continue;
             if(!"file".equals(scheme))throw new SecurityException("Local audio only");
             File file=new File(item.localConfiguration.uri.getPath());
             if(!file.getCanonicalPath().startsWith(folder)||!file.isFile())throw new SecurityException("Audio is outside this library");
