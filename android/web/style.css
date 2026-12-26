@@ -41,3 +41,9 @@ input[type=checkbox]{width:20px;height:20px;min-height:20px;vertical-align:middl
 @keyframes desk-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes desk-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
 @media (orientation:landscape) and (max-height:520px){.desk-companion-stage{flex-direction:row;justify-content:space-around}.desk-kevo-orb{width:120px;height:120px}}
+.phone-music{margin:16px 0;padding:14px;border:1px solid var(--line,#2a3a2f);border-radius:16px}
+.phone-music .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.phone-music input[type=search]{flex:1;min-width:180px}
+.phone-music-list{display:grid;gap:6px;margin:10px 0;max-height:320px;overflow:auto}
+.phone-music-track{text-align:left;padding:10px 12px;border-radius:10px}
+.phone-music input[type=range]{width:100%}

@@ -5,12 +5,13 @@ class Element {
  setAttribute(k,v){this[k]=v;}
  addEventListener(k,fn){this.handlers[k]=fn;}
  append(...items){this.children.push(...items);}
+ replaceChildren(...items){this.children=items;}
 }
 const requests=[];let poll,stopped=0;
 global.document={hidden:false,createElement:t=>new Element(t),createTextNode:t=>t,body:new Element('body')};
-global.window={addEventListener(){},AnFAndroid:{mediaRequest(id,op){requests.push({id,op});}}};
+global.window={addEventListener(){},AnFAndroid:{mediaRequest(id,op,data){requests.push({id,op,data});}}};
 global.setInterval=fn=>{poll=fn;return 1;};
-const {nativeMediaPanel}=require(process.argv[2]);
+const {nativeMediaPanel,phoneMusicPanel,searchPhoneTracks}=require(process.argv[2]);
 const state=(playing)=>({title:'Test',position:0,duration:1000,playing,count:1,error:false});
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const reply=(request,playing,error='')=>window.coucouMediaResult(request.id,JSON.stringify(state(playing)),error);
@@ -35,5 +36,19 @@ const reply=(request,playing,error='')=>window.coucouMediaResult(request.id,JSON
  toggle.handlers.click();const paused=requests.shift();assert.equal(paused.op,'pause');reply(paused,false);await flush();
  toggle.handlers.click();await flush();rejectStart(Error('Other player did not pause'));await flush();
  assert.equal(requests.length,0,'Failed handoff must not reach the native play command');
+ // Phone library: search filters, scan lists real items, tap queues from that index.
+ const songs=[{id:1,title:'Wimbo Wangu',artist:'Test Artist',album:'A',duration:180000},{id:2,title:'Other Song',artist:'Someone',album:'B',duration:120000},...Array.from({length:148},(_,i)=>({id:i+3,title:'Filler '+(i+3),artist:'Someone',album:'B',duration:60000}))];
+ assert.equal(searchPhoneTracks(songs,'wimbo').length,1);
+ assert.equal(searchPhoneTracks(songs,'test artist')[0].id,1);
+ assert.equal(searchPhoneTracks(songs,'').length,150);
+ let phoneStopped=0;const phone=phoneMusicPanel(()=>phoneStopped++,()=>{});
+ const scan=phone.root.children[2].children[0];scan.handlers.click();await flush();
+ const listRequest=requests.shift();assert.equal(listRequest.op,'library_list');
+ window.coucouMediaResult(listRequest.id,JSON.stringify({permission:true,items:songs}),'');await flush();
+ const listEl=phone.root.children[3];assert.equal(listEl.children.length,150,'Scan must list phone tracks');
+ listEl.children[149].handlers.click();await flush();assert.equal(phoneStopped,1,'Phone play must stop browser audio first');
+ const queueRequest=requests.shift();assert.equal(queueRequest.op,'queue_phone');
+ const queueData=JSON.parse(queueRequest.data);assert.equal(queueData.items.length,100,'Queue must fit the 100-item playback service limit');assert.equal(queueData.index,99,'Selected track must be preserved in the queue window');assert.equal(queueData.items[99].id,150);
+ reply(queueRequest,true);await flush();
  console.log('PASS: delayed status, handoff polling, external resume, pause failure and awaited background transport handoff');
 })().catch(e=>{console.error(e);process.exitCode=1;});
