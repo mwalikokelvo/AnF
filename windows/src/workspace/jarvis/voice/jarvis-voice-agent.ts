@@ -2932,6 +2932,14 @@ export class JarvisVoiceAgent {
 
 
 
+    // Spoken previous artist: "who was the last artist" or "what was the previous artist".
+    if (/^(?:who was the last artist|what was the previous artist|last artist)$/i.test(text.trim())) {
+      if (!this.context.getPreviousTrack) return { handled: true, actionName: 'last_artist', speechReply: 'Previous track lookup needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      const prev = this.context.getPreviousTrack();
+      if (!prev || !prev.artist) return { handled: true, actionName: 'last_artist', speechReply: 'There is no previous artist, sir.', status: 'success', verified: true };
+      return { handled: true, actionName: 'last_artist', speechReply: `The last artist was ${prev.artist}.`, status: 'success', verified: true };
+    }
+
     // What was the last song? Answers with the track played just before the current one.
     // Not a request to skip; "previous song" still skips.
     if (parseLastSongRequest(lower)) {

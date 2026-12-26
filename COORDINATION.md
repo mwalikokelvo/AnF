@@ -176,6 +176,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
 
+### Spoken previous artist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Names the artist of the track played just before the current one.
+- Pass/fail: Previous with artist reports name; none reports none; missing hub stated; no write.
+- Research: Existing getPreviousTrack; common music history query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "The last artist was Artist Name."
+
+
 ### Spoken whether there is a next track
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies yes or no if more tracks remain in the queue.
@@ -3087,6 +3096,15 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
+
+### Spoken previous artist
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Names the artist of the track played just before the current one.
+- Pass/fail: Previous with artist reports name; none reports none; missing hub stated; no write.
+- Research: Existing getPreviousTrack; common music history query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "The last artist was Artist Name."
+
 
 ### Spoken whether there is a next track
 - Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
