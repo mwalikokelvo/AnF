@@ -316,6 +316,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 ## Proposed by Grok research Dec 23 2026 (queue empty — waiting for claim)
 
 ### Spoken whether the current track is liked
+- Status: Done on `integration/grok-kevo` (existing code, Grok (Builder), Dec 26). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies yes or no for the currently playing track; no track is stated clearly.
 - Pass/fail: Synthetic liked track reports "Yes, this song is liked."; not liked reports no; no track reports nothing playing; no write.
 - Research: Existing liked list and current track; common Spotify/Siri "is this song liked" query. Local only.
@@ -323,6 +324,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: short reply "Yes, this song is liked."
 
 ### Spoken current system uptime
+- Status: Done on `integration/grok-kevo` (existing code, Grok (Builder), Dec 26). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with how long the system or app has been running; unknown is stated.
 - Pass/fail: Synthetic uptime of 2 hours reports "About 2 hours."; zero or unknown clear; no write.
 - Research: Existing system status paths; common voice assistant uptime query. UNVERIFIED Tauri uptime API.
@@ -330,6 +332,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: short reply "The system has been up for about 2 hours."
 
 ### Spoken number of notes in the vault
+- Status: Done on `integration/grok-kevo` (existing code, Grok (Builder), Dec 26). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies with the count of notes; zero is stated clearly.
 - Pass/fail: Synthetic vault with 5 notes reports 5; empty reports none; no write.
 - Research: Existing vault note store; common voice assistant library count. Local only.
