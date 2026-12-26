@@ -1,0 +1,202 @@
+/**
+ * Kitchen Runner (original): turn a pasted recipe — your own notes, or
+ * text you copied from a video/post you watched — into a hands-busy
+ * cook-along: ingredient checklist with honest count, one big step at a
+ * time, per-step timers, parallel-task cues, and claim checks.
+ *
+ * Lessons adopted from short-form recipe videos (patterns only, no
+ * creator text/quantities copied): show the finished dish first, lay
+ * out every ingredient before heat, do the parallel job while something
+ * heats, name a sensory doneness cue per step, and never let a
+ * "5-ingredient / healthy" headline go uncounted — salt and vanilla
+ * are ingredients too, honey is added sugar, and an egg custard needs
+ * a temperature, not just "silky".
+ *
+ * Local only: parsing is deterministic, nothing is fetched or sent.
+ */
+
+export interface Ingredient { raw: string; qty: number | null; unit: string; name: string }
+export interface RecipeStep {
+  text: string;
+  timerSeconds: number | null;
+  parallel: boolean;
+  cue: string | null;
+}
+export interface Recipe {
+  title: string;
+  ingredients: Ingredient[];
+  steps: RecipeStep[];
+  claims: ClaimFlag[];
+}
+export interface ClaimFlag { kind: string; verdict: string; detail: string }
+
+const UNITS = ['cups', 'cup', 'tbsp', 'tablespoons', 'tablespoon', 'tsp', 'teaspoons', 'teaspoon',
+  'ml', 'l', 'g', 'kg', 'oz', 'lb', 'pinch', 'cloves', 'clove', 'cans', 'can'];
+const FRACTIONS: Record<string, number> = { '½': .5, '¼': .25, '¾': .75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': .125 };
+
+export function parseQty(s: string): number | null {
+  const t = s.trim();
+  if (FRACTIONS[t] != null) return FRACTIONS[t];
+  const mixed = t.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+  if (mixed) return +mixed[1] + +mixed[2] / +mixed[3];
+  const frac = t.match(/^(\d+)\/(\d+)$/);
+  if (frac) return +frac[1] / +frac[2];
+  const n = Number(t.replace(',', '.'));
+  return Number.isFinite(n) && t !== '' ? n : null;
+}
+
+export function parseIngredient(line: string): Ingredient {
+  const raw = line.replace(/^[-*•]\s*/, '').replace(/^\d+[.)]\s+/, '').trim();
+  const m = raw.match(/^([\d]+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?|[½¼¾⅓⅔⅛])\s*([a-zA-Z]+)?\s+(.*)$/);
+  if (m) {
+    const unit = (m[2] ?? '').toLowerCase();
+    if (UNITS.includes(unit)) return { raw, qty: parseQty(m[1]), unit, name: m[3].trim() };
+    return { raw, qty: parseQty(m[1]), unit: '', name: `${m[2] ?? ''} ${m[3]}`.trim() };
+  }
+  return { raw, qty: null, unit: '', name: raw };
+}
+
+export function scaleIngredient(ing: Ingredient, factor: number): string {
+  if (ing.qty == null || factor === 1) return ing.raw;
+  const q = Math.round(ing.qty * factor * 100) / 100;
+  const pretty = Number.isInteger(q) ? String(q) : String(q).replace(/0+$/, '').replace(/\.$/, '');
+  return `${pretty}${ing.unit ? ' ' + ing.unit : ''} ${ing.name}`.trim();
+}
+
+const TIMER_RE = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/i;
+export function stepTimer(text: string): number | null {
+  const m = text.match(TIMER_RE);
+  if (!m) return /\bovernight\b/i.test(text) ? 8 * 3600 : null;
+  const n = parseFloat(m[1]);
+  const u = m[2].toLowerCase();
+  return Math.round(n * (u.startsWith('h') ? 3600 : u.startsWith('m') ? 60 : 1));
+}
+
+const CUES = ['steaming', 'coats the back of a spoon', 'coats a spoon', 'silky', 'stiff peaks',
+  'soft peaks', 'golden', 'bubbly', 'simmer', 'thickens', 'doubled', 'firm', 'fragrant', 'translucent'];
+export function stepCue(text: string): string | null {
+  const low = text.toLowerCase();
+  return CUES.find((c) => low.includes(c)) ?? null;
+}
+
+const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+export function checkClaims(fullText: string, ingredients: Ingredient[]): ClaimFlag[] {
+  const flags: ClaimFlag[] = [];
+  const low = fullText.toLowerCase();
+  const count = ingredients.length;
+  const claimed = low.match(/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)[-\s]ingredients?\b/);
+  if (claimed && count > 0) {
+    const n = WORD_NUM[claimed[1]] ?? parseInt(claimed[1], 10);
+    flags.push(n === count
+      ? { kind: 'ingredient-count', verdict: 'checks out', detail: `Headline says ${n}; the list really has ${count}, counting salt, vanilla and every small thing.` }
+      : { kind: 'ingredient-count', verdict: 'does not add up', detail: `Headline says ${n} ingredients; the list has ${count} once salt, vanilla and sweetener are counted. Trust the list, not the headline.` });
+  }
+  if (/\bhealthy\b|superfood|guilt[-\s]?free/.test(low)) {
+    const rich = ingredients.some((i) => /cream|butter|honey|sugar|syrup/i.test(i.name));
+    flags.push({ kind: 'healthy', verdict: rich ? 'treat, not health food' : 'unproven',
+      detail: rich
+        ? 'Cream/butter and honey or sugar make this a dessert. Honey counts as added sugar (FDA/AHA treat it like table sugar), and heavy cream is mostly saturated fat. Enjoy it as a treat; "healthy" is marketing.'
+        : 'Nothing here proves a health claim. Judge by the ingredient list and portion, not the headline.' });
+  }
+  if (/grandparents|grandma|old[-\s]?fashioned|the way it should be|before.*additives/.test(low)) {
+    flags.push({ kind: 'nostalgia', verdict: 'story, not evidence',
+      detail: 'A grandparents framing sells simplicity; it does not prove the recipe is old, safer, or better. Fewer additives is real only if the list shows it.' });
+  }
+  const hasEgg = ingredients.some((i) => /egg/i.test(i.name)) || /\begg/.test(low);
+  const hasTemp = /\b1[5-9]\d\s*°?\s*f\b|\b[6-9]\d\s*°?\s*c\b|160/.test(low);
+  if (hasEgg && /(custard|ice cream|eggnog|mousse)/.test(low) && !hasTemp) {
+    flags.push({ kind: 'food-safety', verdict: 'missing temperature',
+      detail: 'Egg custard/ice-cream base: cook it to 160°F (71°C) on a food thermometer (USDA/FDA), then chill fast in an ice bath. "Silky" or "coats a spoon" alone does not prove it got hot enough. Honey: never for babies under 12 months.' });
+  }
+  const missingQty = ingredients.filter((i) => i.qty == null);
+  if (count > 0 && missingQty.length > 0) {
+    flags.push({ kind: 'quantities', verdict: 'incomplete',
+      detail: `${missingQty.length} of ${count} ingredients have no quantity (${missingQty.map((i) => i.name).slice(0, 4).join(', ')}). Short videos often hide amounts behind a comment/app gate — fill them in before you start, not mid-cook.` });
+  }
+  return flags;
+}
+
+/** Parse pasted recipe text. Sections by "Ingredients"/"Steps|Method|Directions"
+ *  headers when present; otherwise ingredient-like lines first, then steps. */
+export function parseRecipe(text: string, title = 'My recipe'): Recipe {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  let mode: 'pre' | 'ing' | 'steps' = 'pre';
+  const ingLines: string[] = [], stepLines: string[] = [];
+  let foundTitle = '';
+  for (const line of lines) {
+    if (/^ingredients?\b/i.test(line)) { mode = 'ing'; continue; }
+    if (/^(steps?|method|directions?|instructions?)\b/i.test(line)) { mode = 'steps'; continue; }
+    if (mode === 'pre' && !foundTitle && line.length < 80 && !/^\d/.test(line)) { foundTitle = line; continue; }
+    if (mode === 'ing') ingLines.push(line);
+    else if (mode === 'steps') stepLines.push(line.replace(/^\d+[.)]\s*/, ''));
+    else if (/^[-*•]/.test(line) || /^[\d½¼¾]/.test(line)) ingLines.push(line);
+    else stepLines.push(line.replace(/^\d+[.)]\s*/, ''));
+  }
+  const ingredients = ingLines.map(parseIngredient).filter((i) => i.name);
+  const steps = stepLines.filter((s) => s.length > 2).map((s) => ({
+    text: s,
+    timerSeconds: stepTimer(s),
+    parallel: /^(while|meanwhile|at the same time)\b/i.test(s),
+    cue: stepCue(s),
+  }));
+  return { title: foundTitle || title, ingredients, steps, claims: checkClaims(text, ingredients) };
+}
+
+/** Built-in starter: our own generic custard ice cream, honest count (6),
+ *  quantities stated, safety temperature included. Not any creator's recipe. */
+export const STARTER_RECIPE = `Vanilla custard ice cream (starter)
+Ingredients
+1 cup whole milk
+0.5 cup honey
+0.25 tsp fine sea salt
+5 egg yolks
+2 cups heavy cream, cold
+2 tsp vanilla extract
+Steps
+Heat the milk, honey and salt over medium heat until steaming, not boiling.
+While that heats, whisk the egg yolks in a bowl until smooth.
+Whisk 1 cup of the warm milk slowly into the yolks to temper them.
+Pour everything back into the pan and stir constantly until it coats the back of a spoon and reaches 160°F.
+Pour into a bowl set over ice, stir in the vanilla, and chill until cold.
+Whip the cold cream to soft peaks, then fold the cold custard through it.
+Freeze in a covered dish for 6 hours or overnight, then scoop.`;
+
+/** Runner state machine: one step at a time, messy-hands friendly. */
+export class KitchenRunner {
+  step = 0;
+  done = new Set<number>();
+  checked = new Set<number>();
+  constructor(public recipe: Recipe) {}
+  get total() { return this.recipe.steps.length; }
+  get current(): RecipeStep | null { return this.recipe.steps[this.step] ?? null; }
+  get finished() { return this.total > 0 && this.done.size >= this.total; }
+  next(): boolean {
+    if (!this.current) return false;
+    this.done.add(this.step);
+    if (this.step < this.total - 1) this.step++;
+    return true;
+  }
+  back(): boolean { if (this.step > 0) { this.step--; return true; } return false; }
+  toggleIngredient(i: number) { this.checked.has(i) ? this.checked.delete(i) : this.checked.add(i); }
+  progress(): string { return `${this.done.size}/${this.total} steps done · ${this.checked.size}/${this.recipe.ingredients.length} ingredients ready`; }
+  groceryList(factor = 1): string {
+    return this.recipe.ingredients.filter((_, i) => !this.checked.has(i))
+      .map((i) => `- ${scaleIngredient(i, factor)}`).join('\n') || '- (everything ready)';
+  }
+  receipt(factor = 1): string {
+    const r = this.recipe;
+    return [`# ${r.title}`, '', `Ingredients (${r.ingredients.length}, counted honestly):`,
+      ...r.ingredients.map((i) => `- ${scaleIngredient(i, factor)}`), '', 'Steps:',
+      ...r.steps.map((s, i) => `${i + 1}. ${s.text}`),
+      ...(r.claims.length ? ['', 'Claim checks:', ...r.claims.map((c) => `- ${c.kind}: ${c.verdict} — ${c.detail}`)] : []),
+      '', 'Saved from Kitchen Runner in AnF. Local only; verify quantities and temperatures before cooking.'].join('\n');
+  }
+}
+
+export function formatTimer(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    : `${m}:${String(sec).padStart(2, '0')}`;
+}

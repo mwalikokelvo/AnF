@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  KitchenRunner, STARTER_RECIPE, formatTimer, parseIngredient, parseRecipe,
+  scaleIngredient, stepTimer,
+} from '../src/workspace/kitchen-runner.js';
+
+const VIDEO_STYLE = `The ice cream your grandparents used to eat — just 5 ingredients, healthy!
+Ingredients
+whole milk
+honey
+sea salt
+5 egg yolks
+heavy cream
+vanilla extract
+Steps
+Heat milk, honey and sea salt until steaming.
+While that cooks, whisk 5 egg yolks until smooth.
+Whisk 1 cup warm milk into the eggs, pour back, stir until silky.
+Chill over ice, add vanilla, whip cream to stiff peaks, fold together.
+Freeze for 6 hours or overnight.`;
+
+test('honest count catches a 5-ingredient headline hiding salt and vanilla', () => {
+  const r = parseRecipe(VIDEO_STYLE);
+  assert.equal(r.ingredients.length, 6);
+  const count = r.claims.find((c) => c.kind === 'ingredient-count');
+  assert.equal(count?.verdict, 'does not add up');
+});
+
+test('healthy, nostalgia, egg-temperature and missing-quantity flags all fire', () => {
+  const kinds = parseRecipe(VIDEO_STYLE).claims.map((c) => c.kind);
+  for (const k of ['healthy', 'nostalgia', 'food-safety', 'quantities']) assert.ok(kinds.includes(k), k);
+  const safety = parseRecipe(VIDEO_STYLE).claims.find((c) => c.kind === 'food-safety');
+  assert.match(safety!.detail, /160°F/);
+});
+
+test('starter is honest: 6 ingredients, quantities, temperature, no false flags', () => {
+  const r = parseRecipe(STARTER_RECIPE);
+  assert.equal(r.ingredients.length, 6);
+  assert.ok(r.ingredients.every((i) => i.qty != null));
+  assert.equal(r.claims.length, 0);
+  assert.ok(r.steps.some((s) => s.parallel));
+  assert.ok(r.steps.some((s) => s.timerSeconds === 6 * 3600));
+  assert.ok(r.steps.some((s) => s.cue === 'steaming'));
+});
+
+test('quantities parse and scale, fractions included', () => {
+  assert.equal(parseIngredient('1 1/2 cups milk').qty, 1.5);
+  assert.equal(parseIngredient('½ cup honey').qty, 0.5);
+  assert.equal(scaleIngredient(parseIngredient('2 cups cream'), 0.5), '1 cup'.replace('cup', 'cups') + ' cream');
+  assert.equal(scaleIngredient(parseIngredient('5 egg yolks'), 2), '10 egg yolks');
+  assert.equal(scaleIngredient(parseIngredient('salt to taste'), 2), 'salt to taste');
+});
+
+test('timers: minutes, hours, overnight, none', () => {
+  assert.equal(stepTimer('Bake 25 minutes'), 1500);
+  assert.equal(stepTimer('Freeze 6 hours'), 21600);
+  assert.equal(stepTimer('Rest overnight'), 28800);
+  assert.equal(stepTimer('Stir well'), null);
+  assert.equal(formatTimer(21600), '6:00:00');
+  assert.equal(formatTimer(90), '1:30');
+});
+
+test('runner walks steps, tracks checklist, grocery list shrinks', () => {
+  const run = new KitchenRunner(parseRecipe(STARTER_RECIPE));
+  assert.equal(run.total, 7);
+  run.toggleIngredient(0); run.toggleIngredient(1);
+  assert.match(run.progress(), /2\/6 ingredients ready/);
+  assert.ok(!run.groceryList().includes('whole milk'));
+  while (!run.finished) run.next();
+  assert.equal(run.done.size, 7);
+  assert.ok(run.back());
+  assert.match(run.receipt(), /Ingredients \(6, counted honestly\)/);
+});
+
+test('unsectioned paste still splits ingredients from steps', () => {
+  const r = parseRecipe('Toast\n- 2 slices bread\n- 1 tbsp butter\nToast the bread until golden.\nButter it and eat.');
+  assert.equal(r.ingredients.length, 2);
+  assert.equal(r.steps.length, 2);
+});
