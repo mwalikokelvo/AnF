@@ -50,7 +50,12 @@ test('home opens with an honest Start here card before the dashboard', () => {
   assert.ok(main.includes("'Connect my PC'"));
   assert.ok(main.includes('phone AI brain is not in this build yet'));
   assert.ok(main.includes('Chat needs a paired PC for an AI reply'));
-  assert.ok(main.indexOf('coreJourney') < main.indexOf("section('home','Home',coreJourney,dashboard.root"));
+  // Start-here card is defined before Home is assembled and comes
+  // before the dashboard in that section (other cards, e.g. the wake
+  // card, may sit between them).
+  const homeSection = main.slice(main.indexOf("section('home','Home',"));
+  assert.ok(main.indexOf('const coreJourney=') < main.indexOf("section('home','Home',"));
+  assert.ok(homeSection.indexOf('coreJourney') < homeSection.indexOf('dashboard.root'));
 });
 
 test('preview release notes include the Unreleased section or fail loudly', () => {
