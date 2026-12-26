@@ -56,7 +56,7 @@ test('extract list uses supplied text only, capped and cleaned', () => {
   assert.deepEqual(extractList('- flour\n* sugar\n\nx\n2 eggs'),
     ['flour', 'sugar', '2 eggs']);
   const p = planIntent('Make it a list with all the ingredients');
-  assert.match(p.steps[0].detail, /No source text/);
+  assert.equal(p.steps[0].kind, 'clarify');
 });
 
 test('unknown intent clarifies instead of inventing an action', () => {
@@ -74,5 +74,41 @@ test('empty intent plans a clarify, runs nothing', async () => {
   const p = planIntent('   ');
   assert.equal(p.steps[0].kind, 'clarify');
   await runPlan(p, {captureNote: () => { throw new Error('must not run'); }});
+  assert.equal(p.steps[0].status, 'skipped');
+});
+
+test('conjunction inside captured content is preserved', () => {
+  const p = planIntent('Note buy bread and milk');
+  assert.equal(p.steps.length, 1);
+  assert.match(p.steps[0].detail, /buy bread and milk/);
+});
+
+test('draft body is preserved in the step', () => {
+  const p = planIntent('Draft an email to Andrew saying the meeting is cancelled');
+  assert.match(p.steps[0].detail, /Draft: the meeting is cancelled/);
+});
+
+test('context resolves per clause, explicit target wins', () => {
+  const p = planIntent('Note it is raining and move Dentist to tomorrow',
+    {currentTitle: 'Budget review'});
+  const move = p.steps.find((s) => s.kind === 'move-task')!;
+  assert.match(move.detail, /Dentist/);
+  assert.doesNotMatch(move.detail, /Budget review/);
+});
+
+test('concurrent runs cannot duplicate a step', async () => {
+  const p = planIntent('Note one and note two');
+  let calls = 0;
+  const slow = async () => { calls++; await new Promise((r) => setTimeout(r, 20)); };
+  await Promise.all([
+    runPlan(p, {captureNote: slow}), runPlan(p, {captureNote: slow}),
+  ]);
+  assert.equal(calls, 2);
+});
+
+test('list without source text clarifies, never saves instruction', async () => {
+  const p = planIntent('Make it a list with all the ingredients');
+  assert.equal(p.steps[0].kind, 'clarify');
+  await runPlan(p, {extractList: () => { throw new Error('must not run'); }});
   assert.equal(p.steps[0].status, 'skipped');
 });
