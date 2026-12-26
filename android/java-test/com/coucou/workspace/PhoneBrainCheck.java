@@ -149,6 +149,10 @@ public class PhoneBrainCheck {
     ok(!PhoneBrainRules.isLocalInstalledVoice(false, null),
         "unknown voice features refused");
 
+    ok(!PhoneBrainRules.isLocalInstalledVoice(false,
+        new java.util.HashSet<>(java.util.Arrays.asList("networkTts"))),
+        "contradictory network feature refused for private text");
+
     System.out.println("Phone brain rules passed: catalogue pins, checksum, resume, benchmark, arbiter, sentence splitter, RAM/threads, history, local-voice rule.");
   }
 }

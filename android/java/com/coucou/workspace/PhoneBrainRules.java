@@ -346,7 +346,7 @@ public final class PhoneBrainRules {
   public static boolean isLocalInstalledVoice(boolean networkRequired,
       java.util.Set<String> features) {
     if (networkRequired || features == null) return false;
-    return !features.contains(VOICE_NOT_INSTALLED);
+    return !features.contains(VOICE_NOT_INSTALLED) && !features.contains("networkTts");
   }
 
   static byte[] utf8(String text) {
