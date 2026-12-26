@@ -3165,3 +3165,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing relative time commands; no New Year specific. Common countdown.
   - Interview: none — mechanical calculation.
   - Real example/taste: short reply "There are 6 days until New Year."
+
+## Proposed by Grok (Builder) Dec 25 2026 (queue empty of open claimable Queued items — waiting for claim)
+
+### Spoken current battery percentage
+- Outcome: Replies with the system battery percent if available; otherwise states unknown.
+- Pass/fail: Synthetic 67% reports "Battery is at 67 percent."; unavailable reports cannot tell; no write.
+- Research: Existing system telemetry in the desk; common voice assistant query. Local only.
+- Interview: none — read-only on existing telemetry.
+- Real example/taste: short reply "Battery is at 67 percent."
+
+### Spoken current Wi-Fi network name
+- Outcome: Replies with the connected Wi-Fi SSID if available; otherwise states not connected or unknown.
+- Pass/fail: Synthetic "HomeNet" reports it; none reports not connected; no write.
+- Research: Existing network status if present; common query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "You are on HomeNet."
+
+### Spoken number of open notes
+- Outcome: Replies with the count of notes in the vault.
+- Pass/fail: Synthetic 12 notes reports "You have 12 notes."; zero clear; no write.
+- Research: Existing vault note count; common query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "You have 12 notes."
