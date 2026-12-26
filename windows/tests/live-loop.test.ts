@@ -1,0 +1,78 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  applyCorrection, extractList, planIntent, planReceipt, runPlan,
+} from '../src/workspace/live-loop.js';
+
+test('draft + subject chain plans one draft step, nothing sent', () => {
+  const p = planIntent('Draft an email to Andrew and make the subject Skydive');
+  assert.equal(p.steps.length, 1);
+  assert.equal(p.steps[0].kind, 'draft-message');
+  assert.match(p.steps[0].detail, /To Andrew/);
+  assert.match(p.steps[0].detail, /Subject: Skydive/);
+  assert.equal(p.steps[0].needsApproval, false);
+});
+
+test('send and delete always need approval and pause unapproved', async () => {
+  const p = planIntent('Send it to Andrew and delete this', {currentTitle: 'Old draft'});
+  assert.ok(p.steps.every((s) => s.needsApproval));
+  await runPlan(p, {});
+  assert.ok(p.steps.every((s) => s.status === 'paused'));
+});
+
+test('even approved, send/delete have no executor in this core', async () => {
+  const p = planIntent('Delete this', {currentTitle: 'Old draft'});
+  await runPlan(p, {}, new Set([0]));
+  assert.equal(p.steps[0].status, 'paused');
+});
+
+test('"move this to tomorrow" resolves only with named context', () => {
+  const withCtx = planIntent('Move this to tomorrow', {currentTitle: 'Crit review'});
+  assert.equal(withCtx.steps[0].kind, 'move-task');
+  assert.match(withCtx.steps[0].detail, /Crit review/);
+  const noCtx = planIntent('Move this to tomorrow');
+  assert.equal(noCtx.steps[0].kind, 'clarify');
+  assert.match(noCtx.steps[0].detail, /will not guess/);
+});
+
+test('correction sets subject on pending draft; stop cancels pending only', async () => {
+  const p = planIntent('Draft an email to Andrew and note buy stamps');
+  assert.match(applyCorrection(p, 'make the subject Hello'), /Subject set/);
+  assert.match(p.steps[0].detail, /Subject: Hello/);
+  await runPlan(p, {draftMessage: () => {}, captureNote: () => {}});
+  assert.ok(p.steps.every((s) => s.status === 'done'));
+  assert.match(applyCorrection(p, 'stop'), /0 pending/);
+});
+
+test('interrupt between steps cancels the rest', async () => {
+  const p = planIntent('Note one and note two and note three');
+  let calls = 0;
+  await runPlan(p, {captureNote: () => { calls++; }}, new Set(), () => calls >= 1);
+  assert.equal(p.steps[0].status, 'done');
+  assert.ok(p.steps.slice(1).every((s) => s.status === 'cancelled'));
+});
+
+test('extract list uses supplied text only, capped and cleaned', () => {
+  assert.deepEqual(extractList('- flour\n* sugar\n\nx\n2 eggs'),
+    ['flour', 'sugar', '2 eggs']);
+  const p = planIntent('Make it a list with all the ingredients');
+  assert.match(p.steps[0].detail, /No source text/);
+});
+
+test('unknown intent clarifies instead of inventing an action', () => {
+  const p = planIntent('Play the game yourself, faster');
+  assert.equal(p.steps[0].kind, 'clarify');
+});
+
+test('receipt states what did not happen', () => {
+  const r = planReceipt(planIntent('Delete this', {currentTitle: 'X'}));
+  assert.match(r, /sent nothing and deleted nothing/);
+  assert.match(r, /needs your approval/);
+});
+
+test('empty intent plans a clarify, runs nothing', async () => {
+  const p = planIntent('   ');
+  assert.equal(p.steps[0].kind, 'clarify');
+  await runPlan(p, {captureNote: () => { throw new Error('must not run'); }});
+  assert.equal(p.steps[0].status, 'skipped');
+});
