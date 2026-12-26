@@ -11,7 +11,7 @@
 import { h } from '../views/dom';
 import { EXAMPLE_BANNER, scanPileItems, type LocalNotesLoad } from './local-notes';
 import {
-  EXAMPLE_PILE_ITEMS, PILE_LABELS, confirmAction, movePile, redactPileSecrets,
+  examplePileItems, PILE_LABELS, confirmAction, movePile, redactPileSecrets,
   proposeAction, sortPiles, type ActionProposal, type Pile, type PileItem, type SortedItem,
 } from './pile-triage';
 
@@ -49,7 +49,7 @@ export function createPileTriagePanel(
   });
 
   const currentItems = (): PileItem[] =>
-    example ? [...EXAMPLE_PILE_ITEMS] : [...noteItems, ...typedItems];
+    example ? examplePileItems() : [...noteItems, ...typedItems];
 
   const resort = () => {
     sorted = PILES.flatMap((p) => sortPiles(currentItems())[p])

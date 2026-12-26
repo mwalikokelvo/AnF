@@ -523,7 +523,7 @@ export class CalDeskManager {
 
     return standardTimes.map(time => {
       const start = localTimeMs(dateStr, time);
-      const available = start !== null && !dayBookings.some((a) => {
+      const available = start !== null && start >= Date.now() && !dayBookings.some((a) => {
         const s = localTimeMs(a.dateStr, a.timeStr);
         return s !== null && Number.isFinite(a.durationMinutes) && a.durationMinutes > 0
           && start < s + a.durationMinutes * 60_000 && s < start + 30 * 60_000;

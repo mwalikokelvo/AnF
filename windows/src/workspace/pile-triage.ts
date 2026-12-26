@@ -130,7 +130,18 @@ export function confirmAction(proposal: ActionProposal, confirmed: boolean): Act
   return { ...proposal, status: 'confirmed', sourcePreserved: true };
 }
 
-/** Example items, shown only behind the explicit example toggle. */
+/** Example items, shown only behind the explicit example toggle.
+ * Generated fresh so the due example does not decay into overdue. */
+export function examplePileItems(now = new Date()): PileItem[] {
+  return [
+  { id: 'syn-1', kind: 'message', title: 'Example: can you approve the draft?', body: 'Waiting on you before it can go out.', source: 'Example data — not connected', unread: true, mentionsYou: true, asksReply: true },
+  { id: 'syn-2', kind: 'task', title: 'Example: renew the library card', body: 'Due tomorrow morning.', source: 'Example data — not connected', dueAt: new Date(now.getTime() + 20 * 3_600_000).toISOString() },
+  { id: 'syn-3', kind: 'notification', title: 'Example: weekly digest is ready', body: 'FYI, no reply needed.', source: 'Example data — not connected', unread: true },
+  { id: 'syn-4', kind: 'message', title: 'Example: photos from the walk', body: 'Sharing when you have a moment?', source: 'Example data — not connected', unread: true },
+  { id: 'syn-5', kind: 'task', title: 'Example: sort the reading list', body: 'Someday, no deadline.', source: 'Example data — not connected' },
+  { id: 'syn-6', kind: 'notification', title: 'Example: backup finished', body: 'Completed without errors.', source: 'Example data — not connected' },
+  ];
+}
 export const EXAMPLE_PILE_ITEMS: PileItem[] = [
   { id: 'syn-1', kind: 'message', title: 'Example: can you approve the draft?', body: 'Waiting on you before it can go out.', source: 'Example data — not connected', unread: true, mentionsYou: true, asksReply: true },
   { id: 'syn-2', kind: 'task', title: 'Example: renew the library card', body: 'Due tomorrow morning.', source: 'Example data — not connected', dueAt: new Date(Date.now() + 20 * 3_600_000).toISOString() },

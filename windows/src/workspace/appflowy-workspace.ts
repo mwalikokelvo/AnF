@@ -453,15 +453,20 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
     const desc = prompt('Description (optional):') || '';
     const tagsInput = prompt('Tags (comma-separated):') || '';
     const tags = tagsInput.split(',').map(t => t.trim()).filter(Boolean);
+    const priorityInput = (prompt('Priority (low, medium, high, urgent; blank = medium):') || '').trim().toLowerCase();
+    if (priorityInput && !['low', 'medium', 'high', 'urgent'].includes(priorityInput)) {
+      notify?.('Priority must be low, medium, high or urgent (or blank for medium); card was not added.');
+      return;
+    }
 
-    // No invented due date or priority claim: due stays empty until
-    // the user sets one; priority is the board's plain default.
+    // No invented due date: due stays empty until the user sets one.
+    // Priority is what the user typed, or the labelled blank default.
     try {
       manager.addCard({
         title: title.trim(),
         description: desc.trim(),
         status: 'todo',
-        priority: 'medium',
+        priority: (priorityInput || 'medium') as TaskPriority,
         tags,
       });
     } catch (e) {

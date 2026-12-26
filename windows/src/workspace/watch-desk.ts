@@ -777,8 +777,17 @@ export function exampleRecords(nowIso: string): WatchRecord[] {
     { id: 'syn-promise-1', connectorId: 'gmail', kind: 'promise', title: 'Example: Send the price list', party: 'Fay Example', updatedAt: at(-5), status: 'open' },
     { id: 'syn-commit-1', connectorId: 'slack', kind: 'commitment', title: 'Example: Review the rota draft', party: 'Team Example', updatedAt: at(-12), status: 'open' },
     { id: 'syn-school-1', connectorId: 'gmail', kind: 'thread', title: 'Example: Course question', party: 'Prof Example', updatedAt: at(-3), status: 'waiting-on-me', schoolEmail: true },
-    { id: 'syn-event-1', connectorId: 'google-calendar', kind: 'event', title: 'Example: Site visit', party: 'Ada Example', updatedAt: at(-1), dueAt: at(0).slice(0, 11) + '10:00:00Z', endsAt: at(0).slice(0, 11) + '11:00:00Z', status: 'open' },
-    { id: 'syn-event-2', connectorId: 'google-calendar', kind: 'event', title: 'Example: Call with supplier', party: 'Gus Example', updatedAt: at(-1), dueAt: at(0).slice(0, 11) + '10:30:00Z', endsAt: at(0).slice(0, 11) + '11:30:00Z', status: 'open' },
+    // Conflicting example events stay in the future whenever the
+    // toggle is opened, so the example shape does not silently decay.
+    ...(() => {
+      const dayStart = Date.parse(`${at(0).slice(0, 10)}T10:00:00Z`);
+      const start = Math.max(dayStart, Date.parse(nowIso) + 3_600_000);
+      const iso = (ms: number) => new Date(ms).toISOString();
+      return [
+        { id: 'syn-event-1', connectorId: 'google-calendar', kind: 'event' as const, title: 'Example: Site visit', party: 'Ada Example', updatedAt: at(-1), dueAt: iso(start), endsAt: iso(start + 3_600_000), status: 'open' as const },
+        { id: 'syn-event-2', connectorId: 'google-calendar', kind: 'event' as const, title: 'Example: Call with supplier', party: 'Gus Example', updatedAt: at(-1), dueAt: iso(start + 1_800_000), endsAt: iso(start + 5_400_000), status: 'open' as const },
+      ];
+    })(),
     { id: 'syn-review-1', connectorId: 'google-business', kind: 'review', title: 'Example: Five-star review', party: 'Hal Example', updatedAt: at(-2), status: 'waiting-on-me' },
   ];
 }

@@ -46,7 +46,7 @@ export function createDashboard(a:Adapter){
   let scanState:'idle'|'scanning'|'complete'|'failed'='idle',scanCoverage='';
 
   const exportIcs=button('Export tasks (.ics)',()=>{
-    if(scanState==='scanning'){state.textContent='Task scan is still running — export waits for the finished scan, so a partial list is never exported as complete.';return;}
+    if(scanState==='scanning'||scanState==='idle'){state.textContent='Task scan has not finished — export waits for the finished scan, so a partial list is never exported as complete. Refresh tasks first.';return;}
     if(scanState==='failed'){state.textContent='Task scan failed — nothing exported from a partial list. Refresh tasks and try again.';return;}
     if(!currentOpenTasks.length){state.textContent='No open tasks to export.';return;}
     const ics=tasksToIcs(currentOpenTasks);
@@ -59,7 +59,7 @@ export function createDashboard(a:Adapter){
   });
 
   const exportBrag=button('Brag Doc',()=>{
-    if(scanState==='scanning'){state.textContent='Task scan is still running — brag export waits for the finished scan.';return;}
+    if(scanState==='scanning'||scanState==='idle'){state.textContent='Task scan has not finished — brag export waits for the finished scan. Refresh tasks first.';return;}
     if(scanState==='failed'){state.textContent='Task scan failed — no brag document from a partial list. Refresh tasks and try again.';return;}
     // Full lists from the scan, not the capped kanban cards on screen.
     const doneTasks = allDoneTasks;
@@ -528,6 +528,35 @@ export function createDashboard(a:Adapter){
       );
     }
 
+    // Create form: a fresh empty inbox must be usable, not a dead end.
+    const newContact = h('input', {type:'text', placeholder:'Contact name (you type it)', 'aria-label':'New thread contact name'}) as HTMLInputElement;
+    const newEmail = h('input', {type:'email', placeholder:'Contact email (optional, nothing is sent)', 'aria-label':'New thread contact email'}) as HTMLInputElement;
+    const newSubject = h('input', {type:'text', placeholder:'Subject (you type it)', 'aria-label':'New thread subject'}) as HTMLInputElement;
+    const newMessage = h('input', {type:'text', placeholder:'First message as recorded by you', 'aria-label':'New thread first message'}) as HTMLInputElement;
+    const createBtn = button('Add local thread (not sent)', () => {
+      try {
+        const created = cw.createConversation({
+          contactName: newContact.value, contactEmail: newEmail.value || undefined,
+          subject: newSubject.value, initialMessage: newMessage.value,
+        });
+        newContact.value = ''; newEmail.value = ''; newSubject.value = ''; newMessage.value = '';
+        currentFilter = undefined;
+        renderList();
+        a.notify(cw.storageState === 'session-only'
+          ? 'Thread added for this session only — inbox storage is unavailable, so it is not saved and nothing was sent.'
+          : `Local thread added: ${created.subject}. Nothing was sent.`);
+      } catch (e) {
+        // Typed text stays in the boxes; nothing was created or sent.
+        a.notify(e instanceof Error ? e.message : 'Thread could not be created; it was not kept.');
+        renderList();
+      }
+    });
+    const createForm = h('div', {class:'chatwoot-create'},
+      h('h3', {text:'Add a local thread'}),
+      h('p', {class:'hint', text:'Record a conversation you already have. Nothing is sent to the contact.'}),
+      newContact, newEmail, newSubject, newMessage,
+      h('div', {class:'row'}, createBtn));
+
     const filterAll = button('All', () => { currentFilter = undefined; renderList(); });
     const filterOpen = button('Open', () => { currentFilter = 'open'; renderList(); });
     const filterPending = button('Pending', () => { currentFilter = 'pending'; renderList(); });
@@ -541,6 +570,7 @@ export function createDashboard(a:Adapter){
       h('p', {class:'hint', text:'Local only — not connected to Chatwoot. A fresh install starts empty; a stored thread matching an older example is labelled and kept until you delete it.'}),
       ...(cw.storageState === 'session-only' ? [h('p', {class:'hint', role:'alert', text: cw.storageError ?? 'Inbox storage is unavailable; threads are not saved.'})] : []),
       h('div', {class:'row filter-row'}, filterAll, filterOpen, filterPending, filterResolved),
+      createForm,
       listContainer,
       threadView,
       h('div', {class:'row'}, closeDialog)
