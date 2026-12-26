@@ -525,12 +525,22 @@ jobs:
           (cd linux && sha256sum AnF-Linux-*) >> "AnF-$VERSION-SHA256SUMS.txt"
           (cd android && sha256sum "AnF-Android-$VERSION.apk") >> "AnF-$VERSION-SHA256SUMS.txt"
           cat "AnF-$VERSION-SHA256SUMS.txt"
-          python3 - "$VERSION" <<'PYEOF'
+          python3 - "$VERSION" "$FULL" <<'PYEOF'
           import os, re, sys
           version = sys.argv[1]
+          full = sys.argv[2] if len(sys.argv) > 2 else version
           text = open('../CHANGELOG.md', encoding='utf-8').read()
           m = re.search(r'(?ms)^## ' + re.escape(version) + r' — [^\n]*\n(.*?)(?=^## |\Z)', text)
           section = m.group(1).strip() if m else ''
+          if full != version:
+              # Preview-suffixed tag: the base section is the last proper
+              # release and would read as stale notes. Prepend Unreleased,
+              # and fail loudly rather than publish stale notes.
+              u = re.search(r'(?ms)^## Unreleased[^\n]*\n(.*?)(?=^## |\Z)', text)
+              unreleased = u.group(1).strip() if u else ''
+              if not unreleased:
+                  sys.exit('::error title=Release notes::preview ' + full + ' has no CHANGELOG Unreleased section; refusing to publish stale base-version notes.')
+              section = '## Unreleased\n\n' + unreleased + ('\n\n## ' + version + '\n\n' + section if section else '')
           if not section:
               section = 'See CHANGELOG.md.'
           notes = section + """
