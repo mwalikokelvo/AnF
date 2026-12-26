@@ -314,7 +314,7 @@ export class CalDeskManager {
       return s !== null && start < s + a.durationMinutes * 60_000 && s < end;
     });
     if (conflict) {
-      return { success: false, error: `${appt.timeStr} on ${appt.dateStr} overlaps your local booking "${conflict.title}" (${conflict.timeStr}, ${conflict.durationMinutes} mins).` };
+      return { success: false, error: `${appt.timeStr} on ${appt.dateStr} is already booked locally: it overlaps "${conflict.title}" (${conflict.timeStr}, ${conflict.durationMinutes} mins).` };
     }
 
     const created: BookedAppointment = {
