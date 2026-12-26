@@ -86,7 +86,7 @@ public final class WakeService extends Service {
     running = true;
     WakeScheduler.ensureNotificationChannel(this);
     try {
-      speech = new TextToSpeech(this, status -> {
+      speech = new TextToSpeech(this, status -> handler.post(() -> {
         if (status == TextToSpeech.SUCCESS && speech != null) {
           speechReady = true;
           speechFailed = false;
@@ -107,29 +107,35 @@ public final class WakeService extends Service {
           if (speechReady) speakBriefing();
           else playBriefingFallbackTone();
         }
-      });
+      }));
       speech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
         @Override public void onStart(String utteranceId) {
-          if (BRIEFING_UTTERANCE.equals(utteranceId)) {
-            briefingSpoken = true;
-            stopTone();
-          }
+          handler.post(() -> {
+            if (BRIEFING_UTTERANCE.equals(utteranceId)) {
+              briefingSpoken = true;
+              stopTone();
+            }
+          });
         }
         @Override public void onDone(String utteranceId) {
-          if (BRIEFING_UTTERANCE.equals(utteranceId)
-              && ringingInInstance && WakeLadder.BRIEFING.equals(stage)) {
-            // The spoken summary is over; keep a soft tone for the rest of
-            // the stage instead of silence the user can sleep through.
-            WakeScheduler.setAlarmVolumeFraction(WakeService.this, 0.3);
-            playTone();
-          }
+          handler.post(() -> {
+            if (BRIEFING_UTTERANCE.equals(utteranceId)
+                && ringingInInstance && WakeLadder.BRIEFING.equals(stage)) {
+              // The spoken summary is over; keep a soft tone for the rest of
+              // the stage instead of silence the user can sleep through.
+              WakeScheduler.setAlarmVolumeFraction(WakeService.this, 0.3);
+              playTone();
+            }
+          });
         }
         @Override public void onError(String utteranceId) {
-          if (BRIEFING_UTTERANCE.equals(utteranceId)
-              && ringingInInstance && WakeLadder.BRIEFING.equals(stage)) {
-            speechFailed = true;
-            playBriefingFallbackTone();
-          }
+          handler.post(() -> {
+            if (BRIEFING_UTTERANCE.equals(utteranceId)
+                && ringingInInstance && WakeLadder.BRIEFING.equals(stage)) {
+              speechFailed = true;
+              playBriefingFallbackTone();
+            }
+          });
         }
       });
     } catch (RuntimeException e) {
@@ -157,9 +163,7 @@ public final class WakeService extends Service {
       // this instance is ringing the current alarm, keep ringing; otherwise
       // this start existed only for the stale action, so retire it.
       if (ringingInInstance && sessionId == currentSession) return START_STICKY;
-      finishRinging();
-      stopSelf();
-      return START_NOT_STICKY;
+      return retireOrKeepRinging(currentSession);
     }
     if (ACTION_STOP.equals(action)) {
       finishRinging();
@@ -196,6 +200,15 @@ public final class WakeService extends Service {
       if (ringingInInstance && sessionId == currentSession
           && stageEndsAt > now + 1000) {
         return START_STICKY; // early/duplicate backup; the timer still owns the climb
+      }
+      if (expectedEnds > now + 1000
+          && store.getLong("stageEndsAt", 0) == expectedEnds) {
+        // Backup fired early (clock change): resume the stage with its
+        // remaining time instead of climbing ahead of schedule.
+        WakeLadder.Resume resume = WakeLadder.resumeStage(persistedStage,
+            expectedEnds, now);
+        beginStage(currentSession, resume.stage, resume.stageEndsAt);
+        return START_STICKY;
       }
       if (expectedEnds > 0 && store.getLong("stageEndsAt", 0) != expectedEnds
           && store.getLong("stageEndsAt", 0) > now) {
@@ -253,6 +266,17 @@ public final class WakeService extends Service {
 
   private int retireOrKeepRinging(long currentSession) {
     if (ringingInInstance && sessionId == currentSession) return START_STICKY;
+    SharedPreferences store = WakeScheduler.prefs(this);
+    if (store.getBoolean("active", false) && store.getBoolean("ringing", false)) {
+      // This instance still holds a replaced session, but the current alarm
+      // is the one ringing: adopt and resume it instead of stopping it.
+      String persisted = store.getString("stage", WakeLadder.GENTLE);
+      if (!WakeLadder.isStage(persisted)) persisted = WakeLadder.GENTLE;
+      WakeLadder.Resume resume = WakeLadder.resumeStage(persisted,
+          store.getLong("stageEndsAt", 0), System.currentTimeMillis());
+      beginStage(currentSession, resume.stage, resume.stageEndsAt);
+      return START_STICKY;
+    }
     finishRinging();
     stopSelf();
     return START_NOT_STICKY;
@@ -301,7 +325,9 @@ public final class WakeService extends Service {
         handler.postDelayed(() -> {
           if (briefingPending && ringingInInstance
               && WakeLadder.BRIEFING.equals(stage) && !briefingSpoken) {
-            playBriefingFallbackTone();
+            // Tone now, but keep the briefing pending: if TTS finishes
+            // initialising late, speakBriefing stops the tone and speaks.
+            playBriefingFallbackTone(true);
           }
         }, 5000);
       }
@@ -430,7 +456,11 @@ public final class WakeService extends Service {
   }
 
   private void playBriefingFallbackTone() {
-    briefingPending = false;
+    playBriefingFallbackTone(false);
+  }
+
+  private void playBriefingFallbackTone(boolean keepPending) {
+    if (!keepPending) briefingPending = false;
     if (!ringingInInstance || !WakeLadder.BRIEFING.equals(stage)) return;
     WakeScheduler.setAlarmVolumeFraction(this, 0.5);
     playTone();
@@ -496,10 +526,12 @@ public final class WakeService extends Service {
         candidate.setDataSource(this, uri);
         candidate.setLooping(true);
         candidate.setOnErrorListener((mp, what, extra) -> {
-          if (player == mp) {
-            stopTone();
-            vibrate(new long[]{0, 700, 300, 700, 700});
-          }
+          handler.post(() -> {
+            if (player == mp) {
+              stopTone();
+              vibrate(new long[]{0, 700, 300, 700, 700});
+            }
+          });
           return true;
         });
         candidate.prepare();

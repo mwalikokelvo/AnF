@@ -132,11 +132,14 @@ public class MainActivity extends Activity {
     // exact-alarm permission actually granted. See WakeScheduler.
     @JavascriptInterface public String wakeSet(String json){
       if(json==null||json.length()>4000)return WakeScheduler.errorStatus(MainActivity.this,"Wake request is too large. Existing alarm unchanged.").toString();
-      runOnUiThread(()->{
-        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-          requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7108);
-      });
-      try{return WakeScheduler.set(MainActivity.this,new JSONObject(json)).toString();}
+      try{
+        JSONObject result=WakeScheduler.set(MainActivity.this,new JSONObject(json));
+        if(result.optBoolean("scheduled",false))runOnUiThread(()->{
+          if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7108);
+        });
+        return result.toString();
+      }
       catch(Exception e){return WakeScheduler.errorStatus(MainActivity.this,"Wake request could not be read. Existing alarm unchanged.").toString();}
     }
     @JavascriptInterface public String wakeCancel(){try{return WakeScheduler.cancel(MainActivity.this).toString();}catch(Exception e){return WakeScheduler.errorStatus(MainActivity.this,"Wake alarm could not be cancelled. Check its status and try again.").toString();}}

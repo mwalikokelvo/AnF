@@ -41,6 +41,7 @@ public final class WakeActivity extends Activity {
   private Button closeButton;
   private long sessionId;
   private boolean ringing;
+  private boolean wasRinging;
   private String notice = "";
 
   private final Runnable ticker = new Runnable() {
@@ -198,6 +199,13 @@ public final class WakeActivity extends Activity {
     SharedPreferences store = WakeScheduler.prefs(this);
     boolean active = store.getBoolean("active", false);
     ringing = active && store.getBoolean("ringing", false);
+    if (wasRinging && !ringing) {
+      // Answered or snoozed from the notification: the wake screen's job
+      // is done, do not linger over the lock screen as a summary.
+      finish();
+      return;
+    }
+    wasRinging = ringing;
     long currentSession = store.getLong("sessionId", 0);
     if (sessionId != 0 && sessionId != currentSession) {
       // This screen belongs to a replaced/cancelled alarm.

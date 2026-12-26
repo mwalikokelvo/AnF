@@ -590,6 +590,7 @@ public final class WakeScheduler {
         .putLong("registeredRingAt", 0)
         .putInt("ringRetryCount", 0)
         .commit();
+    context.stopService(new Intent(context, WakeService.class));
     restorePersistedVolume(context);
   }
 
