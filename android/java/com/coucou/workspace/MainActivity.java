@@ -48,9 +48,12 @@ public class MainActivity extends Activity {
     s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
     web.addJavascriptInterface(new LocalActions(),"AnFAndroid");
     web.setWebViewClient(new WebViewClient(){
-      @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.getUrl().toString().startsWith(origin);}
+      @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){Uri u=r.getUrl();if(u.toString().startsWith(origin))return false;String host=u.getHost();return !(!r.isForMainFrame()&&"https".equals(u.getScheme())&&host!=null&&(host.equals("youtube-nocookie.com")||host.endsWith(".youtube-nocookie.com")));}
       @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
         Uri u=r.getUrl();
+        // Music catalogue/stream sources the hub actually queries. Everything
+        // else external stays blocked; local assets are served below.
+        if("https".equals(u.getScheme())&&allowedMusicHost(u.getHost()))return null;
         if(!"https".equals(u.getScheme())||!"coucou.local".equals(u.getHost()))return blocked();
         String path=u.getPath();if(path==null||path.contains("..")||path.contains("\\"))return blocked();
         if(path.startsWith("/podcast-file/")){String name=path.substring("/podcast-file/".length());if(!name.matches("[0-9]{1,16}\\.mp3"))return blocked();java.io.File file=new java.io.File(new java.io.File(getCacheDir(),"podcasts"),name);if(!file.isFile())return blocked();try{return new WebResourceResponse("audio/mpeg","",new java.io.FileInputStream(file));}catch(IOException e){return blocked();}}
@@ -80,6 +83,12 @@ public class MainActivity extends Activity {
     Intent intent=pendingCapture;pendingCapture=null;String action=intent.getAction();
     if("com.coucou.QUICK_NOTE".equals(action))web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture()",null);
     else if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(intent.getType())){String shared=intent.getStringExtra(Intent.EXTRA_TEXT);if(shared!=null)web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture("+JSONObject.quote(shared.substring(0,Math.min(shared.length(),10000)))+")",null);}
+  }
+  private static boolean allowedMusicHost(String host){
+    if(host==null)return false;host=host.toLowerCase(Locale.ROOT);
+    for(String suffix:new String[]{"itunes.apple.com","mzstatic.com","archive.org","audius.co","youtube-nocookie.com","ytimg.com","lrclib.net"})
+      if(host.equals(suffix)||host.endsWith("."+suffix))return true;
+    return false;
   }
   private WebResourceResponse blocked(){return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
   private void notice(String text){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.nativeNotice && window.nativeNotice("+JSONObject.quote(text)+")",null);});}
