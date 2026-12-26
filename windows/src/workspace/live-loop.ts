@@ -20,7 +20,7 @@ export interface LiveStep {
   detail: string;
   /** Risky steps never run without explicit per-step approval. */
   needsApproval: boolean;
-  status: 'pending' | 'done' | 'paused' | 'skipped' | 'cancelled';
+  status: 'pending' | 'running' | 'done' | 'paused' | 'skipped' | 'cancelled';
 }
 
 export interface LiveContext {
@@ -50,22 +50,28 @@ export function planIntent(raw: string, ctx: LiveContext = {}): LivePlan {
     return {intent, corrections: [], steps: [
       step(id, 'clarify', 'Say or type what you want done', 'Empty intent — nothing planned.')]};
   }
-  const lower = intent.toLowerCase();
-  const refersToContext = /\b(this|it|that)\b/.test(lower);
   const contextName = ctx.currentTitle?.trim();
 
-  // Chained clauses: "draft an email to Andrew and make the subject X"
-  const clauses = intent.split(/\s+(?:and then|then|and)\s+/i).filter(Boolean);
+  // Chained clauses split only where the next clause starts another
+  // supported action, so "note buy bread and milk" stays one capture.
+  const ACTION = '(?:draft|write|compose|send|delete|remove|erase|trash|move|reschedule|push|note|capture|remember|make|list|extract|transcribe)';
+  const clauses = intent
+    .split(new RegExp(`\\s+(?:and then|then|and)\\s+(?=${ACTION}\\b)`, 'i'))
+    .filter(Boolean);
   for (const clause of clauses) {
     const c = clause.toLowerCase();
+    const refersToContext = /\b(this|it|that)\b/.test(c);
     const to = clause.match(/\b(?:to|for)\s+([A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)?)/);
     const subject = clause.match(/\bsubject\s+(.+)$/i);
     if (/\b(send|email it|message)\b/.test(c) && /\bsend\b/.test(c)) {
       steps.push(step(id++, 'send-message', 'Send message',
         to ? `To ${to[1]} — pauses for your approval first.` : 'Pauses for your approval first.'));
     } else if (/\b(draft|write|compose)\b/.test(c) && /\b(email|message|mail)\b/.test(c)) {
+      const body = clause.match(/\b(?:saying|that|:)\s+(.+)$/i);
       steps.push(step(id++, 'draft-message', 'Draft message',
-        to ? `To ${to[1]}. Draft only — sending is a separate, approved step.` : 'Draft only — sending is a separate, approved step.'));
+        (to ? `To ${to[1]}. ` : '') +
+        (body ? `Draft: ${body[1].trim()} ` : '') +
+        'Draft only — sending is a separate, approved step.'));
     } else if (subject && steps.some((s) => s.kind === 'draft-message')) {
       const draft = steps.find((s) => s.kind === 'draft-message')!;
       draft.detail += ` Subject: ${subject[1].trim().replace(/\.$/, '')}.`;
@@ -84,9 +90,13 @@ export function planIntent(raw: string, ctx: LiveContext = {}): LivePlan {
       }
     } else if (/\b(list|ingredients|extract|transcribe)\b/.test(c)) {
       const items = extractList(ctx.currentText ?? '');
-      steps.push(step(id++, 'extract-list', 'Make a list',
-        items.length ? items.map((i) => `- ${i}`).join('\n')
-          : 'No source text in context yet — open or paste it, then re-plan.'));
+      if (items.length) {
+        steps.push(step(id++, 'extract-list', 'Make a list',
+          items.map((i) => `- ${i}`).join('\n')));
+      } else {
+        steps.push(step(id++, 'clarify', 'No source text for a list yet',
+          'Paste the source text in the panel, then re-plan. Nothing was extracted.'));
+      }
     } else if (/\b(note|capture|remember|remind me)\b/.test(c)) {
       steps.push(step(id++, 'capture-note', 'Capture note',
         clause.replace(/^(note|capture|remember that|remind me to)\s+/i, '')));
@@ -170,6 +180,7 @@ export async function runPlan(
       'extract-list': handlers.extractList,
     }[s.kind];
     if (!handler) { s.status = 'skipped'; continue; }
+    s.status = 'running';
     await handler(s.detail);
     s.status = 'done';
   }
