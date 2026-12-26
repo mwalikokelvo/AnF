@@ -55,13 +55,16 @@ export class AppFlowyManager {
     return { id: 'appflowy-default', name: 'Project Workspace', cards: [] };
   }
 
-  save(): void {
+  /** False when storage refused: callers must not claim it saved. */
+  save(): boolean {
+    let ok = true;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.db));
-    } catch {}
+    } catch { ok = false; }
     for (const l of this.listeners) {
       try { l(); } catch {}
     }
+    return ok;
   }
 
   subscribe(fn: () => void): () => void {
@@ -133,7 +136,7 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
 
   header.append(
     h('div', { class: 'appflowy-title-wrap' },
-      h('strong', { text: 'AppFlowy Workspace' }),
+      h('strong', { text: 'Local board' }),
       h('span', { class: 'badge quiet', text: 'Local only — not connected to AppFlowy' })
     ),
     h('div', { class: 'row' }, viewToggleBtn, addCardBtn, exportBtn)
@@ -271,10 +274,10 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
     const md = manager.exportMarkdownTable();
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const link = h('a', { href: url, download: `appflowy-database-${Date.now()}.md` }) as HTMLAnchorElement;
+    const link = h('a', { href: url, download: `local-board-${Date.now()}.md` }) as HTMLAnchorElement;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    notify?.('Exported AppFlowy relational database table.');
+    notify?.('Exported your local board table (.md). Nothing was sent to AppFlowy.');
   });
 
   addCardBtn.addEventListener('click', () => {
@@ -284,16 +287,17 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
     const tagsInput = prompt('Tags (comma-separated):') || '';
     const tags = tagsInput.split(',').map(t => t.trim()).filter(Boolean);
 
+    // No invented due date or priority claim: due stays empty until
+    // the user sets one; priority is the board's plain default.
     manager.addCard({
       title: title.trim(),
       description: desc.trim(),
       status: 'todo',
       priority: 'medium',
       tags,
-      dueDate: new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10),
     });
     render();
-    notify?.('Card added to AppFlowy board.');
+    notify?.('Card added to your local board.');
   });
 
   render();
@@ -303,13 +307,24 @@ export function createAppFlowyBoard(manager: AppFlowyManager, notify?: (msg: str
   return container;
 }
 
-const EXAMPLE_CARDS: readonly { id: string; title: string; status: TaskStatus }[] = [
-  { id: 'card-1', title: 'Architect offline-first studio pipeline', status: 'done' },
-  { id: 'card-2', title: 'Integrate Cap screen recording engine', status: 'in_progress' },
-  { id: 'card-3', title: 'Configure Cal.com appointment scheduler', status: 'todo' },
+const EXAMPLE_CARDS: readonly Omit<AppFlowyCard, 'createdAt' | 'updatedAt'>[] = [
+  { id: 'card-1', title: 'Architect offline-first studio pipeline', description: 'Ensure all media processing stays private and local on device.', status: 'done', priority: 'urgent', tags: ['architecture', 'security'], dueDate: '2026-11-15' },
+  { id: 'card-2', title: 'Integrate Cap screen recording engine', description: 'Embed WebM/MP4 recording studio directly in AnF.', status: 'in_progress', priority: 'high', tags: ['cap', 'video'], dueDate: '2026-11-18' },
+  { id: 'card-3', title: 'Configure Cal.com appointment scheduler', description: 'Design visual calendar and slot generator desk.', status: 'todo', priority: 'medium', tags: ['calcom', 'scheduling'], dueDate: '2026-11-20' },
 ];
 
-/** True only for an example card exactly as older builds seeded it. */
+/** True only for an example card exactly as older builds seeded it.
+ * Every content field must match (timestamps were relative at seed
+ * time, so they prove nothing): a card the user edited in any field,
+ * or moved and moved back, is theirs and stays. */
 export function isUntouchedExampleCard(c: AppFlowyCard): boolean {
-  return EXAMPLE_CARDS.some((e) => e.id === c?.id && e.title === c.title && e.status === c.status);
+  return EXAMPLE_CARDS.some((e) => e.id === c?.id
+    && e.title === c.title
+    && e.description === c.description
+    && e.status === c.status
+    && e.priority === c.priority
+    && e.dueDate === c.dueDate
+    && Array.isArray(c.tags)
+    && e.tags.length === c.tags.length
+    && e.tags.every((t, i) => t === c.tags[i]));
 }

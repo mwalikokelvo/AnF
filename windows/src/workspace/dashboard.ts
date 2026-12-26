@@ -42,6 +42,7 @@ export function createDashboard(a:Adapter){
     toggleView.textContent=kanbanMode?'List View':'Kanban Board';
   });
   let working=false,epoch=0,currentOpenTasks:{text:string;source:string}[]=[];
+  let allOpenTasks:{text:string;source:string;status:string}[]=[],allDoneTasks:{text:string;source:string}[]=[];
 
   const exportIcs=button('Export tasks (.ics)',()=>{
     if(!currentOpenTasks.length){state.textContent='No open tasks to export.';return;}
@@ -51,30 +52,27 @@ export function createDashboard(a:Adapter){
     const downloadLink=h('a',{href:url,download:'anf-tasks-'+new Date().toISOString().slice(0,10)+'.ics'});
     downloadLink.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
-    state.textContent=`Exported ${currentOpenTasks.length} tasks as iCalendar (.ics). Ready for Cal.com, Outlook, or Apple Calendar.`;
+    state.textContent=`Exported ${currentOpenTasks.length} of ${allOpenTasks.length} open tasks found in the drafts scanned, as iCalendar (.ics) — a file download only, nothing was sent or synced.`;
   });
 
   const exportBrag=button('Brag Doc',()=>{
-    const doneTasks: {text:string;source?:string}[] = [];
-    for(const card of Array.from(colDone.querySelectorAll('.kanban-card'))){
-      const t = card.querySelector('.kanban-card-title')?.textContent || '';
-      const s = card.querySelector('.kanban-card-source')?.textContent || '';
-      if(t) doneTasks.push({text:t, source:s});
-    }
-    if (!doneTasks.length && !currentOpenTasks.length) {
-      state.textContent = 'Nothing to export yet — no completed or open tasks in your drafts. No example accomplishments are invented.';
+    // Full lists from the scan, not the capped kanban cards on screen.
+    const doneTasks = allDoneTasks;
+    const inProgress = allOpenTasks.filter(t => t.status === 'in-progress');
+    if (!doneTasks.length && !inProgress.length) {
+      state.textContent = 'Nothing to export yet — no completed or in-progress tasks in the drafts scanned. No example accomplishments are invented.';
       return;
     }
     const doc = buildBragDocument({
       completedTasks: doneTasks,
-      inProgressTasks: currentOpenTasks.map(t => ({text:t.text, source:t.source})),
+      inProgressTasks: inProgress.map(t => ({text:t.text, source:t.source})),
     });
     const blob=new Blob([doc],{type:'text/markdown;charset=utf-8'});
     const url=URL.createObjectURL(blob);
     const link=h('a',{href:url,download:'brag-document-'+new Date().toISOString().slice(0,10)+'.md'});
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
-    state.textContent='Generated Brag Document. Ready for engineering reviews.';
+    state.textContent=`Generated Brag Document from ${doneTasks.length} completed and ${inProgress.length} in-progress task(s) in the drafts scanned.`;
   });
 
   // --- Pomodoro Focus Widget ---
@@ -165,11 +163,13 @@ export function createDashboard(a:Adapter){
       }
       const report = auditVaultHealth(notes);
       lastVaultReport = report;
-      vaultScoreBadge.textContent = `Score: ${report.healthScore}/100`;
+      vaultScoreBadge.textContent = report.totalNotes ? `Score: ${report.healthScore}/100` : 'No notes — no score';
       vaultScoreBadge.setAttribute('data-score', String(report.healthScore));
-      vaultSummaryText.textContent = `${report.totalNotes} notes, ${report.totalWikilinks} links · ${report.brokenLinks.length} broken links · ${report.orphanNotes.length} orphans · density ${(report.graphDensity * 100).toFixed(1)}%`;
+      vaultSummaryText.textContent = report.totalNotes
+        ? `${report.totalNotes} notes, ${report.totalWikilinks} links · ${report.brokenLinks.length} broken links · ${report.orphanNotes.length} orphans · density ${(report.graphDensity * 100).toFixed(1)}%`
+        : 'No notes to audit yet — an empty vault earns no score.';
       exportVaultReportBtn.hidden = false;
-      a.notify(`Vault Audit complete: ${report.healthScore}/100 health score.`);
+      a.notify(report.totalNotes ? `Vault Audit complete: ${report.healthScore}/100 health score.` : 'Vault audit: no notes yet, no score.');
     } catch (e) {
       vaultSummaryText.textContent = 'Vault audit error: ' + String(e);
     } finally {
@@ -402,7 +402,7 @@ export function createDashboard(a:Adapter){
 
   // --- Chatwoot Community & Support Modal ---
   function openChatwootModal() {
-    const dialog = h('dialog', {class:'music-dialog chatwoot-dialog', 'aria-label':'Chatwoot Support Inbox'});
+    const dialog = h('dialog', {class:'music-dialog chatwoot-dialog', 'aria-label':'Local support inbox (not connected to Chatwoot)'});
     const cw = new ChatwootInboxManager();
     let currentFilter: ConversationStatus | undefined = undefined;
 
@@ -445,10 +445,10 @@ export function createDashboard(a:Adapter){
         const md = cw.exportToMarkdown(id);
         const blob = new Blob([md], {type:'text/markdown;charset=utf-8'});
         const url = URL.createObjectURL(blob);
-        const link = h('a', {href:url, download:`chatwoot-${c.id}.md`});
+        const link = h('a', {href:url, download:`local-support-${c.id}.md`});
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
-        a.notify('Exported support thread to Markdown.');
+        a.notify('Exported local support thread to Markdown. Nothing was sent.');
       });
 
       const resolveBtn = button(c.status === 'resolved' ? 'Re-open' : 'Mark Resolved', () => {
@@ -466,8 +466,8 @@ export function createDashboard(a:Adapter){
         msgsDiv.append(msgDiv);
       }
 
-      const replyInput = h('input', {type:'text', placeholder:'Type reply as Maintainer…', class:'chatwoot-reply-input'}) as HTMLInputElement;
-      const sendReplyBtn = button('Reply', () => {
+      const replyInput = h('input', {type:'text', placeholder:'Add a local reply note (not sent to the contact)…', class:'chatwoot-reply-input'}) as HTMLInputElement;
+      const sendReplyBtn = button('Add local reply (not sent)', () => {
         const val = replyInput.value.trim();
         if (!val) return;
         cw.replyToConversation(id, val);
@@ -482,7 +482,7 @@ export function createDashboard(a:Adapter){
       threadView.append(
         h('div', {class:'row'}, backBtn, resolveBtn, exportThreadBtn),
         h('h3', {text: c.subject}),
-        h('p', {class:'hint', text: `From: ${c.contactName} (${c.contactEmail || 'anonymous'}) · Status: ${c.status}`}),
+        h('p', {class:'hint', text: `From: ${c.contactName || '(no name recorded)'}${c.contactEmail ? ` (${c.contactEmail})` : ''} · Status: ${c.status} · Local only — replies here are notes on this device, never sent`}),
         msgsDiv,
         h('div', {class:'row chatwoot-reply-row'}, replyInput, sendReplyBtn)
       );
@@ -511,7 +511,7 @@ export function createDashboard(a:Adapter){
 
   // --- AppFlowy Workspace Modal ---
   function openAppFlowyModal() {
-    const dialog = h('dialog', {class:'music-dialog appflowy-dialog', 'aria-label':'AppFlowy Workspace'});
+    const dialog = h('dialog', {class:'music-dialog appflowy-dialog', 'aria-label':'Local board (not connected to AppFlowy)'});
     const mgr = new AppFlowyManager();
     const board = createAppFlowyBoard(mgr, a.notify);
     const closeDialog = button('Close', () => { dialog.close(); dialog.remove(); });
@@ -526,7 +526,7 @@ export function createDashboard(a:Adapter){
 
   // --- Cal.com Scheduling Desk Modal ---
   function openCalDeskModal() {
-    const dialog = h('dialog', {class:'music-dialog caldesk-dialog', 'aria-label':'Cal.com Scheduling Desk'});
+    const dialog = h('dialog', {class:'music-dialog caldesk-dialog', 'aria-label':'Local scheduling desk (not connected to Cal.com)'});
     const mgr = new CalDeskManager();
     const desk = createCalDeskPanel(mgr, a.notify);
     const closeDialog = button('Close', () => { dialog.close(); dialog.remove(); });
@@ -558,10 +558,15 @@ export function createDashboard(a:Adapter){
   // --- Productivity & Companion Studio Card ---
   const launchSwarm = button('Swarm Review', async () => {
     const cur = a.current();
+    const context = cur.draft || scratch.value;
+    if (!cur.name || !context.trim()) {
+      a.notify('Open or write a draft first — the swarm simulation reviews your own words, and no topic or context is invented for it.');
+      return;
+    }
     const { openSwarmDialog } = await import('./swarm-dialog');
     openSwarmDialog({
-      topic: cur.name || 'Workspace Strategy',
-      context: cur.draft || scratch.value || 'Local offline architecture with zero telemetry, privacy, and simplicity.',
+      topic: cur.name,
+      context,
       onAppend: (md) => {
         void a.capture('\n\n' + md).then(() => a.notify('Swarm review appended to daily note.'));
       },
@@ -586,7 +591,8 @@ export function createDashboard(a:Adapter){
       notes.push({id:p.id,name:p.name,draft:p.draft,sources:(p.sources||[]).map(s=>({name:s.name}))});
     }
     if(!notes.some(n=>n.id===current.id))notes.unshift({id:current.id,name:current.name,draft:current.draft,sources:(current.sources||[]).map(s=>({name:s.name}))});
-    return notes;
+    // Honest coverage: panels say when only the first 200 were scanned.
+    return {notes,totalNotes:Math.max(entries.length,notes.length)};
   };
   const root=h('div',{class:'dashboard'},
     h('div',{class:'dashboard-heading'},
@@ -615,22 +621,22 @@ export function createDashboard(a:Adapter){
   );
 
   async function refresh(){const request=++epoch;const current=a.current(),source=current.sources[0];jump.replaceChildren(h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'READING'}),h('h3',{text:source?.name||'No document open'}),source?h('progress',{max:Math.max(1,source.text.length),value:source.reading?.offset||0,'aria-label':'Saved reading progress'}):h('p',{text:'Add a document in Documents.'}),...(source?[button('Resume reading',()=>a.read(source))]:[])),h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'WRITING'}),h('h3',{text:current.name}),h('p',{class:'draft-snippet',text:current.draft.slice(0,180).replace(/^#{1,6} /gm,'').replace(/\*\*/g,'')||'Empty draft'}),button('Continue writing',a.write)));
-    taskCount.textContent='Reading saved drafts…';tasks.replaceChildren();currentOpenTasks=[];let count=0,scanned=0;const daily=new Map<string,Record<string,boolean>>();
+    taskCount.textContent='Reading saved drafts…';tasks.replaceChildren();currentOpenTasks=[];allOpenTasks=[];allDoneTasks=[];let count=0,scanned=0;const daily=new Map<string,Record<string,boolean>>();
     const cardsTodo=colTodo.querySelector('.kanban-cards')!,cardsProgress=colProgress.querySelector('.kanban-cards')!,cardsDone=colDone.querySelector('.kanban-cards')!;
     cardsTodo.replaceChildren();cardsProgress.replaceChildren();cardsDone.replaceChildren();
     let todoN=0,progressN=0,doneN=0;
     try{const entries=await a.list();for(const entry of entries.slice(0,200)){if(request!==epoch)return;const p=entry.id===current.id?current:await a.load(entry.id);scanned++;if(p.name.startsWith('Daily · '))daily.set(p.name,habitState(p.draft));
       for(const task of draftTasks(p.draft)){
         if(task.status==='todo'){
-          todoN++;
+          todoN++;allOpenTasks.push({text:task.text,source:p.name,status:task.status});
           if(count<200){currentOpenTasks.push({text:task.text,source:p.name});const row=button(task.text+' — '+p.name,()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));});row.className='dashboard-task';tasks.append(row);count++;}
           if(cardsTodo.childNodes.length<40){const card=h('article',{class:'kanban-card',onclick:()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));}},h('span',{class:'kanban-card-title',text:task.text}),h('span',{class:'kanban-card-source',text:p.name}));cardsTodo.append(card);}
         }else if(task.status==='in-progress'){
-          progressN++;
+          progressN++;allOpenTasks.push({text:task.text,source:p.name,status:task.status});
           if(count<200){currentOpenTasks.push({text:task.text,source:p.name});const row=button('⏳ '+task.text+' — '+p.name,()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));});row.className='dashboard-task';tasks.append(row);count++;}
           if(cardsProgress.childNodes.length<40){const card=h('article',{class:'kanban-card',onclick:()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));}},h('span',{class:'kanban-card-title',text:task.text}),h('span',{class:'kanban-card-source',text:p.name}));cardsProgress.append(card);}
         }else if(task.status==='done'){
-          doneN++;
+          doneN++;allDoneTasks.push({text:task.text,source:p.name});
           if(cardsDone.childNodes.length<30){const card=h('article',{class:'kanban-card kanban-card-done',onclick:()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));}},h('span',{class:'kanban-card-title',text:task.text}),h('span',{class:'kanban-card-source',text:p.name}));cardsDone.append(card);}
         }
       }
@@ -639,7 +645,7 @@ export function createDashboard(a:Adapter){
     colProgress.querySelector('.kanban-badge')!.textContent=String(progressN);
     colDone.querySelector('.kanban-badge')!.textContent=String(doneN);
     if(request===epoch){habits.replaceChildren();for(let ago=6;ago>=0;ago--){const date=new Date();date.setDate(date.getDate()-ago);const name=dayName(date),state=daily.get(name)||{},column=h('div',{},h('span',{text:date.toLocaleDateString(undefined,{weekday:'short'})}));for(const key of ['read','write','reflect']){const input=h('input',{type:'checkbox','aria-label':key+' '+name});input.checked=!!state[key];input.disabled=ago!==0;input.addEventListener('change',()=>{if(!a.allowed()){input.checked=!input.checked;return;}input.disabled=true;void a.capture('- ['+(input.checked?'x':' ')+'] #habit/'+key).then(()=>refresh()).catch(e=>{input.checked=!input.checked;input.disabled=false;a.notify(String(e));});});column.append(h('label',{},input,key));}habits.append(column);}}
-    if(request===epoch)taskCount.textContent=`${count}${count===200?'+':''} open tasks · ${scanned} of ${entries.length} drafts checked. Select a task to edit its source.`;
+    if(request===epoch)taskCount.textContent=`${allOpenTasks.length} open tasks in the drafts scanned (showing ${count}) · ${scanned} of ${entries.length} drafts checked${entries.length>scanned?' — coverage incomplete, the rest were not scanned':''}. Kanban cards are capped per column; badges show the scanned totals. Select a task to edit its source.`;
     }catch(e){if(request===epoch){habits.replaceChildren();for(let ago=6;ago>=0;ago--){const date=new Date();date.setDate(date.getDate()-ago);const name=dayName(date),state=daily.get(name)||{},column=h('div',{},h('span',{text:date.toLocaleDateString(undefined,{weekday:'short'})}));for(const key of ['read','write','reflect']){const input=h('input',{type:'checkbox','aria-label':key+' '+name});input.checked=!!state[key];input.disabled=ago!==0;input.addEventListener('change',()=>{if(!a.allowed()){input.checked=!input.checked;return;}input.disabled=true;void a.capture('- ['+(input.checked?'x':' ')+'] #habit/'+key).then(()=>refresh()).catch(e=>{input.checked=!input.checked;input.disabled=false;a.notify(String(e));});});column.append(h('label',{},input,key));}habits.append(column);}}
     if(request===epoch)taskCount.textContent='Could not load tasks: '+String(e);}
   }

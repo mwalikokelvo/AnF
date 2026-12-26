@@ -9,7 +9,7 @@
  */
 import { h } from '../views/dom';
 import {
-  EXAMPLE_BANNER, localNotesSummary, recordsFromLocalNotes, type LocalNote,
+  EXAMPLE_BANNER, localNotesSummary, scanLocalNotes, type LocalNotesLoad,
 } from './local-notes';
 import {
   DEFAULT_RULES, WATCH_DESK_LIMITS, approveAction, connectorRegistryLines,
@@ -21,12 +21,13 @@ import {
 export function createWatchDeskPanel(
   save: (md: string) => Promise<void>,
   notify: (t: string) => void,
-  loadLocalNotes: () => Promise<LocalNote[]> = async () => [],
+  loadLocalNotes: () => Promise<LocalNotesLoad> = async () => [],
 ) {
   let now = new Date().toISOString();
   let records: WatchRecord[] = [];
   let findings: Finding[] = [];
   let example = false;
+  let runGeneration = 0;
   let summary: string[] = [
     'No records scanned yet. Run the watchers to compute a digest from your local notes.',
   ];
@@ -81,7 +82,7 @@ export function createWatchDeskPanel(
   // Local-note findings are partied to their note, not a person, so the
   // draft must not greet the note by name.
   const draftFor = (f: Finding) => f.connectorId === 'local-notes'
-    ? `Following up on “${f.title}” (from your note “${f.party}”). ${f.why} Next step: [what you will do], by [when]. ${rules.voice.signOff}`
+    ? `Following up on “${f.title}” (from your note “${f.party}”). ${f.why} Next step: [what you will do], by [when].${rules.voice.signOff ? ` ${rules.voice.signOff}` : ''}`
     : draftFollowUp(f, rules.voice);
 
   const showFindings = () => {
@@ -95,13 +96,30 @@ export function createWatchDeskPanel(
 
   const runWatchers = async () => {
     now = new Date().toISOString();
-    if (example) {
+    const generation = ++runGeneration;
+    const mode = example;
+    let coverageNote = '';
+    if (mode) {
       records = exampleRecords(now);
       summary = ['Example records only — your notes were not scanned in example mode.'];
     } else {
-      const notes = await loadLocalNotes();
-      records = recordsFromLocalNotes(notes, now);
+      const loaded = await loadLocalNotes();
+      // Mode toggled (or a newer run started) while loading: discard,
+      // so real findings are never labelled example or vice versa.
+      if (generation !== runGeneration || mode !== example) return;
+      const notes = Array.isArray(loaded) ? loaded : loaded.notes;
+      const totalNotes = Array.isArray(loaded) ? notes.length : loaded.totalNotes;
+      const scan = scanLocalNotes(notes, now);
+      records = scan.items;
       summary = localNotesSummary(notes, records);
+      if (totalNotes > notes.length) {
+        summary.push(`Coverage incomplete: only the first ${notes.length} of ${totalNotes} notes were passed in; the rest were not scanned.`);
+        coverageNote = ` Coverage incomplete: ${notes.length} of ${totalNotes} notes scanned.`;
+      }
+      if (scan.truncated) {
+        summary.push(`Coverage incomplete: ${scan.totalFound} records found, showing the ${records.length} most urgent; the rest are not in this digest.`);
+        coverageNote += ` ${scan.totalFound} records found, ${records.length} shown.`;
+      }
     }
     findings = detectForgotten(records, now, undefined, rules.suppressions);
     showFindings();
@@ -111,14 +129,15 @@ export function createWatchDeskPanel(
     render(example
       ? `${findings.length} example finding(s). Example data — not connected, not yours. Turn the toggle off for your local notes.`
       : findings.length
-        ? `${findings.length} finding(s) from your local notes. Draft for the top item is below — edit it, then approve that exact text. Nothing sends from this panel.`
-        : 'Nothing needs you in the local notes scanned. No example records are shown in their place.');
+        ? `${findings.length} finding(s) from your local notes.${coverageNote} Draft for the top item is below — edit it, then approve that exact text. Nothing sends from this panel.`
+        : `Nothing needs you in the local notes scanned.${coverageNote} No example records are shown in their place.`);
   };
 
   const run = h('button', { text: 'Run watchers on my local notes', type: 'button', onclick: () => {
     void runWatchers().catch((e) => { status.textContent = String(e); });
   } });
   exampleToggle.addEventListener('change', () => {
+    runGeneration++; // invalidate any in-flight scan from the other mode
     example = exampleToggle.checked;
     records = [];
     findings = [];
@@ -159,12 +178,12 @@ export function createWatchDeskPanel(
     const firedAt = new Date().toISOString();
     const firedNow = evaluateJobs([job], findings, records, firedAt, lastRuns);
     if (firedNow.length) lastRuns[job.id] = firedNow[0].handledIds ? firedNow[0].handledIds.join(',') : firedAt;
-    render(`Job added: ${job.name} (autonomy: ${job.autonomy}). Jobs are evaluated whenever watchers run in this panel${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}; sends still need your approval and a real connection.`);
+    render(`Job added for this session only: ${job.name} (autonomy: ${job.autonomy}). It is checked only when you run the watchers in this panel — nothing runs on a schedule, it is not saved, and nothing is sent${firedNow.length ? ` — firing now: ${firedNow[0].report}` : ''}.`);
   } });
-  const rulesBtn = h('button', { text: 'Save voice rules', type: 'button', onclick: () => {
-    rules.voice.signOff = signOffBox.value.trim() || rules.voice.signOff;
+  const rulesBtn = h('button', { text: 'Use voice rules this session', type: 'button', onclick: () => {
+    rules.voice.signOff = signOffBox.value.trim();
     rules.voice.avoidWords = avoidBox.value.split(',').map((w: string) => w.trim()).filter(Boolean);
-    render(`Voice rules saved: sign-off "${rules.voice.signOff}"${rules.voice.avoidWords.length ? `, avoid ${rules.voice.avoidWords.join(', ')}` : ''}. Next drafts use them.`);
+    render(`Voice rules for this session only (not saved): sign-off ${rules.voice.signOff ? `"${rules.voice.signOff}"` : 'none — drafts add none'}${rules.voice.avoidWords.length ? `, avoid ${rules.voice.avoidWords.join(', ')}` : ''}. Next drafts here use them.`);
   } });
   const suppressBtn = h('button', { text: 'Stop bringing selected up', type: 'button', onclick: () => {
     if (!pick.value) { render('Run the watchers and select a finding first.'); return; }
@@ -172,7 +191,7 @@ export function createWatchDeskPanel(
     const suppressedId = pick.value;
     findings = findings.filter((f) => f.recordId !== suppressedId);
     showFindings();
-    render(`Suppressed ${suppressedId}; watchers will skip it from now on.`);
+    render('Suppressed for this panel session only (not saved); watchers here skip it until you reload.');
   } });
   const saveBtn = h('button', { text: 'Save watch-desk receipt to today’s log', type: 'button', onclick: () => {
     if (out.hidden || !out.textContent) { render('Run the watchers first — receipt shown above.'); return; }

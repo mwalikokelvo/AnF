@@ -81,19 +81,16 @@ tags:
 
 # ${docTitle}
 
-> **Impact Summary:** Shipped **${totalCompleted}** completed deliverables across features, architecture, and standards.  
-> **Author:** ${input.author || 'Senior Software Engineer'}  
-> **Generated:** ${dateStr} (via AnF / Latent-Spaces Brag Engine)
-
-## Executive Summary
-This document synthesizes key engineering outcomes, shipped user-facing capabilities, architectural hardenings, and quality metrics achieved during this delivery window.
+> **Summary:** **${totalCompleted}** completed item(s) listed below, from the tasks passed in — nothing here claims they shipped.${input.author ? `  
+> **Author:** ${input.author}` : ''}  
+> **Generated:** ${dateStr} locally in AnF from your own task lists.
 `;
 
   const sections: string[] = [frontmatter];
 
   // Shipped features
   if (categories.Feature.length > 0) {
-    sections.push(`## Shipped Features & User Capabilities (${categories.Feature.length})\n` +
+    sections.push(`## Features & User Capabilities (${categories.Feature.length})\n` +
       categories.Feature.map(t => `- [x] **${t.text}**${t.source ? ` *(Source: ${t.source})*` : ''}`).join('\n')
     );
   }
@@ -113,11 +110,18 @@ This document synthesizes key engineering outcomes, shipped user-facing capabili
   }
 
   // Quality & Testing
-  if (categories.Quality.length > 0 || input.qualityMetrics) {
+  const qm = input.qualityMetrics;
+  const metricParts = qm ? [
+    ...(qm.unitTestsPassing !== undefined ? [`${qm.unitTestsPassing} unit tests passing${qm.testSuites !== undefined ? ` (${qm.testSuites} suites)` : ''}`] : []),
+    ...(qm.e2eTestsPassing !== undefined ? [`${qm.e2eTestsPassing} E2E tests passing`] : []),
+    ...(qm.regressionGatesPassing !== undefined ? [`${qm.regressionGatesPassing} release checks passing`] : []),
+    ...(qm.bundleBuildTime ? [`Build: ${qm.bundleBuildTime}`] : []),
+  ] : [];
+  if (categories.Quality.length > 0 || metricParts.length > 0) {
     let qualStr = `## Quality, Testing & Reliability (${categories.Quality.length})\n`;
-    if (input.qualityMetrics) {
-      const qm = input.qualityMetrics;
-      qualStr += `> **Automated Gates:** ${qm.unitTestsPassing || '100%'} unit tests passing (${qm.testSuites || 'all'} suites) · ${qm.e2eTestsPassing || '100%'} E2E tests · ${qm.regressionGatesPassing || 11}/11 release checks · Build: ${qm.bundleBuildTime || 'clean'}\n\n`;
+    // Only metrics actually passed in are printed; none are defaulted.
+    if (metricParts.length > 0) {
+      qualStr += `> **Automated Gates (as recorded by you):** ${metricParts.join(' · ')}\n\n`;
     }
     if (categories.Quality.length > 0) {
       qualStr += categories.Quality.map(t => `- [x] ${t.text}${t.source ? ` *(Source: ${t.source})*` : ''}`).join('\n');

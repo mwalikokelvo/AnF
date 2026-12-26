@@ -56,7 +56,8 @@ describe('Latent-Spaces Brag Document Generator', () => {
     assert.ok(doc.includes('completed_items: 4'));
     assert.ok(doc.includes('tags:\n  - brag\n  - accomplishments'));
     assert.ok(doc.includes('# Q4 Core Platform Accomplishments'));
-    assert.ok(doc.includes('## Shipped Features & User Capabilities (1)'));
+    assert.ok(doc.includes('## Features & User Capabilities (1)'));
+    assert.ok(!doc.includes('Shipped **'));
     assert.ok(doc.includes('## Architectural & Core Engine Improvements (1)'));
     assert.ok(doc.includes('## Open Standards & Data Portability (1)'));
     assert.ok(doc.includes('## Quality, Testing & Reliability (1)'));
@@ -71,5 +72,14 @@ describe('Latent-Spaces Brag Document Generator', () => {
     assert.ok(doc.startsWith('---'));
     assert.ok(doc.includes('completed_items: 0'));
     assert.ok(doc.includes('# Engineering Accomplishments'));
+    // No invented author, shipped claim or quality metrics.
+    assert.ok(!doc.includes('Senior Software Engineer'));
+    assert.ok(!doc.includes('100%'));
+    assert.ok(!doc.includes('11/11'));
+    const partial = buildBragDocument({ completedTasks: [], qualityMetrics: {} });
+    assert.ok(!partial.includes('Automated Gates'));
+    const one = buildBragDocument({ completedTasks: [], qualityMetrics: { unitTestsPassing: 12 } });
+    assert.ok(one.includes('12 unit tests passing'));
+    assert.ok(!one.includes('E2E'));
   });
 });

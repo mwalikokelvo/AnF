@@ -1,23 +1,24 @@
 /**
  * Support Operations Agent
  * Triages conversations passed in from the local support inbox,
- * auto-resolves common issues, surfaces critical escalations.
+ * drafts canned replies for common issues, surfaces escalations.
+ * Drafts are never sent and nothing is marked resolved here — a
+ * person reviews, sends (elsewhere) and resolves.
  * Not connected to any support service: with no conversations passed
  * in it reports an honest empty inbox, and metrics it cannot measure
  * (response time without replies, satisfaction) stay null/unknown
  * instead of invented numbers.
  */
-import {
-  type ChatwootConversation,
-  type ConversationStatus,
-} from '../../chatwoot-inbox';
+import type { ChatwootConversation } from '../../chatwoot-inbox';
 
 export interface SupportSummary {
   total: number;
   open: number;
   pending: number;
   resolved: number;
-  autoResolved: number;         // Auto-resolved in this session
+  /** Canned reply drafts prepared this session. None was sent and
+   * no conversation was resolved by preparing one. */
+  autoResolved: number;
   /** Measured from contact→agent timestamps, or null when unmeasured. */
   avgResponseTimeMinutes: number | null;
   criticalEscalations: Array<{ id: string; subject: string; reason: string }>;
@@ -32,7 +33,7 @@ export interface SupportBriefing {
   recommendation: string;
 }
 
-/** Patterns that Kevo can auto-resolve with a canned reply. */
+/** Patterns with a canned reply draft a person can review and send. */
 const AUTO_RESOLVE_PATTERNS: Array<{ pattern: RegExp; reply: string }> = [
   {
     pattern: /how.*(cancel|unsubscribe|refund)/i,
@@ -73,24 +74,24 @@ export class SupportOperationsAgent {
   }
 
   /**
-   * Run auto-triage: scan open conversations, attempt auto-resolution.
-   * Returns the number of conversations auto-resolved.
+   * Run auto-triage: scan open conversations and prepare canned reply
+   * drafts. Returns how many drafts were prepared. Nothing is sent
+   * and no conversation changes status.
    */
   autoTriage(): number {
-    let resolved = 0;
+    let drafted = 0;
     for (const conv of this.conversations) {
       if (conv.status !== 'open') continue;
       const lastMsg = conv.messages[conv.messages.length - 1];
       if (!lastMsg || lastMsg.sender !== 'contact') continue;
       const reply = matchAutoResolve(lastMsg.text);
-      if (reply) {
+      if (reply && !this.autoReplies.has(conv.id)) {
         this.autoReplies.set(conv.id, reply);
-        (conv as any).status = 'resolved' as ConversationStatus;
-        resolved++;
+        drafted++;
         this.autoResolvedCount++;
       }
     }
-    return resolved;
+    return drafted;
   }
 
   getAutoReply(convId: string): string | undefined {
@@ -147,7 +148,7 @@ export class SupportOperationsAgent {
     const summary = this.getSummary();
     const topIssues = this.getTopIssues();
     return {
-      greeting: `Support ops here. I resolved ${autoResolved} automatically. ${summary.open} conversations still open.`,
+      greeting: `Support ops here. I drafted ${autoResolved} canned repl${autoResolved === 1 ? 'y' : 'ies'} for your review — none sent, none resolved. ${summary.open} conversations still open.`,
       summary,
       topIssues,
       recommendation: summary.criticalEscalations.length > 0
@@ -168,7 +169,7 @@ export class SupportOperationsAgent {
       </div>
       <div class="agent-body">
         <div class="agent-metric"><span>Open</span><strong>${summary.open}</strong></div>
-        <div class="agent-metric"><span>Auto-resolved</span><strong>${summary.autoResolved}</strong></div>
+        <div class="agent-metric"><span>Reply drafts (unsent)</span><strong>${summary.autoResolved}</strong></div>
         <div class="agent-metric"><span>CSAT</span><strong>${summary.satisfactionScore === null ? 'not measured' : `${summary.satisfactionScore}/5`}</strong></div>
       </div>
     `;

@@ -45,7 +45,7 @@ export interface BudgetState {
   paused: PauseReason | null;
 }
 
-export function initialBudget(monthlyCapCents = 100): BudgetState {
+export function initialBudget(monthlyCapCents = 0): BudgetState {
   return {
     enabled: false, // off by default, always
     consent: null,
@@ -58,7 +58,7 @@ export function initialBudget(monthlyCapCents = 100): BudgetState {
 }
 
 function clampCap(cents: number): number {
-  if (!Number.isFinite(cents)) return 100;
+  if (!Number.isFinite(cents)) return 0; // no cap is invented
   return Math.min(100_000, Math.max(0, Math.floor(cents)));
 }
 

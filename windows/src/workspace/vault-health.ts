@@ -142,7 +142,8 @@ export function auditVaultHealth(notes: KnowledgeNote[]): VaultHealthReport {
   // Compute Health Score (0-100)
   // Penalize broken links (-5 per broken link, max -40)
   // Penalize orphan note ratio (-30 * (orphan / total))
-  let score = 100;
+  // An empty vault has no score to earn: 0 notes is not 100/100.
+  let score = 0;
   if (notes.length > 0) {
     const brokenPenalty = Math.min(40, brokenLinks.length * 5);
     const orphanPenalty = Math.min(30, Math.round((orphanNotes.length / notes.length) * 30));

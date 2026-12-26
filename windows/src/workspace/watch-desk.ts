@@ -152,6 +152,9 @@ export interface WatchRecord {
   updatedAt: string;
   /** ISO instant something is due (payment, reply, renewal, event start). */
   dueAt?: string;
+  /** dueAt is a calendar date only: it is due through that whole day,
+   * never overdue during it. */
+  dueDateOnly?: boolean;
   /** ISO instant an event ends (conflict detection). */
   endsAt?: string;
   amountCents?: number;
@@ -243,7 +246,11 @@ export function detectForgotten(
   for (const r of records) {
     if (r.status === 'done' || r.status === 'paid' || r.status === 'cancelled') continue;
     const age = daysBetween(Date.parse(r.updatedAt), now);
-    const dueIn = r.dueAt ? daysBetween(now, Date.parse(r.dueAt)) : undefined;
+    const dueIn = !r.dueAt ? undefined
+      : r.dueDateOnly
+        ? Math.round((Date.parse(`${r.dueAt.slice(0, 10)}T00:00:00Z`)
+            - Date.parse(`${nowIso.slice(0, 10)}T00:00:00Z`)) / DAY)
+        : daysBetween(now, Date.parse(r.dueAt));
     switch (r.kind) {
       case 'thread':
         if (r.status === 'waiting-on-me' && age >= thresholds.unansweredDays)
@@ -354,7 +361,8 @@ export interface VoiceProfile {
 }
 
 export const DEFAULT_VOICE: VoiceProfile = {
-  formality: 'warm', signOff: 'Thank you', avoidWords: [], maxSentences: 4,
+  // No prefilled sign-off: drafts carry one only if the user typed it.
+  formality: 'warm', signOff: '', avoidWords: [], maxSentences: 4,
 };
 
 export type CadenceStage = 'first' | 'nudge' | 'close-loop';
@@ -383,7 +391,7 @@ export function draftFollowUp(f: Finding, voice: VoiceProfile = DEFAULT_VOICE): 
     'nudge': `Checking in again on ${f.title.toLowerCase()}. ${ctx} A short reply is plenty — even just where things stand.`,
     'close-loop': `Last check-in from me on ${f.title.toLowerCase()}. ${ctx} Should I close this out, or is it still live on your side?`,
   };
-  let text = `${greet}\n\n${body[stage]}\n\n${voice.signOff}`;
+  let text = `${greet}\n\n${body[stage]}${voice.signOff ? `\n\n${voice.signOff}` : ''}`;
   for (const w of voice.avoidWords) {
     if (w) text = text.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '').replace(/ {2,}/g, ' ');
   }
@@ -553,10 +561,10 @@ export function evaluateJobs(
       const fresh = matching.filter((m) => !handled.has(m.id));
       if (fresh.length) out.push({
         job, handledIds: matching.map((m) => m.id),
-        report: `${job.name}: ${fresh.map((m) => m.label).join('; ')}. Autonomy ${job.autonomy} — sends still need approval unless you set otherwise.`,
+        report: `${job.name}: ${fresh.map((m) => m.label).join('; ')}. Report only — nothing was sent, and no connection exists to send with.`,
       });
     } else if (jobDue(job, nowIso, lastRuns[job.id])) {
-      out.push({ job, report: `${job.name}: ${findings.length} finding(s) waiting; top: ${findings[0]?.title ?? 'none'}. Autonomy ${job.autonomy} — sends still need approval unless you set otherwise.` });
+      out.push({ job, report: `${job.name}: ${findings.length} finding(s) waiting; top: ${findings[0]?.title ?? 'none'}. Report only — nothing was sent.` });
     }
   }
   return out;
@@ -669,7 +677,7 @@ export const DEFAULT_RULES: StandingRules = {
 /** Editable memory surface: what AnF learned, in plain lines. */
 export function standingRulesLines(rules: StandingRules): string[] {
   return [
-    `Voice: ${rules.voice.formality}, sign-off "${rules.voice.signOff}", max ${rules.voice.maxSentences} sentences` +
+    `Voice: ${rules.voice.formality}, sign-off ${rules.voice.signOff ? `"${rules.voice.signOff}"` : 'not set (none is added for you)'}, max ${rules.voice.maxSentences} sentences` +
       (rules.voice.avoidWords.length ? `, avoid: ${rules.voice.avoidWords.join(', ')}` : ''),
     `Suppressed (stop bringing up): ${rules.suppressions.length ? rules.suppressions.join(', ') : 'none'}`,
     `Source precedence: ${rules.sourcePrecedence.length ? rules.sourcePrecedence.join(' · ') : 'none set'}`,
@@ -707,8 +715,9 @@ export function watchDeskReceipt(
   if (digest.partialNote) lines.push(digest.partialNote);
   lines.push('', '### Watcher jobs');
   lines.push(...(jobs.length
-    ? jobs.map((j) => `- ${j.name} — ${j.eventRule ? `when ${j.eventRule}` : `${j.weekdays.length ? j.weekdays.join('/') : 'daily'} ${j.time}`} · autonomy: ${j.autonomy} · ${j.enabled ? 'on' : 'off'}`)
-    : ['No jobs set. Example: "Monday 08:00 unanswered list".']));
+    ? [...jobs.map((j) => `- ${j.name} — ${j.eventRule ? `when ${j.eventRule}` : `${j.weekdays.length ? j.weekdays.join('/') : 'daily'} ${j.time}`} · autonomy: ${j.autonomy}`),
+      'Jobs live in this panel session only and are checked only when you run the watchers here. Nothing runs on a schedule and nothing is sent.']
+    : ['No jobs set in this session. Example: "Monday 08:00 unanswered list".']));
   lines.push('', `Findings: ${findings.length}. Nothing was sent; drafts wait for your approval.`);
   return lines.join('\n');
 }

@@ -21,11 +21,11 @@ export function createResearchLoopPanel(
   const out = h('pre', { class: 'review-output research-loop-output', hidden: true });
 
   const maxIter = h('input', {
-    type: 'number', min: 1, max: 20, value: 5, class: 'review-input',
+    type: 'number', min: 1, max: 20, class: 'review-input', placeholder: 'you set it',
     'aria-label': 'Iteration cap (1 to 20)',
   });
   const budget = h('input', {
-    type: 'number', min: 1, max: 100000, value: 50, class: 'review-input',
+    type: 'number', min: 1, max: 100000, class: 'review-input', placeholder: 'you set it',
     'aria-label': 'Budget cap in units',
   });
   const hypothesis = h('input', {
@@ -37,11 +37,11 @@ export function createResearchLoopPanel(
     placeholder: 'Experiment plan — you run it yourself, outside AnF',
   });
   const score = h('input', {
-    type: 'number', min: 0, max: 100, value: 0, class: 'review-input',
+    type: 'number', min: 0, max: 100, class: 'review-input', placeholder: 'measured by you',
     'aria-label': 'Score you measured (0 to 100)',
   });
   const cost = h('input', {
-    type: 'number', min: 1, max: 100000, value: 10, class: 'review-input',
+    type: 'number', min: 1, max: 100000, class: 'review-input', placeholder: 'what it cost you',
     'aria-label': 'Cost in budget units',
   });
 
@@ -61,6 +61,10 @@ export function createResearchLoopPanel(
     render('Stopped by you. Trace kept; nothing was running.');
   } });
   const record = h('button', { text: 'Record iteration (I ran it myself)', type: 'button', onclick: () => {
+    if (score.value.trim() === '' || cost.value.trim() === '') {
+      render('Type the score you measured and the cost yourself — neither is prefilled, so no invented result is recorded.');
+      return;
+    }
     const r = recordIteration(state, {
       hypothesis: hypothesis.value, experiment: experiment.value,
       score: Number(score.value), costUnits: Number(cost.value) || 0,

@@ -138,11 +138,11 @@ export class ChatwootInboxManager {
     const now = new Date().toISOString();
     const convo: ChatwootConversation = {
       id: 'cw-' + crypto.randomUUID().slice(0, 8),
-      contactName: data.contactName.trim() || 'Anonymous Reader',
+      contactName: data.contactName.trim(),
       contactEmail: data.contactEmail?.trim(),
       channel: data.channel || 'community',
       status: 'open',
-      subject: data.subject.trim() || 'Community Discussion',
+      subject: data.subject.trim(),
       createdAt: now,
       updatedAt: now,
       tags: data.tags || [],
@@ -150,7 +150,7 @@ export class ChatwootInboxManager {
         {
           id: 'msg-' + crypto.randomUUID().slice(0, 8),
           sender: 'contact',
-          senderName: data.contactName.trim() || 'Anonymous Reader',
+          senderName: data.contactName.trim(),
           text: data.initialMessage.trim(),
           timestamp: now,
         },
@@ -161,7 +161,9 @@ export class ChatwootInboxManager {
     return convo;
   }
 
-  replyToConversation(convoId: string, text: string, agentName = 'AnF Maintainer'): ChatMessage {
+  /** Append a reply to the local thread only. Not connected: nothing
+   * is sent to the contact. */
+  replyToConversation(convoId: string, text: string, agentName = 'Me (local note)'): ChatMessage {
     const convo = this.getConversation(convoId);
     if (!convo) throw Error(`Conversation ${convoId} not found.`);
     const now = new Date().toISOString();
@@ -194,16 +196,15 @@ export class ChatwootInboxManager {
     if (!convo) throw Error(`Conversation ${convoId} not found.`);
 
     return `---
-title: "Chatwoot Thread · ${convo.subject}"
+title: "Local support thread · ${convo.subject}"
 type: support-thread
 id: "${convo.id}"
 channel: "${convo.channel}"
 status: "${convo.status}"
 contact: "${convo.contactName}"
 tags:
-  - chatwoot
   - support
-  - community
+  - local-only
 ---
 
 # ${convo.subject}
@@ -221,16 +222,22 @@ ${m.text}
   }
 }
 
-/** True only for an example thread exactly as older builds seeded it. */
+/** True only for an example thread exactly as older builds seeded it.
+ * Every field must match: any edit (email, tags, channel, a message
+ * sender or timestamp) makes it the user's thread, kept on load. */
 export function isUntouchedExample(c: ChatwootConversation): boolean {
   const seed = EXAMPLE_CONVERSATIONS.find((e) => e.id === c?.id);
-  return !!seed
-    && c.subject === seed.subject
-    && c.contactName === seed.contactName
-    && c.status === seed.status
-    && Array.isArray(c.messages)
-    && c.messages.length === seed.messages.length
-    && c.messages.every((m, i) => m.id === seed.messages[i].id && m.text === seed.messages[i].text);
+  return !!seed && canonical(c) === canonical(seed);
+}
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
 }
 
 /** @deprecated Examples are never seeded now; kept for older imports. */

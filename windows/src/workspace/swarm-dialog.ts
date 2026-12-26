@@ -10,19 +10,20 @@ export function openSwarmDialog(options: {
   const result = simulateSwarmConsensus(options.topic, [options.context]);
   const md = simulationToMarkdownNote(result);
 
-  const dialog = h('dialog', {class: 'music-dialog swarm-dialog', 'aria-label': 'MiroFish Swarm Review'});
+  const dialog = h('dialog', {class: 'music-dialog swarm-dialog', 'aria-label': 'Swarm simulation (local rules, no agents ran)'});
   
   // Header with stance and score
   const stanceColor = result.dominantStance === 'favorable' ? '#4aa793' : result.dominantStance === 'cautious' ? '#f5b64c' : '#e64a19';
   
   const header = h('div', {class: 'swarm-header'},
     h('div', {style: 'display:flex;justify-content:space-between;align-items:center;margin-bottom:8px'},
-      h('h3', {text: `MiroFish Swarm · ${result.topic}`}),
+      h('h3', {text: `Swarm simulation · ${result.topic}`}),
       h('span', {
         style: `font-size:12px;font-weight:700;padding:3px 10px;border-radius:12px;text-transform:uppercase;background:${stanceColor}22;color:${stanceColor};border:1px solid ${stanceColor}`,
         text: `${result.dominantStance} (${result.consensusScore}%)`
       })
     ),
+    h('p', {class: 'hint', text: 'Simulation only: four local keyword rules over your own words. No agents ran, no model was called, and the scores are rule outputs, not a measured consensus.'}),
     h('p', {class: 'hint', text: result.synthesis})
   );
 

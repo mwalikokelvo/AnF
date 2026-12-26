@@ -17,7 +17,7 @@ export function createAiConsentPanel(
   save: (md: string) => Promise<void>,
   notify: (t: string) => void,
 ) {
-  let state: BudgetState = initialBudget(100);
+  let state: BudgetState = initialBudget(0);
   const status = h('p', { role: 'status', class: 'hint' });
   const out = h('pre', { class: 'review-output ai-consent-output', hidden: true });
 
@@ -26,7 +26,8 @@ export function createAiConsentPanel(
       .map((s) => h('option', { value: s, text: AI_SCOPE_LABELS[s] })));
   const ack = h('input', { type: 'checkbox', 'aria-label': 'I understand whole-document scope sends the full text off this device' });
   const cap = h('input', {
-    type: 'number', min: 0, max: 100000, value: 100, class: 'review-input',
+    type: 'number', min: 0, max: 100000, class: 'review-input',
+    placeholder: 'cents — you set it',
     'aria-label': 'Monthly cap in cents (a cap you set; nothing is spent here)',
   });
 
@@ -40,6 +41,7 @@ export function createAiConsentPanel(
   };
 
   const turnOn = h('button', { text: 'Turn on with this scope (records consent)', type: 'button', onclick: () => {
+    if (cap.value.trim() === '') { render('Type a monthly cap in cents first — none is prefilled for you. Nothing is spent here either way.'); return; }
     state = { ...state, monthlyCapCents: Math.max(0, Math.floor(Number(cap.value) || 0)) };
     const r = grantConsent(state, scope.value as AiScope, new Date().toISOString().slice(0, 10), ack.checked);
     state = r.state;

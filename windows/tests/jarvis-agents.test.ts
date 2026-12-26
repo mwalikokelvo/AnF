@@ -90,7 +90,7 @@ describe('SupportOperationsAgent', () => {
     assert.strictEqual(s.total, s.open + s.pending + s.resolved);
   });
 
-  it('autoTriage resolves pattern-matched conversations', () => {
+  it('autoTriage drafts replies without resolving or sending', () => {
     const support2 = new SupportOperationsAgent([
       {
         id: 'test-1',
@@ -110,10 +110,15 @@ describe('SupportOperationsAgent', () => {
         }],
       }
     ]);
-    const resolved = support2.autoTriage();
-    assert.ok(resolved >= 1, 'at least 1 resolved');
+    const drafted = support2.autoTriage();
+    assert.equal(drafted, 1);
     const reply = support2.getAutoReply('test-1');
     assert.ok(typeof reply === 'string' && reply.length > 0);
+    // Draft only: still open, not counted resolved, second run no double-count.
+    assert.equal(support2.getSummary().open, 1);
+    assert.equal(support2.getSummary().resolved, 0);
+    assert.equal(support2.autoTriage(), 0);
+    assert.equal(support2.getSummary().autoResolved, 1);
   });
 
   it('getTopIssues returns array', () => {

@@ -1,8 +1,8 @@
 /**
- * Cal.com (Cal.diy) Native Appointment & Scheduling Desk
- * Self-hosted, offline-first appointment scheduling infrastructure for AnF.
- * Provides calendar date picking, time slot generation, conflict-free booking,
- * and iCalendar (.ics) export.
+ * Local scheduling desk. Not connected to Cal.com or any calendar:
+ * bookings are records on this device, conflicts are checked only
+ * against those local bookings, no invite is sent, and the .ics is
+ * a file the user downloads and shares themselves.
  */
 import { h } from '../views/dom';
 import {
@@ -301,12 +301,20 @@ export class CalDeskManager {
   }
 
   bookAppointment(appt: Omit<BookedAppointment, 'id' | 'createdAt'>): { success: boolean; error?: string; appointment?: BookedAppointment } {
-    // Check conflict
-    const conflict = this.appointments.find(
-      a => a.dateStr === appt.dateStr && a.timeStr === appt.timeStr
-    );
+    // Overlap against local bookings only, by real duration — a 60-minute
+    // booking blocks the half hour after it too.
+    const start = localTimeMs(appt.dateStr, appt.timeStr);
+    if (start === null || !Number.isFinite(appt.durationMinutes) || appt.durationMinutes <= 0) {
+      return { success: false, error: 'That date, time or duration does not exist.' };
+    }
+    const end = start + appt.durationMinutes * 60_000;
+    const conflict = this.appointments.find((a) => {
+      if (a.dateStr !== appt.dateStr) return false;
+      const s = localTimeMs(a.dateStr, a.timeStr);
+      return s !== null && start < s + a.durationMinutes * 60_000 && s < end;
+    });
     if (conflict) {
-      return { success: false, error: `Slot ${appt.timeStr} on ${appt.dateStr} is already booked by ${conflict.attendeeName}.` };
+      return { success: false, error: `${appt.timeStr} on ${appt.dateStr} overlaps your local booking "${conflict.title}" (${conflict.timeStr}, ${conflict.durationMinutes} mins).` };
     }
 
     const created: BookedAppointment = {
@@ -341,18 +349,20 @@ export class CalDeskManager {
     const endRemMin = endMinutes % 60;
     const endTime = `${String(endHour).padStart(2, '0')}${String(endRemMin).padStart(2, '0')}00`;
 
+    // Local record only: no invite was sent, so the .ics claims none.
+    // An attendee line exists only when the user typed an email.
     return [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      'PRODID:-//AnF//CalDesk//EN',
+      'PRODID:-//AnF//LocalSchedulingDesk//EN',
       'BEGIN:VEVENT',
       `UID:${appt.id}@anf.local`,
       `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`,
       `DTSTART:${cleanDate}T${startTime}`,
       `DTEND:${cleanDate}T${endTime}`,
       `SUMMARY:${appt.title}`,
-      `DESCRIPTION:${appt.notes || 'Cal.com appointment scheduled via AnF.'}`,
-      `ATTENDEE;CN=${appt.attendeeName}:mailto:${appt.attendeeEmail}`,
+      ...(appt.notes ? [`DESCRIPTION:${appt.notes}`] : []),
+      ...(appt.attendeeEmail ? [`ATTENDEE;CN=${appt.attendeeName}:mailto:${appt.attendeeEmail}`] : []),
       'STATUS:CONFIRMED',
       'END:VEVENT',
       'END:VCALENDAR',
@@ -361,20 +371,21 @@ export class CalDeskManager {
 }
 
 /**
- * Visual Cal.com Scheduling Desk Component
+ * Visual local scheduling desk component
  */
 export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: string) => void): HTMLElement {
   const container = h('div', { class: 'cal-desk-panel' });
 
-  let selectedDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+  let selectedDate = [tomorrow.getFullYear(), String(tomorrow.getMonth() + 1).padStart(2, '0'), String(tomorrow.getDate()).padStart(2, '0')].join('-');
   let selectedTimeSlot: string | null = null;
 
   const header = h('div', { class: 'cal-desk-header' },
     h('div', { class: 'cal-desk-title-wrap' },
-      h('strong', { text: 'Cal.com (Cal.diy) Scheduling Desk' }),
-      h('span', { class: 'badge quiet', text: 'Self-Hosted' })
+      h('strong', { text: 'Local scheduling desk' }),
+      h('span', { class: 'badge quiet', text: 'Local only — not connected to Cal.com' })
     ),
-    h('p', { class: 'hint', text: 'Select a day and time slot to book an appointment with automatic conflict prevention and ICS calendar export.' })
+    h('p', { class: 'hint', text: 'Bookings stay on this device. Nothing is sent to the attendee and no calendar is checked — pick a time, save it here, and download an .ics yourself if you want one.' })
   );
 
   const mainLayout = h('div', { class: 'cal-desk-layout' });
@@ -392,8 +403,9 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
   const slotsGrid = h('div', { class: 'cal-slots-grid' });
   const bookingForm = h('div', { class: 'cal-booking-form' });
 
-  const titleInput = h('input', { type: 'text', placeholder: 'Meeting Title (e.g. Design Sync)', value: 'Product Consultation' }) as HTMLInputElement;
-  const nameInput = h('input', { type: 'text', placeholder: 'Attendee Name', value: 'Alex Morgan' }) as HTMLInputElement;
+  // No prefill: a made-up title or attendee must never be saved as real.
+  const titleInput = h('input', { type: 'text', placeholder: 'Meeting title (you type it)', 'aria-label': 'Meeting title' }) as HTMLInputElement;
+  const nameInput = h('input', { type: 'text', placeholder: 'Attendee name (you type it)', 'aria-label': 'Attendee name' }) as HTMLInputElement;
   const emailInput = h('input', { type: 'email', placeholder: 'Attendee email (optional)' }) as HTMLInputElement;
   const durationSelect = h('select', { 'aria-label': 'Duration' },
     h('option', { value: '15', text: '15 minutes' }),
@@ -402,7 +414,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
   ) as HTMLSelectElement;
   const notesInput = h('textarea', { placeholder: 'Meeting notes or agenda…', rows: 2 }) as HTMLTextAreaElement;
 
-  const confirmBtn = h('button', { type: 'button', class: 'primary', text: 'Confirm Booking' }) as HTMLButtonElement;
+  const confirmBtn = h('button', { type: 'button', class: 'primary', text: 'Save booking on this device' }) as HTMLButtonElement;
 
   function renderSlots(): void {
     slotsGrid.replaceChildren();
@@ -411,7 +423,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
       const btn = h('button', {
         type: 'button',
         class: `cal-slot-btn ${slot.available ? '' : 'slot-booked'} ${selectedTimeSlot === slot.time ? 'slot-selected' : ''}`,
-        text: `${slot.time} ${slot.available ? '' : '(Booked)'}`,
+        text: `${slot.time} ${slot.available ? '' : '(local booking)'}`,
         disabled: !slot.available,
         onclick: () => {
           selectedTimeSlot = slot.time;
@@ -435,11 +447,15 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
       notify?.('Please select an available time slot first.');
       return;
     }
-    const title = titleInput.value.trim() || 'Scheduled Meeting';
+    const title = titleInput.value.trim();
     const name = nameInput.value.trim();
     const email = emailInput.value.trim();
-    if (!name || !email) {
-      notify?.('Please enter attendee name and email.');
+    if (!title || !name) {
+      notify?.('Type a meeting title and attendee name first — nothing is prefilled for you.');
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      notify?.('That attendee email does not look complete, or leave it empty — it is optional and nothing is sent to it.');
       return;
     }
 
@@ -454,7 +470,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
     });
 
     if (res.success && res.appointment) {
-      notify?.(`Booked ${title} for ${res.appointment.dateStr} at ${res.appointment.timeStr}!`);
+      notify?.(`Saved on this device: ${title}, ${res.appointment.dateStr} at ${res.appointment.timeStr}. No invite was sent.`);
       selectedTimeSlot = null;
       renderSlots();
       renderAppts();
@@ -474,7 +490,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
   );
 
   leftCol.append(
-    h('span', { class: 'eyebrow', text: 'AVAILABLE TIME SLOTS' }),
+    h('span', { class: 'eyebrow', text: 'PICK A TIME (LOCAL BOOKINGS ONLY — AVAILABILITY NOT CHECKED)' }),
     dateInput,
     slotsGrid,
     bookingForm
@@ -485,9 +501,13 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
 
   function renderAppts(): void {
     apptsList.replaceChildren();
-    const appts = manager.getAppointments();
+    const today = new Date();
+    const todayStr = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
+    const appts = manager.getAppointments()
+      .filter((a) => a.dateStr >= todayStr)
+      .sort((a, b) => `${a.dateStr} ${a.timeStr}`.localeCompare(`${b.dateStr} ${b.timeStr}`));
     if (!appts.length) {
-      apptsList.append(h('p', { class: 'hint', text: 'No upcoming appointments booked yet.' }));
+      apptsList.append(h('p', { class: 'hint', text: 'No upcoming bookings on this device yet.' }));
       return;
     }
 
@@ -497,7 +517,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
         h('strong', { text: a.title }),
         h('span', { class: 'badge', text: `${a.dateStr} @ ${a.timeStr}` })
       );
-      const details = h('p', { class: 'hint', text: `With ${a.attendeeName} (${a.attendeeEmail}) · ${a.durationMinutes} mins` });
+      const details = h('p', { class: 'hint', text: `With ${a.attendeeName}${a.attendeeEmail ? ` (${a.attendeeEmail})` : ''} · ${a.durationMinutes} mins · saved locally, no invite sent` });
 
       const exportIcsBtn = h('button', {
         type: 'button',
@@ -510,7 +530,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
           const link = h('a', { href: url, download: `meeting-${a.dateStr}-${a.timeStr.replace(':', '')}.ics` }) as HTMLAnchorElement;
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 30000);
-          notify?.('Downloaded iCalendar (.ics) invite.');
+          notify?.('Downloaded .ics file. Nothing was sent — share it yourself if you want to.');
         },
       });
 
@@ -522,7 +542,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
           manager.cancelAppointment(a.id);
           renderSlots();
           renderAppts();
-          notify?.('Appointment cancelled.');
+          notify?.('Removed from this device. No cancellation was sent anywhere.');
         },
       });
 
@@ -532,22 +552,22 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
   }
 
   rightCol.append(
-    h('span', { class: 'eyebrow', text: 'UPCOMING APPOINTMENTS' }),
+    h('span', { class: 'eyebrow', text: 'UPCOMING BOOKINGS ON THIS DEVICE' }),
     apptsList
   );
 
   // Calendar defense: proposals only, over the selected day's real bookings.
   // No apply button exists on purpose — booking or moving stays the user's act.
   const defense = h('div', { class: 'cal-defense', style: 'margin-top:20px;' });
-  const defLabel = h('input', { type: 'text', value: 'Study', 'aria-label': 'Block name' }) as HTMLInputElement;
-  const defMinutes = h('input', { type: 'number', value: '90', min: '5', 'aria-label': 'Block minutes' }) as HTMLInputElement;
-  const defFrom = h('input', { type: 'time', value: '13:00', 'aria-label': 'Earliest start' }) as HTMLInputElement;
-  const defTo = h('input', { type: 'time', value: '18:00', 'aria-label': 'Latest end' }) as HTMLInputElement;
-  const defBuffer = h('input', { type: 'number', value: '10', min: '0', 'aria-label': 'Quiet buffer minutes' }) as HTMLInputElement;
+  const defLabel = h('input', { type: 'text', placeholder: 'Block name (you type it)', 'aria-label': 'Block name' }) as HTMLInputElement;
+  const defMinutes = h('input', { type: 'number', placeholder: 'minutes', min: '5', 'aria-label': 'Block minutes' }) as HTMLInputElement;
+  const defFrom = h('input', { type: 'time', 'aria-label': 'Earliest start' }) as HTMLInputElement;
+  const defTo = h('input', { type: 'time', 'aria-label': 'Latest end' }) as HTMLInputElement;
+  const defBuffer = h('input', { type: 'number', placeholder: 'buffer mins (blank = 0)', min: '0', 'aria-label': 'Quiet buffer minutes' }) as HTMLInputElement;
   const defFlexible = h('select', { 'aria-label': 'Booking that may be proposed for moving' }) as HTMLSelectElement;
   const leaveAppt = h('select', { 'aria-label': 'Appointment to leave for' }) as HTMLSelectElement;
   const leaveTravel = h('input', { type: 'number', min: '0', placeholder: 'travel minutes you know', 'aria-label': 'Known travel minutes' }) as HTMLInputElement;
-  const leavePrep = h('input', { type: 'number', value: '10', min: '0', 'aria-label': 'Prep minutes' }) as HTMLInputElement;
+  const leavePrep = h('input', { type: 'number', placeholder: 'prep mins (blank = 0)', min: '0', 'aria-label': 'Prep minutes' }) as HTMLInputElement;
   const defOut = h('div', { class: 'cal-defense-out', 'aria-live': 'polite' });
   const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const say = (lines: string[]) => defOut.replaceChildren(
@@ -567,6 +587,10 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
   const proposeBtn = h('button', {
     type: 'button', class: 'primary', text: 'Propose a defended block',
     onclick: () => {
+      if (!defLabel.value.trim() || !defMinutes.value || !defFrom.value || !defTo.value) {
+        say(['Type the block name, minutes, earliest start and latest end yourself — none are prefilled.']);
+        return;
+      }
       try {
         const { events, result, conflicts } = defendDay(manager.getAppointments(), selectedDate, {
           label: defLabel.value, minutes: Number(defMinutes.value),

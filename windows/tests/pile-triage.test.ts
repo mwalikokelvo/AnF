@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AiSummaryQuota, EXAMPLE_PILE_ITEMS, confirmAction, movePile,
+  EXAMPLE_PILE_ITEMS, confirmAction, movePile,
   proposeAction, sortItem, sortPiles, type PileItem,
 } from '../src/workspace/pile-triage.js';
 
@@ -62,21 +62,15 @@ describe('three-pile triage', () => {
     assert.throws(() => confirmAction(confirmed, true), /Already confirmed/);
   });
 
-  test('AI quota exhaustion is a visible pause; local sorting still works', () => {
-    const q = new AiSummaryQuota(2);
-    assert.equal(q.state, 'ready');
-    assert.equal(q.spend().ok, true);
-    assert.equal(q.spend().ok, true);
-    const paused = q.spend();
-    assert.equal(paused.ok, false);
-    assert.equal(paused.state, 'paused');
-    assert.match(q.banner(), /paused/);
-    assert.match(q.banner(), /Local piles and summaries keep working/);
-    // Local piles do not depend on the quota at all.
+  test('no AI quota is claimed; local sorting is the whole summary', () => {
+    // AI summaries are not connected, so there is no quota to spend.
     assert.equal(sortItem(item({ title: 'Hello' }), now).pile, 'low');
-    q.reset();
-    assert.equal(q.state, 'ready');
-    assert.throws(() => new AiSummaryQuota(-1), /whole number/);
+    // A date-only deadline is due through its day, not overdue in it.
+    const dueToday = sortItem(item({
+      kind: 'task', title: 'Submit report', dueAt: '2026-12-23T00:00:00Z', dueDateOnly: true,
+    }), now);
+    assert.match(dueToday.why, /due within a day/);
+    assert.ok(!dueToday.why.includes('overdue'));
   });
 
   test('credential-looking text is redacted from summaries and drafts', () => {

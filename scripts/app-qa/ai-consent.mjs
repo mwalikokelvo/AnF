@@ -24,6 +24,10 @@ try {
     assert.equal(await panel.getByRole('button', { name: /settle at 150c/ }).count(), 0);
     // Consent to before-my-place scope; spend stays a real zero.
     await panel.getByLabel(/What AI help may see/).selectOption('before-my-place');
+    // Cap is not prefilled: turning on without typing one refuses.
+    await panel.getByRole('button', { name: /Turn on with this scope/ }).click();
+    await panel.getByText(/Type a monthly cap/).waitFor();
+    await panel.getByLabel(/Monthly cap/).fill('100');
     await panel.getByRole('button', { name: /Turn on with this scope/ }).click();
     const out = await panel.locator('.ai-consent-output').innerText();
     assert.match(out, /spent 0c · reserved 0c/);

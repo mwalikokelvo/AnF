@@ -11,6 +11,10 @@ import { draftTasks, outsideCodeLines } from './dashboard-data';
 import type { PileItem } from './pile-triage';
 import type { WatchRecord } from './watch-desk';
 
+/** Loader may report how many notes exist beyond the ones passed in,
+ * so a capped scan is never presented as complete. */
+export type LocalNotesLoad = LocalNote[] | { notes: LocalNote[]; totalNotes: number };
+
 export interface LocalNote {
   id: string;
   name: string;
@@ -24,6 +28,26 @@ export const EXAMPLE_BANNER =
   'they are not yours, nothing is live, and turning the example toggle off removes them.';
 
 const MAX_RECORDS = 200;
+const MAX_PILE_ITEMS = 100;
+
+/** Stable identity from the line's own words, not its line number:
+ * inserting lines above a task must not move its suppression to
+ * another task. Identical lines in one note get an occurrence count. */
+function stableId(noteId: string, title: string, occurrence: number): string {
+  let hash = 0x811c9dc5;
+  const s = title.toLowerCase();
+  for (let i = 0; i < s.length; i++) { hash ^= s.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
+  return `local:${noteId}:${(hash >>> 0).toString(16)}:${occurrence}`;
+}
+function occurrenceCounter() {
+  const counts = new Map<string, number>();
+  return (noteId: string, title: string) => {
+    const key = `${noteId}\n${title.toLowerCase()}`;
+    const n = counts.get(key) ?? 0;
+    counts.set(key, n + 1);
+    return stableId(noteId, title, n);
+  };
+}
 const DATE_RE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
 
 /** Date of a `Daily · YYYY-MM-DD` log, or null. The only age we trust. */
@@ -73,13 +97,20 @@ const AMOUNT = /\$\s?([\d,]+(?:\.\d{1,2})?)/;
  * own words and partied to the note it came from, never to an invented
  * contact. `connectorId` is `local-notes`: no account is involved.
  */
-export function recordsFromLocalNotes(notes: readonly LocalNote[], nowIso: string): WatchRecord[] {
+export interface LocalScan<T> { items: T[]; totalFound: number; truncated: boolean }
+
+/** Records plus honest coverage: the cap never silently presents a
+ * truncated scan as an all-clear. */
+export function scanLocalNotes(notes: readonly LocalNote[], nowIso: string): LocalScan<WatchRecord> {
   const out: WatchRecord[] = [];
   const seen = new Set<string>();
+  const nextId = occurrenceCounter();
+  let totalFound = 0;
   const push = (r: WatchRecord) => {
-    if (out.length >= MAX_RECORDS || seen.has(r.id) || !r.title) return;
+    if (seen.has(r.id) || !r.title) return;
     seen.add(r.id);
-    out.push(r);
+    totalFound++;
+    out.push(r); // cap applied after urgency ranking, below
   };
   for (const note of notes) {
     const dated = noteDate(note.name);
@@ -89,14 +120,16 @@ export function recordsFromLocalNotes(notes: readonly LocalNote[], nowIso: strin
       taskLines.add(task.line);
       if (task.status === 'done') continue;
       const dueAt = parseDue(task.text, dated);
+      const title = clean(task.text);
       push({
-        id: `local:${note.id}:${task.line}`,
+        id: nextId(note.id, title),
         connectorId: 'local-notes',
         kind: dueAt ? 'task' : 'commitment',
-        title: clean(task.text),
+        title,
         party: note.name,
         updatedAt,
         dueAt,
+        dueDateOnly: !!dueAt,
         status: 'open',
         note: `Open task in your note “${note.name}”.`,
       });
@@ -105,12 +138,14 @@ export function recordsFromLocalNotes(notes: readonly LocalNote[], nowIso: strin
       if (taskLines.has(line) || /^\s*#/.test(text)) continue;
       const title = clean(text);
       if (title.length < 4) continue;
+      const dueAt = parseDue(text, dated);
       const base = {
-        id: `local:${note.id}:${line}`,
+        id: nextId(note.id, title),
         connectorId: 'local-notes',
         title,
         party: note.name,
         updatedAt,
+        dueDateOnly: !!dueAt,
         status: 'open' as const,
       };
       const amount = AMOUNT.exec(text);
@@ -136,39 +171,61 @@ export function recordsFromLocalNotes(notes: readonly LocalNote[], nowIso: strin
       }
     }
   }
-  return out;
+  // Urgent first before the cap bites: dated/overdue records are kept
+  // ahead of undated ones, so a late overdue task is never the one cut.
+  const ranked = [...out].sort((a, b) =>
+    (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999'));
+  const items = ranked.slice(0, MAX_RECORDS);
+  return { items, totalFound, truncated: totalFound > items.length };
 }
 
-/** Pile items from the same real notes: open tasks and waiting lines. */
-export function pileItemsFromLocalNotes(notes: readonly LocalNote[]): PileItem[] {
+export function recordsFromLocalNotes(notes: readonly LocalNote[], nowIso: string): WatchRecord[] {
+  return scanLocalNotes(notes, nowIso).items;
+}
+
+/** Pile items from the same real notes, with honest cap coverage. */
+export function scanPileItems(notes: readonly LocalNote[]): LocalScan<PileItem> {
   const out: PileItem[] = [];
+  const nextId = occurrenceCounter();
   for (const note of notes) {
     const dated = noteDate(note.name);
     for (const task of draftTasks(note.draft)) {
-      if (task.status === 'done' || out.length >= 100) continue;
+      if (task.status === 'done') continue;
+      const title = clean(task.text);
+      const dueAt = parseDue(task.text, dated);
       out.push({
-        id: `local:${note.id}:${task.line}`,
+        id: nextId(note.id, title),
         kind: 'task',
-        title: clean(task.text),
+        title,
         source: `Your note “${note.name}”`,
-        dueAt: parseDue(task.text, dated),
+        dueAt,
+        dueDateOnly: !!dueAt,
         asksReply: /\?|approve|decide/i.test(task.text),
       });
     }
-    for (const { line, text } of outsideCodeLines(note.draft)) {
-      if (out.length >= 100 || /^\s*#/.test(text) || /^\s*[-*] \[[ xX/~]\]/.test(text)) continue;
+    for (const { text } of outsideCodeLines(note.draft)) {
+      if (/^\s*#/.test(text) || /^\s*[-*] \[[ xX/~]\]/.test(text)) continue;
       if (!PROMISE.test(text) && !WAITING_THEM.test(text) && !WAITING_ME.test(text)) continue;
+      const title = clean(text);
+      const dueAt = parseDue(text, dated);
       out.push({
-        id: `local:${note.id}:${line}`,
+        id: nextId(note.id, title),
         kind: 'message',
-        title: clean(text),
+        title,
         source: `Your note “${note.name}”`,
-        dueAt: parseDue(text, dated),
+        dueAt,
+        dueDateOnly: !!dueAt,
         asksReply: WAITING_ME.test(text),
       });
     }
   }
-  return out;
+  const ranked = [...out].sort((a, b) => (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999'));
+  const items = ranked.slice(0, MAX_PILE_ITEMS);
+  return { items, totalFound: out.length, truncated: out.length > items.length };
+}
+
+export function pileItemsFromLocalNotes(notes: readonly LocalNote[]): PileItem[] {
+  return scanPileItems(notes).items;
 }
 
 /** Honest scan summary: only counts of what was actually passed in. */

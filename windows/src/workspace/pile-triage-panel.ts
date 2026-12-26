@@ -9,7 +9,7 @@
  * the one-line summaries are local rules, labelled as such.
  */
 import { h } from '../views/dom';
-import { EXAMPLE_BANNER, pileItemsFromLocalNotes, type LocalNote } from './local-notes';
+import { EXAMPLE_BANNER, scanPileItems, type LocalNotesLoad } from './local-notes';
 import {
   EXAMPLE_PILE_ITEMS, PILE_LABELS, confirmAction, movePile,
   proposeAction, sortPiles, type ActionProposal, type Pile, type PileItem, type SortedItem,
@@ -20,7 +20,7 @@ const PILES: Pile[] = ['needs-you', 'worth-a-look', 'low'];
 export function createPileTriagePanel(
   save: (md: string) => Promise<void>,
   notify: (t: string) => void,
-  loadLocalNotes: () => Promise<LocalNote[]> = async () => [],
+  loadLocalNotes: () => Promise<LocalNotesLoad> = async () => [],
 ) {
   let noteItems: PileItem[] = [];
   let typedItems: PileItem[] = [];
@@ -30,6 +30,7 @@ export function createPileTriagePanel(
   let seq = 0;
   const overrides = new Map<string, Pile>();
   let saving = false;
+  let loadGeneration = 0;
 
   const banner = h('p', { role: 'status', class: 'pile-example-banner', hidden: true, text: EXAMPLE_BANNER });
   const status = h('p', { role: 'status', class: 'hint' });
@@ -95,12 +96,22 @@ export function createPileTriagePanel(
 
   const loadBtn = h('button', { text: 'Load from my local notes', type: 'button', onclick: () => {
     if (example) { status.textContent = 'Example data is on — turn it off to load your real local notes.'; return; }
-    void loadLocalNotes().then((notes) => {
-      noteItems = pileItemsFromLocalNotes(notes);
+    const generation = ++loadGeneration;
+    void loadLocalNotes().then((loaded) => {
+      if (generation !== loadGeneration || example) return; // mode changed mid-load
+      const notes = Array.isArray(loaded) ? loaded : loaded.notes;
+      const totalNotes = Array.isArray(loaded) ? notes.length : loaded.totalNotes;
+      const scan = scanPileItems(notes);
+      noteItems = scan.items;
       resort();
+      const coverage = [
+        ...(totalNotes > notes.length ? [`only ${notes.length} of ${totalNotes} notes were passed in`] : []),
+        ...(scan.truncated ? [`${scan.totalFound} items found, showing the ${noteItems.length} most urgent`] : []),
+      ];
+      const coverageNote = coverage.length ? ` Coverage incomplete: ${coverage.join('; ')}.` : '';
       status.textContent = noteItems.length
-        ? `${noteItems.length} item(s) from ${notes.length} of your local note(s), sorted locally. Nothing left this device.`
-        : `No open tasks or waiting lines in ${notes.length} local note(s) scanned. Piles stay empty; type an item below if you want one.`;
+        ? `${noteItems.length} item(s) from ${notes.length} of your local note(s), sorted locally.${coverageNote} Nothing left this device.`
+        : `No open tasks or waiting lines in ${notes.length} local note(s) scanned.${coverageNote} Piles stay empty; type an item below if you want one.`;
       render();
     }).catch((e) => { status.textContent = String(e); });
   } });
@@ -111,13 +122,14 @@ export function createPileTriagePanel(
     if (example) { status.textContent = 'Example data is on — turn it off so your item is not mixed with examples.'; return; }
     titleIn.value = '';
     typedItems = [...typedItems,
-      { id: `local-${++seq}`, kind: kindSel.value as PileItem['kind'], title, source: 'Typed here, this device only', unread: true }];
+      { id: `local-${++seq}`, kind: kindSel.value as PileItem['kind'], title, source: 'Typed here, this device only' }];
     resort();
     status.textContent = 'Sorted locally. Nothing left this device.';
     render();
   } });
 
   exampleToggle.addEventListener('change', () => {
+    loadGeneration++; // invalidate any in-flight real-notes load
     example = exampleToggle.checked;
     proposal = null;
     resort();
