@@ -3188,3 +3188,26 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing vault note count; common query. Local only.
 - Interview: none — read-only.
 - Real example/taste: short reply "You have 12 notes."
+
+## Proposed by Grok research Dec 26 2026 (queue empty — waiting for claim)
+
+### Spoken current Wi-Fi network name
+- Outcome: Replies with the name of the connected Wi-Fi network if available from the system; unknown is stated clearly.
+- Pass/fail: Synthetic network "HomeNet" reports "You are connected to HomeNet."; none reports "Wi-Fi network unknown."; no write.
+- Research: Existing system status paths in kevo-battery.ts and connectors; common Siri/Alexa "what Wi-Fi am I on". Local only. UNVERIFIED Tauri network API availability.
+- Interview: none — read-only on existing system data.
+- Real example/taste: short reply "You are connected to HomeNet."
+
+### Spoken number of notes in the library
+- Outcome: Replies with the count of notes from the existing note store; zero is stated.
+- Pass/fail: Synthetic 5 notes: replies "You have 5 notes."; empty replies "You have no notes."; no write.
+- Research: Existing note list and search; no current count-only voice path. Common assistant list count. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "You have 5 notes."
+
+### Spoken whether the current track is the last in the queue
+- Outcome: Reports yes or no based on the upcoming list length.
+- Pass/fail: Zero upcoming reports last; one or more reports more songs; no track reports nothing playing; no write.
+- Research: Existing getUpcoming; common queue end query. Local only. Note: similar to earlier "whether there is a next track" but focused on last.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, this is the last song."
