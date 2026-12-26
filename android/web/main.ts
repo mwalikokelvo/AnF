@@ -1,6 +1,6 @@
 import {createNativeMusicPlayer} from '../../windows/src/workspace/native-music-player';
 import {spotubeAvailable,spotubeRequest} from './spotube';
-import {nativeMediaPanel} from './native-media';
+import {nativeMediaPanel,phoneMusicPanel} from './native-media';
 import {marketplacePanel,restoreTheme} from './addons';
 import {snapshotPanel,type SavedVersion} from '../../windows/src/workspace/snapshot-panel';
 import {createRepository,vaultCall} from './native-vault';
@@ -36,12 +36,16 @@ import {paginatedResponse} from '../../windows/src/workspace/response-pages';
 import {followups,needsClarification,documentQuestion} from '../../windows/src/workspace/followups';
 import {restoreInPlace,mergeReply,type Project} from './project-data';
 import {createDeskCompanionView} from './desk-companion';
-declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;stopSpeaking():void};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
+import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,readyBrainModel,benchmarkLine,speakSentence} from './phone-brain';
+import {createWakeCard} from './wake';
+declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
 const status=h('p',{role:'status',class:'status',text:'Opening your workspace…'});
 window.nativeNotice=s=>{status.textContent=s;};
 const notify=window.nativeNotice;
+const homeWake=createWakeCard(native,notify);
+const deskWake=createWakeCard(native,notify);
 const dbReady=new Promise<IDBDatabase>((resolve,reject)=>{const req=indexedDB.open('coucou-mobile',1);req.onupgradeneeded=()=>req.result.createObjectStore('projects',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
 const repository=createRepository(dbReady);
 function fresh():Project{return{id:crypto.randomUUID(),name:'New conversation',draft:'',prompt:'',notes:[],sources:[],updated:Date.now()};}
@@ -58,7 +62,7 @@ const search=h('input',{type:'search',placeholder:'Find a conversation…','aria
 const drawer=h('aside',{class:'drawer',hidden:true,'aria-label':'Conversation history'});
 const panels=new Map<string,HTMLElement>(),nav=h('nav',{'aria-label':'Workspace sections',class:'bottom-nav'}),host=h('main');
 const button=(label:string,action:()=>void,cls='')=>h('button',{text:label,type:'button',class:cls,onclick:action});
-const run=async(fn:()=>Promise<void>)=>{if(busy)return;busy=true;editor.setReadOnly(true);const controls=Array.from(root.querySelectorAll<HTMLInputElement>('button,input,textarea,select')).map(el=>({el,disabled:el.disabled}));controls.forEach(({el})=>el.disabled=true);root.setAttribute('aria-busy','true');try{await fn();}catch(e){notify(String(e).replace(/^Error: /,''));}finally{busy=false;editor.setReadOnly(false);controls.forEach(({el,disabled})=>el.disabled=disabled);root.setAttribute('aria-busy','false');}};
+const run=async(fn:()=>Promise<void>)=>{if(busy)return;busy=true;editor.setReadOnly(true);const controls=Array.from(root.querySelectorAll<HTMLInputElement>('button,input,textarea,select')).filter(el=>el.dataset.keepEnabled!=='1').map(el=>({el,disabled:el.disabled}));controls.forEach(({el})=>el.disabled=true);root.setAttribute('aria-busy','true');try{await fn();}catch(e){notify(String(e).replace(/^Error: /,''));}finally{busy=false;editor.setReadOnly(false);controls.forEach(({el,disabled})=>el.disabled=disabled);root.setAttribute('aria-busy','false');}};
 const editor=createWritingEditor(draft,()=>autosave(),notify);
 function collect(){project.name=title.value.trim()||'New conversation';project.prompt=prompt.value;project.draft=draft.value;project.pendingReply=reply.value;project.responseLength=responseLength.value;project.replyPlacement=replyPlacement.value;return structuredClone(project);}
 async function save(){if(saveTimer)clearTimeout(saveTimer);const snapshot=collect();const key=signature(snapshot);saveQueue=saveQueue.catch(()=>{}).then(async()=>{if(lastSaved===key)return;snapshot.updated=Date.now();await repository.put([snapshot]);lastSaved=key;if(project.id===snapshot.id)project.updated=snapshot.updated;});try{await saveQueue;}catch(e){saveAlert.failed(e);throw e;}saveAlert.saved();notify('Saved on this device.');}
@@ -79,7 +83,7 @@ const modeLabels={read:'Reader',ask:'Assistant',listen:'Music'} as const;
 let workspaceMode:'read'|'ask'|'listen'='read';
 const modeRail=h('div',{class:'mode-rail',role:'tablist','aria-label':'Workspace modes'});
 function paintModes(){for(const b of modeRail.querySelectorAll('button'))b.setAttribute('aria-selected',b.getAttribute('data-mode')===workspaceMode?'true':'false');for(const b of nav.querySelectorAll('button')){const group=b.getAttribute('data-mode');b.hidden=group!=='keep'&&group!==workspaceMode;}}
-function show(id:string){const leavingHome=active==='home'&&id!=='home';const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home')void dashboard.refresh();if(id==='companion')void syncCompanionState();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
+function show(id:string){const leavingHome=active==='home'&&id!=='home';const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
 function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';nav.append(b);paintModes();}
 for(const id of ['read','ask','listen'] as const){const tab=h('button',{type:'button',role:'tab',text:modeLabels[id],'data-mode':id,'aria-selected':id==='read'?'true':'false'});tab.addEventListener('click',()=>show(id==='read'?'documents':id==='ask'?'chat':'music'));modeRail.append(tab);}
 const file=h('input',{type:'file',accept:'.pdf,.epub,.docx,.txt,.md,.csv,.json,.log','aria-label':'Choose a document'});
@@ -122,6 +126,7 @@ const deskCompanion = createDeskCompanionView({
     // brain via /v1/ask, or Chat prefilled. No fake local LLM, no fake time.
     deskCompanion.handleStandaloneCommand(query);
   },
+  onStop: () => brainCancel('generate'),
   onApprove: (id, approved) => {
     if (pairing.value.trim()) {
       linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved }).catch(() => {});
@@ -130,37 +135,136 @@ const deskCompanion = createDeskCompanionView({
   },
   notify,
 });
+function boundedBrainHistory(){if(contextScope.value==='none')return[];const history=project.notes.slice(-6).map(n=>({role:(n.role==='You'?'user':'assistant') as 'user'|'assistant',text:Array.from(n.text).slice(-800).join('')})).filter(n=>n.text.trim());while(history.reduce((sum,n)=>sum+n.text.length,0)>1500)history.shift();return history;}
+let deskSpeakTimer:ReturnType<typeof setTimeout>|undefined;
+// Desk shows Speaking only when a verified local voice actually queued
+// the reply, and always returns to idle: on a safety timer when spoken
+// (native completion is not wired to Desk), immediately when speech was
+// refused and the reply is text-only.
+function deskReplyState(text:string,spoken:boolean,refused:boolean){
+  if(deskSpeakTimer)clearTimeout(deskSpeakTimer);
+  if(spoken){
+    deskCompanion.setState('speaking',text.slice(0,600));
+    deskSpeakTimer=setTimeout(()=>{deskCompanion.setState('idle');},Math.min(180000,Math.max(3000,text.length*75)));
+  }else{
+    deskCompanion.setState('idle',text.slice(0,600));
+  }
+  if(refused)notify(text+'\n\n(Not read aloud: no installed offline voice is available, so the reply stayed on this phone as text. Install a local voice in Android speech settings to hear replies.)');
+  else notify(text);
+}
 function routeVoiceQuestion(query:string){
+  const status=brainStatus();const ready=readyBrainModel(status);
+  if(ready){
+    deskCompanion.setState('thinking','Thinking on this phone (offline)…');
+    notify('Asking the phone brain: '+query);
+    brainAsk(query,{speakSentences:true,history:boundedBrainHistory(),onToken:(_text,soFar)=>deskCompanion.setState('thinking',soFar.slice(-180))})
+      .then((reply)=>{deskReplyState(reply.text,reply.spoken===true,reply.speechRefused===true);refreshBrainPanel();})
+      .catch((e)=>{prompt.value=query;show('chat');autosave();refreshBrainPanel();notify('Phone brain did not answer ('+String(e).replace(/^Error: /,'')+'). Your question is ready in Chat.');});
+    return;
+  }
   if(pairing.value.trim()){
     deskCompanion.setState('thinking','Asking your PC…');
-    notify('Asking your PC: ' + query);
+    notify('No phone model downloaded, so asking your PC: ' + query);
     linkCall<{text:string;notice:string}>('/v1/ask',{query,history:[],sources:[],memory:'',model:'fast',longResponse:false})
-      .then((result)=>{const reply=(result.text||'').trim();if(!reply)throw Error('Your PC sent an empty reply.');notify(reply);deskCompanion.speakLocal(reply.slice(0,600));})
-      .catch((e)=>{prompt.value=query;show('chat');autosave();notify('PC brain did not answer (' + String(e).replace(/^Error: /,'') + '). Your question is ready in Chat — enable phone AI on Windows, or copy it to a browser AI.');});
+      .then((result)=>{const reply=(result.text||'').trim();if(!reply)throw Error('Your PC sent an empty reply.');const outcome=speakSentence(reply.slice(0,1800));deskReplyState(reply,outcome.spoken,outcome.refused);})
+      .catch((e)=>{prompt.value=query;show('chat');autosave();notify('PC brain did not answer (' + String(e).replace(/^Error: /,'') + '). Your question is ready in Chat — download the phone model there for offline answers, or copy it to a browser AI.');});
   }else{
-    prompt.value=query;show('chat');autosave();
-    notify('The phone brain is not in this build yet. Connect your PC for chat, or copy this question to a browser AI.');
+    prompt.value=query;show('chat');autosave();refreshBrainPanel();
+    const size=status?.models[0]?.sizeLabel||'2.49 GB';
+    notify('No phone model is downloaded yet, so I cannot answer offline. Download the phone brain model in Chat ('+size+', one time, Wi-Fi recommended), connect your PC, or copy this question to a browser AI.');
+    deskCompanion.speakLocal('No phone model is downloaded yet. Open Chat to download it for offline answers.');
   }
 }
 const startHereBtn=(label:string,view:string,cls='')=>{const b=button(label,()=>show(view),cls);b.style.minHeight='48px';return b;};
-const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to Kevo, chat, or connect your PC. The phone AI brain is not in this build yet, so AI replies need your paired Windows PC; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to Kevo','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat needs a paired PC for an AI reply, or copy a question to a browser AI and paste the reply back. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
-section('home','Home',coreJourney,dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
-section('companion','Desk',deskCompanion.root);
+const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to Kevo, chat offline with the phone brain, or connect your PC. The phone brain answers on this device once its model is downloaded in Chat; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to Kevo','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat answers offline with the downloaded phone model, or through your paired PC. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
+section('home','Home',coreJourney,homeWake.root,dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
+section('companion','Desk',deskCompanion.root,deskWake.root);
 section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'PDF · EPUB · Word · Text. Up to four documents, 50 MB each; 600 PDF pages and 2 MB of extracted text. Protected books and scanned PDFs are not supported in this edition.'}),file,libraryControls(sourceList),sourceList,webResearch);
 let nativeMedia:ReturnType<typeof nativeMediaPanel>|undefined;
 let nativeMusic:ReturnType<typeof createNativeMusicPlayer>|undefined;
 const musicHub=createMusicHub({notify,beforePlay:async()=>{audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();}});
 const audioStudio=createAudioStudio(notify,async(name,blob)=>{if(!native?.exportAudio)throw Error('Audio export requires the updated Android app.');const bytes=new Uint8Array(await blob.arrayBuffer());let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));native.exportAudio(name,btoa(text));},undefined,async()=>{musicHub.suspend();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();});
 if(native?.mediaRequest){nativeMedia=nativeMediaPanel(audioStudio.tracks,audioStudio.repeat,async()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');},notify);audioStudio.root.append(nativeMedia.root);}
+if(native?.mediaRequest){musicHub.root.append(phoneMusicPanel(async()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');},notify).root);}
 if(spotubeAvailable()){
  nativeMusic=createNativeMusicPlayer({request:spotubeRequest,notify,beforePlay:async()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();await nativeMedia?.suspend();},open:async()=>{show('music');await spotubeRequest('open');}});
  musicHub.root.querySelector('.music-heading')!.append(button('Open Spotube',()=>void nativeMusic!.open()));
 }
-if(!spotubeAvailable()){musicHub.root.prepend(h('p',{class:'muted',text:'Spotube music is not available in this build. Local Audio Studio tracks still work when the Android media bridge is present.'}));}
+if(!spotubeAvailable()){musicHub.root.prepend(h('p',{class:'muted',text:'Spotube streaming is not available in this build — no fake catalogue is shown. Music on this phone and imported local tracks below play offline; online search only returns what its sources allow.'}));}
 musicHub.root.querySelector('.music-heading')!.append(button('Open Spotify',()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();void spotubeRequest('pause').catch(()=>{});void nativeMedia?.suspend();if(native?.openSpotify)native.openSpotify();else notify('Open Spotify from the installed Android app.');}));
 section('music','Music Hub',musicHub.root);
 section('audio','Audio Studio',audioStudio.root);
 section('writing','Writing',h('h1',{text:'Writing'}),h('p',{class:'muted',text:'Write freely. Preview your formatting and keep every draft local.'}),editor.root,h('div',{class:'row'},format,button('Export writing',()=>{if(!draft.value.trim()){notify('Write something first.');return;}const ext=format.value;let text=draft.value;const mime=ext==='html'?'text/html':ext==='md'?'text/markdown':'text/plain';if(ext==='html'){const preview=renderWriting(draft.value);text='<!doctype html><meta charset="utf-8"><title>'+escape(title.value)+'</title><body>'+ (preview?.innerHTML||'<pre>'+escape(text)+'</pre>')+'</body>';}exportText('AnF-writing.'+ext,text,mime);},'primary')),h('div',{class:'row'},button('Read aloud',()=>native?native.speak(draft.value):notify('Read-aloud is available in the Android app.')),button('Stop reading',()=>native?.stopSpeaking())));
+
+const brainStatusText=h('p',{role:'status',text:'Checking the phone brain…'});
+const brainProgressText=h('p',{class:'muted',role:'status',text:''});
+const brainBenchmarkText=h('p',{class:'muted',text:''});
+const brainStream=h('pre',{class:'muted','aria-label':'Phone brain reply as it streams',text:''});
+const brainModelSelect=h('select',{'aria-label':'Phone brain model'});
+const brainSpeak=h('input',{type:'checkbox','aria-label':'Read the phone brain reply aloud sentence by sentence'});
+let brainBusy=false;
+let brainModelChosen=false;
+let brainPoll:ReturnType<typeof setTimeout>|undefined;
+brainModelSelect.addEventListener('change',()=>{brainModelChosen=true;});
+function refreshBrainPanel(){
+  const status=brainStatus();
+  if(!status){brainStatusText.textContent='Phone brain unavailable in this build. Install the updated Android app to download a model and chat offline.';brainBenchmarkText.textContent='';brainDownloadBtn.disabled=true;brainDeleteBtn.disabled=true;return;}
+  if(!status.available){brainStatusText.textContent=status.unavailableReason||'Phone brain unavailable on this device.';brainDownloadBtn.disabled=true;brainDeleteBtn.disabled=true;return;}
+  // Native state is the truth after a page reload orphaned an operation:
+  // its buttons stay disabled and the panel keeps polling until it ends.
+  const nativeBusy=status.state!=='none';
+  brainDownloadBtn.disabled=brainBusy||nativeBusy;brainDeleteBtn.disabled=brainBusy||nativeBusy;
+  if(brainPoll)clearTimeout(brainPoll);
+  if(nativeBusy&&!brainBusy)brainPoll=setTimeout(refreshBrainPanel,3000);
+  const chosen=brainModelSelect.value;
+  brainModelSelect.replaceChildren(...status.models.map(m=>h('option',{value:m.id,text:m.label+' · '+m.sizeLabel+(m.downloaded?(m.verified?' · downloaded':' · downloaded, unverified'):m.damaged?' · damaged — repair':m.partialBytes?' · partly downloaded':'' )})));
+  if(status.models.some(m=>m.id===chosen))brainModelSelect.value=chosen;
+  const ready=readyBrainModel(status);
+  // Until the user picks a model themselves, preselect the one that can
+  // actually answer (e.g. only the 1B fallback is downloaded).
+  if(ready&&!brainModelChosen)brainModelSelect.value=ready.id;
+  const lowRam=status.totalMemMb!==undefined&&status.totalMemMb>0&&status.totalMemMb<7000;
+  if(!ready&&lowRam&&!brainModelChosen&&status.models.some(m=>m.id==='gemma3-1b-q4km'))brainModelSelect.value='gemma3-1b-q4km';
+  brainStatusText.textContent=(nativeBusy
+    ? 'Phone brain busy: '+status.state+' in progress. Stop / cancel ends it; a partial download is kept for resume.'
+    : ready
+    ? 'Ready offline: '+ready.label+' is downloaded'+(ready.verified?' and SHA-256 verified':' (its SHA-256 is checked before the first answer; if it fails, Download repairs it)')+' and answers on this phone (ctx '+status.contextTokens+', '+status.threads+' threads). No internet or PC needed.'
+    : 'No model downloaded yet, so the phone brain cannot answer. Download one below (one time, Wi-Fi recommended); after that it answers fully offline.')
+    +(lowRam?' This phone has about '+Math.round((status.totalMemMb||0)/1024)+' GB of RAM, so the smaller 1B model is the safer choice; the 4B model may run out of memory.':'');
+  brainBenchmarkText.textContent=benchmarkLine(status.benchmark);
+}
+const brainDownloadBtn=button('Download model',()=>{
+  if(brainBusy)return;const modelId=brainModelSelect.value;if(!modelId)return;
+  const state=brainStatus()?.state;if(state&&state!=='none'){notify('Phone brain busy: '+state+' in progress. Stop it first.');refreshBrainPanel();return;}
+  brainBusy=true;brainDownloadBtn.disabled=true;brainProgressText.textContent='Starting download…';
+  brainDownload(modelId,(percent,done,total,phase)=>{brainProgressText.textContent=phase==='verifying'?'Download complete. Verifying the model SHA-256 before it can be used…':'Downloading phone model: '+percent+'% ('+(done/1e6).toFixed(0)+' of '+(total/1e6).toFixed(0)+' MB). You can leave this screen; cancelling keeps the partial file for resume.';})
+    .then(()=>{brainProgressText.textContent='Model downloaded and SHA-256 verified. The phone brain can now answer offline.';notify('Phone model ready. Ask the phone brain below.');})
+    .catch((e)=>{brainProgressText.textContent=String(e).replace(/^Error: /,'');notify(brainProgressText.textContent);})
+    .finally(()=>{brainBusy=false;refreshBrainPanel();});
+},'primary');
+const brainStopBtn=button('Stop / cancel',()=>{brainCancel();notify('Stopping the phone brain. A partial download is kept for resume.');});
+brainStopBtn.dataset.keepEnabled='1';
+const brainDeleteBtn=button('Delete model',()=>{if(brainBusy)return;const modelId=brainModelSelect.value;if(!modelId)return;const state=brainStatus()?.state;if(state&&state!=='none'){notify('Phone brain busy: '+state+' in progress. Stop it first.');refreshBrainPanel();return;}brainBusy=true;brainDeleteBtn.disabled=true;brainDelete(modelId).then(()=>{brainModelChosen=false;notify('Model deleted from this phone.');}).catch((e)=>notify(String(e).replace(/^Error: /,''))).finally(()=>{brainBusy=false;refreshBrainPanel();});});
+const brainPanel=h('article',{class:'callout'},h('h2',{text:'Phone brain (offline AI)'}),brainStatusText,brainModelSelect,
+  h('div',{class:'row'},brainDownloadBtn,brainStopBtn,brainDeleteBtn),
+  brainProgressText,brainBenchmarkText,
+  h('p',{class:'muted',text:'Gemma 3 models run on this phone through llama.cpp. Tapping Download fetches the selected model from Hugging Face (the bartowski GGUF mirror, pinned revision) — Hugging Face sees that connection, and downloading means accepting the Gemma Terms of Use (ai.google.dev/gemma/terms). The file is checked against a pinned SHA-256 when it arrives and again before first load; an unchanged verified file is not re-hashed on every answer. A damaged file is refused and Download repairs it. After the download, answers need no internet and nothing is sent anywhere.'}));
+const askPhone=button('Ask phone brain (offline)',()=>void run(async()=>{
+  const query=prompt.value.trim();if(!query||needsClarification(query))throw Error('Describe the task, audience or purpose first.');
+  const status=brainStatus();const ready=readyBrainModel(status);
+  if(!ready){refreshBrainPanel();const size=status?.models[0]?.sizeLabel||'2.49 GB';throw Error('No phone model is downloaded yet, so there is no offline reply to give. Download the model above ('+size+', one time) and ask again — or use Ask my Windows PC below.');}
+  const selected=status?.models.find(m=>m.id===brainModelSelect.value);
+  if(selected&&!selected.downloaded)throw Error(selected.label+' is selected but not downloaded yet. Download it above, or choose '+ready.label+', which is ready.');
+  const model=selected?.downloaded?selected:ready;
+  if(project.notes.length>998)throw Error('Export this conversation and start a new one before adding more messages.');
+  await save();brainStream.textContent='';notify('Phone brain thinking offline ('+model.label+')…');
+  const boundedHistory=boundedBrainHistory();
+  const reply=await brainAsk(query,{modelId:model.id,history:boundedHistory,speakSentences:brainSpeak.checked,onToken:(_text,soFar)=>{brainStream.textContent=soFar;}});
+  project.notes.push({role:'You',text:query},{role:'Phone offline AI',text:reply.text});
+  const merged=mergeReply(draft.value,reply.text,replyPlacement.value);draft.value=merged.draft;renderNotes();editor.refresh(project.id);await save();refreshBrainPanel();
+  notify('Answered offline on this phone. '+benchmarkLine(reply.benchmark)+(merged.full?' Reply saved in History; writing is full.':'')+(reply.speechRefused?' Not read aloud: no installed offline voice is available, so the reply stayed as text. Install a local voice in Android speech settings to hear replies.':''));
+}),'primary');
+refreshBrainPanel();
 const askPC=button('Ask my Windows PC',()=>void run(async()=>{
   const query=prompt.value.trim();if(!query||needsClarification(query))throw Error('Describe the task, audience or purpose first.');
   if(!pairing.value.trim())throw Error('Connect to Windows in Settings first.');
@@ -172,8 +276,8 @@ const askPC=button('Ask my Windows PC',()=>void run(async()=>{
   if(!result.text||new TextEncoder().encode(result.text).length>200000)throw Error('Reply could not be saved because it exceeds the conversation limit.');
   project.notes.push({role:'You',text:query},{role:'PC offline AI',text:result.text});
   const merged=mergeReply(draft.value,result.text,replyPlacement.value);draft.value=merged.draft;renderNotes();editor.refresh(project.id);await save();notify(result.notice+(merged.full?' Reply saved in History; writing is full.':''));
-}),'primary');
-section('chat','Chat',workflowButtons(()=>({sources:project.sources,draft:draft.value}),(text,scope)=>{if(scope==='none'&&!syncDocuments.checked)throw Error('Enable document-text sharing in Settings before preparing highlights for your paired PC.');prompt.value=text;contextScope.value=scope;documentReview.replaceChildren();autosave();},notify,()=>!busy),h('h1',{text:'Chat'}),h('article',{class:'callout'},h('p',{text:'The phone brain is not in this build yet. AI replies need your paired Windows PC (Ask my Windows PC below), or copy a question to a browser AI and paste the reply back.'}),startHereBtn('Connect my PC','settings','primary')),h('p',{class:'muted',text:'These buttons open your existing browser accounts. AnF does not read their replies or bypass their limits. Nothing from your documents is sent automatically.'}),followupHost,contextScope,prompt,responseLength,h('article',{class:'callout'},askPC,h('p',{class:'muted',text:'Uses the offline model saved for this conversation on your PC. The default is Fast. Enable phone AI in Windows Settings. Questions and recent chat go to that PC; document text is included only when enabled in Android Settings. Windows stays awake while answering.'})),h('div',{class:'row'},button('Save question',()=>void run(async()=>{if(!prompt.value.trim())return;if(needsClarification(prompt.value)){notify('What would you like: a summary, explanation, comparison, or draft? Add the audience or purpose.');return;}if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'You',text:prompt.value});if(project.name==='New conversation')title.value=prompt.value.slice(0,60);renderNotes();await save();})),button('Copy question',()=>{if(native)native.copy(browserQuestion());else void navigator.clipboard.writeText(browserQuestion()).then(()=>notify('Question copied.')).catch(()=>notify('Clipboard is unavailable. Select and copy the question manually.'));})),button('Continue to next part',()=>{replyPlacement.value='append';prompt.value='Continue with the next part, picking up from your previous answer without repeating it.';autosave();notify('Choose Ask my Windows PC, or copy this question into the same browser conversation. The next reply will append to your writing.');}),h('div',{class:'providers'},...['chatgpt','gemini','claude','notebooklm'].map(id=>button(({chatgpt:'ChatGPT',gemini:'Gemini',claude:'Claude',notebooklm:'NotebookLM'} as Record<string,string>)[id],()=>{if(native)native.openProvider(id);else notify('Browser account links open from the Android app.');}))),h('article',{class:'callout'},h('h2',{text:'Ask about your documents'}),h('p',{class:'muted',text:'Review a small selection of matching excerpts before copying them. Full documents are never sent automatically.'}),chosenProvider,reviewQuestion,documentReview),notes,reply,replyPlacement,button('Save pasted reply',()=>void run(async()=>{if(!reply.value.trim())return;if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'Browser reply',text:reply.value});const merged=mergeReply(draft.value,reply.value,replyPlacement.value);draft.value=merged.draft;editor.refresh(project.id);reply.value='';renderNotes();await save();if(merged.full)notify('Reply saved in history. Writing is full; export it or start a new conversation.');})));
+}));
+section('chat','Chat',workflowButtons(()=>({sources:project.sources,draft:draft.value}),(text,scope)=>{if(scope==='none'&&!syncDocuments.checked)throw Error('Enable document-text sharing in Settings before preparing highlights for your paired PC.');prompt.value=text;contextScope.value=scope;documentReview.replaceChildren();autosave();},notify,()=>!busy),h('h1',{text:'Chat'}),h('article',{class:'callout'},h('p',{text:'Ask the phone brain for a fully offline reply once its model is downloaded below, ask your paired Windows PC, or copy a question to a browser AI and paste the reply back.'})),h('p',{class:'muted',text:'These buttons open your existing browser accounts. AnF does not read their replies or bypass their limits. Nothing from your documents is sent automatically.'}),followupHost,contextScope,prompt,responseLength,brainPanel,h('article',{class:'callout'},askPhone,h('label',{},brainSpeak,' Read the reply aloud sentence by sentence'),brainStream,h('p',{class:'muted',text:'Runs the selected downloaded Gemma model on this phone. The model itself remembers nothing between answers: each ask re-sends only the last few messages of this conversation (up to 6, documents and draft are not included), so older context is forgotten. Your question stays on the device; nothing is sent anywhere.'})),h('article',{class:'callout'},askPC,h('p',{class:'muted',text:'Uses the offline model saved for this conversation on your PC. The default is Fast. Questions and recent chat go to that PC; document text is included only when enabled in Android Settings. Windows stays awake while answering.'})),h('div',{class:'row'},button('Save question',()=>void run(async()=>{if(!prompt.value.trim())return;if(needsClarification(prompt.value)){notify('What would you like: a summary, explanation, comparison, or draft? Add the audience or purpose.');return;}if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'You',text:prompt.value});if(project.name==='New conversation')title.value=prompt.value.slice(0,60);renderNotes();await save();})),button('Copy question',()=>{if(native)native.copy(browserQuestion());else void navigator.clipboard.writeText(browserQuestion()).then(()=>notify('Question copied.')).catch(()=>notify('Clipboard is unavailable. Select and copy the question manually.'));})),button('Continue to next part',()=>{replyPlacement.value='append';prompt.value='Continue with the next part, picking up from your previous answer without repeating it.';autosave();notify('Choose Ask phone brain (offline), Ask my Windows PC, or copy this question into the same browser conversation. The next reply will append to your writing.');}),h('div',{class:'providers'},...['chatgpt','gemini','claude','notebooklm'].map(id=>button(({chatgpt:'ChatGPT',gemini:'Gemini',claude:'Claude',notebooklm:'NotebookLM'} as Record<string,string>)[id],()=>{if(native)native.openProvider(id);else notify('Browser account links open from the Android app.');}))),h('article',{class:'callout'},h('h2',{text:'Ask about your documents'}),h('p',{class:'muted',text:'Review a small selection of matching excerpts before copying them. Full documents are never sent automatically.'}),chosenProvider,reviewQuestion,documentReview),notes,reply,replyPlacement,button('Save pasted reply',()=>void run(async()=>{if(!reply.value.trim())return;if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'Browser reply',text:reply.value});const merged=mergeReply(draft.value,reply.value,replyPlacement.value);draft.value=merged.draft;editor.refresh(project.id);reply.value='';renderNotes();await save();if(merged.full)notify('Reply saved in history. Writing is full; export it or start a new conversation.');})));
 const appearance=h('select',{'aria-label':'Appearance'},h('option',{value:'dark',text:'Dark'}),h('option',{value:'light',text:'Light'}),h('option',{value:'system',text:'Follow device'}));appearance.value=localStorage.getItem('appearance')||'system';document.documentElement.dataset.theme=appearance.value;appearance.addEventListener('change',()=>{document.documentElement.dataset.theme=appearance.value;localStorage.setItem('appearance',appearance.value);});
 void restoreTheme();
 const restore=h('input',{type:'file',accept:'.json,.anfpack','aria-label':'Restore a AnF backup'});

@@ -310,7 +310,7 @@ describe('Kevo Phase 8 Step 8.1: Android Desk Companion View & UI Components', (
     const resOffline = processLocalPhoneVoiceCommand('do complex math', actions);
     assert.strictEqual(resOffline.handled, true);
     assert.strictEqual(resOffline.action, 'offline_notice');
-    assert.ok(spoken.includes('offline voice mode'));
+    assert.ok(spoken.includes('Asking the phone brain if its model is downloaded'));
   });
 
   it('handleStandaloneCommand triggers standalone phone parser', () => {

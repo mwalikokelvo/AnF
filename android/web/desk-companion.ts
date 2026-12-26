@@ -32,6 +32,8 @@ export interface DeskCompanionOptions {
   onSwitchView?: (view: string) => void;
   onCaptureNote?: (text: string) => void;
   onUnknownCommand?: (query: string) => void;
+  /** Voice/UI stop: also cancel any phone-brain generation, not just TTS. */
+  onStop?: () => void;
   onApprove?: (id: string, approved: boolean) => void;
   notify?: (msg: string) => void;
 }
@@ -482,6 +484,7 @@ export class DeskCompanionView {
 
   /** Stop speaking on local phone */
   stopSpeakingLocal(): void {
+    this.options.onStop?.();
     if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
     const native = getNativeAndroid();
     if (native?.stopSpeaking) {
@@ -532,7 +535,7 @@ export function processLocalPhoneVoiceCommand(
 
   // Help first, so "help" never falls through to a view or the clock.
   if (/^(help|what can you do|what do you do|commands)$/.test(query)) {
-    return say('I can tell the time and date, open Chat, Music, Documents, Writing, Settings or Home, and capture a note — say "capture note" then your words. For real questions, connect your PC: the phone brain is not in this build yet.', 'help');
+    return say('I can tell the time and date, open Chat, Music, Documents, Writing, Settings or Home, and capture a note — say "capture note" then your words. For real questions, I answer with the offline phone brain once its model is downloaded in Chat; without a model I ask your paired PC.', 'help');
   }
 
   // Note capture keeps the words after the command, in their own case.
@@ -568,10 +571,10 @@ export function processLocalPhoneVoiceCommand(
     return say(`Opening ${label}.`, 'open_' + view);
   }
 
-  // Unknown: honest about the missing phone brain, and route the actual
-  // question onward (paired PC brain, or Chat prefilled) instead of
-  // repeating the time or inventing an answer.
-  const defaultReply = 'Phone offline voice mode: the phone brain is not in this build yet. Connect your PC for chat — your question is ready in Chat.';
+  // Unknown: route the actual question onward — phone brain first, then
+  // paired PC only when no model is downloaded, else Chat prefilled with
+  // an honest download prompt. Never repeat the time or invent an answer.
+  const defaultReply = 'Asking the phone brain if its model is downloaded; otherwise your paired PC, or Chat to download the model.';
   if (actions?.openChatWithPrompt) {
     actions.openChatWithPrompt(rawQuery.trim());
   } else {
