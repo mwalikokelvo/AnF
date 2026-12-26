@@ -54,3 +54,13 @@ test('preview release notes include the Unreleased section or fail loudly', () =
   assert.ok(releaseYml.includes('"$FULL"'));
   assert.ok(releaseYml.includes('refusing to publish stale'));
 });
+
+test('review fixes: timeout drops connection claim, approval subtitle resets, re-press race guarded', () => {
+  assert.ok(main.includes("Connection timed out. Check Windows sharing and Wi-Fi.';deskCompanion.setConnected(false)"));
+  assert.ok(desk.includes("this.setState('idle', this.connected"));
+  assert.ok(desk.includes('let ended = true;'));
+  assert.ok(desk.includes('generation++'));
+  // Standalone parser view claims are wired to real navigation.
+  assert.ok(main.includes('onSwitchView: (view) => show(view)'));
+  assert.ok(desk.includes('this.options.onSwitchView(v)'));
+});
