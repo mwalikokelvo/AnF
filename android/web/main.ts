@@ -108,6 +108,7 @@ const dashboard=createDashboard({current:()=>({...project,draft:draft.value,name
 });
 const deskCompanion = createDeskCompanionView({
   onExit: () => show('home'),
+  onSwitchView: (view) => show(view),
   onHoldToTalkStart: () => {
     notify('Listening… Speak to Kevo');
   },
@@ -175,7 +176,7 @@ showLastSync();pairing.addEventListener('input',()=>{connectionStatus.textConten
 const syncDocuments=h('input',{type:'checkbox','aria-label':'Include document text when syncing'});
 let linkSequence=0;const linkPending=new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
 window.linkResult=(id,value,error)=>{const pending=linkPending.get(id);if(!pending)return;clearTimeout(pending.timer);linkPending.delete(id);try{if(error)throw Error(error);const result=JSON.parse(value);if(result.error)throw Error(result.error);connectionStatus.textContent='PC responded at '+new Date().toLocaleTimeString()+'.';deskCompanion.setConnected(true);pending.resolve(result.ok);}catch(e){connectionStatus.textContent='Connection needs attention. Check the message below.';deskCompanion.setConnected(false);pending.reject(e instanceof Error?e:Error(String(e)));}};
-function linkCall<T>(path:string,value:unknown):Promise<T>{return new Promise((resolve,reject)=>{if(!native){reject(Error('Install the Android app to connect to Windows.'));return;}const id=String(++linkSequence);const timer=setTimeout(()=>{linkPending.delete(id);connectionStatus.textContent='Connection timed out. Check Windows sharing and Wi-Fi.';reject(Error('Connection timed out. Keep Windows awake and sharing, then try Sync now again.'));},path==='/v1/ask'?940000:45000);linkPending.set(id,{resolve,reject,timer});native.linkRequest(id,pairing.value.trim(),path,JSON.stringify(value));});}
+function linkCall<T>(path:string,value:unknown):Promise<T>{return new Promise((resolve,reject)=>{if(!native){reject(Error('Install the Android app to connect to Windows.'));return;}const id=String(++linkSequence);const timer=setTimeout(()=>{linkPending.delete(id);connectionStatus.textContent='Connection timed out. Check Windows sharing and Wi-Fi.';deskCompanion.setConnected(false);reject(Error('Connection timed out. Keep Windows awake and sharing, then try Sync now again.'));},path==='/v1/ask'?940000:45000);linkPending.set(id,{resolve,reject,timer});native.linkRequest(id,pairing.value.trim(),path,JSON.stringify(value));});}
 async function syncCompanionState():Promise<void>{
   if(!pairing.value.trim()){deskCompanion.setConnected(false);return;}
   try{
