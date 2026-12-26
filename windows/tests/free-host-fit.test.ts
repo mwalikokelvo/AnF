@@ -24,6 +24,7 @@ test('oracle always free fits always-on on checked figures', () => {
   const v = evaluateFit(byId('oracle-always-free'), 'always-on');
   assert.equal(v.fits, true);
   assert.deepEqual(v.blockers, []);
+  assert.match(v.warnings.join(' '), /payment card/);
 });
 
 test('render free is too small for burst and pauses when idle', () => {
@@ -37,6 +38,8 @@ test('rendered sheet names card gate, caps and re-check honesty', () => {
   assert.match(text, /FREE-HOST FIT/);
   assert.match(text, /InstaBox Free.*card required.*max run 480 min.*idle pause 30 min/);
   assert.match(text, /blocker: runs cap/);
+  assert.match(text, /warning: a payment card/);
+  assert.match(renderFreeHostText('small-service'), /warning: sleeps after 15 idle minutes/);
   assert.match(text, /re-check before signing up/);
   assert.match(text, /AnF signs up for nothing/);
 });
