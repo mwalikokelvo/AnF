@@ -27,8 +27,11 @@ export interface DeskCompanionApprovalRequest {
 
 export interface DeskCompanionOptions {
   onHoldToTalkStart?: () => void;
-  onHoldToTalkEnd?: () => void;
+  onHoldToTalkEnd?: (transcript?: string) => void;
   onExit?: () => void;
+  onSwitchView?: (view: string) => void;
+  onCaptureNote?: (text: string) => void;
+  onUnknownCommand?: (query: string) => void;
   onApprove?: (id: string, approved: boolean) => void;
   notify?: (msg: string) => void;
 }
@@ -45,6 +48,7 @@ const STATE_MESSAGES: Record<DeskCompanionState, string> = {
 export class DeskCompanionView {
   readonly root: HTMLElement;
   private state: DeskCompanionState = 'idle';
+  private connected = false;
   private level: number = 0;
   private activeApproval: DeskCompanionApprovalRequest | null = null;
   private approvalTimeoutTimer?: ReturnType<typeof setTimeout>;
@@ -84,11 +88,13 @@ export class DeskCompanionView {
 
     // ── Build Status Display
     this.statusLineEl = h('h2', { class: 'desk-kevo-status', text: STATE_MESSAGES.idle });
-    this.subtitleEl = h('p', { class: 'desk-kevo-sub', text: 'Desk Companion Active · Local Wi-Fi' });
+    this.subtitleEl = h('p', { class: 'desk-kevo-sub', text: 'Desk Companion · PC not connected yet' });
 
+    // Truthful default: nothing has verified a PC link yet. setConnected(true)
+    // is called only after the paired PC actually responds.
     this.connectionBadge = h('span', {
-      class: 'desk-connection-badge connected',
-      text: '● PC Connected',
+      class: 'desk-connection-badge disconnected',
+      text: '○ Offline — PC not connected',
     });
 
     // ── Exit Button
@@ -154,25 +160,105 @@ export class DeskCompanionView {
 
   private attachHoldListeners(): void {
     let pressed = false;
+    // Real speech recognition when the WebView provides it; otherwise the
+    // honest unavailable notice below. A command is never invented.
+    let recognition: any = null;
+    let transcript = '';
+    let settled = true;
+    let ended = true;
+    // Each press is a generation: a late result/timer from a previous
+    // press must never settle or speak for the current one.
+    let generation = 0;
+    let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const unavailable = () => {
+      const msg = 'Voice input is not available in this build yet — type in Chat instead.';
+      this.setState('idle');
+      this.statusLineEl.textContent = msg;
+      this.options.notify?.(msg);
+    };
+
+    const finish = (gen: number) => {
+      if (gen !== generation || settled) return;
+      settled = true;
+      if (releaseTimer !== undefined) { clearTimeout(releaseTimer); releaseTimer = undefined; }
+      recognition = null;
+      const heard = transcript.trim();
+      transcript = '';
+      if (heard) {
+        this.options.onHoldToTalkEnd?.(heard);
+      } else {
+        unavailable();
+        this.options.onHoldToTalkEnd?.(undefined);
+      }
+    };
 
     const start = (e: Event) => {
       e.preventDefault();
       if (pressed) return;
       pressed = true;
+      ended = false;
+      generation++;
+      const gen = generation;
+      if (releaseTimer !== undefined) { clearTimeout(releaseTimer); releaseTimer = undefined; }
+      if (recognition) { try { recognition.abort?.(); } catch {} recognition = null; }
+      transcript = '';
+      settled = false;
       this.holdBtn.classList.add('active');
       this.holdBtn.textContent = 'Listening… (Release to send)';
       try { getNativeAndroid()?.haptic?.(); } catch {}
       this.options.onHoldToTalkStart?.();
+      const Recognition = typeof window !== 'undefined'
+        ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
+        : undefined;
+      if (!Recognition) {
+        recognition = null;
+        return;
+      }
+      try {
+        recognition = new Recognition();
+        // Local recognition only: microphone audio must never go to a
+        // recognition service the owner did not configure. Builds without
+        // on-device recognition get the honest unavailable notice instead.
+        if (!('processLocally' in recognition)) { recognition = null; return; }
+        recognition.processLocally = true;
+        recognition.interimResults = false;
+        recognition.continuous = false;
+        recognition.lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+        recognition.onresult = (event: any) => {
+          const results = event?.results;
+          const last = results?.[results.length - 1];
+          const text = last?.[0]?.transcript;
+          if (gen !== generation) return;
+          if (typeof text === 'string' && text.trim()) transcript = text.trim();
+          if (ended) finish(gen);
+        };
+        recognition.onerror = () => { if (ended) finish(gen); };
+        recognition.onend = () => { if (ended) finish(gen); };
+        recognition.start();
+      } catch {
+        recognition = null;
+      }
     };
 
     const end = (e: Event) => {
       e.preventDefault();
       if (!pressed) return;
       pressed = false;
+      ended = true;
+      const gen = generation;
       this.holdBtn.classList.remove('active');
       this.holdBtn.textContent = '🎙 Hold to talk';
       try { getNativeAndroid()?.haptic?.(); } catch {}
-      this.options.onHoldToTalkEnd?.();
+      if (!recognition) {
+        finish(gen);
+        return;
+      }
+      try { recognition.stop(); } catch { finish(gen); return; }
+      // Recognition that never reports back must not hang the button or
+      // invent a command: after a short wait, finish with what was heard
+      // (possibly nothing, which reads as the honest unavailable notice).
+      releaseTimer = setTimeout(() => finish(gen), 1500);
     };
 
     this.holdBtn.addEventListener('touchstart', start, { passive: false });
@@ -227,10 +313,14 @@ export class DeskCompanionView {
 
   /** Update connection indicator */
   setConnected(connected: boolean, hostName?: string): void {
+    this.connected = connected;
     this.connectionBadge.className = `desk-connection-badge ${connected ? 'connected' : 'disconnected'}`;
     this.connectionBadge.textContent = connected
       ? `● ${hostName ? `${hostName} Connected` : 'PC Connected'}`
-      : '○ Offline (Local Phone)';
+      : '○ Offline — PC not connected';
+    this.subtitleEl.textContent = connected
+      ? 'Desk Companion Active · Local Wi-Fi'
+      : 'Desk Companion · PC not connected yet';
   }
 
   /** Display an approval request from PC Kevo (HUD Step H.4 / Step 8.3) */
@@ -260,7 +350,10 @@ export class DeskCompanionView {
     this.activeApproval = null;
     this.approvalCard.hidden = true;
     if (this.state === 'alert') {
-      this.setState('idle', 'Desk Companion Active');
+      // Reset the subtitle too: 'Approval Required' must not linger.
+      this.setState('idle', this.connected
+        ? 'Desk Companion Active · Local Wi-Fi'
+        : 'Desk Companion · PC not connected yet');
     }
   }
 
@@ -351,7 +444,9 @@ export class DeskCompanionView {
   /** Handle instant voice command locally when phone is offline/disconnected from PC (Step 8.4) */
   handleStandaloneCommand(query: string): { handled: boolean; reply: string; action?: string } {
     const res = processLocalPhoneVoiceCommand(query, {
-      switchView: (v) => this.options.onExit ? (v === 'home' ? this.options.onExit() : undefined) : undefined,
+      switchView: (v) => this.options.onSwitchView ? this.options.onSwitchView(v) : (v === 'home' ? this.options.onExit?.() : undefined),
+      captureNote: (t) => this.options.onCaptureNote?.(t),
+      openChatWithPrompt: (q) => this.options.onUnknownCommand?.(q),
       speak: (t) => this.speakLocal(t),
       stopSpeaking: () => this.stopSpeakingLocal(),
     });
@@ -365,6 +460,8 @@ export function processLocalPhoneVoiceCommand(
   rawQuery: string,
   actions?: {
     switchView?: (view: string) => void;
+    captureNote?: (text: string) => void;
+    openChatWithPrompt?: (query: string) => void;
     speak?: (text: string) => void;
     stopSpeaking?: () => void;
   }
@@ -374,59 +471,58 @@ export function processLocalPhoneVoiceCommand(
     return { handled: false, reply: 'I did not catch that.' };
   }
 
-  // Time query
-  if (query.includes('time') || query === 'what time is it') {
+  const say = (reply: string, action: string) => {
+    actions?.speak?.(reply);
+    return { handled: true, reply, action };
+  };
+
+  // Help first, so "help" never falls through to a view or the clock.
+  if (/^(help|what can you do|what do you do|commands)$/.test(query)) {
+    return say('I can tell the time and date, open Chat, Music, Documents, Writing, Settings or Home, and capture a note — say "capture note" then your words. For real questions, connect your PC: the phone brain is not in this build yet.', 'help');
+  }
+
+  // Note capture keeps the words after the command, in their own case.
+  const capture = rawQuery.trim().match(/^(?:capture note|note that|remember that|capture)(?: that)?[:\s]+(.+)$/i);
+  if (capture) {
+    const text = capture[1].trim();
+    actions?.captureNote?.(text);
+    return say(`Note captured: ${text}`, 'capture_note');
+  }
+
+  // Time and date only when actually asked — never as a fallback.
+  if (/\b(what time|time is it|current time)\b/.test(query)) {
     const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    const reply = `It is currently ${timeStr}.`;
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'tell_time' };
+    return say(`It is currently ${timeStr}.`, 'tell_time');
   }
-
-  // Date query
-  if (query.includes('date') || query === 'what is the date' || query === 'today') {
+  if (/\b(what date|date is it|what day|day is it)\b/.test(query) || /^(tell me )?(the )?(date|today)$/.test(query)) {
     const dateStr = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-    const reply = `Today is ${dateStr}.`;
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'tell_date' };
+    return say(`Today is ${dateStr}.`, 'tell_date');
   }
 
-  // Stop speaking
   if (query === 'stop' || query === 'quiet' || query === 'cancel') {
     actions?.stopSpeaking?.();
     return { handled: true, reply: 'Stopped.', action: 'stop' };
   }
 
-  // View navigation
-  if (query.includes('writing') || query.includes('write')) {
-    actions?.switchView?.('writing');
-    const reply = 'Opening Writing.';
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'open_writing' };
+  // View navigation only with an opening verb (or the bare view name), so
+  // real questions mentioning music or writing reach Chat/PC instead.
+  const nav = query.match(/^(?:open|show|go to|take me to|play|read)?\s*(chat|music|documents?|reader|writing|write|settings|home|workspace|desk|companion)$/);
+  if (nav) {
+    const view = { chat: 'chat', music: 'music', document: 'documents', documents: 'documents', reader: 'documents', writing: 'writing', write: 'writing', settings: 'settings', home: 'home', workspace: 'home', desk: 'companion', companion: 'companion' }[nav[1]]!;
+    actions?.switchView?.(view);
+    const label = { chat: 'Chat', music: 'Music Hub', documents: 'Documents — pick a book to read', writing: 'Writing', settings: 'Settings', home: 'Home', companion: 'Desk companion' }[view]!;
+    return say(`Opening ${label}.`, 'open_' + view);
   }
 
-  if (query.includes('document') || query.includes('documents') || query.includes('reader')) {
-    actions?.switchView?.('documents');
-    const reply = 'Opening Documents.';
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'open_documents' };
+  // Unknown: honest about the missing phone brain, and route the actual
+  // question onward (paired PC brain, or Chat prefilled) instead of
+  // repeating the time or inventing an answer.
+  const defaultReply = 'Phone offline voice mode: the phone brain is not in this build yet. Connect your PC for chat — your question is ready in Chat.';
+  if (actions?.openChatWithPrompt) {
+    actions.openChatWithPrompt(rawQuery.trim());
+  } else {
+    actions?.speak?.(defaultReply);
   }
-
-  if (query.includes('music') || query.includes('audio')) {
-    actions?.switchView?.('music');
-    const reply = 'Opening Music Hub.';
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'open_music' };
-  }
-
-  if (query.includes('home') || query.includes('workspace')) {
-    actions?.switchView?.('home');
-    const reply = 'Returning Home.';
-    actions?.speak?.(reply);
-    return { handled: true, reply, action: 'open_home' };
-  }
-
-  const defaultReply = 'Phone offline voice mode active. Connect to PC for full workspace actions.';
-  actions?.speak?.(defaultReply);
   return { handled: true, reply: defaultReply, action: 'offline_notice' };
 }
 

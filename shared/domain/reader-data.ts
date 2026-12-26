@@ -26,3 +26,21 @@ export function clipText(draft:string,quote:string,source:string){
   const next=draft+(draft.trim()?'\n\n':'')+quote+'\n\nSource: '+source;
   if(new TextEncoder().encode(next).length>200000)throw Error('This clip exceeds the writing limit. Start a new draft or shorten it.');return next;
 }
+
+/** Repair spacing lost when EPUB/DOCX inline markup is flattened to text:
+ * element boundaries become spaces in the extractor, then punctuation,
+ * slashes and copyright marks are tightened back to reading form. */
+export function normalizeExtractedText(text:string):string{
+  return text
+    .replace(/\u00a0/g,' ')
+    .replace(/[ \t]+/g,' ')
+    .replace(/ +([.,;:!?%)\]])/g,'$1')
+    .replace(/([(\[]) +/g,'$1')
+    .replace(/ *\/ */g,'/')
+    .replace(/([A-Za-z0-9.])©/g,'$1 ©')
+    .replace(/©(?=[A-Za-z])/g,'© ')
+    .replace(/([a-z]{2}[.!?])([A-Z])/g,'$1 $2')
+    .replace(/ *\n */g,'\n')
+    .replace(/\n{3,}/g,'\n\n')
+    .trim();
+}
