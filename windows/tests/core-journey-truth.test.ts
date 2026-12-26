@@ -27,6 +27,8 @@ test('desk companion feature-detects speech recognition and is honest without it
   assert.ok(desk.includes('SpeechRecognition'));
   assert.ok(desk.includes('webkitSpeechRecognition'));
   assert.ok(desk.includes('interimResults = false'));
+  assert.ok(desk.includes('processLocally'));
+  assert.ok(desk.includes("'processLocally' in recognition"));
   assert.ok(desk.includes('onHoldToTalkEnd?: (transcript?: string) => void'));
   assert.ok(desk.includes('Voice input is not available in this build yet — type in Chat instead.'));
 });
@@ -89,7 +91,11 @@ test('standalone parser: help, date, views, capture, unknown never repeats time'
   assert.equal(unknown.action, 'offline_notice');
   assert.ok(unknown.reply.includes('phone brain is not in this build yet'));
   assert.deepEqual(chat, ['explain music theory to me']);
-  assert.equal(spoken.some((s) => s.includes('currently')), false);
+  assert.equal(processLocalPhoneVoiceCommand('what time is it', actions).action, 'tell_time');
+  const weather = processLocalPhoneVoiceCommand("what is today's weather", actions);
+  assert.equal(weather.action, 'offline_notice');
+  assert.equal(processLocalPhoneVoiceCommand('remember when we met', actions).action, 'offline_notice');
+  assert.deepEqual(notes, ['buy milk']);
 });
 
 test('phone-proof fixes are present in source', () => {
