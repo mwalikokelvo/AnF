@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
   private final String brainToken=java.util.UUID.randomUUID().toString();
   private boolean brainTokenOk(String token){return token!=null&&java.security.MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),brainToken.getBytes(StandardCharsets.UTF_8));}
   private void brainResult(String id,String json,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainResult && window.anfBrainResult("+JSONObject.quote(id)+","+JSONObject.quote(json)+","+JSONObject.quote(error)+")",null);});}
+  private void brainSpeechResult(String id,boolean accepted){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfSpeechResult && window.anfSpeechResult("+JSONObject.quote(id)+","+accepted+")",null);});}
   private void brainProgress(String id,String json){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainProgress && window.anfBrainProgress("+JSONObject.quote(id)+","+JSONObject.quote(json)+")",null);});}
   private void brainToken(String id,String text){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainToken && window.anfBrainToken("+JSONObject.quote(id)+","+JSONObject.quote(text)+")",null);});}
   private void addonResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfAddonResult && window.anfAddonResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
@@ -40,6 +41,7 @@ public class MainActivity extends Activity {
   private boolean speechReady;
   private float speechPitch=1f;
   private boolean closing;
+  private final java.util.concurrent.atomic.AtomicLong speechEpoch=new java.util.concurrent.atomic.AtomicLong();
   private boolean quickReady;
   private Intent pendingCapture;
   private final java.util.concurrent.atomic.AtomicBoolean linking=new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -54,7 +56,7 @@ public class MainActivity extends Activity {
       public void result(String id,String json,String error){brainResult(id,json,error);}
       public void progress(String id,String json){brainProgress(id,json);}
       public void token(String id,String text){brainToken(id,text);}
-      public void stopSpeech(){runOnUiThread(()->{if(speech!=null)speech.stop();});}
+      public void stopSpeech(){stopSpeechQueue();}
     });
     web.setOnApplyWindowInsetsListener((v,insets)->{
       if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);boolean shown=insets.isVisible(android.view.WindowInsets.Type.ime());web.evaluateJavascript("window.nativeKeyboard && window.nativeKeyboard("+shown+")",null);}
@@ -291,25 +293,36 @@ public class MainActivity extends Activity {
         if(isLocalInstalled(v)&&v.getLocale()!=null&&language.equals(v.getLocale().getLanguage()))return v;
       return null;
     }
-    @JavascriptInterface public boolean speakQueued(String text,String token,float rate,String voiceName,float pitch){
-      if(text==null||text.isEmpty()||text.length()>2000||!brainTokenOk(token)||!speechReady||speech==null)return false;
-      final android.speech.tts.Voice voice=resolveLocalVoice(voiceName);
-      if(voice==null)return false;
+    @JavascriptInterface public void speakQueued(String id,String text,String token,float rate,String voiceName,float pitch){
+      if(id==null||!id.matches("[0-9]{1,12}")||!brainTokenOk(token))return;
+      final long epoch=speechEpoch.get();
+      final long deadline=android.os.SystemClock.elapsedRealtime()+5000;
       runOnUiThread(()->{
-        // Re-verify at speak time and re-apply the verified voice, so a
-        // voice change queued in between cannot route this text to a
-        // network voice.
-        if(!speechReady||!isLocalInstalled(voice))return;
-        if(speech.setVoice(voice)==TextToSpeech.ERROR)return;
-        speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));
-        speech.setPitch(Math.max(.5f,Math.min(2f,pitch)));
-        speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());
+        boolean accepted=false;
+        try{
+          // The bridge returns asynchronously; verify and select on the UI
+          // thread where every other voice change and speech call is queued.
+          if(!closing&&speechReady&&speech!=null&&brainTokenOk(token)&&
+              epoch==speechEpoch.get()&&android.os.SystemClock.elapsedRealtime()<deadline&&
+              text!=null&&!text.isEmpty()&&text.length()<=2000){
+            android.speech.tts.Voice voice=resolveLocalVoice(voiceName);
+            if(isLocalInstalled(voice)&&speech.setVoice(voice)==TextToSpeech.SUCCESS&&
+                speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)))==TextToSpeech.SUCCESS&&
+                speech.setPitch(Math.max(.5f,Math.min(2f,pitch)))==TextToSpeech.SUCCESS){
+              android.speech.tts.Voice active=speech.getVoice();
+              if(isLocalInstalled(active)&&voice.getName().equals(active.getName())&&
+                  epoch==speechEpoch.get()&&!closing&&android.os.SystemClock.elapsedRealtime()<deadline)
+                accepted=speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime())==TextToSpeech.SUCCESS;
+            }
+          }
+        }catch(RuntimeException ignored){/* no accepted receipt */}
+        if(!closing&&brainTokenOk(token))brainSpeechResult(id,accepted);
       });
-      return true;
     }
     @JavascriptInterface public void haptic(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));}
-    @JavascriptInterface public void stopSpeaking(){runOnUiThread(()->speech.stop());}
+    @JavascriptInterface public void stopSpeaking(){stopSpeechQueue();}
   }
+  private void stopSpeechQueue(){speechEpoch.incrementAndGet();runOnUiThread(()->{if(speech!=null)speech.stop();});}
   private void speechError(String id){notice("Read-aloud could not continue. Check installed voice data.");runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSpeechError && window.coucouSpeechError("+JSONObject.quote(id)+")",null);});}
   private void linkResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.linkResult && window.linkResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
   @Override protected void onActivityResult(int request,int result,Intent data){

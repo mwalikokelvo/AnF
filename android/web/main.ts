@@ -36,9 +36,9 @@ import {paginatedResponse} from '../../windows/src/workspace/response-pages';
 import {followups,needsClarification,documentQuestion} from '../../windows/src/workspace/followups';
 import {restoreInPlace,mergeReply,type Project} from './project-data';
 import {createDeskCompanionView} from './desk-companion';
-import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,readyBrainModel,benchmarkLine,speakSentence} from './phone-brain';
+import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,readyBrainModel,benchmarkLine,speakSentence,stopSpeechReceipt} from './phone-brain';
 import {createWakeCard} from './wake';
-declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
+declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(id:string,text:string,token:string,rate:number,voiceName:string,pitch:number):void;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
 const status=h('p',{role:'status',class:'status',text:'Opening your workspace…'});
@@ -51,6 +51,8 @@ const repository=createRepository(dbReady);
 function fresh():Project{return{id:crypto.randomUUID(),name:'New conversation',draft:'',prompt:'',notes:[],sources:[],updated:Date.now()};}
 let lastSaved:string|undefined;
 let project=fresh(),saveTimer:ReturnType<typeof setTimeout>|undefined,saveQueue=Promise.resolve(),active='home',busy=false;
+let deskVoiceGeneration=0,pcSpeechPending=false;
+function invalidatePcSpeech(){deskVoiceGeneration++;if(pcSpeechPending){pcSpeechPending=false;stopSpeechReceipt();}}
 const title=h('input',{'aria-label':'Conversation title',class:'title-input',maxlength:160,value:project.name});
 const prompt=h('textarea',{'aria-label':'Your question',maxlength:100000,placeholder:'What would you like to explore?'});
 const draft=h('textarea',{'aria-label':'Your writing',maxlength:200000,placeholder:'Start writing here…'});
@@ -83,7 +85,7 @@ const modeLabels={read:'Reader',ask:'Assistant',listen:'Music'} as const;
 let workspaceMode:'read'|'ask'|'listen'='read';
 const modeRail=h('div',{class:'mode-rail',role:'tablist','aria-label':'Workspace modes'});
 function paintModes(){for(const b of modeRail.querySelectorAll('button'))b.setAttribute('aria-selected',b.getAttribute('data-mode')===workspaceMode?'true':'false');for(const b of nav.querySelectorAll('button')){const group=b.getAttribute('data-mode');b.hidden=group!=='keep'&&group!==workspaceMode;}}
-function show(id:string){const leavingHome=active==='home'&&id!=='home';const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
+function show(id:string){if(active!==id)invalidatePcSpeech();const leavingHome=active==='home'&&id!=='home';const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
 function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';nav.append(b);paintModes();}
 for(const id of ['read','ask','listen'] as const){const tab=h('button',{type:'button',role:'tab',text:modeLabels[id],'data-mode':id,'aria-selected':id==='read'?'true':'false'});tab.addEventListener('click',()=>show(id==='read'?'documents':id==='ask'?'chat':'music'));modeRail.append(tab);}
 const file=h('input',{type:'file',accept:'.pdf,.epub,.docx,.txt,.md,.csv,.json,.log','aria-label':'Choose a document'});
@@ -126,7 +128,7 @@ const deskCompanion = createDeskCompanionView({
     // brain via /v1/ask, or Chat prefilled. No fake local LLM, no fake time.
     deskCompanion.handleStandaloneCommand(query);
   },
-  onStop: () => brainCancel('generate'),
+  onStop: () => {deskVoiceGeneration++;pcSpeechPending=false;brainCancel('generate');},
   onApprove: (id, approved) => {
     if (pairing.value.trim()) {
       linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved }).catch(() => {});
@@ -136,23 +138,17 @@ const deskCompanion = createDeskCompanionView({
   notify,
 });
 function boundedBrainHistory(){if(contextScope.value==='none')return[];const history=project.notes.slice(-6).map(n=>({role:(n.role==='You'?'user':'assistant') as 'user'|'assistant',text:Array.from(n.text).slice(-800).join('')})).filter(n=>n.text.trim());while(history.reduce((sum,n)=>sum+n.text.length,0)>1500)history.shift();return history;}
-let deskSpeakTimer:ReturnType<typeof setTimeout>|undefined;
-// Desk shows Speaking only when a verified local voice actually queued
-// the reply, and always returns to idle: on a safety timer when spoken
-// (native completion is not wired to Desk), immediately when speech was
-// refused and the reply is text-only.
+// Queue acceptance is not audible playback; keep the text available.
 function deskReplyState(text:string,spoken:boolean,refused:boolean){
-  if(deskSpeakTimer)clearTimeout(deskSpeakTimer);
-  if(spoken){
-    deskCompanion.setState('speaking',text.slice(0,600));
-    deskSpeakTimer=setTimeout(()=>{deskCompanion.setState('idle');},Math.min(180000,Math.max(3000,text.length*75)));
-  }else{
-    deskCompanion.setState('idle',text.slice(0,600));
-  }
-  if(refused)notify(text+'\n\n(Not read aloud: no installed offline voice is available, so the reply stayed on this phone as text. Install a local voice in Android speech settings to hear replies.)');
+  deskCompanion.setState('idle',text.slice(0,600));
+  if(refused)notify(text+'\n\n(Local speech could not be confirmed for part or all of this reply; the text is ready.)');
+  else if(spoken)notify(text+'\n\n(Speech queued on a local voice.)');
   else notify(text);
 }
 function routeVoiceQuestion(query:string){
+  invalidatePcSpeech();
+  const generation=deskVoiceGeneration,view=active,owner=project,code=pairing.value.trim();
+  const current=()=>generation===deskVoiceGeneration&&active===view&&project===owner&&pairing.value.trim()===code;
   const status=brainStatus();const ready=readyBrainModel(status);
   if(ready){
     deskCompanion.setState('thinking','Thinking on this phone (offline)…');
@@ -166,8 +162,8 @@ function routeVoiceQuestion(query:string){
     deskCompanion.setState('thinking','Asking your PC…');
     notify('No phone model downloaded, so asking your PC: ' + query);
     linkCall<{text:string;notice:string}>('/v1/ask',{query,history:[],sources:[],memory:'',model:'fast',longResponse:false})
-      .then((result)=>{const reply=(result.text||'').trim();if(!reply)throw Error('Your PC sent an empty reply.');const outcome=speakSentence(reply.slice(0,1800));deskReplyState(reply,outcome.spoken,outcome.refused);})
-      .catch((e)=>{prompt.value=query;show('chat');autosave();notify('PC brain did not answer (' + String(e).replace(/^Error: /,'') + '). Your question is ready in Chat — download the phone model there for offline answers, or copy it to a browser AI.');});
+      .then(async(result)=>{if(!current())return;const reply=(result.text||'').trim();if(!reply)throw Error('Your PC sent an empty reply.');pcSpeechPending=true;try{const outcome=await speakSentence(reply.slice(0,1800));if(current())deskReplyState(reply,outcome.spoken,outcome.refused);}finally{if(generation===deskVoiceGeneration)pcSpeechPending=false;}})
+      .catch((e)=>{if(!current())return;prompt.value=query;show('chat');autosave();notify('PC brain did not answer (' + String(e).replace(/^Error: /,'') + '). Your question is ready in Chat — download the phone model there for offline answers, or copy it to a browser AI.');});
   }else{
     prompt.value=query;show('chat');autosave();refreshBrainPanel();
     const size=status?.models[0]?.sizeLabel||'2.49 GB';
@@ -286,7 +282,7 @@ const pairing=h('textarea',{'aria-label':'Windows pairing code',placeholder:'Pas
 const connectionStatus=h('p',{class:'muted',role:'status',text:'Connection not checked. Your pairing code stays only in memory.'});
 const lastSync=h('p',{class:'muted'});
 function showLastSync(){let stamp='';try{stamp=localStorage.getItem('coucou-last-sync')||'';}catch{}const time=Number(stamp);lastSync.textContent=time&&Number.isFinite(time)?'Last completed sync on this device: '+new Date(time).toLocaleString():'No completed sync on this device yet.';}
-showLastSync();pairing.addEventListener('input',()=>{connectionStatus.textContent='Code changed. Check the connection before syncing.';deskCompanion.setConnected(false);});
+showLastSync();pairing.addEventListener('input',()=>{invalidatePcSpeech();connectionStatus.textContent='Code changed. Check the connection before syncing.';deskCompanion.setConnected(false);});
 const syncDocuments=h('input',{type:'checkbox','aria-label':'Include document text when syncing'});
 let linkSequence=0;const linkPending=new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
 window.linkResult=(id,value,error)=>{const pending=linkPending.get(id);if(!pending)return;clearTimeout(pending.timer);linkPending.delete(id);try{if(error)throw Error(error);const result=JSON.parse(value);if(result.error)throw Error(result.error);connectionStatus.textContent='PC responded at '+new Date().toLocaleTimeString()+'.';deskCompanion.setConnected(true);pending.resolve(result.ok);}catch(e){connectionStatus.textContent='Connection needs attention. Check the message below.';deskCompanion.setConnected(false);pending.reject(e instanceof Error?e:Error(String(e)));}};
@@ -327,7 +323,7 @@ async function syncNow(){
   try{localStorage.setItem('coucou-last-sync',String(Date.now()));}catch{}showLastSync();connectionStatus.textContent='Sync completed. You can continue on either device.';
   notify('Synced '+count+' conversations. '+(conflicts?conflicts+' conflicting versions kept as separate copies.':'Saved conversations exchanged.')+(documents?' Document text included.':' Document text stayed on each device.')+(skipped.length?' Skipped on this phone until shortened: '+skipped.join(', ')+'.':''));
 }
-const connection=h('article',{class:'callout connection-card'},h('h2',{text:'Connect to Windows'}),h('p',{text:'On the same private Wi-Fi, start sharing in Windows Settings, then paste the pairing code below.'}),pairing,connectionStatus,button('Check connection',()=>void run(async()=>{if(!pairing.value.trim())throw Error('Paste the pairing code from Windows first.');const result=await linkCall<{entries:unknown[]}>('/v1/list',{});deskCompanion.setConnected(true);notify('Connected securely. '+result.entries.length+' saved Windows conversations available. Nothing has been synced yet.');})),lastSync,h('label',{},syncDocuments,' Include document text and reading notes'),h('p',{class:'muted',text:'Optional: exchange extracted document text, bookmarks and reading notes with your PC. Original files and API keys stay on their devices. Keep the pairing code private.'}),button('Sync now',()=>void run(syncNow),'primary'),button('Forget pairing code',()=>{pairing.value='';deskCompanion.setConnected(false);connectionStatus.textContent='Pairing code forgotten. Connection not checked.';notify('Pairing code removed from this device. Stop sharing on Windows to revoke access.');}),h('p',{class:'muted',text:'Press Sync now when switching devices. Windows must stay awake. Sharing stops when AnF exits; start it again for a new code. If both versions changed, both are kept in History. Export a backup for long-term safekeeping.'}));
+const connection=h('article',{class:'callout connection-card'},h('h2',{text:'Connect to Windows'}),h('p',{text:'On the same private Wi-Fi, start sharing in Windows Settings, then paste the pairing code below.'}),pairing,connectionStatus,button('Check connection',()=>void run(async()=>{if(!pairing.value.trim())throw Error('Paste the pairing code from Windows first.');const result=await linkCall<{entries:unknown[]}>('/v1/list',{});deskCompanion.setConnected(true);notify('Connected securely. '+result.entries.length+' saved Windows conversations available. Nothing has been synced yet.');})),lastSync,h('label',{},syncDocuments,' Include document text and reading notes'),h('p',{class:'muted',text:'Optional: exchange extracted document text, bookmarks and reading notes with your PC. Original files and API keys stay on their devices. Keep the pairing code private.'}),button('Sync now',()=>void run(syncNow),'primary'),button('Forget pairing code',()=>{invalidatePcSpeech();pairing.value='';deskCompanion.setConnected(false);connectionStatus.textContent='Pairing code forgotten. Connection not checked.';notify('Pairing code removed from this device. Stop sharing on Windows to revoke access.');}),h('p',{class:'muted',text:'Press Sync now when switching devices. Windows must stay awake. Sharing stops when AnF exits; start it again for a new code. If both versions changed, both are kept in History. Export a backup for long-term safekeeping.'}));
 const backups=backupTools({allowed:()=>!busy,collect:async every=>{await save();return{kind:'coucou-mobile-backup',version:1,projects:every?await all():[collect()]};},export:async text=>exportText('AnF-backup.anfpack',text,'application/octet-stream'),restore:async value=>{const valid=restoreEitherHost(value,()=>crypto.randomUUID());await save();await putProjects(valid);return valid.length;}});
 const vault=vaultPanel({platform:'android',allowed:()=>!busy,status:repository.status,enable:async()=>{let result:Awaited<ReturnType<typeof repository.enable>>|undefined;await run(async()=>{await save();result=await repository.enable();});if(!result)throw Error('Migration did not complete. See the workspace status.');return result;},key:()=>vaultCall<string>('recovery'),recover:key=>vaultCall<void>('recover',{key}),export:async text=>exportText('AnF-recovery.anfpack',text,'application/octet-stream')});
 let snapshotOwner='';

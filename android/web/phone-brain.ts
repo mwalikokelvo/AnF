@@ -47,8 +47,7 @@ export interface BrainReply {
   benchmark: BrainBenchmark;
   /** Sentence speech actually queued on a verified local voice. */
   spoken?: boolean;
-  /** Speech was asked for but refused: no verified local voice, so the
-   *  reply stayed text-only instead of using a network/default voice. */
+  /** At least part of requested local speech was refused or unconfirmed. */
   speechRefused?: boolean;
 }
 
@@ -59,7 +58,7 @@ interface BrainBridge {
   brainCancel?(token: string): void;
   brainCancelKind?(token: string, kind: string): void;
   brainDelete?(id: string, modelId: string, token: string): void;
-  speakQueued?(text: string, token: string, rate: number, voiceName: string, pitch: number): boolean;
+  speakQueued?(id: string, text: string, token: string, rate: number, voiceName: string, pitch: number): void;
   setVoice?(name: string, pitch: number): void;
   stopSpeaking?(): void;
 }
@@ -114,6 +113,7 @@ interface Pending {
   onToken?: (text: string) => void;
   onProgress?: (percent: number, doneBytes: number, totalBytes: number, phase: string) => void;
   timer: ReturnType<typeof setTimeout>;
+  speech?: boolean;
 }
 
 // Random start: after a page reload the pending map is empty while a
@@ -127,11 +127,18 @@ function installCallbacks(): void {
   if (target.anfBrainResult) return;
   target.anfBrainResult = (id: string, json: string, error: string) => {
     const entry = pending.get(id);
-    if (!entry) return;
+    if (!entry || entry.speech) return;
     pending.delete(id);
     clearTimeout(entry.timer);
     if (error) entry.reject(new Error(error));
     else entry.resolve(json);
+  };
+  target.anfSpeechResult = (id: string, accepted: unknown) => {
+    const entry = pending.get(id);
+    if (!entry?.speech) return;
+    pending.delete(id);
+    clearTimeout(entry.timer);
+    entry.resolve(accepted === true ? 'true' : 'false');
   };
   target.anfBrainProgress = (id: string, json: string) => {
     const entry = pending.get(id);
@@ -154,6 +161,7 @@ function call(
   // can never kill a download and vice versa; null stops nothing (a
   // delete cannot be cancelled, so its timeout must not claim it was).
   cancelKind: 'generate' | 'download' | null = null,
+  speech = false,
 ): Promise<string> {
   installCallbacks();
   return new Promise<string>((resolve, reject) => {
@@ -167,7 +175,7 @@ function call(
         ? 'The phone brain did not answer in time and was stopped. Check its status in Chat and try again.'
         : 'The phone brain is taking longer than expected and is still working. Check its status in Chat before trying again.'));
     }, timeoutMs);
-    pending.set(id, { resolve, reject, timer, ...handlers });
+    pending.set(id, { resolve, reject, timer, speech, ...handlers });
     try {
       start(id);
     } catch (error) {
@@ -217,11 +225,20 @@ export function brainCancel(kind?: 'generate' | 'download'): void {
   } catch { /* not started yet: nothing to cancel */ }
   // Queued sentence speech stops with generation, not with a download.
   // Both the native queue and any Web Speech utterance are cancelled.
-  if (kind !== 'download') {
-    speechEpoch++;
-    bridge()?.stopSpeaking?.();
-    try { window.speechSynthesis?.cancel(); } catch { /* no web speech */ }
+  if (kind !== 'download') stopSpeechReceipt();
+}
+
+/** Cancel only queued/private speech and its receipts, not generation/download. */
+export function stopSpeechReceipt(): void {
+  speechEpoch++;
+  for (const [id, entry] of pending) {
+    if (!entry.speech) continue;
+    pending.delete(id);
+    clearTimeout(entry.timer);
+    entry.resolve('false');
   }
+  try { bridge()?.stopSpeaking?.(); } catch { /* unavailable */ }
+  try { window.speechSynthesis?.cancel(); } catch { /* no web speech */ }
 }
 
 /**
@@ -308,7 +325,7 @@ export function pickLocalWebVoice(
 export interface SpeakOutcome {
   /** At least one chunk was queued on a verified local voice. */
   spoken: boolean;
-  /** At least one chunk was refused (no verified local voice). */
+  /** At least one chunk was refused or its local queue receipt was unconfirmed. */
   refused: boolean;
 }
 
@@ -319,7 +336,7 @@ export interface SpeakOutcome {
  * service; otherwise it stays text-only — no default voice, no network
  * voice, no automatic voice-data download.
  */
-export function speakSentence(text: string): SpeakOutcome {
+export async function speakSentence(text: string, epoch = speechEpoch): Promise<SpeakOutcome> {
   const native = bridge();
   // The native queue drops utterances over 2000 chars; chunk long
   // sentences at word boundaries instead of losing them silently.
@@ -343,10 +360,14 @@ export function speakSentence(text: string): SpeakOutcome {
   const outcome: SpeakOutcome = { spoken: false, refused: false };
   for (const chunk of chunks) {
     let queued = false;
+    if (epoch !== speechEpoch) break;
     if (native?.speakQueued) {
-      try { queued = native.speakQueued(chunk, brainToken(), rate, chosenVoice, pitch) === true; } catch { /* not started */ }
-    }
-    if (!queued && typeof window !== 'undefined' && window.speechSynthesis) {
+      try {
+        // Native's five-second dispatch deadline precedes this receipt timeout.
+        // A missing/failed receipt is uncertain, not permission to replay.
+        queued = await call((id) => native.speakQueued!(id, chunk, brainToken(), rate, chosenVoice, pitch), 10_000, undefined, null, true) === 'true';
+      } catch { /* unknown/refused; text only, no duplicate fallback */ }
+    } else if (!native && typeof window !== 'undefined' && window.speechSynthesis) {
       const voice = pickLocalWebVoice(
         window.speechSynthesis.getVoices?.(),
         chosenVoice,
@@ -358,12 +379,12 @@ export function speakSentence(text: string): SpeakOutcome {
         utterance.lang = voice.lang;
         utterance.rate = rate;
         utterance.pitch = pitch;
-        window.speechSynthesis.speak(utterance);
-        queued = true;
+        try { window.speechSynthesis.speak(utterance); queued = true; } catch { /* refused */ }
       }
     }
+    if (epoch !== speechEpoch) break; // a late receipt must not resurrect stopped speech
     if (queued) outcome.spoken = true;
-    else outcome.refused = true;
+    else { outcome.refused = true; break; } // no repeated attempts after a failure or unknown receipt
   }
   return outcome;
 }
@@ -388,11 +409,16 @@ export async function brainAsk(
   const epoch = speechEpoch;
   let spoken = false;
   let speechRefused = false;
+  let speechWork: Promise<void> | undefined;
   const speak = (sentence: string): void => {
     if (epoch !== speechEpoch) return; // stopped: late tokens stay silent
-    const outcome = speakSentence(sentence);
-    spoken = spoken || outcome.spoken;
-    speechRefused = speechRefused || outcome.refused;
+    const accept = async () => {
+      if (epoch !== speechEpoch || speechRefused) return;
+      const outcome = await speakSentence(sentence, epoch);
+      spoken = spoken || outcome.spoken;
+      speechRefused = speechRefused || outcome.refused;
+    };
+    speechWork = speechWork ? speechWork.then(accept) : accept();
   };
   let soFar = '';
   const json = await call(
@@ -412,8 +438,9 @@ export async function brainAsk(
   }
   const reply = JSON.parse(json) as BrainReply;
   if (options?.speakSentences) {
-    reply.spoken = spoken;
-    reply.speechRefused = speechRefused;
+    await speechWork;
+    reply.spoken = epoch === speechEpoch && spoken;
+    reply.speechRefused = epoch === speechEpoch && speechRefused;
   }
   return reply;
 }
