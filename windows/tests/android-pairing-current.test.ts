@@ -7,23 +7,28 @@ import {runInNewContext} from 'node:vm';
 const source=readFileSync(new URL('../../android/web/main.ts',import.meta.url),'utf8');
 function fixture(){
   const extract=(start:string,end:string)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
-  const code='let busy=false;\n'+extract('let pairingGeneration=','\nconst ')+'\n'+extract('const pairingAccess=','const editor=')+'\n'+extract('function routeVoiceQuestion(','const startHereBtn=')+'\n'+extract('let linkSequence=','async function syncCompanionState')+'\n'+extract('const forgetPairing=','const connection=')+'\n'+extract("pairing.addEventListener('input'","const syncDocuments=");
-  const controls=[{disabled:false},{disabled:false},{disabled:false},{disabled:true}],states:string[]=[];
-  const settings={disabled:false},pairing={value:'A',disabled:false,handler:()=>{},addEventListener(_name:string,handler:()=>void){this.handler=handler;}};
+  const code='let busy=false;\n'+extract('let pairingGeneration=','\nconst ')+'\n'+extract('const pairingAccess=','const editor=')+'\n'+extract('function routeVoiceQuestion(','const startHereBtn=')+'\n'+extract('let linkSequence=','async function syncCompanionState')+'\n'+extract('const askPC=',"section('chat'")+'\n'+extract('const forgetPairing=','const connection=')+'\n'+extract("pairing.addEventListener('input'","const syncDocuments=");
+  const controls=[{disabled:false,dataset:{}},{disabled:false,dataset:{}},{disabled:false,dataset:{}},{disabled:true,dataset:{}}],states:string[]=[];
+  const settings={disabled:false,dataset:{}},pairing={value:'A',disabled:false,dataset:{},handler:()=>{},addEventListener(_name:string,handler:()=>void){this.handler=handler;}};
   const buttons=new Map<string,{disabled:boolean;action:()=>void}>();
   const requests:string[]=[],spoken:string[]=[],messages:string[]=[],timers=new Map<number,()=>void>();
-  const badge:boolean[]=[];let seq=0,saves=0;
-  const ctx={window:{}, pairing, project:{id:'one'}, prompt:{value:''}, connectionStatus:{textContent:''},
+  const badge:boolean[]=[];let seq=0,saves=0,local=false;const localRequests:string[]=[];let pcSaves=0;
+  const ctx={window:{}, pairing,
+    brainStatus:()=>local?{models:[{sizeLabel:'synthetic'}]}:null,readyBrainModel:()=>local?{}:null,
+    brainAsk:(query:string)=>{localRequests.push(query);return Promise.resolve({text:'local answer',spoken:false,speechRefused:true});},
+    boundedBrainHistory:()=>[],refreshBrainPanel(){},speakSentence(s:string){spoken.push(s);return {spoken:true,refused:false};},
+    deskReplyState(text:string){messages.push(text);}, project:{id:'one',notes:[],sources:[]}, prompt:{value:''},draft:{value:''},title:{value:'synthetic'},contextScope:{value:'none'},syncDocuments:{checked:false},responseLength:{value:'short'},replyPlacement:{value:'append'},
+    needsClarification:()=>false,TextEncoder,save:async()=>{pcSaves++;},utf8Prefix:(text:string)=>text,mergeReply:(draft:string,text:string)=>({draft:draft+text,full:false}),renderNotes(){}, connectionStatus:{textContent:''},
     native:{linkRequest(id:string){requests.push(id);}}, deskCompanion:{setState(){},setConnected(v:boolean){badge.push(v);},dismissApproval(){},speakLocal(s:string){spoken.push(s);}},
     notify(s:string){messages.push(s);},show(){},autosave(){saves++;},
-    button(label:string,action:()=>void){const b={disabled:false,action};buttons.set(label,b);return b;},
-    root:{querySelectorAll(){return [...controls,settings,pairing,...buttons.values()];},setAttribute(_name:string,value:string){states.push(value);}},editor:{setReadOnly(){}},
+    button(label:string,action:()=>void){const b={disabled:false,dataset:{},action};buttons.set(label,b);return b;},
+    root:{querySelectorAll(){return [...controls,settings,pairing,...buttons.values()];},setAttribute(_name:string,value:string){states.push(value);}},editor:{setReadOnly(){},refresh(){}},
     setTimeout(fn:()=>void){timers.set(++seq,fn);return seq;},clearTimeout(id:number){timers.delete(id);}};
   const api=runInNewContext(stripTypeScriptTypes(code)+'\n({routeVoiceQuestion,linkCall,invalidatePairing,run,register(el){pairingAccess.add(el);},isBusy(){return busy;},result:window.linkResult, move(){viewGeneration++;}, changeProject(){project={id:"two"};}})',ctx);
   api.register(settings);api.register(pairing);
   function change(value:string){ctx.pairing.value=value;ctx.pairing.handler();ctx.connectionStatus.textContent='Changed';}
   const response=(id:string,text:string)=>api.result(id,JSON.stringify({ok:{text}}),'');
-  return{api,ctx,requests,spoken,messages,timers,badge,change,response,saves:()=>saves,settings,controls,states,forget:buttons.get('Forget pairing code')!};
+  return{api,ctx,requests,spoken,messages,timers,badge,localRequests,setLocal(){local=true;},change,response,saves:()=>saves,settings,controls,states,pcSaves:()=>pcSaves,askPC:buttons.get('Ask my Windows PC')!,forget:buttons.get('Forget pairing code')!};
 }
 const drain=async()=>{for(let i=0;i<5;i++)await Promise.resolve();};
 test('pairing change/forget invalidates pending reply, timeout, and ABA',async()=>{
@@ -70,7 +75,7 @@ test('busy exceptions are registered only for Settings, pairing and Forget, and 
   assert.match(source,/if\(id==='settings'\)pairingAccess\.add\(b\)/);
   assert.match(source,/pairingAccess\.add\(pairing\)/);assert.match(source,/pairingAccess\.add\(forgetPairing\)/);
   assert.equal((source.match(/pairingAccess\.add\(/g)||[]).length,3);
-  assert.match(source,/const askPC=button[\s\S]*?\},true\),'primary'\);/);
+  assert.match(source,/const askPC=button[\s\S]*?\},true\)\);/);
   assert.match(source,/button\('Check connection',\(\)=>void run[\s\S]*?\},true\)\)/);
   assert.match(source,/button\('Sync now',\(\)=>void run\(syncNow,true\)/);
 });
@@ -80,4 +85,18 @@ test('busy pairing edit cancels sync request locally without a timeout or stale 
   const timeout=[...f.timers.values()][0];assert.equal(f.ctx.pairing.disabled,false);
   f.change('B');await pending;timeout();f.response(f.requests[0],'old');await drain();
   assert.equal(f.api.isBusy(),false);assert.equal(f.ctx.connectionStatus.textContent,'Changed');assert.equal(f.badge.includes(true),false);assert.equal(f.timers.size,0);
+});
+
+test('local phone brain route remains local and supersedes stale PC answer',async()=>{
+  const f=fixture();f.api.routeVoiceQuestion('old PC');f.setLocal();f.api.routeVoiceQuestion('local question');
+  f.response(f.requests[0],'stale PC');await drain();
+  assert.deepEqual(f.localRequests,['local question']);assert.equal(f.requests.length,1);
+  assert.deepEqual(f.spoken,[]);assert.ok(f.messages.includes('local answer'));assert.ok(!f.messages.includes('stale PC'));
+});
+
+test('actual PC Chat ask cannot save a result after Forget',async()=>{
+  const f=fixture();f.ctx.prompt.value='synthetic question';f.askPC.action();await drain();
+  assert.equal(f.requests.length,1);assert.equal(f.api.isBusy(),true);assert.equal(f.pcSaves(),1);
+  f.forget.action();f.response(f.requests[0],'stale answer');await drain();
+  assert.equal(f.api.isBusy(),false);assert.deepEqual(f.ctx.project.notes,[]);assert.equal(f.ctx.draft.value,'');assert.equal(f.pcSaves(),1);
 });
