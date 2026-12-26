@@ -1088,6 +1088,30 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'days_to_weekend', speechReply: reply, status: 'success', verified: true };
     }
 
+    // Specific "how long until my next alarm" before general days-until.
+    if (/^(?:how long until my next alarm|how long until the next alarm|time until next alarm)$/i.test(text.trim())) {
+      const alarms = await getAlarms();
+      if (!alarms.length) {
+        return { handled: true, actionName: 'next_alarm_relative', speechReply: 'You have no alarms set.', status: 'success', verified: true };
+      }
+      const sorted = alarms.sort((a, b) => a.trigger_at - b.trigger_at);
+      const next = sorted[0];
+      const now = Date.now();
+      const diff = next.trigger_at - now;
+      if (diff <= 0) {
+        return { handled: true, actionName: 'next_alarm_relative', speechReply: 'Your next alarm is due now.', status: 'success', verified: true };
+      }
+      const mins = Math.floor(diff / 60000);
+      const hours = Math.floor(mins / 60);
+      const remMins = mins % 60;
+      let reply = 'Your next alarm is in ';
+      if (hours > 0) reply += `${hours} hour${hours === 1 ? '' : 's'}`;
+      if (hours > 0 && remMins > 0) reply += ' and ';
+      if (remMins > 0 || hours === 0) reply += `${remMins} minute${remMins === 1 ? '' : 's'}`;
+      reply += '.';
+      return { handled: true, actionName: 'next_alarm_relative', speechReply: reply, status: 'success', verified: true };
+    }
+
     // Days-until / date math ("how many days until Christmas?", "what day is it in 10 days?").
     // This sits before the clock/calendar block below: "what day is it in 10 days" contains
     // "what day is", which tell_date would otherwise answer with today's date.
@@ -2766,6 +2790,7 @@ export class JarvisVoiceAgent {
       const timeStr = formatTimeOfDay(when.getHours(), when.getMinutes());
       return { handled: true, actionName: 'next_alarm', speechReply: `The next alarm is at ${timeStr}.`, status: 'success', verified: true };
     }
+
 
     // Spoken next reminder: "what is my next reminder" or "when is my next alarm".
     if (/^(?:what(?:'s| is) my next (?:reminder|alarm)|when is my next (?:reminder|alarm))$/i.test(text.trim())) {

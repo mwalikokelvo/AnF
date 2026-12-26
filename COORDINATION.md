@@ -176,6 +176,15 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
 
+### Spoken relative time until next alarm
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies how long until the next set alarm.
+- Pass/fail: Empty reports none; with alarm reports duration in hours/minutes; no write.
+- Research: Existing getAlarms and next_alarm time; common Alexa "how long until my alarm". Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Your next alarm is in 2 hours and 15 minutes."
+
+
 ### Spoken current shuffle status
 - Status: Done on \`integration/grok-kevo\` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
 - Outcome: Replies whether shuffle is on or off for the current Music Hub queue.
@@ -3069,6 +3078,15 @@ deleting deployments, storage, or data; messages to other people.
 
 
 ## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
+
+### Spoken relative time until next alarm
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 25). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies how long until the next set alarm.
+- Pass/fail: Empty reports none; with alarm reports duration in hours/minutes; no write.
+- Research: Existing getAlarms and next_alarm time; common Alexa "how long until my alarm". Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Your next alarm is in 2 hours and 15 minutes."
+
 
 - (Grok Builder, Dec 25 2026) Spoken current playlist name: voice "what playlist is this" or "which playlist is playing" reports the name of the current Music Hub playlist or mix if any.
   - Outcome: Replies with the playlist title from the existing player state; none playing or no playlist is stated clearly.
