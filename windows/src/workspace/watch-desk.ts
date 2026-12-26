@@ -13,8 +13,8 @@
  * editable standing rules, and local share-page artifacts.
  *
  * Control, kept on purpose: nothing client-facing is sent, posted,
- * cancelled, or paid without approval bound to that exact action —
- * unless the user set that job's autonomy dial themselves. School-
+ * cancelled, or paid without approval bound to that exact action.
+ * Job autonomy is report-only in this demonstration. School-
  * email drafts are copy-paste only. No connection is claimed live
  * here: adapters are interfaces, and the bundled adapter is synthetic.
  */
@@ -22,7 +22,7 @@
 export const WATCH_DESK_LIMITS =
   'Connect anything you grant, wave by wave; your data stays in this install and is not exported anywhere else. ' +
   'Watchers only read through adapters you connected. Nothing is sent, posted, cancelled, or paid without your ' +
-  'approval of that exact action (or a job autonomy dial you set yourself). School-email drafts are copy-paste only. ' +
+  'approval of that exact action. Jobs are report-only here. School-email drafts are copy-paste only. ' +
   'The records below are synthetic until you connect a real account.';
 
 // ---------------------------------------------------------------- registry
@@ -387,15 +387,33 @@ export interface DraftAction {
 }
 
 export interface ApprovedAction extends DraftAction {
-  approval: { via: 'thumbs-up' | 'text' | 'voice-note' | 'batch' | 'job-autonomy'; token: string };
+  approval: { via: 'thumbs-up' | 'text' | 'voice-note' | 'batch' };
 }
 
-/** Content-bound token: approval of one text never approves another. */
-export function actionToken(a: DraftAction): string {
-  const s = `${a.id}|${a.recordId}|${a.connectorId}|${a.verb}|${a.to}|${a.text}|${a.schoolEmail ? 'school' : 'direct'}`;
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) { hash ^= s.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
-  return (hash >>> 0).toString(16).padStart(8, '0');
+// An approval exists only as the exact immutable object minted here, in this
+// process. A copied or deserialized object is not evidence of user approval.
+const pendingApprovals = new WeakSet<ApprovedAction>();
+type ApprovalVia = ApprovedAction['approval']['via'] | 'job-autonomy';
+
+function mintApproval(a: DraftAction, via: ApprovedAction['approval']['via']): ApprovedAction {
+  const action = Object.freeze({
+    id: a.id, recordId: a.recordId, connectorId: a.connectorId,
+    verb: a.verb, to: a.to, text: a.text, schoolEmail: a.schoolEmail,
+    approval: Object.freeze({ via }),
+  });
+  pendingApprovals.add(action);
+  return action;
+}
+
+// Only current demonstration routes have an execution contract. Registry
+// change labels describe capabilities, not wildcard permission to execute.
+const followUpVerbs: Readonly<Record<string, string>> = Object.freeze({
+  gmail: 'send message', outlook: 'send message', 'icloud-mail': 'send message',
+  whatsapp: 'send message', slack: 'send message',
+  quickbooks: 'send on approval', 'google-business': 'post on approval',
+});
+export function followUpVerb(connectorId: string): string | undefined {
+  return Object.hasOwn(followUpVerbs, connectorId) ? followUpVerbs[connectorId] : undefined;
 }
 
 export type ApprovalSignal = 'approve' | 'reject' | 'edit' | 'unclear';
@@ -410,42 +428,36 @@ export function parseApproval(input: string): ApprovalSignal {
 }
 
 export function approveAction(
-  a: DraftAction, input: string, via: ApprovedAction['approval']['via'] = 'text',
+  a: DraftAction, input: string, via: ApprovalVia = 'text',
 ): { ok: boolean; action?: ApprovedAction; reason: string } {
-  const signal = via === 'batch' || via === 'job-autonomy' ? 'approve' : parseApproval(input);
-  if (signal !== 'approve') return { ok: false, reason: `Not approved (${signal}). Nothing sent.` };
-  return { ok: true, action: { ...a, approval: { via, token: actionToken(a) } }, reason: 'Approved for this exact action.' };
+  const signal = parseApproval(input);
+  if (signal !== 'approve' || (via !== 'text' && via !== 'thumbs-up' && via !== 'voice-note'))
+    return { ok: false, reason: 'Not explicitly approved for this action. Nothing sent.' };
+  return { ok: true, action: mintApproval(a, via), reason: 'Approved for this exact action.' };
 }
 
-/** Batch approval: one "send both" approves each named action, no others. */
+/** Only explicit batch assent applies to the fixed displayed action list. */
 export function approveBatch(actions: DraftAction[], input: string): ApprovedAction[] {
-  if (!/^(send both|send all|approve all|yes to all)[.!]?$/i.test(input.trim())
-    && parseApproval(input) !== 'approve') return [];
-  return actions
-    .map((a) => approveAction(a, 'yes', 'batch').action)
-    .filter((a): a is ApprovedAction => !!a);
+  const signal = input.trim().toLowerCase().replace(/[.!]$/, '');
+  if (actions.length < 2 || new Set(actions.map(a => a.id)).size !== actions.length ||
+      (signal === 'send both' ? actions.length !== 2 : !['send all', 'approve all', 'yes to all'].includes(signal))) return [];
+  return actions.map(a => mintApproval(a, 'batch'));
 }
 
-/**
- * Send only through the adapter, only with a matching approval token.
- * School-email actions are copy-paste only and never reach an adapter.
- */
+/** Consume once before any adapter call (including a failing call). */
 export async function executeApproved(
   adapter: WatchAdapter, action: ApprovedAction,
 ): Promise<{ ok: boolean; receipt?: string; copyPaste?: string; reason: string }> {
-  if (action.approval.token !== actionToken(action))
-    return { ok: false, reason: 'Approval does not match this exact text/action. Nothing sent.' };
+  if (!pendingApprovals.delete(action))
+    return { ok: false, reason: 'No current approval for this exact action. Nothing sent.' };
+  const spec = connectorById(action.connectorId);
+  if (!spec || adapter.connectorId !== action.connectorId ||
+      followUpVerb(action.connectorId) !== action.verb)
+    return { ok: false, reason: 'No supported adapter route for this exact action. Nothing sent.' };
   if (action.schoolEmail)
     return { ok: true, copyPaste: action.text, reason: 'School email: copy-paste only — paste it yourself; nothing was sent by AnF.' };
-  const spec = connectorById(action.connectorId);
-  if (!spec) return { ok: false, reason: `Unknown connector ${action.connectorId}. Nothing sent.` };
-  if (!spec.change.length)
-    return { ok: false, reason: `${spec.label} is read-only in the registry; "${action.verb}" is not a change it can make. Nothing sent.` };
-  const verbHead = action.verb.split(' ')[0].toLowerCase();
-  if (!spec.change.some((v) => v.toLowerCase().includes(verbHead)))
-    return { ok: false, reason: `"${action.verb}" is not a registered change verb for ${spec.label} (${spec.change.join(', ')}). Nothing sent.` };
-  if (adapter.connectorId !== action.connectorId || !adapter.perform)
-    return { ok: false, reason: `No connected adapter can "${action.verb}" on ${action.connectorId}. Nothing sent.` };
+  if (!adapter.perform)
+    return { ok: false, reason: 'No connected adapter can perform this action. Nothing sent.' };
   const { receipt } = await adapter.perform(action);
   return { ok: true, receipt, reason: `Sent via ${action.connectorId} after your approval.` };
 }
@@ -535,10 +547,10 @@ export function evaluateJobs(
       const fresh = matching.filter((m) => !handled.has(m.id));
       if (fresh.length) out.push({
         job, handledIds: matching.map((m) => m.id),
-        report: `${job.name}: ${fresh.map((m) => m.label).join('; ')}. Autonomy ${job.autonomy} — sends still need approval unless you set otherwise.`,
+        report: `${job.name}: ${fresh.map((m) => m.label).join('; ')}. Autonomy ${job.autonomy} — reports only; sends still need explicit approval.`,
       });
     } else if (jobDue(job, nowIso, lastRuns[job.id])) {
-      out.push({ job, report: `${job.name}: ${findings.length} finding(s) waiting; top: ${findings[0]?.title ?? 'none'}. Autonomy ${job.autonomy} — sends still need approval unless you set otherwise.` });
+      out.push({ job, report: `${job.name}: ${findings.length} finding(s) waiting; top: ${findings[0]?.title ?? 'none'}. Autonomy ${job.autonomy} — reports only; sends still need explicit approval.` });
     }
   }
   return out;

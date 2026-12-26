@@ -95,12 +95,37 @@ describe('watch desk', () => {
     assert.equal(approveAction(action, 'maybe').ok, false);
   });
 
+  test('each explicit approval is immutable and used once, including manual copy', async () => {
+    const a: DraftAction = { id: 'x', recordId: 'r', connectorId: 'gmail', verb: 'send message',
+      to: 'Ada Example', text: 'Hello Ada', schoolEmail: false };
+    let calls = 0;
+    const adapter = { connectorId: 'gmail', fetchRecords: async () => [],
+      perform: async () => { calls++; return { receipt: 'synthetic' }; } };
+    assert.equal(approveAction(a, 'no').ok, false);
+    assert.equal(approveAction(a, 'maybe').ok, false);
+    assert.equal(approveAction(a, 'no', 'job-autonomy').ok, false);
+    assert.equal(calls, 0);
+    const approved = approveAction(a, 'yes').action!;
+    assert.ok(Object.isFrozen(approved));
+    assert.equal((await executeApproved(adapter, approved)).ok, true);
+    assert.equal((await executeApproved(adapter, approved)).ok, false);
+    assert.equal(calls, 1);
+    const school = approveAction({ ...a, schoolEmail: true }, 'yes').action!;
+    assert.equal((await executeApproved(adapter, school)).copyPaste, 'Hello Ada');
+    assert.equal((await executeApproved(adapter, school)).ok, false);
+    assert.equal(calls, 1);
+  });
+
   test('batch approval approves exactly the named set', () => {
     const mk = (id: string): DraftAction => ({
       id, recordId: id, connectorId: 'gmail', verb: 'send message', to: 'X', text: 'Hi', schoolEmail: false,
     });
     assert.equal(approveBatch([mk('a'), mk('b')], 'send both').length, 2);
     assert.equal(approveBatch([mk('a')], 'maybe').length, 0);
+    assert.equal(approveBatch([mk('a'), mk('b')], 'yes').length, 0);
+    assert.equal(approveBatch([mk('a'), mk('b'), mk('c')], 'send both').length, 0);
+    assert.equal(approveBatch([mk('a'), mk('a')], 'send all').length, 0);
+    assert.equal(approveBatch([mk('a'), mk('b'), mk('c')], 'send all').length, 3);
   });
 
   test('jobs: plain-language spec, schedule due, event rule, autonomy dial', () => {
