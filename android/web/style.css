@@ -47,3 +47,17 @@ input[type=checkbox]{width:20px;height:20px;min-height:20px;vertical-align:middl
 .phone-music-list{display:grid;gap:6px;margin:10px 0;max-height:320px;overflow:auto}
 .phone-music-track{text-align:left;padding:10px 12px;border-radius:10px}
 .phone-music input[type=range]{width:100%}
+
+/* Wake alarm card (Home + Desk) */
+.wake-card h2{margin-top:0}
+.wake-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.wake-field{display:block;font-size:13px;color:var(--muted)}
+.wake-field span{display:block;margin-bottom:6px}
+.wake-field .wake-input{width:100%}
+.wake-summary{font-weight:650;color:var(--ink);margin:14px 0 4px}
+.wake-summary[data-state=tight]{color:#e8b34b}
+.wake-summary[data-state=late]{color:#f4505e}
+.wake-summary[data-state=unknown],.wake-summary[data-state=invalid]{color:var(--muted);font-weight:400}
+.wake-status{margin-top:10px}
+.wake-permission{display:block;width:100%;margin:8px 0;border-color:var(--accent);color:var(--accent);font-weight:700}
+@media(max-width:560px){.wake-grid{grid-template-columns:1fr}}
