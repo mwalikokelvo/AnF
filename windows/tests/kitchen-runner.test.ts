@@ -34,11 +34,12 @@ test('healthy, nostalgia, egg-temperature and missing-quantity flags all fire', 
   assert.match(safety!.detail, /160°F/);
 });
 
-test('starter is honest: 6 ingredients, quantities, temperature, no false flags', () => {
+test('starter is honest: 6 ingredients, quantities, temperature, thermometer reminder only', () => {
   const r = parseRecipe(STARTER_RECIPE);
   assert.equal(r.ingredients.length, 6);
   assert.ok(r.ingredients.every((i) => i.qty != null));
-  assert.equal(r.claims.length, 0);
+  assert.deepEqual(r.claims.map(c => [c.kind, c.verdict]), [['food-safety', 'verify with a thermometer']]);
+  assert.match(r.claims[0].detail, /160°F .*71\.1°C.*measured inside the food/);
   assert.ok(r.steps.some((s) => s.parallel));
   assert.ok(r.steps.some((s) => s.timerSeconds === 6 * 3600));
   assert.ok(r.steps.some((s) => s.cue === 'steaming'));
@@ -87,13 +88,14 @@ test('timer ranges and multiple timers per step', () => {
   assert.equal(r.steps[0].timerMaxSeconds, 1500);
 });
 
-test('safety temperatures matched to the food, missing ones flagged', () => {
+test('safety temperatures matched to the food, always include thermometer reminder', () => {
   const r = parseRecipe('Roast\nIngredients\n1 whole chicken\nSteps\nRoast until golden, about 1 hour.');
   const temps = safetyTempsFor('roast chicken', r.ingredients);
   assert.equal(temps[0].fahrenheit, 165);
   assert.ok(r.claims.some((c) => c.kind === 'food-safety' && /165°F/.test(c.detail)));
   const ok = parseRecipe('Roast\nIngredients\n1 whole chicken\nSteps\nRoast to 165°F in the thickest part.');
-  assert.ok(!ok.claims.some((c) => /165/.test(c.detail)));
+  assert.ok(ok.claims.some((c) => c.verdict === 'verify with a thermometer' && /165°F/.test(c.detail)));
+  assert.match(new KitchenRunner(ok).receipt(), /A pasted temperature or a sensory cue is not proof/);
   assert.match(new KitchenRunner(r).receipt(), /Safety temperatures \(USDA\/FDA\)/);
 });
 
@@ -119,4 +121,54 @@ test('servings parse and scale', () => {
   assert.equal(scaleForServings(r, 6), 1.5);
   assert.equal(scaleIngredient(r.ingredients[0], scaleForServings(r, 6)), '3 cups stock');
   assert.equal(parseRecipe(STARTER_RECIPE).servings, null);
+});
+
+
+test('egg dishes retain an internal-temperature reminder despite unrelated or inadequate pasted numbers', () => {
+  for (const step of [
+    'Add 160g of milk and stir until silky.',
+    'Cook the custard to 150°F.',
+    'Heat to 60°C.',
+    'Preheat the oven to 160°F.',
+    'Chill in a refrigerator at 40°F, then stir.',
+    'Cook to 160°F according to the recipe.',
+    'Reaches 71.1°C per the recipe.',
+  ]) {
+    const r = parseRecipe(`Custard
+Ingredients
+2 eggs
+Steps
+${step}`);
+    const safety = r.claims.find(c => c.kind === 'food-safety');
+    assert.equal(safety?.verdict, 'verify with a thermometer', step);
+    assert.match(safety!.detail, /160°F \(71\.1°C\).*measured inside the food.*not proof/, step);
+  }
+  const plain = parseRecipe(`Egg dish
+Ingredients
+2 eggs
+Steps
+Mix.`);
+  assert.ok(plain.claims.some(c => c.kind === 'food-safety'), 'plural eggs recognised outside custards');
+});
+
+
+test('ground meat guidance does not add a lower generic whole-cut target', () => {
+  const ground = parseRecipe(`Ground beef patties
+Ingredients
+1 lb ground beef
+Steps
+Roast or fry to 145°F.`);
+  const temps = safetyTempsFor(ground.steps.map(s => s.text).join(' '), ground.ingredients);
+  assert.deepEqual(temps.map(t => t.fahrenheit), [160]);
+  assert.ok(ground.claims.some(c => /160°F/.test(c.detail)));
+  assert.ok(!ground.claims.some(c => /cook to 145°F/.test(c.detail)));
+  const mixed = parseRecipe(`Mixed
+Ingredients
+1 lb ground beef
+1 pork chop
+Steps
+Cook both.`);
+  const mixedTemps = safetyTempsFor(mixed.steps.map(s => s.text).join(' '), mixed.ingredients);
+  assert.deepEqual(mixedTemps.map(t => t.fahrenheit), [160, 145]);
+  assert.match(mixedTemps[1].note, /Whole cuts only/);
 });

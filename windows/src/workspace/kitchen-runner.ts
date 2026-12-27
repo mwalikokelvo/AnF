@@ -117,12 +117,6 @@ export function checkClaims(fullText: string, ingredients: Ingredient[]): ClaimF
     flags.push({ kind: 'nostalgia', verdict: 'story, not evidence',
       detail: 'A grandparents framing sells simplicity; it does not prove the recipe is old, safer, or better. Fewer additives is real only if the list shows it.' });
   }
-  const hasEgg = ingredients.some((i) => /egg/i.test(i.name)) || /\begg/.test(low);
-  const hasTemp = /\b1[5-9]\d\s*°?\s*f\b|\b[6-9]\d\s*°?\s*c\b|160/.test(low);
-  if (hasEgg && /(custard|ice cream|eggnog|mousse)/.test(low) && !hasTemp) {
-    flags.push({ kind: 'food-safety', verdict: 'missing temperature',
-      detail: 'Egg custard/ice-cream base: cook it to 160°F (71°C) on a food thermometer (USDA/FDA), then chill fast in an ice bath. "Silky" or "coats a spoon" alone does not prove it got hot enough. Honey: never for babies under 12 months.' });
-  }
   if (/sugar[-\s]?free|no (added )?sugar/.test(low) &&
       ingredients.some((i) => /honey|sugar|syrup|agave|maple/i.test(i.name))) {
     flags.push({ kind: 'sugar-free', verdict: 'does not add up',
@@ -140,13 +134,12 @@ export function checkClaims(fullText: string, ingredients: Ingredient[]): ClaimF
         detail: `Headline promises about ${claimedMins[1]} minutes, but the steps' own timers already add up to about ${stepMins} minutes, before prep.` });
     }
   }
+  // Pasted numbers are not measured internal temperatures. Even if
+  // a recipe names the right target, keep the thermometer reminder.
   for (const t of safetyTempsFor(fullText, ingredients)) {
-    if (t.food.startsWith('Egg')) continue; // custard flag above covers it
-    const stated = new RegExp(`\\b${t.fahrenheit}\\s*°?\\s*f\\b|\\b${t.celsius}\\s*°?\\s*c\\b`, 'i').test(low);
-    if (!stated) {
-      flags.push({ kind: 'food-safety', verdict: 'missing temperature',
-        detail: `${t.food}: cook to ${t.fahrenheit}°F (${t.celsius}°C) on a food thermometer (USDA/FDA). ${t.note}` });
-    }
+    const eggCustard = t.food.startsWith('Egg') && /(custard|ice[- ]cream|eggnog|mousse)/.test(low);
+    flags.push({ kind: 'food-safety', verdict: 'verify with a thermometer',
+      detail: `${t.food}: cook to ${t.fahrenheit}°F (${t.celsius}°C) measured inside the food with a food thermometer (USDA/FDA). A pasted temperature or a sensory cue is not proof that the food reached this target. ${t.note}${eggCustard ? ' Honey: never for babies under 12 months.' : ''}` });
   }
   const missingQty = ingredients.filter((i) => i.qty == null);
   if (count > 0 && missingQty.length > 0) {
@@ -194,11 +187,11 @@ export function parseRecipe(text: string, title = 'My recipe'): Recipe {
 export interface SafetyTemp { food: string; fahrenheit: number; celsius: number; note: string }
 export const SAFETY_TEMPS: (SafetyTemp & {match: RegExp})[] = [
   {food: 'Poultry (whole, pieces, ground)', fahrenheit: 165, celsius: 74, note: 'No rest needed; check the thickest part.', match: /\b(chicken|turkey|duck|poultry)\b/i},
-  {food: 'Ground meat', fahrenheit: 160, celsius: 71, note: 'Burgers and meatloaf included; colour is not proof.', match: /\b(ground (beef|pork|meat)|burger|meatloaf|meatballs?)\b/i},
-  {food: 'Whole cuts of beef/pork/lamb', fahrenheit: 145, celsius: 63, note: 'Then rest 3 minutes before cutting.', match: /\b(steak|roast|pork chop|lamb|beef|pork)\b/i},
-  {food: 'Fish and shellfish', fahrenheit: 145, celsius: 63, note: 'Or until flesh is opaque and flakes.', match: /\b(fish|salmon|tuna|shrimp|prawns?)\b/i},
-  {food: 'Egg dishes and custards', fahrenheit: 160, celsius: 71, note: 'Custard/ice-cream base included; chill fast after.', match: /\b(egg|custard|eggnog|quiche|frittata)\b/i},
-  {food: 'Leftovers and reheats', fahrenheit: 165, celsius: 74, note: 'Reheat once, until steaming throughout.', match: /\b(leftovers?|reheat)\b/i},
+  {food: 'Ground meat', fahrenheit: 160, celsius: 71.1, note: 'Ground beef, pork, lamb and veal; ground poultry requires 165°F. Colour is not proof.', match: /\b((?:ground|minced) (beef|pork|lamb|veal|meat)|burgers?|meatloaf|meatballs?)\b/i},
+  {food: 'Whole cuts of beef/pork/lamb/veal', fahrenheit: 145, celsius: 63, note: 'Whole cuts only, not ground meat or poultry. Then rest 3 minutes before cutting.', match: /\b(steaks?|pork chops?|lamb|beef|pork|veal)\b/i},
+  {food: 'Fish and shellfish', fahrenheit: 145, celsius: 63, note: 'Opaque or flaky flesh is a cue, not a temperature measurement.', match: /\b(fish|salmon|tuna|shrimp|prawns?)\b/i},
+  {food: 'Egg dishes and custards', fahrenheit: 160, celsius: 71.1, note: 'Custard/ice-cream base included; chill custards promptly after cooking.', match: /\b(eggs?|yolks?|custard|eggnog|quiche|frittata)\b/i},
+  {food: 'Leftovers and reheats', fahrenheit: 165, celsius: 74, note: 'Check throughout; steaming is a cue, not a temperature measurement.', match: /\b(leftovers?|reheat)\b/i},
 ];
 export const STORAGE_TRUTH =
   'Fridge at or below 40°F (4°C), freezer at 0°F (-18°C). Perishable food ' +
@@ -207,7 +200,13 @@ export const STORAGE_TRUTH =
 export function safetyTempsFor(text: string, ingredients: Ingredient[]): SafetyTemp[] {
   const hay = text + ' ' + ingredients.map((i) => i.name).join(' ');
   const seen = new Set<string>();
-  return SAFETY_TEMPS.filter((t) => t.match.test(hay) && !seen.has(t.food) && seen.add(t.food))
+  // Ground beef/pork/etc. also contains the generic meat word. Do not
+  // show a lower whole-cut target unless a distinct cut is named.
+  const ground = SAFETY_TEMPS.find(t => t.food === 'Ground meat')!.match.test(hay);
+  const cuts = /\b(steaks?|(?:pork|lamb|veal) chops?|(?:beef|pork|lamb|veal) roast|tenderloin|whole cuts?)\b/i;
+  const distinctCut = cuts.test(hay.replace(/\b(?:ground|minced) (?:beef|pork|lamb|veal|meat)(?:\s+(?:steaks?|roast))?\b/gi, ''));
+  return SAFETY_TEMPS.filter((t) => t.match.test(hay) && (!t.food.startsWith('Whole cuts') || !ground || distinctCut)
+      && !seen.has(t.food) && seen.add(t.food))
     .map(({food, fahrenheit, celsius, note}) => ({food, fahrenheit, celsius, note}));
 }
 
