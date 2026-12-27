@@ -177,11 +177,13 @@ export interface WorkLogEntry {
   repo?: string;
 }
 
-const SECRET_RE = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{16,}|ey[A-Za-z0-9_-]+\.ey[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret|authorization)\s*[:=]\s*\S+|https?:\/\/[^\s/@]+:[^\s/@]+@)/i;
+const KEY_BEGIN_RE = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/gi;
+const KEY_END_RE = /-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/gi;
+const SECRET_RE = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|Bearer\s+[A-Za-z0-9._-]{16,}|ey[A-Za-z0-9_-]+\.ey[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret|authorization)\s*[:=]\s*\S+|https?:\/\/[^\s/@]+:[^\s/@]+@)/i;
 
 // Keep the shared scanner's known shapes plus shorter/provider-specific
 // formats and credentialed URLs. Heuristics cannot certify arbitrary text safe.
-const EXTRA_SECRET_RE = /(?:sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|glpat-[A-Za-z0-9_-]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{16,}|[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@)/i;
+const EXTRA_SECRET_RE = /(?:sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|glpat-[A-Za-z0-9_-]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|Bearer\s+[A-Za-z0-9._-]{16,}|[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@)/i;
 function looksLikeSecret(text: string): boolean {
   // Hashes and normal subjects are expected in a git log. Use known shapes,
   // not generic entropy scores, to avoid treating them as credentials.
@@ -265,13 +267,15 @@ export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseRes
   }
   // Never retain any line of a pasted multiline key (BEGIN through END, or
   // to the end of the paste if unterminated), but keep parsing the rest.
-  let inKeyBlock = false;
+  let keyDepth = 0;
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
-    if (inKeyBlock || /-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(line)) {
+    const begins = line.match(KEY_BEGIN_RE)?.length ?? 0;
+    const ends = line.match(KEY_END_RE)?.length ?? 0;
+    if (keyDepth > 0 || begins > 0 || ends > 0) {
       droppedSecrets++;
-      inKeyBlock = !/-----END [A-Z ]*PRIVATE KEY-----/i.test(line);
+      keyDepth = Math.max(0, keyDepth + begins - ends);
       continue;
     }
     if (looksLikeSecret(line)) { droppedSecrets++; continue; }

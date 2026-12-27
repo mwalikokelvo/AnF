@@ -64,6 +64,43 @@ test('multiline key-shaped paste does not leave unrecognized body fragments', ()
   assert.equal(result.droppedSecrets, 3); // BEGIN, body and END lines each dropped
 });
 
+test('PGP private key block is dropped whole; legit entries around it are kept', () => {
+  const result = parseLocalWorkLog(['2026-12-23 abc1234 feat: before thing',
+    '-----BEGIN PGP PRIVATE KEY BLOCK-----', 'synthetic pgp body fragment',
+    '-----END PGP PRIVATE KEY BLOCK-----', '2026-12-23 def1234 fix: after thing'].join('\n'));
+  assert.deepEqual(result.entries.map(e => e.text), ['feat: before thing', 'fix: after thing']);
+  assert.equal(result.droppedSecrets, 3);
+  const md = workLogToMarkdown(result.entries, 'Dec');
+  assert.ok(!md.includes('synthetic pgp body fragment') && !md.includes('PRIVATE KEY'));
+  // Single-line and JSON-row paths recognise the PGP marker too.
+  const json = parseLocalWorkLog(JSON.stringify([merged(1, 'safe'),
+    merged(2, 'discard -----BEGIN PGP PRIVATE KEY BLOCK-----')]));
+  assert.deepEqual(json.entries.map(e => e.pr), [1]);
+  assert.equal(json.droppedSecrets, 1);
+  assert.equal(parseLocalWorkLog('abc1234 safe', '-----BEGIN PGP PRIVATE KEY BLOCK-----').repoRejected, true);
+});
+
+test('nested BEGIN markers need matching END markers before parsing resumes', () => {
+  const result = parseLocalWorkLog(['2026-12-23 abc1234 feat: before thing',
+    '-----BEGIN PRIVATE KEY-----', '-----BEGIN PGP PRIVATE KEY BLOCK-----', 'synthetic inner fragment',
+    '-----END PGP PRIVATE KEY BLOCK-----', 'synthetic outer fragment', '-----END PRIVATE KEY-----',
+    '2026-12-23 def1234 fix: after thing'].join('\n'));
+  assert.deepEqual(result.entries.map(e => e.text), ['feat: before thing', 'fix: after thing']);
+  assert.equal(result.droppedSecrets, 6);
+  const md = workLogToMarkdown(result.entries, 'Dec');
+  assert.ok(!md.includes('synthetic inner fragment') && !md.includes('synthetic outer fragment')
+    && !md.includes('PRIVATE KEY'));
+});
+
+test('lone END marker lines are dropped, not kept as entries', () => {
+  const result = parseLocalWorkLog(['2026-12-23 abc1234 feat: before thing',
+    '-----END PGP PRIVATE KEY BLOCK-----', '-----END PRIVATE KEY-----',
+    '2026-12-23 def1234 fix: after thing'].join('\n'));
+  assert.deepEqual(result.entries.map(e => e.text), ['feat: before thing', 'fix: after thing']);
+  assert.equal(result.droppedSecrets, 2);
+  assert.ok(!workLogToMarkdown(result.entries, 'Dec').includes('PRIVATE KEY'));
+});
+
 test('unknown metrics are not fabricated; zero is preserved', () => {
   const md = buildBragDocument({ completedTasks: [], qualityMetrics: { unitTestsPassing: 0 } });
   assert.match(md, /0 unit tests passing/);
