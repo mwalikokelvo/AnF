@@ -10,6 +10,7 @@ export interface BrainModelStatus {
   sizeBytes: number;
   sizeLabel: string;
   sha256: string;
+  licence?: string;
   downloaded: boolean;
   damaged: boolean;
   verified: boolean;
@@ -106,6 +107,30 @@ export function readyBrainModel(status: BrainStatus | null): BrainModelStatus | 
   return status.models.find((model) => model.downloaded && model.verified)
     ?? status.models.find((model) => model.downloaded)
     ?? null;
+}
+
+/** Low-RAM preselect, aligned with the native RAM floors: Qwen3 from
+ *  3400 MB reported (marketed 4 GB class), else the 1B fallback. */
+export function lowRamPreselect(totalMemMb: number | undefined, modelIds: readonly string[]): string | null {
+  if (totalMemMb !== undefined && totalMemMb >= 3400 && modelIds.includes('qwen3-1.7b-q4km')) {
+    return 'qwen3-1.7b-q4km';
+  }
+  if (totalMemMb !== undefined && totalMemMb > 0 && totalMemMb < 2500) return null;
+  return modelIds.includes('gemma3-1b-q4km') ? 'gemma3-1b-q4km' : null;
+}
+
+/** Low-RAM panel advice mirroring the native floors: never call a
+ *  model the native side would refuse the safer choice. */
+export function lowRamAdvice(totalMemMb: number | undefined): string {
+  if (totalMemMb === undefined || totalMemMb <= 0 || totalMemMb >= 7000) return '';
+  const gb = Math.round(totalMemMb / 1024);
+  if (totalMemMb >= 3400) {
+    return ` This phone has about ${gb} GB of RAM, so a smaller model (Qwen3 1.7B or Gemma 1B) is the safer choice; the 4B model may run out of memory.`;
+  }
+  if (totalMemMb >= 2500) {
+    return ` This phone has about ${gb} GB of RAM, so the smaller Gemma 1B model is the safer choice; the 4B and Qwen3 models need more RAM than this phone has.`;
+  }
+  return ` This phone has about ${gb} GB of RAM, which is below every catalogue model's floor, so the phone brain cannot load a model here; the paired PC or a browser AI can still answer.`;
 }
 
 interface Pending {
@@ -422,7 +447,8 @@ export function benchmarkLine(benchmark: BrainBenchmark | null | undefined): str
   if (!benchmark) return 'No benchmark yet — it is recorded from the first real answer on this phone.';
   const load = benchmark.loadMs >= 0 ? `load ${(benchmark.loadMs / 1000).toFixed(1)}s · ` : '';
   const model = benchmark.modelId === 'gemma3-1b-q4km' ? 'Gemma 3 1B'
-    : benchmark.modelId === 'gemma3-4b-q4km' ? 'Gemma 3 4B' : benchmark.modelId;
+    : benchmark.modelId === 'gemma3-4b-q4km' ? 'Gemma 3 4B'
+    : benchmark.modelId === 'qwen3-1.7b-q4km' ? 'Qwen3 1.7B' : benchmark.modelId;
   return `Last answer on this phone (${model}): ${load}first token ${benchmark.ttftMs} ms · `
     + `${benchmark.tokensPerSecond} tok/s · ${benchmark.tokens} tokens · `
     + `ctx ${benchmark.contextTokens} · ${benchmark.threads} threads.`;
