@@ -694,7 +694,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   // Live-settings panel controls (mute/stop/start) land here, on the
   // real listener/speaker. `handled` tells the panel the truth about
   // whether a desk was open to receive the action.
-  window.addEventListener('anf-live-session', (event) => {
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('anf-live-session', (event) => {
     const detail = (event as CustomEvent<{action: string; handled: boolean}>).detail;
     if (!detail) return;
     if (detail.action === 'mute') { listener.setMuted(true); detail.handled = true; refresh(); }
