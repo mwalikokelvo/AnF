@@ -117,6 +117,15 @@ test('house library is honest about RAM and drive limits', () => {
   const bad = planHouseLibrary({driveGb: Number.NaN, ramGb: Number.NaN, separateRouter: false});
   assert.equal(bad.tier, null);
   assert.ok(bad.blockers.length >= 1);
+  // Cumulative RAM: 2 GB cannot run the stack together, whatever each
+  // service needs alone; 16 GB total leaves no room for a 20B model.
+  const twoGb = planHouseLibrary({driveGb: 465, ramGb: 2, separateRouter: true});
+  assert.ok(twoGb.blockers.length >= 1);
+  assert.ok(!twoGb.services.every((s) => s.fits));
+  assert.match(planHouseLibrary({driveGb: 465, ramGb: 16, separateRouter: true}).aiClass, /4B-class/);
+  // Refresh space: a 140 GB drive cannot hold all-maxi twice, so the
+  // planner steps down instead of claiming 5/5 with nothing left.
+  assert.equal(planHouseLibrary({driveGb: 140, ramGb: 8.3, separateRouter: true}).tier?.id, 'all-nopic');
 });
 
 test('house library names the traps and ends with the unplug test', () => {
