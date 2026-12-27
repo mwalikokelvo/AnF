@@ -10,6 +10,7 @@ import {createResearchLoopPanel} from './research-loop-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
+import {createJarvisHomePanel} from './jarvis-home-panel';
 import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
@@ -711,6 +712,7 @@ export function createDashboard(a:Adapter){
     createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createJustInCasePanel(),
+    createJarvisHomePanel(),
     createKitchenPanel((md)=>a.capture(md),a.notify),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
