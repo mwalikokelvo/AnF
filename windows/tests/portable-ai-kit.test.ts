@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  EXAMPLE_KIT_MODELS, planPortableKit, renderPortableKitCard,
+  EXAMPLE_KIT_MODELS, buildKitFiles, evaluateUsbCopy, planPortableKit, renderPortableKitCard,
 } from '../../shared/domain/portable-ai-kit.js';
 
 const base = {
@@ -23,11 +23,12 @@ test('windows small model: single file, .exe rename, start.bat, loopback only', 
 test('windows 4B-class file (>=4GB): splits into runner + weights', () => {
   const p = planPortableKit({
     ...base, modelFileGb: 4.1, modelFileName: 'Qwen3.5-4B-Q5_K_S.llamafile',
+    weightsFileName: 'Qwen3.5-4B-Q5_K_S.gguf',
   });
   assert.equal(p.mode, 'split');
   assert.deepEqual(p.stickFiles.map((f) => f.name),
-    ['llamafile.exe', 'Qwen3.5-4B-Q5_K_S.llamafile']);
-  assert.match(p.launcher!.content, /-m Qwen3\.5-4B-Q5_K_S\.llamafile/);
+    ['llamafile.exe', 'Qwen3.5-4B-Q5_K_S.gguf']);
+  assert.match(p.launcher!.content, /-m Qwen3\.5-4B-Q5_K_S\.gguf/);
   assert.match(p.reasons.join(' '), /will not run a program file/);
 });
 
@@ -78,7 +79,8 @@ test('example catalog: windows single-file only under the 4GB line', () => {
       ...base, ramGb: 32, usbGb: 64,
       modelFileGb: m.gb, modelFileName: m.fileName,
     });
-    assert.equal(p.mode, m.gb < 4 ? 'single-file' : 'split', m.label);
+    // Split needs separate .gguf weights; bundled name alone blocks honestly.
+    assert.equal(p.mode, m.gb < 4 ? 'single-file' : 'blocked', m.label);
   }
 });
 
@@ -87,4 +89,41 @@ test('card renders escaped, names mode and loopback url', () => {
   assert.match(html, /One file on the stick/);
   assert.match(html, /127\.0\.0\.1:8080/);
   assert.doesNotMatch(html, /<b>x<\/b>/);
+});
+
+test('split without .gguf weights blocks: bundled file is not weights', () => {
+  const p = planPortableKit({ ...base, modelFileGb: 4.1, modelFileName: 'm.llamafile' });
+  assert.equal(p.mode, 'blocked');
+  assert.match(p.blockers.join(' '), /\.gguf/);
+});
+
+test('buildKitFiles emits working launchers, verify scripts, manifest, README', () => {
+  const hash = 'a'.repeat(64);
+  const { plan, files } = buildKitFiles({ ...base, sha256: hash });
+  assert.equal(plan.mode, 'single-file');
+  const names = files.map((f) => f.name);
+  for (const n of ['start.bat', 'start.command', 'start.sh', 'verify.bat', 'verify.sh', 'SHA256SUMS.txt', 'kit.json', 'README.txt']) {
+    assert.ok(names.includes(n), n);
+  }
+  const bat = files.find((f) => f.name === 'start.bat')!.content;
+  assert.match(bat, /--host 127\.0\.0\.1 --port 8080/);
+  assert.doesNotMatch(bat, /0\.0\.0\.0/);
+  assert.match(files.find((f) => f.name === 'SHA256SUMS.txt')!.content, new RegExp(hash));
+  assert.match(files.find((f) => f.name === 'verify.bat')!.content, /certutil -hashfile/);
+  assert.match(files.find((f) => f.name === 'README.txt')!.content, /exFAT/);
+  assert.equal(JSON.parse(files.find((f) => f.name === 'kit.json')!.content).loopbackOnly, true);
+});
+
+test('bad sha / port / runner size block instead of building', () => {
+  assert.equal(buildKitFiles({ ...base, sha256: 'xyz' }).files.length, 0);
+  assert.equal(planPortableKit({ ...base, port: 80 }).mode, 'blocked');
+  assert.equal(planPortableKit({ ...base, runnerGb: 9 }).mode, 'blocked');
+});
+
+test('usb copy byte math: fits and does-not-fit are exact', () => {
+  const plan = planPortableKit(base);
+  assert.equal(evaluateUsbCopy(plan, 32e9).ok, true);
+  const no = evaluateUsbCopy(plan, 3e9);
+  assert.equal(no.ok, false);
+  assert.match(no.message, /Does not fit/);
 });
