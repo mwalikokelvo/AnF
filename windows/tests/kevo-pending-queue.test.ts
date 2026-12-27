@@ -222,3 +222,79 @@ test('a throw after the answer, or in a claimed turn prefix, still drains the qu
   assert.equal(q.size(), 0);
   assert.equal(gate.thinking(), false);
 });
+
+test('interrupt: front-enqueued request runs next, waiting queue keeps its order behind it', () => {
+  const gate = createTurnGate();
+  const q = createPendingQueue();
+  const running = gate.begin();
+  assert.ok(q.enqueue('waiting one').ok);
+  assert.ok(q.enqueue('waiting two', { source: 'link' }).ok);
+  assert.equal(decideBusySend({ running: true, mode: 'interrupt' }).action, 'interrupt-then-run');
+  // Desk order: enqueue at the front first, only then abandon the turn.
+  const queued = q.enqueue('interrupt now', { mode: 'interrupt', front: true });
+  assert.equal(queued.ok && queued.position, 1);
+  gate.stop(); // interruptCurrent: stale turn owns nothing
+  assert.equal(gate.finish(running), false);
+  const claimed = claimNextWhenIdle(q, gate);
+  assert.equal(claimed?.text, 'interrupt now');
+  assert.deepEqual(q.list().map((m) => m.text), ['waiting one', 'waiting two']);
+  assert.deepEqual(q.list().map((m) => m.source), ['typed', 'link']);
+});
+
+test('interrupt refused by a full queue never stops the running turn', () => {
+  const gate = createTurnGate();
+  const q = createPendingQueue(1);
+  const running = gate.begin();
+  assert.ok(q.enqueue('only slot').ok);
+  const refused = q.enqueue('interrupt now', { mode: 'interrupt', front: true });
+  assert.deepEqual(refused, { ok: false, reason: 'full' });
+  // The desk interrupts only after a successful enqueue, so the
+  // running turn is still current and still owns draining.
+  assert.equal(gate.isCurrent(running), true);
+  assert.equal(gate.thinking(), true);
+  assert.deepEqual(q.list().map((m) => m.text), ['only slot']);
+});
+
+test('link and voice sends carry their source; unknown sources read as typed', () => {
+  const q = createPendingQueue();
+  q.enqueue('from phone', { source: 'link' });
+  q.enqueue('spoken', { source: 'voice' });
+  q.enqueue('typed here');
+  assert.deepEqual(q.list().map((m) => m.source), ['link', 'voice', 'typed']);
+});
+
+test('wiring: queue panel, busy-mode control, interrupt, link and voice joins, honest steer', () => {
+  const desk = readFileSync(new URL('../src/workspace/jarvis/jarvis-command-desk.ts', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/workspace/jarvis/kevo-pending-queue-panel.ts', import.meta.url), 'utf8');
+  // Panel mounted in the desk and re-rendered on enqueue/drain/stop.
+  assert.match(desk, /createPendingQueuePanel\(pendingQueue/);
+  assert.match(desk, /root\.append\(hud\.root, typeBox, queuePanel\.root/);
+  assert.ok((desk.match(/queuePanel\.render\(\)/g) ?? []).length >= 5, 'panel re-renders on queue changes');
+  // Panel controls do the real queue work: edit, move both ways, remove, position shown.
+  assert.match(panel, /queue\.edit\(message\.id, input\.value\)/);
+  assert.match(panel, /queue\.move\(message\.id, index - 1\)/);
+  assert.match(panel, /queue\.move\(message\.id, index \+ 1\)/);
+  assert.match(panel, /queue\.remove\(message\.id\)/);
+  assert.match(panel, /Position \$\{index \+ 1\} of \$\{items\.length\}/);
+  // Capture-inbox text is labelled, never shown or editable in the panel.
+  assert.match(desk, /captureInboxTurn\(message\.text\) !== null/);
+  assert.match(desk, /text: 'Capture inbox request', editable: false/);
+  // Busy-mode control offers all three modes; steer carries its honest
+  // fallback in the control and the panel, and steerAvailable is false.
+  assert.match(desk, /'Queue if busy'/);
+  assert.match(desk, /'Steer if busy \(queues — not available yet\)'/);
+  assert.match(desk, /'Interrupt & run if busy'/);
+  assert.match(desk, /steerAvailable: false/);
+  assert.match(panel, /Steering the running answer is not available yet/);
+  assert.doesNotMatch(desk, /steerAvailable: true/);
+  // Interrupt enqueues at the front before abandoning the turn.
+  const interruptAt = desk.indexOf("decision.action === 'interrupt-then-run'");
+  assert.ok(interruptAt > 0);
+  const interruptBlock = desk.slice(interruptAt, interruptAt + 700);
+  assert.ok(interruptBlock.indexOf("front: true") < interruptBlock.indexOf('interruptCurrent()'),
+    'enqueue must precede interrupt so a full queue stops nothing');
+  // Link-bus and voice sends join the same queue with their source.
+  assert.match(desk, /pendingQueue\.enqueue\(clean, \{ source: 'link' \}\)/);
+  assert.match(desk, /pendingQueue\.enqueue\(request, \{ source: 'voice' \}\)/);
+  assert.match(desk, /Queued \(\$\{queued\.position\} waiting\)\. It will run in order/);
+});

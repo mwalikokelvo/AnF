@@ -69,10 +69,14 @@ export function decideBusySend(input: {
   }
 }
 
+export type PendingSource = 'typed' | 'link' | 'voice';
+
 export interface PendingMessage {
   id: string;
   text: string;
   mode: BusySendMode;
+  /** Where the send came from: typed at this desk, spoken, or a linked device over the link bus. */
+  source: PendingSource;
   /** Monotonic enqueue order; list order is the run order. */
   seq: number;
 }
@@ -102,7 +106,7 @@ export const PENDING_TEXT_CAP = 2000;
 const CONSUMED_MEMORY = 200;
 
 export interface PendingQueue {
-  enqueue: (text: string, opts?: { id?: string; mode?: unknown; front?: boolean }) => EnqueueResult;
+  enqueue: (text: string, opts?: { id?: string; mode?: unknown; front?: boolean; source?: PendingSource }) => EnqueueResult;
   /** Snapshot copies in run order; mutating them changes nothing. */
   list: () => PendingMessage[];
   size: () => number;
@@ -153,7 +157,7 @@ export function createPendingQueue(cap: number = PENDING_QUEUE_CAP): PendingQueu
       }
       if (items.some((m) => m.id === id) || consumed.includes(id)) return { ok: false, reason: 'duplicate-id' };
       if (items.length >= limit) return { ok: false, reason: 'full' };
-      const message: PendingMessage = { id, text: clean, mode: mode as BusySendMode, seq: ++seq };
+      const message: PendingMessage = { id, text: clean, mode: mode as BusySendMode, source: opts.source === 'link' || opts.source === 'voice' ? opts.source : 'typed', seq: ++seq };
       if (opts.front) items.unshift(message); else items.push(message);
       return { ok: true, message: { ...message }, position: items.indexOf(message) + 1 };
     },
