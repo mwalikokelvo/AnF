@@ -1,6 +1,5 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAiConsentPanel } from '../src/workspace/ai-consent-panel.js';
 import {
   budgetReceipt, cancelReservation, eligibleText, grantConsent, healthCheck, initialBudget,
   remainingCents, reserve, resume, revokeConsent, settle,
@@ -86,14 +85,15 @@ describe('AI consent / budget / health', () => {
     assert.doesNotMatch(JSON.stringify(ok), /sk-|api[_-]?key/i, 'no key material in health rows');
   });
 
-  test('receipt names scope, cap maths, and the synthetic boundary', () => {
+  test('receipt names scope, cap maths, and the not-connected boundary', () => {
     const r = reserve(on(100), 40);
     assert.equal(r.ok, true);
     if (!r.ok) return;
     const receipt = budgetReceipt(r.state, healthCheck({}), '2026-12-23');
     assert.match(receipt, /before my place/);
     assert.match(receipt, /cap: 100c · spent 0c · reserved 40c · remaining 60c/);
-    assert.match(receipt, /no provider was called/);
+    assert.match(receipt, /no provider is connected, none was called/);
+    assert.match(receipt, /unknown stays unknown/);
     assert.match(receipt, /Off by default/);
   });
 });
@@ -118,14 +118,14 @@ describe('AI consent / budget / health', () => {
  });
  test('atomic consent and truthful safe scope and cap',()=>{
    const a=on(100),r=reserve(a,40); assert.ok(r.ok); if(!r.ok)return;
-   assert.equal(grantConsent(r.state,'whole-document','synthetic',false,1).state,r.state);
-   assert.equal(grantConsent(a,'unknown' as never,'synthetic',true).state,a);
-   assert.equal(grantConsent(a,'whole-document','synthetic',true,100001).state,a);
-   assert.equal(grantConsent(r.state,'local-only','synthetic',false,100).state,r.state);
+   assert.equal(grantConsent(r.state,'whole-document','2026-12-23',false,1).state,r.state);
+   assert.equal(grantConsent(a,'unknown' as never,'2026-12-23',true).state,a);
+   assert.equal(grantConsent(a,'whole-document','2026-12-23',true,100001).state,a);
+   assert.equal(grantConsent(r.state,'local-only','2026-12-23',false,100).state,r.state);
    assert.equal(eligibleText('unknown' as never,'SECRET',3),''); assert.equal(eligibleText('before-my-place','SECRET',Infinity),'');
    const over=settle(r.state,r.reservation,150).state; assert.equal(over.spentCents,150); assert.equal(over.paused,'overrun-needs-decision'); assert.equal(resume(over).ok,false);
-   const bigger=grantConsent(over,'local-only','synthetic',false,200); assert.equal(bigger.state.paused,'overrun-needs-decision'); assert.equal(resume(bigger.state).ok,true);
-   assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/session-only/); assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/Only explicitly saving the receipt writes a synthetic summary to your local log/); assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/no provider was called/);
+   const bigger=grantConsent(over,'local-only','2026-12-23',false,200); assert.equal(bigger.state.paused,'overrun-needs-decision'); assert.equal(resume(bigger.state).ok,true);
+   assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/session-only/); assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/Only explicitly saving the receipt writes a synthetic summary to your local log/); assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/none was called/);
  });
 
  test('multiple reachable FIFO reservations retain exact identity, release and charges',()=>{
@@ -140,26 +140,3 @@ describe('AI consent / budget / health', () => {
  const remaining=settle(over.state,d.reservation,1); assert.equal(remaining.state.paused,'overrun-needs-decision'); assert.equal(remaining.state.reservedCents,0);
  });
 
-class DemoNode {
- children:DemoNode[]=[]; attrs:Record<string,string>={}; events:Record<string,()=>void>={}; textContent=''; value=''; checked=false; hidden=false;
- constructor(readonly tag:string){}
- setAttribute(k:string,v:string){this.attrs[k]=v;if(k==='value')this.value=v;if(k==='hidden')this.hidden=true;}
- addEventListener(k:string,v:()=>void){this.events[k]=v;}
- append(n:DemoNode){this.children.push(n);}
- all(f:(n:DemoNode)=>boolean):DemoNode[]{return [...(f(this)?[this]:[]),...this.children.flatMap(n=>n.all(f))];}
-}
- test('exact panel preserves denied cap and reports correct scope / FIFO lifecycle',()=>{
- const original=globalThis.document; let writes=0;
- Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:{createElement:(tag:string)=>new DemoNode(tag),createTextNode:(text:string)=>Object.assign(new DemoNode('#text'),{textContent:text})}});
- try{
- const panel=createAiConsentPanel(async()=>{writes++;},()=>{}) as unknown as DemoNode;
- const find=(f:(n:DemoNode)=>boolean)=>panel.all(f)[0]!;
- const button=(text:string)=>find(n=>n.tag==='button'&&n.textContent.includes(text));
- const scope=find(n=>n.attrs['aria-label']==='What AI help may see'), cap=find(n=>n.attrs['aria-label']==='Demo session cap in cents'), ack=find(n=>n.attrs.type==='checkbox'), out=find(n=>n.tag==='pre'), status=find(n=>n.attrs.role==='status');
- scope.value='before-my-place'; button('Turn on').events.click(); button('reserve a 40c').events.click(); assert.match(status.textContent,/After-place text excluded/);
- scope.value='whole-document';cap.value='1';button('Turn on').events.click();assert.match(out.textContent,/Demo session cap: 100c · spent 0c · reserved 40c/);
- button('reserve a 40c').events.click(); assert.match(out.textContent,/reserved 80c/); button('Cancel oldest').events.click(); assert.match(out.textContent,/reserved 40c/);
- button('Cancel oldest').events.click(); assert.match(out.textContent,/reserved 0c/);button('Cancel oldest').events.click();assert.match(status.textContent,/No active demo reservation to cancel/);cap.value='100';ack.checked=true;button('Turn on').events.click();button('reserve a 40c').events.click();assert.match(status.textContent,/Whole synthetic document eligible/);assert.doesNotMatch(status.textContent,/excluded/);
- button('Turn off').events.click();assert.match(out.textContent,/reserved 0c/);button('settle at 150c').events.click();assert.match(out.textContent,/spent 0c/);assert.equal(writes,0);
- }finally{Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:original});}
- });

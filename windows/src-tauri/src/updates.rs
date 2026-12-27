@@ -441,6 +441,7 @@ mod tests {
             release("v9.0.4", &format!("{}?next=https://evil.example", page("v9.0.4")), r#","draft":false,"prerelease":true"#),
             release("v9.0.5", &page("v0.1.66"), r#","draft":false,"prerelease":true"#), // tag and page disagree
             release("v9.0.6-beta", &page("v9.0.6-beta"), r#","draft":false,"prerelease":true"#),
+            release("v9.0.9-christmas-preview", &page("v9.0.9-christmas-preview"), r#","draft":false,"prerelease":true"#), // preview suffix: never offered
             release("v9.0.7", &page("v9.0.7"), r#","prerelease":true"#), // no draft field at all
             release("v9.0.8", &page("v9.0.8"), r#","draft":"false","prerelease":true"#), // mistyped draft
             real_v0_1_66(),
@@ -482,7 +483,13 @@ mod tests {
         // The test that was missing. If the workflow renames a tag or a file, this fails here,
         // in CI, instead of silently on the user's machine.
         let workflow = include_str!("../../../.github/workflows/release.yml");
-        assert!(workflow.contains(r#"gh release create "v$VERSION""#), "tag is no longer plain vX.Y.Z");
+        // Proper releases publish the plain vX.Y.Z tag below; a preview
+        // suffix (v0.1.67-christmas-preview) publishes under its full tag
+        // with base-version asset names and is never offered by this
+        // checker (see the christmas-preview fixture above).
+        assert!(workflow.contains(r#"gh release create "$TAG""#), "publish no longer creates the checked tag");
+        assert!(workflow.contains(r#"tag="v$wanted""#), "tag is no longer v<version>");
+        assert!(workflow.contains(r#"base="${wanted%%-*}""#), "preview suffix no longer strips to the base version");
         assert!(workflow.contains("--prerelease"), "prerelease policy changed; update docs/UPDATE-CONTRACT.md and this checker together");
         for (os, arch) in [("windows", "x86_64"), ("linux", "x86_64")] {
             let template = asset_name(os, arch, "$VERSION").unwrap();

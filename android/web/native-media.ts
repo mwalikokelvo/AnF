@@ -1,7 +1,7 @@
 import {h} from '../../windows/src/views/dom';
 import {durationText} from '../../windows/src/workspace/audio-data';
 import type {AudioTrack} from '../../windows/src/workspace/audio-library';
-type State={title:string;position:number;duration:number;playing:boolean;count:number;error:boolean};
+type State={title:string;position:number;duration:number;playing:boolean;count:number;error:boolean;ended?:boolean};
 const pending=new Map<string,{resolve:(s:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();let sequence=0;
 declare global{interface Window{coucouMediaResult:(id:string,value:string,error:string)=>void;}}
 window.coucouMediaResult=(id,value,error)=>{const p=pending.get(id);if(!p)return;pending.delete(id);clearTimeout(p.timer);if(error)p.reject(Error(error));else try{p.resolve(JSON.parse(value));}catch{p.reject(Error('Invalid native audio response.'));}};
@@ -27,4 +27,42 @@ export function nativeMediaPanel(getTracks:()=>AudioTrack[],repeat:()=>string,st
  const timer=setInterval(()=>{if(document.hidden||polling||busy||suspending)return;polling=true;const requested=generation;void call<State>('status').then(async s=>{if(requested!==generation||suspending)return;state=s;if(s.playing&&!active){try{await stopBrowser();}catch(e){report(String(e));await command('pause');return;}if(requested!==generation||suspending)return;active=true;}render();}).catch(()=>{}).finally(()=>polling=false);},1000);
  window.addEventListener('pagehide',()=>clearInterval(timer));
  return{root,suspend:async()=>{active=false;suspending=true;try{await command('pause');}finally{suspending=false;render();}}};
+}
+
+export type PhoneTrack={id:number;title:string;artist:string;album:string;duration:number};
+export function searchPhoneTracks(items:PhoneTrack[],query:string):PhoneTrack[]{
+ const q=query.trim().toLowerCase();if(!q)return items;
+ return items.filter(t=>(t.title+' '+t.artist+' '+t.album).toLowerCase().includes(q));
+}
+/** Phone library (MediaStore) in the Music Hub: scan, search, queue and
+ * background playback through the same native player as Audio Studio.
+ * No tracks are invented: an empty scan says so, and streaming stays
+ * labelled unavailable where its host is absent. */
+export function phoneMusicPanel(stopBrowser:()=>void|Promise<void>,notify:(s:string)=>void){
+ const root=h('section',{class:'phone-music','aria-label':'Music on this phone'});
+ const message=h('p',{role:'status',class:'muted',text:'Songs already on this phone play offline and in the background. Tap Scan to list them.'});
+ const search=h('input',{type:'search',placeholder:'Search phone music by title, artist or album','aria-label':'Search phone music'}) as HTMLInputElement;
+ const list=h('div',{class:'phone-music-list'});
+ const now=h('p',{class:'phone-music-now',text:'Nothing playing from phone music yet.'});
+ const seek=h('input',{type:'range',min:'0',max:'1000',value:'0','aria-label':'Seek in current track'}) as HTMLInputElement;
+ const time=h('span',{class:'audio-dock-time',text:'0:00 / 0:00'});
+ let items:PhoneTrack[]=[],state:State={title:'',position:0,duration:0,playing:false,count:0,error:false},active=false,polling=false,seeking=false;
+ const report=(s:string)=>{message.textContent=s;notify(s);};
+ function renderControls(){toggle.textContent=state.playing?'Pause':'Play';now.textContent=state.count?('Now: '+(state.title||'Phone music')):'Nothing playing from phone music yet.';time.textContent=durationText(state.position/1000)+' / '+durationText(state.duration/1000);if(!seeking)seek.value=state.duration?String(Math.round(state.position/state.duration*1000)):'0';}
+ async function command(op:string,data:unknown={}){if(['play','queue_phone','previous','next'].includes(op))await stopBrowser();state=await call<State>(op,data);active=true;renderControls();}
+ const toggle=h('button',{text:'Play',onclick:()=>void command(state.playing?'pause':'play').catch(e=>report(String(e).replace(/^Error: /,'')))});
+ const controls=h('div',{class:'row'},h('button',{text:'Previous',onclick:()=>void command('previous').catch(e=>report(String(e).replace(/^Error: /,'')))}),toggle,h('button',{text:'Next',onclick:()=>void command('next').catch(e=>report(String(e).replace(/^Error: /,'')))}),time);
+ seek.addEventListener('input',()=>{seeking=true;});
+ seek.addEventListener('change',()=>{seeking=false;if(state.duration)void command('seek',{position:Math.round(Number(seek.value)/1000*state.duration)}).catch(e=>report(String(e).replace(/^Error: /,'')));});
+ function renderList(){
+  const shown=searchPhoneTracks(items,search.value||'');
+  list.replaceChildren(...(shown.length?shown.slice(0,200).map(track=>h('button',{type:'button',class:'phone-music-track',text:track.title+(track.artist?' — '+track.artist:'')+(track.duration?' · '+durationText(track.duration/1000):''),onclick:()=>void (async()=>{try{const at=shown.indexOf(track);const from=Math.max(0,Math.min(at,shown.length-100));const queue=shown.slice(from,from+100);await command('queue_phone',{items:queue,index:at-from});report(state.error?'This phone cannot decode that track.':'Playing '+track.title+' — queue of '+queue.length+', background and lock-screen controls on.');}catch(e){report(String(e).replace(/^Error: /,''));}})()})):[h('p',{class:'muted',text:items.length?'No phone tracks match that search.':'No phone music listed yet. Scan, or import audio files into the library above.'})]));
+ }
+ search.addEventListener('input',renderList);
+ const scan=h('button',{text:'Scan phone music',onclick:()=>void (async()=>{try{let result=await call<{permission:boolean;items:PhoneTrack[]}>('library_list');if(!result.permission){await call('library_permission');report('Allow music access, then tap Scan again.');return;}items=result.items||[];renderList();report(items.length?'Found '+items.length+' song'+(items.length===1?'':'s')+' on this phone. Tap one to play; the list becomes the queue.':'No songs found on this phone. Import audio files into the library above instead.');}catch(e){report(String(e).replace(/^Error: /,''));}})()});
+ root.append(h('h3',{text:'Music on this phone'}),message,h('div',{class:'row'},scan,search),list,now,controls,seek);
+ const timer=setInterval(()=>{if(!active||!state.playing||state.ended||document.hidden||polling)return;polling=true;void call<State>('status').then(s=>{state=s;renderControls();}).catch(()=>{}).finally(()=>polling=false);},1000);
+ window.addEventListener('pagehide',()=>clearInterval(timer));
+ renderList();renderControls();
+ return{root};
 }

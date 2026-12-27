@@ -265,3 +265,20 @@ select option {
   background: rgba(245, 165, 36, 0.13);
   color: #fbc06a;
 }
+
+/* Session-only morning plan; preserve the Settings palette and keyboard focus. */
+.morning-routine summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 600; }
+.morning-routine > p, .morning-routine-flow { margin-top: 10px; }
+.morning-routine-flow { display: flex; flex-direction: column; gap: 10px; }
+.morning-routine-flow[hidden], .morning-routine button[hidden] { display: none; }
+.morning-routine textarea {
+  width: 100%; min-width: 0; resize: vertical; padding: 10px; border-radius: 8px;
+  border: 1px solid var(--dim-2); color: var(--ink); background: var(--bg);
+  font: inherit;
+}
+.morning-routine button { min-height: 44px; }
+.morning-routine ol { padding-left: 24px; overflow-wrap: anywhere; }
+.morning-routine li { padding: 4px 0; }
+.morning-routine li label { min-height: 44px; display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.morning-routine input[type="checkbox"] { width: 20px; height: 20px; flex: 0 0 auto; accent-color: var(--green); }
+.morning-routine :focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
