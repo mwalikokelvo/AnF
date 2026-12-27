@@ -29,8 +29,13 @@ default (WebAudio bleeps + soft ambient) with a mute button.
   zero dependencies), then in the panel create/join with
   `ws://<that computer's LAN IP>:8787` plus the lobby code. The server
   is authoritative and sends every client the same winner receipt.
-- No internet multiplayer, no accounts, no ads. Nothing leaves the
-  device/LAN.
+- No internet multiplayer, no accounts, no ads. The panel only
+  connects to private/LAN addresses on port 8787 (checked before
+  connecting; the app CSP scopes the port, the panel check scopes the
+  address). The server binds all interfaces on its computer, so anyone
+  on the LAN who learns a lobby code can try to join — codes are
+  crypto-random, joins are throttled, and connections, lobbies and
+  messages are capped. Do not port-forward it.
 
 ## Adjacent, built in
 
