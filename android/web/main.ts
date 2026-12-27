@@ -20,8 +20,8 @@ import {createReader} from '../../windows/src/workspace/reader';
 import {clipText} from '../../windows/src/workspace/reader-data';
 import {summaries,readProject,backupProjects,summary,signature,type Summary} from './storage';
 import {newSyncId,toWire,fromWire,syncFailureKind,utf8Prefix,restoreEitherHost,type Snapshot} from './sync';
-import {androidVersion,androidVersionLabel} from './app-version';
-import {pickAndroidRelease,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
+import {androidBuildStamp,androidVersion,androidVersionLabel} from './app-version';
+import {pickAndroidRelease,resolveBuildIdentity,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
 import {decryptPack,encryptPack} from '../../windows/src/workspace/encrypted-pack';
 import './style.css';
 import '../../windows/src/workspace/anf-design.css';
@@ -364,8 +364,17 @@ startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
   const response=await fetch('https://api.github.com/repos/mwalikokelvo/AnF/releases?per_page=30',
    {headers:{Accept:'application/vnd.github+json'},signal:ctl.signal});
   if(!response.ok)return null;
-  const pick=pickAndroidRelease(await response.json(),androidVersion);
+  // Installed build identity (stamped at release build, persisted here):
+  // a preview install is offered plain of its base; a plain install is
+  // never loop-nagged. Unknown (pre-stamp) gets plain once, marker below.
+  let persistedIdentity:string|null=null,offeredOnce:string|null=null;
+  try{persistedIdentity=localStorage.getItem('anf-build-identity');offeredOnce=localStorage.getItem('anf-update-offered');}catch{}
+  const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
+  if(identity&&identity!==persistedIdentity){try{localStorage.setItem('anf-build-identity',identity);}catch{}}
+  const pick=pickAndroidRelease(await response.json(),identity??androidVersion,
+   {sameBasePlainOnce:!identity&&offeredOnce!==androidVersion});
   if(!pick)return null;
+  if(!identity&&pick.offer.latest===androidVersion){try{localStorage.setItem('anf-update-offered',androidVersion);}catch{}}
   return {
    offer:{...pick.offer,actionLabel:`Update now (${pick.offer.sizeLabel})`,
     progressLabel:'Opening the download in your browser…'},

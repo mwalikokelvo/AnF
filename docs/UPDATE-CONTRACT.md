@@ -34,11 +34,18 @@ the workflow, is the fix that keeps that from recurring silently.
    suffix with a `preview` identifier (`v0.1.67-christmas-preview.2`,
    published by the same workflow with base-version asset names so the
    proper tag is not burned) and **is** offered, labelled with its full
-   preview name, to installs older than its base version — the newest
-   preview wins (`preview.2` over `preview`), and the plain release of a
-   base always beats a preview of it. An installed preview reports the
-   plain base version, so same-base is silent and never loops; skipping a
-   preview does not skip the plain release of its base. (Until Dec 26, 2026
+   preview name, to installs older than it — the newest preview wins
+   (`preview.2` over `preview`), and the plain release of a base always
+   beats a preview of it. Every build reports the plain base version, so
+   the release workflow stamps the full shipped identity into the binary
+   (`ANF_BUILD_IDENTITY`: `0.1.67` or `0.1.67-christmas-preview.2`) and the
+   first check persists it on the device: a preview install is offered the
+   plain release of its base (and a later preview of it), a plain install
+   is never offered its own base again, and skipping a preview does not
+   skip the plain release of its base. Installs from before the stamp are
+   unknown-identity: the automatic check offers them the plain release of
+   their base once (persisted marker; a manual check always answers
+   honestly) and never a same-base preview. (Until Dec 26, 2026
    previews were invisible to the checker, so the newest publishes could
    never be detected — the user's "did the update detection really work?"
    was answered no for previews, yes for plain releases.)

@@ -15,6 +15,12 @@ const NOTES_LIMIT = 1200;
 export type UpdateOffer = {
   current: string;
   latest: string;
+  /** The picker already proved this is newer than the installed build
+   *  identity — including plain-over-preview of the same base, and the
+   *  once-offer to a pre-stamp install whose identity is unknown, where
+   *  `current` can only report the plain base and version comparison alone
+   *  would wrongly suppress the popup. Skip/snooze still apply. */
+  newer?: boolean;
   publishedAt?: string | null;
   notes?: string | null;
   /** e.g. "100 MB" — shown before any download tap, always. */
@@ -96,8 +102,10 @@ export function savePrefs(prefs: UpdatePrefs, storage: PrefsStorage | null = def
  *  during a snooze of that version. A newer version than the skipped or
  *  snoozed one always pops again. */
 export function shouldShowUpdate(offer: UpdateOffer, prefs: UpdatePrefs, now: number): boolean {
-  const newer = compareVersions(offer.latest, offer.current);
-  if (newer === null || newer <= 0) return false;
+  if (offer.newer !== true) {
+    const newer = compareVersions(offer.latest, offer.current);
+    if (newer === null || newer <= 0) return false;
+  }
   if (prefs.skipped && (compareVersions(offer.latest, prefs.skipped) ?? 1) <= 0) return false;
   if (prefs.snoozedVersion && prefs.snoozeUntil && now < prefs.snoozeUntil
       && (compareVersions(offer.latest, prefs.snoozedVersion) ?? 1) <= 0) return false;
@@ -136,18 +144,49 @@ export type AndroidUpdate = {offer: UpdateOffer; assetUrl: string; pageUrl: stri
 
 const strictTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?$/;
 
+/** The installed build identity: the full shipped name (`0.1.67` or
+ *  `0.1.67-christmas-preview.2`) stamped at release build time and persisted
+ *  on the device, so a preview install is offered the plain release of its
+ *  base and a plain install is never loop-nagged with its own base. Stamp
+ *  beats persisted; either counts only as a contract identity of exactly
+ *  this base version. Null = unknown (a pre-stamp install). */
+export function resolveBuildIdentity(
+  stamp: string | null | undefined,
+  persisted: string | null | undefined,
+  base: string,
+): string | null {
+  for (const candidate of [stamp, persisted]) {
+    if (!candidate) continue;
+    const match = strictTag.exec(`v${candidate.trim()}`);
+    if (!match) continue;
+    if (`${match[1]}.${match[2]}.${match[3]}` !== base) continue;
+    if (match[5] && !match[5].split(/[.-]/).includes('preview')) continue;
+    return candidate.trim();
+  }
+  return null;
+}
+
 /** The newest contract release carrying the exact Android APK, or null.
  *  AnF publishes plain vX.Y.Z prereleases, so this reads the releases list:
  *  GitHub's /releases/latest excludes prereleases and would never fire.
  *  A preview tag (v0.1.67-christmas-preview.2: one suffix identifier is
- *  exactly "preview") is offered, labelled with its full name, only to
- *  installs older than its base version — a preview install reports the
- *  plain base, so same-base is silent and never loops, and the plain
- *  release of that base still pops after a skipped preview.
+ *  exactly "preview") is offered, labelled with its full name, to installs
+ *  older than it in full identity order — so a preview install (identity
+ *  `0.1.67-christmas-preview.2`) is offered plain `0.1.67` and a later
+ *  preview, a plain install is never offered its own base again, and the
+ *  plain release still pops after a skipped preview. An unknown-identity
+ *  install (pre-stamp; `current` is the plain base it reports) may pass
+ *  `sameBasePlainOnce` to be offered the plain release of its base once —
+ *  the caller persists the marker; a same-base preview is never offered to
+ *  it, as that could be a downgrade.
  *  Anything off contract (draft, prefixed or non-preview-suffixed tag,
  *  debug/unsigned APK, missing digest, an address that is not this
  *  project's own) is not offered. */
-export function pickAndroidRelease(releases: unknown, current: string): AndroidUpdate | null {
+export function pickAndroidRelease(
+  releases: unknown,
+  current: string,
+  options: {sameBasePlainOnce?: boolean} = {},
+): AndroidUpdate | null {
   if (!Array.isArray(releases)) return null;
   let best: AndroidUpdate | null = null;
   for (const release of releases as Record<string, unknown>[]) {
@@ -160,7 +199,10 @@ export function pickAndroidRelease(releases: unknown, current: string): AndroidU
     const version = suffix ? `${base}-${suffix}` : base;
     const pageUrl = `https://github.com/mwalikokelvo/AnF/releases/tag/v${version}`;
     if (release.html_url !== pageUrl) continue;
-    if ((compareVersions(version, current) ?? 0) <= 0) continue;
+    const order = compareVersions(version, current) ?? 0;
+    const sameBasePlainOnce = options.sameBasePlainOnce === true
+      && !suffix && version === current;
+    if (order <= 0 && !sameBasePlainOnce) continue;
     if (best && (compareVersions(version, best.offer.latest) ?? 0) <= 0) continue;
     const name = `AnF-Android-${base}.apk`;
     const assetUrl = `https://github.com/mwalikokelvo/AnF/releases/download/v${version}/${name}`;
@@ -172,7 +214,7 @@ export function pickAndroidRelease(releases: unknown, current: string): AndroidU
     best = {
       assetUrl, pageUrl,
       offer: {
-        current, latest: version, sizeLabel: formatSize(asset.size),
+        current, latest: version, newer: true, sizeLabel: formatSize(asset.size),
         publishedAt: typeof release.published_at === 'string' ? release.published_at : null,
         notes: typeof release.body === 'string' ? release.body : null,
       },
