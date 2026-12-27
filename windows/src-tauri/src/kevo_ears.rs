@@ -8,6 +8,60 @@
 //! cpal 16 kHz mono microphone capture -> Silero VAD -> Keyword Spotter ->
 //! streaming ASR, emitting kevo-ears-* events to the webview.
 
+/// Per-stage latency receipt for one wake -> final-transcript turn.
+///
+/// Adopted Dec 23, 2026 from the smart-watch study of local/offline wake-word
+/// assistants: the honest latency number is a breakdown, not a total. In the
+/// studied build most of the wait was the end-of-speech silence window, not
+/// the models -- so each stage is named and the dominant one is reported,
+/// letting tuning target the real cost instead of guessing. Pure logic, no
+/// audio, no transcript text: a receipt can be shown/logged safely.
+#[cfg_attr(not(feature = "kevo-ears"), allow(dead_code))]
+pub mod receipt {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct StageReceipt {
+        /// End of speech -> VAD agreed speech ended (the silence window).
+        pub silence_wait_ms: u64,
+        /// Keyword-spotter decode time for the wake that opened the turn.
+        pub kws_ms: u64,
+        /// Final ASR decode after speech ended.
+        pub asr_final_ms: u64,
+    }
+
+    impl StageReceipt {
+        pub fn total_ms(&self) -> u64 {
+            self.silence_wait_ms + self.kws_ms + self.asr_final_ms
+        }
+        /// The stage eating the turn; ties resolve to the earliest stage.
+        pub fn dominant(&self) -> &'static str {
+            let stages = [
+                ("silence_wait", self.silence_wait_ms),
+                ("kws", self.kws_ms),
+                ("asr_final", self.asr_final_ms),
+            ];
+            stages.iter().fold(stages[0], |best, cur| if cur.1 > best.1 { *cur } else { best }).0
+        }
+        /// Budget verdict: within, or over by how much and because of what.
+        pub fn verdict(&self, budget_ms: u64) -> String {
+            let total = self.total_ms();
+            if total <= budget_ms {
+                format!("within {budget_ms}ms budget ({total}ms, dominant {})", self.dominant())
+            } else {
+                format!("over {budget_ms}ms budget by {}ms (dominant {})", total - budget_ms, self.dominant())
+            }
+        }
+        pub fn to_json(self) -> serde_json::Value {
+            serde_json::json!({
+                "silence_wait_ms": self.silence_wait_ms,
+                "kws_ms": self.kws_ms,
+                "asr_final_ms": self.asr_final_ms,
+                "total_ms": self.total_ms(),
+                "dominant": self.dominant(),
+            })
+        }
+    }
+}
+
 #[cfg(feature = "kevo-ears")]
 pub use ears_impl::*;
 
@@ -382,6 +436,23 @@ HH EY1 K EH1 V OW0 @HEY_KEVO
     }
 
     static EARS: OnceLock<Mutex<Option<EarsHandle>>> = OnceLock::new();
+    /// Receipt of the last completed turn; numbers only, never transcript text.
+    static LAST_RECEIPT: OnceLock<Mutex<Option<super::receipt::StageReceipt>>> = OnceLock::new();
+
+    fn store_receipt(r: super::receipt::StageReceipt) {
+        if let Ok(mut slot) = LAST_RECEIPT.get_or_init(|| Mutex::new(None)).lock() {
+            *slot = Some(r);
+        }
+    }
+
+    fn last_receipt_json() -> serde_json::Value {
+        LAST_RECEIPT
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .ok()
+            .and_then(|slot| slot.map(|r| r.to_json()))
+            .unwrap_or(serde_json::Value::Null)
+    }
     /// Bumped by every stop, so a start still downloading the models when the mic is switched off never opens it.
     static STOPS: AtomicU64 = AtomicU64::new(0);
 
@@ -415,11 +486,13 @@ HH EY1 K EH1 V OW0 @HEY_KEVO
             Ok(serde_json::json!({
                 "running": true,
                 "muted": handle.muted.load(Ordering::Relaxed),
+                "last_receipt": last_receipt_json(),
             }))
         } else {
             Ok(serde_json::json!({
                 "running": false,
                 "muted": false,
+                "last_receipt": last_receipt_json(),
             }))
         }
     }
@@ -652,6 +725,8 @@ HH EY1 K EH1 V OW0 @HEY_KEVO
         let mut buffer = Vec::with_capacity(1024);
         let mut had_speech = false;
         let mut last_partial = String::new();
+        let mut last_speech_at: Option<std::time::Instant> = None;
+        let mut last_kws_ms: u64 = 0;
 
         while !stop.load(Ordering::Relaxed) {
             match rx.recv_timeout(std::time::Duration::from_millis(50)) {
@@ -711,11 +786,13 @@ HH EY1 K EH1 V OW0 @HEY_KEVO
 
                         // Keyword spotter runs continuously on audio frames
                         kws_stream.accept_waveform(RATE, &chunk);
+                        let kws_started = std::time::Instant::now();
                         while kws.is_ready(&kws_stream) {
                             kws.decode(&kws_stream);
                             if let Some(hit) = kws.get_result(&kws_stream).filter(|r| !r.keyword.is_empty()) {
                                 let kw = hit.keyword.clone();
                                 kws.reset(&kws_stream);
+                                last_kws_ms = kws_started.elapsed().as_millis() as u64;
                                 let _ = app.emit("kevo-ears-wake", &kw);
                             }
                         }
@@ -723,6 +800,7 @@ HH EY1 K EH1 V OW0 @HEY_KEVO
                         // Transcription runs only while VAD hears speech
                         if is_speech {
                             had_speech = true;
+                            last_speech_at = Some(std::time::Instant::now());
                             asr_stream.accept_waveform(RATE, &chunk);
                             while asr.is_ready(&asr_stream) {
                                 asr.decode(&asr_stream);
@@ -735,11 +813,20 @@ HH EY1 K EH1 V OW0 @HEY_KEVO
                                 }
                             }
                         } else if had_speech {
+                            let silence_wait_ms = last_speech_at
+                                .map(|t| t.elapsed().as_millis() as u64)
+                                .unwrap_or(0);
+                            let asr_started = std::time::Instant::now();
                             asr_stream.input_finished();
                             while asr.is_ready(&asr_stream) {
                                 asr.decode(&asr_stream);
                             }
                             let final_text = asr.get_result(&asr_stream).map(|r| r.text.trim().to_string()).unwrap_or_default();
+                            store_receipt(super::receipt::StageReceipt {
+                                silence_wait_ms,
+                                kws_ms: last_kws_ms,
+                                asr_final_ms: asr_started.elapsed().as_millis() as u64,
+                            });
                             if !final_text.is_empty() {
                                 let _ = app.emit("kevo-ears-final", &final_text);
                             }
@@ -773,6 +860,7 @@ mod stubs {
         Ok(serde_json::json!({
             "running": false,
             "muted": false,
+            "last_receipt": null,
         }))
     }
 
@@ -1220,5 +1308,20 @@ mod tests {
         ring.clear();
         assert_eq!(ring.len(), 0);
         assert_eq!(ring.pop(), 0.0);
+    }
+
+    #[test]
+    fn receipt_names_the_dominant_stage_and_budget_verdict() {
+        use super::receipt::StageReceipt;
+        // Studied shape: silence window dominates, models are the small part.
+        let r = StageReceipt { silence_wait_ms: 900, kws_ms: 8, asr_final_ms: 300 };
+        assert_eq!(r.total_ms(), 1208);
+        assert_eq!(r.dominant(), "silence_wait");
+        assert!(r.verdict(1500).starts_with("within 1500ms"));
+        assert!(r.verdict(1000).contains("over 1000ms budget by 208ms"));
+        let j = r.to_json();
+        assert_eq!(j["dominant"], "silence_wait");
+        assert_eq!(j["total_ms"], 1208);
+        assert_eq!(StageReceipt::default().total_ms(), 0);
     }
 }
