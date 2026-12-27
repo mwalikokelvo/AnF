@@ -13,6 +13,7 @@ import {createJustInCasePanel} from './just-in-case-panel';
 import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
+import {createSelfHostPanel} from './self-host-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -713,6 +714,7 @@ export function createDashboard(a:Adapter){
     createKitchenPanel((md)=>a.capture(md),a.notify),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
+    createSelfHostPanel((md)=>a.capture(md),a.notify),
     taskDrawer
   );
 
