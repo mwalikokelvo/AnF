@@ -114,6 +114,29 @@ export const MODEL_CATALOG: HubModel[] = [
         'variants, not this model, and are not a trust signal.',
     },
   },
+  {
+    id: 'nemotron-cascade-3-30b-a3b',
+    label: 'Nemotron-Labs Cascade-3 30B-A3B',
+    license: 'OpenMDW-1.1',
+    note:
+      'Open agentic-coding model (31.58B total, about 3B active, hybrid ' +
+      'Mamba/MoE, 1M-token config context), published 2026-12-18. It is a ' +
+      'model, not an agent: it needs a harness (mini-swe-agent, Claude Code, ' +
+      'OpenCode, OpenHands) and a server. The official BF16 checkpoint is ' +
+      'about 63 GB and the card lists H100/H200/GB200 test hardware, so ' +
+      '"runs on a laptop" is only true of community quants on a ' +
+      'high-memory machine. Vendor-reported Terminal Bench 2.1 score 85.3; ' +
+      'the card table has no closed-model comparator, so "beats" claims ' +
+      'against one are unverified. AnF downloads nothing here.',
+    engine: 'local',
+    cloudDependency: false,
+    kvGbPer1kTokens: 0.01, // hybrid Mamba: most layers carry state, not full KV
+    overheadGb: 1.5,
+    quants: [
+      { id: 'BF16-official', label: 'BF16 (official checkpoint)', qualityRank: 5, mainGb: 63.16 },
+      { id: 'NVFP4-community', label: 'NVFP4 (community quant, not NVIDIA)', qualityRank: 4, mainGb: 20.95 },
+    ],
+  },
 ];
 
 export function hubModel(id: string): HubModel | undefined {

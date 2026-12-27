@@ -12,6 +12,11 @@ import { onlineVoicesAllowed, setOnlineVoicesAllowed } from "../workspace/jarvis
 import { isRealWorkspaceDataOnly, setRealWorkspaceDataOnly } from "../workspace/jarvis/jarvis-executive";
 import { PROVIDERS, DEFAULT_TIER_CONFIG, endpointAllowed, type TierConfig } from "../../../shared/domain/ai-tiers";
 import { askTier } from "../core/ai-tiers-client";
+import { assessFit, hubModel } from "../../../shared/domain/model-hub";
+import {
+  StepLedger, approveCall, assessCompletion, claimVerdict, preflight, spendApproval,
+  type Approval, type Observation, type ProposedCall,
+} from "../../../shared/domain/open-agent-guard";
 import { createMorningRoutine } from "./morning-routine";
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
@@ -639,6 +644,139 @@ function tiersSection(hasKey: boolean): HTMLElement {
   return h("section", {}, h("h2", { text: "Three-tier AI" }), body);
 }
 
+
+// ── Open local brain + caged hands ───────────────────────────────────────────
+// Adopted Dec 27 from studying NVIDIA's Cascade-3 open model and NOCA
+// computer-use research (patterns only, original code): an honest fit check
+// for the model, its benchmark claim labelled with provenance, and the five
+// deterministic guard controls walked end to end on a synthetic screen.
+// Nothing is downloaded, no model is called, no real click happens here.
+function openAgentSection(): HTMLElement {
+  const body = h("div", { style: "display:flex;flex-direction:column;gap:10px" });
+  const out = h("pre", { class: "hint open-agent-output", style: "white-space:pre-wrap;overflow-wrap:anywhere" });
+  const lines: string[] = [];
+  const say = (line: string) => { lines.push(line); out.textContent = lines.join("\n"); };
+
+  const model = hubModel("nemotron-cascade-3-30b-a3b")!;
+  const ram = h("input", { type: "number", value: "8.3", min: "1", step: "0.1", "aria-label": "Machine RAM in GB", style: "width:90px" }) as HTMLInputElement;
+  const quant = h("select", { "aria-label": "Cascade-3 quant" },
+    ...model.quants.map((q) => h("option", { value: q.id, text: q.label }))) as HTMLSelectElement;
+  quant.value = "NVFP4-community";
+  const fitBtn = h("button", { text: "Check fit on this machine" });
+  fitBtn.addEventListener("click", () => {
+    const ramGb = Number(ram.value);
+    if (!Number.isFinite(ramGb) || ramGb <= 0) { say("Type this machine's RAM in GB first."); return; }
+    const fit = assessFit(model, quant.value, { ramGb, integratedGpu: true });
+    say(`Fit: ${fit.status.toUpperCase()} — ${fit.reason} Download would be about ${fit.estimate.downloadGb} GB; AnF downloads nothing here.`);
+    say(claimVerdict({
+      model: model.label, benchmark: "Terminal Bench 2.1", score: 85.3,
+      measuredBy: "vendor", harness: "mini-swe-agent 2.4.6 + Claude Code 2.1.332",
+      comparator: "Claude Opus 5", comparatorScore: 84.6, comparatorInSourceTable: false,
+    }).plain);
+    say("Serving it yourself means a loopback-only endpoint (127.0.0.1) you configure; the vendor recipe uses --trust-remote-code, which runs model-repo code — only with a revision you have pinned and reviewed.");
+  });
+
+  // Guard walk: observe -> propose -> approve exact -> dispatch -> outcome
+  // -> evidence -> completion, on a synthetic screen. Every refusal is real
+  // guard code refusing, not scripted text.
+  let version = 0;
+  let observation: Observation | null = null;
+  let call: ProposedCall | null = null;
+  let approval: Approval | null = null;
+  let ledger = new StepLedger();
+  let stepId = "";
+  const requirements = [{ id: "clicked", label: "Save button clicked on the observed screen", eligibleKinds: ["observation"] }];
+  const evidence: { id: string; requirementId: string; kind: string; ref: string }[] = [];
+
+  const observeBtn = h("button", { text: "1 · Observe screen" });
+  observeBtn.addEventListener("click", () => {
+    version += 1;
+    observation = { id: "screen", version, stateHash: `state-${version}`, capturedAtMs: Date.now() };
+    say(`Observed screen v${version}. Any action must name this exact observation.`);
+  });
+  const proposeBtn = h("button", { text: "2 · Propose click" });
+  proposeBtn.addEventListener("click", () => {
+    if (!observation) { say("Observe first — there is no screen to act on."); return; }
+    call = { tool: "click", args: { target: "Save button" }, observationId: observation.id,
+      observationVersion: observation.version, observationStateHash: observation.stateHash };
+    const pf = preflight(call, observation, Date.now());
+    say(pf.ok ? `Proposed: click "Save button" bound to observation v${observation.version}.` : `Refused: ${pf.reason}`);
+  });
+  const approveBtn = h("button", { text: "3 · Approve exact call" });
+  approveBtn.addEventListener("click", () => {
+    if (!call) { say("Propose a call first."); return; }
+    approval = approveCall(call, Date.now());
+    say("Approved that exact call only — single-use, expires in 2 minutes, dies if the screen changes.");
+  });
+  const tamperBtn = h("button", { text: "Try changing the click after approval" });
+  tamperBtn.addEventListener("click", () => {
+    if (!call || !approval) { say("Approve a call first, then try to change it."); return; }
+    const changed = { ...call, args: { target: "Delete button" } };
+    const spent = spendApproval(approval, changed, Date.now());
+    say(spent.ok ? "ERROR: changed call was accepted." : `Refused as designed: ${spent.reason}`);
+  });
+  const dispatchBtn = h("button", { text: "4 · Dispatch approved call" });
+  dispatchBtn.addEventListener("click", () => {
+    if (!call || !approval || !observation) { say("Observe, propose and approve first."); return; }
+    const pf = preflight(call, observation, Date.now());
+    if (!pf.ok) { say(`Refused: ${pf.reason}`); return; }
+    const spent = spendApproval(approval, call, Date.now());
+    if (!spent.ok) { say(`Refused: ${spent.reason}`); return; }
+    approval = spent.approval;
+    const logged = ledger.log(call, Date.now());
+    if (!logged.ok) { say(`Refused: ${logged.reason}`); return; }
+    stepId = logged.step.id;
+    ledger.dispatch(stepId);
+    say(`Dispatched ${stepId} (logged before dispatch). Now confirm it, or simulate a dropped connection.`);
+  });
+  const dropBtn = h("button", { text: "Simulate dropped connection" });
+  dropBtn.addEventListener("click", () => {
+    const r = ledger.markUncertain(stepId, "connection dropped after dispatch");
+    say(r.ok
+      ? `${stepId} is UNCERTAIN. It will not be replayed — re-observe and reconcile what actually happened.`
+      : `Refused: ${r.reason}`);
+  });
+  const reconcileBtn = h("button", { text: "5 · Re-observe and reconcile" });
+  reconcileBtn.addEventListener("click", () => {
+    version += 1;
+    observation = { id: "screen", version, stateHash: `state-${version}`, capturedAtMs: Date.now() };
+    const r = ledger.reconcile(stepId, true, `fresh observation v${version} shows the saved state`);
+    if (r.ok) {
+      evidence.push({ id: `ev-${version}`, requirementId: "clicked", kind: "observation", ref: `screen v${version}` });
+      say(`Reconciled: the click had landed (fresh observation v${version}). Evidence recorded.`);
+    } else say(`Refused: ${r.reason}`);
+  });
+  const confirmBtn = h("button", { text: "Confirm it landed" });
+  confirmBtn.addEventListener("click", () => {
+    const r = ledger.confirm(stepId, "target acknowledged");
+    if (r.ok && observation) {
+      evidence.push({ id: `ev-${observation.version}`, requirementId: "clicked", kind: "observation", ref: `screen v${observation.version}` });
+      say(`Confirmed ${stepId}; evidence recorded from observation v${observation.version}.`);
+    } else say(`Refused: ${r.ok ? "no observation" : r.reason}`);
+  });
+  const completeBtn = h("button", { text: "6 · Assess completion" });
+  completeBtn.addEventListener("click", () => {
+    const r = assessCompletion(requirements, evidence, ledger);
+    say(r.ok ? `Complete: ${r.summary}` : `Not complete: ${r.reason}`);
+  });
+  const resetBtn = h("button", { text: "Reset walk" });
+  resetBtn.addEventListener("click", () => {
+    observation = null; call = null; approval = null; ledger = new StepLedger();
+    stepId = ""; evidence.length = 0; lines.length = 0; out.textContent = "";
+    say("Reset. Credentials never enter this walk — only reference names would.");
+  });
+
+  body.append(
+    h("p", { class: "hint", text: "Cascade-3 is an open coding model, not an agent, and the official checkpoint needs about 63 GB — the fit check below refuses honestly instead of repeating \u201cruns on a laptop\u201d. The guard walk is the five controls a computer-use agent must obey, enforced in code outside the model: credentials by reference only, actions bound to the observed screen, exact single-use approvals, reconcile instead of replay, and completion only on evidence. The open computer-agent research this pattern comes from is experimental, needs Docker and disposable VMs, bundles no model, and its published benchmarks ran closed cloud models — it is not a free local Skydive. Synthetic screen; nothing here clicks, downloads or calls a model." }),
+    h("div", { class: "row" }, h("label", { text: "RAM (GB)" }), ram, quant, fitBtn),
+    h("div", { class: "row", style: "flex-wrap:wrap" }, observeBtn, proposeBtn, approveBtn, tamperBtn),
+    h("div", { class: "row", style: "flex-wrap:wrap" }, dispatchBtn, confirmBtn, dropBtn),
+    h("div", { class: "row", style: "flex-wrap:wrap" }, reconcileBtn, completeBtn, resetBtn),
+    out,
+  );
+  return h("section", { class: "open-agent-section" }, h("h2", { text: "Open local brain + caged hands" }), body);
+}
+
 // ── Feedback and tip jar ──────────────────────────────────────────────────────
 
 function feedbackSection(): HTMLElement {
@@ -697,7 +835,7 @@ async function main() {
     h("section", {}, createMorningRoutine()),
     h("details", location.hash === "#advanced" ? { open: true } : {},h("summary",{text:"Advanced · optional AI accounts, integrations, and coding hooks"}),
       h("p",{class:"hint",text:"These optional connections are independent of the key-free workspace. Cloud services keep their own charges and limits."}),
-      aiSection(),tiersSection(hasTierKey),apiSection(hasKey),apiSection(hasOpenAI,"openai"),apiSection(hasGemini,"gemini"),integrationsSection(present),claudeSection(status)),
+      aiSection(),tiersSection(hasTierKey),openAgentSection(),apiSection(hasKey),apiSection(hasOpenAI,"openai"),apiSection(hasGemini,"gemini"),integrationsSection(present),claudeSection(status)),
     feedbackSection(),
     h("div", {
       class: "hint",
