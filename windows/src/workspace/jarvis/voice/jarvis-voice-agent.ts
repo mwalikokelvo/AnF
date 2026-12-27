@@ -107,7 +107,7 @@ import {
   lapStopwatch,
   stopwatchStatus,
 } from './kevo-stopwatch';
-import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
+import { answerCalendarPosition, answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
 import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
@@ -1194,6 +1194,10 @@ export class JarvisVoiceAgent {
       const reply = timeInPlace(tzPlace);
       if (reply) return { handled: true, actionName: 'time_in_place', speechReply: reply, status: 'success', verified: true };
       return { handled: true, actionName: 'time_in_place', speechReply: `I do not know the time zone for ${placeName(tzPlace)} yet.`, status: 'failure', verified: false, reason: 'UNKNOWN_PLACE' };
+    }
+    const calendarPosition = answerCalendarPosition(lower, () => new Date(this.now()));
+    if (calendarPosition) {
+      return { handled: true, actionName: 'calendar_position', speechReply: calendarPosition.speechReply, status: calendarPosition.verified ? 'success' : 'failure', verified: calendarPosition.verified };
     }
     // Days-until / date math ("how many days until Christmas?", "what day is it in 10 days?").
     // This sits before the clock/calendar block below: "what day is it in 10 days" contains
