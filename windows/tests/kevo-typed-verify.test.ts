@@ -13,6 +13,8 @@ import {
   guardKevoActionCall, kevoMangledHost, kevoSelfRepeatVerdict, kevoTypedTextVerdict,
 } from '../src/workspace/jarvis/voice/kevo-action-guard';
 import { executeKevoAction } from '../src/workspace/jarvis/voice/kevo-actions';
+import { JarvisVoiceAgent } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
+import { memoryClipboardAdapter, setClipboardAdapter } from '../src/workspace/jarvis/voice/kevo-clipboard';
 
 describe('typed text verdict', () => {
   it('passes an exact landing, case and spacing aside', () => {
@@ -273,5 +275,100 @@ describe('mangled host refusal', () => {
     const good = await executeKevoAction('open_site', { url: 'example.com' }, ctx);
     assert.equal(good.handled, true);
     assert.deepEqual(opened, ['https://example.com']);
+  });
+});
+
+describe('deterministic fast paths refuse self-doubled dictation', () => {
+  const TWICE = 'That came through twice, sir, so I have not saved it. Say it once more and I will.';
+
+  it('shopping and to-do adds refuse a doubled item/task, normal adds still pass', async () => {
+    const agent = new JarvisVoiceAgent({ switchView: () => {}, dryRun: true });
+    const shop = await agent.processVoiceInput('add milk, eggs, milk, eggs to my shopping list');
+    assert.equal(shop.actionName, 'add_to_shopping_list');
+    assert.equal(shop.speechReply, TWICE);
+    assert.equal(shop.status, 'failure');
+    const todo = await agent.processVoiceInput('add call mum call mum to my to-do list');
+    assert.equal(todo.actionName, 'todo_add');
+    assert.equal(todo.speechReply, TWICE);
+    assert.equal(todo.status, 'failure');
+    const okShop = await agent.processVoiceInput('add milk, eggs to my shopping list');
+    assert.equal(okShop.status, 'success');
+    const okTodo = await agent.processVoiceInput('add call mum to my to-do list');
+    assert.equal(okTodo.status, 'success');
+  });
+
+  it('take_note refuses a doubled note and saves nothing; a normal note saves', async () => {
+    const saved: string[] = [];
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      saveQuickNote: async (text) => { saved.push(text); },
+    });
+    const bad = await agent.processVoiceInput('take a note buy milk buy milk');
+    assert.equal(bad.actionName, 'take_note');
+    assert.equal(bad.speechReply, TWICE);
+    assert.deepEqual(saved, []);
+    const good = await agent.processVoiceInput('take a note buy milk');
+    assert.equal(good.status, 'success');
+    assert.deepEqual(saved, ['buy milk']);
+  });
+
+  it('remember refuses a doubled fact and saves nothing; a normal fact saves', async () => {
+    const facts: string[] = [];
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      rememberFact: async (fact) => { facts.push(fact); },
+    });
+    const bad = await agent.processVoiceInput('remember that my dog is Milo my dog is Milo');
+    assert.equal(bad.actionName, 'remember_fact');
+    assert.equal(bad.speechReply, TWICE);
+    assert.deepEqual(facts, []);
+    const good = await agent.processVoiceInput('remember that my dog is Milo');
+    assert.equal(good.actionName, 'remember_fact');
+    assert.deepEqual(facts, ['my dog is Milo']);
+  });
+
+  it('every reminder parser refuses a doubled message and creates nothing', async () => {
+    const created: string[] = [];
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      announce: () => {},
+      createReminder: async (message) => { created.push(message); },
+    });
+    try {
+      for (const said of [
+        'remind me to call mum call mum',
+        'remind me at 7 am to call mum call mum',
+        'remind me to call mum call mum at 7 am',
+        'remind me in 5 minutes to call mum call mum',
+      ]) {
+        const res = await agent.processVoiceInput(said);
+        assert.equal(res.actionName, 'create_reminder', said);
+        assert.equal(res.speechReply, TWICE, said);
+        assert.equal(res.status, 'failure', said);
+      }
+      assert.deepEqual(created, []);
+      const good = await agent.processVoiceInput('remind me to call mum');
+      assert.equal(good.actionName, 'create_reminder');
+      assert.deepEqual(created, ['call mum']);
+    } finally {
+      agent.dispose();
+    }
+  });
+
+  it('clipboard copy refuses doubled text and leaves the clipboard untouched', async () => {
+    await memoryClipboardAdapter.writeText('sentinel');
+    setClipboardAdapter(memoryClipboardAdapter);
+    try {
+      const agent = new JarvisVoiceAgent({ switchView: () => {} });
+      const bad = await agent.processVoiceInput('copy buy milk buy milk to the clipboard');
+      assert.equal(bad.actionName, 'clipboard_copy');
+      assert.equal(bad.speechReply, TWICE);
+      assert.equal(await memoryClipboardAdapter.readText(), 'sentinel');
+      const good = await agent.processVoiceInput('copy buy milk to the clipboard');
+      assert.equal(good.status, 'success');
+      assert.equal(await memoryClipboardAdapter.readText(), 'buy milk');
+    } finally {
+      setClipboardAdapter(null);
+    }
   });
 });
