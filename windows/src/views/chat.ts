@@ -134,7 +134,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   // copied into the inbox, last successful one becomes the chat context.
   // One bad file never blocks the rest; cancel/retry/dedupe included.
   const attachFiles=new Map<number,File>();
-  const attachQueue=new IntakeQueue(async(item)=>{
+  const attachQueue:IntakeQueue=new IntakeQueue(async(item)=>{
     const file=attachFiles.get(item.id);
     if(!file)throw new Error('That file is no longer available. Choose it again.');
     if(file.size>200*1024*1024)throw new Error('Choose attachments under 200 MB.');
@@ -148,7 +148,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
       throw err;
     }
   },renderReceipts,()=>new Set(attachQueue.items.filter(i=>i.state==='done'&&i.hash).map(i=>i.hash!)),
-  async(doc,item)=>{
+  async(_doc,item)=>{
     const file=attachFiles.get(item.id)!;
     const saved=await Bridge.ingestBytes(await file.arrayBuffer(),file.name);
     State.droppedFile={name:saved.name,path:saved.path,size:saved.size};

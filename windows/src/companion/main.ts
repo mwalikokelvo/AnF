@@ -4,7 +4,7 @@ import {invoke} from '@tauri-apps/api/core';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {h} from '../views/dom';
 import './companion.css';
-import {parseDocument,receiptLine,DOCUMENT_ACCEPT,IntakeQueue,savedForNativeReader,NATIVE_READER_EXTS,documentExt,type ParsedDocument,type IntakeItem} from '../../../shared/domain/document-intake';
+import {parseDocument,DOCUMENT_ACCEPT,IntakeQueue,savedForNativeReader,NATIVE_READER_EXTS,documentExt,type IntakeItem} from '../../../shared/domain/document-intake';
 import {attachmentTravelLabel} from '../core/attachments';
 const root=document.getElementById('companion-root')!;
 const status=h('p',{role:'status',class:'status',text:'Hi! I can change the volume.'});
@@ -57,7 +57,7 @@ docPicker.style.display='none';
 const filesById=new Map<number,File>();
 const pathsById=new Map<number,string>();
 const ingestNotesById=new Map<number,string>();
-const docQueue=new IntakeQueue(async(item)=>{
+const docQueue:IntakeQueue=new IntakeQueue(async(item)=>{
  const file=filesById.get(item.id);
  if(!file)throw new Error('That file is no longer available. Choose it again.');
  const bytes=new Uint8Array(await file.arrayBuffer());
@@ -70,7 +70,7 @@ const docQueue=new IntakeQueue(async(item)=>{
   throw err;
  }
 },renderDocs,()=>new Set(docQueue.items.filter(i=>i.state==='done'&&i.hash).map(i=>i.hash!)),
-async(doc,item)=>{
+async(_doc,item)=>{
  const file=filesById.get(item.id)!;
  try{
   const saved=await invoke<{path:string}>('ingest_bytes',await file.arrayBuffer(),
