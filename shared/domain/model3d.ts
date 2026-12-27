@@ -313,6 +313,7 @@ export interface BuildOptions {
   color?: string;
   materialName?: string;
   heightScale?: number; // multiplies overall height
+  heightM?: number; // absolute overall height in metres ("2 m tall")
   widthScale?: number;
   shelves?: number;
   legs?: number;
@@ -497,7 +498,8 @@ export function buildModel(kind: string, options: BuildOptions = {}): Model3D {
     shelves: options.shelves === undefined || !Number.isFinite(options.shelves)
       ? undefined : Math.max(1, Math.min(8, Math.floor(options.shelves))),
   });
-  return {name: kind, kind, parts, history: [`make a ${kind}`]};
+  const model: Model3D = {name: kind, kind, parts, history: [`make a ${kind}`]};
+  return options.heightM === undefined ? model : resizeToHeight(model, options.heightM);
 }
 
 // ---- transforms / edits --------------------------------------------------
@@ -515,6 +517,24 @@ export function scaleModel(m: Model3D, sx: number, sy: number, sz: number): Mode
   for (const p of out.parts) {
     for (let i = 0; i < p.positions.length; i += 3) {
       p.positions[i] *= sx; p.positions[i + 1] *= sy; p.positions[i + 2] *= sz;
+    }
+    recomputeNormals(p);
+  }
+  return out;
+}
+/** Resize so the model's overall height is exactly `metres` (absolute,
+ *  not a scale factor): "a 2 m tall lamp" is 2 m, whatever the default
+ *  lamp height was. Capped at MAX_DIMENSION_M; ground (min y) preserved. */
+export function resizeToHeight(model: Model3D, metres: number): Model3D {
+  const target = Number.isFinite(metres)
+    ? Math.min(MAX_DIMENSION_M, Math.max(0.001, metres)) : 0;
+  const stats = modelStats(model);
+  if (!target || !(stats.size[1] > 0)) return cloneModel(model);
+  const factor = target / stats.size[1];
+  const out = cloneModel(model);
+  for (const p of out.parts) {
+    for (let i = 1; i < p.positions.length; i += 3) {
+      p.positions[i] = stats.min[1] + (p.positions[i] - stats.min[1]) * factor;
     }
     recomputeNormals(p);
   }
@@ -732,7 +752,9 @@ function parseOptions(text: string): BuildOptions {
   const shelfMatch = text.match(/(\d+|one|two|three|four|five|six|seven|eight)\s+shelves/);
   if (shelfMatch) o.shelves = Number(shelfMatch[1]) || NUMBER_WORDS[shelfMatch[1]];
   const metres = text.match(/(\d+(?:\.\d+)?)\s*(m|metres?|meters?)\s+tall/);
-  if (metres) o.heightScale = clampScale(Number(metres[1]));
+  // Absolute height in metres, NOT a scale factor: a 2 m tall lamp
+  // (default 1.5 m) must end up 2 m, not 3 m.
+  if (metres) o.heightM = Number(metres[1]);
   if (o.heightScale !== undefined) o.heightScale = clampScale(o.heightScale);
   if (o.widthScale !== undefined) o.widthScale = clampScale(o.widthScale);
   return o;
@@ -832,15 +854,20 @@ export function runCommand(current: Model3D | null, raw: string): CommandResult 
     ? ' (duplicate objects listed once)' : '';
   const explicitScene = /\bscene\b|\broom\b/.test(text);
   const explicitMake = /\b(make|build|create|generate)\b/.test(text);
-  const editVerb = /\b(taller|shorter|wider|narrower|bigger|smaller|recolou?r|paint|add|remove|delete)\b/.test(text);
+  const editVerb = /\b(taller|shorter|wider|narrower|bigger|smaller|recolou?r|paint|add|remove|delete)\b/.test(text)
+    || (current !== null && kindsFound.length === 0 &&
+      /\d+(?:\.\d+)?\s*(m|metres?|meters?)\s+tall/.test(text));
   // Only an explicit scene command (or an explicit make with several
   // objects, or several objects with nothing to preserve) rebuilds a
   // scene. Edit commands never destroy the current model's edits.
   const wantsScene = kindsFound.length >= 2 &&
     (explicitScene || explicitMake || !current) && !editVerb;
   if (wantsScene) {
-    const models = kindsFound.map((k) => buildModel(k, parseOptions(text)));
-    const scene = composeScene(models);
+    const opts = parseOptions(text);
+    const models = kindsFound.map((k) => buildModel(k, {...opts, heightM: undefined}));
+    const composed = composeScene(models);
+    const scene = opts.heightM === undefined ? composed
+      : resizeToHeight(composed, opts.heightM);
     const stats = modelStats(scene);
     return {model: scene, changed: true,
       message: `Scene composed: ${kindsFound.join(' + ')}${dedupeNote} — ${stats.parts} parts, ${stats.faces} faces. ${HONEST_LABEL}`};
@@ -854,8 +881,8 @@ export function runCommand(current: Model3D | null, raw: string): CommandResult 
     model.history = [raw];
     const stats = modelStats(model);
     const metresMatch = text.match(/(\d+(?:\.\d+)?)\s*(m|metres?|meters?)\s+tall/);
-    const clampNote = metresMatch && Number(metresMatch[1]) > MAX_SCALE
-      ? ` Height capped at the ${MAX_SCALE}× scale limit (asked ${metresMatch[1]} m).` : '';
+    const clampNote = metresMatch && Number(metresMatch[1]) > MAX_DIMENSION_M
+      ? ` Height capped at ${MAX_DIMENSION_M} m (asked ${metresMatch[1]} m).` : '';
     return {model, changed: true,
       message: `Made a ${kindsFound[0]}:${clampNote} ${stats.parts} named parts (${model.parts.map((p) => p.name).join(', ')}), ${stats.vertices} vertices, ${stats.faces} faces, ${stats.size.map((s) => s.toFixed(2)).join(' × ')} m. ${HONEST_LABEL}`};
   }
@@ -864,7 +891,15 @@ export function runCommand(current: Model3D | null, raw: string): CommandResult 
     let model = cloneModel(current);
     const color = findWord(text, Object.keys(COLORS));
     let message = '';
-    if (/\btaller\b/.test(text)) { model = scaleModel(model, 1, 1.25, 1); message = 'Made it 25% taller.'; }
+    const metresEdit = text.match(/(\d+(?:\.\d+)?)\s*(m|metres?|meters?)\s+tall/);
+    if (metresEdit && !/\b(add|remove|delete)\b/.test(text)) {
+      const asked = Number(metresEdit[1]);
+      model = resizeToHeight(model, asked);
+      message = asked > MAX_DIMENSION_M
+        ? `Made it ${MAX_DIMENSION_M} m tall (capped; asked ${asked} m).`
+        : `Made it ${asked} m tall.`;
+    }
+    else if (/\btaller\b/.test(text)) { model = scaleModel(model, 1, 1.25, 1); message = 'Made it 25% taller.'; }
     else if (/\bshorter\b/.test(text)) { model = scaleModel(model, 1, 0.8, 1); message = 'Made it 20% shorter.'; }
     else if (/\bwider\b/.test(text)) { model = scaleModel(model, 1.25, 1, 1.1); message = 'Made it wider.'; }
     else if (/\bnarrower\b/.test(text)) { model = scaleModel(model, 0.8, 1, 0.9); message = 'Made it narrower.'; }

@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  MAX_SCALE, MODEL_KINDS, boxIntersect, boxSubtract, buildModel,
+  MODEL_KINDS, boxIntersect, boxSubtract, buildModel,
   composeScene, matchParts, modelStats, parseGLTF, parseOBJ, printCheck,
-  runCommand, scaleModel, toGLTF, toMTL, toOBJ, turntableAngles,
+  resizeToHeight, runCommand, scaleModel, toGLTF, toMTL, toOBJ, turntableAngles,
   type Model3D,
 } from '../../shared/domain/model3d.js';
 
@@ -228,8 +228,9 @@ test('scene parts editable by part and by object', () => {
 test('size inputs clamped finite; caps named in reply; exports finite', () => {
   const huge = runCommand(null, 'make a 9999 m tall lamp');
   assert.ok(modelStats(huge.model).size.every(Number.isFinite));
-  assert.ok(modelStats(huge.model).size[1] <= 1.5 * MAX_SCALE + 0.01);
-  assert.match(huge.message, new RegExp(`Height capped at the ${MAX_SCALE}`));
+  assert.ok(Math.abs(modelStats(huge.model).size[1] - 50) < 0.01,
+    'absolute height capped at 50 m, not scaled');
+  assert.match(huge.message, /Height capped at 50 m \(asked 9999 m\)/);
   for (const bad of [Number.NaN, Infinity, -Infinity, -3, 0, 1e12]) {
     const m = buildModel('chair', {heightScale: bad, widthScale: bad, shelves: bad});
     assert.ok(modelStats(m).size.every((v) => Number.isFinite(v) && v > 0),
@@ -398,4 +399,55 @@ test('revolved/extruded winding: normals point outward, signed volume positive',
     star.push([rad * Math.cos(a), rad * Math.sin(a)]);
   }
   assert.ok(signedVolume(extrudePart('star', mat, star, 0.12)) > 0);
+});
+
+test('absolute height: "2 m tall" is 2 m, not a 2x scale', () => {
+  for (const [cmd, want] of [
+    ['make a 2 m tall lamp', 2],       // default lamp 1.5 m: 2x would be 3 m
+    ['make a 0.5 m tall lamp', 0.5],   // 0.5x would be 0.75 m
+    ['make a 2 metres tall bookshelf', 2],
+    ['make a 1.2 m tall mug', 1.2],    // far beyond any scale clamp
+    ['make a 2 m tall chair', 2],
+  ] as const) {
+    const r = runCommand(null, cmd);
+    assert.equal(r.changed, true, cmd);
+    assert.ok(Math.abs(modelStats(r.model).size[1] - want) < 0.01,
+      `${cmd} -> ${modelStats(r.model).size[1]} m, want ${want} m`);
+  }
+  // Edit path is absolute too.
+  let r = runCommand(null, 'make a lamp');
+  r = runCommand(r.model, 'make it 2 m tall');
+  assert.ok(Math.abs(modelStats(r.model).size[1] - 2) < 0.01);
+  assert.match(r.message, /Made it 2 m tall/);
+  r = runCommand(r.model, 'make it 999 m tall');
+  assert.ok(Math.abs(modelStats(r.model).size[1] - 50) < 0.01);
+  assert.match(r.message, /capped; asked 999 m/);
+  // Direct API + ground preserved.
+  const resized = resizeToHeight(buildModel('table'), 3);
+  assert.ok(Math.abs(modelStats(resized).size[1] - 3) < 0.01);
+  assert.ok(Math.abs(modelStats(resized).min[1]) < 0.01, 'ground stays at y=0');
+  // Scene height is the composed scene's absolute height.
+  const scene = runCommand(null, 'scene with table and lamp, 2 m tall');
+  assert.ok(Math.abs(modelStats(scene.model).size[1] - 2) < 0.01,
+    `scene height ${modelStats(scene.model).size[1]}`);
+});
+
+test('panel painter/spin/src-allowlist: far-first, spin stops hidden, blob-only downloads', () => {
+  const panel = readFileSync(
+    new URL('../src/workspace/model3d-panel.ts', import.meta.url), 'utf8');
+  // Painter: larger depth is farther, drawn first so near faces overpaint.
+  assert.match(panel, /faces\.sort\(\(a, b\) => b\.depth - a\.depth\)/);
+  assert.match(panel, /far faces draw first/);
+  // Spin: stops (and honestly relabels) when hidden/off-DOM; toggle cancels rAF.
+  assert.match(panel, /document\.hidden \|\| !canvas\.isConnected/);
+  assert.match(panel, /spinning = false;[\s\S]*?spinBtn\.textContent = 'Spin';[\s\S]*?cancelAnimationFrame\(raf\)/);
+  assert.match(panel, /aria-pressed/);
+  // Src allowlist: no external/remote source, no innerHTML injection;
+  // downloads are local blobs only.
+  assert.doesNotMatch(panel, /https?:\/\//);
+  assert.doesNotMatch(panel, /innerHTML|\.src\s*=/);
+  assert.match(panel, /URL\.createObjectURL\(new Blob/);
+  const doc = JSON.parse(toGLTF(buildModel('chair')));
+  assert.match(doc.buffers[0].uri, /^data:application\/octet-stream;base64,/,
+    'glTF buffer is embedded data:, never a remote src');
 });
