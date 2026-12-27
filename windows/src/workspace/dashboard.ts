@@ -12,6 +12,7 @@ import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
+import {createDriveSharingPanel} from './drive-sharing-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -711,6 +712,7 @@ export function createDashboard(a:Adapter){
     createJustInCasePanel(),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
+    createDriveSharingPanel(),
     taskDrawer
   );
 
