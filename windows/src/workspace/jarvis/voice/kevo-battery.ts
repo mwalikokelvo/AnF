@@ -3,8 +3,8 @@
  * "system status", "how much free space".
  *
  * Local only: in the desktop app the native Rust stats (sampled processor
- * use, real memory free, the real system volume), the Web Battery API and
- * AnF's own session uptime. In a plain browser, where none of that is
+ * use, real memory free, the real system volume), a one-shot Windows battery
+ * snapshot, the Web Battery API on other platforms and AnF's own session uptime. In a plain browser, where none of that is
  * exposed, it says so and falls back to the labelled approximations
  * (`navigator.storage.estimate()`, `navigator.deviceMemory`). Anything the
  * platform does not expose is reported as not available — never invented,
@@ -20,15 +20,20 @@
  * `navigator.storage.estimate()` — reported as storage for AnF, not whole-disk
  * free space, because the browser exposes nothing else.
  */
+import type { NativeBatteryStatus } from '../../../core/bridge';
 import { bareRequest } from './kevo-fun';
 import {
   fetchNativeSystemStats, mainDisk, systemPressureVerdict, type NativeSystemStats,
 } from '../connectors/system-connector';
 
+interface WebBatteryReading { level: number; charging: boolean; chargingTime?: number; dischargingTime?: number }
+
 /** Injectable platform surface, so tests can supply real-shaped fakes. */
 export interface SystemEnv {
-  /** Resolves to { level 0..1, charging }, or null when there is no battery API. */
-  getBattery?: () => Promise<{ level: number; charging: boolean } | null>;
+  /** Native Windows power snapshot; null only on an unsupported platform. */
+  nativeBattery?: () => Promise<NativeBatteryStatus | null>;
+  /** Web Battery API, where genuinely exposed by the platform. */
+  getBattery?: () => Promise<WebBatteryReading | null>;
   /** Resolves to { quota, usage } in bytes, or null when unavailable. */
   storageEstimate?: () => Promise<{ quota?: number; usage?: number } | null>;
   /** `navigator.deviceMemory`: approximate RAM in GB, or undefined. */
@@ -46,6 +51,8 @@ const sessionStartedAt = Date.now();
 function defaultEnv(): SystemEnv {
   const nav = typeof navigator !== 'undefined' ? (navigator as unknown as Record<string, any>) : undefined;
   return {
+    nativeBattery: typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+      ? async () => (await import('../../../core/bridge')).Bridge.batteryStatus() : undefined,
     getBattery: typeof nav?.getBattery === 'function' ? () => nav.getBattery() : undefined,
     storageEstimate: typeof nav?.storage?.estimate === 'function' ? () => nav.storage.estimate() : undefined,
     deviceMemory: typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : undefined,
@@ -58,7 +65,7 @@ function defaultEnv(): SystemEnv {
 /** "how much battery?", "how much battery do I have left?", "what's the battery level", "battery". */
 export function isBatteryRequest(lower: string): boolean {
   const said = bareRequest(lower);
-  return /^(?:(?:what(?:'s| is) )?(?:the |my )?battery(?: level| status)?|how much battery(?: (?:is left|do i have(?: left)?|have i got(?: left)?))?|battery)$/.test(said);
+  return /^(?:(?:what(?:'s| is) )?(?:the |my )?battery(?: level| status| percentage| life| time remaining)?|how much battery(?: (?:is left|do i have(?: left)?|have i got(?: left)?))?|how much (?:battery (?:life|time)|time on (?:the |my )?battery)(?: (?:is left|is remaining|do i have(?: left)?|have i got(?: left)?))?|how long (?:will|does|can) (?:the |my |this )?battery (?:last|keep going)|how long (?:is left|do i have left) on (?:the |my )?battery|how much time (?:is left|do i have left) on (?:the |my )?battery|(?:is|are) (?:the |my |this )?(?:battery|laptop|computer|pc) (?:charging|plugged in|on battery|on battery power)|am i (?:on battery(?: power)?|plugged in)|how (?:long|much time) (?:until|till) (?:the |my )?battery (?:is |gets )?(?:fully charged|full)|battery remaining time)$/.test(said);
 }
 
 /**
@@ -91,14 +98,51 @@ export function formatGb(bytes: number): string {
   return `${(bytes / 1_000_000_000).toFixed(1)} gigabytes`;
 }
 
-/** Battery level + charging state, or an honest "not available". */
+const validPercent = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+const validTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 0xffffffff;
+const timePhrase = (seconds: number) => seconds < 60 ? 'less than a minute' : `about ${formatUptime(seconds * 1000)}`;
+
+/** Windows answers distinguish AC power, charging, and discharging. */
+function nativeBatterySpeech(bat: NativeBatteryStatus): string {
+  if (bat.batteryPresent === false) return 'Windows reports no system battery.';
+  const level = validPercent(bat.levelPercent) ? `Battery is at ${Math.round(bat.levelPercent)} percent` : 'Battery level is not available';
+  if (bat.onAc === false && bat.charging === true) return `${level}; Windows reports inconsistent power and charging status. No reliable time estimate is available.`;
+  if (bat.onAc === true && bat.charging === false && bat.levelPercent === 100) return `${level}; plugged in, not charging. The battery is full.`;
+  const power = bat.onAc === true
+    ? bat.charging === true ? 'plugged in and charging' : bat.charging === false ? 'plugged in, not charging' : 'plugged in; charging status is unknown'
+    : bat.onAc === false ? 'on battery power' : bat.charging === true ? 'charging; power source is unknown' : 'power source is unknown';
+  if (bat.onAc === false && bat.charging !== true) {
+    const estimate = bat.remainingSeconds === 0 && bat.levelPercent === 0 && bat.batteryPresent === true ? 'Windows estimates less than a minute remaining.' : validTime(bat.remainingSeconds) ? `Windows estimates ${timePhrase(bat.remainingSeconds)} remaining.` : 'Windows does not have a remaining battery time estimate.';
+    return `${level}; ${power}. ${estimate}`;
+  }
+  return `${level}; ${power}. ${bat.charging === true ? 'Windows does not provide time to full charge in this snapshot.' : 'Windows does not have a remaining battery time estimate on AC or when the power source is unknown.'}`;
+}
+
+/** Web values can be unavailable or ambiguous: 100%, charging, zero charge
+ * time and infinite discharge time are also the API's defaults without a battery. */
+function webBatterySpeech(bat: WebBatteryReading): string {
+  if (typeof bat.level !== 'number' || !validPercent(bat.level * 100) || typeof bat.charging !== 'boolean') return 'Battery status is not available on this device.';
+  const level = Math.round(bat.level * 100);
+  if (bat.charging && bat.level === 1 && !validTime(bat.chargingTime)) {
+    return 'The browser reports 100 percent, but cannot distinguish a full battery from unavailable battery information.';
+  }
+  const prefix = `Battery is at ${level} percent and ${bat.charging ? 'charging' : 'not charging'}.`;
+  const seconds = bat.charging ? bat.chargingTime : bat.dischargingTime;
+  if (validTime(seconds)) return `${prefix} The browser estimates ${timePhrase(seconds)} ${bat.charging ? 'until fully charged' : 'remaining'}.`;
+  return `${prefix} The browser does not have a ${bat.charging ? 'time to full charge' : 'remaining battery time'} estimate.`;
+}
+
+/** Single native read on Windows, otherwise the actual browser API. Native
+ * failure is not hidden behind a WebView's potentially synthetic defaults. */
 export async function getBatteryStatus(env: SystemEnv = defaultEnv()): Promise<string> {
-  if (!env.getBattery) return 'Battery status is not available on this device.';
   try {
+    if (env.nativeBattery) {
+      const native = await env.nativeBattery();
+      if (native) return nativeBatterySpeech(native);
+    }
+    if (!env.getBattery) return 'Battery status is not available on this device.';
     const bat = await env.getBattery();
-    if (!bat || typeof bat.level !== 'number') return 'Battery status is not available on this device.';
-    const level = Math.round(bat.level * 100);
-    return `Battery is at ${level} percent and ${bat.charging ? 'charging' : 'not charging'}.`;
+    return bat ? webBatterySpeech(bat) : 'Battery status is not available on this device.';
   } catch {
     return 'I could not read the battery status.';
   }
