@@ -28,10 +28,16 @@ export type MidFlightKind = 'stop' | 'correction' | 'new-intent' | 'echo' | 'ign
 
 export interface MidFlightDecision {
   kind: MidFlightKind;
-  /** Plain words for the status line / log. Never claims more than happened. */
+  /** Plain words for the status line / log. Never claims more than happened.
+   *  Built from the redacted text, never the raw transcript. */
   reason: string;
-  /** For corrections: the in-flight request with the correction folded in. */
+  /** For corrections: the in-flight request with the correction folded in.
+   *  Execution text only — never record, log or summarise this. */
   amended?: string;
+  /** Redacted amended request, safe for records/logs/summaries/acks. */
+  amendedLabel?: string;
+  /** Redacted transcript, safe for records/logs/summaries. */
+  recordedText?: string;
 }
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ');
@@ -523,29 +529,48 @@ export class VoiceLoopSession {
     this.clearSpeakingReference();
   }
 
-  /** Route speech heard while working/speaking through the classifier. */
-  midFlight(text: string, ctx: Omit<MidFlightContext, 'currentRequest' | 'speakingReference'>): MidFlightDecision {
+  /**
+   * Route speech heard while working/speaking through the classifier.
+   * `redact` is applied BEFORE anything is recorded: events, summary,
+   * mentions, currentRequest, lastDecision and reason only ever hold
+   * the redacted text. The raw transcript survives only in the returned
+   * decision's execution fields (amended), which the desk must not log.
+   */
+  midFlight(
+    text: string,
+    ctx: Omit<MidFlightContext, 'currentRequest' | 'speakingReference'>,
+    redact: (t: string) => string = (t) => t,
+  ): MidFlightDecision {
+    const recorded = redact(text);
     const decision = classifyMidFlight(text, {
       ...ctx,
       currentRequest: this.currentRequest,
       speakingReference: this.speakingReference() || undefined,
     });
-    this.lastDecision = decision;
+    decision.recordedText = recorded;
+    if (decision.kind === 'correction') {
+      decision.reason = `Correction folded into the job in flight: "${recorded}"`;
+      decision.amendedLabel = amendRequest(this.currentRequest, recorded);
+    } else if (decision.kind === 'ignore' && recorded !== text) {
+      decision.reason = 'Heard a private capture request mid-flight — too little to act on, work continues.';
+    }
+    // lastDecision is a record: store the redacted form only.
+    this.lastDecision = {...decision, amended: decision.amendedLabel};
     if (decision.kind === 'stop') {
       this.latency.mark('stop'); this.state = 'stopped';
-      this.events.push({ kind: 'stop', text });
+      this.events.push({ kind: 'stop', text: recorded });
     }
     if (decision.kind === 'correction') {
       this.latency.mark('correction');
-      this.currentRequest = decision.amended ?? this.currentRequest;
-      this.mentions.learnFrom(text);
+      this.currentRequest = decision.amendedLabel ?? this.currentRequest;
+      this.mentions.learnFrom(recorded);
       this.state = 'corrected';
-      this.events.push({ kind: 'correction', text });
+      this.events.push({ kind: 'correction', text: recorded });
       // 'correction-applied' is marked when the amended job actually
       // starts (correctionApplied), not at classification time.
     }
-    if (decision.kind === 'new-intent') this.events.push({ kind: 'new-intent', text });
-    if (decision.kind === 'echo') this.events.push({ kind: 'echo-ignored', text });
+    if (decision.kind === 'new-intent') this.events.push({ kind: 'new-intent', text: recorded });
+    if (decision.kind === 'echo') this.events.push({ kind: 'echo-ignored', text: recorded });
     return decision;
   }
 }

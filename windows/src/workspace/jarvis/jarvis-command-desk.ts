@@ -904,10 +904,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       if (clarifyGate.waiting && !thinking) { speaker.stop(); void handleCommand(finalTranscript); return; }
       if (!thinking && !speaker.getIsSpeaking()) { void handleCommand(finalTranscript); return; }
       // Heard while Kevo works or speaks: stop / correct / replace / echo.
+      // Redact before record/log/summary: capture-inbox turns never
+      // reach the loop recorder, the log, or the session summary raw.
       const decision = voiceLoop.midFlight(finalTranscript, {
         working: thinking, speaking: speaker.getIsSpeaking(), lastReply,
-      });
-      log('voice_loop_midflight', { kind: decision.kind, text: redactReadingFeedAddress(finalTranscript) });
+      }, diagnosticRequest);
+      log('voice_loop_midflight', { kind: decision.kind, text: decision.recordedText ?? diagnosticRequest(finalTranscript) });
       loopStatus.textContent = decision.reason;
       if (decision.kind === 'stop') {
         stopNow();
@@ -922,7 +924,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         // job — unless a stop (or anything newer) lands during the
         // acknowledgement, which supersedes this token and cancels it.
         const ackToken = turn;
-        const ack = voiceLoop.correctionAck(decision);
+        const ack = voiceLoop.correctionAck({...decision, amended: decision.amendedLabel});
         voiceLoop.noteSpeaking(ack);
         void speaker.speak(ack).then(() => {
           if (!jobs.isCurrent(ackToken)) return;
@@ -934,7 +936,17 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         stopNow();
         void handleCommand(finalTranscript, true);
       }
-      // echo / ignore: work continues untouched.
+      else {
+        // echo / ignore: work continues, and listening reopens so the
+        // next words land without a wake word. While Kevo is still
+        // speaking on the browser path the mic stays resting (its
+        // speech-end reopens it); an explicit user mute always wins
+        // inside the policy.
+        if (!speaker.getIsSpeaking() || earsReady()) setSystemMuted(false);
+        listener.keepAwake();
+        showLoop();
+        refresh();
+      }
     },
     onBargeIn: () => {
       // Talking over Kevo stops playback; the words that follow are routed

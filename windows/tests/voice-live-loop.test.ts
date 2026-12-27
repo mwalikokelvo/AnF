@@ -324,3 +324,28 @@ test('ears label: pending is not local hearing; browser mic state is consistent'
   browser.beginSpeaking();
   assert.match(browser.label(), /microphone resting while I talk/);
 });
+
+test('mid-flight redaction: raw capture transcript never reaches recorder, log fields or summary', () => {
+  const s = new VoiceLoopSession('local-ears');
+  s.beginWork('Capture inbox request');
+  const secret = 'actually make the subject SECRET-CAPTURE-TITLE-123';
+  const redact = (t: string) => (t.includes('SECRET') ? 'Capture inbox request' : t);
+  const d = s.midFlight(secret, { working: true, speaking: false }, redact);
+  assert.equal(d.kind, 'correction');
+  assert.equal(d.recordedText, 'Capture inbox request');
+  assert.doesNotMatch(d.reason, /SECRET/);
+  assert.doesNotMatch(d.amendedLabel ?? '', /SECRET/);
+  assert.doesNotMatch(s.currentRequest, /SECRET/);
+  assert.doesNotMatch(s.lastDecision?.amended ?? '', /SECRET/);
+  assert.doesNotMatch(s.summary(), /SECRET/);
+  assert.match(s.summary(), /\[correction\] Capture inbox request/);
+  // Execution text still carries the correction for the agent run only.
+  assert.match(d.amended ?? '', /SECRET-CAPTURE-TITLE-123/);
+  // Ack is built from the redacted label, so it never speaks the secret.
+  assert.doesNotMatch(s.correctionAck({...d, amended: d.amendedLabel}), /SECRET/);
+  // New-intent and echo records are redacted too.
+  const s2 = new VoiceLoopSession('local-ears');
+  s2.beginWork('Draft an email');
+  s2.midFlight('open the SECRET-CAPTURE-TITLE-123 file please', { working: true, speaking: false }, redact);
+  assert.doesNotMatch(s2.summary(), /SECRET/);
+});
