@@ -47,6 +47,27 @@ try {
     assert.match(out, /battery 12%/);
     assert.match(out, /never heard since it was added/);
     assert.match(out, /probed no radio, network, or device/);
+    // Store-and-forward: queue, export bundle, import it back (dedupe), ack.
+    await panel.getByLabel('Message recipient').selectOption({ label: 'Synthetic Phone' });
+    await panel.getByLabel('Message to queue').fill('Meet at the gate at six');
+    await panel.getByRole('button', { name: /Queue message/ }).click();
+    out = await panel.locator('.mesh-presence-output').innerText();
+    assert.match(out, /1 queued/);
+    await panel.getByRole('button', { name: /Export bundle/ }).click();
+    const bundle = await panel.getByLabel('Mesh bundle JSON').inputValue();
+    assert.match(bundle, /anf-mesh-bundle/);
+    out = await panel.locator('.mesh-presence-output').innerText();
+    assert.match(out, /1 handed over awaiting ack/);
+    await panel.getByRole('button', { name: 'Import bundle' }).click();
+    out = await panel.locator('.mesh-presence-output').innerText();
+    assert.match(out, /1 handed over awaiting ack/);
+    const status = await panel.locator('[role="status"]').innerText();
+    assert.match(status, /1 duplicate skipped/);
+    const id = bundle.match(/"id": "(msg-[^"]+)"/)[1];
+    await panel.getByLabel('Message id to ack').fill(id);
+    await panel.getByRole('button', { name: 'Record ack' }).click();
+    out = await panel.locator('.mesh-presence-output').innerText();
+    assert.match(out, /1 acked/);
     await panel.locator('.mesh-presence-output').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, name + '-mesh-presence.png') });
     await fx.closeContext(context);

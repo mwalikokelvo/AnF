@@ -1,7 +1,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addNode, initialMesh, meshReceipt, presenceOf, recordHeartbeat,
+  ackMessage, addNode, enqueueMessage, exportBundle, importBundle, initialMesh,
+  markSent, meshReceipt, parseMeshState, presenceOf, recordHeartbeat,
   removeNode, transportHealth, watcherAlerts, MAX_NODES,
 } from '../src/workspace/mesh-presence.js';
 
@@ -94,5 +95,62 @@ describe('device mesh presence', () => {
     const r = removeNode(s, s.nodes[0].id);
     assert.equal(r.ok, true);
     assert.equal(r.state.nodes.length, 0);
+  });
+
+  test('store-and-forward: queue, export, import dedupe, ack receipt', () => {
+    let a = withPhone(); const phoneId = a.nodes[0].id;
+    const q = enqueueMessage(a, { to: phoneId, body: 'Meet at the gate at six' }, T0);
+    assert.equal(q.ok, true); a = q.state;
+    assert.match(q.reason, /not sent/);
+    const bundle = exportBundle(a, T0);
+    a = markSent(a, T0).state;
+    assert.equal(a.messages[0].status, 'sent');
+    // Receiving device imports; second import dedupes by id.
+    let b = initialMesh();
+    const first = importBundle(b, bundle, min(10)); b = first.state;
+    assert.equal(first.report.added, 1);
+    assert.equal(b.messages[0].hops, 1);
+    assert.equal(b.messages[0].status, 'queued');
+    const second = importBundle(b, bundle, min(11)); b = second.state;
+    assert.equal(second.report.duplicates, 1);
+    assert.equal(b.messages.length, 1);
+    // Ack on sender proves delivery; duplicate ack ignored.
+    const ack = ackMessage(a, a.messages[0].id, min(12));
+    assert.equal(ack.ok, true);
+    assert.match(ack.reason, /delivery proven/);
+    assert.equal(ackMessage(ack.state, a.messages[0].id, min(13)).ok, false);
+    assert.match(meshReceipt(ack.state, min(13)), /1 acked/);
+  });
+
+  test('queue guards: credential body, unknown recipient, expiry, hop limit, invalid bundle', () => {
+    const s = withPhone(); const id = s.nodes[0].id;
+    assert.equal(enqueueMessage(s, { to: id, body: 'password: hunter2' }, T0).ok, false);
+    assert.equal(enqueueMessage(s, { to: 'node-999', body: 'hi' }, T0).ok, false);
+    assert.equal(enqueueMessage(s, { to: id, body: 'x'.repeat(1001) }, T0).ok, false);
+    // TTL expiry: exported after expiry carries nothing.
+    let a = enqueueMessage(s, { to: id, body: 'short lived', ttlMin: 30 }, T0).state;
+    assert.equal(JSON.parse(exportBundle(a, min(31))).messages.length, 0);
+    assert.match(meshReceipt(a, min(31)), /1 expired/);
+    // Hop limit 0: any import is past the limit.
+    a = enqueueMessage(s, { to: 'broadcast', body: 'local only', hopLimit: 0 }, T0).state;
+    const imp = importBundle(initialMesh(), exportBundle(a, T0), min(1));
+    assert.equal(imp.report.overHop, 1);
+    assert.equal(imp.report.added, 0);
+    // Invalid bundles import nothing.
+    assert.equal(importBundle(initialMesh(), 'not json', T0).ok, false);
+    assert.equal(importBundle(initialMesh(), '{"kind":"other","version":1,"messages":[]}', T0).ok, false);
+    const tampered = importBundle(initialMesh(), JSON.stringify({ kind: 'anf-mesh-bundle', version: 1, exportedAt: T0,
+      messages: [{ id: 'msg-x', to: 'broadcast', body: 'token=abc', createdAt: T0, expiresAt: min(60), hopLimit: 3, hops: 0 }] }), T0);
+    assert.equal(tampered.report.invalid, 1);
+  });
+
+  test('persisted state round-trips; malformed storage falls back empty', () => {
+    let s = withPhone();
+    s = enqueueMessage(s, { to: 'broadcast', body: 'hello mesh' }, T0).state;
+    const restored = parseMeshState(JSON.stringify(s));
+    assert.equal(restored.nodes.length, 1);
+    assert.equal(restored.messages.length, 1);
+    assert.deepEqual(parseMeshState('{broken'), initialMesh());
+    assert.deepEqual(parseMeshState(null), initialMesh());
   });
 });

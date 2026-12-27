@@ -16,7 +16,7 @@
 export const MESH_LIMITS =
   'Local only. AnF does not probe any radio, network, or device from this panel: ' +
   'presence comes only from heartbeats you record (or a real transport reports later). ' +
-  'Missing battery/signal stays "unknown", never guessed. Nothing leaves this device.';
+  'Missing battery/signal stays "unknown", never guessed. Queued messages stay on this device until you export a bundle and carry it yourself — AnF sends nothing over any radio or network from this panel, and a queued message is not a delivered one until its ack is recorded.';
 
 export const MAX_NODES = 32;
 export type NodeKind = 'phone' | 'laptop' | 'tablet' | 'partner' | 'relay' | 'other';
@@ -41,8 +41,15 @@ export interface MeshNode {
   telemetry: Telemetry;
 }
 
-export interface MeshState { nodes: MeshNode[]; seq: number }
-export const initialMesh = (): MeshState => ({ nodes: [], seq: 0 });
+export type MessageStatus = 'queued' | 'sent' | 'acked' | 'expired' | 'dropped';
+export interface MeshMessage {
+  id: string; to: string; body: string; createdAt: number; expiresAt: number;
+  hopLimit: number; hops: number; status: MessageStatus; attempts: number; ackedAt?: number;
+}
+export interface MeshState { nodes: MeshNode[]; seq: number; messages: MeshMessage[] }
+export const initialMesh = (): MeshState => ({ nodes: [], seq: 0, messages: [] });
+export const MAX_MESSAGES = 200;
+export const MAX_BODY = 1000;
 
 const KINDS: NodeKind[] = ['phone', 'laptop', 'tablet', 'partner', 'relay', 'other'];
 const TRANSPORTS: Transport[] = ['loopback', 'lan', 'relay', 'tunnel', 'bluetooth', 'manual'];
@@ -70,7 +77,7 @@ export function addNode(
     transport: input.transport as Transport, addedAt: now,
     lastHeardAt: null, heartbeats: 0, telemetry: {},
   };
-  return { ok: true, reason: `${name} added — never heard yet; record a heartbeat when it checks in.`, state: { nodes: [...state.nodes, node], seq } };
+  return { ok: true, reason: `${name} added — never heard yet; record a heartbeat when it checks in.`, state: { ...state, nodes: [...state.nodes, node], seq } };
 }
 
 export function removeNode(state: MeshState, id: string): Result {
@@ -192,6 +199,7 @@ export function meshReceipt(state: MeshState, now: number, t: WatcherThresholds 
   ];
   if (!state.nodes.length) {
     lines.push('No devices on the list yet. Add one, then record a heartbeat when it checks in.');
+    lines.push('', ...queueLines(state, now));
     return lines.join('\n');
   }
   const counts = { fresh: 0, recent: 0, stale: 0, lost: 0, never: 0 } as Record<Presence, number>;
@@ -204,8 +212,167 @@ export function meshReceipt(state: MeshState, now: number, t: WatcherThresholds 
   for (const h of transportHealth(state, now)) {
     lines.push(`- ${h.transport}: ${h.verdict} (${h.freshOrRecent}/${h.nodes} fresh or recent)`);
   }
+  lines.push('', ...queueLines(state, now));
   const alerts = watcherAlerts(state, now, t);
   lines.push('', alerts.length ? `Watcher alerts (${alerts.length}):` : 'Watcher alerts: none — every recorded value is inside its limit.');
   for (const a of alerts) lines.push(`- [${a.severity}] ${a.message}`);
   return lines.join('\n');
+}
+
+/** Store-and-forward queue (original pattern): messages wait locally,
+ *  travel only inside a bundle the user exports and carries, dedupe by
+ *  id on import, expire by TTL, drop past hop limit, ack by receipt.
+ *  Privacy: body + recipient name only — no location, no identifiers
+ *  beyond the local node list, credential-shaped bodies refused. */
+const fnv = (text: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+};
+
+export function enqueueMessage(
+  state: MeshState,
+  input: { to: string; body: string; hopLimit?: number; ttlMin?: number },
+  now: number,
+): Result {
+  const body = input.body.trim();
+  if (!body) return { ok: false, reason: 'Write the message first.', state };
+  if (body.length > MAX_BODY) return { ok: false, reason: `Message is capped at ${MAX_BODY} characters for mesh carrying.`, state };
+  if (SECRETISH.test(body)) return { ok: false, reason: 'That message looks like it carries a credential — refused; bundles are carried in the open.', state };
+  if (input.to !== 'broadcast' && !state.nodes.some((n) => n.id === input.to)) {
+    return { ok: false, reason: 'Pick a device on the list (or broadcast) first.', state };
+  }
+  const hopLimit = input.hopLimit ?? 3;
+  if (!Number.isInteger(hopLimit) || hopLimit < 0 || hopLimit > 16) return { ok: false, reason: 'Hop limit must be a whole number 0–16.', state };
+  const ttlMin = input.ttlMin ?? 24 * 60;
+  if (!Number.isFinite(ttlMin) || ttlMin <= 0 || ttlMin > 30 * 24 * 60) return { ok: false, reason: 'Expiry must be within 30 days.', state };
+  const live = expireMessages(state, now).messages.filter((m) => m.status === 'queued' || m.status === 'sent');
+  if (live.length >= MAX_MESSAGES) return { ok: false, reason: `Queue is capped at ${MAX_MESSAGES} live messages; ack or let some expire first.`, state };
+  const seq = state.seq + 1;
+  const msg: MeshMessage = {
+    id: `msg-${seq}-${fnv(input.to + '|' + body + '|' + now)}`,
+    to: input.to, body, createdAt: now, expiresAt: now + ttlMin * 60000,
+    hopLimit, hops: 0, status: 'queued', attempts: 0,
+  };
+  if (state.messages.some((m) => m.id === msg.id)) {
+    return { ok: false, reason: 'Duplicate refused: that exact message is already in the queue.', state };
+  }
+  return {
+    ok: true,
+    reason: `Queued for ${input.to === 'broadcast' ? 'broadcast' : state.nodes.find((n) => n.id === input.to)?.name} — stored on this device, not sent. Export a bundle to carry it.`,
+    state: { ...state, seq, messages: [...state.messages, msg] },
+  };
+}
+
+export function expireMessages(state: MeshState, now: number): MeshState {
+  let changed = false;
+  const messages = state.messages.map((m) => {
+    if ((m.status === 'queued' || m.status === 'sent') && now > m.expiresAt) { changed = true; return { ...m, status: 'expired' as MessageStatus }; }
+    return m;
+  });
+  return changed ? { ...state, messages } : state;
+}
+
+/** Mark queued messages as handed to a carrier (bundle exported /
+ *  relay taken). Sent is not delivered — only an ack proves that. */
+export function markSent(state: MeshState, now: number): Result {
+  const s = expireMessages(state, now);
+  const queued = s.messages.filter((m) => m.status === 'queued');
+  if (!queued.length) return { ok: false, reason: 'Nothing queued to hand over.', state: s };
+  return {
+    ok: true,
+    reason: `${queued.length} message${queued.length === 1 ? '' : 's'} marked handed over — awaiting ack, not delivered yet.`,
+    state: { ...s, messages: s.messages.map((m) => m.status === 'queued' ? { ...m, status: 'sent' as MessageStatus, attempts: m.attempts + 1 } : m) },
+  };
+}
+
+export function ackMessage(state: MeshState, id: string, now: number): Result {
+  const msg = state.messages.find((m) => m.id === id);
+  if (!msg) return { ok: false, reason: 'That message is not in the queue.', state };
+  if (msg.status === 'acked') return { ok: false, reason: 'Already acked — duplicate ack ignored.', state };
+  if (msg.status === 'expired' || msg.status === 'dropped') return { ok: false, reason: `Cannot ack a ${msg.status} message.`, state };
+  return {
+    ok: true,
+    reason: `Ack recorded for ${id} — delivery proven by receipt, ${msg.attempts} hand-over attempt${msg.attempts === 1 ? '' : 's'}.`,
+    state: { ...state, messages: state.messages.map((m) => m.id === id ? { ...m, status: 'acked' as MessageStatus, ackedAt: now } : m) },
+  };
+}
+
+export interface MeshBundle { kind: 'anf-mesh-bundle'; version: 1; exportedAt: number; messages: MeshMessage[] }
+
+export function exportBundle(state: MeshState, now: number): string {
+  const s = expireMessages(state, now);
+  const bundle: MeshBundle = {
+    kind: 'anf-mesh-bundle', version: 1, exportedAt: now,
+    messages: s.messages.filter((m) => m.status === 'queued' || m.status === 'sent'),
+  };
+  return JSON.stringify(bundle, null, 2);
+}
+
+export interface ImportReport { added: number; duplicates: number; expired: number; overHop: number; invalid: number }
+export function importBundle(state: MeshState, text: string, now: number): Result & { report: ImportReport } {
+  const report: ImportReport = { added: 0, duplicates: 0, expired: 0, overHop: 0, invalid: 0 };
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return { ok: false, reason: 'That bundle is not valid JSON — nothing imported.', state, report }; }
+  const bundle = parsed as Partial<MeshBundle>;
+  if (bundle.kind !== 'anf-mesh-bundle' || bundle.version !== 1 || !Array.isArray(bundle.messages)) {
+    return { ok: false, reason: 'Not an AnF mesh bundle (kind/version/messages) — nothing imported.', state, report };
+  }
+  const seen = new Set(state.messages.map((m) => m.id));
+  const incoming: MeshMessage[] = [];
+  for (const raw of bundle.messages.slice(0, MAX_MESSAGES)) {
+    const m = raw as Partial<MeshMessage>;
+    const valid = typeof m.id === 'string' && m.id.length <= 64
+      && typeof m.to === 'string' && typeof m.body === 'string' && m.body.length > 0 && m.body.length <= MAX_BODY
+      && Number.isFinite(m.createdAt) && Number.isFinite(m.expiresAt)
+      && Number.isInteger(m.hopLimit) && (m.hopLimit as number) >= 0 && (m.hopLimit as number) <= 16
+      && Number.isInteger(m.hops) && (m.hops as number) >= 0
+      && !SECRETISH.test(m.body);
+    if (!valid) { report.invalid++; continue; }
+    if (seen.has(m.id as string)) { report.duplicates++; continue; }
+    if (now > (m.expiresAt as number)) { report.expired++; continue; }
+    const hops = (m.hops as number) + 1;
+    if (hops > (m.hopLimit as number)) { report.overHop++; continue; }
+    seen.add(m.id as string);
+    incoming.push({
+      id: m.id as string, to: m.to as string, body: m.body as string,
+      createdAt: m.createdAt as number, expiresAt: m.expiresAt as number,
+      hopLimit: m.hopLimit as number, hops, status: 'queued', attempts: 0,
+    });
+    report.added++;
+  }
+  return {
+    ok: true,
+    reason: `Bundle imported: ${report.added} added, ${report.duplicates} duplicate${report.duplicates === 1 ? '' : 's'} skipped, ${report.expired} expired, ${report.overHop} past hop limit, ${report.invalid} invalid.`,
+    state: { ...state, messages: [...state.messages, ...incoming] },
+    report,
+  };
+}
+
+/** Validate persisted state from local storage; anything malformed
+ *  falls back to empty rather than crashing the dashboard. */
+export function parseMeshState(text: string | null): MeshState {
+  if (!text) return initialMesh();
+  try {
+    const raw = JSON.parse(text) as Partial<MeshState>;
+    if (!Array.isArray(raw.nodes) || !Number.isFinite(raw.seq)) return initialMesh();
+    const nodes = raw.nodes.filter((n) => n && typeof n.id === 'string' && typeof n.name === 'string'
+      && KINDS.includes(n.kind) && TRANSPORTS.includes(n.transport)).slice(0, MAX_NODES);
+    const messages = Array.isArray(raw.messages)
+      ? raw.messages.filter((m) => m && typeof m.id === 'string' && typeof m.body === 'string'
+        && ['queued', 'sent', 'acked', 'expired', 'dropped'].includes(m.status)).slice(0, MAX_MESSAGES * 2)
+      : [];
+    return { nodes, seq: raw.seq as number, messages };
+  } catch { return initialMesh(); }
+}
+
+export function queueLines(state: MeshState, now: number): string[] {
+  const s = expireMessages(state, now);
+  const count = (st: MessageStatus) => s.messages.filter((m) => m.status === st).length;
+  const lines = [`Store-and-forward queue: ${count('queued')} queued · ${count('sent')} handed over awaiting ack · ${count('acked')} acked · ${count('expired')} expired · ${count('dropped')} dropped.`];
+  for (const m of s.messages.filter((x) => x.status === 'queued' || x.status === 'sent')) {
+    const to = m.to === 'broadcast' ? 'broadcast' : s.nodes.find((n) => n.id === m.to)?.name ?? m.to;
+    lines.push(`- [${m.status}] ${m.id} → ${to}: "${m.body.slice(0, 80)}" (hops ${m.hops}/${m.hopLimit}, expires ${new Date(m.expiresAt).toISOString()})`);
+  }
+  return lines;
 }
