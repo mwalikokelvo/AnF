@@ -69,8 +69,14 @@ pub fn read_file_with(
         return Err("Choose a file by its full path.".into());
     }
     let meta = std::fs::metadata(path).map_err(|_| "The selected file cannot be read.")?;
-    if !meta.is_file() || meta.len() > 50 * 1024 * 1024 {
-        return Err("Choose a file under 50 MB.".into());
+    let ext_early = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let cap = if ["m4b", "mp3", "m4a", "ogg", "opus", "wav", "flac"].contains(&ext_early.as_str()) {
+        200 * 1024 * 1024
+    } else {
+        50 * 1024 * 1024
+    };
+    if !meta.is_file() || meta.len() > cap {
+        return Err(format!("Choose a file under {} MB.", cap / 1024 / 1024));
     }
     let ext = path
         .extension()
@@ -82,7 +88,7 @@ pub fn read_file_with(
     // extension) instead of reading them as text, and the contents must
     // match the extension before any parser sees them.
     if !crate::files::is_document_ext(&ext) {
-        return Err("That file type can't be read here. PDF, MOBI, TXT, EPUB, RTF, FB2, images and code can.".into());
+        return Err("That file type can't be read here. Books, documents, ZIP archives, audio, images and code can.".into());
     }
     {
         use std::io::Read;
@@ -137,13 +143,18 @@ pub fn read_file_with(
             .map(|p| p.text.as_str())
             .collect::<Vec<_>>()
             .join("\n\n")
-    } else if matches!(ext.as_str(), "epub" | "docx") {
+    } else if matches!(ext.as_str(), "epub" | "docx" | "odt" | "cbz" | "zip") {
         let book = crate::book::read_book(path, cancel)?;
         doc_title = book.title;
         doc_authors = book.authors;
         doc_chapters = book.chapters;
         book.text
-    } else if matches!(ext.as_str(), "mobi" | "azw" | "rtf" | "fb2") {
+    } else if matches!(
+        ext.as_str(),
+        "mobi" | "azw3" | "azw" | "prc" | "rtf" | "fb2" | "html" | "htm" | "anfhtml"
+            | "md" | "markdown" | "djvu" | "m4b" | "mp3" | "m4a" | "ogg" | "opus"
+            | "wav" | "flac" | "webp"
+    ) {
         if let Some(c) = cancel { c.check()?; }
         let bytes = std::fs::read(path).map_err(|_| "The selected file cannot be read.")?;
         let parsed = crate::document_formats::parse(&ext, &bytes)?;
@@ -165,10 +176,9 @@ pub fn read_file_with(
         });
         text
     } else {
-        if meta.len() > MAX_SOURCE as u64 {
-            return Err("Text files must be under 2 MB.".into());
-        }
-        // TXT and code: UTF-8, UTF-16 and legacy single-byte encodings.
+        // TXT/code file cap matches the page parser (50 MB file, 2 MB of
+        // extracted text enforced by the parsers / MAX_SOURCE below), so
+        // a UTF-16 book is not refused for its encoding overhead.
         let bytes = std::fs::read(path).map_err(|_| "The selected file cannot be read.")?;
         if ext == "txt" {
             let parsed = crate::document_formats::parse_txt(&bytes)?;

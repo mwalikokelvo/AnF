@@ -4,7 +4,8 @@ import {invoke} from '@tauri-apps/api/core';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {h} from '../views/dom';
 import './companion.css';
-import {parseDocument,receiptLine,DOCUMENT_ACCEPT,type ParsedDocument} from '../../../shared/domain/document-intake';
+import {parseDocument,receiptLine,DOCUMENT_ACCEPT,IntakeQueue,savedForNativeReader,NATIVE_READER_EXTS,documentExt,type ParsedDocument,type IntakeItem} from '../../../shared/domain/document-intake';
+import {attachmentTravel} from '../core/attachments';
 const root=document.getElementById('companion-root')!;
 const status=h('p',{role:'status',class:'status',text:'Hi! I can change the volume.'});
 let compact=false;
@@ -45,44 +46,122 @@ const screenButton=button('Screen','Ask about my screen',async()=>{
  }catch(e){status.textContent=String(e);}
 });
 fold.before(screenButton);card.append(help);
-// Drop or pick a document: parsed on this device, receipt shown, then read
-// aloud or save as a note. Nothing is uploaded from the companion.
-let droppedDoc:ParsedDocument|null=null;
-const docStatus=h('p',{role:'status',class:'status',text:'Drop a PDF, MOBI, TXT, EPUB, RTF or FB2 document here.'});
-const docPicker=h('input',{type:'file',multiple:'true',accept:DOCUMENT_ACCEPT,'aria-label':'Choose a document'}) as HTMLInputElement;
+// Drop or pick files: parsed on this device into a queue (progress,
+// cancel, retry, dedupe), each with a truthful receipt and actions.
+// Nothing is uploaded from the companion; Ask confirms first because it
+// uses the chat provider chosen in Settings.
+const docStatus=h('p',{role:'status',class:'status',text:'Drop books, documents, archives, audio or images here.'});
+const docList=h('div',{class:'doc-list','aria-live':'polite'});
+const docPicker=h('input',{type:'file',multiple:'true',accept:DOCUMENT_ACCEPT,'aria-label':'Choose a file'}) as HTMLInputElement;
 docPicker.style.display='none';
-const readDoc=button('Read aloud','Read the dropped document aloud',()=>{
- if(!droppedDoc){status.textContent='Drop a document first.';return;}
- window.speechSynthesis?.cancel();
- const utterance=new SpeechSynthesisUtterance(droppedDoc.text.slice(0,200000));
- window.speechSynthesis?.speak(utterance);
- status.textContent='Reading “'+droppedDoc.title+'” aloud.';
-});
-const saveDoc=button('Save note','Save the dropped document as a note',()=>{
- if(!droppedDoc){status.textContent='Drop a document first.';return;}
- const note=new TextEncoder().encode('# '+droppedDoc.title+'\n\n'+droppedDoc.text);
- void invoke('ingest_bytes',note.buffer,{headers:{'x-file-name':encodeURIComponent(droppedDoc.title+'.md')}})
-  .then(()=>{status.textContent='Saved as a note on this device.';},e=>{status.textContent=String(e);});
-});
-const pickDoc=button('Document','Choose a PDF, MOBI, TXT, EPUB, RTF or FB2 document',()=>docPicker.click());
-async function takeDocuments(files:File[]){
- for(const file of files){
-  try{
-   docStatus.textContent='Reading '+file.name+' locally…';
-   droppedDoc=await parseDocument(file.name,new Uint8Array(await file.arrayBuffer()),
-    label=>{docStatus.textContent=label;});
-   docStatus.textContent=receiptLine(droppedDoc);
-   // Also copy the original into the local inbox so chat can ask about it.
-   void invoke('ingest_bytes',await file.arrayBuffer(),{headers:{'x-file-name':encodeURIComponent(file.name)}}).catch(()=>{});
-  }catch(err){docStatus.textContent=String(err).replace(/^Error:\s*/,'');}
+const filesById=new Map<number,File>();
+const pathsById=new Map<number,string>();
+const ingestNotesById=new Map<number,string>();
+const docQueue=new IntakeQueue(async(item)=>{
+ const file=filesById.get(item.id);
+ if(!file)throw new Error('That file is no longer available. Choose it again.');
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ try{
+  return await parseDocument(file.name,bytes,label=>{item.progress=label;renderDocs();});
+ }catch(err){
+  if((NATIVE_READER_EXTS as readonly string[]).includes(documentExt(file.name))){
+   return savedForNativeReader(file.name,bytes);
+  }
+  throw err;
  }
+},renderDocs,()=>new Set(docQueue.items.filter(i=>i.state==='done'&&i.hash).map(i=>i.hash!)),
+async(doc,item)=>{
+ const file=filesById.get(item.id)!;
+ try{
+  const saved=await invoke<{path:string}>('ingest_bytes',await file.arrayBuffer(),
+   {headers:{'x-file-name':encodeURIComponent(file.name)}});
+  pathsById.set(item.id,saved.path);
+ }catch(err){
+  // Surfaced on the card: Ask is unavailable without the inbox copy.
+  ingestNotesById.set(item.id,'Could not copy into the local inbox ('
+   +String(err).replace(/^Error:\s*/,'')+'), so Ask about this is unavailable.');
+ }
+});
+function docCard(item:IntakeItem){
+ const buttons:HTMLElement[]=[];
+ if(item.state==='queued'||item.state==='reading'){
+  buttons.push(button('Cancel','Cancel reading '+item.name,()=>docQueue.cancel(item.id)));
+ }
+ if(item.state==='error'||item.state==='cancelled'){
+  buttons.push(button('Retry','Retry reading '+item.name,()=>docQueue.retry(item.id)));
+ }
+ const extras:HTMLElement[]=[];
+ if(item.state==='done'&&item.doc){
+  const doc=item.doc;const file=filesById.get(item.id);
+  const ask=(query:string,label:string)=>{
+   const path=pathsById.get(item.id);
+   if(!path){status.textContent=ingestNotesById.get(item.id)??'Ask is unavailable for this file.';return;}
+   const travel=attachmentTravel(doc.fileName)==='whole'
+    ?'the whole file':'selected excerpts';
+   if(docStatus.dataset.armed!==item.id+label){
+    docStatus.dataset.armed=item.id+label;
+    docStatus.textContent=label+' sends '+travel+' from “'+doc.title
+     +'” to the chat provider chosen in Settings. Press '+label+' again to send, or ignore to keep it local.';
+    return;
+   }
+   delete docStatus.dataset.armed;
+   docStatus.textContent='Asking…';
+   void invoke<{text:string;notice?:string}>('chat_send',
+    {query,context:{kind:'file',name:doc.fileName,path}})
+    .then(reply=>{answer.textContent=reply.text;help.hidden=false;
+      docStatus.textContent=reply.notice??'Answer ready.';},
+     err=>{docStatus.textContent=String(err).replace(/^Error:\s*/,'');});
+  };
+  buttons.push(button('Ask about this','Ask about '+doc.title,
+   ()=>ask('About “'+doc.title+'”: what is this about? Answer from the document.','Ask about this')));
+  buttons.push(button('Summarize','Summarize '+doc.title,
+   ()=>ask('Summarize “'+doc.title+'”. List main points and say that this covers selected excerpts.','Summarize')));
+  buttons.push(button('Open reader','Read '+doc.title,()=>{
+   answer.textContent=doc.text.slice(0,60000);help.hidden=false;
+   docStatus.textContent='Reading “'+doc.title+'” locally.';
+  }));
+  buttons.push(button('Read aloud','Read '+doc.title+' aloud',()=>{
+   window.speechSynthesis?.cancel();
+   window.speechSynthesis?.speak(new SpeechSynthesisUtterance(doc.text.slice(0,200000)));
+   status.textContent='Reading “'+doc.title+'” aloud.';
+  }));
+  buttons.push(button('Save note','Save '+doc.title+' as a note',()=>{
+   const note=new TextEncoder().encode('# '+doc.title+'\n\n'+doc.text);
+   void invoke('ingest_bytes',note.buffer,{headers:{'x-file-name':encodeURIComponent(doc.title+'.md')}})
+    .then(()=>{status.textContent='Saved as a note on this device.';},
+     e=>{status.textContent=String(e).replace(/^Error:\s*/,'');});
+  }));
+  if(doc.kind==='audio'&&file){
+   const player=h('audio',{controls:'true',preload:'metadata','aria-label':'Play '+doc.title}) as HTMLAudioElement;
+   player.src=URL.createObjectURL(file);extras.push(player);
+  }
+  if(doc.preview){
+   const img=h('img',{alt:'Preview of '+doc.title}) as HTMLImageElement;
+   img.src=URL.createObjectURL(new Blob([doc.preview.bytes as BlobPart],{type:doc.preview.mime}));
+   img.style.maxWidth='100%';extras.push(img);
+  }
+ }
+ const note=ingestNotesById.get(item.id);
+ return h('article',{class:'doc-card'},
+  h('strong',{text:item.doc?.title??item.name}),
+  h('p',{class:'status',text:item.progress+(note?' '+note:'')}),
+  ...extras,
+  buttons.length?h('div',{class:'row'},...buttons):null);
 }
-docPicker.addEventListener('change',()=>{if(docPicker.files)void takeDocuments(Array.from(docPicker.files));docPicker.value='';});
+function renderDocs(){docList.replaceChildren(...docQueue.items.map(docCard));}
+const pickDoc=button('Document','Choose books, documents, archives, audio or images',()=>docPicker.click());
+function takeDocuments(files:File[]){
+ if(!files.length)return;
+ docQueue.add(files.map(f=>f.name),
+  items=>items.forEach((item,i)=>filesById.set(item.id,files[i])));
+ docStatus.textContent='Reading '+files.length+(files.length===1?' file':' files')+' locally…';
+}
+docPicker.addEventListener('change',()=>{if(docPicker.files)takeDocuments(Array.from(docPicker.files));docPicker.value='';});
 window.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
 window.addEventListener('drop',e=>{
  if(!e.dataTransfer?.types.includes('Files'))return;
  e.preventDefault(); // a missed drop must never navigate the companion away
- void takeDocuments(Array.from(e.dataTransfer.files));
+ takeDocuments(Array.from(e.dataTransfer.files));
 });
-card.append(h('section',{class:'help','aria-label':'Documents'},docStatus,h('div',{class:'row'},pickDoc,readDoc,saveDoc),docPicker));
+card.append(h('section',{class:'help','aria-label':'Documents'},docStatus,docList,h('div',{class:'row'},pickDoc),docPicker));
 root.append(card);

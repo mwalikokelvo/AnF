@@ -157,7 +157,7 @@ const memory=h('textarea',{rows:3,placeholder:'Preferences, goals, or conversati
 const followupHost=h('div',{class:'row','aria-label':'Suggested follow-up questions'});
 function renderFollowups(){followupHost.replaceChildren(...(history.length||sources.length?followups(sources.length>0):[]).map(item=>{const b=h('button',{text:item.label});b.addEventListener('click',()=>{if(busy)return;question.value=item.question;updateQuestionCount();autosave();showView('chat');status.textContent='Follow-up prepared. Edit it if you like, then choose Ask local AI.';});return b;}));}
 const sourceList=h('div',{class:'document-shelf'}),evidenceList=h('div',{}),conversation=h('div',{class:'conversation'});
-const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.txt,.epub,.rtf,.fb2,.docx,.md,.csv,.json,.log,.png,.jpg,.jpeg,.zim','aria-label':'Choose up to four documents'}) as HTMLInputElement;
+const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.azw3,.azw,.prc,.txt,.epub,.rtf,.fb2,.docx,.odt,.html,.htm,.md,.markdown,.cbz,.djvu,.zip,.m4b,.mp3,.m4a,.ogg,.opus,.wav,.flac,.png,.jpg,.jpeg,.webp,.csv,.json,.log,.zim','aria-label':'Choose up to four documents, books, archives, audio or images'}) as HTMLInputElement;
 const url=h('input',{type:'url',placeholder:'https://example.com/article','aria-label':'Webpage address'}) as HTMLInputElement;
 let webActive=false;
 const webSwitch=h('input',{type:'checkbox','aria-label':'Search the web','data-keep-enabled':true});
@@ -169,7 +169,7 @@ async function addWebSource(address:string,active:number){if(!webSwitch.checked)
 const folder=h('input',{'aria-label':'Destination folder',placeholder:'Full folder path, such as C:\\Users\\you\\Documents'}) as HTMLInputElement;
 const folderName=h('input',{'aria-label':'New folder name',value:'My letters',maxlength:160}) as HTMLInputElement;
 const openPath=h('input',{'aria-label':'Document to open',placeholder:'Full path of a document to open'}) as HTMLInputElement;
-const actionFiles=h('input',{type:'file',multiple:'true',accept:'.pdf,.epub,.txt,.md,.csv,.json,.log,.docx,.png,.jpg,.jpeg,.zim','aria-label':'Choose documents to organize'}) as HTMLInputElement;
+const actionFiles=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.azw3,.azw,.prc,.epub,.rtf,.fb2,.txt,.md,.markdown,.html,.htm,.csv,.json,.log,.docx,.odt,.cbz,.djvu,.zip,.m4b,.mp3,.m4a,.ogg,.opus,.wav,.flac,.png,.jpg,.jpeg,.webp,.zim','aria-label':'Choose documents to organize'}) as HTMLInputElement;
 let organizedPaths:string[]=[];
 const actionDescription=h('pre',{class:'preview',text:'Choose an action to see its exact changes.'});
 const cancel=h('button',{text:'Cancel',disabled:true}) as HTMLButtonElement;
@@ -366,14 +366,16 @@ const newProject=button('New conversation',async()=>{await saveProject();project
 sidebar.replaceChildren(wordmark(),h('p',{class:'offline-badge',text:'● Stored on this computer'}),navigation,newProject,h('h2',{class:'history-heading',text:'Conversations'}),searchHistory,button('Refresh history',async()=>{await refreshProjects();status.textContent='History refreshed. Open a conversation to see its latest saved version.';}),historyItems,relatedSection);
 attachNavRail(sidebar,shell);
 const attach=h('button',{text:'Attach documents',type:'button'});attach.addEventListener('click',()=>file.click());
-// Drag-and-drop / picker intake: PDF and DOCX keep the native reader (OCR
-// for scanned pages); MOBI, TXT, EPUB, RTF and FB2 parse locally in the
-// page. Either way the text stays on this device until a question is sent
-// to a provider the user chose.
+// Drag-and-drop / picker intake: PDF and PNG/JPG keep the native reader
+// (OCR for scanned pages/images); every other approved format parses
+// locally in the page with a truthful receipt. Either way the text stays
+// on this device until a question is sent to a provider the user chose.
 const documentIntake=mountDocumentIntake({
+  captureFence:()=>{const generation=projectGeneration;return()=>generation===projectGeneration;},
   parseFile:async(f,progress)=>{
-    if(f.size>50*1024*1024)throw Error('Choose files under 50 MB.');
     const ext=documentExt(f.name);
+    const cap=['m4b','mp3','m4a','ogg','opus','wav','flac'].includes(ext)?200*1024*1024:50*1024*1024;
+    if(f.size>cap)throw Error('Choose files under '+(cap/1024/1024)+' MB.');
     const bytes=new Uint8Array(await f.arrayBuffer());
     if(ext==='zim'){
       progress('Reading archive locally…');
@@ -381,37 +383,70 @@ const documentIntake=mountDocumentIntake({
       let articleText='',articleTitle=f.name;
       if(meta.mainPageUrl){try{const art=await zim.readArticle(meta.mainPageUrl);articleText=extractZimArticleText(art);articleTitle=art.title||f.name;}catch{}}
       if(!articleText){const titles=await zim.searchTitles('',5);if(titles.length){try{const art=await zim.readArticle(titles[0].url);articleText=extractZimArticleText(art);articleTitle=art.title||titles[0].title;}catch{}}}
-      if(!articleText)throw Error('No readable article found in that archive.');
-      return{format:'TXT',fileName:f.name,byteSize:f.size,contentHash:contentHash(bytes),title:articleTitle,authors:[],chapters:[{title:articleTitle,text:articleText}],text:articleText,chars:articleText.length} as ParsedDocument;
+      if(!articleText){
+        // Index fallback (restored): an archive with no readable main
+        // article still yields its title index as a source.
+        const titles=await zim.searchTitles('',15);
+        articleText='OpenZIM Knowledge Archive: '+f.name+'\nTotal Articles: '+meta.articleCount+'\n\nIndex:\n'+titles.map(t=>'- '+t.title+' ('+t.url+')').join('\n');
+      }
+      return{format:'ZIM',fileName:f.name,byteSize:f.size,contentHash:contentHash(bytes),title:articleTitle,authors:[],chapters:[{title:articleTitle,text:articleText}],text:articleText,chars:articleText.length} as ParsedDocument;
     }
-    if(['pdf','docx','png','jpg','jpeg'].includes(ext)){
-      progress(ext==='pdf'?'Reading PDF locally (OCR for scanned pages)…':'Reading locally…');
+    if(['pdf','png','jpg','jpeg'].includes(ext)){
+      progress(ext==='pdf'?'Reading PDF locally (OCR for scanned pages)…':'Reading image locally (OCR)…');
       const nativeJob=await invoke<number>('workspace_begin');
       const ingested=await invoke<{path:string}>('ingest_bytes',bytes.buffer as ArrayBuffer,{headers:{'x-file-name':encodeURIComponent(f.name)}});
       const source=await invoke<Source>('workspace_read_file',{path:ingested.path,job:nativeJob});
-      const meta=ext==='pdf'?pdfMetadata(bytes):{title:'',authors:[],pageCount:0};
-      const doc:ParsedDocument={format:'PDF',fileName:f.name,byteSize:f.size,contentHash:contentHash(bytes),
+      const meta=ext==='pdf'?pdfMetadata(bytes):{title:'',authors:[] as string[],pageCount:0};
+      const doc:ParsedDocument={format:ext.toUpperCase() as ParsedDocument['format'],fileName:f.name,byteSize:f.size,contentHash:contentHash(bytes),
         title:source.title||meta.title||f.name.replace(/\.[^.]+$/,''),authors:source.authors?.length?source.authors:meta.authors,
         pageCount:source.pages.length||meta.pageCount||undefined,
-        chapters:(source.chapters?.length?source.chapters:source.pages.map(pg=>'Page '+pg.number)).map((t,i)=>({title:t,text:source.pages[i]?.text??''})),
-        text:source.text,chars:source.text.length};
+        chapters:source.pages.length?source.pages.map(pg=>({title:'Page '+pg.number,text:pg.text})):[{title:'Main',text:source.text}],
+        text:source.text,chars:source.text.length,
+        ...(ext==='pdf'?{}:{kind:'image' as const,note:'OCR text read locally'})};
       (doc as ParsedDocument&{nativeSource?:Source}).nativeSource={...source,hash:doc.contentHash,title:doc.title,authors:doc.authors};
       return doc;
     }
     return parseDocument(f.name,bytes,progress);
   },
-  acceptDocument:async(doc)=>{
+  acceptDocument:async(doc,_file,fenceOk)=>{
+    if(!fenceOk())throw Error('The project changed while reading. Press Retry to add it to the current project.');
     if(sources.length>=4)throw Error('Keep at most four sources in one project. Remove one, then Retry.');
     const native=(doc as ParsedDocument&{nativeSource?:Source}).nativeSource;
-    sources.push(native??{name:doc.fileName,title:doc.title,authors:doc.authors,chapters:doc.chapters.map(c=>c.title),hash:doc.contentHash,
-      text:doc.text,pages:doc.format==='PDF'?doc.chapters.map((c,i)=>({number:i+1,text:c.text,ocr:false})):[],path:null});
-    renderSources();await saveProject();
+    const source=native??{name:doc.fileName,title:doc.title,authors:doc.authors,chapters:doc.chapters.map(c=>c.title),hash:doc.contentHash,
+      text:doc.text,pages:doc.format==='PDF'?doc.chapters.map((c,i)=>({number:i+1,text:c.text,ocr:false})):[],path:null};
+    sources.push(source);
+    try{
+      renderSources();await saveProject();
+    }catch(err){
+      // Roll back so Retry re-accepts instead of reporting a duplicate.
+      const at=sources.indexOf(source);if(at>=0)sources.splice(at,1);
+      renderSources();throw err;
+    }
     status.textContent='Added to your library. Ask a question, summarize, read aloud, or open the reader.';
+    return async()=>{
+      const at=sources.indexOf(source);if(at>=0)sources.splice(at,1);
+      renderSources();await saveProject();
+    };
   },
   knownHashes:()=>new Set(sources.map(s=>s.hash).filter((x):x is string=>!!x)),
-  actionsFor:doc=>[
+  actionsFor:(doc,file)=>[
     {label:'Ask about this',run:()=>{question.value='About “'+doc.title+'”: ';contextScope.value='loaded';updateQuestionCount();showView('chat');question.focus();status.textContent='Question prepared. It stays local until you choose Ask.';}},
     {label:'Summarize',run:()=>{question.value='Summarize “'+doc.title+'”. List main points and cite sources. Say that this covers selected excerpts.';contextScope.value='loaded';updateQuestionCount();showView('chat');status.textContent='Summary prepared. Choose Ask local AI when ready — nothing has been sent.';}},
+    ...(doc.kind==='audio'&&file?[{label:'Transcribe locally',run:()=>{
+      status.textContent='Transcribing with the local engine on this device…';
+      void (async()=>{
+        try{
+          const {transcribeAudio,transcriptionToMarkdownNote}=await import('./transcription');
+          const result=await transcribeAudio({audio:file,filename:file.name});
+          if(!result.text)throw Error('No speech detected in this audio.');
+          await captureDaily('\n\n'+transcriptionToMarkdownNote(result,doc.title));
+          status.textContent='Transcript saved as a note in today’s project.';
+        }catch(err){
+          status.textContent='Local transcription did not run ('+String(err).replace(/^Error:\s*/,'')
+            +'). The receipt above is metadata and chapters only; nothing was uploaded.';
+        }
+      })();
+    }}]:[]),
     {label:'Read aloud',run:()=>{readAloudDraft({text:doc.text.slice(0,200000),voiceIndex:speechVoice.value,synth:('speechSynthesis'in window)?window.speechSynthesis:null,onStatus:m=>{status.textContent=m;}});}},
     {label:'Save as note',run:()=>{void captureDaily('\n\n# '+doc.title+(doc.authors.length?' — '+doc.authors.join(', '):'')+'\n\n'+doc.text.slice(0,60000)).then(()=>{status.textContent='Saved as a note in today’s project.';}).catch(e=>{status.textContent=String(e).replace(/^Error:\s*/,'');});}},
     {label:'Open reader',run:()=>{const source=sources.find(s=>s.hash===doc.contentHash);if(source)reader.open(source);else status.textContent='Open it from the library list below.';}},
@@ -776,7 +811,7 @@ void listen<{ title: string; message: string }>('kevo://reminder-alert', (event)
   }
 });
 lazySection('jarvis','Kevo',panel=>{panel.append(getJarvisCommandDesk().root);});
-section('documents','Documents',h('h2',{text:'Your source material'}),h('p',{class:'hint',text:'Drop or add PDF, MOBI, TXT, EPUB, RTF and FB2 documents (Word, text and images too). Up to four sources, read locally — nothing is uploaded. PDFs support 600 pages, 50 MB per file, and 2 MB of extracted text. Saved web pages keep the article and leave out menus, banners, and footers. Answers use selected excerpts; scanned text may contain OCR errors.'}),documentIntake.root,file,webResearch,h('div',{class:'row'},url,button('Read webpage',async active=>{await addWebSource(url.value,active);})),opds.root,libraryControls(sourceList),sourceList);
+section('documents','Documents',h('h2',{text:'Your source material'}),h('p',{class:'hint',text:'Drop or add books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives of documents, audio (M4B, MP3, M4A, OGG, OPUS, WAV, FLAC) and images (JPG, PNG, WebP). Up to four sources, read locally — nothing is uploaded. DRM-protected books are refused honestly. PDFs support 600 pages, 50 MB per file (200 MB audio), and 2 MB of extracted text. Answers use selected excerpts; scanned text may contain OCR errors.'}),documentIntake.root,file,webResearch,h('div',{class:'row'},url,button('Read webpage',async active=>{await addWebSource(url.value,active);})),opds.root,libraryControls(sourceList),sourceList);
 section('writing','Writing',h('h2',{text:'Writing'}),title,writing.root,h('div',{class:'row'},button('Improve clarity and flow',a=>task(a,'Edit the current draft for clarity and natural flow. Preserve facts, meaning, and the writer’s voice.')),button('Review writing style',a=>task(a,'Review the current draft. Identify vague, repetitive, impersonal, or unsupported language. Suggest specific improvements.'))),h('p',{class:'hint',text:'For long drafts, select a section of up to about 500 words. Suggestions never replace your draft until you accept them.'}),h('div',{class:'export-tools'},exportFormat,button('Export writing',async()=>{if(!draft.value.trim()){status.textContent='Write or generate text first.';return;}if(exportFormat.value==='pdf'){printDraftPdf();return;}if(exportFormat.value==='article-html'){const {parseFrontmatter,exportArticleHtml}=await import('./article-publishing');const {metadata,body}=parseFrontmatter(draft.value);if(!metadata.title||metadata.title==='Untitled Draft')metadata.title=title.value||'Untitled Draft';const html=exportArticleHtml({id:projectId||'draft',metadata,markdown:body,updatedAt:Date.now()});status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:(metadata.title||title.value)+'-article',text:html,format:'html'})}`;return;}if(exportFormat.value==='article-rss'){const {parseFrontmatter,exportArticleRss}=await import('./article-publishing');const {metadata,body}=parseFrontmatter(draft.value);if(!metadata.title||metadata.title==='Untitled Draft')metadata.title=title.value||'Untitled Draft';const rss=exportArticleRss({title:name.value||'My Publication',link:'https://localhost/publications',description:'Published from AnF Workspace',author:metadata.author},[{id:projectId||'draft',metadata,markdown:body,updatedAt:Date.now()}]);status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:(name.value||'publication')+'-feed',text:rss,format:'xml'})}`;return;}status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:title.value,text:draft.value,format:exportFormat.value})}`;}),button('Open saved documents',async()=>{await invoke('workspace_launch',{app:'documents'});})),h('details',{},h('summary',{text:'Read this draft aloud'}),speechVoice,button('Read aloud',async()=>readAloud()),button('Stop reading',async()=>stopReading())));
 function getAudioStudio():ReturnType<typeof createAudioStudio>{
   if(!audioStudio){

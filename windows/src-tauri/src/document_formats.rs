@@ -1,5 +1,6 @@
-//! Bounded local parsers for MOBI, RTF, FB2 and legacy TXT, so chat and the
-//! workspace read them exactly like PDF/EPUB. Pure std, no network, DRM and
+//! Bounded local parsers for MOBI/AZW3/PRC, RTF, FB2, legacy TXT, HTML,
+//! Markdown, DjVu, audio and image metadata, so chat and the workspace
+//! read them exactly like PDF/EPUB. Pure std, no network, DRM and
 //! external XML entities refused. Mirrors shared/domain/document-intake.ts.
 
 #[derive(Debug)]
@@ -49,9 +50,48 @@ fn cp1252(bytes: &[u8]) -> String {
     }).collect()
 }
 
+fn cp1251(bytes: &[u8]) -> String {
+    const HIGH: [char; 64] = [
+        'Ђ', 'Ѓ', '‚', 'ѓ', '„', '…', '†', '‡', '€', '‰', 'Љ', '‹', 'Њ', 'Ќ', 'Ћ', 'Џ',
+        'ђ', '‘', '’', '“', '”', '•', '–', '—', '\u{98}', '™', 'љ', '›', 'њ', 'ќ', 'ћ', 'џ',
+        '\u{a0}', 'Ў', 'ў', 'Ј', '¤', 'Ґ', '¦', '§', 'Ё', '©', 'Є', '«', '¬', '\u{ad}', '®', 'Ї',
+        '°', '±', 'І', 'і', 'ґ', 'µ', '¶', '·', 'ё', '№', 'є', '»', 'ј', 'Ѕ', 'ѕ', 'ї',
+    ];
+    bytes.iter().map(|&b| match b {
+        0x80..=0xbf => HIGH[(b - 0x80) as usize],
+        0xc0..=0xff => char::from_u32(0x410 + (b - 0xc0) as u32).unwrap_or('�'),
+        _ => b as char,
+    }).collect()
+}
+
+/// Decode bytes in a declared legacy encoding (FB2/RTF codepages).
+pub fn decode_declared(bytes: &[u8], encoding: &str) -> String {
+    let enc = encoding.to_ascii_lowercase();
+    if enc.contains("1251") { return cp1251(bytes); }
+    if enc.contains("1252") || enc.contains("8859-1") || enc.contains("latin1") {
+        return cp1252(bytes);
+    }
+    if enc.contains("8859-5") {
+        return bytes.iter().map(|&b| match b {
+            0xb0..=0xff => char::from_u32(0x400 + (b - 0xb0) as u32).unwrap_or('�'),
+            _ => b as char,
+        }).collect();
+    }
+    decode_text(bytes).unwrap_or_else(|_| cp1252(bytes))
+}
+
 pub fn decode_text(bytes: &[u8]) -> Result<String, String> {
     if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
         return Ok(String::from_utf8_lossy(&bytes[3..]).into_owned());
+    }
+    // UTF-32 BOMs must be checked before UTF-16 (FF FE 00 00 shares a prefix).
+    if bytes.starts_with(&[0xff, 0xfe, 0, 0]) || bytes.starts_with(&[0, 0, 0xfe, 0xff]) {
+        let le = bytes[0] == 0xff;
+        return Ok(bytes[4..].chunks_exact(4).filter_map(|c| {
+            let n = if le { u32::from_le_bytes([c[0], c[1], c[2], c[3]]) }
+                else { u32::from_be_bytes([c[0], c[1], c[2], c[3]]) };
+            char::from_u32(n)
+        }).collect());
     }
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         let le = bytes[0] == 0xff;
@@ -130,10 +170,18 @@ pub fn parse_rtf(bytes: &[u8]) -> Result<Parsed, String> {
     const SKIP: &[&str] = &["fonttbl", "colortbl", "stylesheet", "info", "pict", "object",
         "header", "footer", "footnote", "annotation", "generator", "themedata",
         "colorschememapping", "latentstyles", "datastore"];
+    let codepage = raw.find("\\ansicpg").and_then(|at| {
+        let digits: String = raw[at + 8..].chars().take_while(|c| c.is_ascii_digit()).collect();
+        digits.parse::<u32>().ok()
+    }).unwrap_or(1252);
+    let legacy = |byte: u8| -> String {
+        decode_declared(&[byte], &format!("windows-{codepage}"))
+    };
     let chars: Vec<char> = raw.chars().collect();
     let mut out = String::new();
     let mut stack: Vec<(bool, usize)> = Vec::new();
     let (mut skip, mut uc_skip, mut pending) = (false, 1usize, 0usize);
+    let mut pending_high: Option<u32> = None;
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
@@ -143,7 +191,7 @@ pub fn parse_rtf(bytes: &[u8]) -> Result<Parsed, String> {
                 let rest: String = chars[i + 1..].iter().take(24).collect();
                 if rest.starts_with('\'') && rest.len() >= 3 {
                     if let Ok(byte) = u8::from_str_radix(&rest[1..3], 16) {
-                        if !skip && pending == 0 { out.push_str(&cp1252(&[byte])); }
+                        if !skip && pending == 0 { out.push_str(&legacy(byte)); }
                         else if pending > 0 { pending -= 1; }
                     }
                     i += 4;
@@ -168,7 +216,18 @@ pub fn parse_rtf(bytes: &[u8]) -> Result<Parsed, String> {
                         "uc" => uc_skip = arg.max(0) as usize,
                         "u" => {
                             let n = if arg < 0 { arg + 65536 } else { arg };
-                            if let Some(c) = u32::try_from(n).ok().and_then(char::from_u32) { out.push(c); }
+                            // Combine UTF-16 surrogate pairs (astral chars).
+                            if (0xd800..0xdc00).contains(&n) {
+                                pending_high = Some(n as u32);
+                            } else if (0xdc00..0xe000).contains(&n) {
+                                if let Some(high) = pending_high.take() {
+                                    let c = 0x10000 + ((high - 0xd800) << 10) + (n as u32 - 0xdc00);
+                                    if let Some(c) = char::from_u32(c) { out.push(c); }
+                                }
+                            } else {
+                                pending_high = None;
+                                if let Some(c) = u32::try_from(n).ok().and_then(char::from_u32) { out.push(c); }
+                            }
                             pending = uc_skip;
                         }
                         _ => {}
@@ -242,7 +301,17 @@ fn tag_text(xml: &str, tag: &str) -> Option<String> {
 }
 
 pub fn parse_fb2(bytes: &[u8]) -> Result<Parsed, String> {
-    let xml = decode_text(bytes)?;
+    let mut xml = decode_text(bytes)?;
+    if let Some(at) = xml.to_ascii_lowercase().find("encoding=") {
+        let rest = &xml[at + 9..];
+        let quote = rest.chars().next().unwrap_or('"');
+        if let Some(end) = rest[1..].find(quote) {
+            let encoding = rest[1..1 + end].to_string();
+            if !encoding.to_ascii_lowercase().contains("utf") {
+                xml = decode_declared(bytes, &encoding);
+            }
+        }
+    }
     let lower = xml.to_ascii_lowercase();
     if lower.contains("<!entity") || (lower.contains("<!doctype")
         && (lower.contains("system") || lower.contains("public") || lower.contains('['))) {
@@ -374,14 +443,17 @@ fn html_text(html: &str) -> String {
     let mut rest = html;
     let mut rest_lower = lower.as_str();
     loop {
-        let script = rest_lower.find("<script").map(|at| (at, "</script>"));
-        let style = rest_lower.find("<style").map(|at| (at, "</style>"));
-        let next = [script, style].into_iter().flatten().min_by_key(|(at, _)| *at);
+        let next = ["script", "style", "nav", "header", "footer", "aside", "form",
+            "button", "select", "textarea", "iframe", "noscript", "svg", "head"]
+            .iter()
+            .filter_map(|tag| rest_lower.find(&format!("<{tag}"))
+                .map(|at| (at, format!("</{tag}>"))))
+            .min_by_key(|(at, _)| *at);
         match next {
             Some((at, close)) => {
                 cleaned.push_str(&rest[..at]);
                 cleaned.push(' ');
-                match rest_lower[at..].find(close) {
+                match rest_lower[at..].find(close.as_str()) {
                     Some(end) => { rest = &rest[at + end + close.len()..]; rest_lower = &rest_lower[at + end + close.len()..]; }
                     None => break,
                 }
@@ -413,15 +485,21 @@ fn html_text(html: &str) -> String {
 pub fn parse_mobi(bytes: &[u8]) -> Result<Parsed, String> {
     let u16be = |o: usize| u16::from_be_bytes([bytes[o], bytes[o + 1]]) as usize;
     let u32be = |o: usize| u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
-    if bytes.len() < 78 || &bytes[60..68] != b"BOOKMOBI" {
-        return Err("That file is not really MOBI, so it was not read.".into());
+    if bytes.len() >= 4 && &bytes[0..4] == b"CONT" {
+        return Err("This is a KFX/DRM Kindle book, so it cannot be read here. Use a DRM-free MOBI, AZW3 or EPUB copy.".into());
+    }
+    if bytes.len() < 78 || !matches!(&bytes[60..68], b"BOOKMOBI" | b"TEXtREAd") {
+        return Err("That file is not really MOBI/AZW3/PRC, so it was not read.".into());
     }
     let count = u16be(76);
     if count == 0 || count > 10000 || 78 + count * 8 > bytes.len() {
         return Err("This MOBI book is damaged, so it was not read.".into());
     }
     let offsets: Vec<usize> = (0..count).map(|i| u32be(78 + i * 8)).collect();
-    if offsets.iter().any(|o| *o >= bytes.len()) {
+    // Monotonic, in-bounds offsets only: a crafted table must never panic
+    // the slice in `record`.
+    if offsets.iter().any(|o| *o < 78 + count * 8 || *o > bytes.len())
+        || offsets.windows(2).any(|pair| pair[1] < pair[0]) {
         return Err("This MOBI book is damaged, so it was not read.".into());
     }
     let record = |i: usize| &bytes[offsets[i]..if i + 1 < count { offsets[i + 1] } else { bytes.len() }];
@@ -444,6 +522,7 @@ pub fn parse_mobi(bytes: &[u8]) -> Result<Parsed, String> {
         return Err("This MOBI book has too much text. Split it first.".into());
     }
     let (mut title, mut authors, mut utf8, mut extra_flags) = (None, Vec::new(), false, 0usize);
+    let mut kf8_boundary = false;
     if r0.len() >= 132 && &r0[16..20] == b"MOBI" {
         let header_len = u32be(base + 20);
         utf8 = u32be(base + 28) == 65001;
@@ -465,6 +544,7 @@ pub fn parse_mobi(bytes: &[u8]) -> Result<Parsed, String> {
                 match kind {
                     100 if !value.trim().is_empty() => authors.push(value.trim().to_string()),
                     503 if !value.trim().is_empty() => title = Some(value.trim().to_string()),
+                    121 => kf8_boundary = true,
                     _ => {}
                 }
                 at += len;
@@ -519,17 +599,604 @@ pub fn parse_mobi(bytes: &[u8]) -> Result<Parsed, String> {
             None => break,
         }
     }
+    if chapters.is_empty() && kf8_boundary {
+        return Err("This AZW3 book is KF8-only, which AnF cannot read yet. A DRM-free MOBI or EPUB copy will work.".into());
+    }
     finish(title, authors, chapters)
 }
 
 pub fn parse(ext: &str, bytes: &[u8]) -> Result<Parsed, String> {
     match ext {
-        "mobi" | "azw" => parse_mobi(bytes),
+        "mobi" | "azw3" | "azw" | "prc" => parse_mobi(bytes),
         "rtf" => parse_rtf(bytes),
         "fb2" => parse_fb2(bytes),
+        "html" | "htm" | "anfhtml" => parse_html(bytes),
+        "md" | "markdown" => parse_markdown(bytes),
+        "djvu" => parse_djvu(bytes),
+        "m4b" | "mp3" | "m4a" | "ogg" | "opus" | "wav" | "flac" => parse_audio(ext, bytes),
+        "jpg" | "jpeg" | "png" | "webp" => parse_image_meta(ext, bytes),
         _ => parse_txt(bytes),
     }
 }
+
+
+// ── HTML / Markdown / DjVu / audio / image metadata (chat-ask mirror) ──────
+pub fn parse_html(bytes: &[u8]) -> Result<Parsed, String> {
+    let html = decode_text(bytes)?;
+    let lower = html.to_ascii_lowercase();
+    if !["<html", "<body", "<head", "<p", "<div", "<article", "<section", "<h1"]
+        .iter().any(|t| lower.contains(t)) {
+        return Err("That file is not really HTML, so it was not read.".into());
+    }
+    let title = tag_text(&html, "title");
+    let mut authors = Vec::new();
+    if let Some(at) = lower.find("name=\"author\"").or_else(|| lower.find("name='author'")) {
+        let tail = &html[at..];
+        if let Some(c) = tail.to_ascii_lowercase().find("content=") {
+            let rest = &tail[c + 8..];
+            let quote = rest.chars().next().unwrap_or('"');
+            if let Some(end) = rest[1..].find(quote) {
+                let author = entities(&rest[1..1 + end]).trim().to_string();
+                if !author.is_empty() { authors.push(author); }
+            }
+        }
+    }
+    let body = match (lower.find("<body"), lower.rfind("</body>")) {
+        (Some(start), Some(end)) => {
+            let open_end = lower[start..].find('>').map(|e| start + e + 1).unwrap_or(start);
+            &html[open_end..end.max(open_end)]
+        }
+        _ => html.as_str(),
+    };
+    // Split on h1-h3 headings, in order.
+    let body_lower = body.to_ascii_lowercase();
+    let mut cuts: Vec<usize> = vec![0];
+    for tag in ["<h1", "<h2", "<h3"] {
+        let mut at = 0;
+        while let Some(found) = body_lower[at..].find(tag) {
+            cuts.push(at + found);
+            at += found + 3;
+        }
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut chapters = Vec::new();
+    for (i, start) in cuts.iter().enumerate() {
+        let end = cuts.get(i + 1).copied().unwrap_or(body.len());
+        let part = &body[*start..end];
+        let text = html_text(part);
+        if text.is_empty() { continue; }
+        let heading = ["h1", "h2", "h3"].iter().find_map(|t| tag_text(part, t));
+        chapters.push((heading.unwrap_or_else(|| "Main".into()), text));
+    }
+    finish(title, authors, chapters)
+}
+
+pub fn parse_markdown(bytes: &[u8]) -> Result<Parsed, String> {
+    let raw = decode_text(bytes)?.replace('\0', "");
+    let (mut title, mut authors, mut text) = (None, Vec::new(), raw.as_str());
+    if let Some(rest) = raw.strip_prefix("---\n").or_else(|| raw.strip_prefix("---\r\n")) {
+        if let Some(end) = rest.find("\n---") {
+            for line in rest[..end].lines() {
+                if let Some(value) = line.strip_prefix("title:") {
+                    title = Some(value.trim().trim_matches(['"', '\'']).to_string());
+                }
+                if let Some(value) = line.strip_prefix("author:") {
+                    authors.push(value.trim().trim_matches(['"', '\'']).to_string());
+                }
+            }
+            text = &rest[end + 4..];
+        }
+    }
+    if title.is_none() {
+        title = text.lines().find_map(|l| l.strip_prefix("# ").map(|t| t.trim().to_string()));
+    }
+    finish(title, authors, split_chapters(text))
+}
+
+pub fn parse_djvu(bytes: &[u8]) -> Result<Parsed, String> {
+    if bytes.len() < 16 || &bytes[0..4] != b"AT&T" || &bytes[4..8] != b"FORM"
+        || !matches!(&bytes[12..16], b"DJVU" | b"DJVM" | b"DJVI") {
+        return Err("That file is not really DjVu, so it was not read.".into());
+    }
+    let u32be = |o: usize| u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
+    let (mut width, mut height, mut pages) = (0usize, 0usize, 0usize);
+    let (mut title, mut authors, mut texts) = (None, Vec::new(), Vec::new());
+    fn walk(bytes: &[u8], start: usize, end: usize, depth: usize,
+        width: &mut usize, height: &mut usize, pages: &mut usize,
+        title: &mut Option<String>, authors: &mut Vec<String>, texts: &mut Vec<String>) {
+        let u32be = |o: usize| u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
+        let mut at = start;
+        while at + 8 <= end && at + 8 <= bytes.len() {
+            let id = &bytes[at..at + 4];
+            let size = u32be(at + 4);
+            let body = at + 8;
+            if size > bytes.len() || body + size > bytes.len() + 1 { break; }
+            let body_end = (body + size).min(bytes.len());
+            if id == b"FORM" && depth < 4 {
+                if &bytes[body..body + 4.min(size)] == b"DJVU" { *pages += 1; }
+                walk(bytes, body + 4, body_end, depth + 1, width, height, pages, title, authors, texts);
+            } else if id == b"INFO" && size >= 10 {
+                *width = u16::from_be_bytes([bytes[body], bytes[body + 1]]) as usize;
+                *height = u16::from_be_bytes([bytes[body + 2], bytes[body + 3]]) as usize;
+            } else if id == b"TXTa" {
+                let raw = cp1252(&bytes[body..body_end]);
+                let runs: Vec<&str> = raw.split(|c: char| !(c.is_ascii_graphic() || c == ' '))
+                    .filter(|r| r.trim().len() >= 4).collect();
+                let text = runs.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+                if !text.is_empty() { texts.push(text); }
+            } else if id == b"ANTa" {
+                let raw = cp1252(&bytes[body..body_end]);
+                for (key, slot) in [("(title \"", 0), ("(author \"", 1)] {
+                    if let Some(at) = raw.find(key) {
+                        if let Some(end) = raw[at + key.len()..].find('"') {
+                            let value = raw[at + key.len()..at + key.len() + end].to_string();
+                            if slot == 0 { *title = Some(value); } else { authors.push(value); }
+                        }
+                    }
+                }
+            }
+            at = body + size + (size % 2);
+        }
+    }
+    walk(bytes, 4, bytes.len(), 0, &mut width, &mut height, &mut pages,
+        &mut title, &mut authors, &mut texts);
+    if pages == 0 { pages = 1; }
+    let _ = u32be;
+    let text = if texts.join("").trim().is_empty() {
+        format!("DjVu document, {pages} page{}{}. No plain text layer was extracted, so there is no text to ask about yet. Metadata only; no OCR run.",
+            if pages == 1 { "" } else { "s" },
+            if width > 0 { format!(", {width}×{height}") } else { String::new() })
+    } else { texts.join("\n\n") };
+    finish(title, authors, vec![("DjVu".into(), text)])
+}
+
+fn format_duration(seconds: f64) -> String {
+    let total = seconds.round() as u64;
+    if total >= 3600 { format!("{}h {:02}m", total / 3600, (total % 3600) / 60) }
+    else { format!("{}m {:02}s", total / 60, total % 60) }
+}
+
+struct AudioMeta {
+    title: Option<String>, authors: Vec<String>, album: Option<String>,
+    duration: Option<f64>, chapters: Vec<(String, String)>,
+}
+impl AudioMeta {
+    fn new() -> Self {
+        AudioMeta { title: None, authors: vec![], album: None, duration: None, chapters: vec![] }
+    }
+    fn finish(self, format: &str) -> Result<Parsed, String> {
+        let mut lines = vec![format!("Title: {}", self.title.clone().unwrap_or_default())];
+        if !self.authors.is_empty() { lines.push(format!("Artist/Author: {}", self.authors.join(", "))); }
+        if let Some(album) = &self.album { lines.push(format!("Album: {album}")); }
+        if let Some(duration) = self.duration {
+            lines.push(format!("Duration: {}", format_duration(duration)));
+        }
+        if self.chapters.len() > 1 {
+            lines.push(format!("Chapters:\n{}", self.chapters.iter()
+                .map(|(t, _)| format!("- {t}")).collect::<Vec<_>>().join("\n")));
+        }
+        lines.push("Audio itself stays on this device. No transcript is included; transcription runs only through the local transcription engine when it is installed. Metadata/chapters only; no transcript yet.".into());
+        let _ = format;
+        let chapters = if self.chapters.len() > 1 {
+            let mut chapters = self.chapters;
+            chapters[0].1 = lines.join("\n");
+            chapters
+        } else {
+            vec![("Audio".into(), lines.join("\n"))]
+        };
+        finish(self.title, self.authors, chapters)
+    }
+}
+
+fn audio_id3(bytes: &[u8]) -> AudioMeta {
+    let mut meta = AudioMeta::new();
+    if bytes.len() < 10 || &bytes[0..3] != b"ID3" { return meta; }
+    let major = bytes[3];
+    let size = (((bytes[6] & 0x7f) as usize) << 21) | (((bytes[7] & 0x7f) as usize) << 14)
+        | (((bytes[8] & 0x7f) as usize) << 7) | (bytes[9] & 0x7f) as usize;
+    let end = (10 + size).min(bytes.len());
+    let decode = |data: &[u8]| -> String {
+        if data.is_empty() { return String::new(); }
+        let body = &data[1..];
+        let text = match data[0] {
+            1 | 2 => {
+                let units: Vec<u16> = body.chunks_exact(2)
+                    .map(|c| if data[0] == 1 { u16::from_le_bytes([c[0], c[1]]) }
+                        else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+                String::from_utf16_lossy(&units)
+            }
+            3 => String::from_utf8_lossy(body).into_owned(),
+            _ => cp1252(body),
+        };
+        text.replace('\0', "").trim().to_string()
+    };
+    let mut at = 10;
+    while at + 10 <= end {
+        let id = &bytes[at..at + 4];
+        if !id.iter().all(|b| b.is_ascii_alphanumeric()) { break; }
+        let frame_size = if major == 4 {
+            (((bytes[at + 4] & 0x7f) as usize) << 21) | (((bytes[at + 5] & 0x7f) as usize) << 14)
+                | (((bytes[at + 6] & 0x7f) as usize) << 7) | (bytes[at + 7] & 0x7f) as usize
+        } else {
+            u32::from_be_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]) as usize
+        };
+        if frame_size == 0 || at + 10 + frame_size > end + 10 { break; }
+        let data = &bytes[at + 10..(at + 10 + frame_size).min(end)];
+        match id {
+            b"TIT2" => meta.title = Some(decode(data)),
+            b"TPE1" | b"TPE2" => meta.authors = vec![decode(data)],
+            b"TALB" => meta.album = Some(decode(data)),
+            b"TLEN" => meta.duration = decode(data).parse::<f64>().ok().map(|ms| ms / 1000.0),
+            b"CHAP" => {
+                if let Some(nul) = data.iter().position(|b| *b == 0) {
+                    let p = nul + 1;
+                    if p + 16 <= data.len() {
+                        let start_ms = u32::from_be_bytes([data[p], data[p + 1], data[p + 2], data[p + 3]]);
+                        let sub = &data[p + 16..];
+                        let title = if sub.len() > 10 && &sub[0..4] == b"TIT2" {
+                            decode(&sub[10..])
+                        } else { format!("Chapter {}", meta.chapters.len() + 1) };
+                        let label = format!("{} {title}", format_duration(start_ms as f64 / 1000.0));
+                        meta.chapters.push((label, title));
+                    }
+                }
+            }
+            _ => {}
+        }
+        at += 10 + frame_size;
+    }
+    meta
+}
+
+fn audio_mp4(bytes: &[u8]) -> Result<AudioMeta, String> {
+    let mut meta = AudioMeta::new();
+    if bytes.len() < 12 || &bytes[4..8] != b"ftyp" {
+        return Err("That file is not really M4A/M4B audio, so it was not read.".into());
+    }
+    let brand = &bytes[8..12];
+    if brand == b"M4P " {
+        return Err("This audiobook is DRM-protected, so it cannot be read here. Use a DRM-free copy.".into());
+    }
+    if !matches!(brand, b"M4A " | b"M4B " | b"mp42" | b"mp41" | b"isom" | b"iso2" | b"dash") {
+        return Err("That MP4 brand is not supported audio here.".into());
+    }
+    fn walk(bytes: &[u8], start: usize, end: usize, depth: usize, meta: &mut AudioMeta)
+        -> Result<(), String> {
+        let u32be = |o: usize| u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
+        let mut at = start;
+        while at + 8 <= end && at + 8 <= bytes.len() {
+            let mut size = u32be(at);
+            let kind = &bytes[at + 4..at + 8];
+            let mut header = 8;
+            if size == 1 {
+                if at + 16 > bytes.len() { break; }
+                size = u64::from_be_bytes(bytes[at + 8..at + 16].try_into().unwrap()) as usize;
+                header = 16;
+            } else if size == 0 {
+                size = end - at;
+            }
+            if size < header || at + size > bytes.len() + header { break; }
+            let body = at + header;
+            let body_end = (at + size).min(bytes.len());
+            match kind {
+                b"sinf" | b"schi" => {
+                    return Err("This audiobook is DRM-protected, so it cannot be read here. Use a DRM-free copy.".into());
+                }
+                b"mvhd" if body + 20 <= body_end => {
+                    let version = bytes[body];
+                    let (timescale, duration) = if version == 1 {
+                        (u32be(body + 20) as u64,
+                         u64::from_be_bytes(bytes[body + 24..body + 32].try_into().unwrap_or([0; 8])))
+                    } else {
+                        (u32be(body + 12) as u64, u32be(body + 16) as u64)
+                    };
+                    if timescale > 0 && duration > 0 {
+                        meta.duration = Some(duration as f64 / timescale as f64);
+                    }
+                }
+                b"chpl" if body + 9 <= body_end => {
+                    let mut p = body + 5;
+                    let count = u32be(p) as usize;
+                    p += 4;
+                    for i in 0..count.min(1000) {
+                        if p + 9 > body_end { break; }
+                        let start = u64::from_be_bytes(bytes[p..p + 8].try_into().unwrap());
+                        p += 8;
+                        let len = bytes[p] as usize;
+                        p += 1;
+                        let title = String::from_utf8_lossy(
+                            &bytes[p..(p + len).min(body_end)]).into_owned();
+                        p += len;
+                        let title = if title.is_empty() { format!("Chapter {}", i + 1) } else { title };
+                        let label = format!("{} {title}",
+                            format_duration(start as f64 / 10_000_000.0));
+                        meta.chapters.push((label, title));
+                    }
+                }
+                _ if kind == b"\xa9nam" || kind == b"\xa9ART" || kind == b"aART" || kind == b"\xa9alb" => {
+                    let mut p = body;
+                    while p + 8 <= body_end {
+                        let inner = u32be(p);
+                        if inner < 8 || p + inner > body_end + 8 { break; }
+                        if &bytes[p + 4..p + 8] == b"data" && p + 16 <= body_end {
+                            let value = String::from_utf8_lossy(
+                                &bytes[p + 16..(p + inner).min(body_end)])
+                                .replace('\0', "").trim().to_string();
+                            match kind {
+                                b"\xa9nam" => meta.title = Some(value),
+                                b"\xa9alb" => meta.album = Some(value),
+                                _ => meta.authors = vec![value],
+                            }
+                        }
+                        p += inner;
+                    }
+                }
+                b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"udta" | b"ilst"
+                    if depth < 6 => walk(bytes, body, body_end, depth + 1, meta)?,
+                b"meta" if depth < 6 => walk(bytes, body + 4, body_end, depth + 1, meta)?,
+                _ => {}
+            }
+            at += size;
+        }
+        Ok(())
+    }
+    walk(bytes, 0, bytes.len(), 0, &mut meta)?;
+    Ok(meta)
+}
+
+fn audio_ogg(bytes: &[u8]) -> Result<AudioMeta, String> {
+    let mut meta = AudioMeta::new();
+    if bytes.len() < 4 || &bytes[0..4] != b"OggS" {
+        return Err("That file is not really OGG/OPUS audio, so it was not read.".into());
+    }
+    let (mut sample_rate, mut last_granule) = (0u32, 0i64);
+    let mut at = 0;
+    let mut packets = 0;
+    while at + 27 <= bytes.len() && packets < 4 && &bytes[at..at + 4] == b"OggS" {
+        let granule = i64::from_le_bytes(bytes[at + 6..at + 14].try_into().unwrap());
+        if granule > 0 { last_granule = granule; }
+        let segments = bytes[at + 26] as usize;
+        let size: usize = bytes[at + 27..at + 27 + segments].iter().map(|b| *b as usize).sum();
+        let packet_start = at + 27 + segments;
+        let packet = &bytes[packet_start..(packet_start + size).min(bytes.len())];
+        if packet.starts_with(b"\x01vorbis") && packet.len() >= 16 {
+            sample_rate = u32::from_le_bytes(packet[12..16].try_into().unwrap());
+        } else if packet.starts_with(b"OpusHead") {
+            sample_rate = 48000;
+        } else if packet.starts_with(b"\x03vorbis") || packet.starts_with(b"OpusTags") {
+            let comments = String::from_utf8_lossy(packet).into_owned();
+            for key in ["TITLE=", "ARTIST=", "ALBUM="] {
+                if let Some(found) = comments.to_ascii_uppercase().find(key) {
+                    let value = comments[found + key.len()..]
+                        .split(['\0', '\n']).next().unwrap_or("").trim().to_string();
+                    match key {
+                        "TITLE=" => meta.title = Some(value),
+                        "ARTIST=" => meta.authors = vec![value],
+                        _ => meta.album = Some(value),
+                    }
+                }
+            }
+        }
+        packets += 1;
+        at = packet_start + size;
+    }
+    let tail = bytes.len().saturating_sub(65536);
+    let mut i = bytes.len().saturating_sub(27);
+    while i >= tail {
+        if &bytes[i..i + 4] == b"OggS" {
+            let granule = i64::from_le_bytes(bytes[i + 6..i + 14].try_into().unwrap());
+            if granule > last_granule { last_granule = granule; }
+            break;
+        }
+        if i == 0 { break; }
+        i -= 1;
+    }
+    if sample_rate > 0 && last_granule > 0 {
+        meta.duration = Some(last_granule as f64 / sample_rate as f64);
+    }
+    Ok(meta)
+}
+
+fn audio_wav(bytes: &[u8]) -> Result<AudioMeta, String> {
+    let mut meta = AudioMeta::new();
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("That file is not really WAV audio, so it was not read.".into());
+    }
+    let u32le = |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
+    let (mut byte_rate, mut data_bytes) = (0usize, 0usize);
+    let mut at = 12;
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32le(at + 4);
+        let body = at + 8;
+        if id == b"fmt " && size >= 16 && body + 12 <= bytes.len() {
+            byte_rate = u32le(body + 8);
+        } else if id == b"data" {
+            data_bytes = size.min(bytes.len().saturating_sub(body));
+        } else if id == b"LIST" && body + 4 <= bytes.len() && &bytes[body..body + 4] == b"INFO" {
+            let mut p = body + 4;
+            while p + 8 <= body + size && p + 8 <= bytes.len() {
+                let sub = &bytes[p..p + 4];
+                let sub_size = u32le(p + 4);
+                let value = cp1252(&bytes[p + 8..(p + 8 + sub_size).min(bytes.len())])
+                    .replace('\0', "").trim().to_string();
+                match sub {
+                    b"INAM" => meta.title = Some(value),
+                    b"IART" => meta.authors = vec![value],
+                    b"IPRD" => meta.album = Some(value),
+                    _ => {}
+                }
+                p += 8 + sub_size + (sub_size % 2);
+            }
+        }
+        if size > bytes.len() { break; }
+        at = body + size + (size % 2);
+    }
+    if byte_rate > 0 && data_bytes > 0 {
+        meta.duration = Some(data_bytes as f64 / byte_rate as f64);
+    }
+    Ok(meta)
+}
+
+fn audio_flac(bytes: &[u8]) -> Result<AudioMeta, String> {
+    let mut meta = AudioMeta::new();
+    if bytes.len() < 4 || &bytes[0..4] != b"fLaC" {
+        return Err("That file is not really FLAC audio, so it was not read.".into());
+    }
+    let mut at = 4;
+    while at + 4 <= bytes.len() {
+        let last = bytes[at] & 0x80 != 0;
+        let kind = bytes[at] & 0x7f;
+        let size = ((bytes[at + 1] as usize) << 16) | ((bytes[at + 2] as usize) << 8)
+            | bytes[at + 3] as usize;
+        let body = at + 4;
+        if body + size > bytes.len() { break; }
+        if kind == 0 && size >= 18 {
+            let sample_rate = ((bytes[body + 10] as u32) << 12)
+                | ((bytes[body + 11] as u32) << 4) | (bytes[body + 12] as u32 >> 4);
+            let packed = u64::from_be_bytes(bytes[body + 10..body + 18].try_into().unwrap());
+            let total = packed & 0xf_ffff_ffff;
+            if sample_rate > 0 && total > 0 {
+                meta.duration = Some(total as f64 / sample_rate as f64);
+            }
+        } else if kind == 4 {
+            let comments = String::from_utf8_lossy(&bytes[body..body + size]).into_owned();
+            for key in ["TITLE=", "ARTIST=", "ALBUM="] {
+                if let Some(found) = comments.to_ascii_uppercase().find(key) {
+                    let value = comments[found + key.len()..]
+                        .split(['\0', '\n']).next().unwrap_or("").trim().to_string();
+                    match key {
+                        "TITLE=" => meta.title = Some(value),
+                        "ARTIST=" => meta.authors = vec![value],
+                        _ => meta.album = Some(value),
+                    }
+                }
+            }
+        }
+        at = body + size;
+        if last { break; }
+    }
+    Ok(meta)
+}
+
+pub fn parse_audio(ext: &str, bytes: &[u8]) -> Result<Parsed, String> {
+    let meta = match ext {
+        "mp3" => {
+            let meta = audio_id3(bytes);
+            if meta.title.is_none() && meta.duration.is_none()
+                && !(bytes.len() > 1 && bytes[0] == 0xff && bytes[1] & 0xe0 == 0xe0) {
+                return Err("That file is not really MP3 audio, so it was not read.".into());
+            }
+            meta
+        }
+        "m4a" | "m4b" => audio_mp4(bytes)?,
+        "ogg" | "opus" => audio_ogg(bytes)?,
+        "wav" => audio_wav(bytes)?,
+        _ => audio_flac(bytes)?,
+    };
+    meta.finish(ext)
+}
+
+pub fn parse_image_meta(ext: &str, bytes: &[u8]) -> Result<Parsed, String> {
+    let (mut width, mut height) = (0usize, 0usize);
+    let (mut title, mut authors) = (None, Vec::new());
+    let u32be = |o: usize| u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
+    let u32le = |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
+    match ext {
+        "png" => {
+            if bytes.len() < 8 || &bytes[1..4] != b"PNG" {
+                return Err("That file is not really PNG, so it was not read.".into());
+            }
+            let mut at = 8;
+            while at + 12 <= bytes.len() {
+                let size = u32be(at);
+                let kind = &bytes[at + 4..at + 8];
+                let body = at + 8;
+                if body + size > bytes.len() { break; }
+                if kind == b"IHDR" && size >= 8 {
+                    width = u32be(body);
+                    height = u32be(body + 4);
+                } else if kind == b"tEXt" {
+                    let chunk = &bytes[body..body + size];
+                    if let Some(nul) = chunk.iter().position(|b| *b == 0) {
+                        let key = cp1252(&chunk[..nul]);
+                        let value = cp1252(&chunk[nul + 1..]).trim().to_string();
+                        if key.eq_ignore_ascii_case("title") { title = Some(value); }
+                        else if key.eq_ignore_ascii_case("author") { authors.push(value); }
+                    }
+                }
+                at = body + size + 4;
+                if kind == b"IEND" { break; }
+            }
+        }
+        "jpg" | "jpeg" => {
+            if bytes.len() < 2 || bytes[0] != 0xff || bytes[1] != 0xd8 {
+                return Err("That file is not really JPEG, so it was not read.".into());
+            }
+            let mut at = 2;
+            while at + 4 <= bytes.len() {
+                if bytes[at] != 0xff { break; }
+                let marker = bytes[at + 1];
+                if marker == 0xd9 || marker == 0xda { break; }
+                let size = u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]) as usize;
+                if size < 2 || at + 2 + size > bytes.len() + 2 { break; }
+                let body = at + 4;
+                if matches!(marker, 0xc0 | 0xc1 | 0xc2) && size >= 7 {
+                    height = u16::from_be_bytes([bytes[body + 1], bytes[body + 2]]) as usize;
+                    width = u16::from_be_bytes([bytes[body + 3], bytes[body + 4]]) as usize;
+                } else if marker == 0xfe {
+                    title = Some(cp1252(&bytes[body..(at + 2 + size).min(bytes.len())])
+                        .replace('\0', "").trim().to_string());
+                }
+                at += 2 + size;
+            }
+        }
+        _ => {
+            if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+                return Err("That file is not really WebP, so it was not read.".into());
+            }
+            let mut at = 12;
+            while at + 8 <= bytes.len() {
+                let kind = &bytes[at..at + 4];
+                let size = u32le(at + 4);
+                let body = at + 8;
+                if body + size > bytes.len() { break; }
+                match kind {
+                    b"VP8X" if size >= 10 => {
+                        width = 1 + (bytes[body + 4] as usize
+                            | (bytes[body + 5] as usize) << 8 | (bytes[body + 6] as usize) << 16);
+                        height = 1 + (bytes[body + 7] as usize
+                            | (bytes[body + 8] as usize) << 8 | (bytes[body + 9] as usize) << 16);
+                    }
+                    b"VP8 " if size >= 10 => {
+                        width = (u16::from_le_bytes([bytes[body + 6], bytes[body + 7]]) & 0x3fff) as usize;
+                        height = (u16::from_le_bytes([bytes[body + 8], bytes[body + 9]]) & 0x3fff) as usize;
+                    }
+                    b"VP8L" if size >= 5 => {
+                        let bits = u32le(body + 1);
+                        width = 1 + (bits & 0x3fff);
+                        height = 1 + ((bits >> 14) & 0x3fff);
+                    }
+                    b"XMP " => {
+                        let xmp = String::from_utf8_lossy(
+                            &bytes[body..body + size.min(65536)]).into_owned();
+                        title = tag_text(&xmp, "title").or(title);
+                        if let Some(creator) = tag_text(&xmp, "creator") { authors.push(creator); }
+                    }
+                    _ => {}
+                }
+                at = body + size + (size % 2);
+            }
+        }
+    }
+    if width == 0 || height == 0 {
+        return Err("That image is damaged, so it was not read.".into());
+    }
+    let text = format!("Image dimensions: {width}×{height}. Preview and metadata only; no OCR text is included in this receipt.");
+    finish(title, authors, vec![("Image".into(), text)])
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -598,5 +1265,105 @@ mod tests {
             .unwrap_err().contains("external"));
         let legacy = parse_txt(&[b'C', b'a', b'f', 0xe9]).unwrap();
         assert!(legacy.text.contains("Café"));
+    }
+
+    #[test]
+    fn mobi_non_monotonic_offsets_do_not_panic() {
+        let mut bytes = mobi(0, 1);
+        // Second record offset points backwards into the header.
+        bytes[86..90].copy_from_slice(&10u32.to_be_bytes());
+        assert!(parse_mobi(&bytes).unwrap_err().contains("damaged"));
+        let mut kfx = b"CONT".to_vec();
+        kfx.resize(100, 0);
+        assert!(parse_mobi(&kfx).unwrap_err().contains("KFX"));
+    }
+
+    #[test]
+    fn legacy_encodings_cp1251_ansicpg_utf32() {
+        // Привет in windows-1251.
+        let privet: [u8; 6] = [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2];
+        let mut fb2 = b"<?xml version=\"1.0\" encoding=\"windows-1251\"?><FictionBook><description><title-info><book-title>".to_vec();
+        fb2.extend_from_slice(&privet);
+        fb2.extend_from_slice(b"</book-title></title-info></description><body><section><p>");
+        fb2.extend_from_slice(&privet);
+        fb2.extend_from_slice(b"</p></section></body></FictionBook>");
+        assert!(parse_fb2(&fb2).unwrap().text.contains("Привет"));
+        let rtf = parse_rtf(br"{\rtf1\ansi\ansicpg1251 Caf\'cf\'f0\'e8\'e2\'e5\'f2\par}").unwrap();
+        assert!(rtf.text.contains("Привет"), "{}", rtf.text);
+        let mut utf32 = vec![0xff, 0xfe, 0, 0];
+        for c in "Café title\nBody".chars() {
+            utf32.extend_from_slice(&(c as u32).to_le_bytes());
+        }
+        assert!(parse_txt(&utf32).unwrap().text.contains("Café"));
+        // RTF surrogate pair: U+1F600 as \u-10179?\u-8704?
+        let emoji = parse_rtf(br"{\rtf1\ansi \u-10179?\u-8704?\par}").unwrap();
+        assert!(emoji.text.contains('\u{1f600}'), "{}", emoji.text);
+    }
+
+    #[test]
+    fn html_markdown_djvu_audio_image() {
+        let html = parse_html(b"<html><head><title>T</title><meta name=\"author\" content=\"A\"></head><body><nav>Menu</nav><h1>One</h1><p>Hello.</p><script>x()</script></body></html>").unwrap();
+        assert_eq!(html.title.as_deref(), Some("T"));
+        assert!(html.text.contains("Hello.") && !html.text.contains("Menu"));
+        let md = parse_markdown(b"---\ntitle: MD Title\nauthor: Md Author\n---\n# One\nHello.").unwrap();
+        assert_eq!(md.title.as_deref(), Some("MD Title"));
+        // Minimal DjVu: AT&TFORM + DJVU + INFO + TXTa.
+        let mut djvu = Vec::new();
+        let info = [0x04, 0xb0, 0x06, 0x40, 0, 0, 0, 0, 0, 0];
+        let text = b"\0\0\x15Hello djvu text layer";
+        let mut form = b"DJVU".to_vec();
+        form.extend_from_slice(b"INFO");
+        form.extend_from_slice(&(info.len() as u32).to_be_bytes());
+        form.extend_from_slice(&info);
+        form.extend_from_slice(b"TXTa");
+        form.extend_from_slice(&(text.len() as u32).to_be_bytes());
+        form.extend_from_slice(text);
+        djvu.extend_from_slice(b"AT&TFORM");
+        djvu.extend_from_slice(&(form.len() as u32).to_be_bytes());
+        djvu.extend_from_slice(&form);
+        assert!(parse_djvu(&djvu).unwrap().text.contains("Hello djvu"));
+        // WAV: fmt + LIST INFO + data.
+        let mut wav = Vec::new();
+        let chunk = |id: &[u8; 4], data: &[u8]| {
+            let mut out = id.to_vec();
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(data);
+            if data.len() % 2 == 1 { out.push(0); }
+            out
+        };
+        let mut fmt = vec![1, 0, 1, 0];
+        fmt.extend_from_slice(&8000u32.to_le_bytes());
+        fmt.extend_from_slice(&16000u32.to_le_bytes());
+        fmt.extend_from_slice(&[2, 0, 16, 0]);
+        let mut info = b"INFO".to_vec();
+        info.extend_from_slice(&chunk(b"INAM", b"Rust WAV\0"));
+        let mut body = b"WAVE".to_vec();
+        body.extend_from_slice(&chunk(b"fmt ", &fmt));
+        body.extend_from_slice(&chunk(b"LIST", &info));
+        body.extend_from_slice(&chunk(b"data", &vec![0u8; 16000 * 30]));
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&body);
+        let parsed = parse_audio("wav", &wav).unwrap();
+        assert_eq!(parsed.title.as_deref(), Some("Rust WAV"));
+        assert!(parsed.text.contains("0m 30s"), "{}", parsed.text);
+        // PNG IHDR + tEXt.
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        let png_chunk = |kind: &[u8; 4], data: &[u8]| {
+            let mut out = (data.len() as u32).to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(data);
+            out.extend_from_slice(&[0, 0, 0, 0]);
+            out
+        };
+        let mut ihdr = 640u32.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&480u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        png.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+        png.extend_from_slice(&png_chunk(b"tEXt", b"Title\0Rust PNG"));
+        png.extend_from_slice(&png_chunk(b"IEND", &[]));
+        let image = parse_image_meta("png", &png).unwrap();
+        assert_eq!(image.title.as_deref(), Some("Rust PNG"));
+        assert!(image.text.contains("640×480"));
     }
 }

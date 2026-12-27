@@ -24,7 +24,7 @@ const TEXT_EXTS: &[&str] = &[
     "txt", "md", "markdown", "csv", "json", "log", "js", "ts", "tsx", "jsx", "py", "rs",
     "html", "css", "java", "c", "cpp", "h", "sql", "yaml", "yml",
 ];
-const AUDIO_EXTS: &[&str] = &["mp3", "wav", "m4a", "ogg", "flac", "aac", "webm"];
+const AUDIO_EXTS: &[&str] = &["mp3", "wav", "m4a", "m4b", "ogg", "opus", "flac", "aac", "webm"];
 
 pub(crate) fn extension_of(name: &str) -> String {
     Path::new(name)
@@ -35,8 +35,12 @@ pub(crate) fn extension_of(name: &str) -> String {
 
 /// Types the document reader may open. Audio and everything else stay out.
 pub(crate) fn is_document_ext(ext: &str) -> bool {
-    matches!(ext, "pdf" | "epub" | "docx" | "png" | "jpg" | "jpeg" | "mobi" | "azw" | "rtf" | "fb2")
-        || TEXT_EXTS.contains(&ext)
+    matches!(
+        ext,
+        "pdf" | "epub" | "docx" | "odt" | "png" | "jpg" | "jpeg" | "webp" | "mobi" | "azw3"
+            | "azw" | "prc" | "rtf" | "fb2" | "cbz" | "djvu" | "zip" | "anfhtml"
+    ) || TEXT_EXTS.contains(&ext)
+        || AUDIO_EXTS.contains(&ext)
 }
 
 /// Magic-byte check on the first bytes. Text has no magic, so it must simply
@@ -48,9 +52,14 @@ pub(crate) fn content_matches(ext: &str, head: &[u8]) -> bool {
         "pdf" => head.windows(5).any(|w| w == b"%PDF-"),
         "png" => starts(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]),
         "jpg" | "jpeg" => starts(&[0xff, 0xd8, 0xff]),
-        "epub" | "docx" => starts(b"PK\x03\x04"),
+        "webp" => head.len() >= 12 && starts(b"RIFF") && &head[8..12] == b"WEBP",
+        "epub" | "docx" | "odt" | "cbz" | "zip" => starts(b"PK\x03\x04"),
+        "djvu" => head.len() >= 16 && starts(b"AT&TFORM")
+            && matches!(&head[12..16], b"DJVU" | b"DJVM" | b"DJVI"),
         // PalmDB type/creator at offset 60; RTF and FB2 have text signatures.
-        "mobi" | "azw" => head.len() >= 68 && &head[60..68] == b"BOOKMOBI",
+        "mobi" | "azw3" | "azw" | "prc" => {
+            head.len() >= 68 && matches!(&head[60..68], b"BOOKMOBI" | b"TEXtREAd")
+        }
         "rtf" => head.windows(5).take(64).any(|w| w == b"{\\rtf"),
         "fb2" => {
             let text = String::from_utf8_lossy(head).to_ascii_lowercase();
@@ -58,12 +67,12 @@ pub(crate) fn content_matches(ext: &str, head: &[u8]) -> bool {
         }
         "mp3" => starts(b"ID3") || (head.len() > 1 && head[0] == 0xff && head[1] & 0xe0 == 0xe0),
         "wav" => head.len() >= 12 && starts(b"RIFF") && &head[8..12] == b"WAVE",
-        "m4a" => head.len() >= 8 && &head[4..8] == b"ftyp",
-        "ogg" => starts(b"OggS"),
+        "m4a" | "m4b" => head.len() >= 8 && &head[4..8] == b"ftyp",
+        "ogg" | "opus" => starts(b"OggS"),
         "flac" => starts(b"fLaC"),
         "aac" => starts(b"ID3") || (head.len() > 1 && head[0] == 0xff && head[1] & 0xf6 == 0xf0),
         "webm" => starts(&[0x1a, 0x45, 0xdf, 0xa3]),
-        _ if TEXT_EXTS.contains(&ext) => {
+        _ if TEXT_EXTS.contains(&ext) || ext == "anfhtml" => {
             (starts(&[0xff, 0xfe]) || starts(&[0xfe, 0xff])
                 || !head.contains(&0))
                 && !starts(b"MZ")
@@ -84,7 +93,7 @@ fn check_upload(ext: &str, head: &[u8], size: u64) -> Result<&'static str, Strin
     let audio = AUDIO_EXTS.contains(&ext);
     if !audio && !is_document_ext(ext) {
         return Err(
-            "That file type can't be dropped. PDF, MOBI, TXT, EPUB, RTF, FB2, images, code and audio can."
+            "That file type can't be dropped. Books, documents, ZIP archives, images, code and audio can."
                 .into(),
         );
     }
@@ -102,13 +111,23 @@ fn check_upload(ext: &str, head: &[u8], size: u64) -> Result<&'static str, Strin
         "pdf" => "pdf",
         "epub" => "epub",
         "docx" => "docx",
+        "odt" => "odt",
+        "cbz" => "cbz",
+        "djvu" => "djvu",
+        "zip" => "zip",
         "mobi" => "mobi",
+        "azw3" => "azw3",
         "azw" => "azw",
+        "prc" => "prc",
         "rtf" => "rtf",
         "fb2" => "fb2",
         "png" => "png",
         "jpg" => "jpg",
         "jpeg" => "jpeg",
+        "webp" => "webp",
+        // HTML is stored under an inert extension: a dropped page must
+        // never run by double-click, but the reader still parses it.
+        "html" | "htm" | "anfhtml" => "anfhtml",
         "md" | "markdown" => "md",
         "csv" => "csv",
         "json" => "json",
@@ -116,7 +135,9 @@ fn check_upload(ext: &str, head: &[u8], size: u64) -> Result<&'static str, Strin
         "mp3" => "mp3",
         "wav" => "wav",
         "m4a" => "m4a",
+        "m4b" => "m4b",
         "ogg" => "ogg",
+        "opus" => "opus",
         "flac" => "flac",
         "aac" => "aac",
         "webm" => "webm",

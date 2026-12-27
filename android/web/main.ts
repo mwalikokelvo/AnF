@@ -87,17 +87,28 @@ function paintModes(){for(const b of modeRail.querySelectorAll('button'))b.setAt
 function show(id:string){const leavingHome=active==='home'&&id!=='home';const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
 function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';nav.append(b);paintModes();}
 for(const id of ['read','ask','listen'] as const){const tab=h('button',{type:'button',role:'tab',text:modeLabels[id],'data-mode':id,'aria-selected':id==='read'?'true':'false'});tab.addEventListener('click',()=>show(id==='read'?'documents':id==='ask'?'chat':'music'));modeRail.append(tab);}
-const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.txt,.epub,.rtf,.fb2,.docx,.md,.csv,.json,.log','aria-label':'Choose PDF, MOBI, TXT, EPUB, RTF or FB2 documents'});
+const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.azw3,.azw,.prc,.txt,.epub,.rtf,.fb2,.docx,.odt,.html,.htm,.md,.markdown,.cbz,.djvu,.zip,.m4b,.mp3,.m4a,.ogg,.opus,.wav,.flac,.jpg,.jpeg,.png,.webp,.csv,.json,.log','aria-label':'Choose books, documents, archives, audio or images'});
 async function addDocumentFiles(chosen:File[]){
+  // Queue with per-file receipts: one bad file or the four-source cap
+  // never blocks the rest, and every file reports its own outcome.
+  const outcomes:string[]=[];
   for(const selected of chosen){
-    if(project.sources.length>=4)throw Error('Keep up to four documents per conversation.');
-    notify('Reading '+selected.name+' locally…');
-    const doc=await readDocumentReceipt(selected,notify);
-    if(project.sources.some(s=>s.hash===doc.contentHash)){notify('Already in your library — not added twice: '+doc.title);continue;}
-    project.sources.push({name:selected.name,title:doc.title,authors:doc.authors,chapters:doc.chapters.map(c=>c.title),hash:doc.contentHash,text:doc.text});
-    renderSources();await save();show('documents');
-    notify(receiptLine(doc)+'. Read it here, ask about it, or use its text in Writing.');
+    try{
+      if(project.sources.length>=4)throw Error('Keep up to four documents per conversation. Remove one, then choose it again.');
+      notify('Reading '+selected.name+' locally…');
+      const doc=await readDocumentReceipt(selected,notify);
+      if(project.sources.some(s=>s.hash===doc.contentHash)){
+        outcomes.push(selected.name+': already in your library — not added twice.');
+        continue;
+      }
+      project.sources.push({name:selected.name,title:doc.title,authors:doc.authors,chapters:doc.chapters.map(c=>c.title),hash:doc.contentHash,text:doc.text});
+      renderSources();await save();show('documents');
+      outcomes.push(receiptLine(doc));
+    }catch(err){
+      outcomes.push(selected.name+': '+String(err).replace(/^Error: /,''));
+    }
   }
+  if(outcomes.length)notify(outcomes.join('\n'));
 }
 file.addEventListener('change',()=>void run(async()=>{try{await addDocumentFiles(Array.from(file.files??[]));}finally{file.value='';}}));
 // Share / open-with: the native side hands over name + base64 (size-capped
@@ -200,7 +211,7 @@ const startHereBtn=(label:string,view:string,cls='')=>{const b=button(label,()=>
 const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to Kevo, chat offline with the phone brain, or connect your PC. The phone brain answers on this device once its model is downloaded in Chat; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to Kevo','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat answers offline with the downloaded phone model, or through your paired PC. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
 section('home','Home',coreJourney,homeWake.root,dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
 section('companion','Desk',deskCompanion.root,deskWake.root);
-section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'PDF · EPUB · Word · Text. Up to four documents, 50 MB each; 600 PDF pages and 2 MB of extracted text. Protected books and scanned PDFs are not supported in this edition.'}),file,libraryControls(sourceList),sourceList,webResearch);
+section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'Books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives, audio and images. Up to four sources, 50 MB each (200 MB audio); 600 PDF pages and 2 MB of extracted text. DRM-protected books and scanned PDFs are refused honestly in this edition; image receipts are preview/metadata (no OCR here) and audio receipts are metadata/chapters (no transcript yet).'}),file,libraryControls(sourceList),sourceList,webResearch);
 let nativeMedia:ReturnType<typeof nativeMediaPanel>|undefined;
 let nativeMusic:ReturnType<typeof createNativeMusicPlayer>|undefined;
 const musicHub=createMusicHub({notify,beforePlay:async()=>{audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();}});
