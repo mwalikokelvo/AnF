@@ -80,12 +80,14 @@ export function createOfflineReadinessPanel() {
     houseOut.textContent = planHouseLibrary(houseInput()).headline;
   };
   for (const el of [driveInput, ramInput, routerInput]) {
-    el.addEventListener('change', refreshHouse);
+    el.addEventListener('input', refreshHouse);
   }
+  const housePreview = h('pre', {class: 'offline-house-library-preview', hidden: true,
+    style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
   const houseBtn = h('button', {type: 'button', text: 'Show house library plan',
     onclick: () => {
-      preview.textContent = renderHouseLibraryText(houseInput());
-      preview.hidden = false;
+      housePreview.textContent = renderHouseLibraryText(houseInput());
+      housePreview.hidden = false;
     }});
   refreshHouse();
 
@@ -107,11 +109,13 @@ export function createOfflineReadinessPanel() {
       'movies and a local AI from one always-on computer — a local ' +
       'library, not an internet. Size it against your drive and RAM; ' +
       'the plan names the traps (default passwords, power, one drive) ' +
-      'and ends with an unplug test.'}),
+      'and ends with an unplug test. Prefilled numbers are an example — ' +
+      'enter your own drive and RAM.'}),
     h('label', {}, 'Library drive (GB) ', driveInput),
     h('label', {}, 'Computer RAM (GB) ', ramInput),
     h('label', {}, 'Spare router for its own Wi-Fi ', routerInput),
     houseOut,
     h('div', {class: 'row'}, houseBtn),
+    housePreview,
     preview);
 }
