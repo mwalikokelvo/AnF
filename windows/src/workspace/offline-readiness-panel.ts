@@ -3,7 +3,7 @@ import {
   PILLARS, loadReadiness, planKit, renderKitText, saveReadiness, summarize,
   type PillarStatus, type ReadinessState,
 } from '../../../shared/domain/offline-readiness';
-import {renderFreeHostText, type HostJob} from '../../../shared/domain/free-host-fit';
+import {WORKLOAD_PRESETS, renderWorkloadText} from '../../../shared/domain/free-host-fit';
 
 // Offline readiness kit panel: plan the five offline pillars (knowledge,
 // on-device AI, maps, translate, mesh messaging) plus power against the
@@ -65,17 +65,20 @@ export function createOfflineReadinessPanel() {
       preview.hidden = false;
     }});
 
-  const jobSelect = h('select', {'aria-label': 'Free-host job'},
-    h('option', {value: 'always-on', text: 'Always-on host'}),
-    h('option', {value: 'burst', text: 'Burst sandbox (builds, models)'}),
-    h('option', {value: 'small-service', text: 'Small always-on service'}));
-  const hostOut = h('pre', {class: 'free-host-fit-preview',
-    style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
+  const presetSelect = h('select', {'aria-label': 'Free-host workload'},
+    ...Object.entries(WORKLOAD_PRESETS).map(([id,w])=>h('option',{value:id,text:w.label})));
+  const ramInput=h('input',{type:'number',min:'0',step:'0.25',value:'4','aria-label':'RAM needed GB'});
+  const diskInput=h('input',{type:'number',min:'0',step:'1',value:'20','aria-label':'Disk needed GB'});
+  const cardInput=h('input',{type:'checkbox','aria-label':'Card acceptable'});cardInput.checked=true;
+  const hostOut = h('pre', {class: 'free-host-fit-preview',style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
   const refreshHost = () => {
-    hostOut.textContent = renderFreeHostText(jobSelect.value as HostJob);
+    const base=WORKLOAD_PRESETS[presetSelect.value]??WORKLOAD_PRESETS['mausbot-host'];
+    hostOut.textContent = renderWorkloadText({...base,ramGb:Number(ramInput.value)||0,diskGb:Number(diskInput.value)||0,cardOk:cardInput.checked});
   };
-  jobSelect.addEventListener('change', refreshHost);
-  refreshHost();
+  const syncPreset=()=>{const w=WORKLOAD_PRESETS[presetSelect.value];if(w){ramInput.value=String(w.ramGb);diskInput.value=String(w.diskGb);cardInput.checked=w.cardOk;}refreshHost();};
+  presetSelect.addEventListener('change',syncPreset);
+  for(const el of [ramInput,diskInput,cardInput])el.addEventListener('change',refreshHost);
+  syncPreset();
 
   refresh();
   return h('details', {class: 'offline-readiness-panel'},
@@ -95,6 +98,6 @@ export function createOfflineReadinessPanel() {
       'Free-host fit: "free VPS" offers quote RAM and CPUs; the card gate, ' +
       'run cap, idle pause and CPU throttling decide if one can host ' +
       'anything always-on. Checked figures, re-check before signing up.'}),
-    h('label', {}, 'Job ', jobSelect),
+    h('label', {}, 'Workload ', presetSelect),h('label',{},'RAM GB ',ramInput),h('label',{},'Disk GB ',diskInput),h('label',{},'Card acceptable ',cardInput),
     hostOut);
 }
