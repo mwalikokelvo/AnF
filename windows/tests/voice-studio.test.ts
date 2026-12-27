@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   SERVICE_TRUTH, addHistory, applyPronunciations, buildSrt, chunkScript,
   designBrief, estimateScript, extractImportText, filterVoices, jobPacket,
-  licenceReceipt, loadFavourites, loadHistory, toggleFavourite,
+  licenceReceipt, loadFavourites, loadHistory, playbackStep,
+  resolveLocalVoice, snapshotQueue, toggleFavourite,
   validateCloneSample, voiceLanguages,
 } from '../../shared/domain/voice-studio';
 
@@ -72,6 +73,69 @@ describe('voice library', () => {
   });
   it('lists languages once', () => {
     assert.deepEqual(voiceLanguages(voices), ['en', 'es']);
+  });
+});
+
+describe('local-only synthesis (nothing-uploaded promise)', () => {
+  const voices = [
+    {name: 'Zira', lang: 'en-US', localService: true},
+    {name: 'Paulina', lang: 'es-MX', localService: false},
+    {name: 'George', lang: 'en-GB', localService: true, default: true},
+    {name: 'Mystery', lang: 'en-US'},
+  ];
+  it('a selected network voice is refused, never spoken or swapped', () => {
+    const r = resolveLocalVoice(voices, 'Paulina');
+    assert.equal(r.voice, undefined);
+    assert.match(r.error ?? '', /network voice/);
+    assert.match(r.error ?? '', /never used here/);
+  });
+  it('a selected voice of unknown locality is refused', () => {
+    assert.equal(resolveLocalVoice(voices, 'Mystery').voice, undefined);
+  });
+  it('a stale selection is refused with no silent fallback', () => {
+    const r = resolveLocalVoice(voices, 'Gone');
+    assert.equal(r.voice, undefined);
+    assert.match(r.error ?? '', /not available/);
+  });
+  it('a selected on-device voice resolves to itself', () => {
+    assert.equal(resolveLocalVoice(voices, 'Zira').voice?.name, 'Zira');
+  });
+  it('no selection picks a known on-device voice, local default first', () => {
+    assert.equal(resolveLocalVoice(voices, '').voice?.name, 'George');
+    // A network default is never the fallback.
+    const netDefault = [
+      {name: 'Cloud', lang: 'en-US', localService: false, default: true},
+      {name: 'Local', lang: 'en-US', localService: true},
+    ];
+    assert.equal(resolveLocalVoice(netDefault, '').voice?.name, 'Local');
+  });
+  it('no on-device voice at all means nothing is spoken', () => {
+    const r = resolveLocalVoice([{name: 'Cloud', lang: 'en', localService: false, default: true}], '');
+    assert.equal(r.voice, undefined);
+    assert.match(r.error ?? '', /nothing was spoken/);
+    assert.equal(resolveLocalVoice([], '').voice, undefined);
+  });
+});
+
+describe('truthful playback queue', () => {
+  it('an utterance error stops the queue instead of advancing to Finished', () => {
+    assert.deepEqual(playbackStep(0, 3, 'error'), {action: 'stopped-error', index: 0});
+    assert.deepEqual(playbackStep(2, 3, 'error'), {action: 'stopped-error', index: 2});
+  });
+  it('only a clean end advances, and Finished needs the last clean end', () => {
+    assert.deepEqual(playbackStep(0, 3, 'ended'), {action: 'next', index: 1});
+    assert.deepEqual(playbackStep(2, 3, 'ended'), {action: 'finished'});
+    assert.deepEqual(playbackStep(0, 1, 'ended'), {action: 'finished'});
+  });
+  it('the approved queue snapshot cannot be substituted mid-run', () => {
+    const chunks = chunkScript('Ana: first line. [break 1s]\nBen: second line.');
+    const queue = snapshotQueue(chunks);
+    chunks[0].text = 'substituted';
+    chunks.push({index: 99, text: 'injected', speaker: null, pauseAfterMs: 0});
+    assert.equal(queue.length, 2);
+    assert.match(queue[0].text, /first line/);
+    assert.ok(Object.isFrozen(queue));
+    assert.ok(Object.isFrozen(queue[0]));
   });
 });
 

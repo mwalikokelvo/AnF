@@ -40,8 +40,16 @@ NaturalReader adds consent-gated cloning and document reading.
 - Estimate before anything plays: characters, words, minutes, chunk
   counts at cloud caps, Lovevoice/NaturalReader credit cost.
 - Voice library over real device voices: search, language filter
-  (Spanish slice included), on-device-only filter, preview, favourites,
-  persisted selection. Stock synthetic voice — never the voice pack.
+  (Spanish slice included), on-device-only filter (on by default), preview,
+  favourites, persisted selection. Stock synthetic voice — never the voice
+  pack. Synthesis itself is local-only, not just the list: every utterance
+  re-resolves a known on-device (`localService`) voice, a selected network,
+  unknown-locality or stale voice is refused with nothing spoken and no
+  silent fallback, and network voices stay listed for reference but are
+  never used — that is what makes "nothing is uploaded" true. Playback
+  runs on the queue/voice snapshot approved at Play (mid-run edits cannot
+  substitute remaining chunks), and an utterance error stops the queue
+  truthfully instead of advancing to "Finished".
 - Speaking-style presets + speed/pitch, pronunciation respellings,
   play/pause/resume/stop queue with pause gaps, local history.
 - Export packet: licence receipt + chunks + script (.md) and

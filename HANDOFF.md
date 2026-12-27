@@ -9,6 +9,7 @@ Last updated: 2026-12-03 by Antigravity (Harness² pattern extraction on `agy/ha
 ## 2026-12-27 - Voice Studio (free-TTS reel lane 8 replacement)
 
 - Dashboard Voice Studio panel + `shared/domain/voice-studio.ts`: chunk/pause/dialogue script queue over device voices, claim-truth table, clone gate, design/job packets, receipt+SRT export. Tests 16 pass locally; synthetic click-path 6/6 desktop+mobile screenshots. Device/ears UNVERIFIED; no release.
+- Dec 27 review HOLD fix: local-only now governs synthesis per utterance (`resolveLocalVoice` — network/unknown/stale voice refused, nothing spoken, no silent fallback; network voices listed but never used), Play snapshots queue+voice+rate/pitch, utterance error stops queue truthfully (`playbackStep`). Tests 25/25 local + tsc clean; device/ears still UNVERIFIED.
 
 ## 2026-12-03 - Harness² patterns: `harness2-reflect` skill, `cue/lesson/evidence` memory, and channel validation (Antigravity, `agy/harness2-patterns`)
 

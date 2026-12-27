@@ -179,6 +179,53 @@ export function voiceLanguages(voices: VoiceLike[]): string[] {
   return [...new Set(voices.map((v) => v.lang.split('-')[0].toLowerCase()))].sort();
 }
 
+/** The panel promises "Nothing is uploaded", so synthesis — not just the
+ *  displayed list — is local-only. Resolve the voice for ONE utterance:
+ *  a named selection must exist and be on-device (no silent fallback to a
+ *  network or browser-default voice); with no selection, a known on-device
+ *  voice is chosen explicitly (local default first) and named to the user.
+ *  Anything else is an error and nothing is spoken. */
+export function resolveLocalVoice<T extends VoiceLike>(
+  voices: T[], selectedName: string,
+): { voice: T; error?: undefined } | { voice?: undefined; error: string } {
+  const wanted = selectedName.trim();
+  if (wanted) {
+    const found = voices.find((v) => v.name === wanted);
+    if (!found) {
+      return { error: `Selected voice “${wanted}” is not available on this device — nothing was spoken. Pick an on-device voice.` };
+    }
+    if (!found.localService) {
+      return { error: `“${found.name}” is a network voice — speaking with it could send your script off this device, so it is never used here. Pick an on-device voice.` };
+    }
+    return { voice: found };
+  }
+  const local = voices.filter((v) => v.localService);
+  const chosen = local.find((v) => v.default) ?? local[0];
+  if (!chosen) {
+    return { error: 'No on-device voice is available, so nothing was spoken — a network or unknown default voice would break the nothing-uploaded promise. Export the packet instead.' };
+  }
+  return { voice: chosen };
+}
+
+/** Freeze the queue approved at Play time. Editing/importing mid-run
+ *  refreshes the preview chunks but must never substitute what remains
+ *  to be spoken. */
+export function snapshotQueue(chunks: ScriptChunk[]): readonly ScriptChunk[] {
+  return Object.freeze(chunks.map((c) => Object.freeze({ ...c })));
+}
+
+export type UtteranceOutcome = 'ended' | 'error';
+
+/** Where playback goes after one utterance. Only a clean end advances;
+ *  an error stops the queue where it is — it never marches on to a
+ *  dishonest "Finished". */
+export function playbackStep(
+  index: number, total: number, outcome: UtteranceOutcome,
+): { action: 'next'; index: number } | { action: 'finished' } | { action: 'stopped-error'; index: number } {
+  if (outcome === 'error') return { action: 'stopped-error', index };
+  return index + 1 >= total ? { action: 'finished' } : { action: 'next', index: index + 1 };
+}
+
 /** Import plain-text family files; subtitle timing and HTML tags stripped.
  *  PDF/DOC need a real extractor elsewhere — refused honestly, not faked. */
 export function extractImportText(fileName: string, content: string): { text: string; error?: string } {

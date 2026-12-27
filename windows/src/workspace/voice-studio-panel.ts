@@ -3,9 +3,10 @@ import {
   JOB_LIMITS, SERVICE_TRUTH, STYLE_PRESETS,
   addHistory, applyPronunciations, buildSrt, chunkScript, designBrief,
   estimateScript, extractImportText, filterVoices, jobPacket,
-  licenceReceipt, loadFavourites, loadHistory, toggleFavourite,
+  licenceReceipt, loadFavourites, loadHistory, playbackStep,
+  resolveLocalVoice, snapshotQueue, toggleFavourite,
   validateCloneSample, voiceLanguages,
-  type JobKind, type ScriptChunk,
+  type JobKind, type ScriptChunk, type UtteranceOutcome,
 } from '../../../shared/domain/voice-studio';
 
 // Voice Studio: the honest local version of the free cloud TTS tools.
@@ -16,7 +17,7 @@ import {
 // are consent-checked job packets; no engine is faked and nothing uploads.
 export function createVoiceStudioPanel() {
   const status = h('p', {class: 'hint', role: 'status',
-    text: 'Local voice studio: long scripts chunk and play on this device. Stock device voice — not your voice pack. Nothing is uploaded.'});
+    text: 'Local voice studio: long scripts chunk and play on this device. Stock device voice — not your voice pack. Nothing is uploaded: only on-device voices ever speak here; network voices may be listed but are never used.'});
   const row = (...kids: (Node | string)[]) =>
     h('div', {class: 'row', style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center'}, ...kids);
   const synth = () => (typeof speechSynthesis !== 'undefined' ? speechSynthesis : null);
@@ -51,22 +52,33 @@ export function createVoiceStudioPanel() {
   // ------------------------------------------------------------- voices
   const voiceSearch = h('input', {'aria-label': 'Search voices', placeholder: 'Search voices…', style: 'flex:1;min-width:140px'});
   const langSelect = h('select', {'aria-label': 'Voice language'});
-  const localOnly = h('input', {type: 'checkbox', 'aria-label': 'On-device voices only'});
+  const localOnly = h('input', {type: 'checkbox', checked: true, 'aria-label': 'On-device voices only'});
   const voiceBox = h('div', {});
   const previewText = () => (scriptInput.value.trim().slice(0, 120) || 'Hello. This is how I sound reading your script.');
 
-  function speakOnce(text: string, voiceName: string, rate: number, pitch: number, onDone: () => void) {
+  // Every utterance re-resolves its voice at speak time: only a known
+  // on-device (localService) voice may speak under the nothing-uploaded
+  // promise — the local-only filter governs synthesis, not just display,
+  // and there is no silent fallback to a network/browser-default voice.
+  function speakOnce(text: string, voiceName: string, rate: number, pitch: number,
+    onDone: (outcome: UtteranceOutcome, reason?: string) => void) {
     const s = synth();
-    if (!s) { status.textContent = 'No speech voices in this WebView — export the packet instead.'; onDone(); return; }
+    if (!s) {
+      const reason = 'No speech voices in this WebView — nothing was spoken. Export the packet instead.';
+      status.textContent = reason;
+      onDone('error', reason); return;
+    }
+    const resolved = resolveLocalVoice(s.getVoices(), voiceName);
+    if (!resolved.voice) { status.textContent = resolved.error; onDone('error', resolved.error); return; }
     const utterance = new SpeechSynthesisUtterance(text);
-    const voice = s.getVoices().find((v) => v.name === voiceName);
-    if (voice) { utterance.voice = voice; utterance.lang = voice.lang; }
+    utterance.voice = resolved.voice;
+    utterance.lang = resolved.voice.lang;
     utterance.rate = rate;
     utterance.pitch = pitch;
     let done = false;
-    const finish = () => { if (!done) { done = true; onDone(); } };
-    utterance.onend = finish;
-    utterance.onerror = () => { status.textContent = 'The voice stopped with an error. Try another voice.'; finish(); };
+    const finish = (outcome: UtteranceOutcome) => { if (!done) { done = true; onDone(outcome); } };
+    utterance.onend = () => finish('ended');
+    utterance.onerror = () => finish('error');
     s.speak(utterance);
   }
 
@@ -90,13 +102,21 @@ export function createVoiceStudioPanel() {
       const fav = favourites.includes(voice.name);
       voiceBox.append(row(
         h('span', {style: 'flex:1;min-width:200px',
-          text: `${fav ? '★ ' : ''}${voice.name} · ${voice.lang}${voice.localService ? ' · on-device' : ' · network voice'}${selectedVoiceName === voice.name ? ' · selected' : ''}`}),
+          text: `${fav ? '★ ' : ''}${voice.name} · ${voice.lang}${voice.localService ? ' · on-device' : ' · network voice — never used here (nothing uploaded)'}${selectedVoiceName === voice.name ? ' · selected' : ''}`}),
         h('button', {type: 'button', text: 'Preview', onclick: () => {
           playToken++; playing = false;
           synth()?.cancel();
-          speakOnce(previewText(), voice.name, rateValue(), pitchValue(), () => {});
+          speakOnce(previewText(), voice.name, rateValue(), pitchValue(), (outcome, reason) => {
+            if (outcome === 'error' && !reason) {
+              status.textContent = `Preview with ${voice.name} stopped with an error. Try another on-device voice.`;
+            }
+          });
         }}),
         h('button', {type: 'button', text: 'Use', onclick: () => {
+          if (!voice.localService) {
+            status.textContent = `“${voice.name}” is a network voice — it stays listed for reference but is never used here, so your script cannot be sent off this device. Pick an on-device voice.`;
+            return;
+          }
           selectedVoiceName = voice.name;
           try { localStorage.setItem('anf.voice-studio.voice.v1', voice.name); } catch { /* session only */ }
           renderVoices();
@@ -157,40 +177,63 @@ export function createVoiceStudioPanel() {
     try { entries = loadHistory(localStorage); } catch { entries = []; }
     historyBox.replaceChildren(h('p', {class: 'hint', text: entries.length
       ? 'History (this device only): ' + entries.slice(0, 8)
-          .map((e) => `${e.title || 'untitled'} · ${e.characters} chars · ${e.voice || 'default voice'} · ${e.at.slice(0, 10)}`).join(' | ')
+          .map((e) => `${e.title || 'untitled'} · ${e.characters} chars · ${e.voice || 'on-device voice'} · ${e.at.slice(0, 10)}`).join(' | ')
       : 'No voice history yet — played scripts land here, on this device only.'}));
   }
 
-  function playFrom(index: number, token: number) {
+  // Playback runs on the snapshot approved at Play time (queue + voice +
+  // rate/pitch): editing, importing or re-picking a voice mid-run changes
+  // the preview, never what remains to be spoken. Only a clean utterance
+  // end advances; an error stops the queue truthfully where it is.
+  function playFrom(index: number, token: number, queue: readonly ScriptChunk[],
+    voiceName: string, rate: number, pitch: number) {
     if (token !== playToken) return;
-    if (index >= chunks.length) {
-      playing = false;
-      status.textContent = `Finished ${chunks.length} chunk(s). Export the packet to keep script, subtitles and receipt together.`;
-      return;
-    }
-    const chunk = chunks[index];
-    status.textContent = `Playing chunk ${index + 1} of ${chunks.length}${chunk.speaker ? ` (${chunk.speaker})` : ''}…`;
-    speakOnce(chunk.text, selectedVoiceName, rateValue(), pitchValue(), () => {
+    const chunk = queue[index];
+    if (!chunk) return;
+    status.textContent = `Playing chunk ${index + 1} of ${queue.length} with on-device voice ${voiceName}${chunk.speaker ? ` (${chunk.speaker})` : ''}…`;
+    speakOnce(chunk.text, voiceName, rate, pitch, (outcome, reason) => {
       if (token !== playToken) return;
-      if (chunk.pauseAfterMs > 0) setTimeout(() => playFrom(index + 1, token), chunk.pauseAfterMs);
-      else playFrom(index + 1, token);
+      const step = playbackStep(index, queue.length, outcome);
+      if (step.action === 'stopped-error') {
+        playing = false;
+        status.textContent = reason
+          ? `${reason} Queue stopped at chunk ${index + 1} of ${queue.length} — it did not finish.`
+          : `The voice stopped with an error at chunk ${index + 1} of ${queue.length} — the queue did not finish. Try another on-device voice, then play again.`;
+        return;
+      }
+      if (step.action === 'finished') {
+        playing = false;
+        status.textContent = `Finished ${queue.length} chunk(s). Export the packet to keep script, subtitles and receipt together.`;
+        return;
+      }
+      if (chunk.pauseAfterMs > 0) {
+        setTimeout(() => playFrom(step.index, token, queue, voiceName, rate, pitch), chunk.pauseAfterMs);
+      } else playFrom(step.index, token, queue, voiceName, rate, pitch);
     });
   }
 
   const playBtn = h('button', {type: 'button', text: 'Play queue', onclick: () => {
     refresh();
     if (!chunks.length) { status.textContent = 'Write or import a script first.'; return; }
+    const s = synth();
+    if (!s) { status.textContent = 'No speech voices in this WebView — nothing was spoken. Export the packet instead.'; return; }
+    const resolved = resolveLocalVoice(s.getVoices(), selectedVoiceName);
+    if (!resolved.voice) { status.textContent = resolved.error; return; }
+    const queue = snapshotQueue(chunks);
+    const voiceName = resolved.voice.name;
+    const rate = rateValue();
+    const pitch = pitchValue();
     synth()?.cancel();
     playing = true;
     const token = ++playToken;
     try {
       addHistory(localStorage, {
         title: titleInput.value.trim(), characters: scriptInput.value.length,
-        voice: selectedVoiceName, at: new Date().toISOString(),
+        voice: voiceName, at: new Date().toISOString(),
       });
       renderHistory();
     } catch { /* history is best-effort */ }
-    playFrom(0, token);
+    playFrom(0, token, queue, voiceName, rate, pitch);
   }});
   const pauseBtnEl = h('button', {type: 'button', text: 'Pause', onclick: () => { synth()?.pause(); status.textContent = 'Paused.'; }});
   const resumeBtn = h('button', {type: 'button', text: 'Resume', onclick: () => { synth()?.resume(); status.textContent = playing ? 'Resumed.' : 'Nothing playing to resume.'; }});
@@ -211,7 +254,11 @@ export function createVoiceStudioPanel() {
     const title = titleInput.value.trim() || 'voice-script';
     const packet = [
       licenceReceipt({
-        title, voiceName: selectedVoiceName || 'device default', source: 'device',
+        title, voiceName: (() => {
+          const s = synth();
+          const resolved = s ? resolveLocalVoice(s.getVoices(), selectedVoiceName) : null;
+          return resolved?.voice ? resolved.voice.name : 'none spoken here — no on-device voice resolved';
+        })(), source: 'device',
         characters: scriptInput.value.length, dateIso: new Date().toISOString(),
       }),
       '', '## Chunks',
