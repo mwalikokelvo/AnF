@@ -6,6 +6,10 @@ Every assistant (Claude, Gemini/Antigravity, Codex, others) MUST read this file 
 
 Last updated: 2026-12-03 by Antigravity (Harness² pattern extraction on `agy/harness2-patterns`).
 
+## 2026-12-27 - Voice Studio (free-TTS reel lane 8 replacement)
+
+- Dashboard Voice Studio panel + `shared/domain/voice-studio.ts`: chunk/pause/dialogue script queue over device voices, claim-truth table, clone gate, design/job packets, receipt+SRT export. Tests 16 pass locally; synthetic click-path 6/6 desktop+mobile screenshots. Device/ears UNVERIFIED; no release.
+
 ## 2026-12-03 - Harness² patterns: `harness2-reflect` skill, `cue/lesson/evidence` memory, and channel validation (Antigravity, `agy/harness2-patterns`)
 
 - Extracted the high-leverage patterns from [google-research/harness2](https://github.com/google-research/harness2) (arXiv:2610.14224) into AnF's agent workflow and Kevo runtime without altering model weights or adding runtime dependencies:
