@@ -5,7 +5,7 @@ import {getCurrentWindow} from '@tauri-apps/api/window';
 import {h} from '../views/dom';
 import './companion.css';
 import {parseDocument,receiptLine,DOCUMENT_ACCEPT,IntakeQueue,savedForNativeReader,NATIVE_READER_EXTS,documentExt,type ParsedDocument,type IntakeItem} from '../../../shared/domain/document-intake';
-import {attachmentTravel} from '../core/attachments';
+import {attachmentTravelLabel} from '../core/attachments';
 const root=document.getElementById('companion-root')!;
 const status=h('p',{role:'status',class:'status',text:'Hi! I can change the volume.'});
 let compact=false;
@@ -48,8 +48,8 @@ const screenButton=button('Screen','Ask about my screen',async()=>{
 fold.before(screenButton);card.append(help);
 // Drop or pick files: parsed on this device into a queue (progress,
 // cancel, retry, dedupe), each with a truthful receipt and actions.
-// Nothing is uploaded from the companion; Ask confirms first because it
-// uses the chat provider chosen in Settings.
+// Nothing is uploaded from the companion; Ask names the actual
+// provider from Settings and confirms first (local = no warning).
 const docStatus=h('p',{role:'status',class:'status',text:'Drop books, documents, archives, audio or images here.'});
 const docList=h('div',{class:'doc-list','aria-live':'polite'});
 const docPicker=h('input',{type:'file',multiple:'true',accept:DOCUMENT_ACCEPT,'aria-label':'Choose a file'}) as HTMLInputElement;
@@ -93,19 +93,38 @@ function docCard(item:IntakeItem){
  const extras:HTMLElement[]=[];
  if(item.state==='done'&&item.doc){
   const doc=item.doc;const file=filesById.get(item.id);
-  const ask=(query:string,label:string)=>{
+  const ask=async(query:string,label:string)=>{
    const path=pathsById.get(item.id);
    if(!path){status.textContent=ingestNotesById.get(item.id)??'Ask is unavailable for this file.';return;}
-   const travel=attachmentTravel(doc.fileName)==='whole'
-    ?'the whole file':'selected excerpts';
-   if(docStatus.dataset.armed!==item.id+label){
-    docStatus.dataset.armed=item.id+label;
+   // Name the actual destination before anything travels: the provider
+   // from Settings, the offline AI when local (no send warning then —
+   // nothing leaves this device), or browser mode, where Ask here
+   // cannot send at all and the file must be attached by hand.
+   let settings:{chatMode?:string;chatProvider?:string;browserProvider?:string};
+   try{
+    settings=(await invoke<{settings:typeof settings}>('boot')).settings;
+   }catch{
+    docStatus.textContent='Could not confirm which AI provider is chosen, so nothing was sent. Check Settings, then press '+label+' again.';
+    return;
+   }
+   const labels:Record<string,string>={claude:'Claude',openai:'ChatGPT',gemini:'Gemini',notebook:'Gemini Notebook',local:'the offline AI on this device'};
+   if(settings.chatMode==='browser'){
+    delete docStatus.dataset.armed;
+    docStatus.textContent='Chat is in browser mode ('+(labels[settings.browserProvider??'']??'your browser AI')
+     +'), so Ask here cannot send “'+doc.title+'”. Attach the file there yourself, or switch to an API/local provider in Settings.';
+    return;
+   }
+   const provider=settings.chatProvider??'local';
+   const travel=attachmentTravelLabel(doc.fileName,doc.byteSize);
+   if(provider!=='local'&&docStatus.dataset.armed!==item.id+label+provider){
+    docStatus.dataset.armed=item.id+label+provider;
     docStatus.textContent=label+' sends '+travel+' from “'+doc.title
-     +'” to the chat provider chosen in Settings. Press '+label+' again to send, or ignore to keep it local.';
+     +'” to '+(labels[provider]??provider)+'. Press '+label+' again to send, or ignore to keep it local.';
     return;
    }
    delete docStatus.dataset.armed;
-   docStatus.textContent='Asking…';
+   docStatus.textContent=provider==='local'
+    ?'Asking the offline AI on this device — nothing leaves it…':'Asking…';
    void invoke<{text:string;notice?:string}>('chat_send',
     {query,context:{kind:'file',name:doc.fileName,path}})
     .then(reply=>{answer.textContent=reply.text;help.hidden=false;
@@ -113,9 +132,9 @@ function docCard(item:IntakeItem){
      err=>{docStatus.textContent=String(err).replace(/^Error:\s*/,'');});
   };
   buttons.push(button('Ask about this','Ask about '+doc.title,
-   ()=>ask('About “'+doc.title+'”: what is this about? Answer from the document.','Ask about this')));
+   ()=>void ask('About “'+doc.title+'”: what is this about? Answer from the document.','Ask about this')));
   buttons.push(button('Summarize','Summarize '+doc.title,
-   ()=>ask('Summarize “'+doc.title+'”. List main points and say that this covers selected excerpts.','Summarize')));
+   ()=>void ask('Summarize “'+doc.title+'”. List main points and say that this covers selected excerpts.','Summarize')));
   buttons.push(button('Open reader','Read '+doc.title,()=>{
    answer.textContent=doc.text.slice(0,60000);help.hidden=false;
    docStatus.textContent='Reading “'+doc.title+'” locally.';

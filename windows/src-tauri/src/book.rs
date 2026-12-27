@@ -257,6 +257,67 @@ fn guard_archive<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, max_expanded: u64
     Ok(())
 }
 
+/// Lenient guard for user ZIP/CBZ archives: entry count only. Oversize
+/// text sections and ratio trips become per-item skips in the readers
+/// below instead of refusing the whole archive; skipped entries are
+/// never inflated. Strict book containers keep guard_archive.
+fn guard_archive_lenient<R: Read + Seek>(zip: &mut zip::ZipArchive<R>)
+    -> Result<(), String> {
+    if zip.len() > 10000 { return Err("This document has too many archive members.".into()); }
+    Ok(())
+}
+
+fn ratio_trip(size: u64, compressed: u64) -> bool {
+    size > 1024 * 1024 && compressed > 0 && size / compressed > 100
+}
+
+/// PDF inside a ZIP: extract to a temp file in the local inbox and read
+/// it through the existing workspace reader (same page/text caps and
+/// OCR path as the Documents picker), then remove the temp copy. The
+/// receipt therefore reflects a real read, not a placeholder.
+fn read_zip_pdf(data: &[u8], base: &str) -> Result<Book, String> {
+    use std::io::Write;
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = crate::files::inbox_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem: String = base.trim_end_matches(".pdf").trim_end_matches(".PDF")
+        .chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(40).collect();
+    let stem = if stem.is_empty() { "archive-pdf".to_string() } else { stem };
+    let mut path = None;
+    for _ in 0..100 {
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let candidate = dir.join(format!(
+            "zip-pdf-{}-{n}-{stem}.pdf", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(mut file) => {
+                file.write_all(data).map_err(|e| e.to_string())?;
+                path = Some(candidate);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    let path = path.ok_or("Could not stage the archive PDF for reading.")?;
+    let result = crate::workspace::read_file(&path.to_string_lossy());
+    let _ = std::fs::remove_file(&path);
+    let source = result?;
+    let chapters = if !source.chapters.is_empty() {
+        source.chapters.clone()
+    } else if !source.pages.is_empty() {
+        source.pages.iter().map(|page| format!("Page {}", page.number)).collect()
+    } else {
+        vec!["PDF".to_string()]
+    };
+    Ok(Book {
+        text: source.text,
+        title: source.title,
+        authors: source.authors,
+        chapters,
+    })
+}
+
 fn read_docx<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Result<Book, String> {
     let names: Vec<String> = zip.file_names().map(|n| n.to_string()).collect();
     if names.iter().any(|n| n.to_ascii_lowercase().contains("vbaproject")) {
@@ -319,12 +380,16 @@ fn natural_key(name: &str) -> Vec<(usize, String)> {
 }
 
 fn read_cbz<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Result<Book, String> {
-    let mut pages: Vec<String> = zip.file_names()
-        .filter(|n| {
-            let lower = n.to_ascii_lowercase();
-            [".jpg", ".jpeg", ".png", ".webp"].iter().any(|e| lower.ends_with(e))
-        })
-        .map(|n| n.to_string()).collect();
+    let mut page_meta: Vec<(String, u64, u64)> = Vec::new();
+    for i in 0..zip.len() {
+        if let Ok(f) = zip.by_index(i) {
+            let lower = f.name().to_ascii_lowercase();
+            if [".jpg", ".jpeg", ".png", ".webp"].iter().any(|e| lower.ends_with(e)) {
+                page_meta.push((f.name().to_string(), f.size(), f.compressed_size()));
+            }
+        }
+    }
+    let mut pages: Vec<String> = page_meta.iter().map(|(n, _, _)| n.clone()).collect();
     if pages.is_empty() { return Err("No comic page images found in that CBZ file.".into()); }
     if pages.len() > 2000 { return Err("This comic has too many pages to read safely.".into()); }
     pages.sort_by(|a, b| natural_key(a).cmp(&natural_key(b)));
@@ -357,6 +422,11 @@ fn read_cbz<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Result<Book, String
             lines.push(format!("{page} — unsafe path inside the comic, skipped."));
             continue;
         }
+        if page_meta.iter().any(|(n, size, compressed)|
+            n == page && ratio_trip(*size, *compressed)) {
+            lines.push(format!("{page} — expands beyond the safe ratio (possible zip bomb), skipped."));
+            continue;
+        }
         read += 1;
         lines.push(format!("Page {}: {page}", i + 1));
     }
@@ -387,19 +457,19 @@ fn read_zip_archive(bytes: &[u8], depth: usize,
     cancel: Option<&crate::reader::Cancellation>) -> Result<Book, String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes.to_vec()))
         .map_err(|_| "That ZIP archive is damaged, so it was not read.")?;
-    guard_archive(&mut zip, MAX_EXPANDED * 2)?;
+    guard_archive_lenient(&mut zip)?;
     if zip.len() > 500 {
         return Err("This archive has too many files inside it (500 maximum).".into());
     }
     // Collect entry metadata first; reading borrows the archive mutably.
-    struct Entry { name: String, size: u64, symlink: bool }
+    struct Entry { name: String, size: u64, compressed: u64, symlink: bool }
     let mut entries = Vec::new();
     for i in 0..zip.len() {
         let file = zip.by_index(i).map_err(|_| "That ZIP archive is damaged, so it was not read.")?;
         let name = file.name().to_string();
         if name.ends_with('/') { continue; }
         let symlink = file.unix_mode().map(|m| m & 0o170000 == 0o120000).unwrap_or(false);
-        entries.push(Entry { name, size: file.size(), symlink });
+        entries.push(Entry { name, size: file.size(), compressed: file.compressed_size(), symlink });
     }
     if entries.is_empty() { return Err("That ZIP archive is empty.".into()); }
     let mut chapters: Vec<(String, String)> = Vec::new();
@@ -436,6 +506,17 @@ fn read_zip_archive(bytes: &[u8], depth: usize,
             receipts.push(format!("{} — item is too large to read safely.", entry.name));
             continue;
         }
+        // Lenient per-item skips: an oversize text section or a ratio
+        // trip skips that item only; the rest of the archive still reads.
+        if entry.size > MAX_MEMBER as u64
+            && ["txt", "xml", "opf", "xhtml", "html", "htm"].contains(&ext.as_str()) {
+            receipts.push(format!("{} — text section over 8 MB, skipped; the rest of the archive still reads.", entry.name));
+            continue;
+        }
+        if ratio_trip(entry.size, entry.compressed) {
+            receipts.push(format!("{} — expands beyond the safe ratio (possible zip bomb), skipped; the rest of the archive still reads.", entry.name));
+            continue;
+        }
         let data = match member_bytes(&mut zip, &entry.name, cap as usize) {
             Ok(data) => data,
             Err(err) => {
@@ -448,7 +529,7 @@ fn read_zip_archive(bytes: &[u8], depth: usize,
         } else if ["epub", "docx", "odt", "cbz"].contains(&ext.as_str()) {
             read_archive_bytes(&ext, &data, cancel)
         } else if ext == "pdf" {
-            Err("PDF inside a ZIP archive is read from the Documents picker, not extracted here.".into())
+            read_zip_pdf(&data, &base)
         } else {
             crate::document_formats::parse(&ext, &data).map(|p| Book {
                 text: p.text, title: p.title, authors: p.authors, chapters: p.chapters,
@@ -482,7 +563,8 @@ fn read_archive_bytes(ext: &str, bytes: &[u8],
     cancel: Option<&crate::reader::Cancellation>) -> Result<Book, String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes.to_vec()))
         .map_err(|_| "This document archive is damaged.")?;
-    guard_archive(&mut zip, MAX_EXPANDED)?;
+    if ext == "cbz" { guard_archive_lenient(&mut zip)?; }
+    else { guard_archive(&mut zip, MAX_EXPANDED)?; }
     match ext {
         "docx" => read_docx(&mut zip),
         "odt" => read_odt(&mut zip),
@@ -554,7 +636,8 @@ pub fn read_book(path: &Path, cancel: Option<&crate::reader::Cancellation>) -> R
     let mut zip = zip::ZipArchive::new(
         std::fs::File::open(path).map_err(|e| e.to_string())?)
         .map_err(|_| "This document archive is damaged.")?;
-    guard_archive(&mut zip, MAX_EXPANDED)?;
+    if ext == "cbz" { guard_archive_lenient(&mut zip)?; }
+    else { guard_archive(&mut zip, MAX_EXPANDED)?; }
     match ext.as_str() {
         "docx" => read_docx(&mut zip),
         "odt" => read_odt(&mut zip),
@@ -653,5 +736,30 @@ pub fn read_book(path: &Path, cancel: Option<&crate::reader::Cancellation>) -> R
         for path in [epub, drm, docx, macro_docx, odt, cbz, bundle] {
             std::fs::remove_file(path).unwrap();
         }
+    }
+
+    #[test] fn zip_lenient_skips_and_embedded_pdf_reads() {
+        let dir = crate::settings::local_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        // 9 MB text item + small readable file: per-item skip, not refusal.
+        let bundle = dir.join("book-reader-lenient.zip");
+        let big = vec![b'a'; 9 * 1024 * 1024];
+        write_zip(&bundle, &[
+            ("big.txt", &big),
+            ("small.txt", b"Chapter 1\nSmall readable hello."),
+        ]);
+        let book = read_book(&bundle, None).unwrap();
+        assert!(book.text.contains("Small readable hello"), "{}", &book.text[..200.min(book.text.len())]);
+        assert!(book.text.contains("over 8 MB"), "{}", &book.text[..400.min(book.text.len())]);
+        // PDF inside a ZIP reads through the workspace reader.
+        let pdf = std::fs::read(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/simple.pdf")).unwrap();
+        let with_pdf = dir.join("book-reader-zippdf.zip");
+        write_zip(&with_pdf, &[("simple.pdf", &pdf),
+            ("notes.txt", b"Chapter 1\nArchive hello.")]);
+        let book = read_book(&with_pdf, None).unwrap();
+        assert!(book.text.contains("Archive hello"));
+        assert!(book.text.contains("simple.pdf — read"), "{}", book.text);
+        for path in [bundle, with_pdf] { std::fs::remove_file(path).unwrap(); }
     }
 }

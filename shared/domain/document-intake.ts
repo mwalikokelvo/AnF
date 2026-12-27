@@ -51,6 +51,14 @@ export function isDocumentName(name: string): boolean {
   return (DOCUMENT_EXTS as readonly string[]).includes(documentExt(name));
 }
 /** Dedupe fingerprint only (not a security hash): FNV-1a over all bytes. */
+/** Dedupe identity of a parsed document: source bytes + extracted text,
+ *  versioned. A copy saved by an older, partial read (e.g. a KF8 AZW3
+ *  read as skeleton-only before skeleton/fragment reconstruction) has a
+ *  different identity, so re-importing the same file adds the faithful
+ *  read instead of being locked out as a duplicate of the bad copy. */
+export function parsedHash(bytes: Uint8Array, text: string): string {
+  return contentHash(bytes) + ':r2:' + contentHash(new TextEncoder().encode(text));
+}
 export function contentHash(bytes: Uint8Array): string {
   let h1 = 0x811c9dc5, h2 = 0x01000193 ^ bytes.length;
   for (let i = 0; i < bytes.length; i++) {
@@ -100,7 +108,7 @@ function finish(format: DocFormat, name: string, bytes: Uint8Array, title: strin
   const text = kept.map((c) => (kept.length > 1 ? '## ' + c.title + '\n\n' : '') + c.text).join('\n\n');
   if (text.length > MAX_DOC_TEXT) fail('Extracted text exceeds 2 MB. Split the document first.');
   return {
-    format, fileName: name, byteSize: bytes.length, contentHash: contentHash(bytes),
+    format, fileName: name, byteSize: bytes.length, contentHash: parsedHash(bytes, text),
     title: cleanTitle(title, name),
     authors: [...new Set(authors.map((a) => cleanTitle(a, '')).filter(Boolean))].slice(0, 10),
     chapters: kept, text, chars: text.length, ...extra,
@@ -315,6 +323,9 @@ export function parseFb2(name: string, bytes: Uint8Array): ParsedDocument {
 interface ZipEntry {
   name: string; method: number; compressed: number; size: number; offset: number;
   encrypted: boolean; unsafePath: boolean; symlink: boolean;
+  /** Lenient mode only: why this entry is skipped per-item instead of
+   *  refusing the whole archive (oversize text section / ratio trip). */
+  skipReason?: string;
 }
 /** Strict (book containers): any unsafe/encrypted entry refuses the file.
  *  Lenient (user ZIP/CBZ): such entries are listed per-item and skipped. */
@@ -350,13 +361,20 @@ function zipEntries(bytes: Uint8Array, lenient = false): ZipEntry[] {
       fail('This archive contains an unsafe file path, so it was not read.');
     }
     if (!lenient && symlink) fail('This archive contains a symbolic link, so it was not read.');
-    if (size > MAX_ENTRY && /\.(xml|opf|xhtml|html|htm|txt)$/i.test(name)) fail('A section of this book is too large to read safely.');
-    expanded += size;
-    if (expanded > (lenient ? MAX_EXPANDED * 2 : MAX_EXPANDED)) fail('This archive expands beyond the safe limit (possible zip bomb).');
-    if (size > 1024 * 1024 && compressed > 0 && size / compressed > 100) {
-      fail('This archive expands beyond the safe limit (possible zip bomb).');
+    let skipReason: string | undefined;
+    if (size > MAX_ENTRY && /\.(xml|opf|xhtml|html|htm|txt)$/i.test(name)) {
+      if (!lenient) fail('A section of this book is too large to read safely.');
+      skipReason = 'Text section over 8 MB — skipped, the rest of the archive still reads.';
     }
-    entries.push({ name, method, compressed, size, offset, encrypted, unsafePath, symlink });
+    if (size > 1024 * 1024 && compressed > 0 && size / compressed > 100) {
+      if (!lenient) fail('This archive expands beyond the safe limit (possible zip bomb).');
+      skipReason = skipReason ?? 'Expands beyond the safe ratio (possible zip bomb) — skipped, the rest of the archive still reads.';
+    }
+    // Skipped entries are never inflated, so they do not count toward
+    // the expanded-total guard in lenient mode.
+    if (!skipReason) expanded += size;
+    if (expanded > (lenient ? MAX_EXPANDED * 2 : MAX_EXPANDED)) fail('This archive expands beyond the safe limit (possible zip bomb).');
+    entries.push({ name, method, compressed, size, offset, encrypted, unsafePath, symlink, skipReason });
     at += 46 + nameLen + extraLen + commentLen;
   }
   return entries;
@@ -464,6 +482,306 @@ function palmdocDecompress(data: Uint8Array, limit: number): Uint8Array {
   }
   return new Uint8Array(out);
 }
+// ── KF8 (AZW3): skeleton + fragment INDX reconstruction, FDST flows ──────
+// A genuine AZW3 stores each XHTML file as a skeleton in flow 0 with
+// fragments inserted at recorded positions; reading the raw flow alone
+// silently drops the fragments, so the book is rebuilt from its
+// skeleton/fragment indexes or refused honestly — never half-read.
+// Layout follows the documented MOBI/KF8 record structure; every offset
+// is bounds-checked and every count capped.
+interface IndxEntry { key: string; values: Record<number, number[]> }
+function readVwi(bytes: Uint8Array, pos: number, end: number): { value: number; next: number } {
+  let value = 0;
+  for (let count = 0; count < 5 && pos < end; count++) {
+    const b = bytes[pos++];
+    value = value * 128 + (b & 0x7f);
+    if (b & 0x80) return { value, next: pos };
+  }
+  return fail('This AZW3 book is damaged (bad index integer), so it was not read.');
+}
+function parseIndx(record: (i: number) => Uint8Array, base: number,
+  indexRecord: number, recordCount: number): IndxEntry[] | null {
+  const latin = (b: Uint8Array, a: number, z: number) =>
+    new TextDecoder('latin1').decode(b.subarray(a, z));
+  const u32 = (b: Uint8Array, o: number) =>
+    new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(o, false);
+  const u16 = (b: Uint8Array, o: number) =>
+    new DataView(b.buffer, b.byteOffset, b.byteLength).getUint16(o, false);
+  if (!Number.isFinite(indexRecord) || indexRecord === 0xffffffff
+    || base + indexRecord >= recordCount) return null;
+  const meta = record(base + indexRecord);
+  if (meta.length < 192 || latin(meta, 0, 4) !== 'INDX') return null;
+  const headerLen = u32(meta, 4);
+  const entryRecords = u32(meta, 24);
+  const totalEntries = u32(meta, 36);
+  let tagxStart = meta.length >= 184 ? u32(meta, 180) : 0;
+  if (!tagxStart || tagxStart + 12 > meta.length) tagxStart = headerLen;
+  if (tagxStart + 12 > meta.length || latin(meta, tagxStart, tagxStart + 4) !== 'TAGX') return null;
+  const tagxLen = u32(meta, tagxStart + 4);
+  const controlBytes = u32(meta, tagxStart + 8);
+  if (controlBytes < 1 || controlBytes > 8 || tagxLen < 12
+    || tagxStart + tagxLen > meta.length) return null;
+  const tags: { tag: number; values: number; mask: number; end: number }[] = [];
+  for (let at = tagxStart + 12; at + 4 <= tagxStart + tagxLen; at += 4) {
+    tags.push({ tag: meta[at], values: meta[at + 1], mask: meta[at + 2], end: meta[at + 3] });
+  }
+  if (!tags.length || entryRecords > 1000 || totalEntries > 100000) return null;
+  const entries: IndxEntry[] = [];
+  for (let r = 1; r <= entryRecords; r++) {
+    if (base + indexRecord + r >= recordCount) return null;
+    const rec = record(base + indexRecord + r);
+    if (rec.length < 192 || latin(rec, 0, 4) !== 'INDX') return null;
+    const idxtStart = u32(rec, 20);
+    const count = u32(rec, 24);
+    if (count > 10000 || idxtStart + 4 + count * 2 > rec.length
+      || latin(rec, idxtStart, idxtStart + 4) !== 'IDXT') return null;
+    for (let e = 0; e < count; e++) {
+      const off = u16(rec, idxtStart + 4 + e * 2);
+      if (off >= rec.length) return null;
+      const keyLen = rec[off];
+      const keyEnd = off + 1 + keyLen;
+      if (keyEnd + controlBytes > rec.length) return null;
+      const key = latin(rec, off + 1, keyEnd);
+      let pos = keyEnd + controlBytes;
+      let controlIdx = 0;
+      const values: Record<number, number[]> = {};
+      for (const t of tags) {
+        if (t.end) { controlIdx++; continue; }
+        if (controlIdx >= controlBytes) break;
+        const masked = rec[keyEnd + controlIdx] & t.mask;
+        if (!masked) continue;
+        if (masked === t.mask && (t.mask & (t.mask - 1)) !== 0) {
+          const byteCount = readVwi(rec, pos, rec.length);
+          pos = byteCount.next;
+          const valueEnd = pos + byteCount.value;
+          if (valueEnd > rec.length) return null;
+          const list: number[] = [];
+          while (pos < valueEnd) {
+            const v = readVwi(rec, pos, valueEnd);
+            list.push(v.value); pos = v.next;
+          }
+          values[t.tag] = list;
+          continue;
+        }
+        let shift = 0; let mask = t.mask;
+        while (mask && !(mask & 1)) { mask >>= 1; shift++; }
+        const groups = masked >> shift;
+        const vals: number[] = [];
+        for (let vi = 0; vi < groups * t.values; vi++) {
+          const vv = readVwi(rec, pos, rec.length);
+          vals.push(vv.value); pos = vv.next;
+        }
+        values[t.tag] = vals;
+      }
+      entries.push({ key, values });
+      if (entries.length > 100000) return null;
+    }
+  }
+  return entries;
+}
+function kf8Chapters(flow: Uint8Array, record: (i: number) => Uint8Array,
+  base: number, recordCount: number,
+  header: { fragmentIndex: number; skeletonIndex: number },
+  encoding: string): DocChapter[] {
+  const skeletons = parseIndx(record, base, header.skeletonIndex, recordCount);
+  const fragments = parseIndx(record, base, header.fragmentIndex, recordCount);
+  if (!skeletons || !skeletons.length || !fragments) {
+    fail('This AZW3 book is missing its KF8 skeleton/fragment index, so it '
+      + 'cannot be rebuilt faithfully and was not read. A DRM-free EPUB copy will work.');
+  }
+  if (skeletons!.length > 1000) fail('This AZW3 book has too many parts to read safely.');
+  const fragByFile = new Map<number, IndxEntry[]>();
+  for (const f of fragments!) {
+    const fileNo = f.values[3]?.[0];
+    if (fileNo === undefined) continue;
+    const list = fragByFile.get(fileNo) ?? [];
+    list.push(f); fragByFile.set(fileNo, list);
+  }
+  const chapters: DocChapter[] = [];
+  let builtTotal = 0;
+  skeletons!.forEach((skel, fileNo) => {
+    const start = skel.values[6]?.[0];
+    const len = skel.values[6]?.[1];
+    if (start === undefined || len === undefined || start + len > flow.length) {
+      fail('This AZW3 book is damaged (skeleton outside the text), so it was not read.');
+    }
+    // Rope of byte pieces: each fragment insertion splits one piece
+    // instead of copying the whole rebuilt file every time.
+    const pieces: Uint8Array[] = [flow.slice(start!, start! + len!)];
+    let builtLen = len!;
+    let scanIdx = 0; let scanAcc = 0; let lastAt = 0;
+    for (const frag of fragByFile.get(fileNo) ?? []) {
+      const fragStart = start! + len! + (frag.values[6]?.[0] ?? 0);
+      const fragLen = frag.values[6]?.[1] ?? 0;
+      const insertPos = parseInt(frag.key, 10);
+      if (!Number.isFinite(insertPos) || fragStart + fragLen > flow.length) {
+        fail('This AZW3 book is damaged (fragment outside the text), so it was not read.');
+      }
+      const at = insertPos - start!;
+      if (at < 0 || at > builtLen) {
+        fail('This AZW3 book is damaged (fragment insert position), so it was not read.');
+      }
+      const fragBytes = flow.slice(fragStart, fragStart + fragLen);
+      if (at < lastAt) { scanIdx = 0; scanAcc = 0; }
+      let acc = scanAcc; let idx = scanIdx;
+      while (idx < pieces.length && acc + pieces[idx].length < at) {
+        acc += pieces[idx].length; idx++;
+      }
+      if (idx >= pieces.length) {
+        pieces.push(fragBytes); scanIdx = idx; scanAcc = acc;
+      } else {
+        const cut = at - acc;
+        const piece = pieces[idx];
+        pieces.splice(idx, 1, piece.slice(0, cut), fragBytes, piece.slice(cut));
+        scanIdx = idx + 1; scanAcc = at;
+      }
+      lastAt = at;
+      builtLen += fragLen;
+      builtTotal += fragLen;
+      if (builtTotal > MAX_DOC_TEXT * 2) fail('This AZW3 book expands beyond the safe limit.');
+    }
+    const built = new Uint8Array(builtLen);
+    let off = 0;
+    for (const piece of pieces) { built.set(piece, off); off += piece.length; }
+    const html = new TextDecoder(encoding).decode(built);
+    const text = htmlToText(html);
+    if (!text) return;
+    const heading = html.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]\s*>/i)?.[1]
+      ?? html.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i)?.[1];
+    chapters.push({
+      title: heading ? htmlToText(heading) : 'Chapter ' + (chapters.length + 1),
+      text,
+    });
+  });
+  return chapters;
+}
+/** EXTH 121 in a MOBI6 record 0 names the BOUNDARY record of a dual
+ *  MOBI6+KF8 file; 0 when this part is not a dual MOBI6 half. */
+function mobiKf8Boundary(r0: Uint8Array): number {
+  const latin = (a: number, b: number) => new TextDecoder('latin1').decode(r0.subarray(a, b));
+  if (r0.length < 132 || latin(16, 20) !== 'MOBI') return 0;
+  const view = new DataView(r0.buffer, r0.byteOffset, r0.byteLength);
+  const u32 = (o: number) => view.getUint32(o, false);
+  if (u32(36) >= 8) return 0; // already the KF8 part
+  const exthAt = 16 + u32(20);
+  if (!(u32(128) & 0x40) || r0.length <= exthAt + 12
+    || latin(exthAt, exthAt + 4) !== 'EXTH') return 0;
+  const end = Math.min(r0.length, exthAt + u32(exthAt + 4));
+  let at = exthAt + 12;
+  while (at + 8 <= end) {
+    const type = u32(at); const len = u32(at + 4);
+    if (len < 8 || at + len > end) break;
+    if (type === 121 && len >= 12) return u32(at + 8);
+    at += len;
+  }
+  return 0;
+}
+function parseMobiPart(name: string, bytes: Uint8Array, format: DocFormat,
+  record: (i: number) => Uint8Array, recordCount: number,
+  base: number): ParsedDocument {
+  const r0 = record(base);
+  if (r0.length < 16) fail('This ' + format + ' book is damaged, so it was not read.');
+  const view = new DataView(r0.buffer, r0.byteOffset, r0.byteLength);
+  const u16 = (o: number) => view.getUint16(o, false);
+  const u32 = (o: number) => view.getUint32(o, false);
+  const compression = u16(0);
+  const textLength = u32(4);
+  const textRecords = u16(8);
+  const encryption = u16(12);
+  // DRM/HUFF refusals come first and are never masked by any fallback.
+  if (encryption !== 0) fail('This ' + format + ' book is DRM-protected, so it cannot be read here. Use a DRM-free copy.');
+  if (compression === 17480) fail('This ' + format + ' book uses HUFF/CDIC compression, which is not supported yet.');
+  if (compression !== 1 && compression !== 2) fail('This ' + format + ' book uses unsupported compression (' + compression + ').');
+  if (textLength > MAX_DOC_TEXT * 2) fail('This ' + format + ' book has too much text. Split it first.');
+  let title = ''; const authors: string[] = []; let language: string | undefined;
+  let encoding = 'windows-1252'; let extraFlags = 0; let fileVersion = 0;
+  const kf8 = { fdstRecord: 0xffffffff, fdstFlowCount: 0, fragmentIndex: 0xffffffff, skeletonIndex: 0xffffffff };
+  if (r0.length >= 132 && new TextDecoder('latin1').decode(r0.subarray(16, 20)) === 'MOBI') {
+    const headerLen = u32(20);
+    encoding = u32(28) === 65001 ? 'utf-8' : 'windows-1252';
+    fileVersion = u32(36); // MOBI file version: >= 8 is KF8/AZW3
+    const nameOff = u32(84); const nameLen = u32(88);
+    if (nameOff + nameLen <= r0.length && nameLen < 1000) {
+      title = new TextDecoder(encoding).decode(r0.subarray(nameOff, nameOff + nameLen));
+    }
+    if (headerLen >= 228 && r0.length >= 244) extraFlags = u16(242);
+    if (r0.length >= 256) {
+      kf8.fdstRecord = u32(192); kf8.fdstFlowCount = u32(196);
+      kf8.fragmentIndex = u32(248); kf8.skeletonIndex = u32(252);
+    }
+    const exthAt = 16 + headerLen;
+    if ((u32(128) & 0x40) && r0.length > exthAt + 12
+      && new TextDecoder('latin1').decode(r0.subarray(exthAt, exthAt + 4)) === 'EXTH') {
+      let at = exthAt + 12; const end = Math.min(r0.length, exthAt + u32(exthAt + 4));
+      while (at + 8 <= end) {
+        const type = u32(at); const len = u32(at + 4);
+        if (len < 8 || at + len > end) break;
+        const value = new TextDecoder(encoding).decode(r0.subarray(at + 8, at + len)).trim();
+        if (type === 100 && value) authors.push(value);
+        else if (type === 503 && value) title = value;
+        else if (type === 524 && value) language = value;
+        at += len;
+      }
+    }
+  }
+  const chunks: Uint8Array[] = []; let total = 0;
+  for (let i = 1; i <= textRecords && base + i < recordCount; i++) {
+    let data = record(base + i).slice();
+    // Strip trailing index entries described by the extra-data flags.
+    let end = data.length;
+    for (let bit = 15; bit >= 1; bit--) {
+      if (!(extraFlags & (1 << bit))) continue;
+      let size = 0; let shift = 0; let at = end - 1;
+      while (at >= 0 && shift < 28) {
+        const b = data[at--]; size |= (b & 0x7f) << shift; shift += 7;
+        if (b & 0x80) break;
+      }
+      end -= size;
+      if (end < 0) fail('This MOBI book is damaged, so it was not read.');
+    }
+    if (extraFlags & 1) {
+      if (end <= 0) fail('This MOBI book is damaged, so it was not read.');
+      end -= (data[end - 1] & 3) + 1;
+    }
+    if (end < 0) fail('This MOBI book is damaged, so it was not read.');
+    data = data.subarray(0, end);
+    const plain = compression === 2 ? palmdocDecompress(data, MAX_DOC_TEXT * 2) : data;
+    total += plain.length;
+    if (total > MAX_DOC_TEXT * 2) fail('This MOBI book has too much text. Split it first.');
+    chunks.push(plain);
+  }
+  const joined = new Uint8Array(total); let at = 0;
+  for (const c of chunks) { joined.set(c, at); at += c.length; }
+  const flowBytes = joined.subarray(0, Math.min(total, textLength || total));
+  if (fileVersion >= 8) {
+    // KF8: flow 0 is the XHTML (skeletons + fragments); later FDST
+    // flows are CSS/SVG and never enter the text.
+    let flow = flowBytes;
+    if (kf8.fdstFlowCount > 1 && kf8.fdstRecord !== 0xffffffff
+      && base + kf8.fdstRecord < recordCount) {
+      const fdst = record(base + kf8.fdstRecord);
+      if (fdst.length >= 20
+        && new TextDecoder('latin1').decode(fdst.subarray(0, 4)) === 'FDST') {
+        const fv = new DataView(fdst.buffer, fdst.byteOffset, fdst.byteLength);
+        const flowStart = fv.getUint32(12, false);
+        const flowEnd = fv.getUint32(16, false);
+        if (flowStart <= flowEnd && flowEnd <= flowBytes.length) {
+          flow = flowBytes.subarray(flowStart, flowEnd);
+        }
+      }
+    }
+    const chapters = kf8Chapters(flow, record, base, recordCount, kf8, encoding);
+    return finish('AZW3', name, bytes, title, authors, chapters,
+      language ? { language } : {});
+  }
+  const html = new TextDecoder(encoding).decode(flowBytes);
+  const parts = html.split(/<mbp:pagebreak\s*\/?>/i);
+  const chapters = parts.map((part, i) => {
+    const heading = part.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]\s*>/i)?.[1];
+    return { title: heading ? htmlToText(heading) : 'Chapter ' + (i + 1), text: htmlToText(part) };
+  }).filter((c) => c.text);
+  return finish(format, name, bytes, title, authors, chapters, language ? { language } : {});
+}
 export function parseMobi(name: string, bytes: Uint8Array,
   format: DocFormat = 'MOBI'): ParsedDocument {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -488,77 +806,27 @@ export function parseMobi(name: string, bytes: Uint8Array,
     }
   }
   const record = (i: number) => bytes.subarray(offsets[i], i + 1 < recordCount ? offsets[i + 1] : bytes.length);
-  const r0 = record(0);
-  if (r0.length < 16) fail('This ' + format + ' book is damaged, so it was not read.');
-  const compression = u16(offsets[0]);
-  const textLength = u32(offsets[0] + 4);
-  const textRecords = u16(offsets[0] + 8);
-  const encryption = u16(offsets[0] + 12);
-  if (encryption !== 0) fail('This ' + format + ' book is DRM-protected, so it cannot be read here. Use a DRM-free copy.');
-  if (compression === 17480) fail('This ' + format + ' book uses HUFF/CDIC compression, which is not supported yet.');
-  if (compression !== 1 && compression !== 2) fail('This ' + format + ' book uses unsupported compression (' + compression + ').');
-  if (textLength > MAX_DOC_TEXT * 2) fail('This ' + format + ' book has too much text. Split it first.');
-  let title = ''; const authors: string[] = []; let language: string | undefined;
-  let encoding = 'windows-1252'; let extraFlags = 0; let kf8Boundary = false;
-  if (r0.length >= 132 && new TextDecoder('latin1').decode(r0.subarray(16, 20)) === 'MOBI') {
-    const headerLen = u32(offsets[0] + 20);
-    encoding = u32(offsets[0] + 28) === 65001 ? 'utf-8' : 'windows-1252';
-    const nameOff = u32(offsets[0] + 84); const nameLen = u32(offsets[0] + 88);
-    if (nameOff + nameLen <= r0.length && nameLen < 1000) {
-      title = new TextDecoder(encoding).decode(r0.subarray(nameOff, nameOff + nameLen));
-    }
-    if (headerLen >= 228 && r0.length >= 244) extraFlags = u16(offsets[0] + 242);
-    const exthAt = 16 + headerLen;
-    if ((u32(offsets[0] + 128) & 0x40) && r0.length > exthAt + 12
-      && new TextDecoder('latin1').decode(r0.subarray(exthAt, exthAt + 4)) === 'EXTH') {
-      let at = exthAt + 12; const end = Math.min(r0.length, exthAt + u32(offsets[0] + exthAt + 4));
-      while (at + 8 <= end) {
-        const type = u32(offsets[0] + at); const len = u32(offsets[0] + at + 4);
-        if (len < 8 || at + len > end) break;
-        const value = new TextDecoder(encoding).decode(r0.subarray(at + 8, at + len)).trim();
-        if (type === 100 && value) authors.push(value);
-        else if (type === 503 && value) title = value;
-        else if (type === 524 && value) language = value;
-        else if (type === 121) kf8Boundary = true;
-        at += len;
+  // Dual MOBI6+KF8: prefer the KF8 half after the BOUNDARY record
+  // (its record numbers count from its own record 0); a damaged KF8
+  // half falls back to the faithful MOBI6 read, but DRM/HUFF
+  // refusals are never masked by the fallback.
+  const boundary = mobiKf8Boundary(record(0));
+  if (boundary > 0 && boundary + 1 < recordCount
+    && new TextDecoder('latin1').decode(record(boundary).subarray(0, 8)) === 'BOUNDARY') {
+    const kf8Rec0 = record(boundary + 1);
+    if (kf8Rec0.length >= 40
+      && new TextDecoder('latin1').decode(kf8Rec0.subarray(16, 20)) === 'MOBI'
+      && new DataView(kf8Rec0.buffer, kf8Rec0.byteOffset, kf8Rec0.byteLength)
+        .getUint32(36, false) >= 8) {
+      try {
+        return parseMobiPart(name, bytes, 'AZW3', record, recordCount, boundary + 1);
+      } catch (err) {
+        if (/DRM-protected|HUFF\/CDIC/.test(String(err))) throw err;
+        // Damaged KF8 half: fall through to the MOBI6 half.
       }
     }
   }
-  const chunks: Uint8Array[] = []; let total = 0;
-  for (let i = 1; i <= textRecords && i < recordCount; i++) {
-    let data = record(i).slice();
-    // Strip trailing index entries described by the extra-data flags.
-    let end = data.length;
-    for (let bit = 15; bit >= 1; bit--) {
-      if (!(extraFlags & (1 << bit))) continue;
-      let size = 0; let shift = 0; let at = end - 1;
-      while (at >= 0 && shift < 28) {
-        const b = data[at--]; size |= (b & 0x7f) << shift; shift += 7;
-        if (b & 0x80) break;
-      }
-      end -= size;
-      if (end < 0) fail('This MOBI book is damaged, so it was not read.');
-    }
-    if (extraFlags & 1) end -= (data[end - 1] & 3) + 1;
-    if (end < 0) fail('This MOBI book is damaged, so it was not read.');
-    data = data.subarray(0, end);
-    const plain = compression === 2 ? palmdocDecompress(data, MAX_DOC_TEXT * 2) : data;
-    total += plain.length;
-    if (total > MAX_DOC_TEXT * 2) fail('This MOBI book has too much text. Split it first.');
-    chunks.push(plain);
-  }
-  const joined = new Uint8Array(total); let at = 0;
-  for (const c of chunks) { joined.set(c, at); at += c.length; }
-  const html = new TextDecoder(encoding).decode(joined.subarray(0, Math.min(total, textLength || total)));
-  const parts = html.split(/<mbp:pagebreak\s*\/?>/i);
-  const chapters = parts.map((part, i) => {
-    const heading = part.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]\s*>/i)?.[1];
-    return { title: heading ? htmlToText(heading) : 'Chapter ' + (i + 1), text: htmlToText(part) };
-  }).filter((c) => c.text);
-  if (!chapters.length && kf8Boundary) {
-    fail('This AZW3 book is KF8-only, which AnF cannot read yet. A DRM-free MOBI or EPUB copy will work.');
-  }
-  return finish(format, name, bytes, title, authors, chapters, language ? { language } : {});
+  return parseMobiPart(name, bytes, format, record, recordCount, 0);
 }
 
 // ── PDF: text layer + Info metadata; scanned/encrypted honestly refused ──
@@ -699,23 +967,54 @@ export async function parsePdf(name: string, bytes: Uint8Array,
 // ── DOCX / ODT: bounded ZIP+XML, macros and external refs refused/ignored ──
 function xmlParagraphs(xml: string, paraTag: string, textTag: string,
   headingOf: (para: string) => string | undefined): DocChapter[] {
+  // Linear token walk (like the ODT walk): a regex over paragraphs
+  // rescans quadratically on crafted unclosed <w:p> runs and freezes
+  // the UI. One pass, depth-counted; an unclosed final paragraph is
+  // discarded, exactly as a non-matching regex discarded it.
   const chapters: DocChapter[] = [];
   let title = 'Main'; let paras: string[] = [];
   const flush = () => {
     if (paras.join('').trim()) chapters.push({ title, text: paras.join('\n\n') });
     paras = [];
   };
-  const paraRe = new RegExp('<(?:[\\w-]+:)?' + paraTag + '\\b[^>]*(?:/>|>([\\s\\S]*?)</(?:[\\w-]+:)?' + paraTag + '\\s*>)', 'gi');
-  for (const m of xml.matchAll(paraRe)) {
-    const inner = m[1] ?? '';
-    const textRe = new RegExp('<(?:[\\w-]+:)?' + textTag + '\\b[^>]*>([\\s\\S]*?)</(?:[\\w-]+:)?' + textTag + '\\s*>', 'gi');
-    const text = [...inner.matchAll(textRe)]
-      .map((t) => decodeEntities(t[1].replace(/<[^>]+>/g, ''))).join('')
-      .replace(/[ \t]+/g, ' ').trim();
-    if (!text) continue;
-    const heading = headingOf(m[0]);
-    if (heading) { flush(); title = text.slice(0, 300); paras.push(text); }
-    else paras.push(text);
+  const local = (tag: string) => tag.split(':').pop()!.toLowerCase();
+  let paraDepth = 0; let textDepth = 0; let buf = ''; let paraHead = '';
+  for (const tok of xml.split(/(<[^>]+>)/g)) {
+    if (!tok) continue;
+    if (tok.startsWith('<')) {
+      const m = tok.match(/^<\s*(\/?)\s*([\w:-]+)/);
+      const closing = m?.[1] === '/';
+      const tag = local(m?.[2] ?? '');
+      const selfClosing = /\/>\s*$/.test(tok);
+      if (tag === paraTag) {
+        if (!closing && !selfClosing) {
+          if (paraDepth === 0) { buf = ''; paraHead = tok; textDepth = 0; }
+          paraDepth++;
+        } else if (closing && paraDepth > 0) {
+          paraDepth--;
+          if (paraDepth === 0) {
+            const text = buf.replace(/[ \t]+/g, ' ').trim();
+            if (text) {
+              if (headingOf(paraHead)) { flush(); title = text.slice(0, 300); }
+              paras.push(text);
+            }
+            buf = ''; paraHead = ''; textDepth = 0;
+          }
+        }
+        continue;
+      }
+      if (paraDepth > 0) {
+        // Heading style lives in a child tag (w:pStyle), so keep the
+        // paragraph's opening tokens for headingOf until text starts.
+        if (!buf && paraHead.length < 4096) paraHead += tok;
+        if (tag === textTag) {
+          if (!closing && !selfClosing) textDepth++;
+          else if (closing && textDepth > 0) textDepth--;
+        } else if ((tag === 'tab' || tag === 'br') && textDepth === 0) buf += ' ';
+      }
+      continue;
+    }
+    if (paraDepth > 0 && textDepth > 0) buf += decodeEntities(tok);
   }
   flush();
   if (chapters.length > 1 && chapters[0].title === 'Main'
@@ -851,7 +1150,7 @@ export async function parseCbz(name: string, bytes: Uint8Array,
   if (!pages.length) fail('No comic page images found in that CBZ file.');
   if (pages.length > 2000) fail('This comic has too many pages to read safely.');
   let title = ''; const authors: string[] = [];
-  const info = entries.find((e) => /(^|\/)ComicInfo\.xml$/i.test(e.name) && !e.unsafePath && !e.encrypted);
+  const info = entries.find((e) => /(^|\/)ComicInfo\.xml$/i.test(e.name) && !e.unsafePath && !e.encrypted && !e.skipReason);
   if (info) {
     const xml = decodeTextBytes(await zipRead(bytes, info));
     guardXml(xml, 'This comic');
@@ -870,6 +1169,10 @@ export async function parseCbz(name: string, bytes: Uint8Array,
     }
     if (page.encrypted) {
       items.push({ name: page.name, state: 'error', error: 'Encrypted page — skipped.' });
+      continue;
+    }
+    if (page.skipReason) {
+      items.push({ name: page.name, state: 'error', error: page.skipReason });
       continue;
     }
     items.push({ name: page.name, state: 'read', receipt: 'Page ' + (i + 1) });
@@ -1059,8 +1362,41 @@ function parseMp4Audio(bytes: Uint8Array): AudioMeta {
       if (size < header || at + size > bytes.length + header) break;
       const body = at + header;
       const bodyEnd = Math.min(bytes.length, at + size);
-      if (type === 'sinf' || type === 'schi') {
+      if (type === 'sinf' || type === 'schi' || type === 'drms'
+        || type === 'enca' || type === 'encv') {
         fail('This audiobook is DRM-protected, so it cannot be read here. Use a DRM-free copy.');
+      } else if (type === 'stsd') {
+        // FairPlay nests sinf inside the sample entry
+        // (stbl > stsd > mp4a/drms > sinf), after the entry's fixed
+        // fields — a plain container walk never reaches it. Walk the
+        // sample entries and bounded-scan each entry body for a
+        // sinf/schi child atom header with a plausible size.
+        let ep = body + 8; // version/flags + entry count
+        while (ep + 8 <= bodyEnd) {
+          let esize = view.getUint32(ep, false);
+          const etype = latin(ep + 4, ep + 8);
+          let eheader = 8;
+          if (esize === 1) {
+            if (ep + 16 > bodyEnd) break;
+            esize = Number(view.getBigUint64(ep + 8, false)); eheader = 16;
+          } else if (esize === 0) esize = bodyEnd - ep;
+          if (esize < eheader || ep + esize > bodyEnd + 8) break;
+          const eEnd = Math.min(bodyEnd, ep + esize);
+          if (etype === 'drms' || etype === 'enca' || etype === 'encv') {
+            fail('This audiobook is DRM-protected, so it cannot be read here. Use a DRM-free copy.');
+          }
+          const scanTo = Math.min(eEnd, ep + eheader + 262144);
+          for (let sp = ep + eheader; sp + 8 <= scanTo; sp++) {
+            const child = latin(sp + 4, sp + 8);
+            if (child === 'sinf' || child === 'schi') {
+              const ssize = view.getUint32(sp, false);
+              if (ssize >= 8 && sp + ssize <= eEnd + 8) {
+                fail('This audiobook is DRM-protected, so it cannot be read here. Use a DRM-free copy.');
+              }
+            }
+          }
+          ep += esize;
+        }
       } else if (type === 'mvhd' && body + 20 <= bodyEnd) {
         const version = bytes[body];
         const timescale = version === 1 ? view.getUint32(body + 20, false) : view.getUint32(body + 12, false);
@@ -1398,6 +1734,10 @@ export async function parseZip(name: string, bytes: Uint8Array,
       items.push({ name: entry.name, state: 'error', error: 'Encrypted item — skipped.' });
       continue;
     }
+    if (entry.skipReason) {
+      items.push({ name: entry.name, state: 'error', error: entry.skipReason });
+      continue;
+    }
     if (PARKED_EXTS[ext]) {
       items.push({ name: entry.name, state: 'skipped', error: PARKED_EXTS[ext] + ' are not supported yet.' });
       continue;
@@ -1486,7 +1826,7 @@ export function savedForNativeReader(name: string, bytes: Uint8Array): ParsedDoc
     + 'No text was extracted on this surface.';
   return {
     format: ext.toUpperCase() as DocFormat, fileName: name, byteSize: bytes.length,
-    contentHash: contentHash(bytes), title: name.replace(/\.[^.]+$/, ''),
+    contentHash: parsedHash(bytes, text), title: name.replace(/\.[^.]+$/, ''),
     authors: [], chapters: [{ title: 'Saved', text }], text, chars: text.length,
     note: 'saved locally for the native reader',
   };

@@ -468,7 +468,7 @@ export class Island {
 
     void ingest
       .then((file) => {
-        State.droppedFile = { name: file.name, path: file.path };
+        State.droppedFile = { name: file.name, path: file.path, size: file.size };
         State.promptContext = { kind: "file", name: file.name, path: file.path };
         State.notify();
       })

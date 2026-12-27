@@ -23,7 +23,7 @@ import {createDashboard,foldGuidance} from './dashboard';
 import {captureText,dayName} from './dashboard-data';
 import {createReader} from './reader';
 import {mountDocumentIntake,installWindowDropGuard} from './document-drop';
-import {parseDocument,contentHash,pdfMetadata,documentExt,type ParsedDocument} from '../../../shared/domain/document-intake';
+import {parseDocument,parsedHash,pdfMetadata,documentExt,type ParsedDocument} from '../../../shared/domain/document-intake';
 import {readAloudDraft} from './read-aloud';
 import {createVirtualList,debounce} from './virtual-list';
 import {createLazyViewRegistry} from './lazy-views';
@@ -389,7 +389,7 @@ const documentIntake=mountDocumentIntake({
         const titles=await zim.searchTitles('',15);
         articleText='OpenZIM Knowledge Archive: '+f.name+'\nTotal Articles: '+meta.articleCount+'\n\nIndex:\n'+titles.map(t=>'- '+t.title+' ('+t.url+')').join('\n');
       }
-      return{format:'ZIM',fileName:f.name,byteSize:f.size,contentHash:contentHash(bytes),title:articleTitle,authors:[],chapters:[{title:articleTitle,text:articleText}],text:articleText,chars:articleText.length} as ParsedDocument;
+      return{format:'ZIM',fileName:f.name,byteSize:f.size,contentHash:parsedHash(bytes,articleText),title:articleTitle,authors:[],chapters:[{title:articleTitle,text:articleText}],text:articleText,chars:articleText.length} as ParsedDocument;
     }
     if(['pdf','png','jpg','jpeg'].includes(ext)){
       progress(ext==='pdf'?'Reading PDF locally (OCR for scanned pages)…':'Reading image locally (OCR)…');
@@ -397,7 +397,7 @@ const documentIntake=mountDocumentIntake({
       const ingested=await invoke<{path:string}>('ingest_bytes',bytes.buffer as ArrayBuffer,{headers:{'x-file-name':encodeURIComponent(f.name)}});
       const source=await invoke<Source>('workspace_read_file',{path:ingested.path,job:nativeJob});
       const meta=ext==='pdf'?pdfMetadata(bytes):{title:'',authors:[] as string[],pageCount:0};
-      const doc:ParsedDocument={format:ext.toUpperCase() as ParsedDocument['format'],fileName:f.name,byteSize:f.size,contentHash:contentHash(bytes),
+      const doc:ParsedDocument={format:ext.toUpperCase() as ParsedDocument['format'],fileName:f.name,byteSize:f.size,contentHash:parsedHash(bytes,source.text),
         title:source.title||meta.title||f.name.replace(/\.[^.]+$/,''),authors:source.authors?.length?source.authors:meta.authors,
         pageCount:source.pages.length||meta.pageCount||undefined,
         chapters:source.pages.length?source.pages.map(pg=>({title:'Page '+pg.number,text:pg.text})):[{title:'Main',text:source.text}],
@@ -811,7 +811,7 @@ void listen<{ title: string; message: string }>('kevo://reminder-alert', (event)
   }
 });
 lazySection('jarvis','Kevo',panel=>{panel.append(getJarvisCommandDesk().root);});
-section('documents','Documents',h('h2',{text:'Your source material'}),h('p',{class:'hint',text:'Drop or add books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives of documents, audio (M4B, MP3, M4A, OGG, OPUS, WAV, FLAC) and images (JPG, PNG, WebP). Up to four sources, read locally — nothing is uploaded. DRM-protected books are refused honestly. PDFs support 600 pages, 50 MB per file (200 MB audio), and 2 MB of extracted text. Answers use selected excerpts; scanned text may contain OCR errors.'}),documentIntake.root,file,webResearch,h('div',{class:'row'},url,button('Read webpage',async active=>{await addWebSource(url.value,active);})),opds.root,libraryControls(sourceList),sourceList);
+section('documents','Documents',h('h2',{text:'Your source material'}),h('p',{class:'hint',text:'Drop or add books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives of documents, audio (M4B, MP3, M4A, OGG, OPUS, WAV, FLAC) and images (JPG, PNG, WebP). Up to four sources, read locally — nothing is uploaded. DRM-protected books are refused honestly. PDFs support 600 pages, 50 MB per file (200 MB audio), and 2 MB of extracted text. Answers use selected excerpts; scanned text may contain OCR errors. DjVu reads only a plain text layer — compressed-text DjVu gets a metadata-only receipt.'}),documentIntake.root,file,webResearch,h('div',{class:'row'},url,button('Read webpage',async active=>{await addWebSource(url.value,active);})),opds.root,libraryControls(sourceList),sourceList);
 section('writing','Writing',h('h2',{text:'Writing'}),title,writing.root,h('div',{class:'row'},button('Improve clarity and flow',a=>task(a,'Edit the current draft for clarity and natural flow. Preserve facts, meaning, and the writer’s voice.')),button('Review writing style',a=>task(a,'Review the current draft. Identify vague, repetitive, impersonal, or unsupported language. Suggest specific improvements.'))),h('p',{class:'hint',text:'For long drafts, select a section of up to about 500 words. Suggestions never replace your draft until you accept them.'}),h('div',{class:'export-tools'},exportFormat,button('Export writing',async()=>{if(!draft.value.trim()){status.textContent='Write or generate text first.';return;}if(exportFormat.value==='pdf'){printDraftPdf();return;}if(exportFormat.value==='article-html'){const {parseFrontmatter,exportArticleHtml}=await import('./article-publishing');const {metadata,body}=parseFrontmatter(draft.value);if(!metadata.title||metadata.title==='Untitled Draft')metadata.title=title.value||'Untitled Draft';const html=exportArticleHtml({id:projectId||'draft',metadata,markdown:body,updatedAt:Date.now()});status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:(metadata.title||title.value)+'-article',text:html,format:'html'})}`;return;}if(exportFormat.value==='article-rss'){const {parseFrontmatter,exportArticleRss}=await import('./article-publishing');const {metadata,body}=parseFrontmatter(draft.value);if(!metadata.title||metadata.title==='Untitled Draft')metadata.title=title.value||'Untitled Draft';const rss=exportArticleRss({title:name.value||'My Publication',link:'https://localhost/publications',description:'Published from AnF Workspace',author:metadata.author},[{id:projectId||'draft',metadata,markdown:body,updatedAt:Date.now()}]);status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:(name.value||'publication')+'-feed',text:rss,format:'xml'})}`;return;}status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:title.value,text:draft.value,format:exportFormat.value})}`;}),button('Open saved documents',async()=>{await invoke('workspace_launch',{app:'documents'});})),h('details',{},h('summary',{text:'Read this draft aloud'}),speechVoice,button('Read aloud',async()=>readAloud()),button('Stop reading',async()=>stopReading())));
 function getAudioStudio():ReturnType<typeof createAudioStudio>{
   if(!audioStudio){

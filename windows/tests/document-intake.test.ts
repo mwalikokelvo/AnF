@@ -64,7 +64,7 @@ function palmdocEncode(data: Uint8Array): Uint8Array {
   }
   return new Uint8Array(out);
 }
-function mobiFixture(opts: { encryption?: number; compression?: number } = {}): Uint8Array {
+function mobiFixture(opts: { encryption?: number; compression?: number; kf8Boundary?: number } = {}): Uint8Array {
   const html = enc('<html><body><h1>Chapter One</h1><p>Hello café world, hello café world.</p><mbp:pagebreak/><h1>Chapter Two</h1><p>Second part — 書.</p></body></html>');
   const compression = opts.compression ?? 2;
   const record1 = compression === 2 ? palmdocEncode(html) : html;
@@ -75,9 +75,14 @@ function mobiFixture(opts: { encryption?: number; compression?: number } = {}): 
     b.writeUInt32BE(type, 0); b.writeUInt32BE(8 + value.length, 4);
     b.set(value, 8); return b;
   };
-  const exthBody = Buffer.concat([exthRecord(100, author), exthRecord(503, title)]);
+  const boundaryRec = opts.kf8Boundary === undefined ? []
+    : [(() => { const b = Buffer.alloc(12); b.writeUInt32BE(121, 0);
+        b.writeUInt32BE(12, 4); b.writeUInt32BE(opts.kf8Boundary!, 8); return b; })()];
+  const exthBody = Buffer.concat([exthRecord(100, author), exthRecord(503, title),
+    ...boundaryRec]);
   const exth = Buffer.alloc(12 + exthBody.length);
-  exth.write('EXTH', 0); exth.writeUInt32BE(exth.length, 4); exth.writeUInt32BE(2, 8);
+  exth.write('EXTH', 0); exth.writeUInt32BE(exth.length, 4);
+  exth.writeUInt32BE(2 + boundaryRec.length, 8);
   exthBody.copy(exth, 12);
   const headerLen = 232;
   const r0 = Buffer.alloc(16 + headerLen + exth.length + title.length);
@@ -536,7 +541,7 @@ describe('expansion formats', () => {
     assert.equal(byName.get('../evil.txt')?.state, 'error');
     assert.match(receiptLine(archive), /items read/);
     const bomb = zip([['big.txt', new Uint8Array(3 * 1024 * 1024), true]]);
-    await assert.rejects(parseDocument('bomb.zip', bomb), /expands beyond|too large/);
+    await assert.rejects(parseDocument('bomb.zip', bomb), /[Ee]xpands beyond|too large/);
   });
 
   it('reads audio metadata, duration and chapters for every audio format', async () => {
@@ -654,5 +659,269 @@ describe('expansion formats', () => {
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(q2.items[0].state, 'done');
     assert.equal(reads, 1); // retry re-accepts the parsed doc, no re-read
+  });
+});
+
+// ── KF8/AZW3 fixtures: INDX skeleton/fragment + FDST, spec layout ────────
+function vwi(n: number): Buffer {
+  const bytes = [n & 0x7f];
+  n = Math.floor(n / 128);
+  while (n > 0) { bytes.unshift(n & 0x7f); n = Math.floor(n / 128); }
+  bytes[bytes.length - 1] |= 0x80;
+  return Buffer.from(bytes);
+}
+function indxIndex(tagDefs: [number, number, number][],
+  entries: { key: string; values: Record<number, number[]> }[]): Buffer[] {
+  const tagx = Buffer.alloc(12 + (tagDefs.length + 1) * 4);
+  tagx.write('TAGX', 0); tagx.writeUInt32BE(tagx.length, 4);
+  tagx.writeUInt32BE(1, 8); // one control byte
+  tagDefs.forEach((t, i) => {
+    tagx[12 + i * 4] = t[0]; tagx[13 + i * 4] = t[1]; tagx[14 + i * 4] = t[2];
+  });
+  tagx[12 + tagDefs.length * 4 + 3] = 1; // end-of-control-byte
+  const meta = Buffer.alloc(192 + tagx.length);
+  meta.write('INDX', 0); meta.writeUInt32BE(192, 4);
+  meta.writeUInt32BE(192 + tagx.length, 20);
+  meta.writeUInt32BE(1, 24); // one entry record follows
+  meta.writeUInt32BE(65001, 28);
+  meta.writeUInt32BE(entries.length, 36);
+  meta.writeUInt32BE(192, 180); // tagxStart
+  tagx.copy(meta, 192);
+  const entryBufs = entries.map((e) => {
+    let control = 0;
+    const valueBufs: Buffer[] = [];
+    for (const [tag, , mask] of tagDefs) {
+      const vals = e.values[tag];
+      if (!vals) continue;
+      let shift = 0; let m = mask;
+      while (m && !(m & 1)) { m >>= 1; shift++; }
+      control |= (1 << shift) & mask;
+      vals.forEach((v) => valueBufs.push(vwi(v)));
+    }
+    const key = Buffer.from(e.key, 'utf8');
+    return Buffer.concat([Buffer.from([key.length]), key,
+      Buffer.from([control]), ...valueBufs]);
+  });
+  const entriesLen = entryBufs.reduce((a, b) => a + b.length, 0);
+  const rec = Buffer.alloc(192 + entriesLen + 4 + entries.length * 2);
+  rec.write('INDX', 0); rec.writeUInt32BE(192, 4);
+  rec.writeUInt32BE(192 + entriesLen, 20);
+  rec.writeUInt32BE(entries.length, 24);
+  rec.writeUInt32BE(65001, 28);
+  let off = 192;
+  entryBufs.forEach((b, i) => {
+    b.copy(rec, off);
+    rec.writeUInt16BE(off, 192 + entriesLen + 4 + i * 2);
+    off += b.length;
+  });
+  rec.write('IDXT', 192 + entriesLen);
+  return [meta, rec];
+}
+function kf8Records(opts: { encryption?: number; compression?: number } = {}): Buffer[] {
+  const skel1 = '<html><head><title>One</title></head><body></body></html>';
+  const frag1 = '<h1>Chapter One</h1><p>Lucia watched the sea from the lighthouse. The wind blew.</p>';
+  const skel2 = '<html><head><title>Two</title></head><body></body></html>';
+  const frag2 = '<h1>Chapter Two</h1><p>Tomas reached the harbour early. The boat left.</p>';
+  const css = 'p { color: red; }';
+  const flow0 = skel1 + frag1 + skel2 + frag2;
+  const allText = Buffer.from(flow0 + css, 'utf8');
+  const insert1 = skel1.indexOf('</body>');
+  const insert2 = flow0.indexOf('</body>', skel1.length + frag1.length);
+  const fragIndex = indxIndex([[2, 1, 1], [3, 1, 2], [4, 1, 4], [6, 2, 8]], [
+    { key: String(insert1), values: { 2: [0], 3: [0], 4: [0], 6: [0, Buffer.byteLength(frag1)] } },
+    { key: String(insert2), values: { 2: [0], 3: [1], 4: [1], 6: [0, Buffer.byteLength(frag2)] } },
+  ]);
+  const skelIndex = indxIndex([[1, 1, 1], [6, 2, 2]], [
+    { key: 'SKEL0000000000', values: { 1: [1], 6: [0, Buffer.byteLength(skel1)] } },
+    { key: 'SKEL0000000001', values: { 1: [1],
+      6: [Buffer.byteLength(skel1 + frag1), Buffer.byteLength(skel2)] } },
+  ]);
+  const fdst = Buffer.alloc(12 + 16);
+  fdst.write('FDST', 0); fdst.writeUInt32BE(12, 4); fdst.writeUInt32BE(2, 8);
+  fdst.writeUInt32BE(0, 12); fdst.writeUInt32BE(Buffer.byteLength(flow0), 16);
+  fdst.writeUInt32BE(Buffer.byteLength(flow0), 20);
+  fdst.writeUInt32BE(allText.length, 24);
+  // Records from KF8 record 0: 0 header, 1 text, 2-3 fragment INDX,
+  // 4-5 skeleton INDX, 6 FDST.
+  const headerLen = 264;
+  const title = 'The KF8 Lighthouse'; const author = 'Ana Example';
+  const exthRec = (type: number, val: string) => {
+    const v = Buffer.from(val, 'utf8');
+    const b = Buffer.alloc(8 + v.length);
+    b.writeUInt32BE(type, 0); b.writeUInt32BE(8 + v.length, 4);
+    v.copy(b, 8);
+    return b;
+  };
+  const exthBody = Buffer.concat([exthRec(100, author), exthRec(503, title)]);
+  const exth = Buffer.alloc(12 + exthBody.length);
+  exth.write('EXTH', 0); exth.writeUInt32BE(exth.length, 4);
+  exth.writeUInt32BE(2, 8); exthBody.copy(exth, 12);
+  const name = Buffer.from(title, 'utf8');
+  const rec0 = Buffer.alloc(16 + headerLen + exth.length + name.length);
+  rec0.writeUInt16BE(opts.compression ?? 2, 0); // PalmDOC
+  rec0.writeUInt32BE(allText.length, 4);
+  rec0.writeUInt16BE(1, 8); // one text record
+  rec0.writeUInt16BE(opts.encryption ?? 0, 12);
+  rec0.write('MOBI', 16);
+  rec0.writeUInt32BE(headerLen, 20);
+  rec0.writeUInt32BE(248, 24);
+  rec0.writeUInt32BE(65001, 28);
+  rec0.writeUInt32BE(8, 36); // file version KF8
+  const nameOff = 16 + headerLen + exth.length;
+  rec0.writeUInt32BE(nameOff, 84);
+  rec0.writeUInt32BE(name.length, 88);
+  rec0.writeUInt32BE(0x40, 128);
+  rec0.writeUInt32BE(6, 192); // FDST record
+  rec0.writeUInt32BE(2, 196); // flow count
+  rec0.writeUInt32BE(0, 240); // extra data flags
+  rec0.writeUInt32BE(0xffffffff, 244);
+  rec0.writeUInt32BE(2, 248); // fragment index
+  rec0.writeUInt32BE(4, 252); // skeleton index
+  exth.copy(rec0, 16 + headerLen);
+  name.copy(rec0, nameOff);
+  return [rec0, Buffer.from(palmdocEncode(new Uint8Array(allText))),
+    ...fragIndex, ...skelIndex, fdst];
+}
+function pdbWrap(records: Buffer[], title: string): Uint8Array {
+  const pdb = Buffer.alloc(78 + records.length * 8);
+  pdb.write(title.slice(0, 31), 0);
+  pdb.write('BOOKMOBI', 60);
+  pdb.writeUInt16BE(records.length, 76);
+  let off = pdb.length;
+  records.forEach((r, i) => { pdb.writeUInt32BE(off, 78 + i * 8); off += r.length; });
+  return new Uint8Array(Buffer.concat([pdb, ...records]));
+}
+function kf8Fixture(opts: { encryption?: number; compression?: number } = {}): Uint8Array {
+  return pdbWrap(kf8Records(opts), 'The KF8 Lighthouse');
+}
+function dualFixture(kf8Opts: { encryption?: number } = {}): Uint8Array {
+  // MOBI6 half (rec0 + text) whose EXTH 121 names record 2 as the
+  // BOUNDARY, then the KF8 records.
+  const mobi6 = mobiFixture({ kf8Boundary: 2 });
+  const numRecords = mobi6[76] * 256 + mobi6[77];
+  const offsets: number[] = [];
+  for (let i = 0; i < numRecords; i++) {
+    offsets.push(Buffer.from(mobi6).readUInt32BE(78 + i * 8));
+  }
+  const records = offsets.map((o, i) => Buffer.from(mobi6).subarray(o,
+    i + 1 < numRecords ? offsets[i + 1] : mobi6.length));
+  return pdbWrap([...records, Buffer.from('BOUNDARY'), ...kf8Records(kf8Opts)],
+    'The KF8 Lighthouse');
+}
+
+describe('re-review HOLD fixes', () => {
+  it('rebuilds genuine KF8 AZW3 from skeleton+fragment INDX and FDST', async () => {
+    const doc = await parseDocument('book.azw3', kf8Fixture());
+    assert.equal(doc.format, 'AZW3');
+    assert.equal(doc.title, 'The KF8 Lighthouse');
+    assert.deepEqual(doc.authors, ['Ana Example']);
+    assert.deepEqual(doc.chapters.map((c) => c.title), ['Chapter One', 'Chapter Two']);
+    assert.match(doc.text, /Lucia watched the sea from the lighthouse/);
+    assert.match(doc.text, /Tomas reached the harbour early/);
+    assert.doesNotMatch(doc.text, /color: red/); // CSS flow never enters text
+    assert.match(receiptLine(doc), /^AZW3 · The KF8 Lighthouse/);
+  });
+
+  it('dual MOBI6+KF8 prefers KF8, falls back to MOBI6, never masks DRM/HUFF', async () => {
+    const dual = await parseDocument('dual.azw3', dualFixture());
+    assert.equal(dual.format, 'AZW3');
+    assert.match(dual.text, /Lucia watched the sea/);
+    assert.doesNotMatch(dual.text, /Hello café world/); // MOBI6 half not read
+    // Damaged KF8 half (index records truncated away) -> MOBI6 fallback.
+    const mobi6 = mobiFixture({ kf8Boundary: 2 });
+    const numRecords = mobi6[76] * 256 + mobi6[77];
+    const offsets: number[] = [];
+    for (let i = 0; i < numRecords; i++) {
+      offsets.push(Buffer.from(mobi6).readUInt32BE(78 + i * 8));
+    }
+    const records = offsets.map((o, i) => Buffer.from(mobi6).subarray(o,
+      i + 1 < numRecords ? offsets[i + 1] : mobi6.length));
+    const brokenKf8 = kf8Records();
+    brokenKf8[2] = Buffer.from('INDX'); // fragment index meta destroyed
+    const fallback = await parseDocument('dual.azw3',
+      pdbWrap([...records, Buffer.from('BOUNDARY'), ...brokenKf8], 'Dual'));
+    assert.match(fallback.text, /Hello café world/);
+    // DRM in the KF8 half is refused, never masked by the MOBI6 fallback.
+    await assert.rejects(parseDocument('dual.azw3', dualFixture({ encryption: 2 })),
+      /DRM-protected/);
+    await assert.rejects(parseDocument('book.azw3', kf8Fixture({ encryption: 2 })),
+      /DRM-protected/);
+    await assert.rejects(parseDocument('book.azw3', kf8Fixture({ compression: 17480 })),
+      /HUFF\/CDIC/);
+  });
+
+  it('KF8 version without its index is refused honestly, never half-read', async () => {
+    // MOBI-container fixture with the version field set to 8: the old
+    // parser receipted this as a successful AZW3 read.
+    const version8 = Buffer.from(mobiFixture());
+    const rec0At = version8.readUInt32BE(78);
+    version8.writeUInt32BE(8, rec0At + 36);
+    await assert.rejects(parseDocument('book.azw3', new Uint8Array(version8)),
+      /skeleton\/fragment index/);
+  });
+
+  it('dedupe identity changes with the extracted text (no bad-copy lock)', async () => {
+    const doc = await parseDocument('book.azw3', kf8Fixture());
+    assert.notEqual(doc.contentHash, contentHash(kf8Fixture()));
+    const again = await parseDocument('book.azw3', kf8Fixture());
+    assert.equal(again.contentHash, doc.contentHash); // true duplicate still dedupes
+  });
+
+  it('FairPlay sinf nested in stsd > mp4a is refused as DRM', async () => {
+    const sinf = atom('sinf', atom('schi', Buffer.alloc(4)));
+    const mp4a = atom('mp4a', Buffer.concat([Buffer.alloc(28), sinf]));
+    const stsdBody = Buffer.concat([Buffer.alloc(8), mp4a]);
+    stsdBody.writeUInt32BE(1, 4); // entry count
+    const stbl = atom('stbl', atom('stsd', stsdBody));
+    const trak = atom('trak', atom('mdia', atom('minf', stbl)));
+    const ftyp = atom('ftyp', Buffer.from('M4B \0\0\0\0M4B mp42', 'latin1'));
+    const drm = new Uint8Array(Buffer.concat([ftyp, atom('moov', trak)]));
+    await assert.rejects(parseDocument('book.m4b', drm), /DRM-protected/);
+    await assert.rejects(parseDocument('song.m4a', drm), /DRM-protected/);
+  });
+
+  it('crafted DOCX with 20,000 unclosed paragraphs refuses fast (linear walk)', async () => {
+    const xml = '<w:document xmlns:w="urn:w"><w:body>'
+      + '<w:p><w:r><w:t>never closed '.repeat(20000)
+      + '</w:body></w:document>';
+    const docx = zip([['word/document.xml', enc(xml), true]]);
+    const started = Date.now();
+    await assert.rejects(parseDocument('evil.docx', docx), /No readable text/);
+    assert.ok(Date.now() - started < 2000,
+      'unclosed-paragraph DOCX took ' + (Date.now() - started) + 'ms');
+  });
+
+  it('ZIP lenient mode skips oversize/ratio items per-item, rest still reads', async () => {
+    const bigTxt = new Uint8Array(9 * 1024 * 1024).fill(0x61);
+    const archive = await parseDocument('bundle.zip', zip([
+      ['big.txt', bigTxt, true],
+      ['small.txt', enc('Chapter 1\nSmall readable hello.'), false],
+    ]));
+    assert.match(archive.text, /Small readable hello/);
+    const byName = new Map(archive.items!.map((i) => [i.name, i]));
+    assert.equal(byName.get('big.txt')?.state, 'error');
+    assert.match(byName.get('big.txt')?.error ?? '', /over 8 MB/);
+    assert.equal(byName.get('small.txt')?.state, 'read');
+    // Ratio trip (3 MB of zeros) beside a readable file: per-item skip.
+    const ratio = await parseDocument('bundle.zip', zip([
+      ['zeros.txt', new Uint8Array(3 * 1024 * 1024), true],
+      ['small.txt', enc('Chapter 1\nStill readable.'), false],
+    ]));
+    assert.match(ratio.text, /Still readable/);
+    assert.equal(new Map(ratio.items!.map((i) => [i.name, i]))
+      .get('zeros.txt')?.state, 'error');
+  });
+
+  it('consent travel truth: PDF over 12 MB excerpts, audio metadata', async () => {
+    const { attachmentTravel, attachmentTravelLabel } =
+      await import('../src/core/attachments');
+    assert.equal(attachmentTravel('book.pdf', 5 * 1024 * 1024), 'whole');
+    assert.equal(attachmentTravel('book.pdf', 13 * 1024 * 1024), 'excerpts');
+    assert.match(attachmentTravelLabel('book.pdf', 13 * 1024 * 1024), /selected excerpts/);
+    assert.match(attachmentTravelLabel('book.pdf'), /over 12 MB/);
+    assert.equal(attachmentTravel('book.m4b', 500 * 1024 * 1024), 'metadata');
+    assert.match(attachmentTravelLabel('book.m4b'), /metadata and chapters/);
+    assert.equal(attachmentTravel('book.epub'), 'excerpts');
+    assert.equal(attachmentTravel('photo.png'), 'whole');
   });
 });

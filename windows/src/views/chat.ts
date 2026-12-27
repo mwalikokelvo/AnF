@@ -8,7 +8,7 @@ import { Sound } from "../core/sound";
 import { State, type ChatMessage } from "../core/state";
 import type { ViewHost } from "./views";
 import { BROWSER_APPS, AI_LABELS, chatIdentity, prepareBrowserPrompt, trimChatHistory } from "../core/ai";
-import { ATTACHMENT_ACCEPT, DOCUMENT_ATTACHMENT_RE, attachmentTravel } from '../core/attachments';
+import { ATTACHMENT_ACCEPT, DOCUMENT_ATTACHMENT_RE, attachmentTravelLabel } from '../core/attachments';
 import { IntakeQueue, parseDocument, savedForNativeReader, NATIVE_READER_EXTS, documentExt } from '../../../shared/domain/document-intake';
 import {paginatedResponse} from '../workspace/response-pages';
 
@@ -75,7 +75,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     const selected=State.droppedFile;
     const permissionKey=chatIdentity(State.settings)+'|'+selected?.path+'|'+query;
     if(selected && DOCUMENT_ATTACHMENT_RE.test(selected.name) && State.settings.chatMode==='api' && State.settings.chatProvider!=='local' && approved!==permissionKey){
-      const travel=attachmentTravel(selected.name)==='whole'?'the whole file':'selected excerpts';
+      const travel=attachmentTravelLabel(selected.name,selected.size);
       consent.hidden=false;consent.replaceChildren(h('span',{text:`Send ${travel} from ${selected.name} to ${AI_LABELS[State.settings.chatProvider]}?`}),h('button',{text:'Send',onclick:()=>void submit(permissionKey)}),h('button',{text:'Keep local',onclick:()=>{consent.hidden=true;}}));onHeightChange();return;
     }
     consent.hidden=true;
@@ -151,7 +151,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   async(doc,item)=>{
     const file=attachFiles.get(item.id)!;
     const saved=await Bridge.ingestBytes(await file.arrayBuffer(),file.name);
-    State.droppedFile={name:saved.name,path:saved.path};
+    State.droppedFile={name:saved.name,path:saved.path,size:saved.size};
     State.notify();
     return async()=>{
       if(State.droppedFile?.path===saved.path){State.droppedFile=null;State.notify();}

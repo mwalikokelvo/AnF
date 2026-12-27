@@ -1,5 +1,5 @@
 import {normalizeExtractedText} from '../../shared/domain/reader-data';
-import {parseDocument,receiptLine,contentHash,documentExt,type ParsedDocument} from '../../shared/domain/document-intake';
+import {parseDocument,receiptLine,parsedHash,documentExt,type ParsedDocument} from '../../shared/domain/document-intake';
 // Android devices and emulator images can retain older system WebView versions.
 import {getDocument,GlobalWorkerOptions} from 'pdfjs-dist/legacy/build/pdf.mjs';
 GlobalWorkerOptions.workerSrc='/pdf.worker.mjs';
@@ -33,7 +33,7 @@ export async function readDocumentReceipt(file:File,progress:(s:string)=>void):P
         if(text)chapters.push({title:'Page '+i,text:normalizeExtractedText(text)});}
       if(!chapters.length)throw Error('This PDF needs OCR. This Android edition reads selectable PDF text.');
       const text=chapters.map(c=>'## '+c.title+'\n\n'+c.text).join('\n\n');
-      return{format:'PDF',fileName:file.name,byteSize:file.size,contentHash:contentHash(data),
+      return{format:'PDF',fileName:file.name,byteSize:file.size,contentHash:parsedHash(data,text),
         title:title||file.name.replace(/\.[^.]+$/,''),authors,pageCount:pdf.numPages,chapters,text,chars:text.length};
     }finally{await pdf.destroy();}
   }
