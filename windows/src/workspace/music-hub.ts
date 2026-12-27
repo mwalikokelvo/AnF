@@ -3818,8 +3818,31 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   step,
   getCurrentTrack: () =>
     current && playbackState !== 'idle' && playbackState !== 'ended' && playbackState !== 'error'
-      ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre }
+      ? {
+          title: current.title, artist: current.artist, album: current.album, genre: current.genre,
+          // A YouTube embed's position is not readable from here: omit it
+          // rather than report 0, so Kevo says so instead of inventing one.
+          ...(isYouTubeEmbedUrl(source) ? {} : { positionSec: audio.currentTime || 0 }),
+          ...(duration() > 0 ? { durationSec: duration() } : {}),
+          state: playbackState,
+          liked: prefs.favorites.includes(current.id),
+        }
       : null,
+  /** Kevo's "like this song" / "unlike this song": the same favorites list the heart button changes. */
+  setCurrentTrackLiked: (liked: boolean): { ok: boolean; liked: boolean; changed: boolean; count: number; title?: string } => {
+    const count = () => tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t)).length;
+    if (!current) return { ok: false, liked: false, changed: false, count: count() };
+    const was = prefs.favorites.includes(current.id);
+    if (was !== liked) {
+      prefs.favorites = liked ? [...prefs.favorites, current.id] : prefs.favorites.filter(id => id !== current!.id);
+      save();
+      paint();
+      render();
+    }
+    return { ok: true, liked, changed: was !== liked, count: count(), title: current.title };
+  },
+  /** Kevo's "how many liked songs do I have": the playable Liked mix count, as playLikedMix counts it. */
+  getLikedCount: (): number => tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t)).length,
   /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
   seekRelative: (seconds: number): boolean => {
    const to = seekTarget(audio.currentTime || 0, seconds, duration());
