@@ -23,6 +23,7 @@ export const PBKDF2_ITERATIONS = 600000;
 export const NAMESPACES = ['anf', 'books', 'spanish', 'kevoroom'];
 const AUTH_LABEL = 'anf-auth-v1';
 const RECOVERY_LABEL = 'anf-recovery-v1';
+const KEY_ID_LABEL = 'anf-key-id-v1';
 const VERIFIER_PLAINTEXT = 'anf-account-verifier-v1';
 export const MAX_RECORD_BYTES = 512 * 1024;
 
@@ -92,6 +93,24 @@ export function authProof(masterKeyBytes) {
 /** Proof that the caller holds the recovery key, without sending the key. */
 export function recoveryProof(recoveryKeyBytes) {
   return sha256Hex([recoveryKeyBytes, encoder.encode(RECOVERY_LABEL)]);
+}
+
+/**
+ * Local epoch tag for a master key: SHA-256(masterKey || label), first
+ * 16 hex chars. Stored only beside local records (never sent; the
+ * server whitelists record fields and would strip it) so the offline
+ * queue can tell which key epoch encrypted a record after a password
+ * reset changes the master key. Reveals nothing usable: the master
+ * key is 256-bit and the tag is a one-way hash of it.
+ */
+export async function keyIdFor(masterKeyBytes) {
+  return (await sha256Hex([masterKeyBytes, encoder.encode(KEY_ID_LABEL)])).slice(0, 16);
+}
+
+/** Wire shape of a record: local-only fields (keyId) never leave the device. */
+function wireRecord(record) {
+  const { keyId, ...wire } = record;
+  return wire;
 }
 
 // --- record encryption ----------------------------------------------------
@@ -291,6 +310,8 @@ export class AccountClient {
     this.deviceId = null;
     this.email = null;
     this.masterKey = null; // memory only, never persisted
+    this.keyId = null; // epoch tag of masterKey (see keyIdFor)
+    this.resetting = false; // true while resetPassword runs; engines refuse mutations
   }
 
   async request(path, { method = 'GET', body, auth = false } = {}) {
@@ -340,7 +361,7 @@ export class AccountClient {
         recoveryProof: await recoveryProof(recoveryKeyBytes),
       },
     });
-    this.adoptSession(data, email, masterKey);
+    await this.adoptSession(data, email, masterKey);
     return { recoveryKey: formatRecoveryKey(recoveryKeyBytes), deviceId: this.deviceId };
   }
 
@@ -351,16 +372,21 @@ export class AccountClient {
       method: 'POST',
       body: { email, deviceName, authProof: await authProof(masterKey) },
     });
-    this.adoptSession(data, email, masterKey);
+    await this.adoptSession(data, email, masterKey);
     return { deviceId: this.deviceId };
   }
 
-  adoptSession(data, email, masterKey) {
+  async setMasterKey(masterKey) {
+    this.masterKey = masterKey || null;
+    this.keyId = masterKey ? await keyIdFor(masterKey) : null;
+  }
+
+  async adoptSession(data, email, masterKey) {
     if (!data.token || !data.deviceId) throw new Error('The sync server did not return a session.');
     this.token = data.token;
     this.deviceId = data.deviceId;
     this.email = email;
-    if (masterKey) this.masterKey = masterKey;
+    if (masterKey) await this.setMasterKey(masterKey);
   }
 
   signOutLocal() {
@@ -368,6 +394,7 @@ export class AccountClient {
     this.deviceId = null;
     this.email = null;
     this.masterKey = null;
+    this.keyId = null;
   }
 
   async devices() {
@@ -403,7 +430,7 @@ export class AccountClient {
     const data = await this.request('/api/account/passkey/login/verify', {
       method: 'POST', body: { email, deviceName, credential },
     });
-    this.adoptSession(data, email, null); // session only; master key stays locked
+    await this.adoptSession(data, email, null); // session only; master key stays locked
     return { deviceId: this.deviceId, decryptionLocked: true };
   }
 
@@ -419,7 +446,10 @@ export class AccountClient {
    * If records changed during the reset the server refuses (409,
    * nothing changed) and this retries from a fresh download.
    */
-  async resetPassword(email, recoveryKeyText, newPassword, deviceName, onProgress) {
+  async resetPassword(email, recoveryKeyText, newPassword, deviceName, onProgress, engines) {
+    if (this.resetting) throw new Error('A password reset is already running on this device.');
+    this.resetting = true;
+    try {
     const recoveryKeyBytes = parseRecoveryKey(recoveryKeyText);
     const proof = await recoveryProof(recoveryKeyBytes);
     const start = await this.request('/api/account/reset', {
@@ -427,10 +457,35 @@ export class AccountClient {
     });
     if (!start.wrappedKey || !start.salt) throw new Error('The sync server did not return the recovery wrap.');
     const oldMaster = await unwrapMasterKey(start.wrappedKey, recoveryKeyBytes, start.salt);
-    this.adoptSession(start, email, oldMaster);
+    await this.adoptSession(start, email, oldMaster);
     const newSalt = bytesToBase64(randomBytes(16));
     const newMaster = await deriveMasterKey(newPassword, newSalt);
     const wrappedKey = await wrapMasterKey(newMaster, recoveryKeyBytes, newSalt);
+    // Offline queues live in separate local storage from this client:
+    // a queued pre-reset edit is NOT on the server, so the atomic
+    // commit below cannot carry it, and flushing it afterwards under
+    // the old key would strand that record. Before committing, each
+    // engine prepares a re-encrypted copy of its local records under
+    // the new key and persists it as pendingReset WITHOUT touching
+    // the live records/queue. Commit success applies it (edits
+    // preserved, still queued); failure or a crash before the commit
+    // leaves the live queue intact under the old key; a crash after
+    // the commit but before the apply is recovered on next unlock,
+    // when the pending copy's keyId matches the new master key.
+    const localEngines = Array.isArray(engines) ? engines : [];
+    // A leftover pending copy whose epoch matches the recovered old
+    // master means a previous reset DID commit (its response was
+    // lost): apply it first so its queued edits are re-encrypted
+    // again below instead of being overwritten by the new prepare.
+    for (const engine of localEngines) {
+      if (engine.pendingReset && engine.pendingReset.keyId === this.keyId) {
+        await engine.applyPendingReset(engine.pendingReset, { deviceId: this.deviceId });
+      }
+    }
+    const prepared = [];
+    for (const engine of localEngines) {
+      prepared.push({ engine, pending: await engine.preparePendingReset(oldMaster, newMaster) });
+    }
     let lastError = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       const records = {};
@@ -449,6 +504,15 @@ export class AccountClient {
           });
         }
       }
+      // Remember the reset-carried version vectors in each pending
+      // copy: on apply, queued edits merge them in so they DOMINATE
+      // the reset copy instead of racing it on updatedAt (a skewed
+      // device clock must not lose a queued edit to its own reset).
+      for (const { engine, pending } of prepared) {
+        pending.serverVv = Object.fromEntries(
+          (records[engine.namespace] || []).map(r => [r.id, r.vv]));
+        engine.write('pendingReset', pending);
+      }
       try {
         const done = await this.request('/api/account/reset', {
           method: 'POST',
@@ -458,8 +522,18 @@ export class AccountClient {
             records,
           },
         });
-        this.adoptSession(done, email, newMaster);
-        return { deviceId: this.deviceId, recordsReencrypted: done.recordsReencrypted };
+        await this.adoptSession(done, email, newMaster);
+        let queuedReencrypted = 0;
+        const queueReceipts = [];
+        for (const { engine, pending } of prepared) {
+          const receipt = await engine.applyPendingReset(pending, { oldMaster, deviceId: this.deviceId });
+          queuedReencrypted += receipt.queuedCount;
+          queueReceipts.push(receipt);
+        }
+        return {
+          deviceId: this.deviceId, recordsReencrypted: done.recordsReencrypted,
+          queuedReencrypted, queueReceipts,
+        };
       } catch (error) {
         lastError = error;
         if (!error || error.status !== 409) throw error;
@@ -469,6 +543,13 @@ export class AccountClient {
       }
     }
     throw lastError || new Error('Password reset could not be completed; nothing was changed.');
+    } finally {
+      // Deliberately NOT discarding prepared pendingReset copies on
+      // failure: a lost response can mean the commit landed. The
+      // next unlock decides by keyId — new key applies the copy,
+      // old key discards it with the live queue intact.
+      this.resetting = false;
+    }
   }
 }
 
@@ -558,6 +639,7 @@ export class SyncEngine {
     this.queue = this.read('queue', []); // record ids waiting to upload
     this.receipts = this.read('receipts', []);
     this.lastSyncAt = this.read('lastSyncAt', null);
+    this.pendingReset = this.read('pendingReset', null); // re-encrypted queue copy awaiting a reset commit
   }
   read(name, fallback) {
     try {
@@ -573,6 +655,204 @@ export class SyncEngine {
     this.write('queue', this.queue);
     this.write('receipts', this.receipts.slice(-50));
     this.write('lastSyncAt', this.lastSyncAt);
+    if (this.pendingReset) this.write('pendingReset', this.pendingReset);
+    else { try { this.storage.removeItem(this.prefix + 'pendingReset'); } catch { /* ignore */ } }
+  }
+  addReceipt(receipt) {
+    this.receipts = this.receipts.concat([receipt]).slice(-50);
+    return receipt;
+  }
+  async currentKeyId() {
+    if (!this.client.masterKey) return null;
+    if (!this.client.keyId) this.client.keyId = await keyIdFor(this.client.masterKey);
+    return this.client.keyId;
+  }
+  requireNotResetting() {
+    if (this.client.resetting) {
+      throw new Error('A password reset is running; sync changes wait until it finishes so nothing is encrypted under the wrong key.');
+    }
+  }
+
+  /**
+   * Prepare (do not apply) a copy of every local record re-encrypted
+   * under newMaster, persisted as pendingReset. Live records and the
+   * queue are untouched, so a crash or failed commit before the
+   * server swaps credentials leaves the queue intact under the old
+   * key. Records already unreadable under oldMaster are carried
+   * unchanged and named in unreadableIds — never dropped silently;
+   * flush() will refuse them by epoch.
+   */
+  async preparePendingReset(oldMaster, newMaster) {
+    const newKeyId = await keyIdFor(newMaster);
+    const records = [];
+    const unreadableIds = [];
+    const source = {};
+    for (const record of this.records) {
+      source[record.id] = record.ciphertext;
+      try {
+        const plaintext = await decryptRecordRaw(oldMaster, this.namespace, record);
+        const sealed = await encryptRecordRaw(newMaster, this.namespace, record.id, plaintext);
+        records.push({ ...record, ...sealed, keyId: newKeyId });
+      } catch {
+        unreadableIds.push(record.id);
+        records.push({ ...record });
+      }
+    }
+    if (this.pendingReset && this.pendingReset.keyId !== newKeyId) {
+      // Overwriting a copy from an aborted/other reset: live queue
+      // is intact, but the discard is receipted, never silent.
+      this.addReceipt({
+        kind: 'reset-queue-aborted', id: '(offline queue)', at: this.now(),
+        queuedCount: (this.pendingReset.queue || []).length,
+        queuedIds: [...(this.pendingReset.queue || [])],
+      });
+    }
+    const pending = {
+      keyId: newKeyId, records, queue: [...this.queue], source,
+      unreadableIds, preparedAt: this.now(),
+    };
+    this.pendingReset = pending;
+    this.write('pendingReset', pending);
+    // Quota failures are swallowed by write(); verify the copy really
+    // persisted, because crash recovery depends on it. The in-memory
+    // copy still applies on commit success either way.
+    const readback = this.read('pendingReset', null);
+    pending.persisted = !!(readback && readback.keyId === newKeyId
+      && Array.isArray(readback.records) && readback.records.length === records.length);
+    return pending;
+  }
+
+  /**
+   * Apply a prepared pendingReset after the reset commit succeeded
+   * (or on unlock, when its keyId matches the current master key —
+   * the crash-after-commit recovery). Queued edits stay queued, get
+   * a version-vector bump under the current device so they win over
+   * the reset-carried server copy instead of losing to it, and are
+   * named in the returned receipt. Local records changed since the
+   * snapshot are re-encrypted too when oldMaster is still in memory,
+   * otherwise kept as-is for flush() to refuse by epoch.
+   */
+  async applyPendingReset(pending, { oldMaster, deviceId } = {}) {
+    if (!pending || !Array.isArray(pending.records)) return null;
+    const currentKeyId = await this.currentKeyId();
+    if (currentKeyId !== pending.keyId) {
+      throw new Error('Refusing to apply a prepared reset queue copy under a different key epoch.');
+    }
+    // Verify the copy decrypts under the new key before swapping it
+    // in; a corrupt copy must not replace the live records.
+    for (const record of pending.records) {
+      if ((pending.unreadableIds || []).includes(record.id)) continue;
+      await decryptRecordRaw(this.client.masterKey, this.namespace, record);
+    }
+    const queue = [...new Set([...(pending.queue || []), ...this.queue])];
+    const byId = new Map(pending.records.map(r => [r.id, { ...r }]));
+    const unreadableIds = [...(pending.unreadableIds || [])];
+    for (const record of this.records) {
+      const sourceCiphertext = pending.source && pending.source[record.id];
+      if (sourceCiphertext === record.ciphertext) continue; // unchanged since snapshot
+      // Changed or new since the snapshot: preserve it, never overwrite.
+      let kept = { ...record };
+      if (oldMaster) {
+        try {
+          const plaintext = await decryptRecordRaw(oldMaster, this.namespace, record);
+          const sealed = await encryptRecordRaw(this.client.masterKey, this.namespace, record.id, plaintext);
+          kept = { ...record, ...sealed, keyId: currentKeyId };
+        } catch { if (!unreadableIds.includes(record.id)) unreadableIds.push(record.id); }
+      } else if (record.keyId !== currentKeyId && !unreadableIds.includes(record.id)) {
+        unreadableIds.push(record.id);
+      }
+      byId.set(record.id, kept);
+    }
+    const writer = deviceId || this.client.deviceId || 'this-device';
+    for (const id of queue) {
+      const record = byId.get(id);
+      if (!record || unreadableIds.includes(id)) continue;
+      const vv = { ...record.vv };
+      const serverVv = (pending.serverVv && pending.serverVv[id]) || {};
+      for (const [device, counter] of Object.entries(serverVv)) {
+        vv[device] = Math.max(vv[device] || 0, counter);
+      }
+      record.vv = { ...vv, [writer]: (vv[writer] || 0) + 1 };
+      record.updatedAt = this.now();
+      record.deviceId = writer;
+    }
+    this.records = [...byId.values()];
+    this.queue = queue;
+    this.pendingReset = null;
+    const receipt = this.addReceipt({
+      kind: 'reset-queue', id: '(offline queue)', at: this.now(),
+      queuedCount: queue.length, queuedIds: [...queue],
+      reencryptedCount: pending.records.length - (pending.unreadableIds || []).length,
+      unreadableIds,
+    });
+    this.persist();
+    return receipt;
+  }
+
+  /**
+   * Resolve a leftover pendingReset on unlock/use. Matching keyId:
+   * the reset commit landed, apply the re-encrypted queue. Different
+   * keyId: that reset never committed (or another account signed
+   * in), discard the copy — the live queue is intact either way and
+   * the discard is receipted, not silent.
+   */
+  async recoverPendingReset({ provenCurrent = false } = {}) {
+    if (!this.pendingReset || !this.client.masterKey || this.client.resetting) return null;
+    const pending = this.pendingReset;
+    const currentKeyId = await this.currentKeyId();
+    if (pending.keyId !== currentKeyId) {
+      // A mismatched key in memory does NOT prove the reset aborted:
+      // a lost commit response leaves the old key in memory while the
+      // server already swapped. Only a fresh login/register/unlock
+      // against the server's current salt proves this key is current.
+      if (!provenCurrent) return null;
+      this.pendingReset = null;
+      const receipt = this.addReceipt({
+        kind: 'reset-queue-aborted', id: '(offline queue)', at: this.now(),
+        queuedCount: (pending.queue || []).length, queuedIds: [...(pending.queue || [])],
+      });
+      this.persist();
+      return receipt;
+    }
+    try {
+      return await this.applyPendingReset(pending, {});
+    } catch {
+      // Corrupt/unreadable copy: name it, drop only the copy, keep
+      // live records and queue (flush refuses old-epoch records).
+      this.pendingReset = null;
+      const receipt = this.addReceipt({
+        kind: 'reset-queue-unreadable', id: '(offline queue)', at: this.now(),
+        queuedCount: (pending.queue || []).length, queuedIds: [...(pending.queue || [])],
+      });
+      this.persist();
+      return receipt;
+    }
+  }
+
+  /**
+   * Split records into those encrypted under the current key epoch
+   * and those that are not. Epoch tag first; untagged legacy records
+   * must prove it by decrypting under the current key, so a queued
+   * pre-reset edit with no tag is still refused after a reset.
+   */
+  async partitionByEpoch(records) {
+    const currentKeyId = await this.currentKeyId();
+    const good = [];
+    const refused = [];
+    for (const record of records) {
+      if (record.keyId && record.keyId !== currentKeyId) { refused.push(record); continue; }
+      try {
+        await decryptRecordRaw(this.client.masterKey, this.namespace, record);
+        good.push(record.keyId ? record : { ...record, keyId: currentKeyId });
+      } catch { refused.push(record); }
+    }
+    return { good, refused };
+  }
+  epochRefusalReceipt(refused, where) {
+    return this.addReceipt({
+      kind: 'epoch-refusal', id: '(offline queue)', at: this.now(), where,
+      queuedCount: this.queue.length, refusedIds: refused.map(r => r.id),
+    });
   }
   requireUnlocked() {
     if (!this.client.token || !this.client.deviceId) throw new Error('Sign in to your account first.');
@@ -582,6 +862,8 @@ export class SyncEngine {
   /** Encrypt and queue one record. Works offline; flush() uploads later. */
   async put(id, value) {
     this.requireUnlocked();
+    this.requireNotResetting();
+    await this.recoverPendingReset();
     const existing = this.records.find(r => r.id === id);
     if (existing && !existing.tombstone) {
       // Unchanged value: do not bump the version vector, or every routine
@@ -593,7 +875,7 @@ export class SyncEngine {
     }
     const sealed = await encryptRecord(this.client.masterKey, this.namespace, id, value);
     const record = {
-      id, ...sealed, tombstone: false,
+      id, ...sealed, tombstone: false, keyId: await this.currentKeyId(),
       vv: { ...(existing && existing.vv), [this.client.deviceId]: ((existing && existing.vv[this.client.deviceId]) || 0) + 1 },
       updatedAt: this.now(), deviceId: this.client.deviceId,
     };
@@ -606,11 +888,13 @@ export class SyncEngine {
   /** Queue a tombstone so the deletion propagates to every device. */
   async remove(id) {
     this.requireUnlocked();
+    this.requireNotResetting();
+    await this.recoverPendingReset();
     const existing = this.records.find(r => r.id === id);
     if (existing && existing.tombstone) return existing;
     const sealed = await encryptRecord(this.client.masterKey, this.namespace, id, null);
     const record = {
-      id, ...sealed, tombstone: true,
+      id, ...sealed, tombstone: true, keyId: await this.currentKeyId(),
       vv: { ...(existing && existing.vv), [this.client.deviceId]: ((existing && existing.vv[this.client.deviceId]) || 0) + 1 },
       updatedAt: this.now(), deviceId: this.client.deviceId,
     };
@@ -620,49 +904,106 @@ export class SyncEngine {
     return record;
   }
 
-  /** Upload queued records; on network failure the queue is kept intact. */
+  /**
+   * Upload queued records; on network failure the queue is kept
+   * intact. Records encrypted under an older key epoch (a queued
+   * pre-reset edit that no reset re-encrypted — reset done in
+   * another app, or a legacy untagged record) are REFUSED by name
+   * and stay queued: uploading one would strand it on the server
+   * under a key no device holds any more. Current-epoch records in
+   * the same queue still flush.
+   */
   async flush() {
     this.requireUnlocked();
-    if (!this.queue.length) return { uploaded: 0, receipts: [] };
-    const outgoing = this.records.filter(r => this.queue.includes(r.id));
+    this.requireNotResetting();
+    await this.recoverPendingReset();
+    if (!this.queue.length) return { uploaded: 0, receipts: [], refused: [] };
+    const queued = this.records.filter(r => this.queue.includes(r.id));
+    const receipts = [];
+    const missingIds = this.queue.filter(id => !queued.some(r => r.id === id));
+    if (missingIds.length) {
+      // Queue ids with no record hold no data to preserve; prune
+      // them by name in a receipt instead of wedging flush forever.
+      receipts.push(this.addReceipt({
+        kind: 'epoch-refusal', id: '(offline queue)', at: this.now(), where: 'flush-missing',
+        queuedCount: this.queue.length, refusedIds: missingIds,
+      }));
+      this.queue = this.queue.filter(id => !missingIds.includes(id));
+      if (!this.queue.length) { this.persist(); return { uploaded: 0, receipts, refused: missingIds }; }
+    }
+    const { good, refused } = await this.partitionByEpoch(queued);
+    if (refused.length) receipts.push(this.epochRefusalReceipt(refused, 'flush'));
+    if (!good.length) {
+      this.persist();
+      const error = new Error('Refused to upload ' + refused.length + ' queued change(s) encrypted under the previous password key ('
+        + refused.map(r => r.id).join(', ') + '). They stay queued on this device and were not sent, '
+        + 'so no record is stranded on the server. Re-enter the change to sync it under the new password.');
+      error.code = 'epoch-mismatch';
+      error.refused = refused.map(r => r.id);
+      throw error;
+    }
     const data = await this.client.request('/api/sync/' + this.namespace, {
-      method: 'PUT', auth: true, body: { records: outgoing },
+      method: 'PUT', auth: true, body: { records: good.map(wireRecord) },
     });
-    const merged = mergeRecordSets(this.records, Array.isArray(data.records) ? data.records : [], this.now());
+    const incoming = await this.partitionByEpoch(Array.isArray(data.records) ? data.records : []);
+    if (incoming.refused.length) receipts.push(this.epochRefusalReceipt(incoming.refused, 'flush-response'));
+    const merged = mergeRecordSets(this.records, incoming.good, this.now());
     this.records = merged.merged;
-    const receipts = [...(Array.isArray(data.receipts) ? data.receipts : []), ...merged.receipts];
+    receipts.push(...(Array.isArray(data.receipts) ? data.receipts : []), ...merged.receipts);
     this.receipts = this.receipts.concat(receipts).slice(-50);
-    this.queue = [];
+    const uploadedIds = new Set(good.map(r => r.id));
+    this.queue = this.queue.filter(id => !uploadedIds.has(id));
     this.lastSyncAt = this.now();
     this.persist();
-    return { uploaded: outgoing.length, receipts };
+    return { uploaded: good.length, receipts, refused: refused.map(r => r.id) };
   }
 
-  /** Download and merge the server copy. Returns merge receipts. */
+  /**
+   * Download and merge the server copy. Records that do not decrypt
+   * under the current key epoch (reset happened elsewhere) are
+   * refused by name instead of overwriting local records with
+   * ciphertext this device cannot read.
+   */
   async pull() {
     this.requireUnlocked();
+    this.requireNotResetting();
+    await this.recoverPendingReset();
     const data = await this.client.request('/api/sync/' + this.namespace, { auth: true });
-    const merged = mergeRecordSets(this.records, Array.isArray(data.records) ? data.records : [], this.now());
+    const incoming = await this.partitionByEpoch(Array.isArray(data.records) ? data.records : []);
+    const receipts = [];
+    if (incoming.refused.length) receipts.push(this.epochRefusalReceipt(incoming.refused, 'pull'));
+    const merged = mergeRecordSets(this.records, incoming.good, this.now());
     this.records = merged.merged;
-    this.receipts = this.receipts.concat(merged.receipts).slice(-50);
+    receipts.push(...merged.receipts);
+    this.receipts = this.receipts.concat(receipts).slice(-50);
     this.lastSyncAt = this.now();
     this.persist();
-    return { receipts: merged.receipts };
+    return { receipts, refused: incoming.refused.map(r => r.id) };
   }
 
   async sync() {
     const flushed = await this.flush();
     const pulled = await this.pull();
-    return { uploaded: flushed.uploaded, receipts: [...flushed.receipts, ...pulled.receipts] };
+    return {
+      uploaded: flushed.uploaded,
+      receipts: [...flushed.receipts, ...pulled.receipts],
+      refused: [...(flushed.refused || []), ...(pulled.refused || [])],
+    };
   }
 
   /** Decrypted live records as { id: value }; tombstones are omitted. */
   async decrypted() {
     this.requireUnlocked();
+    if (!this.client.resetting) await this.recoverPendingReset();
     const out = {};
     for (const record of this.records) {
       if (record.tombstone) continue;
-      out[record.id] = await decryptRecord(this.client.masterKey, this.namespace, record);
+      try {
+        out[record.id] = await decryptRecord(this.client.masterKey, this.namespace, record);
+      } catch {
+        throw new Error('Record "' + record.id + '" cannot be decrypted under the current password key'
+          + (this.queue.includes(record.id) ? '; it stays queued on this device and was not uploaded.' : '.'));
+      }
     }
     return out;
   }
@@ -672,7 +1013,8 @@ export class SyncEngine {
     this.queue = [];
     this.receipts = [];
     this.lastSyncAt = null;
-    for (const name of ['records', 'queue', 'receipts', 'lastSyncAt']) {
+    this.pendingReset = null;
+    for (const name of ['records', 'queue', 'receipts', 'lastSyncAt', 'pendingReset']) {
       try { this.storage.removeItem(this.prefix + name); } catch { /* ignore */ }
     }
   }
@@ -785,14 +1127,33 @@ export function accountSyncPanel(options) {
     status.textContent = 'Signed in as ' + client.email + ' (' + appLabel + '). '
       + (client.masterKey ? 'Decryption unlocked. ' : 'Decryption locked — enter your password below to unlock sync. ')
       + 'Queued changes: ' + queued + '. Last sync: ' + last + '.';
-    receiptList.replaceChildren(...(engine ? engine.receipts.slice(-10).reverse() : []).map(receipt =>
-      el('li', {
+    receiptList.replaceChildren(...(engine ? engine.receipts.slice(-10).reverse() : []).map(receipt => {
+      if (receipt.kind === 'reset-queue') {
+        return el('li', { text: 'Reset receipt ' + new Date(receipt.at).toLocaleString() + ': '
+          + receipt.queuedCount + ' queued change(s) were re-encrypted under the new password and stay queued to upload'
+          + (receipt.unreadableIds && receipt.unreadableIds.length
+            ? '; ' + receipt.unreadableIds.length + ' already-unreadable record(s) kept unchanged (' + receipt.unreadableIds.join(', ') + ')'
+            : '') + '. No queued edit was dropped.' });
+      }
+      if (receipt.kind === 'epoch-refusal') {
+        return el('li', { text: 'Refusal receipt ' + new Date(receipt.at).toLocaleString() + ': '
+          + (receipt.refusedIds || []).length + ' record(s) encrypted under the previous password key were not '
+          + (receipt.where === 'flush' ? 'uploaded' : 'merged') + ' (' + (receipt.refusedIds || []).join(', ')
+          + '), so nothing is stranded on the server. They stay on this device; re-enter the change to sync it.' });
+      }
+      if (receipt.kind) {
+        return el('li', { text: 'Queue receipt ' + new Date(receipt.at).toLocaleString() + ': a prepared reset copy of '
+          + receipt.queuedCount + ' queued change(s) was ' + (receipt.kind === 'reset-queue-aborted' ? 'discarded because that reset never completed' : 'unreadable and discarded')
+          + '; the live queue is intact.' });
+      }
+      return el('li', {
         text: 'Merge receipt ' + new Date(receipt.at).toLocaleString() + ': record "' + receipt.id + '" — kept '
           + receipt.winnerDevice + ' ' + JSON.stringify(receipt.winnerVv)
           + (receipt.winnerTombstone ? ' (deletion)' : '')
           + ', superseded ' + receipt.loserDevice + ' ' + JSON.stringify(receipt.loserVv)
           + (receipt.loserTombstone ? ' (deletion)' : '') + ' (' + receipt.reason + '). Nothing was dropped silently.',
-      })));
+      });
+    }));
     if (engine && !engine.receipts.length) {
       receiptList.replaceChildren(el('li', { text: 'No merge conflicts yet.' }));
     }
@@ -836,6 +1197,7 @@ export function accountSyncPanel(options) {
     newClient();
     const result = await client.register(emailInput.value.trim(), passwordInput.value, deviceInput.value.trim() || 'This device');
     passwordInput.value = '';
+    if (engine) await engine.recoverPendingReset({ provenCurrent: true });
     saveSession();
     await saveVerifier();
     recoveryBox.hidden = false;
@@ -851,6 +1213,7 @@ export function accountSyncPanel(options) {
     newClient();
     await client.login(emailInput.value.trim(), passwordInput.value, deviceInput.value.trim() || 'This device');
     passwordInput.value = '';
+    if (engine) await engine.recoverPendingReset({ provenCurrent: true });
     saveSession();
     await saveVerifier();
     say('Signed in. Use "Sync now" to exchange encrypted changes with your other devices.');
@@ -878,14 +1241,17 @@ export function accountSyncPanel(options) {
   resetButton.addEventListener('click', () => void guard(async () => {
     newClient();
     say('Resetting: re-encrypting every namespace under the new password…');
-    await client.resetPassword(emailInput.value.trim(), resetRecoveryInput.value, resetPasswordInput.value,
+    const resetResult = await client.resetPassword(emailInput.value.trim(), resetRecoveryInput.value, resetPasswordInput.value,
       deviceInput.value.trim() || 'This device',
-      ns => { status.textContent = 'Re-encrypting "' + ns + '" under the new password…'; });
+      ns => { status.textContent = 'Re-encrypting "' + ns + '" under the new password…'; },
+      engine ? [engine] : []);
     resetRecoveryInput.value = '';
     resetPasswordInput.value = '';
     saveSession();
     await saveVerifier();
-    say('Password reset complete. Sign in again on your other devices with the new password.');
+    say('Password reset complete. ' + (resetResult.queuedReencrypted || 0)
+      + ' queued change(s) on this device were re-encrypted under the new password and stay queued to upload. '
+      + 'Sign in again on your other devices with the new password.');
     await refreshDevices();
   }));
 
@@ -912,10 +1278,19 @@ export function accountSyncPanel(options) {
     const masterKey = await deriveMasterKey(unlockInput.value, salt);
     const verifier = store.getItem(verifierKey);
     if (verifier && !(await checkVerifier(masterKey, verifier))) {
-      throw new Error('That password does not unlock this account on this device.');
+      // Stale verifier after a reset that committed before this
+      // device applied its prepared queue copy: a pendingReset whose
+      // keyId matches the derived key proves this is the new password.
+      const pendingMatches = engine && engine.pendingReset
+        && engine.pendingReset.keyId === await keyIdFor(masterKey);
+      if (!pendingMatches) {
+        throw new Error('That password does not unlock this account on this device.');
+      }
     }
-    client.masterKey = masterKey;
+    await client.setMasterKey(masterKey);
     unlockInput.value = '';
+    if (engine) await engine.recoverPendingReset({ provenCurrent: true });
+    await saveVerifier();
     if (!verifier) await saveVerifier();
     say('Decryption unlocked on this device.');
   }));
@@ -936,7 +1311,11 @@ export function accountSyncPanel(options) {
     const decrypted = await engine.decrypted();
     const applied = apply ? await apply(decrypted) : null;
     say('Sync complete: uploaded ' + result.uploaded + ' queued change(s), '
-      + result.receipts.length + ' merge receipt(s) this round.'
+      + result.receipts.length + ' receipt(s) this round.'
+      + (result.refused && result.refused.length
+        ? ' Refused ' + result.refused.length + ' record(s) encrypted under the previous password key ('
+          + result.refused.join(', ') + '); they stay on this device, nothing was stranded on the server.'
+        : '')
       + (applied ? ' ' + applied : '')
       + (skipped.length ? ' Skipped: ' + skipped.join(' ') : ''));
     await refreshDevices();

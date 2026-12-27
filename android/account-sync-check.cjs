@@ -37,6 +37,12 @@ function makeMockServer() {
     return { account, ...session };
   }
   const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  // Real server whitelists record fields; local-only keyId is stripped.
+  const wire = r => ({
+    id: r.id, vv: r.vv, updatedAt: r.updatedAt, tombstone: r.tombstone,
+    iv: r.iv, ciphertext: r.ciphertext,
+    ...(r.deviceId ? { deviceId: r.deviceId } : {}),
+  });
 
   async function fetchFn(url, options = {}) {
     const path = new URL(url).pathname;
@@ -89,7 +95,7 @@ function makeMockServer() {
             }
           }
           for (const ns of NAMESPACES) {
-            account.records[ns] = new Map(body.records[ns].map(r => [r.id, r]));
+            account.records[ns] = new Map(body.records[ns].map(r => [r.id, wire(r)]));
           }
         }
         account.salt = body.salt;
@@ -142,7 +148,7 @@ function makeMockServer() {
       const store = account.records[ns];
       if (method === 'GET') return reply(200, { records: [...store.values()] });
       if (method === 'PUT') {
-        const incoming = Array.isArray(body.records) ? body.records : [];
+        const incoming = (Array.isArray(body.records) ? body.records : []).map(wire);
         for (const record of incoming) {
           if (!record.id || !record.vv || typeof record.ciphertext !== 'string') return reply(400, { error: 'Malformed record.' });
         }
@@ -398,6 +404,209 @@ console.log('wrong-password login rejected, fake salt for unknown email: ok');
   assert.equal(server.accounts.has(email), false);
   await assert.rejects(() => relogin.devices(), /revoked|invalid/);
   console.log('delete account wipes server data and sessions: ok');
+}
+
+
+// --- offline queue vs password reset (epoch safety) ------------------------
+// The engine queue is separate storage from the reset client: a queued
+// pre-reset edit must be re-encrypted under the new key on reset commit
+// (preserved, receipted), a crash mid-reset must leave it intact, and
+// flush must refuse old-epoch records instead of stranding them.
+{
+  const makeStorage = () => {
+    const map = new Map();
+    return {
+      getItem: k => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: k => map.delete(k),
+    };
+  };
+  const qEmail = 'queue@example.com';
+  const storageQ = makeStorage();
+  const clientQ = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  const { recoveryKey: qRecovery } = await clientQ.register(qEmail, 'queue-password-one', 'Queue device');
+  const engineQ = new SyncEngine({ client: clientQ, namespace: NS, storage: storageQ, now });
+  clock += 1000;
+  await engineQ.put('settings', { theme: 'v1' });
+  await engineQ.put('gone', { temp: true });
+  await engineQ.sync();
+  assert.deepEqual(engineQ.queue, []);
+
+  // Queue an edit, a brand-new record and a tombstone while "offline".
+  clock += 1000;
+  await engineQ.put('settings', { theme: 'v2-queued' });
+  await engineQ.put('note:queued', { text: 'queued before reset' });
+  await engineQ.remove('gone');
+  assert.deepEqual([...engineQ.queue].sort(), ['gone', 'note:queued', 'settings']);
+  assert.ok(engineQ.records.every(r => r.keyId === clientQ.keyId), 'local records carry the key epoch tag');
+  const ciphertextBefore = Object.fromEntries(engineQ.records.map(r => [r.id, r.ciphertext]));
+
+  // Crash mid-reset (commit fails): live queue + ciphertext intact,
+  // prepared copy pending; old-password login proves no commit landed,
+  // discards the copy with a receipt, and the queue still flushes.
+  server.serverState.failNextResetCommit = true;
+  await assert.rejects(
+    () => clientQ.resetPassword(qEmail, qRecovery, 'queue-password-two', 'Queue device', null, [engineQ]),
+    /Simulated crash/);
+  assert.deepEqual([...engineQ.queue].sort(), ['gone', 'note:queued', 'settings'],
+    'crash mid-reset leaves the queue intact');
+  assert.deepEqual(Object.fromEntries(engineQ.records.map(r => [r.id, r.ciphertext])), ciphertextBefore,
+    'crash mid-reset leaves live ciphertext untouched');
+  assert.ok(engineQ.pendingReset, 'prepared re-encrypted copy is pending, not applied');
+  const clientOld = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  await clientOld.login(qEmail, 'queue-password-one', 'Queue device relogin');
+  const engineOld = new SyncEngine({ client: clientOld, namespace: NS, storage: storageQ, now });
+  const aborted = await engineOld.recoverPendingReset({ provenCurrent: true });
+  assert.equal(aborted.kind, 'reset-queue-aborted');
+  assert.equal(aborted.queuedCount, 3, 'abort receipt names the queued count');
+  assert.equal(engineOld.pendingReset, null);
+  const flushedOld = await engineOld.flush();
+  assert.equal(flushedOld.uploaded, 3);
+  assert.deepEqual(engineOld.queue, []);
+  console.log('crash mid-reset: queue intact, pending discarded on old-password proof, flush works: ok');
+
+  // Successful reset with queued edits: re-encrypted under the new
+  // key, still queued, receipt names the count; flush then lands them
+  // and a second client under the new password decrypts them.
+  clock += 1000;
+  await engineOld.put('settings', { theme: 'v3-queued' });
+  await engineOld.put('note:second', { text: 'also queued' });
+  const resetOut = await clientOld.resetPassword(
+    qEmail, qRecovery, 'queue-password-two', 'Queue device', null, [engineOld]);
+  assert.equal(resetOut.queuedReencrypted, 2, 'reset receipt names the queued count');
+  assert.equal(resetOut.queueReceipts[0].kind, 'reset-queue');
+  assert.equal(resetOut.queueReceipts[0].queuedCount, 2);
+  assert.deepEqual([...engineOld.queue].sort(), ['note:second', 'settings'],
+    'queued edits preserved across reset, not cleared');
+  assert.ok(engineOld.records.every(r => r.keyId === clientOld.keyId),
+    'local records re-tagged to the new epoch');
+  assert.deepEqual((await engineOld.decrypted()).settings, { theme: 'v3-queued' },
+    'queued edit decrypts under the new key before flush');
+  await engineOld.flush();
+  const clientSecond = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  await clientSecond.login(qEmail, 'queue-password-two', 'Second device');
+  const engineSecond = new SyncEngine({ client: clientSecond, namespace: NS, storage: defaultStorage(), now });
+  await engineSecond.sync();
+  assert.deepEqual((await engineSecond.decrypted()).settings, { theme: 'v3-queued' },
+    'second client decrypts the pre-reset queued edit under the new key');
+  assert.deepEqual((await engineSecond.decrypted())['note:second'], { text: 'also queued' });
+  assert.equal((await engineSecond.decrypted()).gone, undefined, 'queued tombstone propagated');
+  const serverSettings = server.accounts.get(qEmail).records[NS].get('settings');
+  assert.equal(serverSettings.keyId, undefined, 'epoch tag never reaches the server');
+  console.log('queue edit -> reset -> flush -> second client decrypts under new key: ok');
+
+  // Crash after the commit but before the local apply: pending copy
+  // survives in storage; next login under the new password applies it.
+  clock += 1000;
+  await engineOld.put('settings', { theme: 'v4-queued' });
+  const realApply = engineOld.applyPendingReset.bind(engineOld);
+  engineOld.applyPendingReset = async () => { throw new Error('Simulated crash after commit'); };
+  await assert.rejects(
+    () => clientOld.resetPassword(qEmail, qRecovery, 'queue-password-three', 'Queue device', null, [engineOld]),
+    /crash after commit/);
+  engineOld.applyPendingReset = realApply;
+  const clientRestart = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  await clientRestart.login(qEmail, 'queue-password-three', 'Queue device restarted');
+  const engineRestart = new SyncEngine({ client: clientRestart, namespace: NS, storage: storageQ, now });
+  assert.ok(engineRestart.pendingReset, 'pending copy survived the crash in storage');
+  assert.deepEqual(engineRestart.queue, ['settings'], 'queue intact after crash-after-commit');
+  await engineRestart.flush(); // recoverPendingReset applies, then uploads
+  assert.equal(engineRestart.pendingReset, null);
+  assert.ok(engineRestart.receipts.some(r => r.kind === 'reset-queue' && r.queuedCount === 1),
+    'recovery receipt names the queued count');
+  const clientThird = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  await clientThird.login(qEmail, 'queue-password-three', 'Third device');
+  const engineThird = new SyncEngine({ client: clientThird, namespace: NS, storage: defaultStorage(), now });
+  await engineThird.sync();
+  assert.deepEqual((await engineThird.decrypted()).settings, { theme: 'v4-queued' },
+    'crash-after-commit queued edit recovered and decrypts on second client');
+  console.log('crash after commit: pending queue copy recovered on next login: ok');
+
+  // Reset in another app (no engine handed over): flush must refuse
+  // old-epoch queued records by name — tagged and legacy untagged —
+  // while current-epoch records still flush; server is not poisoned.
+  clock += 1000;
+  await engineRestart.put('settings', { theme: 'v5-stranded-risk' });
+  await engineRestart.put('note:old', { text: 'old epoch' });
+  const clientOtherApp = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  await clientOtherApp.resetPassword(qEmail, qRecovery, 'queue-password-four', 'Other app');
+  const clientNew = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  await clientNew.login(qEmail, 'queue-password-four', 'Queue device new password');
+  const engineNew = new SyncEngine({ client: clientNew, namespace: NS, storage: storageQ, now });
+  await engineNew.put('note:new', { text: 'new epoch' });
+  delete engineNew.records.find(r => r.id === 'note:old').keyId; // legacy untagged record
+  engineNew.persist();
+  const partial = await engineNew.flush();
+  assert.equal(partial.uploaded, 1, 'current-epoch record still flushes');
+  assert.deepEqual([...partial.refused].sort(), ['note:old', 'settings'],
+    'old-epoch records refused by name, tagged and untagged');
+  assert.deepEqual([...engineNew.queue].sort(), ['note:old', 'settings'],
+    'refused records stay queued, not dropped');
+  assert.ok(engineNew.receipts.some(r => r.kind === 'epoch-refusal'
+    && r.refusedIds.includes('settings') && r.refusedIds.includes('note:old')),
+    'refusal receipt names the records');
+  assert.equal(server.accounts.get(qEmail).records[NS].has('note:old'), false,
+    'refused record never reached the server');
+  const clientVerify = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  await clientVerify.login(qEmail, 'queue-password-four', 'Verify device');
+  const engineVerify = new SyncEngine({ client: clientVerify, namespace: NS, storage: defaultStorage(), now });
+  await engineVerify.sync();
+  assert.deepEqual((await engineVerify.decrypted()).settings, { theme: 'v4-queued' },
+    'server record not stranded by the refused old-epoch edit');
+  assert.deepEqual((await engineVerify.decrypted())['note:new'], { text: 'new epoch' });
+  // Re-entering the change under the new password rescues it; the
+  // remaining old-epoch record then refuses alone with a named error.
+  clock += 1000;
+  await engineNew.put('settings', { theme: 'v5-reentered' });
+  const rescued = await engineNew.flush();
+  assert.equal(rescued.uploaded, 1);
+  assert.deepEqual(engineNew.queue, ['note:old']);
+  await assert.rejects(() => engineNew.flush(),
+    error => error.code === 'epoch-mismatch' && /note:old/.test(error.message));
+  assert.deepEqual(engineNew.queue, ['note:old'], 'all-refused flush keeps the queue');
+  await engineVerify.sync();
+  assert.deepEqual((await engineVerify.decrypted()).settings, { theme: 'v5-reentered' });
+  console.log('flush refuses old-epoch records (tagged + legacy), partial flush, no server strand: ok');
+}
+
+
+// --- reset retry after a lost commit response ------------------------------
+// First reset commits but the local apply "crashes"; retrying reset
+// (instead of logging in) must apply the pending queue copy first,
+// then re-encrypt it again — the queued edit survives both resets.
+{
+  const map = new Map();
+  const storageR = {
+    getItem: k => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: k => map.delete(k),
+  };
+  const clientR = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  const { recoveryKey: rRecovery } = await clientR.register('retry@example.com', 'retry-password-one', 'Retry device');
+  const engineR = new SyncEngine({ client: clientR, namespace: NS, storage: storageR, now });
+  clock += 1000;
+  await engineR.put('settings', { theme: 'r1' });
+  await engineR.sync();
+  clock += 1000;
+  await engineR.put('settings', { theme: 'r2-queued' });
+  const realApplyR = engineR.applyPendingReset.bind(engineR);
+  engineR.applyPendingReset = async () => { throw new Error('Simulated crash after commit'); };
+  await assert.rejects(
+    () => clientR.resetPassword('retry@example.com', rRecovery, 'retry-password-two', 'Retry device', null, [engineR]),
+    /crash after commit/);
+  engineR.applyPendingReset = realApplyR;
+  const retryOut = await clientR.resetPassword(
+    'retry@example.com', rRecovery, 'retry-password-three', 'Retry device', null, [engineR]);
+  assert.equal(retryOut.queuedReencrypted, 1, 'retry reset receipt names the queued count');
+  assert.deepEqual(engineR.queue, ['settings']);
+  await engineR.flush();
+  const clientR2 = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  await clientR2.login('retry@example.com', 'retry-password-three', 'Retry second');
+  const engineR2 = new SyncEngine({ client: clientR2, namespace: NS, storage: defaultStorage(), now });
+  await engineR2.sync();
+  assert.deepEqual((await engineR2.decrypted()).settings, { theme: 'r2-queued' },
+    'queued edit survives reset, lost response, and reset retry');
+  console.log('reset retry after lost commit response preserves queued edit: ok');
 }
 
 console.log('ALL ACCOUNT-SYNC TESTS PASSED for namespace ' + NS);
