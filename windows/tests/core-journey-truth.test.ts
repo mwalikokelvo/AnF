@@ -56,6 +56,12 @@ test('home opens with an honest Start here card before the dashboard', () => {
   assert.equal(main.includes('phone brain is not in this build yet'), false);
   assert.equal(main.includes('phone AI brain is not in this build yet'), false);
   assert.ok(main.indexOf('coreJourney') < main.indexOf("section('home','Home',coreJourney,homeWake.root,dashboard.root"));
+  // Start-here card is defined before Home is assembled and comes
+  // before the dashboard in that section (the wake card sits between).
+  const homeSection = main.slice(main.indexOf("section('home','Home',"));
+  assert.ok(main.indexOf('const coreJourney=') < main.indexOf("section('home','Home',"));
+  assert.ok(homeSection.indexOf('coreJourney') < homeSection.indexOf('homeWake.root'));
+  assert.ok(homeSection.indexOf('homeWake.root') < homeSection.indexOf('dashboard.root'));
   assert.ok(main.includes("section('companion','Desk',deskCompanion.root,deskWake.root)"));
 });
 
