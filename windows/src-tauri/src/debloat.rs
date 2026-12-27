@@ -272,14 +272,14 @@ fn powershell(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
 #[tauri::command]
 pub fn debloat_apps() -> Result<Vec<DebloatApp>, String> {
     #[cfg(windows)]
-    {
+    return {
         let script = "Get-AppxPackage | Select-Object Name,PackageFamilyName,\
             NonRemovable,IsFramework,IsResourcePackage | ConvertTo-Json -Compress";
         let text = powershell(script, &[])?;
         let raw: serde_json::Value = serde_json::from_str(text.trim())
             .map_err(|e| format!("Could not read the installed-app list: {e}"))?;
         let items = match raw { serde_json::Value::Array(a) => a, other => vec![other] };
-        return Ok(items.iter().filter_map(|item| {
+        Ok(items.iter().filter_map(|item| {
             Some(DebloatApp {
                 name: item.get("Name")?.as_str()?.to_string(),
                 package_family: item.get("PackageFamilyName")?.as_str()?.to_string(),
@@ -287,8 +287,8 @@ pub fn debloat_apps() -> Result<Vec<DebloatApp>, String> {
                 is_framework: item.get("IsFramework").and_then(|v| v.as_bool()).unwrap_or(false),
                 is_resource_package: item.get("IsResourcePackage").and_then(|v| v.as_bool()).unwrap_or(false),
             })
-        }).collect());
-    }
+        }).collect())
+    };
     #[cfg(not(windows))]
     Err("unsupported: installed-app scan needs Windows".into())
 }
@@ -305,15 +305,15 @@ pub fn debloat_remove_app(package_family: String) -> Result<String, String> {
         return Err("Protected: Windows or the Store needs this package.".into());
     }
     #[cfg(windows)]
-    {
+    return {
         // Package name travels by environment variable, never interpolated.
         let script = "$p = Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $env:ANF_DEBLOAT_PKG }; \
             if (-not $p) { Write-Error 'Package not found for this user.'; exit 1 }; \
             if ($p.NonRemovable -or $p.IsFramework -or $p.IsResourcePackage) { \
               Write-Error 'Protected package refused.'; exit 2 }; \
             $p | Remove-AppxPackage -ErrorAction Stop; 'removed'";
-        return powershell(script, &[("ANF_DEBLOAT_PKG", &package_family)]);
-    }
+        powershell(script, &[("ANF_DEBLOAT_PKG", &package_family)])
+    };
     #[cfg(not(windows))]
     Err("unsupported: app removal needs Windows".into())
 }
@@ -322,12 +322,12 @@ pub fn debloat_remove_app(package_family: String) -> Result<String, String> {
 #[tauri::command]
 pub fn debloat_restart_explorer() -> Result<String, String> {
     #[cfg(windows)]
-    {
+    return {
         let _ = StdCommand::new("taskkill").args(["/f", "/im", "explorer.exe"]).output();
         StdCommand::new("explorer.exe").spawn()
             .map_err(|e| format!("Could not restart Explorer: {e}"))?;
-        return Ok("Explorer restarted.".into());
-    }
+        Ok("Explorer restarted.".into())
+    };
     #[cfg(not(windows))]
     Err("unsupported: Explorer restart needs Windows".into())
 }
@@ -338,11 +338,11 @@ pub fn debloat_restart_explorer() -> Result<String, String> {
 #[tauri::command]
 pub fn debloat_restore_point() -> Result<String, String> {
     #[cfg(windows)]
-    {
+    return {
         let script = "Checkpoint-Computer -Description 'AnF Debloat Desk' \
             -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; 'Restore point created.'";
-        return powershell(script, &[]);
-    }
+        powershell(script, &[])
+    };
     #[cfg(not(windows))]
     Err("unsupported: restore points need Windows".into())
 }
