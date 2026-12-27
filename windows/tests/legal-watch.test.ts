@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  WATCH_PROVIDERS, auditSubscriptions, cleanTitle, loadWatchlist,
-  loadSubscriptions, normalizeWatchlist, routesFor, saveSubscriptions,
-  saveWatchlist, type WatchStore,
+  WATCH_PROVIDERS, archiveSearchApiUrl, auditSubscriptions, cleanTitle,
+  loadOwned, loadWatchlist, loadSubscriptions, matchOwned,
+  normalizeWatchlist, parseArchiveHits, routesFor, saveOwned,
+  saveSubscriptions, saveWatchlist, type WatchStore,
 } from '../../shared/domain/legal-watch.js';
 
 test('movie routes rank free-ads, library, public-domain; official hosts only', () => {
@@ -36,7 +37,7 @@ test('deep search only where proven; title encoded, never injected raw', () => {
   assert.ok(!archive.url.includes('<title>'));
   const tubi = routes.find((r) => r.id === 'tubi')!;
   assert.equal(tubi.url, 'https://tubitv.com/movies');
-  assert.match(tubi.step, /title copied/);
+  assert.match(tubi.step, /manual search/);
   assert.equal(cleanTitle('  a\n b  '), 'a b');
   assert.ok(routesFor('', 'tv').filter((r) => r.url).every((r) => r.step.startsWith('Browse')));
 });
@@ -70,7 +71,7 @@ test('watchlist normalizes, dedupes, persists locally', () => {
   assert.deepEqual(loadWatchlist(store),
     [{title: 'Spirited Away', kind: 'anime', done: false, status: 'watching'}]);
   assert.deepEqual(normalizeWatchlist('nope'), []);
-  assert.equal(WATCH_PROVIDERS.length, 23);
+  assert.equal(WATCH_PROVIDERS.length, 25);
 });
 
 test('subscriptions persist locally and normalize', () => {
@@ -97,7 +98,46 @@ test('every legal route class present, ranked owned-first to paid-last', () => {
     assert.ok(ids.includes(id), id);
   }
   assert.equal(routes.find((r) => r.id === 'owned')!.url, '');
-  assert.match(routes.find((r) => r.id === 'owned')!.step, /your own shelf/);
+  assert.match(routes.find((r) => r.id === 'owned')!.step, /Manual check/);
   const anime = routesFor('Cowboy Bebop', 'anime').map((r) => r.id);
   assert.ok(anime.includes('hidive') && anime.includes('creator'));
+});
+
+test('owned shelf: exact match tells the truth, no fuzzy guessing', () => {
+  const map = new Map<string, string>();
+  const store: WatchStore = {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => { map.set(k, v); },
+    removeItem: (k) => { map.delete(k); },
+  };
+  saveOwned(store, ['Casablanca', 'casablanca', '  ', 'Spirited Away']);
+  assert.deepEqual(loadOwned(store), ['Casablanca', 'Spirited Away']);
+  assert.equal(matchOwned(' casablanca ', loadOwned(store)), true);
+  assert.equal(matchOwned('Casablanca 2', loadOwned(store)), false);
+  const ownedRoute = routesFor('Casablanca', 'movie', loadOwned(store))[0];
+  assert.match(ownedRoute.step, /You own/);
+  const missRoute = routesFor('Vertigo', 'movie', loadOwned(store))[0];
+  assert.match(missRoute.step, /Manual check/);
+});
+
+test('split providers link to their own service, never a sibling', () => {
+  const routes = routesFor('Casablanca', 'movie');
+  assert.equal(routes.find((r) => r.id === 'hulu')!.url, 'https://www.hulu.com/');
+  assert.equal(routes.find((r) => r.id === 'peacock')!.url, 'https://www.peacocktv.com/');
+  assert.equal(routes.find((r) => r.id === 'disney')!.name, 'Disney+ (your subscription)');
+});
+
+test('archive check: API url encoded, hits parsed, junk refused', () => {
+  const url = archiveSearchApiUrl('A "quoted" title');
+  assert.match(url, /^https:\/\/archive\.org\/advancedsearch\.php\?q=/);
+  assert.ok(!url.includes('"quoted"'));
+  const hits = parseArchiveHits({response: {docs: [
+    {identifier: 'casablanca_1942', title: 'Casablanca'},
+    {identifier: '../evil', title: 'Nope'},
+    {identifier: 'ok_id-1.2', title: ''},
+  ]}});
+  assert.deepEqual(hits.map((h) => h.identifier), ['casablanca_1942', 'ok_id-1.2']);
+  assert.equal(hits[0].url, 'https://archive.org/details/casablanca_1942');
+  assert.deepEqual(parseArchiveHits(null), []);
+  assert.deepEqual(parseArchiveHits({response: {docs: 'nope'}}), []);
 });

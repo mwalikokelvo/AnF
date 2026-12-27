@@ -23,6 +23,10 @@ try {
     assert.match(text, /RetroCrush/);
     assert.match(text, /Crunchyroll — Paid/);
     assert.doesNotMatch(text, /cinejoy|reelix|vidbox/i);
+    await panel.getByRole('button', { name: 'I own this title' }).click();
+    assert.match(await panel.innerText(), /You own/);
+    assert.match(await panel.innerText(), /manual search/);
+    await panel.getByRole('button', { name: 'Check Internet Archive now' }).waitFor();
     await panel.getByRole('button', { name: 'Add to watchlist' }).click();
     assert.match(await panel.innerText(), /Cowboy Bebop \(anime\)/);
     await panel.getByLabel('Subscription name').fill('Netflix');

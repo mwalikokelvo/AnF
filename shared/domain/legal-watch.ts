@@ -96,7 +96,7 @@ export const WATCH_PROVIDERS: WatchProvider[] = [
     cost: 'Paid subscription; only counts if you already pay for it',
     offline: 'App downloads on plans that allow them',
     home: 'https://www.netflix.com/', deepSearch: false },
-  { id: 'disney', name: 'Disney+ / Hulu (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv', 'anime'],
+  { id: 'disney', name: 'Disney+ (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv', 'anime'],
     cost: 'Paid subscription; only counts if you already pay for it',
     offline: 'App downloads on paid plans',
     home: 'https://www.disneyplus.com/', deepSearch: false },
@@ -104,10 +104,18 @@ export const WATCH_PROVIDERS: WatchProvider[] = [
     cost: 'Paid subscription; only counts if you already pay for it',
     offline: 'App downloads on plans that allow them',
     home: 'https://www.max.com/', deepSearch: false },
-  { id: 'paramount', name: 'Paramount+ / Peacock (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv'],
+  { id: 'hulu', name: 'Hulu (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv', 'anime'],
+    cost: 'Paid subscription; only counts if you already pay for it',
+    offline: 'App downloads on plans that allow them',
+    home: 'https://www.hulu.com/', deepSearch: false },
+  { id: 'paramount', name: 'Paramount+ (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv'],
     cost: 'Paid subscription; only counts if you already pay for it',
     offline: 'App downloads on paid plans',
     home: 'https://www.paramountplus.com/', deepSearch: false },
+  { id: 'peacock', name: 'Peacock (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv'],
+    cost: 'Paid subscription; only counts if you already pay for it',
+    offline: 'App downloads on paid plans',
+    home: 'https://www.peacocktv.com/', deepSearch: false },
   { id: 'hidive', name: 'HIDIVE', tier: 'official-paid', kinds: ['anime'],
     cost: 'Paid subscription for its anime catalogue',
     offline: 'App downloads on paid plans',
@@ -123,7 +131,7 @@ export function cleanTitle(raw: string): string {
 }
 
 /** Ranked legal routes for one title. Empty title = browse routes. */
-export function routesFor(rawTitle: string, kind: WatchKind): WatchRoute[] {
+export function routesFor(rawTitle: string, kind: WatchKind, ownedTitles: string[] = []): WatchRoute[] {
   const title = cleanTitle(rawTitle);
   const tierRank: Record<RouteTier, number> = {
     owned: 0, 'free-ads': 1, library: 2, 'public-domain': 3,
@@ -143,13 +151,15 @@ export function routesFor(rawTitle: string, kind: WatchKind): WatchRoute[] {
       }
       const step = !p.home
         ? (p.id === 'owned'
-          ? `Check your own shelf/drive for “${title || 'it'}” first`
+          ? (title && matchOwned(title, ownedTitles)
+            ? `You own “${title}” — it is on your shelf list, watch it offline`
+            : `Manual check: look on your own shelf/drive for “${title || 'it'}”, or add it to your shelf list below`)
           : `Ask your school/institution library about “${title || 'it'}”`)
         : !title
           ? `Browse ${p.name}`
           : p.deepSearch
             ? `Opens ${p.name} search for “${title}”`
-            : `Opens ${p.name}; title copied — paste it in its search`;
+            : `Opens ${p.name} home page (manual search there — AnF cannot see its catalogue)`;
       return { ...p, url, step };
     })
     .filter((r) => !r.url || ALLOWED_HOSTS.has(new URL(r.url).hostname));
@@ -236,4 +246,55 @@ export function loadSubscriptions(store: WatchStore): Subscription[] {
 }
 export function saveSubscriptions(store: WatchStore, subs: Subscription[]): void {
   store.setItem(SUBS_STORAGE_KEY, JSON.stringify(normalizeSubscriptions(subs)));
+}
+
+// --- Owned shelf (local only): titles the user already owns ----------
+export const OWNED_STORAGE_KEY = 'anf-legal-watch-owned-v1';
+export function normalizeOwned(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>(); const out: string[] = [];
+  for (const r of raw) {
+    const t = cleanTitle(String(r ?? ''));
+    const k = t.toLowerCase();
+    if (!t || seen.has(k)) continue;
+    seen.add(k); out.push(t);
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+export function loadOwned(store: WatchStore): string[] {
+  try { return normalizeOwned(JSON.parse(store.getItem(OWNED_STORAGE_KEY) ?? '[]')); }
+  catch { return []; }
+}
+export function saveOwned(store: WatchStore, titles: string[]): void {
+  store.setItem(OWNED_STORAGE_KEY, JSON.stringify(normalizeOwned(titles)));
+}
+/** Exact (case/space-insensitive) owned match. No fuzzy guessing. */
+export function matchOwned(title: string, ownedTitles: string[]): boolean {
+  const t = cleanTitle(title).toLowerCase();
+  return Boolean(t) && normalizeOwned(ownedTitles).some((o) => o.toLowerCase() === t);
+}
+
+// --- Internet Archive availability check (the one honest API) --------
+// archive.org advancedsearch is a public JSON API. A hit means an item
+// with that title exists there; it does NOT prove public-domain status —
+// the item licence page is the final check, and the UI says so.
+export function archiveSearchApiUrl(title: string): string {
+  const q = `title:("${cleanTitle(title).replace(/"/g, '')}") AND mediatype:movies`;
+  return 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q) +
+    '&fl%5B%5D=identifier&fl%5B%5D=title&rows=5&output=json';
+}
+export interface ArchiveHit { identifier: string; title: string; url: string }
+export function parseArchiveHits(json: unknown): ArchiveHit[] {
+  const docs = (json as {response?: {docs?: unknown[]}})?.response?.docs;
+  if (!Array.isArray(docs)) return [];
+  const out: ArchiveHit[] = [];
+  for (const d of docs) {
+    const id = String((d as ArchiveHit)?.identifier ?? '');
+    if (!/^[A-Za-z0-9._-]+$/.test(id)) continue;
+    out.push({identifier: id, title: cleanTitle(String((d as ArchiveHit)?.title ?? id)),
+      url: 'https://archive.org/details/' + id});
+    if (out.length >= 5) break;
+  }
+  return out;
 }
