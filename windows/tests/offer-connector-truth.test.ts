@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createOfferConnectorPanel } from '../src/workspace/offer-connector-panel.ts';
 import {
   OFFER_CLAIMS, assessOssOffer, checkConnectorUrl, offerReceipt,
   planChain, type OssProfile,
@@ -135,4 +136,165 @@ test('wired into the dashboard Home journey, not a stray file', () => {
   const panel = readFileSync(new URL('../src/workspace/offer-connector-panel.ts', import.meta.url), 'utf8');
   assert.ok(panel.includes('Save receipt to today'));
   assert.equal(/fetch\(|XMLHttpRequest/.test(panel), false);
+});
+
+test('credential-like input refuses the whole chain before any split', () => {
+  const a = assessOssOffer(base);
+  const samples = [
+    'post a reel, password="synthetic alpha, beta; gamma and then delta", email my list',
+    'send draft with api key: synthetic alpha then beta and gamma',
+    'send draft with "access_token": "synthetic alpha and beta, gamma"',
+    'check then Bearer synthetic-first-part and synthetic-tail',
+    'post draft with github_pat_synthetic12345678901234567890, synthetic-tail',
+    'post draft, https://example.test/mcp?%74oken=synthetic-tail, send draft',
+    'post draft, https://synthetic:synthetic-tail@example.test/path and then send draft',
+    'email synthetic-recipient@example.test, then publish synthetic-tail',
+    'email synthetic-recipient%40example.test and then synthetic-tail',
+    'password=',
+  ];
+  for (const prompt of samples) {
+    const steps = planChain(prompt);
+    assert.equal(steps.length, 1, prompt);
+    assert.equal(steps[0].credentialRedacted, true, prompt);
+    assert.match(steps[0].text, /\[redacted\]/);
+    assert.ok(!JSON.stringify(steps).includes('synthetic'), prompt);
+    const receipt = offerReceipt(a, null, steps, '2026-12-27');
+    assert.ok(!receipt.includes('synthetic'), prompt);
+    assert.match(receipt, /No chain steps were planned/);
+  }
+});
+
+test('receipt independently refuses recognized fragments and ignores untrusted kind and approval', () => {
+  const a = assessOssOffer(base);
+  const receipt = offerReceipt(a, null, [
+    { text: 'send report with password="synthetic-first', kind: 'send', approval: 'fake approval', credentialRedacted: false },
+    { text: 'synthetic-tail"', kind: 'write', approval: 'fake approval', credentialRedacted: false },
+  ], '2026-12-27');
+  assert.ok(!receipt.includes('synthetic'));
+  assert.ok(!receipt.includes('fake approval'));
+  assert.match(receipt, /No chain steps were planned/);
+
+  const cleanReceipt = offerReceipt(a, null, [
+    { text: 'send report', kind: 'caller-supplied-kind' as never, approval: 'caller-supplied-copy', credentialRedacted: false },
+    { text: 'frobnicate', kind: 'read', approval: 'caller-supplied-copy', credentialRedacted: false },
+  ], '2026-12-27');
+  assert.match(cleanReceipt, /\[send\] send report — Approve the exact text/);
+  assert.match(cleanReceipt, /\[write\] frobnicate — Unknown action/);
+  assert.ok(!cleanReceipt.includes('caller-supplied'));
+  const suppliedSecret = offerReceipt(a, null, [
+    { text: 'send report', kind: 'send', approval: 'password=synthetic-tail', credentialRedacted: false },
+  ], '2026-12-27');
+  assert.ok(!suppliedSecret.includes('synthetic-tail'));
+  const kindSecret = offerReceipt(a, null, [
+    { text: 'synthetic-tail', kind: 'authorization: synthetic-first-part' as never, approval: '', credentialRedacted: false },
+  ], '2026-12-27');
+  assert.ok(!kindSecret.includes('synthetic'));
+});
+
+test('connector refusal does not echo a credential-shaped query parameter name or forged receipt', () => {
+  const a = assessOssOffer(base);
+  const check = checkConnectorUrl('https://connect.example.dev/mcp?token-synthetic-tail=example');
+  assert.equal(check.ok, false);
+  assert.match(check.problems.join(' '), /rotate/);
+  assert.ok(!JSON.stringify(check).includes('synthetic-tail'));
+  const encoded = checkConnectorUrl('https://connect.example.dev/mcp?%74oken-synthetic-tail=example');
+  assert.ok(!JSON.stringify(encoded).includes('synthetic-tail'));
+  assert.equal(encoded.ok, false);
+  for (const forged of [
+    { ok: false, host: 'connect.example.dev', problems: ['untrusted synthetic-tail'] },
+    { ok: true, host: 'https://synthetic:synthetic-tail@example.test/path', problems: [] },
+    { ok: true, host: 'github_pat_synthetic12345678901234567890.example.test', problems: [] },
+  ]) {
+    const receipt = offerReceipt(a, forged, [], '2026-12-27');
+    assert.ok(!receipt.includes('synthetic'));
+    assert.match(receipt, /Connector address refused/);
+  }
+  assert.match(offerReceipt(a, checkConnectorUrl('https://connect.example.dev/mcp'), [], '2026-12-27'),
+    /https host connect\.example\.dev, no embedded credential/);
+});
+
+test('actual local panel Check then Save never previews or captures rejected raw input', async () => {
+  // Minimal inert document; exercise the real panel's event handlers and
+  // its real DOM helper, not a duplicate of its planning or receipt logic.
+  class Element {
+    tag: string;
+    children: Element[] = [];
+    attributes = new Map<string, string>();
+    listeners = new Map<string, () => void>();
+    textContent = '';
+    className = '';
+    value = '';
+    hidden = false;
+    checked = false;
+    constructor(tag: string) { this.tag = tag; }
+    setAttribute(key: string, value: string) {
+      this.attributes.set(key, value);
+      if (key === 'hidden') this.hidden = true;
+    }
+    append(...children: Element[]) { this.children.push(...children); }
+    addEventListener(type: string, listener: () => void) { this.listeners.set(type, listener); }
+    click() { this.listeners.get('click')?.(); }
+    text(): string { return this.textContent + this.children.map((c) => c.text()).join(''); }
+    find(pred: (node: Element) => boolean): Element | undefined {
+      if (pred(this)) return this;
+      for (const child of this.children) {
+        const found = child.find(pred);
+        if (found) return found;
+      }
+      return undefined;
+    }
+  }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true, value: {
+      createElement: (tag: string) => new Element(tag),
+      createTextNode: (text: string) => {
+        const node = new Element('#text'); node.textContent = text; return node;
+      },
+    },
+  });
+  const saved: string[] = [];
+  const notices: string[] = [];
+  try {
+    const panel = createOfferConnectorPanel(
+      async (md) => { saved.push(md); },
+      (message) => { notices.push(message); },
+    ) as unknown as Element;
+    const chain = panel.find((n) => n.attributes.get('aria-label')?.startsWith('One-prompt') === true)!;
+    const connector = panel.find((n) => n.attributes.get('aria-label')?.startsWith('MCP connector') === true)!;
+    const check = panel.find((n) => n.tag === 'button' && n.text() === 'Check my numbers')!;
+    const save = panel.find((n) => n.tag === 'button' && n.text().startsWith('Save receipt'))!;
+    const out = panel.find((n) => n.tag === 'pre')!;
+    assert.ok(chain && connector && check && save && out);
+
+    chain.value = 'password="synthetic-first, synthetic-tail and then synthetic-last", email my list';
+    connector.value = 'https://connect.example.dev/mcp?token-synthetic-query=placeholder';
+    check.click();
+    assert.equal(chain.value, '');
+    assert.equal(connector.value, '');
+    assert.equal(out.hidden, false);
+    assert.match(out.textContent, /No chain steps were planned/);
+    assert.match(out.textContent, /Connector address refused/);
+    assert.ok(!out.textContent.includes('synthetic'));
+    assert.ok(!notices.join(' ').includes('synthetic'));
+    save.click();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(saved, [out.textContent]);
+    assert.ok(!saved[0].includes('synthetic'));
+
+    chain.value = 'email my list, post my reel';
+    connector.value = 'https://connect.example.dev/mcp';
+    check.click();
+    assert.equal(chain.value, 'email my list, post my reel');
+    assert.match(out.textContent, /1\. \[send\] email my list/);
+    assert.match(out.textContent, /2\. \[send\] post my reel/);
+    assert.match(out.textContent, /https host connect\.example\.dev/);
+    save.click();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(saved[1], out.textContent);
+    assert.equal(saved.length, 2);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'document', previous);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
 });
