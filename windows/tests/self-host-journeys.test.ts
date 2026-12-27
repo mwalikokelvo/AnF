@@ -170,7 +170,7 @@ describe('file sync journey', () => {
 import {
   backupQueue, breakEvenPlan, countExchange, mediaKinds,
   memoriesOnThisDay, migrationPlan, parseBaseHashes, queryLogStats,
-  sanitizeDnsLists, versionTrashPlan,
+  sanitizeDnsLists, syncPlanChecked, versionTrashPlan,
 } from '../src/workspace/self-host-journeys.js';
 
 describe('gap-fill journeys (Dec 27 hostile audit)', () => {
@@ -277,5 +277,20 @@ describe('gap-fill journeys (Dec 27 hostile audit)', () => {
     assert.match(photos.beforeYouStart, /6 GB/);
     assert.ok(tierFit('single-board').tight.includes('photos'));
     assert.ok(tierFit('mini-pc').fits.includes('photos'));
+  });
+});
+
+describe('landing review: incomplete manifests never recommend deletes', () => {
+  test('skipped remote row refuses the plan instead of delete-local', () => {
+    const local = parseFileManifest('a.md,0.01,h1,2026-12-26').items;
+    const remote = parseFileManifest('a.md,0.01,h1'); // missing date: skipped
+    assert.equal(remote.errors.length, 1);
+    const checked = syncPlanChecked(local, remote.items, { 'a.md': 'h1' }, remote.errors);
+    assert.equal(checked.ok, false);
+    assert.deepEqual(checked.plan, []);
+    assert.match(checked.reason, /incomplete evidence/);
+    const clean = syncPlanChecked(local, local, { 'a.md': 'h1' }, []);
+    assert.equal(clean.ok, true);
+    assert.equal(clean.plan[0].action, 'same');
   });
 });

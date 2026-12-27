@@ -12,7 +12,7 @@ import {
   memoriesOnThisDay, migrationPlan, parseBaseHashes, parseFileManifest,
   parsePhotoManifest, photoStoragePlan, photoTimeline, powerCost,
   queryLogStats, resolveConflict, sanitizeDnsLists, sanitizeHostState,
-  searchPhotos, setHostStatus, shareDraft, syncPlan, tierFit,
+  searchPhotos, setHostStatus, shareDraft, syncPlanChecked, tierFit,
   versionTrashPlan,
   type DnsLists, type HostState, type HostStatus,
 } from './self-host-journeys';
@@ -258,7 +258,9 @@ export function createSelfHostPanel(
     const local = parseFileManifest(localIn.value);
     const remote = parseFileManifest(remoteIn.value);
     const { base, errors: baseErrors } = parseBaseHashes(baseIn.value);
-    const plan = syncPlan(local.items, remote.items, base);
+    const manifestErrors = [...local.errors, ...remote.errors, ...baseErrors];
+    const checked = syncPlanChecked(local.items, remote.items, base, manifestErrors);
+    const plan = checked.plan;
     let shareLine: string;
     try {
       const share = shareDraft(sharePathIn.value, Number(shareDaysIn.value) || 0,
@@ -275,13 +277,13 @@ export function createSelfHostPanel(
       Number(changedIn.value) || 0, Number(trashIn.value) || 0);
     fileOut.hidden = false;
     fileOut.textContent = [
-      ...plan.map((p) => `${p.action}: ${p.path} — ${p.reason}`),
-      shareLine,
-      `Versions + trash overhead: about ${overhead.versionGb.toFixed(2)} GB of versions and ` +
+      ...(checked.ok ? plan.map((p) => `${p.action}: ${p.path} — ${p.reason}`) : [checked.reason]),
+      ...(checked.ok ? [shareLine] : []),
+      ...(checked.ok ? [`Versions + trash overhead: about ${overhead.versionGb.toFixed(2)} GB of versions and ` +
         `${overhead.trashGb.toFixed(2)} GB of trash on top of ${libraryGb.toFixed(2)} GB — ` +
-        `budget ${overhead.totalGb.toFixed(2)} GB. ${overhead.note}`,
+        `budget ${overhead.totalGb.toFixed(2)} GB. ${overhead.note}`] : []),
       'Sync is not backup: deletions and ransomware sync too. Version history plus a separate backup copy still required.',
-      ...[...local.errors, ...remote.errors, ...baseErrors].map((e) => `Skipped ${e}`),
+      ...manifestErrors.map((e) => `Skipped ${e}`),
     ].join('\n');
     conflictBox.replaceChildren();
     for (const p of plan.filter((x) => x.action === 'conflict')) {
@@ -298,9 +300,12 @@ export function createSelfHostPanel(
       }
       conflictBox.append(row);
     }
-    noteExtra('files', 'File sync plan: ' +
-      plan.map((p) => `${p.action} ${p.path}`).join('; ') + '.');
-    render('File sync plan computed — nothing was synced or published.');
+    noteExtra('files', checked.ok
+      ? 'File sync plan: ' + plan.map((p) => `${p.action} ${p.path}`).join('; ') + '.'
+      : `File sync plan refused: ${checked.reason}`);
+    render(checked.ok
+      ? 'File sync plan computed — nothing was synced or published.'
+      : 'Sync plan refused — fix the skipped manifest lines first.');
   };
 
   /* --- calendar / contacts / notes migration --- */

@@ -371,6 +371,23 @@ export function syncPlan(local: FileEntry[], remote: FileEntry[],
   });
 }
 
+/**
+ * Checked wrapper: if any manifest/base line was skipped as invalid,
+ * the manifests are incomplete evidence — a missing row must never
+ * read as "deleted on the other side". Refuse the whole plan
+ * (especially delete-local/delete-remote) until the rows are fixed.
+ */
+export function syncPlanChecked(local: FileEntry[], remote: FileEntry[],
+  base: Record<string, string>, errors: string[]) {
+  if (errors.length) {
+    return { ok: false, plan: [] as ReturnType<typeof syncPlan>,
+      reason: `Sync plan refused: ${errors.length} manifest line(s) were skipped as invalid, ` +
+        'so the manifests are incomplete. No upload, download, or delete is recommended ' +
+        'from incomplete evidence — fix the skipped lines and plan again.' };
+  }
+  return { ok: true, plan: syncPlan(local, remote, base), reason: '' };
+}
+
 export function resolveConflict(path: string, choice: 'keep-local' | 'keep-remote' | 'keep-both') {
   const text = {
     'keep-local': `Upload local ${path}, replacing the server copy (old server version kept in version history if enabled).`,
