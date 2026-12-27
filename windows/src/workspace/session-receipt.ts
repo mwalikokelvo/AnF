@@ -192,11 +192,19 @@ export interface ReceiptStore {
   removeItem(k: string): void;
 }
 
-const SESSION_KEY = 'anf.session-receipt.v1';
-const WEEK_KEY = 'anf.session-receipt.week.v1';
+export const SESSION_KEY = 'anf.session-receipt.v1';
+export const WEEK_KEY = 'anf.session-receipt.week.v1';
 
-export function saveSession(store: ReceiptStore, s: SessionState): void {
-  store.setItem(SESSION_KEY, JSON.stringify(s));
+/**
+ * Persist committed state only. The interim (unsubmitted) line is never
+ * serialized, so an unrelated save — e.g. editing the weekly budget —
+ * cannot persist a raw draft the user never added. Returns true only
+ * when the write read back identical; throws propagate to the caller.
+ */
+export function saveSession(store: ReceiptStore, s: SessionState): boolean {
+  const raw = JSON.stringify({ ...s, interim: '' });
+  store.setItem(SESSION_KEY, raw);
+  return store.getItem(SESSION_KEY) === raw;
 }
 
 export function loadSession(store: ReceiptStore, nowIso: string): SessionState {
@@ -221,8 +229,11 @@ export function loadSession(store: ReceiptStore, nowIso: string): SessionState {
   } catch { return emptySession(nowIso); }
 }
 
-export function saveWeek(store: ReceiptStore, w: WeekMeter): void {
-  store.setItem(WEEK_KEY, JSON.stringify(w));
+/** Returns true only when the week meter read back identical. */
+export function saveWeek(store: ReceiptStore, w: WeekMeter): boolean {
+  const raw = JSON.stringify(w);
+  store.setItem(WEEK_KEY, raw);
+  return store.getItem(WEEK_KEY) === raw;
 }
 
 export function loadWeek(store: ReceiptStore): WeekMeter | null {
@@ -239,6 +250,8 @@ export function loadWeek(store: ReceiptStore): WeekMeter | null {
   } catch { return null; }
 }
 
-export function deleteSession(store: ReceiptStore): void {
+/** Returns true only when the stored transcript is verifiably gone. */
+export function deleteSession(store: ReceiptStore): boolean {
   store.removeItem(SESSION_KEY);
+  return store.getItem(SESSION_KEY) == null;
 }
