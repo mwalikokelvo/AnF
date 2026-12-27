@@ -3312,3 +3312,29 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing timer commands; no current running-status query. Common Alexa timer status. Local only.
 - Interview: none — read-only.
 - Real example/taste: short reply "Yes, a timer is running with 5 minutes left."
+
+## Proposed by Grok research Dec 26 2026 later (queue empty — waiting for claim)
+
+### Spoken the current track album and year together
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 26). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the album and year from the current track metadata if present.
+- Pass/fail: Synthetic album "25" and year 2015 reports both; none or no track reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing track metadata album and year; no combined voice path. Common music query. Local only.
+- Interview: none — read-only on existing metadata.
+- Real example/taste: short reply "This is from the album 25 and from 2015."
+
+### Spoken whether the current track is longer than 3 minutes
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 26). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies yes or no based on the current track duration compared to 180 seconds.
+- Pass/fail: Synthetic 200s reports yes; 100s reports no; no track reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing track duration; no current length-threshold query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, this song is longer than 3 minutes."
+
+### Spoken whether there is a previous track
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 26). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies yes or no based on the existence of a previous track.
+- Pass/fail: With previous reports yes; none reports no; missing context mentions Music Hub; no write.
+- Research: Existing getPreviousTrack; no current existence query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, there is a previous track."

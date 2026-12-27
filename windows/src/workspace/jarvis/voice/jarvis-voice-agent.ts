@@ -1709,7 +1709,43 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'track_year', speechReply: `This is from ${track.year}.`, status: 'success', verified: true };
     }
 
-    // Spoken whether music is currently playing or paused: "is the music playing" or "is it paused".
+    
+    // Spoken the current track album and year together: "what album and year is this".
+    if (/^(?:what album and year is this|album and year|what is the album and year)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: "album_and_year", speechReply: "Album and year needs the Music Hub, which is not available right now, sir.", status: "failure", verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || (!track.album && !track.year)) {
+        return { handled: true, actionName: "album_and_year", speechReply: "Nothing is playing, or the album and year are unknown.", status: "success", verified: true };
+      }
+      const parts = [];
+      if (track.album) parts.push(`from the album ${track.album}`);
+      if (track.year) parts.push(`from ${track.year}`);
+      const reply = parts.length ? `This is ${parts.join(" and ")}.` : "The album and year are unknown.";
+      return { handled: true, actionName: "album_and_year", speechReply: reply, status: "success", verified: true };
+    }
+
+    // Spoken whether the current track is longer than 3 minutes: "is this song longer than 3 minutes".
+    if (/^(?:is this song longer than 3 minutes|is this track over 3 minutes|longer than three minutes)$/i.test(text.trim())) {
+      if (!this.context.getCurrentTrack) return { handled: true, actionName: "track_longer_than_3min", speechReply: "Track length check needs the Music Hub, which is not available right now, sir.", status: "failure", verified: false };
+      const track = this.context.getCurrentTrack();
+      if (!track || track.duration === undefined) {
+        return { handled: true, actionName: "track_longer_than_3min", speechReply: "Nothing is playing, or the duration is unknown.", status: "success", verified: true };
+      }
+      const longer = track.duration > 180;
+      const reply = longer ? "Yes, this song is longer than 3 minutes." : "No, this song is 3 minutes or shorter.";
+      return { handled: true, actionName: "track_longer_than_3min", speechReply: reply, status: "success", verified: true };
+    }
+
+    // Spoken the current track position as a percentage: "what percent of the song is done" -- already exists, skip or variant.
+    // Spoken whether there is a previous track: "is there a previous song".
+    if (/^(?:is there a previous song|is there a previous track|was there a previous song)$/i.test(text.trim())) {
+      if (!this.context.getPreviousTrack) return { handled: true, actionName: "has_previous_track", speechReply: "Previous track check needs the Music Hub, which is not available right now, sir.", status: "failure", verified: false };
+      const prev = this.context.getPreviousTrack();
+      const reply = prev ? "Yes, there is a previous track." : "No, there is no previous track.";
+      return { handled: true, actionName: "has_previous_track", speechReply: reply, status: "success", verified: true };
+    }
+
+// Spoken whether music is currently playing or paused: "is the music playing" or "is it paused".
     if (/^(?:is the music playing|is it playing|is the music paused|is it paused|is music playing)$/i.test(text.trim())) {
       if (!this.context.isMusicPlaying) return { handled: true, actionName: 'music_playing', speechReply: 'Playback status needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
       const playing = this.context.isMusicPlaying();
