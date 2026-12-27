@@ -71,6 +71,12 @@ class ToolSpec:
     permission: str = "read"         # read | write | dangerous
     cost_tokens: int = 50            # metered per call
 
+    def __post_init__(self):
+        if self.permission not in ("read", "write", "dangerous"):
+            raise ValueError(f"unknown permission {self.permission!r}")
+        if self.cost_tokens < 0:
+            raise ValueError("cost_tokens must be >= 0")
+
 
 @dataclass
 class Policy:
@@ -83,6 +89,13 @@ class Policy:
     max_pattern_holds: int = 2
     allowed_tools: object = None     # None = every registered tool
     approval_for: tuple = ("dangerous",)   # permission tiers needing a yes
+
+    def __post_init__(self):
+        for name in ("max_steps", "max_cost_tokens", "model_turn_tokens"):
+            if getattr(self, name) < 1:
+                raise ValueError(f"{name} must be >= 1")
+        if self.max_seconds <= 0 or self.max_retries < 0:
+            raise ValueError("max_seconds must be > 0, max_retries >= 0")
 
 
 TEAM_DEFAULTS = {
@@ -112,10 +125,17 @@ def pattern_gate(tool, args):
         holds.append("secret-like value in action; secrets never enter a run")
     if _DESTRUCTIVE.search(text):
         holds.append("destructive command pattern held for a human")
-    for v in (args or {}).values():
-        if isinstance(v, str) and ("../" in v or "..\\" in v):
-            holds.append("path escape (../) held")
-            break
+    def strings(v):
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, dict):
+            for x in v.values():
+                yield from strings(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                yield from strings(x)
+    if any("../" in s or "..\\" in s for s in strings(args or {})):
+        holds.append("path escape (../) held")
     return holds
 
 
@@ -169,6 +189,11 @@ class AgentHarness:
 
     def __init__(self, tools, policy=None, role="worker", approver=None,
                  verifier=None, clock=time.monotonic):
+        if role not in TEAM_DEFAULTS:
+            raise ValueError(f"unknown role {role!r}; roles: {sorted(TEAM_DEFAULTS)}")
+        names = [t.name for t in tools]
+        if len(names) != len(set(names)):
+            raise ValueError(f"duplicate tool names: {sorted(names)}")
         self.tools = {t.name: t for t in tools}
         self.policy = policy or policy_for_role(role)
         self.role = role
@@ -180,8 +205,10 @@ class AgentHarness:
         self.run = None
 
     def _charge(self, tokens):
+        if self.cost_tokens + tokens > self.policy.max_cost_tokens:
+            return False          # stop BEFORE overrun; receipt never lies
         self.cost_tokens += tokens
-        return self.cost_tokens <= self.policy.max_cost_tokens
+        return True
 
     def run_goal(self, goal, model, stop_flag=None):
         """model(state) -> {"reason","tool","args"} or {"finish","evidence"}."""
@@ -218,9 +245,11 @@ class AgentHarness:
             if "finish" in decision:
                 claim, evidence = decision["finish"], decision.get("evidence", "")
                 try:
+                    cited = any(s.observation and s.observation in str(evidence)
+                                for s in self.run.steps)
                     ok = bool(str(evidence).strip()) and (
                         self.verifier(claim, evidence, self.run)
-                        if self.verifier else True)
+                        if self.verifier else cited)
                 except Exception as exc:    # broken verifier never passes
                     self.observer.log("verify_error", exc)
                     ok = False
@@ -305,12 +334,8 @@ class AgentHarness:
                   "surface": "desktop",
                   "verdict": "pass" if s.ok else "fail"}
                  for i, s in enumerate(run.steps, 1)]
-        while len(steps) < 3:   # click-path gate needs >=3 distinct steps
-            steps.append({"action": f"harness stop check {len(steps) + 1}",
-                          "expected": "explicit stop reason recorded",
-                          "observed": run.stop or "running",
-                          "evidence": "shared/agent-anatomy/test_harness.py",
-                          "surface": "desktop", "verdict": "pass"})
+        # Honest steps only: never pad a receipt to pass a gate
+        # (CLAIM = PROOF; a short run files a short receipt).
         return {
             "goal": run.goal, "stop": run.stop, "verified": run.verified,
             "steps": [vars(s) for s in run.steps],
@@ -321,8 +346,7 @@ class AgentHarness:
                 "app": "AnF", "tier": "slice", "ui": False,
                 "journey": f"synthetic agent run: {run.goal}",
                 "token_budget": self.policy.max_cost_tokens,
-                "tokens_used": min(self.cost_tokens,
-                                   self.policy.max_cost_tokens),
+                "tokens_used": self.cost_tokens,
                 "sensitive_paths": [], "steps": steps,
             },
         }
