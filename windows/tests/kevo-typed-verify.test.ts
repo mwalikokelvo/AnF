@@ -2,21 +2,35 @@
  * Typed-text verification (Dec 25, 2026). Field lesson from a phone
  * voice agent test: dictation typed a greeting twice, repeated a
  * shopping list, and glued a retry onto a half-typed address, then
- * acted on the garble. AnF checks what landed against what was meant
+ * acted on the garble. AnF checks what landed against what was meant,
+ * refuses a self-doubled dictated argument before anything is saved,
  * and refuses a mangled host instead of opening the wrong site.
  * Synthetic strings only; device behaviour stays UNVERIFIED.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  guardKevoActionCall, kevoMangledHost, kevoTypedTextVerdict,
+  guardKevoActionCall, kevoMangledHost, kevoSelfRepeatVerdict, kevoTypedTextVerdict,
 } from '../src/workspace/jarvis/voice/kevo-action-guard';
 import { executeKevoAction } from '../src/workspace/jarvis/voice/kevo-actions';
 
 describe('typed text verdict', () => {
   it('passes an exact landing, case and spacing aside', () => {
     assert.deepEqual(kevoTypedTextVerdict('Merry Christmas', ' merry  christmas '), { ok: true });
-    assert.deepEqual(kevoTypedTextVerdict('', 'anything'), { ok: true });
+  });
+
+  it('empty intended is not a pass', () => {
+    assert.deepEqual(kevoTypedTextVerdict('', 'anything'),
+      { ok: false, reason: 'EMPTY_INTENDED' });
+    assert.deepEqual(kevoTypedTextVerdict('  ', ''),
+      { ok: false, reason: 'EMPTY_INTENDED' });
+  });
+
+  it('normalises NFC, zero-width characters and curly quotes', () => {
+    assert.deepEqual(kevoTypedTextVerdict('caf\u00e9', 'cafe\u0301'), { ok: true });
+    assert.deepEqual(kevoTypedTextVerdict('buy milk', 'buy\u200b milk'), { ok: true });
+    assert.deepEqual(kevoTypedTextVerdict("don't stop", 'don’t stop'), { ok: true });
+    assert.deepEqual(kevoTypedTextVerdict('say "hi" now', 'say “hi” now'), { ok: true });
   });
 
   it('catches the whole text typed twice', () => {
@@ -29,16 +43,40 @@ describe('typed text verdict', () => {
       kevoTypedTextVerdict('crunchyroll.com', 'crunchyroll.comcrunchyroll.com'),
       { ok: false, reason: 'REPEATED' },
     );
+    // Exact two-argument doubling is wrong even when short: the caller
+    // said what was meant, and it landed twice.
+    assert.deepEqual(kevoTypedTextVerdict('ha', 'ha ha'),
+      { ok: false, reason: 'REPEATED' });
   });
 
-  it('catches a retry appended to a partial attempt', () => {
+  it('short intended text is not a repeated substring of other words', () => {
+    assert.deepEqual(kevoTypedTextVerdict('ha', 'happy birthday'),
+      { ok: false, reason: 'MISMATCH' });
+    assert.deepEqual(kevoTypedTextVerdict('ha', 'ha ha ha'),
+      { ok: false, reason: 'EXTRA' });
+    assert.deepEqual(kevoTypedTextVerdict('cat', 'concatenate the cats'),
+      { ok: false, reason: 'MISMATCH' });
+  });
+
+  it('catches a retry glued onto a partial attempt', () => {
     assert.deepEqual(
       kevoTypedTextVerdict('crunchyroll.com', 'cchyroll.comruncrunchyroll.com'),
       { ok: false, reason: 'APPENDED' },
     );
     assert.deepEqual(
+      kevoTypedTextVerdict('hello world', 'hello worldhello world'),
+      { ok: false, reason: 'REPEATED' },
+    );
+  });
+
+  it('extra words standing clear are EXTRA, not APPENDED', () => {
+    assert.deepEqual(
       kevoTypedTextVerdict('hello', 'hello there'),
-      { ok: false, reason: 'APPENDED' },
+      { ok: false, reason: 'EXTRA' },
+    );
+    assert.deepEqual(
+      kevoTypedTextVerdict('buy milk', 'please buy milk today'),
+      { ok: false, reason: 'EXTRA' },
     );
   });
 
@@ -47,6 +85,73 @@ describe('typed text verdict', () => {
       kevoTypedTextVerdict('crunchyroll.com', 'example.com'),
       { ok: false, reason: 'MISMATCH' },
     );
+    assert.deepEqual(kevoTypedTextVerdict('buy milk', ''),
+      { ok: false, reason: 'MISMATCH' });
+  });
+});
+
+describe('self-repeat verdict (one dictated argument, no intended text)', () => {
+  it('flags a doubled shopping list in every separator shape', () => {
+    for (const bad of [
+      'onions, carrots, hummus onions, carrots, hummus',
+      'onions, carrots, hummus, onions, carrots, hummus',
+      'milk, eggs milk, eggs',
+      'milk, eggs, milk, eggs',
+      'milk, eggsmilk, eggs',
+    ]) assert.equal(kevoSelfRepeatVerdict(bad).ok, false, bad);
+  });
+
+  it('flags doubled phrases, spaced or glued', () => {
+    for (const bad of [
+      'buy milk buy milk',
+      'buy milkbuy milk',
+      'call the bank call the bank',
+      'Merry Christmas Merry Christmas',
+    ]) assert.equal(kevoSelfRepeatVerdict(bad).ok, false, bad);
+  });
+
+  it('leaves intended repetition and ordinary text alone', () => {
+    for (const good of [
+      'ha ha',
+      'no no no no',
+      'very very good',
+      'I really really want tea',
+      'milk, milk',
+      'milk milk',
+      'buy milk and eggs',
+      'call mum tomorrow morning',
+    ]) assert.deepEqual(kevoSelfRepeatVerdict(good), { ok: true }, good);
+  });
+
+  it('guard refuses a doubled argument on every text-write action, saving nothing', async () => {
+    const doubled: Array<[string, Record<string, string>]> = [
+      ['take_note', { text: 'buy milk and eggs buy milk and eggs' }],
+      ['todo_add', { task: 'call the bank call the bank' }],
+      ['add_to_shopping_list', { item: 'milk, eggs, milk, eggs' }],
+      ['create_reminder', { message: 'take the bins out take the bins out' }],
+      ['remember_fact', { fact: 'I like strong tea I like strong tea' }],
+      ['clipboard_copy', { text: 'hello there friend hello there friend' }],
+    ];
+    for (const [name, args] of doubled) {
+      const verdict = guardKevoActionCall(name, args);
+      assert.equal(verdict.ok, false, name);
+      if (!verdict.ok) {
+        assert.equal(verdict.reason, 'REPEATED_TYPED_TEXT', name);
+        assert.match(verdict.speechReply, /once more/);
+        assert.match(verdict.speechReply, /not saved/);
+      }
+    }
+    // The execute path stops at the guard: the note saver never runs.
+    let saved = 0;
+    const ctx = { saveQuickNote: async () => { saved += 1; } } as never;
+    const res = await executeKevoAction(
+      'take_note', { text: 'buy milk and eggs buy milk and eggs' }, ctx);
+    assert.equal(res.handled, false);
+    assert.equal(saved, 0);
+    // Ordinary dictated text still goes through.
+    assert.equal(guardKevoActionCall('add_to_shopping_list', { item: 'milk, eggs' }).ok, true);
+    assert.equal(guardKevoActionCall('take_note', { text: 'ha ha, funny' }).ok, true);
+    assert.equal(guardKevoActionCall('todo_add', { task: '' }).ok, true);
   });
 });
 
@@ -56,6 +161,8 @@ describe('mangled host refusal', () => {
       'cchyroll.comruncrunchyroll.com',
       'https://example.comexample.com',
       'example.comexample.com',
+      'cchyroll.comruncrunchyroll',
+      '//cchyroll.comruncrunchyroll.com',
     ]) assert.equal(kevoMangledHost(bad), true, bad);
     for (const good of [
       'github.com', 'www.example.com', 'mail.example.com',
@@ -64,14 +171,92 @@ describe('mangled host refusal', () => {
     ]) assert.equal(kevoMangledHost(good), false, good);
   });
 
-  it('guard refuses the garble and asks for it once more', () => {
+  it('a label merely starting like a TLD is not evidence of gluing', () => {
+    for (const good of [
+      'mail.company.com', 'www.community.com', 'www.messenger.com',
+      'www.network.com', 'mail.network.com', 'www.organic.com',
+      'www.deviantart.com', 'www.tvguide.com', 'www.siteground.com',
+      'company.com', 'community.com', 'messenger.com', 'network.com',
+      'organic.com', 'deviantart.com', 'tvguide.com', 'siteground.com',
+      'www.comcast.com', 'example.company', 'example.community',
+      'example.network', 'example.organic', 'example.siteground',
+    ]) assert.equal(kevoMangledHost(good), false, good);
+  });
+
+  it('flags a TLD label glued at the dot, spares second-level patterns', () => {
+    for (const bad of [
+      'example.com.example.com',
+      'crunchyroll.com.crunchyroll.com',
+      'example.edu.example.com',
+      'example.gov.example.com',
+      'example.com.example.co.uk',
+      'https://example.com.example.com/path',
+    ]) assert.equal(kevoMangledHost(bad), true, bad);
+    for (const good of [
+      'example.co.uk', 'example.ac.uk', 'example.org.uk',
+      'example.com.au', 'example.co.nz', 'example.co.ke',
+      'mail.example.co.uk', 'cs.mit.edu', 'example.edu.com',
+      'www.example.com', 'api.example.com',
+    ]) assert.equal(kevoMangledHost(good), false, good);
+  });
+
+  it('canonicalises percent, tab and fullwidth forms like the opener', () => {
+    for (const bad of [
+      'https://example%2ecom.example.com',
+      'https://example.com\t.example.com',
+      'example\u3002com\u3002example\u3002com',
+      'https://cchyroll%2ecomruncrunchyroll.com',
+    ]) assert.equal(kevoMangledHost(bad), true, bad);
+    assert.equal(kevoMangledHost('https://www%2eexample.com'), false);
+  });
+
+  it('guard refuses the garble and asks for it once more, echoing nothing', () => {
     const verdict = guardKevoActionCall('open_site', { url: 'cchyroll.comruncrunchyroll.com' });
     assert.equal(verdict.ok, false);
     if (!verdict.ok) {
       assert.equal(verdict.reason, 'MANGLED_TYPED_URL');
-      assert.match(verdict.speechReply, /garbled/);
+      assert.equal(verdict.speechReply,
+        'That address came through garbled, sir. Say it once more and I will open it.');
+      assert.doesNotMatch(verdict.speechReply, /cchyroll|crunchyroll/);
     }
     assert.equal(guardKevoActionCall('open_site', { url: 'crunchyroll.com' }).ok, true);
+    assert.equal(guardKevoActionCall('open_site', { url: 'mail.company.com' }).ok, true);
+    assert.equal(guardKevoActionCall('open_site', { url: '//example.com' }).ok, true);
+    assert.equal(guardKevoActionCall('open_site', { url: 'localhost:8765' }).ok, true);
+  });
+
+  it('refuses credentials inside the address and never speaks them', () => {
+    for (const url of [
+      'https://user:secretpass@example.com',
+      '//user:secretpass@example.com',
+      'user:secretpass@example.com',
+      'https://example.com@evil.example.net',
+    ]) {
+      const verdict = guardKevoActionCall('open_site', { url });
+      assert.equal(verdict.ok, false, url);
+      if (!verdict.ok) {
+        assert.equal(verdict.reason, 'URL_USERINFO_REFUSED', url);
+        assert.doesNotMatch(verdict.speechReply, /secretpass|user|example/);
+      }
+    }
+  });
+
+  it('wires the mangled check into feed and video addresses', () => {
+    const feed = guardKevoActionCall('reading_sources',
+      { mode: 'add_feed', feed_url: 'https://example.com.example.com/feed.xml' });
+    assert.equal(feed.ok, false);
+    if (!feed.ok) assert.equal(feed.reason, 'MANGLED_TYPED_URL');
+    assert.equal(guardKevoActionCall('reading_sources',
+      { mode: 'add_feed', feed_url: 'https://www.community.com/feed.xml' }).ok, true);
+    const video = guardKevoActionCall('transcribe_video',
+      { url: 'https://cchyroll.comruncrunchyroll.com/watch?v=x' });
+    assert.equal(video.ok, false);
+    if (!video.ok) assert.equal(video.reason, 'MANGLED_TYPED_URL');
+    assert.equal(guardKevoActionCall('transcribe_video',
+      { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }).ok, true);
+    // A bare video ID is not an address and is not judged as one.
+    assert.equal(guardKevoActionCall('transcribe_video',
+      { url: 'dQw4w9WgXcQ' }).ok, true);
   });
 
   it('execute path never opens a mangled address', async () => {
@@ -79,6 +264,11 @@ describe('mangled host refusal', () => {
     const ctx = { openUrl: async (u: string) => { opened.push(u); } } as never;
     const bad = await executeKevoAction('open_site', { url: 'cchyroll.comruncrunchyroll.com' }, ctx);
     assert.equal(bad.handled, false);
+    assert.deepEqual(opened, []);
+    const creds = await executeKevoAction(
+      'open_site', { url: 'https://user:secretpass@example.com' }, ctx);
+    assert.equal(creds.handled, false);
+    assert.doesNotMatch(creds.speechReply, /secretpass/);
     assert.deepEqual(opened, []);
     const good = await executeKevoAction('open_site', { url: 'example.com' }, ctx);
     assert.equal(good.handled, true);
