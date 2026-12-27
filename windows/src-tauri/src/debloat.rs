@@ -36,6 +36,7 @@ const ALLOWED_KEYS: &[&str] = &[
     r"HKCU\Software\Policies\Microsoft\Windows\WindowsCopilot",
     r"HKCU\System\GameConfigStore",
     r"HKLM\SOFTWARE\Policies\Microsoft\Edge",
+    r"HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent",
     r"HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection",
     r"HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization",
     r"HKLM\SOFTWARE\Policies\Microsoft\Windows\System",
@@ -328,6 +329,21 @@ pub fn debloat_restart_explorer() -> Result<String, String> {
     }
     #[cfg(not(windows))]
     Err("unsupported: Explorer restart needs Windows".into())
+}
+
+/// Create a system restore point before a big run. Needs administrator;
+/// failure is reported plainly and blocks nothing by itself — the user
+/// decides whether to proceed without one.
+#[tauri::command]
+pub fn debloat_restore_point() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        let script = "Checkpoint-Computer -Description 'AnF Debloat Desk' \
+            -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; 'Restore point created.'";
+        return powershell(script, &[]);
+    }
+    #[cfg(not(windows))]
+    Err("unsupported: restore points need Windows".into())
 }
 
 #[cfg(test)]

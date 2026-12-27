@@ -28,6 +28,10 @@ time, says there is no undo, and protected / framework / resource /
 non-removable packages cannot be selected at all. Apps are never
 ticked by default; known bloatware candidates are only marked.
 
+Before a big run, **Create restore point first** asks Windows for a
+system restore point (administrator). If that fails, the panel says
+so plainly and the user decides whether to proceed without one.
+
 ## Safety shape
 
 - The native side (`windows/src-tauri/src/debloat.rs`) is a narrow

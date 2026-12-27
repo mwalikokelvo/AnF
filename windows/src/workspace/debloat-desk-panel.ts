@@ -341,6 +341,15 @@ export function createDebloatDeskPanel(
     }
   }
 
+  const restorePointBtn = h('button', {type: 'button', text: 'Create restore point first (admin)'});
+  restorePointBtn.addEventListener('click', async () => {
+    if (fixture || !IS_TAURI) {
+      say('Fixture PC: on a real Windows PC this creates a system restore point before you apply changes. It needs administrator rights.');
+      return;
+    }
+    try { say(await invoke<string>('debloat_restore_point')); }
+    catch (err) { say(`Restore point not created: ${String(err)} You can still apply, or run AnF as administrator and retry.`); }
+  });
   const checkBtn = h('button', {type: 'button', text: '1 · Check this PC'});
   checkBtn.addEventListener('click', () => void checkPc());
   const applyBtn = h('button', {type: 'button', text: '3 · Apply ticked changes'});
@@ -407,7 +416,7 @@ export function createDebloatDeskPanel(
       'privacy switches and preinstalled apps in one list; every row explains ' +
       'itself in plain words and shows the exact registry value behind it.'}),
     status,
-    h('div', {class: 'row'}, checkBtn, applyBtn, restoreBtn),
+    h('div', {class: 'row'}, restorePointBtn, checkBtn, applyBtn, restoreBtn),
     h('label', {text: 'Search (ticks stay ticked across searches) '}, search),
     list, detail, reportBox,
     h('details', {},

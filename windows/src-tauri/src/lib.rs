@@ -619,6 +619,7 @@ pub fn run() {
             debloat::debloat_apps,
             debloat::debloat_remove_app,
             debloat::debloat_restart_explorer,
+            debloat::debloat_restore_point,
             kevo_ears::kevo_ears_start,
             kevo_ears::kevo_ears_stop,
             kevo_ears::kevo_ears_mute,
