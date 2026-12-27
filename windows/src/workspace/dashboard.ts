@@ -15,6 +15,7 @@ import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
 import {createConnectorGatewayPanel} from './connector-gateway-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
+import {createOfferConnectorPanel} from './offer-connector-panel';
 import {createDebloatDeskPanel} from './debloat-desk-panel';
 import {createSelfHostPanel} from './self-host-panel';
 import {PomodoroSession, playChime} from './pomodoro';
@@ -719,6 +720,7 @@ export function createDashboard(a:Adapter){
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
     createConnectorGatewayPanel(),
     createOfflineReadinessPanel(),
+    createOfferConnectorPanel((md)=>a.capture(md),a.notify),
     createDebloatDeskPanel((md)=>a.capture(md),a.notify),
     createSelfHostPanel((md)=>a.capture(md),a.notify),
     taskDrawer
