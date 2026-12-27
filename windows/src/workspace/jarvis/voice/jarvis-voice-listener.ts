@@ -207,8 +207,10 @@ export class JarvisVoiceListener {
   }
 
   /** Accept commands without the wake word for the follow-up window (after a reply, a wake word or a mic tap). */
-  keepAwake(): void {
-    this.setAwakeUntil(Date.now() + this.followUpMs);
+  /** Accept speech without the wake word for `ms` (default: the follow-up window).
+   *  The voice live loop passes a long window while Kevo works, then resets it. */
+  keepAwake(ms: number = this.followUpMs): void {
+    this.setAwakeUntil(Date.now() + ms);
   }
 
   /** True while a command needs no wake word. */
