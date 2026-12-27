@@ -320,7 +320,7 @@ export function parseFileManifest(text: string): { items: FileEntry[]; errors: s
     if (!line) continue;
     const [path, size, hash, modified] = line.split(',').map((p) => p?.trim() ?? '');
     const sizeMb = Number(size);
-    if (!path || !(sizeMb >= 0) || !hash || !validDate(modified.slice(0, 10))) {
+    if (!path || !(sizeMb >= 0) || !hash || !validDate((modified ?? '').slice(0, 10))) {
       errors.push(`line ${i + 1}: need path,sizeMB,hash,YYYY-MM-DD`);
       continue;
     }
