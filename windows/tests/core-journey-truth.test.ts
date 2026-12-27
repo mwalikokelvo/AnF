@@ -6,10 +6,12 @@ import { processLocalPhoneVoiceCommand } from '../../android/web/desk-companion.
 
 // Source-level truth checks for the first-run journey: hold-to-talk must
 // never invent a command, the connection badge must not claim a PC link
-// before one is verified, Home must say plainly what needs a paired PC,
-// and preview release notes must carry the Unreleased section instead of
-// repeating the last proper release. (Pattern follows the other
-// source-reading tests in this folder, e.g. app-version.test.ts.)
+// before one is verified, Home/Chat/Desk must describe the phone brain
+// truthfully (real offline Gemma once its model is downloaded, an honest
+// download prompt before that, never a fake reply), and preview release
+// notes must carry the Unreleased section instead of repeating the last
+// proper release. (Pattern follows the other source-reading tests in
+// this folder, e.g. app-version.test.ts.)
 
 const main = readFileSync(new URL('../../android/web/main.ts', import.meta.url), 'utf8');
 const desk = readFileSync(new URL('../../android/web/desk-companion.ts', import.meta.url), 'utf8');
@@ -48,9 +50,19 @@ test('home opens with an honest Start here card before the dashboard', () => {
   assert.ok(main.includes("text:'Start here'"));
   assert.ok(main.includes("'Talk to Kevo'"));
   assert.ok(main.includes("'Connect my PC'"));
-  assert.ok(main.includes('phone AI brain is not in this build yet'));
-  assert.ok(main.includes('Chat needs a paired PC for an AI reply'));
+  assert.ok(main.includes('chat offline with the phone brain'));
+  assert.ok(main.includes('once its model is downloaded in Chat'));
+  assert.ok(main.includes('Ask phone brain (offline)'));
+  assert.equal(main.includes('phone brain is not in this build yet'), false);
+  assert.equal(main.includes('phone AI brain is not in this build yet'), false);
   assert.ok(main.indexOf('coreJourney') < main.indexOf("section('home','Home',coreJourney,homeWake.root,dashboard.root"));
+  // Start-here card is defined before Home is assembled and comes
+  // before the dashboard in that section (the wake card sits between).
+  const homeSection = main.slice(main.indexOf("section('home','Home',"));
+  assert.ok(main.indexOf('const coreJourney=') < main.indexOf("section('home','Home',"));
+  assert.ok(homeSection.indexOf('coreJourney') < homeSection.indexOf('homeWake.root'));
+  assert.ok(homeSection.indexOf('homeWake.root') < homeSection.indexOf('dashboard.root'));
+  assert.ok(main.includes("section('companion','Desk',deskCompanion.root,deskWake.root)"));
 });
 
 test('preview release notes include the Unreleased section or fail loudly', () => {
@@ -89,7 +101,7 @@ test('standalone parser: help, date, views, capture, unknown never repeats time'
   assert.deepEqual(notes, ['buy milk']);
   const unknown = processLocalPhoneVoiceCommand('explain music theory to me', actions);
   assert.equal(unknown.action, 'offline_notice');
-  assert.ok(unknown.reply.includes('phone brain is not in this build yet'));
+  assert.ok(unknown.reply.includes('Asking the phone brain if its model is downloaded'));
   assert.deepEqual(chat, ['explain music theory to me']);
   assert.equal(processLocalPhoneVoiceCommand('what time is it', actions).action, 'tell_time');
   const weather = processLocalPhoneVoiceCommand("what is today's weather", actions);
@@ -107,5 +119,10 @@ test('phone-proof fixes are present in source', () => {
   assert.ok(player.includes('pack samples are preview-only'));
   assert.ok(player.includes('anf-reader-voice'));
   assert.ok(main.includes("linkCall<{text:string;notice:string}>('/v1/ask'"));
-  assert.ok(main.includes('The phone brain is not in this build yet. AI replies need your paired Windows PC'));
+  assert.ok(main.includes('No phone model is downloaded yet, so there is no offline reply to give'));
+  assert.ok(main.includes('Phone brain (offline AI)'));
+  // The Stop button must survive run() disabling every other control,
+  // or a generation could not be cancelled from Chat.
+  assert.ok(main.includes("brainStopBtn.dataset.keepEnabled='1'"));
+  assert.ok(main.includes("el.dataset.keepEnabled!=='1'"));
 });

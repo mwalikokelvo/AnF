@@ -79,12 +79,15 @@ export function auditVaultHealth(notes: KnowledgeNote[]): VaultHealthReport {
       noteOutbound.add(cleanLink);
 
       if (!noteNameSet.has(cleanLink)) {
-        brokenLinks.push({
-          sourceNoteId: n.id,
-          sourceNoteName: n.name,
-          missingTarget: link,
-        });
-      } else {
+        if (!brokenLinks.some((b) => b.sourceNoteId === n.id
+          && b.missingTarget.trim().toLowerCase() === cleanLink)) {
+          brokenLinks.push({
+            sourceNoteId: n.id,
+            sourceNoteName: n.name,
+            missingTarget: link,
+          });
+        }
+      } else if (cleanLink !== n.name.trim().toLowerCase()) {
         let inSet = inbound.get(cleanLink);
         if (!inSet) {
           inSet = new Set();
@@ -107,7 +110,7 @@ export function auditVaultHealth(notes: KnowledgeNote[]): VaultHealthReport {
     // Only count outbound links that actually resolve
     let validOutCount = 0;
     for (const target of outSet) {
-      if (noteNameSet.has(target)) validOutCount++;
+      if (noteNameSet.has(target) && target !== noteNameLower) validOutCount++;
     }
 
     const totalConns = inCount + validOutCount;
@@ -142,11 +145,12 @@ export function auditVaultHealth(notes: KnowledgeNote[]): VaultHealthReport {
   // Compute Health Score (0-100)
   // Penalize broken links (-5 per broken link, max -40)
   // Penalize orphan note ratio (-30 * (orphan / total))
-  let score = 100;
+  // An empty vault has no score to earn: 0 notes is not 100/100.
+  let score = 0;
   if (notes.length > 0) {
     const brokenPenalty = Math.min(40, brokenLinks.length * 5);
     const orphanPenalty = Math.min(30, Math.round((orphanNotes.length / notes.length) * 30));
-    score = Math.max(10, 100 - brokenPenalty - orphanPenalty);
+    score = Math.max(0, 100 - brokenPenalty - orphanPenalty);
   }
 
   return {
@@ -168,11 +172,14 @@ export function auditVaultHealth(notes: KnowledgeNote[]): VaultHealthReport {
  * Formats a VaultHealthReport into a clean Markdown note with frontmatter.
  */
 export function vaultHealthToMarkdown(report: VaultHealthReport): string {
+  const cell = (v: string) => String(v ?? '').replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|').replace(/`/g, "'").replace(/\r?\n/g, ' ');
+  const empty = report.totalNotes === 0;
   const frontmatter = [
     '---',
     'title: "Vault Health & Graph Analytics"',
     'type: vault-report',
-    `health_score: ${report.healthScore}`,
+    empty ? 'health_score: not-measured (no notes)' : `health_score: ${report.healthScore}`,
     `total_notes: ${report.totalNotes}`,
     `broken_links_count: ${report.brokenLinks.length}`,
     `orphan_notes_count: ${report.orphanNotes.length}`,
@@ -185,7 +192,9 @@ export function vaultHealthToMarkdown(report: VaultHealthReport): string {
     frontmatter,
     '# Vault Health & Graph Analytics',
     '',
-    `> **Overall Health Score**: **${report.healthScore}/100** | **Total Notes**: ${report.totalNotes.toLocaleString()} | **Total Words**: ${report.totalWords.toLocaleString()}`,
+    empty
+      ? '> **Overall Health Score**: not measured — no notes to audit, so an empty vault earns no score.'
+      : `> **Overall Health Score**: **${report.healthScore}/100** | **Total Notes**: ${report.totalNotes.toLocaleString()} | **Total Words**: ${report.totalWords.toLocaleString()}`,
     '',
     '## Integrity Overview',
     `- **Broken Wikilinks**: \`${report.brokenLinks.length}\``,
@@ -201,12 +210,14 @@ export function vaultHealthToMarkdown(report: VaultHealthReport): string {
     lines.push('| Source Note | Missing Target | Action |');
     lines.push('|---|---|---|');
     for (const b of report.brokenLinks) {
-      lines.push(`| \`${b.sourceNoteName}\` | \`[[${b.missingTarget}]]\` | Create note or update link |`);
+      lines.push(`| \`${cell(b.sourceNoteName)}\` | \`[[${cell(b.missingTarget)}]]\` | Create note or update link |`);
     }
     lines.push('');
   } else {
     lines.push('## Broken Wikilinks');
-    lines.push('All wikilinks resolve successfully to existing notes in the vault.\n');
+    lines.push(empty
+      ? 'No notes were audited, so no link resolution is claimed.\n'
+      : 'All wikilinks resolve successfully to existing notes in the vault.\n');
   }
 
   if (report.orphanNotes.length > 0) {
@@ -214,7 +225,7 @@ export function vaultHealthToMarkdown(report: VaultHealthReport): string {
     lines.push('| Note Name | Word Count | Suggestion |');
     lines.push('|---|---|---|');
     for (const o of report.orphanNotes) {
-      lines.push(`| \`${o.noteName}\` | ${o.wordCount} words | Link from an index or daily note |`);
+      lines.push(`| \`${cell(o.noteName)}\` | ${o.wordCount} words | Link from an index or daily note |`);
     }
     lines.push('');
   }
@@ -224,7 +235,7 @@ export function vaultHealthToMarkdown(report: VaultHealthReport): string {
     lines.push('| Hub Note | Inbound Links | Outbound Links | Total Connections |');
     lines.push('|---|---|---|---|');
     for (const h of report.hubNotes) {
-      lines.push(`| **${h.noteName}** | ${h.inboundCount} | ${h.outboundCount} | **${h.totalConnections}** |`);
+      lines.push(`| **${cell(h.noteName)}** | ${h.inboundCount} | ${h.outboundCount} | **${h.totalConnections}** |`);
     }
     lines.push('');
   }

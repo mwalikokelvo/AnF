@@ -56,7 +56,8 @@ describe('Latent-Spaces Brag Document Generator', () => {
     assert.ok(doc.includes('completed_items: 4'));
     assert.ok(doc.includes('tags:\n  - brag\n  - accomplishments'));
     assert.ok(doc.includes('# Q4 Core Platform Accomplishments'));
-    assert.ok(doc.includes('## Shipped Features & User Capabilities (1)'));
+    assert.ok(doc.includes('## Features & User Capabilities (1)'));
+    assert.ok(!doc.includes('Shipped **'));
     assert.ok(doc.includes('## Architectural & Core Engine Improvements (1)'));
     assert.ok(doc.includes('## Open Standards & Data Portability (1)'));
     assert.ok(doc.includes('## Quality, Testing & Reliability (1)'));
@@ -71,5 +72,42 @@ describe('Latent-Spaces Brag Document Generator', () => {
     assert.ok(doc.startsWith('---'));
     assert.ok(doc.includes('completed_items: 0'));
     assert.ok(doc.includes('# Engineering Accomplishments'));
+    // No invented author, shipped claim or quality metrics.
+    assert.ok(!doc.includes('Senior Software Engineer'));
+    assert.ok(!doc.includes('100%'));
+    assert.ok(!doc.includes('11/11'));
+    const partial = buildBragDocument({ completedTasks: [], qualityMetrics: {} });
+    assert.ok(!partial.includes('Automated Gates'));
+    const one = buildBragDocument({ completedTasks: [], qualityMetrics: { unitTestsPassing: 12 } });
+    assert.ok(one.includes('12 unit tests passing'));
+    assert.ok(!one.includes('E2E'));
+  });
+});
+
+describe('brag/work-log injection and secret blockers', () => {
+  test('frontmatter and items cannot inject; decision is not Quality by substring', async () => {
+    const { parseLocalWorkLog, workLogToMarkdown } = await import('../src/workspace/brag-document.js');
+    assert.equal(categorizeBragText('Decision record for the editor'), 'Feature');
+    const doc = buildBragDocument({
+      title: 'Q4"\ntype: hacked', period: '2026"\ncompleted_items: 999',
+      completedTasks: [{ text: 'Shipped thing\n- [x] **Fake accomplishment**', source: 'Notes\n## Fake' }],
+      qualityMetrics: { unitTestsPassing: -5 },
+    });
+    assert.ok(!doc.includes('\ntype: hacked'));
+    assert.ok(!doc.includes('\ncompleted_items: 999'));
+    assert.ok(!doc.includes('\n- [x] **Fake accomplishment**'));
+    assert.ok(!doc.includes('-5 unit tests'));
+    const paste = [
+      '2026-12-23 abc1234 feat: real thing',
+      '-----BEGIN PRIVATE KEY-----',
+      'c3ludGhldGljLWtleS1tYXRlcmlhbA==',
+      '-----END PRIVATE KEY-----',
+      'password=hunter2secret',
+      '2026-12-24 def5678 fix: other thing',
+    ].join('\n');
+    const parsed = parseLocalWorkLog(paste);
+    assert.deepEqual(parsed.entries.map((e) => e.text), ['fix: other thing', 'feat: real thing']);
+    assert.ok(parsed.droppedSecrets >= 4);
+    assert.ok(!workLogToMarkdown(parsed.entries, 'recent\n## Fake').includes('hunter2secret'));
   });
 });

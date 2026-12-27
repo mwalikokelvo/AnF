@@ -4,7 +4,7 @@ name: Android emulator smoke
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['android/**', 'windows/src/workspace/**', 'scripts/build-android.mjs', 'scripts/app-qa/android-smoke.sh', '.github/workflows/android-emulator-smoke.yml']
+    paths: ['android/**', 'windows/src/workspace/**', 'scripts/build-android.mjs', 'scripts/check-android-apk.py', 'scripts/app-qa/android-smoke.sh', '.github/workflows/android-emulator-smoke.yml']
 
 permissions:
   contents: read
@@ -62,6 +62,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/addon-check" android/java/com/coucou/workspace/AddonRules.java android/java-test/com/coucou/workspace/AddonRulesCheck.java
           java -cp "$RUNNER_TEMP/addon-check" com.coucou.workspace.AddonRulesCheck
+      - name: Phone brain rules (Java)
+        run: |
+          javac -d "$RUNNER_TEMP/brain-check" android/java/com/coucou/workspace/PhoneBrainRules.java android/java-test/com/coucou/workspace/PhoneBrainCheck.java
+          java -cp "$RUNNER_TEMP/brain-check" com.coucou.workspace.PhoneBrainCheck
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
