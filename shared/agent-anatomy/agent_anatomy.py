@@ -24,6 +24,12 @@ class AgentRun:
     verified: bool = False
     stop: str = ""
 
+    def __post_init__(self):
+        if not str(self.goal).strip():
+            raise ValueError("goal must not be empty")
+        if self.max_steps < 1:
+            raise ValueError("max_steps must be >= 1")
+
     def record(self, reason, tool, observation, ok=True):
         if self.stop:
             raise ValueError(f"run already stopped: {self.stop}")
@@ -65,7 +71,7 @@ def render_html(run):
         f"<li><b>Reason</b> {html.escape(s.reason)}<br><b>Act</b> {html.escape(s.tool)}<br><b>Observe</b> {html.escape(s.observation)}</li>"
         for s in run.steps)
     done = "checked" if run.stop == "goal_met" else ""
-    return f"""<!doctype html><html><head><meta charset=utf-8>
+    return f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>How an agent works</title><style>
 body{{font-family:system-ui;background:#0c1f16;color:#f3ead2;margin:0;padding:24px}}
 .card{{max-width:640px;margin:auto;background:#123324;border:1px solid #c9a227;border-radius:16px;padding:20px}}
