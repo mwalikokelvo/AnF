@@ -211,7 +211,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   function connectLan(create: boolean) {
     ensureAudio(); resetMatch();
     const url = serverInput.value.trim();
-    if (!/^wss?:\/\//.test(url)) { status.textContent = 'Enter the LAN server address first, like ws://192.168.1.20:8787 (run scripts/games/game-server.mjs on one computer on your Wi-Fi).'; return; }
+    if (!/^ws:\/\/[^/]+:8787\/?$/.test(url)) { status.textContent = 'Enter the LAN server address on port 8787, like ws://192.168.1.20:8787 (run scripts/games/game-server.mjs on one computer on your Wi-Fi; the app only allows that one LAN port out).'; return; }
     if (!create) code = codeInput.value.trim().toUpperCase();
     socket = new WebSocket(url);
     socket.onopen = () => socket?.send(JSON.stringify(create
