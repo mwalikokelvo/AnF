@@ -6,7 +6,7 @@
 // the panel only opens official sites on the user's tap.
 
 export type WatchKind = 'movie' | 'tv' | 'anime';
-export type RouteTier = 'free-ads' | 'library' | 'public-domain' | 'official-paid';
+export type RouteTier = 'owned' | 'free-ads' | 'library' | 'public-domain' | 'creator' | 'rent-buy' | 'official-paid';
 
 export interface WatchProvider {
   id: string;
@@ -59,9 +59,62 @@ export const WATCH_PROVIDERS: WatchProvider[] = [
   { id: 'crunchyroll', name: 'Crunchyroll', tier: 'official-paid', kinds: ['anime'],
     cost: 'Paid subscription for current seasons', offline: 'App downloads on paid plans',
     home: 'https://www.crunchyroll.com/', deepSearch: false },
+
+  { id: 'owned', name: 'Your own shelf', tier: 'owned', kinds: ['movie', 'tv', 'anime'],
+    cost: 'Already yours: discs, bought downloads, your own files — check here first',
+    offline: 'Fully offline; it is on your shelf or drive',
+    home: '', deepSearch: false },
+  { id: 'antenna', name: 'Antenna (over the air)', tier: 'free-ads', kinds: ['movie', 'tv'],
+    cost: 'Free broadcast TV with an antenna; no subscription, no account',
+    offline: 'Live broadcast; record only with your own DVR where allowed',
+    home: 'https://www.fcc.gov/consumers/guides/antenna-tv', deepSearch: false },
+  { id: 'pbs', name: 'PBS', tier: 'free-ads', kinds: ['movie', 'tv'],
+    cost: 'Much is free to stream (US); Passport is the paid member tier',
+    offline: 'Streaming; downloads only where the app offers them',
+    home: 'https://www.pbs.org/', deepSearch: false },
+  { id: 'school-library', name: 'School / institution library', tier: 'library', kinds: ['movie', 'tv', 'anime'],
+    cost: 'Free through a school or institution you belong to — ask its library what film services it licenses',
+    offline: 'Depends on the service; ask before you rely on it offline',
+    home: '', deepSearch: false },
+  { id: 'creator', name: 'Creator-direct (official channel / Patreon)', tier: 'creator', kinds: ['movie', 'tv', 'anime'],
+    cost: 'Free or paid direct from the maker; only the creator\'s own page counts',
+    offline: 'Only downloads the creator themselves offers',
+    home: 'https://www.patreon.com/', deepSearch: false },
+  { id: 'apple-tv-store', name: 'Apple TV (rent / buy)', tier: 'rent-buy', kinds: ['movie', 'tv'],
+    cost: 'Rent or buy per title; no subscription needed',
+    offline: 'Purchases/rentals download in the app within its window',
+    home: 'https://tv.apple.com/', deepSearch: false },
+  { id: 'prime-rent', name: 'Prime Video (rent / buy)', tier: 'rent-buy', kinds: ['movie', 'tv', 'anime'],
+    cost: 'Rent or buy per title; check it does not say subscription-only',
+    offline: 'App downloads within the rental window / for purchases',
+    home: 'https://www.amazon.com/gp/video/storefront', deepSearch: false },
+  { id: 'fandango', name: 'Fandango at Home (rent / buy)', tier: 'rent-buy', kinds: ['movie', 'tv', 'anime'],
+    cost: 'Rent or buy per title; some titles free with ads',
+    offline: 'App downloads for purchases/rentals within their window',
+    home: 'https://athome.fandango.com/', deepSearch: false },
+  { id: 'netflix', name: 'Netflix (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv', 'anime'],
+    cost: 'Paid subscription; only counts if you already pay for it',
+    offline: 'App downloads on plans that allow them',
+    home: 'https://www.netflix.com/', deepSearch: false },
+  { id: 'disney', name: 'Disney+ / Hulu (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv', 'anime'],
+    cost: 'Paid subscription; only counts if you already pay for it',
+    offline: 'App downloads on paid plans',
+    home: 'https://www.disneyplus.com/', deepSearch: false },
+  { id: 'max', name: 'Max (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv', 'anime'],
+    cost: 'Paid subscription; only counts if you already pay for it',
+    offline: 'App downloads on plans that allow them',
+    home: 'https://www.max.com/', deepSearch: false },
+  { id: 'paramount', name: 'Paramount+ / Peacock (your subscription)', tier: 'official-paid', kinds: ['movie', 'tv'],
+    cost: 'Paid subscription; only counts if you already pay for it',
+    offline: 'App downloads on paid plans',
+    home: 'https://www.paramountplus.com/', deepSearch: false },
+  { id: 'hidive', name: 'HIDIVE', tier: 'official-paid', kinds: ['anime'],
+    cost: 'Paid subscription for its anime catalogue',
+    offline: 'App downloads on paid plans',
+    home: 'https://www.hidive.com/', deepSearch: false },
 ];
 
-const ALLOWED_HOSTS = new Set(WATCH_PROVIDERS.map((p) => new URL(p.home).hostname));
+const ALLOWED_HOSTS = new Set(WATCH_PROVIDERS.filter((p) => p.home).map((p) => new URL(p.home).hostname));
 
 export interface WatchRoute extends WatchProvider { url: string; step: string }
 
@@ -73,7 +126,8 @@ export function cleanTitle(raw: string): string {
 export function routesFor(rawTitle: string, kind: WatchKind): WatchRoute[] {
   const title = cleanTitle(rawTitle);
   const tierRank: Record<RouteTier, number> = {
-    'free-ads': 0, library: 1, 'public-domain': 2, 'official-paid': 3,
+    owned: 0, 'free-ads': 1, library: 2, 'public-domain': 3,
+    creator: 4, 'rent-buy': 5, 'official-paid': 6,
   };
   return WATCH_PROVIDERS
     .filter((p) => p.kinds.includes(kind))
@@ -87,14 +141,18 @@ export function routesFor(rawTitle: string, kind: WatchKind): WatchRoute[] {
         url = 'https://www.youtube.com/results?search_query=' +
           encodeURIComponent(`${title} full movie official`);
       }
-      const step = !title
-        ? `Browse ${p.name}`
-        : p.deepSearch
-          ? `Opens ${p.name} search for “${title}”`
-          : `Opens ${p.name}; title copied — paste it in its search`;
+      const step = !p.home
+        ? (p.id === 'owned'
+          ? `Check your own shelf/drive for “${title || 'it'}” first`
+          : `Ask your school/institution library about “${title || 'it'}”`)
+        : !title
+          ? `Browse ${p.name}`
+          : p.deepSearch
+            ? `Opens ${p.name} search for “${title}”`
+            : `Opens ${p.name}; title copied — paste it in its search`;
       return { ...p, url, step };
     })
-    .filter((r) => ALLOWED_HOSTS.has(new URL(r.url).hostname));
+    .filter((r) => !r.url || ALLOWED_HOSTS.has(new URL(r.url).hostname));
 }
 
 // --- Subscription audit: what cancelling actually saves ---------------
@@ -125,7 +183,11 @@ export function auditSubscriptions(subs: Subscription[]) {
 // --- Watchlist (local only) --------------------------------------------
 
 export const WATCH_STORAGE_KEY = 'anf-legal-watch-v1';
-export interface WatchItem { title: string; kind: WatchKind; done: boolean }
+export type WatchStatus = 'want' | 'watching' | 'done';
+export interface WatchItem { title: string; kind: WatchKind; done: boolean; status: WatchStatus }
+export function nextWatchStatus(s: WatchStatus): WatchStatus {
+  return s === 'want' ? 'watching' : s === 'watching' ? 'done' : 'want';
+}
 export interface WatchStore {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
@@ -143,7 +205,9 @@ export function normalizeWatchlist(raw: unknown): WatchItem[] {
     const key = `${kind}:${title.toLowerCase()}`;
     if (!title || seen.has(key)) continue;
     seen.add(key);
-    out.push({ title, kind, done: Boolean((r as WatchItem)?.done) });
+    const status: WatchStatus = (['want', 'watching', 'done'] as const).includes((r as WatchItem)?.status)
+      ? (r as WatchItem).status : ((r as WatchItem)?.done ? 'done' : 'want');
+    out.push({ title, kind, done: status === 'done', status });
     if (out.length >= 200) break;
   }
   return out;

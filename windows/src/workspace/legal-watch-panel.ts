@@ -1,7 +1,7 @@
 import {h} from '../views/dom';
 import {Bridge, IS_TAURI} from '../core/bridge';
 import {
-  auditSubscriptions, cleanTitle, loadSubscriptions, loadWatchlist, routesFor,
+  auditSubscriptions, cleanTitle, loadSubscriptions, loadWatchlist, nextWatchStatus, routesFor,
   saveSubscriptions, saveWatchlist,
   type Subscription, type WatchItem, type WatchKind,
 } from '../../../shared/domain/legal-watch';
@@ -16,7 +16,7 @@ export function createLegalWatchPanel() {
   let subs: Subscription[] = [];
   try { subs = loadSubscriptions(localStorage); } catch { subs = []; }
   const status = h('p', {class: 'hint', role: 'status',
-    text: 'Free means ads, a library card, or public domain — never an unofficial site. Availability changes; the official title page is the final check.'});
+    text: 'Free means your own shelf, ads, an antenna, a library card, or public domain — never an unofficial site. Catalogues rotate by licence and region; no legal free service guarantees a specific current title, and the official title page is the final check.'});
   const routes = h('div', {});
   const listBox = h('div', {});
   const auditBox = h('p', {class: 'hint', role: 'status'});
@@ -38,12 +38,13 @@ export function createLegalWatchPanel() {
     const kind = kindSelect.value as WatchKind;
     routes.replaceChildren();
     for (const r of routesFor(title, kind)) {
-      const open = h('button', {type: 'button', text: `Open ${r.name}`,
+      const open = h('button', {type: 'button', text: r.url ? `Open ${r.name}` : 'How this works',
         onclick: () => {
           if (title && !r.deepSearch) {
             void navigator.clipboard?.writeText(title).catch(() => {});
           }
           status.textContent = r.step + '. ' + r.cost + '. Offline: ' + r.offline + '.';
+          if (!r.url) return;
           // Android mounts this dashboard without Tauri: open directly.
           if (IS_TAURI) void Bridge.openUrl(r.url);
           else window.open(r.url, '_blank', 'noopener');
@@ -62,7 +63,16 @@ export function createLegalWatchPanel() {
     for (const item of items) {
       const done = h('input', {type: 'checkbox', 'aria-label': `Watched ${item.title}`});
       done.checked = item.done;
-      done.addEventListener('change', () => { item.done = done.checked; persist(); });
+      done.addEventListener('change', () => {
+        item.done = done.checked; item.status = done.checked ? 'done' : 'want';
+        persist(); renderList();
+      });
+      const cycle = h('button', {type: 'button', text: item.status,
+        'aria-label': `Status of ${item.title}: ${item.status}. Tap to advance`,
+        onclick: () => {
+          item.status = nextWatchStatus(item.status);
+          item.done = item.status === 'done'; persist(); renderList();
+        }});
       const use = h('button', {type: 'button', text: 'Find legal routes',
         onclick: () => {
           titleInput.value = item.title; kindSelect.value = item.kind; renderRoutes();
@@ -70,7 +80,7 @@ export function createLegalWatchPanel() {
       const remove = h('button', {type: 'button', text: 'Remove',
         onclick: () => { items = items.filter((i) => i !== item); persist(); renderList(); }});
       listBox.append(h('div', {class: 'row'}, done,
-        h('span', {style:'flex:1;min-width:160px', text: `${item.title} (${item.kind})`}), use, remove));
+        h('span', {style:'flex:1;min-width:160px', text: `${item.title} (${item.kind})`}), cycle, use, remove));
     }
   }
 
@@ -80,7 +90,7 @@ export function createLegalWatchPanel() {
     onclick: () => {
       const title = cleanTitle(titleInput.value);
       if (!title) { status.textContent = 'Type a title first.'; return; }
-      items = [...items, {title, kind: kindSelect.value as WatchKind, done: false}];
+      items = [...items, {title, kind: kindSelect.value as WatchKind, done: false, status: 'want' as const}];
       persist(); items = loadWatchlist(localStorage); renderList(); renderRoutes();
     }});
   titleInput.addEventListener('keydown', (e) => {

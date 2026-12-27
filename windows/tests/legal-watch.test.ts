@@ -9,12 +9,12 @@ import {
 test('movie routes rank free-ads, library, public-domain; official hosts only', () => {
   const routes = routesFor('Casablanca', 'movie');
   assert.ok(routes.length >= 7);
-  assert.equal(routes[0].tier, 'free-ads');
+  assert.equal(routes[0].tier, 'owned');
   const tiers = routes.map((r) => r.tier);
   assert.ok(tiers.indexOf('library') > tiers.lastIndexOf('free-ads'));
   assert.ok(tiers.indexOf('public-domain') > tiers.lastIndexOf('library'));
   for (const r of routes) {
-    assert.match(r.url, /^https:\/\//);
+    if (r.url) assert.match(r.url, /^https:\/\//);
     assert.ok(!/cinejoy|reelix|vidbox/i.test(r.url + r.name), 'no unofficial aggregators');
     assert.ok(r.cost.length > 5 && r.offline.length > 5, 'cost + offline truth stated');
   }
@@ -25,8 +25,8 @@ test('anime corner: RetroCrush free, Crunchyroll labelled paid last', () => {
   const ids = routes.map((r) => r.id);
   assert.ok(ids.includes('retrocrush') && ids.includes('tubi') && ids.includes('hoopla'));
   assert.ok(!ids.includes('kanopy'));
-  assert.equal(routes[routes.length - 1].id, 'crunchyroll');
-  assert.match(routes[routes.length - 1].cost, /Paid/);
+  assert.equal(routes[routes.length - 1].tier, 'official-paid');
+  assert.match(routes.find((r) => r.id === 'crunchyroll')!.cost, /Paid/);
 });
 
 test('deep search only where proven; title encoded, never injected raw', () => {
@@ -38,7 +38,7 @@ test('deep search only where proven; title encoded, never injected raw', () => {
   assert.equal(tubi.url, 'https://tubitv.com/movies');
   assert.match(tubi.step, /title copied/);
   assert.equal(cleanTitle('  a\n b  '), 'a b');
-  assert.ok(routesFor('', 'tv').every((r) => r.step.startsWith('Browse')));
+  assert.ok(routesFor('', 'tv').filter((r) => r.url).every((r) => r.step.startsWith('Browse')));
 });
 
 test('subscription audit: idle savings are exact', () => {
@@ -63,14 +63,14 @@ test('watchlist normalizes, dedupes, persists locally', () => {
     removeItem: (k) => { map.delete(k); },
   };
   saveWatchlist(store, [
-    {title: 'Spirited Away', kind: 'anime', done: false},
-    {title: 'spirited away', kind: 'anime', done: true},
-    {title: '  ', kind: 'movie', done: false},
+    {title: 'Spirited Away', kind: 'anime', done: false, status: 'watching'},
+    {title: 'spirited away', kind: 'anime', done: true, status: 'done'},
+    {title: '  ', kind: 'movie', done: false, status: 'want'},
   ]);
   assert.deepEqual(loadWatchlist(store),
-    [{title: 'Spirited Away', kind: 'anime', done: false}]);
+    [{title: 'Spirited Away', kind: 'anime', done: false, status: 'watching'}]);
   assert.deepEqual(normalizeWatchlist('nope'), []);
-  assert.equal(WATCH_PROVIDERS.length, 10);
+  assert.equal(WATCH_PROVIDERS.length, 23);
 });
 
 test('subscriptions persist locally and normalize', () => {
@@ -86,4 +86,18 @@ test('subscriptions persist locally and normalize', () => {
   ]);
   assert.deepEqual(loadSubscriptions(store),
     [{name: 'Netflix', monthly: 15.49, usedThisMonth: false}]);
+});
+
+test('every legal route class present, ranked owned-first to paid-last', () => {
+  const routes = routesFor('Casablanca', 'movie');
+  const tiers = [...new Set(routes.map((r) => r.tier))];
+  assert.deepEqual(tiers, ['owned', 'free-ads', 'library', 'public-domain', 'creator', 'rent-buy', 'official-paid']);
+  const ids = routes.map((r) => r.id);
+  for (const id of ['owned', 'antenna', 'pbs', 'school-library', 'creator', 'apple-tv-store', 'netflix']) {
+    assert.ok(ids.includes(id), id);
+  }
+  assert.equal(routes.find((r) => r.id === 'owned')!.url, '');
+  assert.match(routes.find((r) => r.id === 'owned')!.step, /your own shelf/);
+  const anime = routesFor('Cowboy Bebop', 'anime').map((r) => r.id);
+  assert.ok(anime.includes('hidive') && anime.includes('creator'));
 });
