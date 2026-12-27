@@ -274,6 +274,7 @@ export class ComputerUseExecutor {
   private lastEscAt = -Infinity;
   private lastDone: CuAction | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  private queueBusy = false;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
 
@@ -360,8 +361,16 @@ export class ComputerUseExecutor {
     // Grant generation captured with the approval: a revoke (even
     // followed by a re-grant) while queued voids this call.
     const capturedGeneration = this.grants.get(action.app)?.generation;
-    const run = this.queue.then(() => this.performNow(snapshot, opts, capturedGeneration));
-    this.queue = run.catch(() => {});
+    // Idle queue: dispatch now (synchronously up to the backend await)
+    // so this action is genuinely in flight, not merely queued, if a
+    // revoke lands in the same tick. Busy queue: wait our turn.
+    const run = this.queueBusy
+      ? this.queue.then(() => this.performNow(snapshot, opts, capturedGeneration))
+      : this.performNow(snapshot, opts, capturedGeneration);
+    this.queueBusy = true;
+    const tail = run.catch(() => {});
+    this.queue = tail;
+    void tail.then(() => { if (this.queue === tail) this.queueBusy = false; });
     return run;
   }
 
