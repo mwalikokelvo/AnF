@@ -596,7 +596,8 @@ function findWord(text: string, words: string[]): string | undefined {
 function parseOptions(text: string): BuildOptions {
   const o: BuildOptions = {};
   o.color = findWord(text, Object.keys(COLORS));
-  o.materialName = findWord(text, Object.keys(MATERIAL_PRESETS));
+  o.materialName = /\bwooden\b/.test(text) ? 'wood'
+    : findWord(text, Object.keys(MATERIAL_PRESETS));
   if (/\btall\b|\bhigh\b/.test(text)) o.heightScale = 1.35;
   if (/\bshort\b|\blow\b/.test(text)) o.heightScale = 0.7;
   if (/\bwide\b|\bbig\b|\blarge\b/.test(text)) o.widthScale = 1.35;

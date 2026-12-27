@@ -33,6 +33,7 @@ test('command journey 1: red wooden chair exports valid glTF and OBJ', () => {
   assert.equal(obj.objects.length, stats.parts);
   assert.match(toMTL(model), /newmtl/);
   assert.ok(model.parts[0].material.color[0] > 0.5, 'red applied');
+  assert.match(model.parts[0].material.name, /wood/, 'wooden parsed as wood');
 });
 
 test('command journey 2: tall lamp and 5-shelf bookshelf parse back', () => {
