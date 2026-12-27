@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CLAIM_CHECKS, RESET_90_PHASES, SPRINT_10, SPRINT_15, STUDY_TOPICS,
   YEAR_RESET_QUESTIONS, boundaryScript, buildPrompt, checklistSkeleton,
-  completeDay, compoundGrowth, currentDay, dayReceipt, emptySprint,
+  completeDay, completeDayWithProof, compoundGrowth, currentDay, dayReceipt, emptySprint,
   loadSprint, saveSprint, sprintProgress, studyCommand, todayLine,
 } from '../../shared/domain/study-sprint.js';
 
@@ -101,4 +101,34 @@ test('voice commands route to the sprint journey', () => {
   assert.equal(studyCommand('show my 90 day reset plan'), 'reset90');
   assert.equal(studyCommand('what time is it'), null);
   assert.equal(studyCommand('start studying Spanish'), null);
+});
+
+test('done is labelled only after proof commits; failure keeps previous state', async () => {
+  const s0 = emptySprint(10, new Date('2026-12-27T00:00:00Z'));
+  const day = currentDay(s0)!;
+  const order: string[] = [];
+  const ok = await completeDayWithProof(s0, day, 'did it',
+    async (md) => { order.push('capture'); assert.match(md, /Day 1\/10/); },
+    () => { order.push('persist'); });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(order, ['capture', 'persist'], 'proof must commit before done');
+  assert.deepEqual(ok.state.doneDays, [1]);
+
+  let persisted = false;
+  const failed = await completeDayWithProof(s0, day, 'did it',
+    async () => { throw new Error('Busy with another task — nothing was saved.'); },
+    () => { persisted = true; });
+  assert.equal(failed.ok, false);
+  assert.equal(persisted, false, 'progress persisted despite rejected proof');
+  assert.deepEqual(failed.state.doneDays, [], 'day labelled done with no proof');
+  assert.match(failed.error!, /not marked done/);
+  assert.match(failed.error!, /progress is unchanged/);
+
+  const persistFailed = await completeDayWithProof(s0, day, 'did it',
+    async () => {},
+    () => { throw new Error('storage full'); });
+  assert.equal(persistFailed.ok, false);
+  assert.deepEqual(persistFailed.state.doneDays, []);
+  assert.match(persistFailed.error!, /proof was saved/);
+  assert.match(persistFailed.error!, /not labelled done/);
 });

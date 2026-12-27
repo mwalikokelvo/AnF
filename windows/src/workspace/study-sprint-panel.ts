@@ -1,8 +1,8 @@
 import {h} from '../views/dom';
 import {
   CLAIM_CHECKS, RESET_90_PHASES, STUDY_TOPICS, YEAR_RESET_QUESTIONS,
-  boundaryScript, buildPrompt, checklistSkeleton, completeDay, compoundGrowth,
-  currentDay, dayReceipt, emptySprint, loadSprint, planDays, saveSprint,
+  boundaryScript, buildPrompt, checklistSkeleton, completeDayWithProof,
+  compoundGrowth, currentDay, emptySprint, loadSprint, planDays, saveSprint,
   sprintProgress, todayLine, topicFor, type SprintState,
 } from '../../../shared/domain/study-sprint';
 
@@ -74,13 +74,17 @@ export function createStudySprintPanel(
       });
       body.append(note, h('div', {class: 'row'},
         button('Mark day done + save proof to today’s log', () => {
-          state = completeDay(state, day.day, note.value);
-          persist();
-          const receipt = dayReceipt(state, day, note.value);
-          void capture(receipt)
-            .then(() => notify(`Day ${day.day} proven and saved to today’s log.`))
-            .catch((e) => notify(String(e).replace(/^Error: /, '')));
-          render();
+          // Proof commits first; done is labelled only after it lands.
+          // A rejected save keeps the previous state and says so.
+          void completeDayWithProof(state, day, note.value, capture,
+            (next) => saveSprint(localStorage, next))
+            .then((result) => {
+              state = result.state;
+              notify(result.ok
+                ? `Day ${day.day} proven and saved to today’s log.`
+                : result.error!);
+              render();
+            });
         }),
       ));
     } else {

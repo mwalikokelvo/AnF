@@ -330,6 +330,48 @@ export function dayReceipt(state: SprintState, day: SprintDay, note: string): st
   ].filter(Boolean).join('\n');
 }
 
+export interface CompleteDayResult {
+  ok: boolean;
+  /** Next state when ok; the untouched previous state when not. */
+  state: SprintState;
+  /** Plain failure naming what did not happen; null when ok. */
+  error: string | null;
+}
+
+/** Mark a day done only after its proof receipt commits. The receipt
+ *  is captured first; progress is persisted and labelled done only on
+ *  success. A rejected capture leaves the previous state untouched
+ *  and surfaces the failure — never a silent "done" with no proof. */
+export async function completeDayWithProof(
+  state: SprintState,
+  day: SprintDay,
+  note: string,
+  capture: (markdown: string) => Promise<void>,
+  persist: (next: SprintState) => void,
+): Promise<CompleteDayResult> {
+  const next = completeDay(state, day.day, note);
+  try {
+    await capture(dayReceipt(next, day, note));
+  } catch (e) {
+    return {
+      ok: false, state,
+      error: `Day ${day.day} was not marked done: the proof receipt could not be saved ` +
+        `(${String(e).replace(/^Error: /, '')}). Your progress is unchanged — try again.`,
+    };
+  }
+  try {
+    persist(next);
+  } catch (e) {
+    return {
+      ok: false, state,
+      error: `Day ${day.day} proof was saved to today's log, but progress could not be ` +
+        `saved on this device (${String(e).replace(/^Error: /, '')}). ` +
+        'The day is not labelled done here.',
+    };
+  }
+  return { ok: true, state: next, error: null };
+}
+
 const KEY = 'anf-study-sprint-v1';
 
 export function loadSprint(storage: Pick<Storage, 'getItem'>): SprintState {

@@ -38,7 +38,7 @@ import {restoreInPlace,mergeReply,type Project} from './project-data';
 import {createDeskCompanionView} from './desk-companion';
 import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,readyBrainModel,benchmarkLine,speakSentence,lowRamPreselect,lowRamAdvice} from './phone-brain';
 import {createWakeCard} from './wake';
-import {studyCommand,loadSprint,saveSprint,emptySprint,completeDay,currentDay,todayLine,dayReceipt} from '../../shared/domain/study-sprint';
+import {studyCommand,loadSprint,saveSprint,emptySprint,completeDayWithProof,currentDay,todayLine} from '../../shared/domain/study-sprint';
 declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
@@ -159,7 +159,7 @@ function routeVoiceQuestion(query:string){
     let sprint=loadSprint(localStorage);
     if(study==='start10'){sprint=emptySprint(10);saveSprint(localStorage,sprint);}
     if(study==='start15'){sprint=emptySprint(15);saveSprint(localStorage,sprint);}
-    if(study==='done'){const d=currentDay(sprint);if(d){sprint=completeDay(sprint,d.day);saveSprint(localStorage,sprint);void captureDaily(dayReceipt(sprint,d,'Marked done by voice from Desk.')).catch(()=>{});}}
+    if(study==='done'){const d=currentDay(sprint);if(d){void completeDayWithProof(sprint,d,'Marked done by voice from Desk.',captureDaily,(next)=>saveSprint(localStorage,next)).then((result)=>{deskReplyState(result.ok?todayLine(result.state)+' Open Home for the lesson, practice, and journal question.':result.error!,false,false);});return;}}
     const line=study==='reset90'
       ? '90-day reset: life audit, vision, three tiny habits, one growth skill, an honest income goal, monthly focus, a daily page, and weekly proof. Open Home to fill it in and save it to today’s log.'
       : todayLine(sprint)+' Open Home for the lesson, practice, and journal question.';
