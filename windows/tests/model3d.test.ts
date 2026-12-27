@@ -391,6 +391,17 @@ test('revolved/extruded winding: normals point outward, signed volume positive',
     assert.equal(area, 3, 'L area, no fan spill into the notch');
     assert.ok(signedVolume(extrudePart('e', mat, poly, 0.5)) > 1.4);
   }
+  // Duplicate consecutive / closing points must not stall ear-clipping.
+  for (const dup of [
+    [[0, 0], [1, 0], [1, 0], [1, 1], [0, 1]],
+    [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]],
+  ] as Array<Array<[number, number]>>) {
+    const {polygon, triangles} = triangulatePolygon(dup);
+    const area = triangles.reduce((sum, [a, b, c]) => sum + Math.abs(
+      (polygon[b][0] - polygon[a][0]) * (polygon[c][1] - polygon[a][1])
+      - (polygon[b][1] - polygon[a][1]) * (polygon[c][0] - polygon[a][0])) / 2, 0);
+    assert.equal(area, 1, 'duplicate points: full square, no hole');
+  }
   // Star outline (concave) extrudes with positive volume too.
   const star: Array<[number, number]> = [];
   for (let i = 0; i < 10; i++) {

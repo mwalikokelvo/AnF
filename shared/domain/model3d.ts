@@ -219,7 +219,15 @@ export function polygonSignedArea(polygon: Array<[number, number]>): number {
 export function triangulatePolygon(
   input: Array<[number, number]>,
 ): {polygon: Array<[number, number]>; triangles: Array<[number, number, number]>} {
-  const polygon = polygonSignedArea(input) < 0 ? [...input].reverse() : [...input];
+  // Drop consecutive duplicates (incl. a closing repeat): a zero-length
+  // edge stalls ear-clipping and leaves a silent hole in the cap.
+  const deduped = input.filter((p, i) =>
+    i === 0 || p[0] !== input[i - 1][0] || p[1] !== input[i - 1][1]);
+  if (deduped.length > 1) {
+    const [f, l] = [deduped[0], deduped[deduped.length - 1]];
+    if (f[0] === l[0] && f[1] === l[1]) deduped.pop();
+  }
+  const polygon = polygonSignedArea(deduped) < 0 ? [...deduped].reverse() : [...deduped];
   const n = polygon.length;
   const triangles: Array<[number, number, number]> = [];
   if (n < 3) return {polygon, triangles};
