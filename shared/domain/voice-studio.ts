@@ -194,7 +194,7 @@ export function extractImportText(fileName: string, content: string): { text: st
     return { text };
   }
   if (ext === 'html' || ext === 'htm') {
-    return { text: raw.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ').replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ')
+    return { text: raw.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, ' ').replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, ' ')
       .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim() };
   }
   return { text: '', error: `.${ext || '?'} import is not built here — paste the text, or import .txt/.md/.srt/.vtt/.html. PDF/DOC extraction belongs to the reader lane.` };
