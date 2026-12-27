@@ -55,7 +55,7 @@ fn brave_rules() -> Vec<Rule> {
     vec![
         Rule { id: "brave-p3a", key: "brave.p3a.enabled", local_state: true, hardened: v(json!(false)), apply: Some(json!(false)) },
         Rule { id: "brave-daily-ping", key: "brave.stats.reporting_enabled", local_state: true, hardened: v(json!(false)), apply: Some(json!(false)) },
-        Rule { id: "brave-diagnostics", key: "user_experience_metrics.reporting_enabled", local_state: false, hardened: v(json!(false)), apply: Some(json!(false)) },
+        Rule { id: "brave-diagnostics", key: "user_experience_metrics.reporting_enabled", local_state: true, hardened: v(json!(false)), apply: Some(json!(false)) },
         Rule { id: "brave-search-suggestions", key: "search.suggest_enabled", local_state: false, hardened: v(json!(false)), apply: Some(json!(false)) },
         Rule { id: "brave-session-restore", key: "session.restore_on_startup", local_state: false, hardened: v(json!(1)), apply: Some(json!(1)) },
         Rule { id: "brave-background-apps", key: "background_mode.enabled", local_state: true, hardened: v(json!(false)), apply: Some(json!(false)) },
@@ -129,10 +129,12 @@ fn resolve_profile(browser: &str, granted: Option<&str>) -> Result<PathBuf, Stri
         } else {
             if root.join("prefs.js").is_file() { return Ok(root.clone()); }
             // profiles.ini / *.default* subfolders
-            if let Ok(entries) = std::fs::read_dir(root) {
-                for e in entries.flatten() {
-                    let p = e.path();
-                    if p.is_dir() && p.join("prefs.js").is_file() { return Ok(p); }
+            for base in [root.clone(), root.join("Profiles")] {
+                if let Ok(entries) = std::fs::read_dir(&base) {
+                    for e in entries.flatten() {
+                        let p = e.path();
+                        if p.is_dir() && p.join("prefs.js").is_file() { return Ok(p); }
+                    }
                 }
             }
         }
@@ -161,10 +163,26 @@ fn json_set(doc: &mut Value, dotted: &str, value: Value) {
     cur[parts[parts.len() - 1]] = value;
 }
 
-fn read_json(path: &Path) -> Value {
-    std::fs::read_to_string(path).ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| json!({}))
+fn read_json(path: &Path) -> Result<Value, String> {
+    match std::fs::read_to_string(path) {
+        Ok(s) => serde_json::from_str(&s).map_err(|e| format!("{} is unreadable/corrupt ({e}); nothing changed", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!("{} not found; nothing changed", path.display())),
+        Err(e) => Err(format!("{} unreadable ({e}); nothing changed", path.display())),
+    }
+}
+fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
+    let tmp = path.with_extension("anf-tmp");
+    std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| { let _ = std::fs::remove_file(&tmp); e.to_string() })
+}
+fn brave_running(user_data: &Path, profile: &Path) -> bool {
+    // Chromium SingletonLock is a dangling symlink on POSIX: exists() lies.
+    for dir in [user_data, profile] {
+        for name in ["SingletonLock", "SingletonSocket", "lockfile"] {
+            if std::fs::symlink_metadata(dir.join(name)).is_ok() { return true; }
+        }
+    }
+    false
 }
 
 /// Parse user_pref("name", value); lines. Later lines win (user.js over prefs.js).
@@ -182,19 +200,25 @@ fn parse_prefs(text: &str, into: &mut std::collections::HashMap<String, Value>) 
     }
 }
 
+fn cap_value(v: &Value) -> String { let s = v.to_string(); if s.len() > 40 { format!("{}…", &s[..40]) } else { s } }
 fn scan_at(browser: &str, profile: &Path) -> Scan {
     let rules = if browser == "brave" { brave_rules() } else { librewolf_rules() };
     let mut items = Vec::new();
     if browser == "brave" {
-        let prefs = read_json(&profile.join("Preferences"));
-        let local = read_json(&profile.parent().unwrap_or(profile).join("Local State"));
+        let prefs = read_json(&profile.join("Preferences")).unwrap_or_else(|_| json!({"__anf_unreadable": true}));
+        let local = read_json(&profile.parent().unwrap_or(profile).join("Local State")).unwrap_or_else(|_| json!({"__anf_unreadable": true}));
         for rule in &rules {
             let doc = if rule.local_state { &local } else { &prefs };
+            if doc.get("__anf_unreadable").is_some() {
+                items.push(Detected { id: rule.id.into(), status: "unknown".into(),
+                    evidence: "profile file unreadable/corrupt — cannot detect; Apply will refuse".into(), applyable: false });
+                continue;
+            }
             match json_get(doc, rule.key) {
                 Some(found) => items.push(Detected {
                     id: rule.id.into(),
                     status: if *found == rule.hardened { "hardened" } else { "needs-change" }.into(),
-                    evidence: format!("{} = {} (hardened: {})", rule.key, found, rule.hardened),
+                    evidence: format!("{} = {} (hardened: {})", rule.key, cap_value(found), rule.hardened),
                     applyable: rule.apply.is_some() && *found != rule.hardened,
                 }),
                 None => items.push(Detected {
@@ -213,7 +237,7 @@ fn scan_at(browser: &str, profile: &Path) -> Scan {
                 Some(found) => items.push(Detected {
                     id: rule.id.into(),
                     status: if *found == rule.hardened { "hardened" } else { "needs-change" }.into(),
-                    evidence: format!("{} = {} (hardened: {})", rule.key, found, rule.hardened),
+                    evidence: format!("{} = {} (hardened: {})", rule.key, cap_value(found), rule.hardened),
                     applyable: rule.apply.is_some() && *found != rule.hardened,
                 }),
                 None => items.push(Detected {
@@ -254,6 +278,7 @@ fn backup(path: &Path) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub fn browser_privacy_apply(browser: String, id: String, profile_path: Option<String>) -> Result<Applied, String> {
+    if browser != "brave" && browser != "librewolf" { return Err("unknown browser".into()); }
     let profile = resolve_profile(&browser, profile_path.as_deref())?;
     let rules = if browser == "brave" { brave_rules() } else { librewolf_rules() };
     let rule = rules.iter().find(|r| r.id == id).ok_or("This item has no safe pref mapping — flip it in the browser via Open settings.")?;
@@ -262,15 +287,15 @@ pub fn browser_privacy_apply(browser: String, id: String, profile_path: Option<S
         // Brave rewrites Preferences on exit; editing under a running
         // Brave would be silently lost. Refuse plainly instead.
         let user_data = profile.parent().unwrap_or(&profile);
-        if user_data.join("SingletonLock").exists() || profile.join("SingletonLock").exists() {
+        if brave_running(user_data, &profile) {
             return Err("Brave is running. Verify session restore, close Brave fully, then tap Apply — editing under a running Brave would be overwritten on exit.".into());
         }
         let file = if rule.local_state { user_data.join("Local State") } else { profile.join("Preferences") };
+        let mut doc = read_json(&file)?;
         let bak = backup(&file)?;
-        let mut doc = read_json(&file);
         let before = json_get(&doc, rule.key).cloned().unwrap_or(Value::Null);
         json_set(&mut doc, rule.key, value.clone());
-        std::fs::write(&file, serde_json::to_string(&doc).map_err(|e| e.to_string())?)
+        atomic_write(&file, &serde_json::to_string(&doc).map_err(|e| e.to_string())?)
             .map_err(|e| format!("write failed (backup kept at {}): {e}", bak.display()))?;
         Ok(Applied {
             id, backup: bak.display().to_string(),
@@ -278,15 +303,19 @@ pub fn browser_privacy_apply(browser: String, id: String, profile_path: Option<S
         })
     } else {
         let file = profile.join("user.js");
+        let mut text = match std::fs::read_to_string(&file) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("user.js unreadable ({e}); nothing changed")),
+        };
         let bak = backup(&file)?;
-        let mut text = std::fs::read_to_string(&file).unwrap_or_default();
         let line = format!("user_pref(\"{}\", {}); // AnF browser-privacy apply\n", rule.key, value);
         // Replace any earlier AnF line for this key, keep the user's own lines.
         text = text.lines()
             .filter(|l| !(l.contains(&format!("user_pref(\"{}\"", rule.key)) && l.contains("AnF browser-privacy")))
             .map(|l| format!("{l}\n")).collect();
         text.push_str(&line);
-        std::fs::write(&file, text).map_err(|e| format!("write failed (backup kept at {}): {e}", bak.display()))?;
+        atomic_write(&file, &text).map_err(|e| format!("write failed (backup kept at {}): {e}", bak.display()))?;
         Ok(Applied {
             id, backup: bak.display().to_string(),
             receipt: format!("{} → {} written to user.js. Takes effect next LibreWolf start — verify session restore before restarting. Backup: {}. Undo restores it.", rule.key, value, bak.display()),
@@ -299,7 +328,20 @@ pub fn browser_privacy_undo(backup_path: String) -> Result<String, String> {
     let bak = PathBuf::from(&backup_path);
     let name = bak.file_name().unwrap_or_default().to_string_lossy().to_string();
     let original = name.split(".anf-backup-").next().unwrap_or("").to_string();
-    if original.is_empty() || !bak.is_file() { return Err("backup file not found; nothing changed".into()); }
+    if !["Preferences", "Local State", "user.js"].contains(&original.as_str()) {
+        return Err("undo only restores Preferences, Local State or user.js backups; nothing changed".into());
+    }
+    let suffix = name.split(".anf-backup-").nth(1).unwrap_or("");
+    if suffix.is_empty() || !suffix.chars().all(|c| c.is_ascii_digit()) {
+        return Err("backup name not recognised; nothing changed".into());
+    }
+    if std::fs::symlink_metadata(&bak).map(|m| m.file_type().is_symlink()).unwrap_or(true) {
+        return Err("backup is a symlink or missing; nothing changed".into());
+    }
+    if original != "user.js" {
+        let dir = bak.parent().unwrap_or(Path::new("."));
+        if brave_running(dir, dir) { return Err("Brave appears to be running; close it fully before Undo.".into()); }
+    }
     let dest = bak.with_file_name(&original);
     let content = std::fs::read(&bak).map_err(|e| e.to_string())?;
     if content.is_empty() {
@@ -314,18 +356,23 @@ pub fn browser_privacy_undo(backup_path: String) -> Result<String, String> {
 /// launched as a separate argument (no shell).
 #[tauri::command]
 pub fn browser_privacy_open(browser: String, url: String) -> Result<String, String> {
-    let ok = (browser == "brave" && url.starts_with("brave://settings"))
-        || (browser == "librewolf" && (url.starts_with("about:preferences") || url == "about:config"));
+    const BRAVE_URLS: &[&str] = &["brave://settings/privacy","brave://settings/rewards","brave://settings/search","brave://settings/appearance","brave://settings/leo","brave://settings/content/location","brave://settings/languages","brave://settings/shields","brave://settings/getStarted","brave://settings/security","brave://settings/clearBrowserData","brave://settings/braveSync","brave://settings/extensions","brave://settings/content","brave://settings/autofill","brave://settings/system","brave://settings/cookies"];
+    const LW_URLS: &[&str] = &["about:preferences#privacy","about:preferences#home","about:preferences#sync","about:preferences#general","about:config"];
+    let ok = (browser == "brave" && BRAVE_URLS.contains(&url.as_str()))
+        || (browser == "librewolf" && LW_URLS.contains(&url.as_str()));
     if !ok { return Err("only browser settings pages can be opened from here".into()); }
     let names: &[&str] = if browser == "brave" {
         &["brave", "brave-browser", "brave.exe"]
     } else { &["librewolf", "librewolf.exe"] };
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        candidates.push(PathBuf::from(&local).join("BraveSoftware/Brave-Browser/Application/brave.exe"));
-    }
-    if let Some(pf) = std::env::var_os("ProgramFiles") {
-        candidates.push(PathBuf::from(&pf).join("BraveSoftware/Brave-Browser/Application/brave.exe"));
+    if browser == "brave" {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            candidates.push(PathBuf::from(&local).join("BraveSoftware/Brave-Browser/Application/brave.exe"));
+        }
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
+            candidates.push(PathBuf::from(&pf).join("BraveSoftware/Brave-Browser/Application/brave.exe"));
+        }
+    } else if let Some(pf) = std::env::var_os("ProgramFiles") {
         candidates.push(PathBuf::from(&pf).join("LibreWolf/librewolf.exe"));
     }
     for name in names {
@@ -333,7 +380,7 @@ pub fn browser_privacy_open(browser: String, url: String) -> Result<String, Stri
     }
     for exe in candidates {
         if exe.is_file() && Command::new(&exe).arg(&url).spawn().is_ok() {
-            return Ok(format!("Opened {url} in {}.", if browser == "brave" { "Brave" } else { "LibreWolf" }));
+            return Ok(format!("Launched {} at {url} — check that browser window.", if browser == "brave" { "Brave" } else { "LibreWolf" }));
         }
     }
     Err(format!("Could not find the {} program to open {url}. Open the browser yourself and paste that address — it is the exact settings page.", if browser == "brave" { "Brave" } else { "LibreWolf" }))

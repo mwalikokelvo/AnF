@@ -99,7 +99,11 @@ export function createBrowserPrivacyPanel(
     if (link) out.push(h('button', {type: 'button', text: `Open ${link}`,
       onclick: () => { void invoke('browser_privacy_open', {browser, url: link})
         .then((m) => notify(String(m))).catch((e) => notify(String(e))); }}));
-    if (d?.applyable) {
+    if (!d && scan) out.push(h('span', {text: ' Manual item — no pref detection; flip it in the browser.'}));
+    const guardId = browser === 'brave' ? 'brave-session-restore' : 'librewolf-session-restore';
+    const guardOk = detected().get(guardId)?.status === 'hardened' || state[browser].includes(guardId);
+    if (d?.applyable && !guardOk) out.push(h('span', {text: ' Apply locked until session restore is verified — bookmark all tabs (Ctrl+Shift+D) first.'}));
+    if (d?.applyable && guardOk) {
       let armed = false;
       const btn = h('button', {type: 'button', text: 'Apply hardened value'});
       btn.addEventListener('click', () => {

@@ -5,8 +5,9 @@
 // vendor default is, the hardened value, and where to flip it — for Brave
 // (toggle-by-toggle) and LibreWolf (mostly already hardened by default).
 // Facts checked 2026-12-25 against Brave support/blog and LibreWolf docs;
-// see the spine study for sources. This module never reads or writes a real
-// browser profile: the user flips toggles, then marks items done here.
+// see the spine study for sources. Detection/apply live native-side
+// (browser_privacy.rs) against the user's own local profile; this module
+// is the checklist, deep links and diff logic.
 
 export type BrowserId = 'brave' | 'librewolf';
 export type DefaultState = 'on-by-default' | 'off-by-default' | 'opt-in' | 'removed-by-default';
@@ -260,9 +261,8 @@ export function checklistProgress(browser: BrowserId, doneIds: string[]): Checkl
   return { total: items.length, done: done.size, stillSending, unverified, guardsOpen, summary };
 }
 
-// --- Persistence: marks live on this device only. AnF never reads or
-// writes a real browser profile; the user flips toggles in the browser,
-// then marks them here. Receipt is the user's own record. ---
+// --- Persistence: marks live on this device only. Detected marks come
+// from the local scan; manual marks are self-reported. ---
 export const BROWSER_PRIVACY_KEY = 'anf.browser-privacy.v1';
 export type BrowserPrivacyState = Record<BrowserId, string[]>;
 
