@@ -3338,3 +3338,27 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing getPreviousTrack; no current existence query. Local only.
 - Interview: none — read-only.
 - Real example/taste: short reply "Yes, there is a previous track."
+
+## Proposed by Grok research Dec 26 2026 evening (queue empty — waiting for claim)
+
+### Spoken remaining time on a named timer
+- Outcome: Replies with the remaining duration for a timer matching the spoken name; unnamed or missing is stated clearly.
+- Pass/fail: After setting a "pasta" timer for 10 minutes, "how much time left on the pasta timer" reports about 10 minutes; no such timer replies none; no write.
+- Research: Existing timer primitives in jarvis-schedule or kevo-timer; Alexa named timers and remaining query. Local only. UNVERIFIED if named timers already supported.
+- Interview: none — read-only on existing timers, reversible.
+- Real example/taste: short reply "About 9 minutes left on the pasta timer."
+
+### Set a sleep timer for music by voice
+- Outcome: Music continues then stops after the spoken number of minutes; confirmation given.
+- Pass/fail: After "stop the music in 5 minutes" the player is still running and a timer is set to pause it; invalid number refused; no permanent change.
+- Research: Existing pause and timer; Alexa sleep timer for music. Local only.
+- Interview: none — uses existing local player and timer.
+- Real example/taste: short confirmation "Music will stop in 5 minutes."
+
+### Spoken battery percentage
+- Outcome: Replies with the current battery level as a percentage; on desktop without battery states that.
+- Pass/fail: Synthetic 67% reports 67 percent; no battery reports none available; no write.
+- Research: Existing kevo-battery.ts; common voice assistant status. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Battery is at 67 percent."
+
