@@ -175,6 +175,11 @@ export class KevoEarsListener {
     return this.isRunning;
   }
 
+  /** Actual mute state, for honest session reporting. */
+  getMuted(): boolean {
+    return this.muted;
+  }
+
   addStateListener(fn: (listening: boolean) => void): () => void {
     this.stateListeners.push(fn);
     return () => {
