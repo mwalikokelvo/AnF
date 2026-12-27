@@ -200,52 +200,225 @@ const TRADE_ACTION = /(?:^|_)(?:buy|sell|trade|place_order|execute_order)(?:_|$)
  * Typed-text verdict (Dec 25, 2026, from a phone-agent field test where
  * dictation typed a message twice, repeated a shopping list, and glued a
  * retry onto a half-typed address — "cchyroll.comruncrunchyroll.com" —
- * then acted on the result). An attempt is not proof: before anything
+ * then acted on the garble). An attempt is not proof: before anything
  * typed is sent or opened, what landed must match what was meant, once.
  * Pure and original; callers compare their intended text with what a
  * field actually holds and stop on anything but `ok`.
  */
 export type KevoTypedVerdict =
   | { ok: true }
-  | { ok: false; reason: 'REPEATED' | 'APPENDED' | 'MISMATCH' };
+  | { ok: false; reason: 'REPEATED' | 'APPENDED' | 'EXTRA' | 'MISMATCH' | 'EMPTY_INTENDED' };
 
-const normTyped = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+/**
+ * One normal form for every comparison: NFC, zero-width characters out,
+ * curly quotes folded to straight, case and spacing aside. Dictation
+ * engines emit all of those for the same words; none of them is a
+ * difference worth refusing over, and none may hide a doubling.
+ */
+const normTyped = (s: string) => s
+  .normalize('NFC')
+  .replace(/[\u200B\u200C\u200D\uFEFF\u00AD]/g, '')
+  .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+  .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+  .trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Occurrences of `needle` in `hay` that stand on word boundaries. */
+function boundedOccurrences(hay: string, needle: string): number {
+  let count = 0;
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
+    const before = at === 0 ? '' : hay[at - 1];
+    const after = hay[at + needle.length] ?? '';
+    if (!/[a-z0-9]/.test(before) && !/[a-z0-9]/.test(after)) count += 1;
+  }
+  return count;
+}
 
 export function kevoTypedTextVerdict(intended: string, observed: string): KevoTypedVerdict {
   const want = normTyped(intended);
   const got = normTyped(observed);
-  if (!want || got === want) return { ok: true };
+  // Nothing intended proves nothing landed right; that is not a pass.
+  if (!want) return { ok: false, reason: 'EMPTY_INTENDED' };
+  if (got === want) return { ok: true };
   // The whole text landed twice (with or without a separator between).
+  // Short intended text ("ha") doubles legitimately inside other words
+  // and phrases, so the substring form needs length and boundaries;
+  // the exact whole-text forms above it are unambiguous at any length
+  // the caller chose to verify.
   if (got === `${want} ${want}` || got === want + want) return { ok: false, reason: 'REPEATED' };
-  const first = got.indexOf(want);
-  if (first >= 0 && got.indexOf(want, first + want.length) >= 0) {
+  if (want.length >= 4 && boundedOccurrences(got, want) >= 2) {
     return { ok: false, reason: 'REPEATED' };
   }
-  // A retry was appended to a partial attempt instead of replacing it.
-  if (got.endsWith(want) || got.startsWith(want)) return { ok: false, reason: 'APPENDED' };
+  // A retry was appended to a partial attempt instead of replacing it:
+  // the intended text is there, with a glued-on fragment sharing its
+  // edge ("cchyroll.comruncrunchyroll.com", "hellohello there").
+  const gluedEdge = want.length >= 4 && got.length > want.length && (
+    (got.startsWith(want) && /[a-z0-9]/.test(got[want.length]))
+    || (got.endsWith(want) && /[a-z0-9]/.test(got[got.length - want.length - 1]))
+  );
+  if (gluedEdge) return { ok: false, reason: 'APPENDED' };
+  // The intended text landed, plus extra words standing clear of it.
+  if (boundedOccurrences(got, want) >= 1) return { ok: false, reason: 'EXTRA' };
   return { ok: false, reason: 'MISMATCH' };
 }
 
 /**
- * A host mangled by appended typing: a top-level domain glued to the
- * next attempt inside one label ("…​.comruncrunchyroll.com",
- * "example.comexample.com"), or the same host twice end to end.
- * Ordinary subdomains ("mail.example.com", "example.co.uk") pass.
+ * Self-repeat verdict for one dictated argument with no separate
+ * intended text to compare against — the shape the real actions carry.
+ * Flags the whole argument doubled inside itself ("milk, eggs milk,
+ * eggs", "buy milkbuy milk", a repeated list) while leaving intended
+ * repetition alone: a half under 8 characters ("ha ha", "no no") is
+ * how people talk, and only an exact two-argument comparison may call
+ * that wrong. A repeated separator list flags at any half length,
+ * because nobody dictates "milk, eggs, milk, eggs" meaning it once —
+ * the second pass is the dictation retry, not emphasis.
  */
-const GLUED_TLD = /^(?:com|net|org|io|app|dev|me|tv|info|biz|online|site)[a-z0-9][a-z0-9-]{2,}$/;
+export function kevoSelfRepeatVerdict(text: string): KevoTypedVerdict {
+  const got = normTyped(text);
+  if (!got) return { ok: false, reason: 'EMPTY_INTENDED' };
+  const flag = (half: string): boolean => half.length >= 8 || /[,;]/.test(half);
+  // "X X" — two equal halves across one space.
+  if (got.length % 2 === 1) {
+    const mid = (got.length - 1) / 2;
+    if (got[mid] === ' ') {
+      const half = got.slice(0, mid);
+      if (half && half === got.slice(mid + 1) && flag(half)) {
+        return { ok: false, reason: 'REPEATED' };
+      }
+    }
+  }
+  // "XX" — glued doubling with no separator, including a list whose
+  // separator sits inside each half ("milk, eggsmilk, eggs").
+  if (got.length % 2 === 0) {
+    const half = got.slice(0, got.length / 2);
+    if (half && half === got.slice(got.length / 2) && flag(half)) {
+      return { ok: false, reason: 'REPEATED' };
+    }
+  }
+  // A repeated separator list that is not a clean half-split because
+  // the retry kept its own separator: "milk, eggs, milk, eggs".
+  const items = got.split(/[,;]\s*/).filter(Boolean);
+  if (items.length >= 4 && items.length % 2 === 0) {
+    const half = items.slice(0, items.length / 2);
+    if (half.every((item, k) => item === items[k + items.length / 2])) {
+      return { ok: false, reason: 'REPEATED' };
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * A host mangled by appended typing. The evidence must be of gluing,
+ * not merely of a label that starts like a TLD: "mail.company.com",
+ * "www.community.com" and "www.messenger.com" are ordinary hosts and
+ * pass. What flags:
+ *
+ * - a label starting with a known TLD whose remainder shares a long
+ *   suffix with the first label — the seam where a retry was appended
+ *   to a half-typed attempt ("cchyroll.comruncrunchyroll.com",
+ *   "example.comexample.com", final-label "cchyroll.comruncrunchyroll");
+ * - a known-TLD label in a non-final position ("example.com.example.com",
+ *   "crunchyroll.com.crunchyroll.com", "example.edu.example.com"),
+ *   except second-level patterns under a two-letter country code
+ *   ("example.co.uk", "example.com.au", "example.co.ke");
+ * - the same host twice end to end.
+ *
+ * The host is read through `new URL()` exactly as the opener parses
+ * it (bare hosts and protocol-relative addresses get https://), so
+ * percent-encoding, tabs and fullwidth dots canonicalise the same way
+ * here as there and cannot smuggle a seam past one and not the other.
+ */
+const KNOWN_TLDS = [
+  'com', 'net', 'org', 'edu', 'gov', 'mil', 'int', 'io', 'ai', 'app',
+  'dev', 'me', 'tv', 'info', 'biz', 'online', 'site', 'co', 'uk', 'ke',
+  'au', 'nz', 'ca', 'de', 'fr', 'jp', 'in', 'us',
+];
+const SECOND_LEVEL = new Set(['co', 'ac', 'org', 'com', 'net', 'gov', 'edu', 'sch']);
+
+/** Longest suffix the two strings share, in characters. */
+function sharedSuffix(a: string, b: string): number {
+  let n = 0;
+  while (n < a.length && n < b.length && a[a.length - 1 - n] === b[b.length - 1 - n]) n += 1;
+  return n;
+}
+
+/** Parse as the opener does; null when even that cannot read it. */
+function parseKevoUrl(rawUrl: string): URL | null {
+  const url = rawUrl.trim();
+  if (!url) return null;
+  const withScheme = /^https?:\/\//i.test(url)
+    ? url
+    : url.startsWith('//') ? `https:${url}` : `https://${url}`;
+  try {
+    return new URL(withScheme);
+  } catch {
+    return null;
+  }
+}
 
 export function kevoMangledHost(rawUrl: string): boolean {
-  const host = rawUrl.trim().toLowerCase()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
-    .split(/[/?#:]/)[0];
+  const parsed = parseKevoUrl(rawUrl);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
   const labels = host.split('.').filter(Boolean);
-  if (labels.length < 3) return false;
-  // Middle label starting with a TLD glued to more letters: the seam
-  // where a second typing attempt was appended to the first.
-  if (labels.slice(1, -1).some((l) => GLUED_TLD.test(l))) return true;
+  if (labels.length < 2) return false;
+  const first = labels[0];
+  // Glued seam: a label that starts with a TLD and continues with a
+  // remainder sharing a long suffix with the first label. Applies to
+  // middle labels and to a two-label host whose final label carries
+  // the seam. Longest TLD first so "online…" is not read as "on…".
+  const glued = (label: string): boolean => KNOWN_TLDS
+    .filter((tld) => label.length > tld.length && label.startsWith(tld))
+    .sort((a, b) => b.length - a.length)
+    .some((tld) => {
+      const remainder = label.slice(tld.length).replace(/^-+/, '');
+      return remainder.length >= 4 && sharedSuffix(remainder, first) >= 4;
+    });
+  if (labels.slice(1, -1).some(glued)) return true;
+  if (labels.length === 2 && glued(labels[1])) return true;
+  // Dot seam: a known TLD standing where only a subdomain may stand.
+  const ccSecondLevel = labels.length >= 3
+    && /^[a-z]{2}$/.test(labels[labels.length - 1])
+    && SECOND_LEVEL.has(labels[labels.length - 2]);
+  // At least two labels must follow the TLD label: "example.edu.com"
+  // is an ordinary registrable host, "example.com.example.com" is
+  // two addresses glued at the dot. The second-level label of a
+  // country pattern ("co" in "example.co.uk") is exempt by position.
+  if (labels.some((l, idx) => idx >= 1
+    && labels.length - 1 - idx >= 2
+    && !(ccSecondLevel && idx === labels.length - 2)
+    && KNOWN_TLDS.includes(l))) return true;
   const half = Math.floor(host.length / 2);
   return host.length % 2 === 0 && host.slice(0, half) === host.slice(half);
 }
+
+/**
+ * The text-write actions and the argument each one saves. A dictated
+ * argument that carries its own doubling is refused here, at the one
+ * guard seam every action passes, before anything is saved — the
+ * field-test failure was a shopping list typed twice and then acted
+ * on. Nothing is saved on refusal; the reply asks for it once more.
+ */
+const SELF_REPEAT_ARGS: Record<string, string> = {
+  take_note: 'text',
+  todo_add: 'task',
+  add_to_shopping_list: 'item',
+  create_reminder: 'message',
+  remember_fact: 'fact',
+  clipboard_copy: 'text',
+};
+
+/** Actions whose address argument gets the mangled-host check. */
+const MANGLED_URL_ARGS: Record<string, string> = {
+  open_site: 'url',
+  reading_sources: 'feed_url',
+  transcribe_video: 'url',
+};
+
+const MANGLED_SPEECH: Record<string, string> = {
+  open_site: 'That address came through garbled, sir. Say it once more and I will open it.',
+  reading_sources: 'That feed address came through garbled, sir. Say it once more and I will add it.',
+  transcribe_video: 'That video address came through garbled, sir. Say it once more and I will transcribe it.',
+};
 
 export function guardKevoActionCall(name: string, args: unknown): KevoGuardVerdict {
   if (TRADE_ACTION.test(name)) {
@@ -263,27 +436,55 @@ export function guardKevoActionCall(name: string, args: unknown): KevoGuardVerdi
       speechReply: `I will not run ${name}, sir. It has no safety class yet.`,
     };
   }
-  if (name === 'open_site') {
-    const url = typeof (args as { url?: unknown } | null)?.url === 'string'
-      ? ((args as { url: string }).url).trim()
-      : '';
-    const scheme = /^([a-z][a-z0-9+.-]*):(.*)$/i.exec(url);
-    // "localhost:8765" is a host and port, not a scheme.
-    if (scheme && !/^\d+(?:[/?#]|$)/.test(scheme[2]) && !/^https?$/i.test(scheme[1])) {
-      return {
-        ok: false,
-        reason: 'BLOCKED_URL_SCHEME',
-        speechReply: 'I only open web addresses, sir, not that kind of link.',
-      };
-    }
-    // Appended-typing mangle: refuse and ask again rather than open a
-    // wrong site built from two half-typed attempts.
-    if (kevoMangledHost(url)) {
-      return {
-        ok: false,
-        reason: 'MANGLED_TYPED_URL',
-        speechReply: `That address came through garbled, sir — "${url}". Say it once more and I will open it.`,
-      };
+  const argText = (key: string): string => {
+    const value = (args as Record<string, unknown> | null)?.[key];
+    return typeof value === 'string' ? value.trim() : '';
+  };
+  // Dictated text that doubled inside its own argument: refuse before
+  // anything is saved, and ask for it once more. Empty arguments keep
+  // each action's own "what would you like…" reply, so only a real
+  // doubling is refused here.
+  const repeatArg = SELF_REPEAT_ARGS[name];
+  if (repeatArg && argText(repeatArg)
+    && !kevoSelfRepeatVerdict(argText(repeatArg)).ok) {
+    return {
+      ok: false,
+      reason: 'REPEATED_TYPED_TEXT',
+      speechReply: 'That came through twice, sir, so I have not saved it. Say it once more and I will.',
+    };
+  }
+  const urlArg = MANGLED_URL_ARGS[name];
+  if (urlArg) {
+    const url = argText(urlArg);
+    // A bare video ID for transcribe_video is not an address at all.
+    if (url && (name !== 'transcribe_video' || /[./]/.test(url))) {
+      // Credentials in the address are never opened, fetched or spoken
+      // back: "https://user:password@host", the protocol-relative and
+      // bare forms the opener would read the same way, are refused
+      // whole, and the reply carries no part of the raw address.
+      const parsed = parseKevoUrl(url);
+      if (parsed && (parsed.username || parsed.password)) {
+        return {
+          ok: false,
+          reason: 'URL_USERINFO_REFUSED',
+          speechReply: 'That address carries a sign-in inside it, sir, so I will not use it. Say the plain address once more.',
+        };
+      }
+      const scheme = /^([a-z][a-z0-9+.-]*):(.*)$/i.exec(url);
+      // "localhost:8765" is a host and port, not a scheme.
+      if (name === 'open_site' && scheme && !/^\d+(?:[/?#]|$)/.test(scheme[2])
+        && !/^https?$/i.test(scheme[1])) {
+        return {
+          ok: false,
+          reason: 'BLOCKED_URL_SCHEME',
+          speechReply: 'I only open web addresses, sir, not that kind of link.',
+        };
+      }
+      // Appended-typing mangle: refuse and ask again rather than open
+      // or fetch a wrong site built from two half-typed attempts.
+      if (kevoMangledHost(url)) {
+        return { ok: false, reason: 'MANGLED_TYPED_URL', speechReply: MANGLED_SPEECH[name] };
+      }
     }
   }
   return { ok: true, risk };
