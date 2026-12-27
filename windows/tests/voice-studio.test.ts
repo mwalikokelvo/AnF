@@ -79,6 +79,7 @@ describe('import, clone gate, packets', () => {
   it('imports txt/md/srt and refuses pdf honestly', () => {
     assert.equal(extractImportText('a.md', '# Title\n**bold** line').text, 'Title\nbold line');
     assert.equal(extractImportText('a.srt', '1\n00:00:01,000 --> 00:00:02,000\nHola mundo\n').text, 'Hola mundo');
+    assert.equal(extractImportText('a.html', '<p>Hello</p><script>alert(1)</script ><style>.x{}</style\t><p>world</p>').text, 'Hello world');
     assert.match(extractImportText('a.pdf', 'x').error ?? '', /not built here/);
   });
 
