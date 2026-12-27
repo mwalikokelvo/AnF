@@ -774,14 +774,15 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       }
       if (ctx.saveQuickNote) {
         try {
-          if (!ctx.dryRun) await ctx.saveQuickNote(txt);
+          if (ctx.dryRun) return { handled: true, actionName: 'take_note', speechReply: 'I would save that note; nothing was written in this test.', status: 'unverified', verified: false };
+          await ctx.saveQuickNote(txt);
           return {
             handled: true,
             actionName: 'take_note',
-            speechReply: 'Note saved to your vault, sir.',
+            speechReply: 'Note save acknowledged; stored text has not been independently verified.',
             status: 'success',
-            verified: true,
-            verificationDetails: `Saved note (${txt.length} chars)`,
+            verified: false,
+            verificationDetails: 'Write acknowledged without a stored-text readback.',
           };
         } catch (err: any) {
           const errMsg = err?.message || String(err);

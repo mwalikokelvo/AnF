@@ -567,9 +567,9 @@ describe('Kevo Actions (Step 2.1: One action list)', () => {
     // 3. take_note verification
     const noteOk = await executeKevoAction('take_note', { text: 'buy groceries' }, ctx);
     assert.strictEqual(noteOk.status, 'success');
-    assert.strictEqual(noteOk.verified, true);
+    assert.strictEqual(noteOk.verified, false);
     assert.strictEqual(noteSaved, 'buy groceries');
-    assert.ok(noteOk.verificationDetails?.includes('13 chars'));
+    assert.match(noteOk.verificationDetails ?? '', /without a stored-text readback/);
 
     const noteFail = await executeKevoAction('take_note', { text: 'fail writing' }, ctx);
     assert.strictEqual(noteFail.status, 'failure');
