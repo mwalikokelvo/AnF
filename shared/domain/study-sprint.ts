@@ -352,7 +352,7 @@ export function studyCommand(text: string): 'today' | 'start10' | 'start15' | 'd
   const t = text.toLowerCase();
   if (/\b(90[ -]?day|reset)\b/.test(t) && /\b(start|begin|show|open|plan)\b/.test(t)) return 'reset90';
   if (/\b(start|begin)\b.*\b(15|fifteen)\b/.test(t)) return 'start15';
-  if (/\b(start|begin)\b.*\b(study|sprint|10|ten)\b/.test(t)) return 'start10';
+  if (/\b(start|begin)\b.*\b(study sprint|study challenge|sprint|10|ten)\b/.test(t)) return 'start10';
   if (/\b(study|sprint)\b.*\b(done|complete|finished)\b/.test(t) || /\bmark\b.*\bstudy\b/.test(t)) return 'done';
   if (/\b(today'?s study|study (today|day|sprint)|what.*study)\b/.test(t)) return 'today';
   return null;

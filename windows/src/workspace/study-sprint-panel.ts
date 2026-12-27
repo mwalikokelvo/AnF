@@ -36,9 +36,19 @@ export function createStudySprintPanel(
       'Ten days changes what you notice; it does not transform a life.';
     body.replaceChildren();
 
+    let armedPlan: 10 | 15 | null = null;
+    const switchPlan = (plan: 10 | 15) => {
+      // Restarting wipes proven days: require a deliberate second tap.
+      if (p.done > 0 && armedPlan !== plan) {
+        armedPlan = plan;
+        notify(`Tap again to restart as a ${plan}-day sprint — ${p.done} proven day(s) will be cleared. Your log receipts stay.`);
+        return;
+      }
+      state = emptySprint(plan); persist(); render();
+    };
     const planRow = h('div', {class: 'row'},
-      button('10-day sprint (7 topics)', () => { state = emptySprint(10); persist(); render(); }),
-      button('15-day variant', () => { state = emptySprint(15); persist(); render(); }),
+      button('10-day sprint (7 topics)', () => switchPlan(10)),
+      button('15-day variant', () => switchPlan(15)),
     );
     body.append(planRow, h('p', {text: todayLine(state)}));
 

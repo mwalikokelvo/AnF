@@ -100,4 +100,5 @@ test('voice commands route to the sprint journey', () => {
   assert.equal(studyCommand('mark study done'), 'done');
   assert.equal(studyCommand('show my 90 day reset plan'), 'reset90');
   assert.equal(studyCommand('what time is it'), null);
+  assert.equal(studyCommand('start studying Spanish'), null);
 });
