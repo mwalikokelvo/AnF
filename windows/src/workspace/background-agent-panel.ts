@@ -1,7 +1,7 @@
 import {h} from '../views/dom';
 import {
   advanceTask, cancelTask, createTask, handoffPacket,
-  parseSteps, pauseTask, recoverOnLaunch, renderTaskText, resumeTask,
+  parseSteps, pauseTask, pickRunnable, recoverOnLaunch, renderTaskText, resumeTask,
   saveCheckpoint, summarizeQueue,
   type BgNotification, type BgState, type BgTask, type ScheduleKind,
 } from '../../../shared/domain/background-agent';
@@ -140,8 +140,13 @@ export function createBackgroundAgentPanel(notify?: (text: string) => void) {
   }});
 
   const runQueueBtn = h('button', {type: 'button', text: 'Run due queue', onclick: () => {
-    // One proven step per due task per pass, checkpoint after the pass.
-    for (const task of state.tasks) {
+    // One proven step per due task per pass, concurrency-capped queue
+    // (already-running tasks plus up to 2 newly picked), then checkpoint.
+    const batch = [
+      ...state.tasks.filter((t) => t.status === 'running'),
+      ...pickRunnable(state, now(), 2),
+    ];
+    for (const task of batch) {
       const r = advanceTask(task, now());
       r.notifications.forEach(surface);
     }
