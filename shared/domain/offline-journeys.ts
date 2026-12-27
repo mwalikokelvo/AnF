@@ -51,27 +51,79 @@ export function addArticle(library: Article[], input: {
 
 export interface SearchHit { article: Article; score: number; snippet: string }
 
-export function searchLibrary(library: Article[], query: string): SearchHit[] {
-  const terms = query.toLowerCase().split(/\W+/).filter((t) => t.length > 1);
-  if (!terms.length) return library.map((article) => ({
+const fold = (s: string) => s.toLowerCase().normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '');
+
+export function searchLibrary(library: Article[], query: string,
+  tag?: string): SearchHit[] {
+  const pool = tag ? library.filter((a) => a.tags.includes(tag.toLowerCase())) : library;
+  const terms = fold(query).split(/[^a-z0-9]+/).filter((x) => x.length > 1);
+  if (!terms.length) return pool.map((article) => ({
     article, score: 0, snippet: article.body.slice(0, 140)}));
   const hits: SearchHit[] = [];
-  for (const article of library) {
+  for (const article of pool) {
     let score = 0;
-    const title = article.title.toLowerCase();
-    const body = article.body.toLowerCase();
+    const title = fold(article.title);
+    const body = fold(article.body);
+    const tags = article.tags.map(fold);
+    // Every term must appear somewhere (title, tag or body): a two-word
+    // search must not return articles matching only one word.
+    if (!terms.every((term) => title.includes(term) || body.includes(term)
+      || tags.some((x) => x.includes(term)))) continue;
     for (const term of terms) {
       if (title.includes(term)) score += 10;
-      if (article.tags.some((t) => t.includes(term))) score += 5;
+      if (tags.some((x) => x.includes(term))) score += 5;
       score += Math.min(5, body.split(term).length - 1);
     }
-    if (!score) continue;
-    const at = Math.max(0, body.indexOf(terms[0]) - 60);
-    hits.push({article, score,
-      snippet: (at > 0 ? '…' : '') + article.body.slice(at, at + 160) + '…'});
+    const firstAt = Math.min(...terms.map((term) => {
+      const i = body.indexOf(term); return i < 0 ? body.length : i; }));
+    const at = Math.max(0, firstAt - 60);
+    const end = Math.min(article.body.length, at + 160);
+    hits.push({article, score, snippet: (at > 0 ? '…' : '')
+      + article.body.slice(at, end) + (end < article.body.length ? '…' : '')});
   }
   return hits.sort((a, b) => b.score - a.score);
 }
+
+export function deleteArticle(library: Article[], id: string): Article[] {
+  return library.filter((a) => a.id !== id);
+}
+
+export function exportLibrary(library: Article[]): string {
+  return JSON.stringify({kind: 'anf-offline-library-v1', articles: library}, null, 1);
+}
+
+export function importLibrary(library: Article[], bundle: string,
+  today: string): {library: Article[]; added: number; skipped: number} {
+  let parsed: {kind?: string; articles?: unknown[]};
+  try { parsed = JSON.parse(bundle); } catch { throw new Error('that library file is not readable JSON'); }
+  if (parsed.kind !== 'anf-offline-library-v1' || !Array.isArray(parsed.articles)) {
+    throw new Error('not an AnF offline-library export');
+  }
+  let out = library; let added = 0;
+  for (const raw of parsed.articles) {
+    const a = raw as Partial<Article>;
+    if (!a || typeof a.title !== 'string' || typeof a.body !== 'string') continue;
+    try {
+      const r = addArticle(out, {title: a.title, body: a.body,
+        tags: Array.isArray(a.tags) ? a.tags.filter((x) => typeof x === 'string') : [],
+        source: typeof a.source === 'string' ? a.source : 'imported library'}, today);
+      out = r.library; if (r.added) added++;
+    } catch { /* oversize/invalid row skipped, counted below */ }
+  }
+  return {library: out, added, skipped: parsed.articles.length - added};
+}
+
+// Original starter guides written for AnF (no copied text): enough to
+// prove the library reads offline before the user saves their own.
+export const STARTER_ARTICLES = [
+  {title: 'Starter: safe water basics', tags: ['starter', 'water'],
+   body: 'When tap water is in doubt: let cloudy water settle, pour it through a clean cloth, then bring it to a rolling boil for one minute and let it cool covered. Store it in a clean, covered container and pour rather than dipping hands or cups in. Boiling does not remove chemicals or salt. If water smells of fuel or chemicals, do not drink it — find another source. This is general information, not medical advice; follow local health guidance when you can reach it.'},
+  {title: 'Starter: power outage first hour', tags: ['starter', 'power'],
+   body: 'Check whether neighbours lost power too, keep fridge and freezer doors shut, and switch off heavy appliances so the restart surge does not trip things again. Use torches instead of candles where you can. Keep phones on low-power mode, save one charged power bank for emergencies, and write down where torches, batteries, medicines and documents are before dark. Never run a generator or charcoal indoors — carbon monoxide kills quietly.'},
+  {title: 'Starter: meeting point and contacts card', tags: ['starter', 'plan'],
+   body: 'Fill this in with your own details and keep it offline: home address, a meeting place if you cannot get home, two emergency contacts with numbers, medicines and allergies, and where documents and spare keys live. Edit by saving your filled-in copy as a new article, then delete this starter if you like.'},
+];
 
 export function libraryTags(library: Article[]): {tag: string; count: number}[] {
   const counts = new Map<string, number>();
@@ -89,6 +141,11 @@ export interface PhoneBrainState {
   modelName: string; modelOnDevice: boolean; answeredOffline: boolean;
   freeGb: number;
 }
+export const AI_VERIFY_STEPS =
+  'Manual verify (this panel cannot inspect the phone brain): 1) On Wi-Fi, ' +
+  'open Chat and download a model. 2) Turn on airplane mode. 3) Ask one real ' +
+  'question and wait for a full answer. 4) Only then tick both boxes. ' +
+  'Re-verify after app updates.';
 export function phoneBrainCheck(s: PhoneBrainState): {ready: boolean; headline: string; gaps: string[]} {
   const gaps: string[] = [];
   if (!s.modelOnDevice) gaps.push('No model downloaded on the device yet — download one on Wi-Fi (about 0.8 GB for a 1B-class model, more for larger).');
@@ -96,7 +153,7 @@ export function phoneBrainCheck(s: PhoneBrainState): {ready: boolean; headline: 
   if (s.freeGb < 1) gaps.push('Under 1 GB free — a model download will likely fail; free space first.');
   const ready = gaps.length === 0;
   return {ready, gaps, headline: ready
-    ? `On-device AI ready: ${s.modelName || 'local model'} answered offline. Treat answers as a starting point, cross-check with the library.`
+    ? `You reported: ${s.modelName || 'local model'} is on the device and answered in airplane mode. This panel cannot see the phone brain itself — the proof is that airplane-mode answer, re-checked after updates. Treat answers as a starting point, cross-check with the library.`
     : 'On-device AI not proven yet — ' + gaps[0]};
 }
 
@@ -118,7 +175,17 @@ export const REGION_PACKS: RegionPack[] = [
 ];
 
 export interface SavedPlace { name: string; note: string; packId: string }
-export interface DownloadedPack { packId: string; downloadedAt: string }
+export interface DownloadedPack {
+  packId: string; downloadedAt: string; openedOffline?: boolean;
+}
+export const MAP_MANUAL_STEPS =
+  'Manual download — AnF does not download maps itself and never fakes one: ' +
+  'install an OpenStreetMap-based offline maps app (for example OsmAnd or ' +
+  'Organic Maps) while online, download your regions inside it on Wi-Fi, ' +
+  'then turn on airplane mode and open your street to prove it works. ' +
+  'Map data is © OpenStreetMap contributors, licensed ODbL; the sizes here ' +
+  'are planning estimates, the real size is whatever that app shows before ' +
+  'you download. Mark a pack downloaded only after that airplane-mode open.';
 
 export function planMapPacks(selectedIds: string[], freeGb: number): {
   packs: RegionPack[]; totalGb: number; fits: boolean; headline: string;
@@ -144,7 +211,9 @@ export function packExpiry(downloaded: DownloadedPack[], today: string): {
     const stale = ageDays > 300;
     return {packId: d.packId, ageDays, stale, note: stale
       ? 'Older than ~10 months: offline areas commonly expire around a year — refresh on Wi-Fi before you rely on it.'
-      : 'Within the usual expiry window; still open it once offline to prove it.'};
+      : d.openedOffline
+        ? 'Downloaded and opened offline — proven. Re-check after big updates.'
+        : 'Marked downloaded but not yet opened in airplane mode — unproven until you do.'};
   });
 }
 
@@ -178,6 +247,38 @@ export const PHRASES: [string, string][] = [
   ['free', 'gratis'], ['expensive', 'caro'], ['cheap', 'barato'],
   ['one', 'uno'], ['two', 'dos'], ['three', 'tres'], ['ten', 'diez'],
   ['hundred', 'cien'], ['money', 'dinero'], ['card', 'tarjeta'], ['cash', 'efectivo'],
+  // Emergency / travel, original selection
+  ['help me please', 'ayúdeme por favor'], ['call the police', 'llame a la policía'],
+  ['there has been an accident', 'ha habido un accidente'],
+  ['someone is injured', 'alguien está herido'],
+  ['i need a doctor', 'necesito un médico'],
+  ['take me to the hospital', 'lléveme al hospital'],
+  ['i am allergic to penicillin', 'soy alérgico a la penicilina'],
+  ['i take this medicine', 'tomo esta medicina'],
+  ['where is the exit', 'dónde está la salida'],
+  ['where is the bus station', 'dónde está la estación de autobuses'],
+  ['which bus goes downtown', 'qué autobús va al centro'],
+  ['a ticket to the city please', 'un billete a la ciudad por favor'],
+  ['how long does it take', 'cuánto tiempo tarda'],
+  ['can you show me on the map', 'puede mostrármelo en el mapa'],
+  ['i have a reservation', 'tengo una reserva'],
+  ['the room has no water', 'la habitación no tiene agua'],
+  ['the power is out', 'se fue la luz'],
+  ['we need drinking water', 'necesitamos agua potable'],
+  ['is it safe to drink', 'es seguro beberla'],
+  ['where can i buy food', 'dónde puedo comprar comida'],
+  ['i lost my passport', 'perdí mi pasaporte'],
+  ['i lost my phone', 'perdí mi teléfono'],
+  ['please write it down', 'escríbalo por favor'],
+  ['can i use your phone', 'puedo usar su teléfono'],
+  ['wait here', 'espere aquí'], ['come with me', 'venga conmigo'],
+  ['stay calm', 'mantenga la calma'], ['everything is fine', 'todo está bien'],
+  ['thank you for your help', 'gracias por su ayuda'],
+  ['good evening', 'buenas tardes'], ['goodbye', 'adiós'],
+  ['left', 'izquierda'], ['right', 'derecha'], ['bathroom', 'baño'],
+  ['hospital', 'hospital'], ['pharmacy', 'farmacia'], ['airport', 'aeropuerto'],
+  ['station', 'estación'], ['hotel', 'hotel'], ['water', 'agua'],
+  ['food', 'comida'], ['help', 'ayuda'], ['emergency', 'emergencia'],
 ];
 
 const WORDS: Record<string, string> = Object.fromEntries(
@@ -281,7 +382,8 @@ export function exportMeshBundle(queue: MeshMessage[]): string {
   return JSON.stringify({kind: 'anf-mesh-bundle-v1', messages: live});
 }
 
-export function importMeshBundle(queue: MeshMessage[], bundle: string): {
+export function importMeshBundle(queue: MeshMessage[], bundle: string,
+  nowIso?: string): {
   queue: MeshMessage[]; added: number; skipped: number;
 } {
   let parsed: {kind?: string; messages?: MeshMessage[]};
@@ -289,13 +391,28 @@ export function importMeshBundle(queue: MeshMessage[], bundle: string): {
   if (parsed.kind !== 'anf-mesh-bundle-v1' || !Array.isArray(parsed.messages)) {
     throw new Error('not an AnF mesh bundle');
   }
+  const now = nowIso ? Date.parse(nowIso) : Date.now();
   const seen = new Set(queue.map((m) => m.id));
-  const fresh = parsed.messages.filter((m) => m && typeof m.id === 'string'
-    && typeof m.body === 'string' && m.body.length <= 1000 && !seen.has(m.id))
-    .map((m) => ({...m,
-      hopsLeft: Math.min(10, Math.max(0, Math.floor(m.hopsLeft) || 0)),
-      ttlHours: Math.min(720, Math.max(1, m.ttlHours || 72)),
-      state: (m.state === 'relayed' ? 'relayed' : 'queued') as MeshMessage['state']}));
+  const fresh: MeshMessage[] = [];
+  for (const m of parsed.messages) {
+    // A bundle is untrusted input from another device: every field is
+    // checked, duplicates inside the bundle itself dedupe, expired
+    // messages are dropped, and arriving here costs one hop — a
+    // message with no hops left is not forwarded further.
+    if (!m || typeof m.id !== 'string' || !m.id || seen.has(m.id)
+      || typeof m.from !== 'string' || !m.from.trim() || m.from.length > 80
+      || typeof m.to !== 'string' || !m.to.trim() || m.to.length > 80
+      || typeof m.body !== 'string' || !m.body.trim() || m.body.length > 1000
+      || typeof m.createdAt !== 'string' || Number.isNaN(Date.parse(m.createdAt))) continue;
+    const ttlHours = Math.min(720, Math.max(1, Number(m.ttlHours) || 72));
+    if (now - Date.parse(m.createdAt) > ttlHours * 3600000) continue;
+    const hopsLeft = Math.min(10, Math.floor(Number(m.hopsLeft) || 0)) - 1;
+    if (hopsLeft < 0) continue;
+    seen.add(m.id);
+    fresh.push({id: m.id, from: m.from.trim(), to: m.to.trim(),
+      body: m.body.trim(), createdAt: m.createdAt, ttlHours, hopsLeft,
+      state: 'relayed'});
+  }
   return {queue: [...queue, ...fresh], added: fresh.length,
     skipped: parsed.messages.length - fresh.length};
 }
@@ -316,11 +433,24 @@ export function loadJourneys(store: JourneysStore): JourneysState {
     const raw = store.getItem(JOURNEYS_STORAGE_KEY);
     if (!raw) return emptyJourneys();
     const p = JSON.parse(raw) as Partial<JourneysState>;
-    return {library: Array.isArray(p.library) ? p.library : [],
-      mapPacks: Array.isArray(p.mapPacks) ? p.mapPacks : [],
-      downloaded: Array.isArray(p.downloaded) ? p.downloaded : [],
-      places: Array.isArray(p.places) ? p.places : [],
-      mesh: Array.isArray(p.mesh) ? p.mesh : []};
+    const str = (v: unknown) => typeof v === 'string' ? v : '';
+    return {
+      library: (Array.isArray(p.library) ? p.library : [])
+        .filter((a) => a && str(a.title) && str(a.body))
+        .map((a) => ({id: str(a.id) || hashId(a.title + a.body.slice(0, 500)),
+          title: a.title, body: a.body,
+          tags: Array.isArray(a.tags) ? a.tags.filter((x) => typeof x === 'string') : [],
+          source: str(a.source) || 'added by you', addedAt: str(a.addedAt)})),
+      mapPacks: (Array.isArray(p.mapPacks) ? p.mapPacks : [])
+        .filter((x) => typeof x === 'string'),
+      downloaded: (Array.isArray(p.downloaded) ? p.downloaded : [])
+        .filter((d) => d && str(d.packId) && str(d.downloadedAt)),
+      places: (Array.isArray(p.places) ? p.places : [])
+        .filter((pl) => pl && str(pl.name))
+        .map((pl) => ({name: pl.name, note: str(pl.note), packId: str(pl.packId)})),
+      mesh: (Array.isArray(p.mesh) ? p.mesh : [])
+        .filter((m) => m && str(m.id) && str(m.body) && str(m.from) && str(m.to)),
+    };
   } catch { return emptyJourneys(); }
 }
 export function saveJourneys(store: JourneysStore, state: JourneysState): void {

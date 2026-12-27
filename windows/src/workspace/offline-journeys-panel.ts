@@ -1,10 +1,11 @@
 import {h} from '../views/dom';
 import {
-  MESH_LIMITS, REGION_PACKS, ackMesh, addArticle, composeMesh,
-  exportMeshBundle, importMeshBundle, librarySizeKb, libraryTags,
-  loadJourneys, packExpiry, phoneBrainCheck, planMapPacks, relayMesh,
-  saveJourneys, searchLibrary, sweepMesh, translateOffline,
-  type JourneysState,
+  AI_VERIFY_STEPS, MAP_MANUAL_STEPS, MESH_LIMITS, PHRASES, REGION_PACKS,
+  STARTER_ARTICLES, ackMesh, addArticle, composeMesh, deleteArticle,
+  exportLibrary, exportMeshBundle, importLibrary, importMeshBundle,
+  librarySizeKb, libraryTags, loadJourneys, packExpiry, phoneBrainCheck,
+  planMapPacks, relayMesh, saveJourneys, searchLibrary, sweepMesh,
+  translateOffline, type JourneysState,
 } from '../../../shared/domain/offline-journeys';
 
 // The five offline pillars as working journeys inside the readiness
@@ -32,16 +33,32 @@ export function createOfflineJourneysPanel() {
     'aria-label': 'Search offline library'});
   const libOut = out('offline-library-out');
   const libList = h('div', {class: 'offline-library-list'});
+  let activeTag = '';
+  const libReader = h('div', {class: 'offline-library-reader'});
   const renderLibrary = () => {
-    const hits = searchLibrary(state.library, libSearch.value);
-    libList.replaceChildren(...hits.slice(0, 8).map((hit) =>
-      h('p', {class: 'hint'}, h('strong', {text: hit.article.title}),
-        ` — ${hit.snippet}`)));
-    const tags = libraryTags(state.library)
-      .map((t) => `${t.tag} (${t.count})`).join(', ');
+    const hits = searchLibrary(state.library, libSearch.value, activeTag || undefined);
+    libList.replaceChildren(
+      ...libraryTags(state.library).map((t) => h('button', {
+        type: 'button', class: 'secondary',
+        text: `${activeTag === t.tag ? '✓ ' : ''}${t.tag} (${t.count})`,
+        'aria-label': `Filter library by tag ${t.tag}`,
+        onclick: () => { activeTag = activeTag === t.tag ? '' : t.tag; renderLibrary(); }})),
+      ...hits.slice(0, 8).map((hit) => h('div', {class: 'row'},
+        h('button', {type: 'button', class: 'secondary',
+          text: `Read: ${hit.article.title}`,
+          onclick: () => libReader.replaceChildren(
+            h('h5', {text: hit.article.title}),
+            h('p', {class: 'hint',
+              text: `${hit.article.source} · saved ${hit.article.addedAt || 'earlier'} · tags: ${hit.article.tags.join(', ') || 'none'}`}),
+            h('p', {text: hit.article.body}))}),
+        h('span', {class: 'hint', text: hit.snippet}),
+        h('button', {type: 'button', class: 'secondary',
+          text: `Delete ${hit.article.title}`,
+          onclick: () => { state.library = deleteArticle(state.library, hit.article.id);
+            persist(); libReader.replaceChildren(); renderLibrary(); }}))));
     libOut.textContent = state.library.length
-      ? `${state.library.length} article(s), about ${librarySizeKb(state.library)} KB on this device. Tags: ${tags || 'none'}. Reads in airplane mode.`
-      : 'No articles yet. Paste guides you own (first aid, water, knots) or save pages before an outage; big Wikipedia packs stay in the planner above.';
+      ? `${state.library.length} article(s), about ${librarySizeKb(state.library)} KB on this device${activeTag ? `, filtered by tag "${activeTag}" (${hits.length} shown)` : ''}. Full text reads in airplane mode — tap Read.`
+      : 'No articles yet. Add the original starter guides below, paste guides you own, or import a text file; big Wikipedia packs stay in the planner above.';
   };
   libSearch.addEventListener('input', renderLibrary);
   const libFile = h('input', {type: 'file', accept: '.txt,.md,.markdown,text/plain',
@@ -70,19 +87,46 @@ export function createOfflineJourneysPanel() {
         if (r.added) { libTitle.value = ''; libBody.value = ''; libTags.value = ''; }
       } catch (e) { libOut.textContent = (e as Error).message; }
     }});
+  const libBundle = h('textarea', {rows: '3',
+    placeholder: 'Library export appears here; paste an export to import it',
+    'aria-label': 'Offline library export import'});
+  const libStarter = h('button', {type: 'button', class: 'secondary',
+    text: 'Add starter guides (original)', onclick: () => {
+      let added = 0;
+      for (const s of STARTER_ARTICLES) {
+        const r = addArticle(state.library, {...s, source: 'AnF starter (original)'}, today());
+        state.library = r.library; if (r.added) added++;
+      }
+      persist(); renderLibrary();
+      libOut.textContent = added ? `${added} starter guide(s) saved offline.` : 'Starter guides already in your library.';
+    }});
+  const libExport = h('button', {type: 'button', class: 'secondary',
+    text: 'Export library', onclick: () => { libBundle.value = exportLibrary(state.library); }});
+  const libImport = h('button', {type: 'button', class: 'secondary',
+    text: 'Import library', onclick: () => {
+      try {
+        const r = importLibrary(state.library, libBundle.value, today());
+        state.library = r.library; persist(); renderLibrary();
+        libOut.textContent = `Imported ${r.added} article(s), skipped ${r.skipped}.`;
+      } catch (e) { libOut.textContent = (e as Error).message; }
+    }});
   renderLibrary();
 
   // 2. On-device AI verify (phone brain itself lives elsewhere)
   const aiModel = h('input', {type: 'checkbox', 'aria-label': 'Model downloaded on device'});
   const aiAnswered = h('input', {type: 'checkbox', 'aria-label': 'Answered in airplane mode'});
+  const aiFree = h('input', {type: 'number', min: '0', step: '0.5', value: '8',
+    'aria-label': 'Free space for the AI model in gigabytes'});
   const aiOut = out('offline-ai-out');
   const renderAi = () => {
-    aiOut.textContent = phoneBrainCheck({modelName: 'local model',
-      modelOnDevice: aiModel.checked, answeredOffline: aiAnswered.checked,
-      freeGb: 8}).headline;
+    aiOut.textContent = AI_VERIFY_STEPS + ' ' + phoneBrainCheck({
+      modelName: 'local model', modelOnDevice: aiModel.checked,
+      answeredOffline: aiAnswered.checked,
+      freeGb: Number(aiFree.value) || 0}).headline;
   };
   aiModel.addEventListener('change', renderAi);
   aiAnswered.addEventListener('change', renderAi);
+  aiFree.addEventListener('input', renderAi);
   renderAi();
 
   // 3. Maps region packs
@@ -91,7 +135,7 @@ export function createOfflineJourneysPanel() {
   const mapOut = out('offline-maps-out');
   const mapRows = h('div', {class: 'offline-maps-packs'});
   const renderMaps = () => {
-    mapOut.textContent = planMapPacks(state.mapPacks, Number(mapFree.value)).headline;
+    mapOut.textContent = MAP_MANUAL_STEPS + ' ' + planMapPacks(state.mapPacks, Number(mapFree.value)).headline;
     const expiry = packExpiry(state.downloaded, today());
     if (expiry.length) {
       mapOut.textContent += ' Downloaded: ' + expiry.map((e) =>
@@ -109,9 +153,9 @@ export function createOfflineJourneysPanel() {
       persist(); renderMaps();
     });
     const done = h('button', {type: 'button', class: 'secondary',
-      text: 'Mark downloaded', onclick: () => {
+      text: 'Downloaded + opened offline', onclick: () => {
         state.downloaded = [...state.downloaded.filter((d) => d.packId !== pack.id),
-          {packId: pack.id, downloadedAt: today()}];
+          {packId: pack.id, downloadedAt: today(), openedOffline: true}];
         persist(); renderMaps();
       }});
     mapRows.append(h('div', {class: 'row'}, box,
@@ -124,8 +168,11 @@ export function createOfflineJourneysPanel() {
     'aria-label': 'Saved place note'});
   const placeList = h('div', {class: 'offline-maps-places'});
   const renderPlaces = () => {
-    placeList.replaceChildren(...state.places.map((pl) =>
-      h('p', {class: 'hint', text: `${pl.name}${pl.note ? ' — ' + pl.note : ''}`})));
+    placeList.replaceChildren(...state.places.map((pl) => h('div', {class: 'row'},
+      h('span', {class: 'hint', text: `${pl.name}${pl.note ? ' — ' + pl.note : ''}`}),
+      h('button', {type: 'button', class: 'secondary', text: `Delete place ${pl.name}`,
+        onclick: () => { state.places = state.places.filter((x) => x.name !== pl.name);
+          persist(); renderPlaces(); }}))));
   };
   const placeAdd = h('button', {type: 'button', class: 'secondary',
     text: 'Save place offline', onclick: () => {
@@ -145,11 +192,37 @@ export function createOfflineJourneysPanel() {
     h('option', {value: 'es', text: 'English → Spanish'}),
     h('option', {value: 'en', text: 'Spanish → English'}));
   const trOut = out('offline-translate-out');
+  let lastTranslation = '';
   const trBtn = h('button', {type: 'button', text: 'Translate offline',
     onclick: () => {
       const r = translateOffline(trInput.value, trDir.value as 'es' | 'en');
+      lastTranslation = r.unknown.length ? '' : r.result;
       trOut.textContent = r.result ? `${r.result} — ${r.note}` : r.note;
     }});
+  const trSpeak = h('button', {type: 'button', class: 'secondary',
+    text: 'Speak translation', onclick: () => {
+      const text = lastTranslation || trInput.value.trim();
+      const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+      if (!text) { trOut.textContent = 'Translate something first, then speak it.'; return; }
+      if (!synth) {
+        trOut.textContent = 'No device text-to-speech in this build — show the screen instead. Nothing was spoken.';
+        return;
+      }
+      const voice = synth.getVoices().find((v) =>
+        v.lang.toLowerCase().startsWith(trDir.value === 'es' ? 'es' : 'en'));
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = trDir.value === 'es' ? 'es-ES' : 'en-US';
+      if (voice) u.voice = voice;
+      synth.cancel(); synth.speak(u);
+      trOut.textContent = voice
+        ? `Speaking with device voice ${voice.name} (${voice.lang})${voice.localService ? ' — offline voice' : ' — this voice may need network'}.`
+        : 'Speaking with the default device voice — no matching-language voice installed, so it may sound wrong. Show the screen too.';
+    }});
+  const phraseBook = h('details', {class: 'offline-phrasebook'},
+    h('summary', {text: `Browse phrasebook (${PHRASES.length} phrases, works offline)`}),
+    ...PHRASES.map(([en, es]) => h('button', {type: 'button', class: 'secondary',
+      text: `${en} — ${es}`, 'aria-label': `Use phrase ${en}`,
+      onclick: () => { trInput.value = en; trDir.value = 'es'; trBtn.click(); }})));
 
   // 5. Mesh queue + bundle relay
   const meshTo = h('input', {type: 'text', placeholder: 'To (name or all)',
@@ -199,7 +272,7 @@ export function createOfflineJourneysPanel() {
   const meshImport = h('button', {type: 'button', class: 'secondary',
     text: 'Import bundle', onclick: () => {
       try {
-        const r = importMeshBundle(state.mesh, bundleBox.value);
+        const r = importMeshBundle(state.mesh, bundleBox.value, now());
         state.mesh = r.queue; persist(); renderMesh();
         meshOut.textContent = `Imported ${r.added} new message(s), skipped ${r.skipped} already seen.`;
       } catch (e) { meshOut.textContent = (e as Error).message; }
@@ -208,18 +281,20 @@ export function createOfflineJourneysPanel() {
 
   return h('div', {class: 'offline-journeys'},
     h('h3', {text: 'Use it offline — the five journeys'}),
-    h('h4', {text: '1 · Offline library (browse + search in-app)'}),
+    h('h4', {text: '1 · Offline library — works in-app (read, search, tags, export)'}),
     libTitle, libTags, libBody,
-    h('div', {class: 'row'}, libAdd, libFile), libSearch, libOut, libList,
-    h('h4', {text: '2 · On-device AI (verify the phone brain)'}),
+    h('div', {class: 'row'}, libAdd, libStarter, libFile), libSearch, libOut, libList, libReader,
+    libBundle, h('div', {class: 'row'}, libExport, libImport),
+    h('h4', {text: '2 · On-device AI — manual verify (this panel cannot inspect the phone brain)'}),
     h('label', {}, 'Model downloaded on this device ', aiModel),
-    h('label', {}, 'It answered in airplane mode ', aiAnswered), aiOut,
-    h('h4', {text: '3 · Offline maps (region packs)'}),
+    h('label', {}, 'It answered in airplane mode ', aiAnswered),
+    h('label', {}, 'Free space for the AI model (GB, your number) ', aiFree), aiOut,
+    h('h4', {text: '3 · Offline maps — manual download in a maps app (AnF downloads no maps)'}),
     h('label', {}, 'Space for map packs (GB) ', mapFree), mapRows, mapOut,
     placeName, placeNote, h('div', {class: 'row'}, placeAdd), placeList,
-    h('h4', {text: '4 · Offline translate (Spanish ⇄ English)'}),
-    trInput, trDir, h('div', {class: 'row'}, trBtn), trOut,
-    h('h4', {text: '5 · No-signal mesh messaging (store & forward)'}),
+    h('h4', {text: '4 · Offline translate — works in-app (Spanish ⇄ English phrasebook)'}),
+    trInput, trDir, h('div', {class: 'row'}, trBtn, trSpeak), trOut, phraseBook,
+    h('h4', {text: '5 · No-signal mesh — bundle store & forward works here; Bluetooth radio UNVERIFIED'}),
     meshTo, meshBody, h('div', {class: 'row'}, meshSend), meshList, meshOut,
     bundleBox, h('div', {class: 'row'}, meshExport, meshImport));
 }

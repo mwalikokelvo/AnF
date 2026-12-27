@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MESH_LIMITS, PHRASES, REGION_PACKS, ackMesh, addArticle, composeMesh,
-  emptyJourneys, exportMeshBundle, importMeshBundle, librarySizeKb,
-  libraryTags, loadJourneys, packExpiry, phoneBrainCheck, planMapPacks,
-  relayMesh, saveJourneys, searchLibrary, sweepMesh, translateOffline,
+  AI_VERIFY_STEPS, MAP_MANUAL_STEPS, MESH_LIMITS, PHRASES, REGION_PACKS,
+  STARTER_ARTICLES, ackMesh, addArticle, composeMesh, deleteArticle,
+  emptyJourneys, exportLibrary, exportMeshBundle, importLibrary,
+  importMeshBundle, librarySizeKb, libraryTags, loadJourneys, packExpiry,
+  phoneBrainCheck, planMapPacks, relayMesh, saveJourneys, searchLibrary,
+  sweepMesh, translateOffline,
 } from '../../shared/domain/offline-journeys.js';
 
 const TODAY = '2026-12-26';
@@ -112,4 +114,75 @@ test('journey state persists and survives corrupt storage', () => {
   assert.deepEqual(loadJourneys(store).mapPacks, ['home-city']);
   map.set([...map.keys()][0], '{broken');
   assert.deepEqual(loadJourneys(store), emptyJourneys());
+});
+
+test('library: accent-fold AND search, tag filter, delete, export/import, starters', () => {
+  let lib = addArticle([], {title: 'Agua potable', tags: ['water'],
+    body: 'El agua está limpia. Boil it anyway.'}, TODAY).library;
+  lib = addArticle(lib, {title: 'Knots', tags: ['rope'],
+    body: 'A bowline holds.'}, TODAY).library;
+  assert.equal(searchLibrary(lib, 'esta limpia').length, 1); // accents folded
+  assert.equal(searchLibrary(lib, 'agua bowline').length, 0); // AND, not OR
+  assert.equal(searchLibrary(lib, '', 'rope')[0].article.title, 'Knots');
+  const bundle = exportLibrary(lib);
+  const restored = importLibrary([], bundle, TODAY);
+  assert.equal(restored.added, 2);
+  assert.equal(importLibrary(restored.library, bundle, TODAY).added, 0);
+  assert.throws(() => importLibrary([], '{"kind":"other"}', TODAY));
+  assert.equal(deleteArticle(lib, lib[0].id).length, 1);
+  assert.ok(STARTER_ARTICLES.length >= 3);
+  for (const s of STARTER_ARTICLES) assert.ok(s.body.length > 100);
+});
+
+test('mesh two nodes: bundle A->B->C costs hops, dedupes, drops expired/forged', () => {
+  const now = '2026-12-26T20:00:00Z';
+  const a = composeMesh([], {from: 'ana', to: 'all', body: 'meet at hall', hops: 2}, now).queue;
+  const b = importMeshBundle([], exportMeshBundle(a), now);
+  assert.equal(b.added, 1);
+  assert.equal(b.queue[0].hopsLeft, 1);
+  assert.equal(b.queue[0].state, 'relayed');
+  const c = importMeshBundle([], exportMeshBundle(b.queue), now);
+  assert.equal(c.queue[0].hopsLeft, 0);
+  // No hops left: a fourth node does not receive/forward it.
+  assert.equal(importMeshBundle([], exportMeshBundle(c.queue), now).added, 0);
+  // Duplicate inside one bundle + forged/expired rows are dropped.
+  const forged = JSON.stringify({kind: 'anf-mesh-bundle-v1', messages: [
+    a[0], a[0], {id: 'x', from: '', to: 'all', body: 'spam', createdAt: now, hopsLeft: 5},
+    {...a[0], id: 'old', createdAt: '2026-12-20T20:00:00Z', ttlHours: 1}]});
+  const got = importMeshBundle([], forged, now);
+  assert.equal(got.added, 1);
+  assert.equal(got.skipped, 3);
+});
+
+test('honesty labels: AI self-reported, maps manual OSM, phrasebook emergency', () => {
+  assert.match(AI_VERIFY_STEPS, /airplane mode/);
+  assert.match(phoneBrainCheck({modelName: 'm', modelOnDevice: true,
+    answeredOffline: true, freeGb: 8}).headline, /You reported/);
+  assert.match(MAP_MANUAL_STEPS, /does not download maps itself/);
+  assert.match(MAP_MANUAL_STEPS, /OpenStreetMap/);
+  assert.match(MAP_MANUAL_STEPS, /ODbL/);
+  const unproven = packExpiry([{packId: 'home-city', downloadedAt: TODAY}], TODAY);
+  assert.match(unproven[0].note, /unproven/);
+  const proven = packExpiry([{packId: 'home-city', downloadedAt: TODAY,
+    openedOffline: true}], TODAY);
+  assert.match(proven[0].note, /proven/);
+  assert.ok(PHRASES.length >= 90);
+  assert.equal(translateOffline('call the police', 'es').result, 'llame a la policía');
+  assert.equal(translateOffline('necesitamos agua potable', 'en').result,
+    'we need drinking water');
+});
+
+test('corrupt stored rows are sanitized, not crashed on', () => {
+  const map = new Map<string, string>([['anf-offline-journeys-v1',
+    JSON.stringify({library: [{title: 'Ok', body: 'text'}, {title: 5}, null],
+      mesh: [{id: '1'}, null], places: [{name: 'Home'}, {}],
+      mapPacks: ['home-city', 7], downloaded: [{packId: 'x'}]})]]);
+  const store = {getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => { map.set(k, v); }};
+  const s = loadJourneys(store);
+  assert.equal(s.library.length, 1);
+  assert.equal(s.mesh.length, 0);
+  assert.equal(s.places.length, 1);
+  assert.deepEqual(s.mapPacks, ['home-city']);
+  assert.equal(searchLibrary(s.library, 'text').length, 1);
 });

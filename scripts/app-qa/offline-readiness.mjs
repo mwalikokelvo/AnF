@@ -15,7 +15,7 @@ try {
     const { context, page } = await fx.open({ width, height });
     const panel = page.locator('.offline-readiness-panel');
     await panel.waitFor({ state: 'attached' });
-    await panel.locator('summary').click();
+    await panel.locator('summary').first().click();
     // Default 32 GB free -> introductions tier (13 GB) fits with headroom.
     let plan = await panel.locator('.offline-readiness-plan').innerText();
     assert.match(plan, /introductions \(13 GB\)/);
@@ -27,7 +27,7 @@ try {
     status = await panel.locator('.offline-readiness-status').innerText();
     assert.match(status, /1\/6 pillars ready/);
     // Tiny free space is honest: no tier fits.
-    const free = panel.getByLabel(/Free space/);
+    const free = panel.getByLabel('Free space on this device in gigabytes');
     await free.fill('3');
     await free.dispatchEvent('change');
     plan = await panel.locator('.offline-readiness-plan').innerText();
@@ -55,7 +55,37 @@ try {
     await panel.getByRole('button', { name: /Queue mesh message/ }).click();
     assert.match(await panel.locator('.offline-mesh-list').innerText(), /Power out here/);
     assert.match(await panel.locator('.offline-mesh-out').innerText(), /UNVERIFIED/);
-    await panel.scrollIntoViewIfNeeded();
+    // Functioning, not show: read full article, starter, tag filter,
+    // export/import, phrasebook+speak fallback, mesh bundle round-trip,
+    // maps manual honesty, AI manual verify.
+    await panel.getByRole('button', { name: /Read: Clean water/ }).click();
+    assert.match(await panel.locator('.offline-library-reader').innerText(),
+      /Boil water for one minute before drinking/);
+    await panel.getByRole('button', { name: /Add starter guides/ }).click();
+    assert.match(await panel.locator('.offline-library-out').innerText(), /starter guide/);
+    await panel.getByRole('button', { name: /Export library/ }).click();
+    assert.match(await panel.getByLabel('Offline library export import').inputValue(),
+      /anf-offline-library-v1/);
+    await panel.getByRole('button', { name: /Import library/ }).click();
+    assert.match(await panel.locator('.offline-library-out').innerText(), /Imported 0/);
+    assert.match(await panel.locator('.offline-maps-out').innerText(),
+      /does not download maps itself/);
+    await panel.getByLabel('Saved place name').fill('Clinic');
+    await panel.getByRole('button', { name: /Save place offline/ }).click();
+    assert.match(await panel.locator('.offline-maps-places').innerText(), /Clinic/);
+    assert.match(await panel.locator('.offline-ai-out').innerText(), /airplane mode/);
+    await panel.getByLabel('Phrase to translate offline').fill('call the police');
+    await panel.getByRole('button', { name: /Translate offline/ }).click();
+    assert.match(await panel.locator('.offline-translate-out').innerText(), /policía/);
+    await panel.getByRole('button', { name: /Speak translation/ }).click();
+    assert.match(await panel.locator('.offline-translate-out').innerText(),
+      /Speaking|No device text-to-speech/);
+    await panel.getByRole('button', { name: /Export bundle/ }).click();
+    assert.match(await panel.getByLabel('Mesh bundle').inputValue(), /anf-mesh-bundle-v1/);
+    await panel.getByRole('button', { name: /Import bundle/ }).click();
+    assert.match(await panel.locator('.offline-mesh-out').innerText(),
+      /Imported 0 new/);
+    await panel.locator('.offline-journeys').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, name + '-offline-readiness.png') });
     await fx.closeContext(context);
   }
