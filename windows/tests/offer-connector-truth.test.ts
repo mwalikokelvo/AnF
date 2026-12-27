@@ -64,7 +64,7 @@ test('claims card decomposes the hype honestly', () => {
   assert.match(text, /approval each/);
 });
 
-test('one-prompt chain splits into approved steps, spend last-gated', () => {
+test('one-prompt chain splits into proposed steps, spend last-gated', () => {
   const steps = planChain('Post my new reel, email my list about it, and boost it with Meta ads');
   assert.deepEqual(steps.map((s) => s.kind), ['send', 'send', 'spend']);
   assert.match(steps[2].approval, /exact amount/);
@@ -95,6 +95,37 @@ test('receipt states what did not happen', () => {
   assert.match(receipt, /Not connected, not called/);
   assert.match(receipt, /Nothing was submitted, connected, sent or spent/);
   assert.match(receipt, /not verified against GitHub/);
+});
+
+test('credential-shaped chain input is redacted before preview and save', () => {
+  const secret = 'sk-1234567890abcdefghij';
+  const steps = planChain(
+    `post my reel with api_key=${secret}, email alice@example.com the link ` +
+    'https://connect.example.dev/mcp?token=abc123secret, boost it');
+  const shown = steps.map((s) => s.text).join(' ');
+  assert.ok(!shown.includes(secret), 'raw key echoed in a step');
+  assert.ok(!shown.includes('alice@example.com'), 'private recipient echoed');
+  assert.ok(!shown.includes('abc123secret'), 'token URL echoed');
+  assert.ok(steps.some((s) => s.credentialRedacted));
+  assert.match(shown, /\[redacted\]/);
+  // Bearer and key=value shapes too.
+  const bearer = planChain('send it with Bearer abcdefghijklmnopqrstuvwxyz');
+  assert.ok(!bearer[0].text.includes('abcdefghijklmnopqrstuvwxyz'));
+  // Receipt: proposed, never approved; no secret even from raw steps.
+  const a = assessOssOffer({ ...base, mergedExternalPrs: 12 });
+  const receipt = offerReceipt(a, null, steps, '2026-12-27');
+  assert.match(receipt, /proposed steps \(nothing approved, nothing ran\)/);
+  assert.ok(!receipt.includes('approved steps'));
+  assert.ok(!receipt.includes(secret) && !receipt.includes('alice@example.com'));
+  assert.match(receipt, /Credential-shaped text was removed/);
+  const rawReceipt = offerReceipt(a, null,
+    [{ text: `use ${secret}`, kind: 'write', approval: 'x', credentialRedacted: false }],
+    '2026-12-27');
+  assert.ok(!rawReceipt.includes(secret), 'receipt persisted a raw secret');
+  // A clean chain is untouched.
+  const clean = planChain('email my list, post my reel');
+  assert.equal(clean[0].text, 'email my list');
+  assert.ok(clean.every((s) => !s.credentialRedacted));
 });
 
 test('wired into the dashboard Home journey, not a stray file', () => {

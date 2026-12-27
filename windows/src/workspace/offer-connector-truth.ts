@@ -14,10 +14,13 @@
  *   and capped. Nothing is submitted from here.
  * - A connector plan validates an MCP address the user pastes,
  *   refuses credential-bearing or non-HTTPS addresses, and turns a
- *   one-prompt multi-app chain into ordered steps, each labelled
- *   read / write / send / spend with its own approval. Send and spend
- *   steps are never marked runnable from a plan alone. No account is
- *   connected, no token is stored, nothing is called.
+ *   one-prompt multi-app chain into ordered PROPOSED steps, each
+ *   labelled read / write / send / spend with the approval it would
+ *   need. Planning approves nothing: send and spend steps are never
+ *   marked runnable from a plan alone. Credential-shaped text and
+ *   private recipients in the chain are redacted before preview and
+ *   before the receipt is saved — no raw secret is echoed or stored.
+ *   No account is connected, no token is stored, nothing is called.
  */
 
 export interface OssProfile {
@@ -126,10 +129,41 @@ export const OFFER_CLAIMS: ReadonlyArray<{ claim: string; truth: string }> = [
 export type StepKind = 'read' | 'write' | 'send' | 'spend';
 
 export interface ChainStep {
+  /** Proposed step text, credential-safe: secrets and private
+   *  recipients are already redacted, safe to preview and to save. */
   text: string;
   kind: StepKind;
-  /** Approval the user must give before this step could ever run. */
+  /** Approval the user must give before this step could ever run.
+   *  A planned step is proposed, never approved by being planned. */
   approval: string;
+  /** True when credential-shaped text was removed from this step. */
+  credentialRedacted: boolean;
+}
+
+/** Credential-safe capture boundary for chain text. Same secret
+ *  shapes the work-log/eval gates drop (known token prefixes, bearer
+ *  tokens, JWTs, private keys, key=value pairs, credential-bearing
+ *  URLs), plus token-like URL query/fragment values and email
+ *  recipients. Applied in planChain (before preview) and again in
+ *  offerReceipt (before Save), so no raw secret is echoed or stored
+ *  even if a caller hands the receipt unplanned steps. */
+const CREDENTIAL_SHAPES: RegExp[] = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gi,
+  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g,
+  /\bBearer\s+[A-Za-z0-9._-]{12,}/gi,
+  /\bey[A-Za-z0-9_-]+\.ey[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+\b/g,
+  /\b(?:password|passwd|api[_-]?key|access[_-]?token|auth[_-]?token|secret|authorization)\s*[:=]\s*\S+/gi,
+  /https?:\/\/[^\s/@]+:[^\s/@]+@[^\s]*/gi,
+  /https?:\/\/[^\s]*[?#][^\s]*(?:token|key|secret|auth|password)[^\s]*/gi,
+  /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+];
+
+export function credentialSafeText(text: string): { text: string; redacted: boolean } {
+  let out = text;
+  for (const shape of CREDENTIAL_SHAPES) {
+    out = out.replace(shape, '[redacted]');
+  }
+  return { text: out, redacted: out !== text };
 }
 
 const KIND_CUES: Array<[StepKind, RegExp, string]> = [
@@ -140,8 +174,11 @@ const KIND_CUES: Array<[StepKind, RegExp, string]> = [
 ];
 
 /** Split a one-prompt chain ("post my reel, email my list, boost it")
- *  into ordered, individually-approved steps. Unknown verbs are
- *  treated as writes — the safer default. */
+ *  into ordered PROPOSED steps. Nothing here is approved: each step
+ *  names the approval it would still need. Credential-shaped text is
+ *  redacted from every segment before it is stored in a step, so the
+ *  preview and the saved receipt can never echo or persist a secret.
+ *  Unknown verbs are treated as writes — the safer default. */
 export function planChain(prompt: string): ChainStep[] {
   const parts = prompt
     .split(/\s*(?:,|;|\band then\b|\bthen\b|\band\b)\s*/i)
@@ -152,13 +189,17 @@ export function planChain(prompt: string): ChainStep[] {
     shown.push(`(+${parts.length - shown.length} more steps not shown — split the prompt and plan the rest separately)`);
   }
   return shown
-    .map((text) => {
-      const hit = KIND_CUES.find(([, re]) => re.test(text));
+    .map((raw) => {
+      const hit = KIND_CUES.find(([, re]) => re.test(raw));
       const kind = hit ? hit[0] : 'write';
       const approval = hit
         ? hit[2]
         : 'Unknown action — approve the exact change before it runs';
-      return { text, kind, approval };
+      const safe = credentialSafeText(raw);
+      return {
+        text: safe.text, kind, approval,
+        credentialRedacted: safe.redacted,
+      };
     });
 }
 
@@ -217,8 +258,14 @@ export function offerReceipt(
       : 'Connector address refused: ' + connector.problems.join(' '));
   }
   if (steps.length) {
-    lines.push('', 'One-prompt chain, split into approved steps (nothing ran):');
-    steps.forEach((s, i) => lines.push(`${i + 1}. [${s.kind}] ${s.text} — ${s.approval}.`));
+    lines.push('', 'One-prompt chain, split into proposed steps (nothing approved, nothing ran):');
+    // Re-apply the credential-safe boundary at Save time: even steps
+    // that bypassed planChain cannot persist a raw secret.
+    steps.forEach((s, i) => lines.push(
+      `${i + 1}. [${s.kind}] ${credentialSafeText(s.text).text} — ${s.approval}.`));
+    if (steps.some((s) => s.credentialRedacted)) {
+      lines.push('Credential-shaped text was removed from the chain before preview and saving; it was not stored. If a real secret was pasted, rotate it.');
+    }
   }
   lines.push('', 'Nothing was submitted, connected, sent or spent from AnF. Numbers were typed by hand and not verified against GitHub or any registry.');
   return lines.join('\n');

@@ -51,7 +51,7 @@ export function createOfferConnectorPanel(
   });
   const chain = h('input', {
     type: 'text', class: 'review-input',
-    'aria-label': 'One-prompt multi-app chain to split into approved steps',
+    'aria-label': 'One-prompt multi-app chain to split into proposed steps',
     placeholder: 'Optional: post my reel, email my list, boost it with ads',
   });
 
@@ -79,6 +79,15 @@ export function createOfferConnectorPanel(
       ? checkConnectorUrl(connectorUrl.value)
       : null;
     const steps: ChainStep[] = chain.value.trim() ? planChain(chain.value) : [];
+    // A pasted credential must not sit in the field or reach the
+    // receipt: planChain already redacted the steps; clear the raw
+    // inputs too and say so.
+    const chainRedacted = steps.some((s) => s.credentialRedacted);
+    if (chainRedacted) chain.value = '';
+    if (connector && !connector.ok &&
+        /credential|token|secret|password|fragment|exposed/i.test(connector.problems.join(' '))) {
+      connectorUrl.value = '';
+    }
     lastReceipt = offerReceipt(
       assessment, connector, steps,
       new Date().toLocaleDateString('en-CA'),
@@ -86,11 +95,14 @@ export function createOfferConnectorPanel(
     out.textContent = lastReceipt;
     out.hidden = false;
     status.textContent =
-      assessment.verdict === 'may-apply'
+      (assessment.verdict === 'may-apply'
         ? 'You may apply — approval is still discretionary. Receipt ready to save.'
         : assessment.verdict === 'discretionary-only'
           ? 'Discretionary track only on these numbers. Receipt ready to save.'
-          : 'Not yet eligible on these numbers — nearest bar named below.';
+          : 'Not yet eligible on these numbers — nearest bar named below.') +
+      (chainRedacted
+        ? ' Credential-shaped text was removed from your chain and the field cleared — it was not shown in the receipt or saved. If a real secret was pasted, rotate it.'
+        : '');
     notify(status.textContent);
   };
 
