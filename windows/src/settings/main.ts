@@ -14,7 +14,7 @@ import { PROVIDERS, DEFAULT_TIER_CONFIG, endpointAllowed, type TierConfig } from
 import { askTier } from "../core/ai-tiers-client";
 import { assessFit, hubModel } from "../../../shared/domain/model-hub";
 import {
-  StepLedger, approveCall, assessCompletion, claimVerdict, preflight, spendApproval,
+  ApprovalBook, StepLedger, assessCompletion, claimVerdict, preflight,
   type Approval, type Observation, type ProposedCall,
 } from "../../../shared/domain/open-agent-guard";
 import { createMorningRoutine } from "./morning-routine";
@@ -670,7 +670,7 @@ function openAgentSection(): HTMLElement {
     say(`Fit: ${fit.status.toUpperCase()} — ${fit.reason} Download would be about ${fit.estimate.downloadGb} GB; AnF downloads nothing here.`);
     say(claimVerdict({
       model: model.label, benchmark: "Terminal Bench 2.1", score: 85.3,
-      measuredBy: "vendor", harness: "mini-swe-agent 2.4.6 + Claude Code 2.1.332",
+      measuredBy: "vendor", harness: "mini-swe-agent 2.4.6 / Claude Code 2.1.332 (card does not say which produced this score)",
       comparator: "Claude Opus 5", comparatorScore: 84.6, comparatorInSourceTable: false,
     }).plain);
     say("Serving it yourself means a loopback-only endpoint (127.0.0.1) you configure; the vendor recipe uses --trust-remote-code, which runs model-repo code — only with a revision you have pinned and reviewed.");
@@ -684,6 +684,7 @@ function openAgentSection(): HTMLElement {
   let call: ProposedCall | null = null;
   let approval: Approval | null = null;
   let ledger = new StepLedger();
+  let approvals = new ApprovalBook();
   let stepId = "";
   const requirements = [{ id: "clicked", label: "Save button clicked on the observed screen", eligibleKinds: ["observation"] }];
   const evidence: { id: string; requirementId: string; kind: string; ref: string }[] = [];
@@ -705,14 +706,14 @@ function openAgentSection(): HTMLElement {
   const approveBtn = h("button", { text: "3 · Approve exact call" });
   approveBtn.addEventListener("click", () => {
     if (!call) { say("Propose a call first."); return; }
-    approval = approveCall(call, Date.now());
+    approval = approvals.issue(call, Date.now());
     say("Approved that exact call only — single-use, expires in 2 minutes, dies if the screen changes.");
   });
   const tamperBtn = h("button", { text: "Try changing the click after approval" });
   tamperBtn.addEventListener("click", () => {
     if (!call || !approval) { say("Approve a call first, then try to change it."); return; }
     const changed = { ...call, args: { target: "Delete button" } };
-    const spent = spendApproval(approval, changed, Date.now());
+    const spent = approvals.spend(approval, changed, Date.now(), observation ?? undefined);
     say(spent.ok ? "ERROR: changed call was accepted." : `Refused as designed: ${spent.reason}`);
   });
   const dispatchBtn = h("button", { text: "4 · Dispatch approved call" });
@@ -720,11 +721,11 @@ function openAgentSection(): HTMLElement {
     if (!call || !approval || !observation) { say("Observe, propose and approve first."); return; }
     const pf = preflight(call, observation, Date.now());
     if (!pf.ok) { say(`Refused: ${pf.reason}`); return; }
-    const spent = spendApproval(approval, call, Date.now());
-    if (!spent.ok) { say(`Refused: ${spent.reason}`); return; }
-    approval = spent.approval;
     const logged = ledger.log(call, Date.now());
     if (!logged.ok) { say(`Refused: ${logged.reason}`); return; }
+    const spent = approvals.spend(approval, call, Date.now(), observation);
+    if (!spent.ok) { ledger.fail(logged.step.id, spent.reason); say(`Refused: ${spent.reason}`); return; }
+    approval = spent.approval;
     stepId = logged.step.id;
     ledger.dispatch(stepId);
     say(`Dispatched ${stepId} (logged before dispatch). Now confirm it, or simulate a dropped connection.`);
@@ -761,7 +762,7 @@ function openAgentSection(): HTMLElement {
   });
   const resetBtn = h("button", { text: "Reset walk" });
   resetBtn.addEventListener("click", () => {
-    observation = null; call = null; approval = null; ledger = new StepLedger();
+    observation = null; call = null; approval = null; ledger = new StepLedger(); approvals = new ApprovalBook();
     stepId = ""; evidence.length = 0; lines.length = 0; out.textContent = "";
     say("Reset. Credentials never enter this walk — only reference names would.");
   });

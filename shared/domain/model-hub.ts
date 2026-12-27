@@ -135,6 +135,9 @@ export const MODEL_CATALOG: HubModel[] = [
     quants: [
       { id: 'BF16-official', label: 'BF16 (official checkpoint)', qualityRank: 5, mainGb: 63.16 },
       { id: 'NVFP4-community', label: 'NVFP4 (community quant, not NVIDIA)', qualityRank: 4, mainGb: 20.95 },
+      // Smallest community GGUF found Dec 27, 2026 (HF file metadata,
+      // 17.91 GB Q2_K): even this does not fit 8.3 GB or 10.1 GB machines.
+      { id: 'Q2_K-community', label: 'Q2_K GGUF (smallest community quant, not NVIDIA)', qualityRank: 2, mainGb: 17.91 },
     ],
   },
 ];

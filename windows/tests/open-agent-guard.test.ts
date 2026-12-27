@@ -124,3 +124,47 @@ test('Cascade-3 catalog: honest fit — blocked on 8 GB, BF16 needs a big machin
   assert.match(model!.note, /not an agent/);
   assert.match(model!.note, /unverified/);
 });
+
+test('hostile review: approval registry, future screen, confirmed replay, claim evidence', async () => {
+  const { ApprovalBook } = await import('../../shared/domain/open-agent-guard.js');
+  const book = new ApprovalBook();
+  const a = book.issue(call(), 1_000);
+  assert.equal(book.spend(a, call(), 2_000, obs(1)).ok, true);
+  // Presenting the original object again must refuse: single-use is real.
+  assert.equal(book.spend(a, call(), 3_000, obs(1)).ok, false);
+  // Screen moved after approval: spend against current observation refuses.
+  const a2 = book.issue(call(), 1_000);
+  assert.equal(book.spend(a2, call(), 2_000, obs(2)).ok, false);
+  // Future-dated observation never goes stale; refuse it.
+  assert.equal(preflight(call(), { ...obs(1), capturedAtMs: 999_000 }, 2_000).ok, false);
+  // NaN must not hash-collide with null.
+  assert.notEqual(canonical({ x: Number.NaN }), canonical({ x: null }));
+  // A confirmed step cannot be replayed from the same observation.
+  const ledger = new StepLedger();
+  const s = ledger.log(call(), 1_000);
+  assert.equal(s.ok, true);
+  if (s.ok) { ledger.dispatch(s.step.id); ledger.confirm(s.step.id); }
+  assert.equal(ledger.log(call(), 2_000).ok, false);
+  // A logged-but-never-dispatched step blocks completion.
+  const l2 = new StepLedger();
+  l2.log(call(), 1_000);
+  assert.equal(assessCompletion(
+    [{ id: 'r', label: 'R', eligibleKinds: ['observation'] }],
+    [{ id: 'e', requirementId: 'r', kind: 'observation', ref: 'screen v1' }], l2).ok, false);
+  // "claim" evidence never counts, even if a requirement lists it.
+  assert.equal(assessCompletion(
+    [{ id: 'r', label: 'R', eligibleKinds: ['claim'] }],
+    [{ id: 'e', requirementId: 'r', kind: 'claim', ref: 'model said done' }],
+    new StepLedger()).ok, false);
+  // False "beats" arithmetic is unverified on its own numbers.
+  assert.equal(claimVerdict({
+    model: 'M', benchmark: 'B', score: 80, measuredBy: 'vendor',
+    comparator: 'X', comparatorScore: 85, comparatorInSourceTable: true,
+  }).label, 'unverified');
+  // Secret in a credential purpose refuses.
+  assert.equal(checkAuthority({}, [{ ref: 'k', purpose: 'use ' + 'sk-' + 'x'.repeat(24) }]).ok, false);
+  // Smallest community quant still blocked on laptop and phone.
+  const model = hubModel('nemotron-cascade-3-30b-a3b')!;
+  assert.equal(assessFit(model, 'Q2_K-community', { ramGb: 8.3, integratedGpu: true }).status, 'blocked');
+  assert.equal(assessFit(model, 'Q2_K-community', { ramGb: 10.1, integratedGpu: true }).status, 'blocked');
+});

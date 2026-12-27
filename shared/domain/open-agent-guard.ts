@@ -34,6 +34,11 @@
 
 /** Stable stringify: object keys sorted at every depth. */
 export function canonical(value: unknown): string {
+  // Non-finite numbers and undefined must not collide with null in a hash:
+  // an approved {x: null} must never spend as {x: NaN}.
+  if (value === undefined) return '"__undefined__"';
+  if (typeof value === 'number' && !Number.isFinite(value)) return `"__${String(value)}__"`;
+  if (typeof value === 'bigint') return `"__bigint:${value}__"`;
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   const keys = Object.keys(value as Record<string, unknown>).sort();
@@ -92,6 +97,7 @@ export function checkAuthority(payload: unknown, refs: CredentialRef[]): Authori
       return { ok: false, reason: `"${r.ref}" is not a plain credential reference name.` };
     }
     if (!r.purpose.trim()) return { ok: false, reason: `Credential reference "${r.ref}" needs a stated purpose.` };
+    if (looksLikeSecret(r.purpose)) return { ok: false, reason: `Purpose for "${r.ref}" contains something that looks like a credential value.` };
   }
   return { ok: true, refs: refs.map((r) => ({ ...r })) };
 }
@@ -124,6 +130,12 @@ export function preflight(call: ProposedCall, current: Observation, nowMs: numbe
   }
   if (call.observationVersion !== current.version || call.observationStateHash !== current.stateHash) {
     return { ok: false, reason: 'The screen changed since this action was chosen (focus, geometry or occlusion). Refusing rather than clicking whatever is there now.' };
+  }
+  if (!Number.isFinite(nowMs) || !Number.isFinite(current.capturedAtMs) || !(maxAgeMs > 0)) {
+    return { ok: false, reason: 'Observation timing is not usable. Re-observe before acting.' };
+  }
+  if (current.capturedAtMs - nowMs > 5_000) {
+    return { ok: false, reason: 'Observation is dated in the future. Re-observe before acting.' };
   }
   if (nowMs - current.capturedAtMs > maxAgeMs) {
     return { ok: false, reason: 'Observation is stale. Re-observe before acting.' };
@@ -162,7 +174,14 @@ export type ApprovalResult = { ok: true; approval: Approval } | { ok: false; rea
  * tool, arguments or observation, expiry, or a second use refuses.
  * Returns a new approval object marked used; the input is not mutated.
  */
-export function spendApproval(approval: Approval, call: ProposedCall, nowMs: number): ApprovalResult {
+export function spendApproval(
+  approval: Approval, call: ProposedCall, nowMs: number, current?: Observation,
+): ApprovalResult {
+  if (current && (call.observationId !== current.id
+    || call.observationVersion !== current.version
+    || call.observationStateHash !== current.stateHash)) {
+    return { ok: false, reason: 'Screen changed since approval; the approval is invalidated.' };
+  }
   if (approval.used) return { ok: false, reason: 'Approval already used. Approvals are single-use; ask again for the next action.' };
   if (nowMs > approval.expiresAtMs) return { ok: false, reason: 'Approval expired. Ask again so the approval matches the current screen.' };
   if (call.observationVersion !== approval.observationVersion) {
@@ -172,6 +191,34 @@ export function spendApproval(approval: Approval, call: ProposedCall, nowMs: num
     return { ok: false, reason: 'This is not the exact call that was approved (tool, arguments or observation differ).' };
   }
   return { ok: true, approval: { ...approval, used: true } };
+}
+
+/**
+ * Single-use registry. spendApproval alone returns a marked copy, so a
+ * caller holding the original object could present it twice; the book is
+ * the authority hosts must use: an approval id spends exactly once here.
+ */
+export class ApprovalBook {
+  private issued = new Map<string, Approval>();
+  private spentIds = new Set<string>();
+
+  issue(call: ProposedCall, nowMs: number, ttlMs = 120_000): Approval {
+    const approval = approveCall(call, nowMs, ttlMs);
+    this.issued.set(approval.id, approval);
+    return approval;
+  }
+
+  spend(approval: Approval, call: ProposedCall, nowMs: number, current?: Observation): ApprovalResult {
+    if (!this.issued.has(approval.id)) {
+      return { ok: false, reason: 'Approval was not issued by this book. Ask again.' };
+    }
+    if (this.spentIds.has(approval.id)) {
+      return { ok: false, reason: 'Approval already used. Approvals are single-use; ask again for the next action.' };
+    }
+    const result = spendApproval(this.issued.get(approval.id)!, call, nowMs, current);
+    if (result.ok) this.spentIds.add(approval.id);
+    return result;
+  }
 }
 
 // --- 3. Reconciliation instead of replay -------------------------------------
@@ -196,15 +243,18 @@ export class StepLedger {
   private counter = 0;
 
   list(): Step[] { return this.steps.map((s) => ({ ...s, call: { ...s.call, args: { ...s.call.args } } })); }
-  unresolved(): Step[] { return this.list().filter((s) => s.status === 'uncertain' || s.status === 'dispatched'); }
+  unresolved(): Step[] {
+    return this.list().filter((s) =>
+      s.status === 'uncertain' || s.status === 'dispatched' || s.status === 'logged');
+  }
 
   /** Log before dispatch. Duplicate in-flight identical calls refuse. */
   log(call: ProposedCall, nowMs: number): { ok: true; step: Step } | { ok: false; reason: string } {
     const hash = callHash(call);
     const clash = this.steps.find((s) =>
-      callHash(s.call) === hash && (s.status === 'logged' || s.status === 'dispatched' || s.status === 'uncertain'));
+      callHash(s.call) === hash && s.status !== 'failed' && s.status !== 'reconciled-not-done');
     if (clash) {
-      return { ok: false, reason: `Identical step ${clash.id} is already ${clash.status}. Resolve it instead of sending the same action twice.` };
+      return { ok: false, reason: `Identical step ${clash.id} is already ${clash.status}. Resolve it, or re-observe and propose from the new screen, instead of sending the same action twice.` };
     }
     const step: Step = { id: `step-${++this.counter}`, call, status: 'logged', loggedAtMs: nowMs };
     this.steps.push(step);
@@ -267,7 +317,8 @@ export function assessCompletion(
   const missing: string[] = [];
   for (const req of requirements) {
     const cited = evidence.some((e) =>
-      e.requirementId === req.id && req.eligibleKinds.includes(e.kind) && e.ref.trim().length > 0);
+      e.requirementId === req.id && e.kind !== 'claim'
+      && req.eligibleKinds.includes(e.kind) && e.ref.trim().length > 0);
     if (!cited) missing.push(req.label);
   }
   const unresolved = ledger.unresolved();
@@ -316,6 +367,13 @@ export interface ClaimVerdict {
 export function claimVerdict(claim: BenchmarkClaim): ClaimVerdict {
   const base = `${claim.model} scored ${claim.score} on ${claim.benchmark}` +
     (claim.harness ? ` under ${claim.harness}` : ' (harness not stated)') + '.';
+  if (claim.comparator && claim.comparatorScore !== undefined
+    && claim.comparatorScore >= claim.score) {
+    return {
+      label: 'unverified',
+      plain: `${base} That does not beat ${claim.comparator} (${claim.comparatorScore}); the "beats" claim is false on its own numbers.`,
+    };
+  }
   if (claim.comparator && !claim.comparatorInSourceTable) {
     return {
       label: 'unverified',

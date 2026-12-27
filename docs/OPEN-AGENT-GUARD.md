@@ -10,11 +10,14 @@ Patterns only; all code here is original. Nothing was downloaded or installed.
   context, official BF16 checkpoint about 63.2 GB, test hardware H100/H200/
   GB200, served with vLLM `--trust-remote-code`. It is a model, not an agent:
   it needs a harness (mini-swe-agent, Claude Code, OpenCode, OpenHands).
-- Community NVFP4 quant is about 21 GB. Neither fits an 8.3 GB laptop or a
-  10.1 GB phone; "runs on a laptop" holds only for quants on high-memory
-  machines. Active parameters are not the memory footprint; total weights are.
-- Terminal Bench 2.1 score 85.3 is vendor-reported (mini-swe-agent 2.4.6 +
-  Claude Code 2.1.332). NVIDIA's table compares only open models and puts
+- Community quants: NVFP4 about 20.95 GB, smallest GGUF found (Q2_K)
+  17.91 GB (Hugging Face file metadata, checked Dec 27, 2026). None fits
+  an 8.3 GB laptop or a 10.1 GB phone; "runs on a laptop" holds only for
+  quants on high-memory machines. Active parameters are not the memory
+  footprint; total weights are.
+- Terminal Bench 2.1 score 85.3 is vendor-reported (harness listed as
+  mini-swe-agent 2.4.6 / Claude Code 2.1.332; the card does not say which
+  produced this score). NVIDIA's table compares only open models and puts
   Qwen4 35B-A3B at 85.7 on that row. No Claude model is in the table, so the
   viral "beats Opus 5 (84.6)" claim is cross-harness and unverified.
 - NOCA: experimental research toolkit, Apache-2.0, no model bundled (bring
@@ -41,7 +44,9 @@ Patterns only; all code here is original. Nothing was downloaded or installed.
 
 ## Proof
 
-- `windows/tests/open-agent-guard.test.ts` (8 tests).
+- `windows/tests/open-agent-guard.test.ts` (hostile-review tests included:
+  approval replay through the registry, future-dated observation, replay
+  of a confirmed step, claim-as-evidence, false "beats" arithmetic).
 - `scripts/app-qa/open-agent-guard.mjs` desktop + mobile screenshots.
 - Device UNVERIFIED; no release triggered. Real computer-use execution stays
   behind the granted-apps hands lane; this guard is the cage it must obey.
