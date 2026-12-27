@@ -37,7 +37,7 @@ import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isRecapRequest, formatRecap } from './kevo-recap';
 import { isRepeatRequest, lastAssistantReply } from './kevo-repeat';
 import { isStatusRequest, statusReply } from './kevo-status';
-import { guardKevoActionCall, kevoTurnForHistory } from './kevo-action-guard';
+import { guardKevoActionCall, kevoSelfRepeatVerdict, kevoTurnForHistory } from './kevo-action-guard';
 import { UndoStack } from './kevo-undo';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
@@ -117,6 +117,15 @@ import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from '
 import { isTimerLeftRequest, formatTimersLeft, type RunningTimer } from './kevo-timer-left';
 import { parseConversionRequest } from './kevo-unit-convert';
 import { parseNoteInsert, formatNoteInsertReply, type NoteInsertRequest, type NoteInsertResult } from './kevo-note-insert';
+
+// Dictated text that doubled inside itself on a deterministic fast path
+// (shopping/todo/note/clipboard/reminder/remember parsers) is refused
+// before anything is saved — same verdict and reply as the action guard
+// seam in kevo-action-guard. Empty extracted text keeps each parser's
+// own reply, exactly as the guard seam leaves empty arguments alone.
+const REPEATED_FAST_PATH_REPLY = 'That came through twice, sir, so I have not saved it. Say it once more and I will.';
+const kevoFastPathRepeated = (extracted: string): boolean =>
+  Boolean(extracted.trim()) && !kevoSelfRepeatVerdict(extracted).ok;
 
 export type JarvisAskAiResult =
   | string
@@ -636,6 +645,9 @@ export class JarvisVoiceAgent {
     if (remMatch && remMatch[1]) {
       const fact = remMatch[1].trim().replace(/[.!?]+$/, '');
       if (fact && !/^(?:what|who|where|when|why|how)\b/i.test(fact)) {
+        if (kevoFastPathRepeated(fact)) {
+          return done('remember_fact', REPEATED_FAST_PATH_REPLY, { status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' });
+        }
         if (this.context.rememberFact) {
           this.context.rememberFact(fact).catch(() => {});
         } else {
@@ -738,6 +750,9 @@ export class JarvisVoiceAgent {
       // "remind me in an hour" (no message) is a reminder too, with a plain message.
       const about = /remind me in .*? to (.+)$/.exec(lower)?.[1]
         ?? (/\bremind me in\b/.test(lower) && !/\btimer\b/.test(lower) ? 'Reminder' : undefined);
+      if (about && about !== 'Reminder' && kevoFastPathRepeated(about)) {
+        return done('create_reminder', REPEATED_FAST_PATH_REPLY, { status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' });
+      }
       // "set a timer for 30 minutes for the laundry": the second "for" names
       // it. A trailing length ("for five minutes") is not a name.
       const nameMatch = about ? null : /^.*\bfor\s+(?:the\s+)?([a-z][a-z ]*)$/.exec(lower);
@@ -1273,6 +1288,16 @@ export class JarvisVoiceAgent {
         };
       }
       if (message && (!timeWord || parsed)) {
+        if (kevoFastPathRepeated(message)) {
+          return {
+            handled: true,
+            actionName: 'create_reminder',
+            speechReply: REPEATED_FAST_PATH_REPLY,
+            status: 'failure',
+            verified: false,
+            reason: 'REPEATED_TYPED_TEXT',
+          };
+        }
         const tomorrow = Boolean(tomorrowRemMatch) || /\btomorrow\b/i.test(clockRemMatch![0].slice(0, clockRemMatch![0].toLowerCase().indexOf(' to ')));
         let triggerAt: number;
         let when: string;
@@ -1310,6 +1335,16 @@ export class JarvisVoiceAgent {
         // for that time. A time with no message still asks, below.
         const after = duration ? null : parseMessageThenTime(remText);
         if (after) {
+          if (kevoFastPathRepeated(after.message)) {
+            return {
+              handled: true,
+              actionName: 'create_reminder',
+              speechReply: REPEATED_FAST_PATH_REPLY,
+              status: 'failure',
+              verified: false,
+              reason: 'REPEATED_TYPED_TEXT',
+            };
+          }
           const parsed = after.clock ? parseTimeOfDay(after.clock) : null;
           let triggerAt: number;
           let when: string;
@@ -1351,6 +1386,16 @@ export class JarvisVoiceAgent {
         const delayMs = duration ? duration.ms : 60000;
         const triggerAt = this.now() + delayMs;
         const cleanMsg = remText.replace(/\s+(?:in|after|for)\s+\d+\s*(?:seconds?|minutes?|hours?)$/i, '').trim();
+        if (kevoFastPathRepeated(cleanMsg || remText)) {
+          return {
+            handled: true,
+            actionName: 'create_reminder',
+            speechReply: REPEATED_FAST_PATH_REPLY,
+            status: 'failure',
+            verified: false,
+            reason: 'REPEATED_TYPED_TEXT',
+          };
+        }
         if (!this.context.dryRun) {
           if (this.context.createReminder) {
             await this.context.createReminder(cleanMsg || remText, triggerAt);
@@ -1424,6 +1469,9 @@ export class JarvisVoiceAgent {
     const addShopMatch = /^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?(?:shopping|grocery)\s+list$/i.exec(shopText);
     if (addShopMatch) {
       const item = addShopMatch[1].trim();
+      if (kevoFastPathRepeated(item)) {
+        return { handled: true, actionName: 'add_to_shopping_list', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
+      }
       if (this.context.dryRun) {
         return { handled: true, actionName: 'add_to_shopping_list', speechReply: `Added ${item} to your shopping list.`, status: 'success', verified: true };
       }
@@ -1567,6 +1615,9 @@ export class JarvisVoiceAgent {
       || /^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?tasks$/i.exec(shopText);
     if (addTodoMatch) {
       const task = addTodoMatch[1].trim();
+      if (kevoFastPathRepeated(task)) {
+        return { handled: true, actionName: 'todo_add', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
+      }
       if (this.context.dryRun) {
         return { handled: true, actionName: 'todo_add', speechReply: `Added ${task} to your to-do list.`, status: 'success', verified: true };
       }
@@ -2642,6 +2693,9 @@ export class JarvisVoiceAgent {
     const clipboardReq = parseClipboardRequest(lower);
     if (clipboardReq) {
       if (clipboardReq.kind === 'write') {
+        if (kevoFastPathRepeated(clipboardReq.text)) {
+          return { handled: true, actionName: 'clipboard_copy', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
+        }
         const res = await writeClipboard(clipboardReq.text);
         if (res.ok) return { handled: true, actionName: 'clipboard_copy', speechReply: 'Copied to the clipboard, sir.', status: 'success', verified: true };
         return { handled: true, actionName: 'clipboard_copy', speechReply: `${formatClipboardFailure(res.reason)}, sir.`, status: 'failure', verified: false };
@@ -2748,6 +2802,9 @@ export class JarvisVoiceAgent {
       const noteContent = text
         .replace(/^(?:(?:take|make|write) a note|note that|note down|write this down)(?::|\s+that|\s+saying)?\s*/i, '')
         .trim();
+      if (noteContent && kevoFastPathRepeated(noteContent)) {
+        return { handled: true, actionName: 'take_note', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
+      }
       if (noteContent && (this.context.saveQuickNote || this.context.dryRun)) {
         try {
           if (!this.context.dryRun) {
