@@ -214,3 +214,137 @@ export function renderKitText(state: ReadinessState, freeGb: number, todayIso: s
   lines.push('', 'Nothing here was downloaded by AnF; install each piece yourself and prove it in airplane mode.');
   return lines.join('\n');
 }
+
+// House library: a separate home Wi-Fi serving Wikipedia, books, movies
+// and a local AI from one always-on computer and a big drive — the
+// "own internet" pattern. It is a local library, not an internet: no
+// messaging, no reach outside the house, and it dies with the power.
+// This planner sizes it honestly against the drive and RAM the user
+// actually has, names the traps (default passwords, one drive with no
+// backup, a hostname phones cannot resolve by magic), and ends with an
+// unplug test. AnF installs and downloads nothing.
+
+export interface LanService {
+  id: string;
+  title: string;
+  role: string;
+  /** Suggested local port (defaults moved to dodge collisions); homepage links host:port. */
+  port: number;
+  minRamGb: number;
+}
+
+export const LAN_SERVICES: LanService[] = [
+  { id: 'homepage', title: 'Homepage', role: 'One page linking every service, so nobody memorises ports.', port: 3001, minRamGb: 0.25 },
+  { id: 'knowledge', title: 'Offline Wikipedia (Kiwix)', role: 'The encyclopedia served to every phone and laptop on the house Wi-Fi.', port: 8081, minRamGb: 0.5 },
+  { id: 'books', title: 'Books (Calibre-Web)', role: 'Your own and public-domain books, readable in any browser on the LAN.', port: 8083, minRamGb: 0.5 },
+  { id: 'movies', title: 'Movies (Jellyfin)', role: 'Your own or licensed media streamed inside the house; direct play is light, transcoding is the heavy part.', port: 8096, minRamGb: 1 },
+  { id: 'ai', title: 'Local AI chat', role: 'A model on the house computer answering with no internet; size is set by RAM, below.', port: 8080, minRamGb: 2 },
+];
+
+export interface HouseLibraryInput {
+  driveGb: number;
+  ramGb: number;
+  /** A spare router/access point for a separate SSID, vs the main router. */
+  separateRouter: boolean;
+}
+
+export interface HouseLibraryPlan {
+  tier: KnowledgeTier | null;
+  aiClass: string;
+  services: { service: LanService; fits: boolean; note: string }[];
+  blockers: string[];
+  warnings: string[];
+  unplugTest: string[];
+  headline: string;
+}
+
+export function planHouseLibrary(input: HouseLibraryInput): HouseLibraryPlan {
+  const drive = Number.isFinite(input.driveGb) && input.driveGb > 0 ? input.driveGb : 0;
+  const ram = Number.isFinite(input.ramGb) && input.ramGb > 0 ? input.ramGb : 0;
+  // Wikipedia refresh downloads the whole new file before the old one
+  // can go, so the tier must fit twice over, with room left for books,
+  // movies and model weights: tier <= (drive - 20 GB reserve) / 2.
+  const budget = Math.max(0, (drive - 20) / 2);
+  const tier = KNOWLEDGE_TIERS.find((t) => t.gb <= budget) ?? null;
+  // RAM is cumulative: OS reserve plus every service at once, and only
+  // what is left can hold a model. Per-service checks alone would claim
+  // the whole stack fits a machine that cannot run it together.
+  const OS_RESERVE_GB = 1.5;
+  const stackGb = OS_RESERVE_GB + LAN_SERVICES
+    .filter((x) => x.id !== 'ai').reduce((sum, x) => sum + x.minRamGb, 0);
+  const modelGb = ram - stackGb;
+  const aiClass = modelGb >= 16
+    ? '20B-class model (about 16 GB for the model alone) fits beside the stack'
+    : modelGb >= 3.5
+      ? '4B-class model fits beside the stack; 20B-class needs about 16 GB for the model alone and does not'
+      : modelGb >= 1.2
+        ? '1B-class model only beside the stack; expect short, simple answers'
+        : 'no local AI fits beside the stack on this RAM — serve the library without it';
+  const services = LAN_SERVICES.map((service) => {
+    if (service.id === 'knowledge' && !tier) {
+      return { service, fits: false, note: 'No Wikipedia tier fits this drive with headroom kept.' };
+    }
+    if (service.id === 'ai') {
+      const fits = modelGb >= 1.2;
+      return { service, fits, note: aiClass };
+    }
+    const fits = ram >= stackGb;
+    return { service, fits, note: fits
+      ? `Runs on the house computer, reachable at its LAN address, suggested port ${service.port}.`
+      : `The stack together needs about ${stackGb} GB RAM including the OS; this machine has ${ram}.` };
+  });
+  const blockers: string[] = [];
+  if (!tier) blockers.push('Drive too small for even the smallest Wikipedia tier with headroom — free space or use a bigger drive.');
+  if (ram < stackGb) blockers.push(`Under about ${stackGb} GB RAM cannot serve the stack together; use a stronger always-on computer.`);
+  const warnings = [
+    'Change every default password before anyone joins the Wi-Fi — book servers ship with a well-known admin login, and anyone on the SSID who knows it owns the library.',
+    'Power is the real switch: router, computer and drive all need mains. No company can turn it off, but a blackout can; a small UPS is what makes it outage-proof.',
+    'One drive is one point of failure: if it dies, the whole library dies. Keep a second copy of anything you cannot re-download.',
+    'Range is the house, realistically one floor per access point. It reaches nobody outside — no messaging, calls or email; keep the mesh pillar for people.',
+    'A friendly hostname (like library.home) does not come free with a stock router: phones cannot edit hosts files, so either run your own local DNS or teach people the numeric address and port.',
+    'Movies and books are only as legal as their source: owned, licensed or public-domain files belong here; the server software being free does not license the content.',
+    'The Wikipedia file is a snapshot that ages; refreshing means downloading the whole new file while online — the tier above is sized to fit twice so the swap has room, and books/movies/model weights share what is left.',
+  ];
+  if (!input.separateRouter) {
+    warnings.push('On the main router this shares fate with your normal Wi-Fi: an ISP-router reboot or replacement takes the library with it. A cheap spare router as its own SSID, WAN unplugged, is the resilient shape.');
+  }
+  const unplugTest = [
+    'Join a phone to the house-library Wi-Fi.',
+    'Unplug the internet (WAN) cable only — leave power on.',
+    'Open the homepage from the phone, then Wikipedia, a book, a movie, and ask the AI one question.',
+    'Whatever fails was secretly depending on the internet; fix that piece, not the whole stack.',
+    'Plug the WAN back in and note the date; re-run this test after every change.',
+  ];
+  const readyCount = services.filter((s) => s.fits).length;
+  const headline = blockers.length
+    ? `Not yet: ${blockers[0]}`
+    : `${readyCount}/${services.length} services fit this drive and RAM` +
+      (tier ? ` · Wikipedia: ${tier.label} (${tier.gb} GB)` : '') +
+      ` · AI: ${aiClass}.`;
+  return { tier, aiClass, services, blockers, warnings, unplugTest, headline };
+}
+
+export function renderHouseLibraryText(input: HouseLibraryInput): string {
+  const plan = planHouseLibrary(input);
+  const lines = [
+    'HOUSE LIBRARY PLAN (own Wi-Fi, no internet needed)',
+    plan.headline,
+    '',
+    `Drive: ${Number.isFinite(input.driveGb) && input.driveGb > 0 ? input.driveGb : 0} GB · RAM: ${Number.isFinite(input.ramGb) && input.ramGb > 0 ? input.ramGb : 0} GB · separate router: ${input.separateRouter ? 'yes' : 'no'}`,
+    '',
+    'Services:',
+  ];
+  for (const { service, fits, note } of plan.services) {
+    lines.push(`${fits ? '[fits]' : '[no]'} ${service.title} (port ${service.port}) — ${service.role}`, `    ${note}`);
+  }
+  if (plan.blockers.length) {
+    lines.push('', 'Blockers:');
+    for (const b of plan.blockers) lines.push(`- ${b}`);
+  }
+  lines.push('', 'Traps to design out:');
+  for (const w of plan.warnings) lines.push(`- ${w}`);
+  lines.push('', 'Unplug test (the proof):');
+  plan.unplugTest.forEach((step, i) => lines.push(`${i + 1}. ${step}`));
+  lines.push('', 'AnF installs and downloads nothing; you set up each service yourself and prove it with the unplug test.');
+  return lines.join('\n');
+}
