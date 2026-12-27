@@ -88,16 +88,14 @@ describe('Supoclip Native AI Video Clipper & Subtitle Engine', () => {
   });
 });
 
-describe('AppFlowy Workspace & Relational Grid Database Native Integration', () => {
+describe('Local board (AppFlowy-style, not connected)', () => {
   beforeEach(() => {
     mockStorage.clear();
   });
 
-  test('AppFlowyManager loads initial default database', () => {
+  test('board starts empty — no example cards seeded as real work', () => {
     const manager = new AppFlowyManager();
-    const cards = manager.getCards();
-    assert.ok(cards.length >= 2);
-    assert.ok(cards.some(c => c.status === 'done'));
+    assert.deepEqual(manager.getCards(), []);
   });
 
   test('AppFlowyManager adds, moves, and deletes cards', () => {
@@ -129,6 +127,7 @@ describe('AppFlowy Workspace & Relational Grid Database Native Integration', () 
 
   test('AppFlowyManager exports clean markdown table representation', () => {
     const manager = new AppFlowyManager();
+    manager.addCard({ title: 'Cap screen recording', priority: 'high', status: 'todo', tags: [] });
     const md = manager.exportMarkdownTable();
     assert.ok(md.includes('| Title | Status | Priority | Due Date | Tags |'));
     assert.ok(md.includes('| --- | --- | --- | --- | --- |'));
@@ -151,8 +150,9 @@ describe('Cal.com (Cal.diy) Scheduling Desk Native Integration', () => {
     assert.ok(slots.every(s => s.available === true));
   });
 
-  test('CalDeskManager books appointment and marks slot unavailable', () => {
+  test('CalDeskManager books appointment and marks slot unavailable', async () => {
     const cal = new CalDeskManager();
+    await cal.ready();
     // A week ahead: the fixed '2026-11-20' failed on 19 Nov 2026.
     const testDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const res = cal.bookAppointment({
@@ -187,8 +187,9 @@ describe('Cal.com (Cal.diy) Scheduling Desk Native Integration', () => {
     assert.ok(conflict.error?.includes('already booked'));
   });
 
-  test('CalDeskManager generates valid .ics iCalendar file content', () => {
+  test('CalDeskManager generates valid .ics iCalendar file content', async () => {
     const cal = new CalDeskManager();
+    await cal.ready();
     // Fresh desks start empty (no starter appointment), so book one to export.
     const booked = cal.bookAppointment({
       title: 'Quarterly Security Audit',
