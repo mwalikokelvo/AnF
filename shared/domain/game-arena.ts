@@ -171,7 +171,7 @@ export function levelFromJson(json: string): GameConfig {
 export function sanitizeName(name: unknown, fallback = 'Player'): string {
   const clean = String(name ?? '')
     .replace(/[`*_~#\[\]()<>|\\]/g, '')
-    .replace(/[^@-^_\u007f]/g, ' ')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/\s+/g, ' ').trim().slice(0, 24);
   return clean || fallback;
 }
