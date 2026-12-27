@@ -1,5 +1,20 @@
 from agent_anatomy import AgentRun, demo_run, render_html
-import pytest
+try:
+    import pytest
+except ImportError:  # plain-assert runner on VMs without pytest
+    class _Pytest:
+        @staticmethod
+        def raises(exc):
+            import contextlib
+            @contextlib.contextmanager
+            def cm():
+                try:
+                    yield
+                except exc:
+                    return
+                raise AssertionError(f"{exc} not raised")
+            return cm()
+    pytest = _Pytest()
 
 def test_demo_goal_met_and_chips():
     r = demo_run()
@@ -22,3 +37,9 @@ def test_html_shows_goal_loop_memory():
     h = render_html(demo_run())
     for s in ("Agent = model + harness", "umbrella", "Reason", "Observe", "Memory so far"):
         assert s in h
+
+
+def test_html_mobile_viewport_and_goal_validation():
+    assert "viewport" in render_html(demo_run())
+    with pytest.raises(ValueError):
+        AgentRun("  ")
