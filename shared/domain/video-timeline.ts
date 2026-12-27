@@ -13,7 +13,10 @@
 // Sound rule (owner, Dec 24/26): every exported video has sound. A timeline
 // containing a silent clip is refused unless the user declares the ambient/
 // foley track, which is then mixed in and labelled in the file metadata and
-// on the receipt. Silent export is never produced.
+// on the receipt. Silent export is never produced. The native gate measures
+// actual audio level (ffmpeg volumedetect) per trimmed segment and on the
+// rendered file: a silent AAC track or a silent trim is refused, and the
+// receipt states the measured mean/max level against the named threshold.
 
 export type CaptionMode = 'burned' | 'sidecar' | 'both' | 'none';
 export type AspectMode = 'landscape' | 'vertical' | 'square';
@@ -69,10 +72,48 @@ export const ASPECT_SIZE: Record<AspectMode, { width: number; height: number; la
   square: { width: 960, height: 960, label: '1:1 square 960x960' },
 };
 
+/** Export size caps, enforced from File.size before any bytes are read. */
+export const MAX_CLIP_BYTES = 64_000_000;
+export const MAX_TOTAL_BYTES = 128_000_000;
+/** Sound gate: measured level must beat both, or the export is refused. */
+export const SOUND_GATE_MIN_MEAN_DB = -60;
+export const SOUND_GATE_MIN_MAX_DB = -50;
+/** Containers accepted; playlists (HLS/concat) are never clips. */
+export const ALLOWED_CLIP_EXTENSIONS = [
+  'mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi', 'mpg', 'mpeg', 'ts', 'm2ts', 'ogv', 'wmv',
+] as const;
+
+export function clipExtensionAllowed(name: string): boolean {
+  const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
+  return (ALLOWED_CLIP_EXTENSIONS as readonly string[]).includes(ext);
+}
+
+/** Size/format gate from declared sizes only — call before reading bytes. */
+export function checkClipSizes(files: { name: string; size: number }[]): void {
+  for (const file of files) {
+    if (!clipExtensionAllowed(file.name)) {
+      throw new Error(`"${file.name}" is not an accepted video container (${ALLOWED_CLIP_EXTENSIONS.join(', ')}). Playlists are refused — they can point at other files.`);
+    }
+    if (!(file.size > 0) || file.size > MAX_CLIP_BYTES) {
+      throw new Error(`"${file.name}" is ${(file.size / 1_000_000).toFixed(1)} MB; clips must be under 64 MB in this build. Refused before reading it.`);
+    }
+  }
+  const total = files.reduce((sum, f) => sum + f.size, 0);
+  if (total > MAX_TOTAL_BYTES) {
+    throw new Error(`Clips total ${(total / 1_000_000).toFixed(1)} MB; the cap is 128 MB in this build. Refused before reading them.`);
+  }
+}
+
+/** Measured-level sound gate, shared wording with the native side. */
+export function soundGatePasses(meanDb: number | null, maxDb: number | null): boolean {
+  return meanDb !== null && maxDb !== null
+    && meanDb > SOUND_GATE_MIN_MEAN_DB && maxDb > SOUND_GATE_MIN_MAX_DB;
+}
+
 export const HONESTY_LINES = [
   'Real edits: cuts, reorder, trim, speed, captions, colour, title overlay, aspect framing, audio mix/duck.',
   'Not done here: generative pixel edits — nothing invents, removes or repaints picture content.',
-  'Every export has sound: silent clips are refused unless the declared ambient/foley track is added and labelled.',
+  `Every export has measured sound: audio level is measured with volumedetect and must beat mean ${SOUND_GATE_MIN_MEAN_DB} dB / max ${SOUND_GATE_MIN_MAX_DB} dB, or the export is refused and deleted. Silent clips (including a silent AAC track or silent trim) are refused unless the declared ambient/foley track is added and labelled.`,
   'Export runs the local FFmpeg binary. If it is missing, AnF says so and exports nothing — never a fake file.',
 ];
 
@@ -163,7 +204,13 @@ export function applyCommand(project: VideoProject, raw: string): { project: Vid
   if ((m = text.match(/^remove\s+(?:clip\s+)?(\d+)$/i))) {
     itemAt(next, Number(m[1]));
     const [gone] = next.items.splice(Number(m[1]) - 1, 1);
-    return { project: next, message: `Removed "${clipOf(next, gone).name}" from the timeline.` };
+    const name = clipOf(next, gone).name;
+    // A removed clip leaves the project entirely when nothing else uses
+    // it: it is never sent, probed or staged at export.
+    if (!next.items.some((i) => i.clipId === gone.clipId)) {
+      next.clips = next.clips.filter((c) => c.id !== gone.clipId);
+    }
+    return { project: next, message: `Removed "${name}" from the timeline.` };
   }
   if ((m = text.match(/^caption\s+([\d.]+)\s+([\d.]+)\s+(.+)$/i))) {
     const start = Number(m[1]); const end = Number(m[2]);
@@ -283,14 +330,42 @@ export function planExport(project: VideoProject): ExportPlan {
     segments, totalDurationSec: cursor, width: size.width, height: size.height,
     aspectLabel: size.label,
     captions: [...project.captions].sort((a, b) => a.startSec - b.startSec),
-    captionMode: project.captionMode, colour: { ...project.colour }, title: project.title,
+    // 'both'/'burned'/'sidecar' only when captions actually exist.
+    captionMode: project.captions.length ? project.captionMode : 'none',
+    colour: { ...project.colour }, title: project.title,
     audioMode,
     audioLabel: audioMode === 'declared-ambient'
       ? `declared ambient/foley track mixed in${project.duckAmbient ? ', ducked under clip audio' : ''} (labelled in file metadata)`
       : audioMode === 'probe-required'
-        ? 'clip audio checked by the native probe at export; silence is refused'
-        : 'original clip audio',
+        ? `clip audio level measured at export (volumedetect, mean > ${SOUND_GATE_MIN_MEAN_DB} dB and max > ${SOUND_GATE_MIN_MAX_DB} dB); silence is refused`
+        : `original clip audio, level measured at export (mean > ${SOUND_GATE_MIN_MEAN_DB} dB, max > ${SOUND_GATE_MIN_MAX_DB} dB)`,
     honesty: HONESTY_LINES,
+  };
+}
+
+/**
+ * The clips an export actually sends: only those the timeline uses, in
+ * first-use order, with segment source indexes remapped onto the payload.
+ * A removed clip is excluded even if a stale record lingers.
+ */
+export function exportPayload(project: VideoProject, plan: ExportPlan): {
+  clips: TimelineClip[];
+  segments: { sourceIndex: number; trimStartSec: number; trimEndSec: number | null; speed: number }[];
+} {
+  const clips: TimelineClip[] = [];
+  const payloadIndex = new Map<string, number>();
+  for (const seg of plan.segments) {
+    if (!payloadIndex.has(seg.clipId)) {
+      payloadIndex.set(seg.clipId, clips.length);
+      clips.push(project.clips.find((c) => c.id === seg.clipId)!);
+    }
+  }
+  return {
+    clips,
+    segments: plan.segments.map((s) => ({
+      sourceIndex: payloadIndex.get(s.clipId)!,
+      trimStartSec: s.trimStartSec, trimEndSec: s.trimEndSec, speed: s.speed,
+    })),
   };
 }
 
@@ -315,6 +390,9 @@ export interface ExportReceipt {
   height: number;
   audioPresent: boolean;
   audioLabel: string;
+  /** Measured volumedetect level of the rendered file; null = unmeasured. */
+  audioMeanVolumeDb: number | null;
+  audioMaxVolumeDb: number | null;
   sizeBytes: number;
   sha256: string;
   captionMode: CaptionMode;
@@ -328,7 +406,11 @@ export function formatReceipt(receipt: ExportReceipt): string {
     `Order: ${receipt.segmentOrder.join(' → ')}`,
     `Duration: ${receipt.durationSec.toFixed(2)}s · ${receipt.width}x${receipt.height}`,
     `Audio: ${receipt.audioPresent ? 'present' : 'MISSING'} — ${receipt.audioLabel}`,
-    `Captions: ${receipt.captionMode}${receipt.sidecarPath ? ` · sidecar ${receipt.sidecarPath}` : ''}`,
+    receipt.audioMeanVolumeDb !== null && receipt.audioMaxVolumeDb !== null
+      ? `Measured audio level: mean ${receipt.audioMeanVolumeDb.toFixed(1)} dB, max ${receipt.audioMaxVolumeDb.toFixed(1)} dB (gate: mean > ${SOUND_GATE_MIN_MEAN_DB} dB, max > ${SOUND_GATE_MIN_MAX_DB} dB)`
+      : 'Measured audio level: not measured — this receipt does not prove sound.',
+    `Captions: ${receipt.captionMode}${receipt.sidecarPath ? ` · sidecar ${receipt.sidecarPath}` : ''}` +
+      (receipt.captionMode === 'both' && !receipt.sidecarPath ? ' (sidecar missing — not actually both)' : ''),
     `Thumbnail: ${receipt.thumbnailPath ?? 'none'}`,
     `Size: ${receipt.sizeBytes} bytes · SHA-256 ${receipt.sha256}`,
     ...HONESTY_LINES,

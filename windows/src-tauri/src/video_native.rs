@@ -3,17 +3,22 @@
 //! re-validated here; filter graphs are built in this file, never accepted
 //! from the webview, and user paths never enter a shell.
 //!
-//! Sound rule: every export has sound. A segment whose source has no audio
-//! stream is refused unless the declared ambient/foley track is on, in which
-//! case the track is mixed in (optionally ducked under clip audio) and
-//! labelled in the file metadata and the receipt. The finished file is
-//! probed again and deleted rather than delivered if audio is missing.
+//! Sound rule: every export has measured sound. Audio level is measured
+//! with ffmpeg volumedetect on each trimmed segment and on the rendered
+//! file; it must beat mean -60 dB and max -50 dB or the export is refused
+//! (a silent AAC track or a silent trim included) and any rendered file
+//! deleted. A segment whose source has no audio stream is refused unless
+//! the declared ambient/foley track is on, in which case the track is
+//! mixed in (optionally ducked under clip audio) and labelled in the file
+//! metadata and the receipt, which states the measured level.
 //! If the FFmpeg binary is missing, status/export say so plainly and no
 //! file is produced — never a fake export.
 
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 #[cfg(not(target_os = "linux"))]
 use tauri::Manager;
@@ -22,12 +27,75 @@ const MAX_CLIPS: usize = 12;
 const MAX_CLIP_BYTES: usize = 64_000_000;
 const MAX_TOTAL_BYTES: usize = 128_000_000;
 const MAX_EXPORT_SEC: f64 = 600.0;
+/// Sound gate thresholds (volumedetect): measured level must beat both.
+const SOUND_GATE_MIN_MEAN_DB: f64 = -60.0;
+const SOUND_GATE_MIN_MAX_DB: f64 = -50.0;
+/// `-fs` output cap; a file at the cap was truncated, never a receipt.
+const MAX_OUTPUT_BYTES: u64 = 268_435_456;
+/// Demuxers allowed for clip inputs. Playlists (hls/concat/dash) are
+/// absent on purpose: they can point ffmpeg at other local files.
+const ALLOWED_DEMUXERS: &str = "mov,matroska,webm,avi,mpeg,mpegts,ogg,asf";
+const ALLOWED_EXTENSIONS: &[&str] = &[
+    "mp4", "mov", "mkv", "webm", "m4v", "avi", "mpg", "mpeg", "ts", "m2ts", "ogv", "wmv",
+];
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Set by video_export_cancel; bounded runners poll it and kill ffmpeg.
+static EXPORT_CANCELLED: AtomicBool = AtomicBool::new(false);
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fn cancelled() -> bool {
+    EXPORT_CANCELLED.load(Ordering::SeqCst)
+}
+
+#[derive(Debug, Clone)]
 pub struct VideoClipInput {
     pub name: String,
     pub bytes: Vec<u8>,
+}
+
+/// Wire form: base64 (~1.33x) instead of a JSON number array (~4x).
+/// The encoded length is capped before any decoding happens.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoClipWire {
+    pub name: String,
+    pub bytes_base64: String,
+}
+
+fn base64_decode(text: &str) -> Result<Vec<u8>, String> {
+    fn value(byte: u8) -> Result<u32, String> {
+        match byte {
+            b'A'..=b'Z' => Ok(u32::from(byte - b'A')),
+            b'a'..=b'z' => Ok(u32::from(byte - b'a') + 26),
+            b'0'..=b'9' => Ok(u32::from(byte - b'0') + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err("Clip data was not valid base64.".into()),
+        }
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() % 4 != 0 {
+        return Err("Clip data was not valid base64.".into());
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for chunk in bytes.chunks_exact(4) {
+        let pad = chunk.iter().filter(|b| **b == b'=').count();
+        if pad > 2 || (pad > 0 && chunk[..4 - pad].contains(&b'=')) {
+            return Err("Clip data was not valid base64.".into());
+        }
+        let mut acc: u32 = 0;
+        for (i, byte) in chunk.iter().enumerate() {
+            let v = if *byte == b'=' { 0 } else { value(*byte)? };
+            acc |= v << (18 - 6 * i);
+        }
+        out.push((acc >> 16) as u8);
+        if pad < 2 {
+            out.push((acc >> 8) as u8);
+        }
+        if pad < 1 {
+            out.push(acc as u8);
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -47,8 +115,7 @@ pub struct VideoCaptionInput {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct VideoExportRequest {
     pub clips: Vec<VideoClipInput>,
     pub segments: Vec<VideoSegmentInput>,
@@ -76,6 +143,9 @@ pub struct VideoExportReceipt {
     pub height: u32,
     pub audio_present: bool,
     pub audio_label: String,
+    /// Measured volumedetect level of the rendered file.
+    pub audio_mean_volume_db: Option<f64>,
+    pub audio_max_volume_db: Option<f64>,
     pub size_bytes: u64,
     pub sha256: String,
     pub caption_mode: String,
@@ -105,6 +175,20 @@ fn validate(req: &VideoExportRequest) -> Result<(u32, u32), String> {
     }
     if req.segments.is_empty() || req.segments.len() > MAX_CLIPS {
         return Err("The timeline needs between 1 and 12 segments.".into());
+    }
+    if req.clips.iter().any(|c| {
+        let ext = c
+            .name
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        !c.name.contains('.') || !ALLOWED_EXTENSIONS.contains(&ext.as_str())
+    }) {
+        return Err(
+            "Clips must be plain video containers (mp4, mov, mkv, webm, …).              Playlists are refused — they can point at other files."
+                .into(),
+        );
     }
     let total: usize = req.clips.iter().map(|c| c.bytes.len()).sum();
     if req.clips.iter().any(|c| c.bytes.is_empty() || c.bytes.len() > MAX_CLIP_BYTES)
@@ -156,6 +240,8 @@ struct Probe {
     height: u32,
     has_video: bool,
     has_audio: bool,
+    /// Demuxer names from the `Input #0, mov,mp4,…` line.
+    format: String,
 }
 
 /// Parse `ffmpeg -i` stderr. The bundled runtime ships ffmpeg without
@@ -164,6 +250,9 @@ fn parse_probe(stderr: &str) -> Probe {
     let mut probe = Probe::default();
     for line in stderr.lines() {
         let line = line.trim();
+        if let Some(rest) = line.strip_prefix("Input #0, ") {
+            probe.format = rest.split(", from").next().unwrap_or("").trim().to_string();
+        }
         if let Some(rest) = line.strip_prefix("Duration:") {
             let stamp = rest.split(',').next().unwrap_or("").trim();
             let parts: Vec<&str> = stamp.split(':').collect();
@@ -196,18 +285,141 @@ fn parse_probe(stderr: &str) -> Probe {
     probe
 }
 
-fn probe_file(exe: &Path, path: &Path) -> Result<Probe, String> {
-    let out = Command::new(exe)
-        .args(["-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-i"])
-        .arg(path)
+/// Run ffmpeg capturing stderr, bounded by `timeout` and cancellable
+/// through EXPORT_CANCELLED. Returns (success, stderr text).
+fn run_capture(mut command: Command, timeout: Duration, what: &str) -> Result<(bool, String), String> {
+    command
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command
+        .spawn()
         .map_err(|_| "FFmpeg could not start.".to_string())?;
-    // ffmpeg -i with no output exits non-zero; the probe text is on stderr.
-    Ok(parse_probe(&String::from_utf8_lossy(&out.stderr)))
+    let mut pipe = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = pipe.as_mut() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let started = Instant::now();
+    loop {
+        if cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            return Err(format!("{what} cancelled."));
+        }
+        if started.elapsed() > timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            return Err(format!("{what} exceeded its time limit and was stopped."));
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let buf = reader.join().unwrap_or_default();
+                return Ok((status.success(), String::from_utf8_lossy(&buf).to_string()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(format!("FFmpeg stopped unexpectedly during {what}."));
+            }
+        }
+    }
 }
 
-fn run_bounded(mut command: Command, what: &str) -> Result<(), String> {
+fn input_command(exe: &Path, path: &Path) -> Command {
+    let mut command = Command::new(exe);
+    command
+        .args([
+            "-nostdin",
+            "-hide_banner",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            ALLOWED_DEMUXERS,
+            "-i",
+        ])
+        .arg(path);
+    command
+}
+
+fn probe_file(exe: &Path, path: &Path) -> Result<Probe, String> {
+    // ffmpeg -i with no output exits non-zero; the probe text is on stderr.
+    let (_, stderr) = run_capture(input_command(exe, path), PROBE_TIMEOUT, "Clip probe")?;
+    let probe = parse_probe(&stderr);
+    // Second layer under -format_whitelist: a playlist demuxer (hls,
+    // concat, dash) or an unknown container is refused by name.
+    let formats: Vec<&str> = probe.format.split(',').collect();
+    let allowed = ["mov", "mp4", "m4a", "matroska", "webm", "avi", "mpeg", "mpegts", "ogg", "asf"];
+    if formats.iter().any(|f| matches!(*f, "hls" | "concat" | "dash"))
+        || !formats.iter().any(|f| allowed.contains(f))
+    {
+        return Err(
+            "Refused: that file is a playlist or an unsupported container.              Playlists can point at other local files, so only plain video containers are accepted."
+                .into(),
+        );
+    }
+    Ok(probe)
+}
+
+/// Parse volumedetect output: (mean dB, max dB). Silence reads -91 dB.
+fn parse_volume_detect(stderr: &str) -> Option<(f64, f64)> {
+    let mut mean = None;
+    let mut max = None;
+    for line in stderr.lines() {
+        if let Some(rest) = line.split("mean_volume:").nth(1) {
+            mean = rest.trim().trim_end_matches("dB").trim().parse::<f64>().ok();
+        }
+        if let Some(rest) = line.split("max_volume:").nth(1) {
+            max = rest.trim().trim_end_matches("dB").trim().parse::<f64>().ok();
+        }
+    }
+    match (mean, max) {
+        (Some(m), Some(x)) => Some((m, x)),
+        _ => None,
+    }
+}
+
+fn sound_gate_passes(mean_db: f64, max_db: f64) -> bool {
+    mean_db > SOUND_GATE_MIN_MEAN_DB && max_db > SOUND_GATE_MIN_MAX_DB
+}
+
+/// Measure actual audio level, optionally only a trimmed region.
+fn measure_audio_level(
+    exe: &Path,
+    path: &Path,
+    region: Option<(f64, f64)>,
+) -> Result<(f64, f64), String> {
+    let mut command = Command::new(exe);
+    command.args(["-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-format_whitelist", ALLOWED_DEMUXERS]);
+    if let Some((start, duration)) = region {
+        command
+            .arg("-ss")
+            .arg(format!("{start:.3}"))
+            .arg("-t")
+            .arg(format!("{duration:.3}"));
+    }
+    command
+        .arg("-i")
+        .arg(path)
+        .args(["-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-"]);
+    let (_, stderr) = run_capture(command, PROBE_TIMEOUT, "Audio level measurement")?;
+    parse_volume_detect(&stderr)
+        .ok_or_else(|| "Audio level could not be measured; export refused rather than assumed.".to_string())
+}
+
+fn run_bounded(mut command: Command, what: &str, timeout: Duration) -> Result<(), String> {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -219,10 +431,15 @@ fn run_bounded(mut command: Command, what: &str) -> Result<(), String> {
         .map_err(|_| format!("FFmpeg could not start for {what}."))?;
     let started = Instant::now();
     loop {
-        if started.elapsed() > Duration::from_secs(300) {
+        if cancelled() {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!("{what} exceeded the five-minute processing limit."));
+            return Err(format!("{what} cancelled."));
+        }
+        if started.elapsed() > timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("{what} exceeded its processing time limit."));
         }
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -304,6 +521,18 @@ fn filter_escape(path: &Path) -> String {
         .replace('\'', "\\'")
 }
 
+/// Title overlay filter. expansion=none: the title is literal text,
+/// never drawtext %{...} expansion.
+fn drawtext_filter(video_label: &str, font: &Path, width: u32) -> String {
+    format!(
+        "[{video_label}]drawtext=fontfile='{}':textfile=title.txt:expansion=none:fontcolor=white:\
+         fontsize={}:box=1:boxcolor=black@0.55:boxborderw=12:\
+         x=(w-text_w)/2:y=h-text_h-90:enable='lt(t,4)'[vtitle]",
+        filter_escape(font),
+        (width / 28).max(24)
+    )
+}
+
 fn execute(
     exe: &Path,
     req: &VideoExportRequest,
@@ -328,11 +557,20 @@ fn execute_in(
     width: u32,
     height: u32,
 ) -> Result<VideoExportReceipt, String> {
-    // Stage clip bytes; probe each source once.
-    let mut clip_paths = Vec::new();
-    let mut probes = Vec::new();
-    for (i, clip) in req.clips.iter().enumerate() {
-        let path = job.join(format!("clip-{i}.input"));
+    // Stage and probe only clips the timeline actually uses. A removed
+    // or otherwise unreferenced clip is never staged, probed or sent on.
+    let mut staged_of: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let mut clip_paths: Vec<PathBuf> = Vec::new();
+    let mut probes: Vec<Probe> = Vec::new();
+    for seg in &req.segments {
+        if staged_of.contains_key(&seg.source_index) {
+            continue;
+        }
+        if cancelled() {
+            return Err("Video export cancelled.".into());
+        }
+        let clip = &req.clips[seg.source_index];
+        let path = job.join(format!("clip-{}.input", clip_paths.len()));
         std::fs::write(&path, &clip.bytes).map_err(|e| e.to_string())?;
         let probe = probe_file(exe, &path)?;
         if !probe.has_video || probe.duration_sec <= 0.0 {
@@ -341,14 +579,16 @@ fn execute_in(
                 clip.name
             ));
         }
+        staged_of.insert(seg.source_index, clip_paths.len());
         clip_paths.push(path);
         probes.push(probe);
     }
+    let probe_of = |seg: &VideoSegmentInput| &probes[staged_of[&seg.source_index]];
 
     // Sound gate + planned duration, from probed truth.
     let mut total = 0.0;
     for seg in &req.segments {
-        let probe = &probes[seg.source_index];
+        let probe = probe_of(seg);
         if !probe.has_audio && !req.ambient {
             return Err(format!(
                 "Refused: \"{}\" has no sound, and every export must have sound. \
@@ -364,6 +604,22 @@ fn execute_in(
             ));
         }
         total += (end - seg.trim_start_sec) / seg.speed;
+        // Measured sound gate per trimmed segment: an audio stream that
+        // is actually silent (silent AAC track, silent trim region) is
+        // refused unless the declared ambient track covers it.
+        if probe.has_audio && !req.ambient {
+            let (mean_db, max_db) = measure_audio_level(
+                exe,
+                &clip_paths[staged_of[&seg.source_index]],
+                Some((seg.trim_start_sec, end - seg.trim_start_sec)),
+            )?;
+            if !sound_gate_passes(mean_db, max_db) {
+                return Err(format!(
+                    "Refused: \"{}\" measures silent in the trimmed region                      (mean {mean_db:.1} dB, max {max_db:.1} dB; gate mean > {SOUND_GATE_MIN_MEAN_DB:.0} dB,                      max > {SOUND_GATE_MIN_MAX_DB:.0} dB), and every export must have sound.                      Turn the declared ambient/foley track on or choose a part with sound.",
+                    req.clips[seg.source_index].name
+                ));
+            }
+        }
     }
     if total <= 0.0 || total > MAX_EXPORT_SEC {
         return Err("Export must be between a moment and 10 minutes.".into());
@@ -372,7 +628,7 @@ fn execute_in(
     // Filter graph, built here from validated numbers only.
     let mut graph: Vec<String> = Vec::new();
     for (i, seg) in req.segments.iter().enumerate() {
-        let probe = &probes[seg.source_index];
+        let probe = probe_of(seg);
         let end = seg.trim_end_sec.unwrap_or(probe.duration_sec);
         graph.push(format!(
             "[{i}:v]trim=start={:.3}:end={:.3},setpts=(PTS-STARTPTS)/{:.4},\
@@ -408,8 +664,14 @@ fn execute_in(
         req.segments.len()
     ));
 
+    // 'both' only when captions exist (and, below, the sidecar is written).
+    let effective_caption_mode = if req.captions.is_empty() {
+        "none"
+    } else {
+        req.caption_mode.as_str()
+    };
     let mut video_label = "vcat".to_string();
-    if matches!(req.caption_mode.as_str(), "burned" | "both") && !req.captions.is_empty() {
+    if matches!(effective_caption_mode, "burned" | "both") {
         std::fs::write(job.join("captions.srt"), build_srt(&req.captions))
             .map_err(|e| e.to_string())?;
         graph.push(
@@ -424,13 +686,7 @@ fn execute_in(
             "No system font was found for the title overlay; clear the title or install a font.",
         )?;
         std::fs::write(job.join("title.txt"), req.title.trim()).map_err(|e| e.to_string())?;
-        graph.push(format!(
-            "[{video_label}]drawtext=fontfile='{}':textfile=title.txt:fontcolor=white:\
-             fontsize={}:box=1:boxcolor=black@0.55:boxborderw=12:\
-             x=(w-text_w)/2:y=h-text_h-90:enable='lt(t,4)'[vtitle]",
-            filter_escape(&font),
-            (width / 28).max(24)
-        ));
+        graph.push(drawtext_filter(&video_label, &font, width));
         video_label = "vtitle".to_string();
     }
 
@@ -469,11 +725,15 @@ fn execute_in(
             "error",
             "-protocol_whitelist",
             "file",
+            "-format_whitelist",
+            ALLOWED_DEMUXERS,
             "-threads",
             "2",
         ]);
     for seg in &req.segments {
-        command.arg("-i").arg(&clip_paths[seg.source_index]);
+        command
+            .arg("-i")
+            .arg(&clip_paths[staged_of[&seg.source_index]]);
     }
     command
         .arg("-filter_complex")
@@ -488,31 +748,56 @@ fn execute_in(
         .arg(format!(
             "comment=Edited locally in AnF (cuts/reorder/trim/speed/captions/colour; no generative pixel edits). Audio: {audio_label_text}."
         ))
-        .args(["-fs", "268435456", "-n"])
+        .args(["-fs", MAX_OUTPUT_BYTES.to_string().as_str(), "-n"])
         .arg(&output);
-    if let Err(e) = run_bounded(command, "Video export") {
+    if let Err(e) = run_bounded(command, "Video export", Duration::from_secs(300)) {
         let _ = std::fs::remove_file(&output);
         return Err(e);
     }
 
-    // Receipt from probing the finished file, never from the plan.
+    // Receipt from probing and measuring the finished file, never the plan.
+    // A truncated render (-fs cap, short duration, wrong dimensions) or a
+    // measured-silent file is a failure, deleted — never a receipt.
     let probe = probe_file(exe, &output)?;
     let size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
-    if !probe.has_audio || !probe.has_video || size == 0 {
+    let duration_tolerance = (total * 0.1).max(1.0);
+    if !probe.has_audio
+        || !probe.has_video
+        || size == 0
+        || size >= MAX_OUTPUT_BYTES - 1024
+        || probe.width != width
+        || probe.height != height
+        || (probe.duration_sec - total).abs() > duration_tolerance
+    {
         let _ = std::fs::remove_file(&output);
-        return Err(
-            "Export refused after rendering: the file did not carry both picture and sound, so it was deleted."
-                .into(),
-        );
+        return Err(format!(
+            "Export failed after rendering: the file was incomplete or truncated              ({:.2}s {}x{} against a planned {total:.2}s {width}x{height}), so it was deleted.",
+            probe.duration_sec, probe.width, probe.height
+        ));
+    }
+    let (mean_db, max_db) = match measure_audio_level(exe, &output, None) {
+        Ok(level) => level,
+        Err(e) => {
+            let _ = std::fs::remove_file(&output);
+            return Err(e);
+        }
+    };
+    if !sound_gate_passes(mean_db, max_db) {
+        let _ = std::fs::remove_file(&output);
+        return Err(format!(
+            "Export refused after rendering: measured audio is silent              (mean {mean_db:.1} dB, max {max_db:.1} dB; gate mean > {SOUND_GATE_MIN_MEAN_DB:.0} dB,              max > {SOUND_GATE_MIN_MAX_DB:.0} dB), so the file was deleted."
+        ));
     }
     let bytes = std::fs::read(&output).map_err(|e| e.to_string())?;
     let sha256 = crate::hashing::sha256_hex(&bytes);
 
-    let sidecar_path = if matches!(req.caption_mode.as_str(), "sidecar" | "both")
-        && !req.captions.is_empty()
-    {
+    // 'both' is claimed only when the sidecar was actually written.
+    let sidecar_path = if matches!(effective_caption_mode, "sidecar" | "both") {
         let sidecar = dir.join(format!("AnF-video-{key}.srt"));
-        std::fs::write(&sidecar, build_srt(&req.captions)).map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::write(&sidecar, build_srt(&req.captions)) {
+            let _ = std::fs::remove_file(&output);
+            return Err(format!("Caption sidecar could not be written ({e}); export deleted rather than claimed as both."));
+        }
         Some(sidecar.to_string_lossy().to_string())
     } else {
         None
@@ -527,7 +812,8 @@ fn execute_in(
         .arg(&output)
         .args(["-frames:v", "1", "-q:v", "3", "-n"])
         .arg(&thumbnail);
-    let thumbnail_path = if run_bounded(thumb_cmd, "Thumbnail").is_ok() && thumbnail.is_file() {
+    let thumbnail_path =
+        if run_bounded(thumb_cmd, "Thumbnail", PROBE_TIMEOUT).is_ok() && thumbnail.is_file() {
         Some(thumbnail.to_string_lossy().to_string())
     } else {
         None
@@ -542,9 +828,11 @@ fn execute_in(
         height: probe.height,
         audio_present: probe.has_audio,
         audio_label: audio_label_text.to_string(),
+        audio_mean_volume_db: Some(mean_db),
+        audio_max_volume_db: Some(max_db),
         size_bytes: size,
         sha256,
-        caption_mode: req.caption_mode.clone(),
+        caption_mode: effective_caption_mode.to_string(),
         segment_order: req
             .segments
             .iter()
@@ -615,11 +903,64 @@ pub fn video_ffmpeg_status(app: tauri::AppHandle) -> VideoFfmpegStatus {
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoExportWireRequest {
+    pub clips: Vec<VideoClipWire>,
+    pub segments: Vec<VideoSegmentInput>,
+    pub captions: Vec<VideoCaptionInput>,
+    pub caption_mode: String,
+    pub aspect: String,
+    pub brightness: f64,
+    pub contrast: f64,
+    pub saturation: f64,
+    pub ambient: bool,
+    pub duck_ambient: bool,
+    pub title: String,
+}
+
+impl VideoExportWireRequest {
+    fn decode(self) -> Result<VideoExportRequest, String> {
+        // Encoded-length cap enforced before decoding any clip.
+        let max_encoded = MAX_CLIP_BYTES.div_ceil(3) * 4;
+        let mut clips = Vec::with_capacity(self.clips.len());
+        for clip in self.clips {
+            if clip.bytes_base64.len() > max_encoded {
+                return Err("Clips must each be under 64 MB and 128 MB in total for this build.".into());
+            }
+            clips.push(VideoClipInput {
+                name: clip.name,
+                bytes: base64_decode(&clip.bytes_base64)?,
+            });
+        }
+        Ok(VideoExportRequest {
+            clips,
+            segments: self.segments,
+            captions: self.captions,
+            caption_mode: self.caption_mode,
+            aspect: self.aspect,
+            brightness: self.brightness,
+            contrast: self.contrast,
+            saturation: self.saturation,
+            ambient: self.ambient,
+            duck_ambient: self.duck_ambient,
+            title: self.title,
+        })
+    }
+}
+
+#[tauri::command]
+pub fn video_export_cancel() {
+    EXPORT_CANCELLED.store(true, Ordering::SeqCst);
+}
+
 #[tauri::command]
 pub async fn video_export(
     app: tauri::AppHandle,
-    request: VideoExportRequest,
+    request: VideoExportWireRequest,
 ) -> Result<VideoExportReceipt, String> {
+    EXPORT_CANCELLED.store(false, Ordering::SeqCst);
+    let request = request.decode()?;
     validate(&request)?;
     let exe = executable(&app)?;
     let dir = crate::settings::local_dir().join("documents/video-exports");
@@ -756,6 +1097,12 @@ mod tests {
         assert!((receipt.duration_sec - 2.5).abs() < 0.35, "{}", receipt.duration_sec);
         assert_eq!((receipt.width, receipt.height), (1280, 720));
         assert!(receipt.audio_present);
+        // Measured level on the receipt, beating the named gate.
+        assert!(sound_gate_passes(
+            receipt.audio_mean_volume_db.unwrap(),
+            receipt.audio_max_volume_db.unwrap()
+        ));
+        assert_eq!(receipt.caption_mode, "both");
         eprintln!("RECEIPT {receipt:?}");
         assert_eq!(receipt.segment_order, vec!["blue.mp4", "red.mp4"]);
         assert!(receipt.size_bytes > 10_000);
@@ -797,4 +1144,100 @@ mod tests {
         assert_eq!((receipt.width, receipt.height), (720, 1280));
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn volume_detect_parse_and_gate_thresholds() {
+        let silent = "[Parsed_volumedetect_0 @ 0x0] mean_volume: -91.0 dB\n\
+                      [Parsed_volumedetect_0 @ 0x0] max_volume: -91.0 dB";
+        assert_eq!(parse_volume_detect(silent), Some((-91.0, -91.0)));
+        assert!(!sound_gate_passes(-91.0, -91.0));
+        // Declared ambient measured on this toolchain: mean -50.1, max -37.2.
+        assert!(sound_gate_passes(-50.1, -37.2));
+        assert!(!sound_gate_passes(-61.0, -10.0));
+        assert!(!sound_gate_passes(-20.0, -51.0));
+        assert_eq!(parse_volume_detect("no levels here"), None);
+    }
+
+    #[test]
+    fn playlist_and_base64_and_title_literal_guards() {
+        // Playlist names are refused in validation before any probing.
+        let mut req = request(vec![VideoClipInput {
+            name: "evil.m3u8".into(),
+            bytes: vec![1, 2, 3],
+        }]);
+        req.segments = vec![seg(0, 0.0, None, 1.0)];
+        assert!(validate(&req).unwrap_err().contains("Playlists are refused"));
+        // Probe format line names the demuxer.
+        let probe = parse_probe("Input #0, hls, from 'evil.m3u8':\n  Duration: 00:00:02.00");
+        assert_eq!(probe.format, "hls");
+        // Base64 wire form round-trips and rejects junk.
+        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(base64_decode("aGk=").unwrap(), b"hi");
+        assert!(base64_decode("not!base64").is_err());
+        assert!(base64_decode("abc").is_err());
+        // Title is literal: expansion disabled in the filter.
+        let filter = drawtext_filter("vcat", Path::new("/fonts/DejaVuSans-Bold.ttf"), 1280);
+        assert!(filter.contains("expansion=none"), "{filter}");
+        assert!(filter.contains("textfile=title.txt"), "{filter}");
+    }
+
+    fn silent_aac_fixture(exe: &Path, dir: &Path, name: &str) -> Vec<u8> {
+        let path = dir.join(name);
+        let status = Command::new(exe)
+            .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("color=green:size=320x240:rate=30:duration=2")
+            .args(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000", "-t", "2"])
+            .args(["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(status.success(), "silent aac fixture");
+        std::fs::read(&path).unwrap()
+    }
+
+    #[test]
+    fn silent_aac_track_refused_by_measured_gate() {
+        let Some(exe) = ffmpeg() else { return };
+        let dir = std::env::temp_dir().join(format!("anf-video-silent-aac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // An AAC track exists but measures silent: stream presence is not sound.
+        let silent = silent_aac_fixture(&exe, &dir, "silent-aac.mp4");
+        let mut req = request(vec![VideoClipInput { name: "silent-aac.mp4".into(), bytes: silent }]);
+        req.segments = vec![seg(0, 0.0, Some(1.5), 1.0)];
+        let refused = execute(&exe, &req, &dir.join("out")).unwrap_err();
+        assert!(refused.contains("measures silent"), "{refused}");
+        assert!(refused.contains("dB"), "{refused}");
+        // Declared ambient covers it, and the rendered level is measured.
+        req.ambient = true;
+        let receipt = execute(&exe, &req, &dir.join("out")).unwrap();
+        assert!(sound_gate_passes(
+            receipt.audio_mean_volume_db.unwrap(),
+            receipt.audio_max_volume_db.unwrap()
+        ));
+        // No captions: caption mode is none, never a hollow "both".
+        assert_eq!(receipt.caption_mode, "none");
+        assert!(receipt.sidecar_path.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreferenced_clip_is_never_staged_or_probed() {
+        let Some(exe) = ffmpeg() else { return };
+        let dir = std::env::temp_dir().join(format!("anf-video-removed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone = fixture(&exe, &dir, "tone.mp4", "red", Some(440));
+        // Garbage bytes in an unreferenced (removed) clip must not matter:
+        // it is not staged or probed. Title expansion text stays literal.
+        let mut req = request(vec![
+            VideoClipInput { name: "tone.mp4".into(), bytes: tone },
+            VideoClipInput { name: "removed.mp4".into(), bytes: vec![0u8; 64] },
+        ]);
+        req.segments = vec![seg(0, 0.0, Some(1.0), 1.0)];
+        req.title = "%{localtime} literal".into();
+        let receipt = execute(&exe, &req, &dir.join("out")).unwrap();
+        assert_eq!(receipt.segment_order, vec!["tone.mp4"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }

@@ -33,7 +33,7 @@ try {
         video_export: () => ({
           path: '/fixture/AnF-video-proof.mp4', sidecarPath: '/fixture/AnF-video-proof.srt',
           thumbnailPath: '/fixture/AnF-video-proof.jpg', durationSec: 2.5, width: 720, height: 1280,
-          audioPresent: true, audioLabel: 'original clip audio', sizeBytes: 123456,
+          audioPresent: true, audioLabel: 'original clip audio', audioMeanVolumeDb: -23.4, audioMaxVolumeDb: -3.1, sizeBytes: 123456,
           sha256: 'a'.repeat(64), captionMode: 'both', segmentOrder: ['blue.mp4', 'red.mp4'],
         }),
       };

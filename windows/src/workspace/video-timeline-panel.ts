@@ -8,9 +8,20 @@
 import { invoke } from '@tauri-apps/api/core';
 import { h } from '../views/dom';
 import {
-  HONESTY_LINES, addClip, applyCommand, buildSrt, emptyProject, formatReceipt,
-  planExport, totalDurationSec, type ExportReceipt, type VideoProject,
+  HONESTY_LINES, addClip, applyCommand, buildSrt, checkClipSizes, emptyProject,
+  exportPayload, formatReceipt, planExport, totalDurationSec,
+  type ExportReceipt, type VideoProject,
 } from '../../../shared/domain/video-timeline';
+
+/** Base64 in chunks: ~1.33x the bytes over IPC instead of a JSON number
+ *  array at ~4x. The native side caps the encoded length before decoding. */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
 
 interface FfmpegStatus { available: boolean; detail: string }
 
@@ -98,6 +109,16 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
     try {
       const result = applyCommand(project, command);
       project = result.project;
+      // Files for clips no longer in the project are dropped, not kept
+      // around to be sent or probed later.
+      for (const id of [...files.keys()]) {
+        if (!project.clips.some((c) => c.id === id)) {
+          files.delete(id);
+          const url = urls.get(id);
+          if (url) URL.revokeObjectURL(url);
+          urls.delete(id);
+        }
+      }
       say(result.message);
       renderList();
     } catch (error) {
@@ -110,7 +131,16 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
     'aria-label': 'Add video clips you own',
   }) as HTMLInputElement;
   fileInput.addEventListener('change', async () => {
-    for (const file of [...(fileInput.files ?? [])]) {
+    const chosen = [...(fileInput.files ?? [])];
+    try {
+      // Format + size caps from File.size, before reading or probing bytes.
+      checkClipSizes(chosen.map((f) => ({ name: f.name, size: f.size })));
+    } catch (error) {
+      say(error instanceof Error ? error.message : String(error));
+      fileInput.value = '';
+      return;
+    }
+    for (const file of chosen) {
       const id = `clip-${++seq}`;
       files.set(id, file);
       const url = URL.createObjectURL(file);
@@ -151,21 +181,26 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
       return;
     }
     exportBtn.disabled = true;
+    cancelBtn.hidden = false;
     say('Exporting locally…');
     try {
-      const clips = [];
-      for (const clip of project.clips) {
+      // Only clips the timeline uses are sent; removed clips are excluded.
+      const payload = exportPayload(project, plan);
+      const used = payload.clips.map((clip) => {
         const file = files.get(clip.id);
         if (!file) throw new Error(`"${clip.name}" is no longer available; add it again.`);
-        clips.push({ name: clip.name, bytes: [...new Uint8Array(await file.arrayBuffer())] });
+        return { clip, file };
+      });
+      // Caps enforced from File.size before a single byte is read.
+      checkClipSizes(used.map(({ file }) => ({ name: file.name, size: file.size })));
+      const clips = [];
+      for (const { clip, file } of used) {
+        clips.push({ name: clip.name, bytesBase64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) });
       }
       const result = await invoke<ExportReceipt>('video_export', {
         request: {
           clips,
-          segments: plan.segments.map((s) => ({
-            sourceIndex: s.sourceIndex, trimStartSec: s.trimStartSec,
-            trimEndSec: s.trimEndSec, speed: s.speed,
-          })),
+          segments: payload.segments,
           captions: plan.captions, captionMode: plan.captionMode,
           aspect: project.aspect, brightness: plan.colour.brightness,
           contrast: plan.colour.contrast, saturation: plan.colour.saturation,
@@ -180,7 +215,16 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
       say(`Export did not happen: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       exportBtn.disabled = false;
+      cancelBtn.hidden = true;
     }
+  });
+
+  const cancelBtn = h('button', {
+    type: 'button', class: 'video-timeline-cancel', text: 'Cancel export', hidden: true,
+  }) as HTMLButtonElement;
+  cancelBtn.addEventListener('click', () => {
+    say('Cancelling export…');
+    void invoke('video_export_cancel').catch(() => {});
   });
 
   const sidecarBtn = h('button', { type: 'button', text: 'Download caption sidecar (.srt)' }) as HTMLButtonElement;
@@ -208,6 +252,6 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
     h('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' }, fileInput),
     video, overlay, list,
     h('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' }, commandInput, commandBtn),
-    h('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' }, exportBtn, sidecarBtn),
+    h('div', { class: 'row', style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' }, exportBtn, cancelBtn, sidecarBtn),
     message, receipt);
 }
