@@ -107,15 +107,21 @@ function kindOf(line: string): DeadlineKind | null {
   return null;
 }
 
-function parseTime(line: string): string | null {
-  const ampm = line.match(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i);
-  if (ampm) {
-    let hour = Number(ampm[1]) % 12;
-    if (/^p/i.test(ampm[3])) hour += 12;
-    return `${pad(hour)}:${ampm[2] ?? '00'}`;
+function parseTime(line: string): { time: string | null; flag?: string } {
+  // Recognize invalid numeric clocks too; do not fall back to a valid-looking substring.
+  const matches = [...line.matchAll(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])|\b(\d{1,2}):(\d{2})\b/gi)];
+  if (!matches.length) return { time: null };
+  if (matches.length > 1) return { time: null, flag: 'multiple times on the line — time unresolved' };
+  const m = matches[0];
+  if (m[1]) {
+    const hour = Number(m[1]), min = Number(m[2] ?? '00');
+    if (hour < 1 || hour > 12 || min > 59) return { time: null, flag: 'invalid clock time — time unresolved' };
+    return { time: `${pad(hour % 12 + (/^p/i.test(m[3]) ? 12 : 0))}:${pad(min)}` };
   }
-  const h24 = line.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
-  return h24 ? `${pad(Number(h24[1]))}:${h24[2]}` : null;
+  const hour = Number(m[4]), min = Number(m[5]);
+  return hour <= 23 && min <= 59
+    ? { time: `${pad(hour)}:${pad(min)}` }
+    : { time: null, flag: 'invalid clock time — time unresolved' };
 }
 
 interface FoundDate {
@@ -243,7 +249,11 @@ export function mapSyllabus(input: SyllabusInput): DeadlineBook {
     if (line.length < 4) continue;
     const kind = kindOf(line);
     const dates = findDates(line, input);
-    const time = parseTime(line);
+    const parsedTime = parseTime(line);
+    // A line containing several dates is ambiguous as a whole. Never copy one clock to every date.
+    const timeFlag = dates.length > 1 && (parsedTime.time || parsedTime.flag)
+      ? 'multiple dates on a timed line — time unresolved' : parsedTime.flag;
+    const time = timeFlag ? null : parsedTime.time;
     if (!dates.length) {
       if (kind && kind !== 'reading') {
         const id = hashId(`${line}|undated`);
@@ -252,7 +262,7 @@ export function mapSyllabus(input: SyllabusInput): DeadlineBook {
         proposals.push({
           id, title: titleOf(line, '', kind), kind, date: null, time,
           sourceLine: line, confidence: 'low', yearInferred: false,
-          flags: ['no date on the line — add one before approving'], status: 'pending',
+          flags: ['no date on the line — add one before approving', ...(timeFlag ? [timeFlag] : [])], status: 'pending',
         });
       }
       continue;
@@ -263,6 +273,7 @@ export function mapSyllabus(input: SyllabusInput): DeadlineBook {
       seen.add(id);
       const flags = [...found.flags];
       let confidence = found.confidence;
+      if (timeFlag) { flags.push(timeFlag); confidence = 'low'; }
       if (!kind) { flags.push('dated line with no deadline word'); if (confidence === 'high') confidence = 'medium'; }
       if (found.date && input.semesterStart && found.date < input.semesterStart) flags.push('before the semester start given');
       if (found.date && input.semesterEnd && found.date > input.semesterEnd) flags.push('after the semester end given');
@@ -275,6 +286,21 @@ export function mapSyllabus(input: SyllabusInput): DeadlineBook {
   }
   proposals.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.title.localeCompare(b.title));
   return { proposals };
+}
+
+// A draft is not durable state. Only rows explicitly approved are stored.
+export function approvedBook(book: DeadlineBook): DeadlineBook {
+  return { proposals: book.proposals.filter(p => p.status === 'approved') };
+}
+
+// Re-map does not revoke approval or discard a hand-corrected date.
+export function mergeMappedBook(previous: DeadlineBook, mapped: DeadlineBook): DeadlineBook {
+  const byId = new Map(previous.proposals.map(p => [p.id, p]));
+  const ids = new Set(mapped.proposals.map(p => p.id));
+  return { proposals: [
+    ...mapped.proposals.map(p => byId.get(p.id) ?? p),
+    ...previous.proposals.filter(p => p.status === 'approved' && !ids.has(p.id)),
+  ] };
 }
 
 export interface DecisionResult {
@@ -374,7 +400,7 @@ export function approvedDeadlines(
     const week = semesterStart && p.date >= semesterStart
       ? Math.floor(dayDiff(semesterStart, p.date) / 7) + 1 : null;
     const clustered = approved.filter((q) => Math.abs(dayDiff(p.date, q.date)) <= 7).length >= 3;
-    return { ...p, week, daysFromToday: days, overdue: days < 0, clustered };
+    return { ...p, time: p.time && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : null, week, daysFromToday: days, overdue: days < 0, clustered };
   });
 }
 

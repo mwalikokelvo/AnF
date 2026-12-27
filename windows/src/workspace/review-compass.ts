@@ -80,19 +80,18 @@ export class CompassSession {
   }
 }
 
-export function compassToMarkdown(quarterLabel: string, rows: CompassReveal[]): string {
+export function compassToMarkdown(quarterLabel: string, rows: CompassReveal[], legacyUndated = false): string {
   const line = (r: CompassReveal) =>
     `- ${r.area.label}: ${r.fresh}/10` +
-    (r.previous === null ? ' (first scoring)' :
+    (r.previous === null ? ' (no previous-quarter score)' :
       ` (was ${r.previous}/10, ${r.delta! > 0 ? '+' : ''}${r.delta})`);
   return `# Quarterly compass · ${quarterLabel.trim() || 'this quarter'}\n\n` +
-    `Scored fresh before last quarter was shown.\n\n${rows.map(line).join('\n')}\n`;
+    `${rows.some(r => r.previous !== null) ? 'Scored fresh before last quarter was shown.' : 'Scored fresh; no dated scores for last quarter.'}\n\n${legacyUndated ? 'Older undated scores are retained but cannot identify last quarter.\n\n' : ''}${rows.map(line).join('\n')}\n`;
 }
 
 // --- Goal hierarchy: annual parents monthly, monthly parents weekly.
 // Periods: annual "2027", monthly "2027-03", weekly "2027-W10" (the week
-// must start inside its parent month — checked by the caller-supplied
-// weekStart "2027-03-08" when present, else by year only).
+// must start inside its parent month, derived from its real ISO week).
 export type GoalLevel = 'annual' | 'monthly' | 'weekly';
 export interface Goal {
   id: string; title: string; level: GoalLevel; period: string;
@@ -134,8 +133,10 @@ export function validateGoalTree(goals: Goal[]): string[] {
     if (g.level === 'weekly' && PERIOD_RE.weekly.test(g.period)) {
       // Containment is derived from the ISO week itself, so the panel path
       // (which supplies no weekStart) is checked exactly like the API path.
-      const start = g.weekStart ?? isoWeekMonday(g.period);
-      if (!start.startsWith(parent.period + '-'))
+      const start = isoWeekMonday(g.period);
+      if (!start) errors.push(`Weekly goal "${g.title}" (${g.period}) is not a real ISO week.`);
+      else if (g.weekStart && g.weekStart !== start) errors.push(`Weekly goal "${g.title}" specifies a start that does not match ${g.period} (${start}).`);
+      if (start && !start.startsWith(parent.period + '-'))
         errors.push(`Weekly goal "${g.title}" (${g.period}, starts ${start}) is outside its monthly parent (${parent.period}).`);
     }
   }
@@ -163,13 +164,20 @@ export function goalTreeLines(goals: Goal[]): string[] {
   return lines;
 }
 
-/** Monday (YYYY-MM-DD) of an ISO week period like "2027-W10". */
-export function isoWeekMonday(period: string): string {
+/** Monday of a real ISO week, or null when that week does not exist. */
+export function isoWeekMonday(period: string): string | null {
+  if (!PERIOD_RE.weekly.test(period)) return null;
   const [year, week] = period.split('-W').map(Number);
-  const jan4 = new Date(Date.UTC(year, 0, 4)); // Jan 4 is always in week 1
-  const monday = new Date(jan4);
-  monday.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7) + (week - 1) * 7);
-  return monday.toISOString().slice(0, 10);
+  const firstMonday = (y: number) => {
+    const jan4 = new Date(0);
+    jan4.setUTCFullYear(y, 0, 4);
+    jan4.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7));
+    return jan4;
+  };
+  const monday = firstMonday(year);
+  monday.setUTCDate(monday.getUTCDate() + (week - 1) * 7);
+  if (monday >= firstMonday(year + 1)) return null;
+  return monday.toISOString().split('T')[0];
 }
 
 // Compass scores are stored BY QUARTER: re-scoring in the same quarter
@@ -178,10 +186,11 @@ export type CompassStore = Record<string, CompassScores>; // "2026-Q4" -> scores
 export function quarterLabel(date = new Date()): string {
   return `${date.getFullYear()}-Q${Math.floor(date.getMonth() / 3) + 1}`;
 }
-/** Latest stored quarter strictly before `current` — the sealed baseline. */
+/** Only the actual immediately preceding quarter is a comparison baseline. */
 export function compassBaseline(store: CompassStore, current: string): CompassScores {
-  const prior = Object.keys(store).filter((q) => q < current).sort();
-  return prior.length ? { ...store[prior[prior.length - 1]] } : {};
+  const [year, quarter] = current.split('-Q').map(Number);
+  const previous = quarter === 1 ? `${year - 1}-Q4` : `${year}-Q${quarter - 1}`;
+  return { ...store[previous] };
 }
 export function recordCompassScores(store: CompassStore, quarter: string, scores: CompassScores): CompassStore {
   return { ...store, [quarter]: { ...scores } };
