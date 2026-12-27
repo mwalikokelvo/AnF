@@ -44,6 +44,21 @@ export function createOfflineJourneysPanel() {
       : 'No articles yet. Paste guides you own (first aid, water, knots) or save pages before an outage; big Wikipedia packs stay in the planner above.';
   };
   libSearch.addEventListener('input', renderLibrary);
+  const libFile = h('input', {type: 'file', accept: '.txt,.md,.markdown,text/plain',
+    'aria-label': 'Import a text or markdown file into the offline library'});
+  libFile.addEventListener('change', async () => {
+    const file = libFile.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const r = addArticle(state.library, {
+        title: file.name.replace(/\.(txt|md|markdown)$/i, ''),
+        body: text, source: 'imported file'}, today());
+      state.library = r.library; persist(); renderLibrary();
+      libOut.textContent = r.note;
+    } catch (e) { libOut.textContent = (e as Error).message; }
+    libFile.value = '';
+  });
   const libAdd = h('button', {type: 'button', text: 'Save to offline library',
     onclick: () => {
       try {
@@ -103,6 +118,24 @@ export function createOfflineJourneysPanel() {
       h('span', {text: `${pack.label} (~${pack.estGb} GB est.) — ${pack.note}`}), done));
   }
   mapFree.addEventListener('input', renderMaps);
+  const placeName = h('input', {type: 'text', placeholder: 'Saved place (home, clinic, hall…)',
+    'aria-label': 'Saved place name'});
+  const placeNote = h('input', {type: 'text', placeholder: 'Note (address, landmark, hours)',
+    'aria-label': 'Saved place note'});
+  const placeList = h('div', {class: 'offline-maps-places'});
+  const renderPlaces = () => {
+    placeList.replaceChildren(...state.places.map((pl) =>
+      h('p', {class: 'hint', text: `${pl.name}${pl.note ? ' — ' + pl.note : ''}`})));
+  };
+  const placeAdd = h('button', {type: 'button', class: 'secondary',
+    text: 'Save place offline', onclick: () => {
+      const name = placeName.value.trim();
+      if (!name) return;
+      state.places = [...state.places.filter((pl) => pl.name !== name),
+        {name, note: placeNote.value.trim(), packId: state.mapPacks[0] ?? ''}];
+      persist(); renderPlaces(); placeName.value = ''; placeNote.value = '';
+    }});
+  renderPlaces();
   renderMaps();
 
   // 4. Translate
@@ -177,12 +210,13 @@ export function createOfflineJourneysPanel() {
     h('h3', {text: 'Use it offline — the five journeys'}),
     h('h4', {text: '1 · Offline library (browse + search in-app)'}),
     libTitle, libTags, libBody,
-    h('div', {class: 'row'}, libAdd), libSearch, libOut, libList,
+    h('div', {class: 'row'}, libAdd, libFile), libSearch, libOut, libList,
     h('h4', {text: '2 · On-device AI (verify the phone brain)'}),
     h('label', {}, 'Model downloaded on this device ', aiModel),
     h('label', {}, 'It answered in airplane mode ', aiAnswered), aiOut,
     h('h4', {text: '3 · Offline maps (region packs)'}),
     h('label', {}, 'Space for map packs (GB) ', mapFree), mapRows, mapOut,
+    placeName, placeNote, h('div', {class: 'row'}, placeAdd), placeList,
     h('h4', {text: '4 · Offline translate (Spanish ⇄ English)'}),
     trInput, trDir, h('div', {class: 'row'}, trBtn), trOut,
     h('h4', {text: '5 · No-signal mesh messaging (store & forward)'}),
