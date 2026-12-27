@@ -166,3 +166,116 @@ describe('file sync journey', () => {
     assert.equal(parseFileManifest('nope').errors.length, 1);
   });
 });
+
+import {
+  backupQueue, breakEvenPlan, countExchange, mediaKinds,
+  memoriesOnThisDay, migrationPlan, parseBaseHashes, queryLogStats,
+  sanitizeDnsLists, versionTrashPlan,
+} from '../src/workspace/self-host-journeys.js';
+
+describe('gap-fill journeys (Dec 27 hostile audit)', () => {
+  test('break-even: months, and never when power beats subscription', () => {
+    const even = breakEvenPlan(150, 10, 1.46);
+    assert.equal(even.months, 18);
+    const never = breakEvenPlan(150, 1, 1.46);
+    assert.equal(never.months, null);
+    assert.match(never.verdict, /Never breaks even/);
+    assert.throws(() => breakEvenPlan(-1, 10, 1));
+  });
+  test('backup queue: pending, confirmed, freeable only when confirmed', () => {
+    const items = parsePhotoManifest([
+      'a.jpg,4,2026-12-20,Family,AAA',
+      'a-copy.jpg,4,2026-12-20,Family,aaa',
+      'b.jpg,6,2026-12-21,Family,bbb',
+      'c.jpg,2,2026-12-22,Family,',
+    ].join('\n')).items;
+    const q = backupQueue(items, ['aaa']);
+    assert.equal(q.confirmed, 1);
+    assert.equal(q.pending, 2);
+    assert.equal(q.pendingMb, 8);
+    assert.equal(q.freeableMb, 8); // confirmed a.jpg + its duplicate copy
+    assert.match(q.fence, /only copy is deletion/);
+    assert.equal(backupQueue(items, []).freeableMb, 0);
+  });
+  test('memories on this day + media kinds', () => {
+    const items = parsePhotoManifest([
+      'old.jpg,3,2019-12-27,Family,x1',
+      'new.jpg,3,2026-12-27,Family,x2',
+      'clip.mp4,90,2026-12-26,Trips,x3',
+    ].join('\n')).items;
+    assert.deepEqual(memoriesOnThisDay(items, '12-27').map((i) => i.name),
+      ['old.jpg', 'new.jpg']);
+    assert.throws(() => memoriesOnThisDay(items, 'Dec 27'));
+    assert.deepEqual(mediaKinds(items), { photos: 2, videos: 1, videoMb: 90 });
+  });
+  test('invalid calendar dates and duplicate file paths are refused', () => {
+    assert.equal(parsePhotoManifest('a.jpg,4,2026-99-99,Family,x').errors.length, 1);
+    assert.equal(parsePhotoManifest('a.jpg,4,2026-02-30,Family,x').errors.length, 1);
+    const dup = parseFileManifest([
+      'a.md,0.01,h1,2026-12-26', 'a.md,0.02,h2,2026-12-26',
+    ].join('\n'));
+    assert.equal(dup.items.length, 1);
+    assert.match(dup.errors[0], /duplicate path/);
+  });
+  test('stored DNS lists sanitized: junk dropped, allow wins conflict', () => {
+    const clean = sanitizeDnsLists({
+      block: ['Ads.Example.com', 'junk', 'keep.example.com', 42],
+      allow: ['ads.example.com'],
+    });
+    assert.deepEqual(clean, { block: ['keep.example.com'], allow: ['ads.example.com'] });
+    assert.deepEqual(sanitizeDnsLists(null), { block: [], allow: [] });
+  });
+  test('query log per device, exempt group, top blocked, privacy fence', () => {
+    const lists = { block: ['ads.example-tracker.com'], allow: [] };
+    const log = queryLogStats(lists, [
+      'phone,ads.example-tracker.com', 'phone,news.example.com',
+      'smart-tv,ads.example-tracker.com', 'bad line',
+    ].join('\n'), ['smart-tv']);
+    const phone = log.devices.find((d) => d.device === 'phone')!;
+    const tv = log.devices.find((d) => d.device === 'smart-tv')!;
+    assert.deepEqual([phone.blocked, phone.allowed], [1, 1]);
+    assert.deepEqual([tv.blocked, tv.allowed], [0, 1]);
+    assert.deepEqual(log.topBlocked, [{ domain: 'ads.example-tracker.com', count: 1 }]);
+    assert.equal(log.errors.length, 1);
+    assert.match(log.fence, /privacy level/);
+  });
+  test('base hashes parsed, duplicates named', () => {
+    const { base, errors } = parseBaseHashes('docs/plan.md,h2old\na/b.md,h1\ndocs/plan.md,hx\njunk');
+    assert.deepEqual(base, { 'docs/plan.md': 'h2old', 'a/b.md': 'h1' });
+    assert.equal(errors.length, 2);
+  });
+  test('calendar/contacts counts + migration fences', () => {
+    const counts = countExchange([
+      'BEGIN:VEVENT', 'END:VEVENT', 'BEGIN:VTODO', 'END:VTODO',
+      'BEGIN:VCARD', 'END:VCARD', 'BEGIN:VCARD', 'END:VCARD',
+    ].join('\n'));
+    assert.deepEqual(counts, { events: 1, tasks: 1, contacts: 2 });
+    for (const kind of ['calendar', 'contacts', 'notes'] as const) {
+      const plan = migrationPlan(kind);
+      assert.ok(plan.steps.length >= 4, kind);
+      assert.match(plan.fence, /cancel last/);
+    }
+    assert.match(migrationPlan('calendar').steps.join(' '), /CalDAV/);
+    assert.match(migrationPlan('contacts').steps.join(' '), /CardDAV/);
+  });
+  test('share draft permission + download limit warnings', () => {
+    const up = shareDraft('shared/inbox', 3, true, 'upload', 5);
+    assert.equal(up.permission, 'upload');
+    assert.match(up.warnings.join(' '), /anyone with the link can add files/);
+    assert.doesNotMatch(up.warnings.join(' '), /No download limit/);
+    assert.throws(() => shareDraft('x', 3, true, 'read', -1));
+  });
+  test('version + trash overhead budgeted', () => {
+    const plan = versionTrashPlan(100, 5, 5, 2);
+    assert.equal(plan.versionGb, 25);
+    assert.equal(plan.totalGb, 127);
+    assert.throws(() => versionTrashPlan(100, 5, 101, 2));
+  });
+  test('Immich RAM floor is the project number, tiers honest', () => {
+    const photos = HOST_SERVICES.find((s) => s.id === 'photos')!;
+    assert.equal(photos.minRamGb, 6);
+    assert.match(photos.beforeYouStart, /6 GB/);
+    assert.ok(tierFit('single-board').tight.includes('photos'));
+    assert.ok(tierFit('mini-pc').fits.includes('photos'));
+  });
+});
