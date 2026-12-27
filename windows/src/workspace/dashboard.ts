@@ -11,6 +11,7 @@ import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
 import {createLegalWatchPanel} from './legal-watch-panel';
+import {createLiveLoopPanel} from './live-loop-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
@@ -710,6 +711,7 @@ export function createDashboard(a:Adapter){
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createJustInCasePanel(),
     createLegalWatchPanel(),
+    createLiveLoopPanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
     taskDrawer
   );
