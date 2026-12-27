@@ -133,6 +133,7 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
           if (previewClipId === id) {
             if (previewUrl) URL.revokeObjectURL(previewUrl);
             previewUrl = ''; previewClipId = '';
+            video.pause(); video.removeAttribute('src'); video.load();
           }
         }
       }
