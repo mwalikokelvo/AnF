@@ -293,4 +293,25 @@ describe('landing review: incomplete manifests never recommend deletes', () => {
     assert.equal(clean.ok, true);
     assert.equal(clean.plan[0].action, 'same');
   });
+  test('invalid rows on either side refuse all recommendations, not just deletes', () => {
+    const clean = parseFileManifest('a.md,0,h1,2026-12-26');
+    assert.equal(clean.errors.length, 0);
+    assert.equal(clean.items[0].sizeMb, 0);
+    for (const row of [
+      'a.md,0.01,h1', 'a.md,0.01', 'a.md,0.01,h1,',
+      'a.md,,h1,2026-12-26', 'a.md,Infinity,h1,2026-12-26',
+      'a.md,-1,h1,2026-12-26', 'a.md,0.01,h1,2026-02-30',
+      'a.md,0.01,h1,2026-12-26junk', 'a.md,0.01,h1,2026-12-26,extra',
+    ]) {
+      const partial = parseFileManifest('b.md,1,h2,2026-12-26\n' + row);
+      assert.equal(partial.errors.length, 1, row);
+      assert.match(partial.errors[0], /^line 2:/);
+      assert.equal(partial.items.length, 1);
+      for (const [local, remote] of [[clean.items, partial.items], [partial.items, clean.items]]) {
+        const checked = syncPlanChecked(local, remote, { 'a.md': 'h1' }, partial.errors);
+        assert.equal(checked.ok, false, row);
+        assert.deepEqual(checked.plan, []);
+      }
+    }
+  });
 });

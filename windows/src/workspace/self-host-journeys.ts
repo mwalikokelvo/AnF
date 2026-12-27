@@ -318,9 +318,10 @@ export function parseFileManifest(text: string): { items: FileEntry[]; errors: s
   for (const [i, raw] of text.split('\n').entries()) {
     const line = raw.trim();
     if (!line) continue;
-    const [path, size, hash, modified] = line.split(',').map((p) => p?.trim() ?? '');
+    const fields = line.split(',').map((p) => p.trim());
+    const [path, size, hash, modified = ''] = fields;
     const sizeMb = Number(size);
-    if (!path || !(sizeMb >= 0) || !hash || !validDate(modified.slice(0, 10))) {
+    if (fields.length !== 4 || !path || !size || !Number.isFinite(sizeMb) || sizeMb < 0 || !hash || !validDate(modified)) {
       errors.push(`line ${i + 1}: need path,sizeMB,hash,YYYY-MM-DD`);
       continue;
     }
