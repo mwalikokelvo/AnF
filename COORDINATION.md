@@ -3385,3 +3385,26 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing library search by artist; no current count voice path. Local only.
 - Interview: none — read-only.
 - Real example/taste: short reply "There are 5 tracks by this artist in the library."
+
+## Proposed by Grok research Dec 27 2026 (queue empty — waiting for claim)
+
+### Spoken current week of the year
+- Outcome: Replies with the ISO week number of the current date from the local clock.
+- Pass/fail: On a known date it matches the week; no write.
+- Research: Existing date commands; no week-of-year query. Common calendar query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "It is week 52."
+
+### Spoken current quarter
+- Outcome: Replies with the current quarter (1-4) from the local date.
+- Pass/fail: In December reports Q4; no crash; no write.
+- Research: Existing time commands; no quarter query. Simple. Local only.
+- Interview: none.
+- Real example/taste: short reply "It is the fourth quarter."
+
+### Spoken days until the end of the month
+- Outcome: Replies with the number of days remaining in the current month.
+- Pass/fail: On the 25th of a 31-day month reports 6; zero on the last day; no write.
+- Research: Existing month commands; no remaining-days query. Local only.
+- Interview: none.
+- Real example/taste: short reply "There are 6 days left in this month."
