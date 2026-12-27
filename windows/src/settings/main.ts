@@ -12,6 +12,7 @@ import { onlineVoicesAllowed, setOnlineVoicesAllowed } from "../workspace/jarvis
 import { isRealWorkspaceDataOnly, setRealWorkspaceDataOnly } from "../workspace/jarvis/jarvis-executive";
 import { PROVIDERS, DEFAULT_TIER_CONFIG, endpointAllowed, type TierConfig } from "../../../shared/domain/ai-tiers";
 import { askTier } from "../core/ai-tiers-client";
+import { createMorningRoutine } from "./morning-routine";
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
@@ -693,6 +694,7 @@ async function main() {
     h("h1", {}, h("span", { text: "AnF" }), h("span", { class: "version", text: version })),
     h("section", {}, h("h2", {text:"Key-free workspace"}), h("p", {class:"hint",text:"Start here: saved projects, local chat, scanned PDFs, source excerpts, Word drafts, and previewed file actions. No API key required."}), (()=>{ const b=h("button",{text:"Open workspace"}); b.addEventListener("click",()=>void Bridge.openWorkspaceWindow()); return b; })()),
     generalSection(),
+    h("section", {}, createMorningRoutine()),
     h("details", location.hash === "#advanced" ? { open: true } : {},h("summary",{text:"Advanced · optional AI accounts, integrations, and coding hooks"}),
       h("p",{class:"hint",text:"These optional connections are independent of the key-free workspace. Cloud services keep their own charges and limits."}),
       aiSection(),tiersSection(hasTierKey),apiSection(hasKey),apiSection(hasOpenAI,"openai"),apiSection(hasGemini,"gemini"),integrationsSection(present),claudeSection(status)),

@@ -362,7 +362,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
  const root=h('div',{class:'music-hub'}),content=h('div',{class:'music-content'}),notice=h('p',{class:'music-notice',role:'status'});
  const ambient=h('div',{class:'music-hub-ambient','aria-hidden':'true'});
- const search=h('input',{type:'search',placeholder:'Search, or smart rules: genre:jazz mood:focus rating>=4 year:1990-1999 with:Title','aria-label':'Search music'});
+ const search=h('input',{type:'search',placeholder:'Search your local library, or smart rules: genre:jazz mood:focus rating>=4','aria-label':'Search your local music library'});
  const files=h('input',{type:'file',multiple:true,accept:'audio/*,.flac,.mp3,.m4a,.m4b,.ogg,.opus,.wav,.lrc','aria-label':'Import local music',hidden:true});
  const folder=h('input',{type:'file',multiple:true,webkitdirectory:'','aria-label':'Import music folder',hidden:true});
  let currentTrackList:AudioTrack[]=[];
@@ -3087,7 +3087,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     try{
      streamingResults=await searchMultiSource(streamingQuery.trim(),{service:streamingServiceTab,limit:30});
      render();
-     report(streamingResults.length?`Found ${streamingResults.length} tracks.`:onlineLookupsEnabled()?'No streaming tracks found.':ONLINE_LOOKUPS_OFF);
+     report(streamingResults.length?`Found ${streamingResults.length} tracks.`:onlineLookupsEnabled()?`No streaming tracks found for "${streamingQuery.trim()}". There is no streaming catalog in this build — add local tracks, connect Spotube, or try the Audius and YouTube tabs.`:ONLINE_LOOKUPS_OFF);
     }catch(err){
      const vId=parseYouTubeVideoId(streamingQuery.trim());
      if(vId&&onlineLookupsEnabled()){
@@ -3277,7 +3277,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       )]
      :(streamingResults.length?[h('div',{},h('h3',{text:'Search results ('+streamingResults.length+')'}),resultsGrid)]:[])),
     ...(!streamingResults.length&&streamingServiceTab!=='cached'&&!streamingBusy
-     ?[h('p',{class:'music-empty',text:'Search across Audius, YouTube, and Audiobooks, or paste any direct media link above.'})]
+     ?[h('p',{class:'music-empty',text:streamingQuery.trim()?`No results for "${streamingQuery.trim()}". There is no streaming catalog in this build — add local tracks, connect Spotube, or search Audius, YouTube and Audiobooks.`:'Search across Audius, YouTube, and Audiobooks, or paste any direct media link above. Local library search is on the Music tab.'})]
      :[])
    );
 
@@ -3464,7 +3464,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   }
   if(more)content.append(button('Show more',()=>{libraryLimit+=80;render();}));
   if(!list.length){
-   content.append(h('p',{class:'music-empty',text:tab==='favorites'?'No liked tracks yet. Heart a track to add it here.':'No tracks here. Import audio files or add a podcast feed.'}));
+   content.append(h('p',{class:'music-empty',text:tab==='favorites'?'No liked tracks yet. Heart a track to add it here.':search.value.trim()?`No local tracks match "${search.value.trim()}". This search is local-only and there is no streaming catalog in this build — add local tracks, connect Spotube, or search online below.`:'No tracks here. Import audio files or add a podcast feed.'}));
    if(tab==='music'&&search.value.trim()){
     const q=search.value.trim();
     content.append(

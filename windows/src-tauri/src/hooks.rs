@@ -634,23 +634,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Everything filesystem-shaped lives in one test on purpose: it points
-    /// the home directory at a temp directory, and that is process-wide.
+    /// The real settings APIs use the process home, so run this fixture in
+    /// its own test process. Changing HOME here races parallel file-ingest tests.
     #[test]
     fn writing_backs_up_preserves_and_refuses_a_changed_file() {
-        let tmp = std::env::temp_dir().join(format!("coucou-hooks-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(tmp.join(".claude")).unwrap();
-        std::env::set_var(platform::HOME_VAR, &tmp);
+        const CHILD_HOME: &str = "ANF_HOOKS_TEST_CHILD_HOME";
+        if let Some(tmp) = std::env::var_os(CHILD_HOME) {
+            let tmp = PathBuf::from(tmp);
+            assert!(tmp.is_absolute());
+            assert!(tmp.file_name().and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("coucou-hooks-test-")));
+            assert_eq!(platform::home_dir(), tmp);
+            assert!(settings::local_dir().starts_with(&tmp));
+            assert!(std::fs::symlink_metadata(tmp.join(".claude"))
+                .unwrap().file_type().is_dir());
+            assert_eq!(std::fs::read(tmp.join("fixture-marker")).unwrap(), b"hook test");
+            exercise_hook_settings(&tmp);
+            return;
+        }
 
+        let parent_home = std::env::var_os(platform::HOME_VAR);
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .unwrap().as_nanos();
+        let tmp = std::env::temp_dir()
+            .join(format!("coucou-hooks-test-{}-{nonce}", std::process::id()));
+        // Never reuse or remove an existing directory.
+        std::fs::create_dir(&tmp).unwrap();
+        std::fs::create_dir(tmp.join(".claude")).unwrap();
+        std::fs::write(tmp.join("fixture-marker"), b"hook test").unwrap();
+
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "hooks::tests::writing_backs_up_preserves_and_refuses_a_changed_file"])
+            .env(platform::HOME_VAR, &tmp)
+            .env("XDG_DATA_HOME", tmp.join("data"))
+            .env("LOCALAPPDATA", tmp.join("data"))
+            .env(CHILD_HOME, &tmp)
+            .output();
+
+        // Also prove the exact test actually ran: a zero-test child would exit
+        // successfully but would not leave the deliberately malformed fixture.
+        let exercised = std::fs::read(tmp.join(".claude").join("settings.json"))
+            .is_ok_and(|bytes| bytes == b"{ broken");
+        let cleanup = std::fs::remove_dir_all(&tmp);
+        let output = output.expect("could not start isolated hook test");
+        assert!(output.status.success(),
+            "isolated hook test failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr));
+        assert!(exercised, "the isolated hook fixture did not run");
+        cleanup.expect("could not remove isolated hook fixture");
+        assert_eq!(std::env::var_os(platform::HOME_VAR), parent_home);
+    }
+
+    fn exercise_hook_settings(tmp: &Path) {
+        use std::io::Write;
         let path = settings_path();
-        assert!(path.starts_with(&tmp), "the test must not touch the real home");
+        assert_eq!(path, tmp.join(".claude").join("settings.json"),
+            "the test must not touch the real home");
 
         // A real-shaped file, written the way PowerShell 5 would: UTF-8 with BOM.
         let original = r#"{"model":"claude-opus-5","theme":"dark","tui":{"x":1},"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"other-tool.exe"}]}]}}"#;
         let mut bytes = vec![0xEF, 0xBB, 0xBF];
         bytes.extend_from_slice(original.as_bytes());
-        std::fs::write(&path, &bytes).unwrap();
+        // Refuse any existing file, including a symlink.
+        std::fs::OpenOptions::new().write(true).create_new(true)
+            .open(&path).unwrap().write_all(&bytes).unwrap();
 
         // Install.
         let plan = preview(true).expect("a BOM must not stop the preview");
@@ -682,7 +730,5 @@ mod tests {
         assert!(preview(true).is_err());
         assert!(write(true, "whatever").is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"{ broken");
-
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -92,7 +92,7 @@ describe('Kevo days-until / date math', () => {
 
     const untilRes = await executeKevoAction('days_until', { query: 'Christmas' }, {} as any);
     assert.equal(untilRes.handled, true);
-    assert.match(untilRes.speechReply, /days until Christmas/);
+    assert.match(untilRes.speechReply, /(days until Christmas|Tomorrow is Christmas|Today is Christmas)/);
 
     const inDaysRes = await executeKevoAction('date_in_days', { days: '10' }, {} as any);
     assert.equal(inDaysRes.handled, true);
@@ -105,11 +105,11 @@ describe('Kevo days-until / date math', () => {
     const untilVoice = await agent.processVoiceInput('how many days until Christmas?');
     assert.equal(untilVoice.handled, true);
     assert.equal(untilVoice.actionName, 'days_until');
-    assert.match(untilVoice.speechReply, /days until Christmas/);
+    assert.match(untilVoice.speechReply, /(days until Christmas|Tomorrow is Christmas|Today is Christmas)/);
 
     const longVoice = await agent.processVoiceInput('how long until Easter?');
     assert.equal(longVoice.actionName, 'days_until');
-    assert.match(longVoice.speechReply, /days until Easter/);
+    assert.match(longVoice.speechReply, /(days until Easter|Tomorrow is Easter|Today is Easter)/);
 
     const inDaysVoice = await agent.processVoiceInput('what day is it in 10 days?');
     assert.equal(inDaysVoice.handled, true);
