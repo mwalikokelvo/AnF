@@ -18,7 +18,7 @@ try {
     await panel.locator('summary').click();
     const banner = await panel.locator('.tracker-hardening-limits').innerText();
     assert.match(banner, /make tracking harder; they do not stop it/);
-    assert.match(banner, /AnF changes no setting/);
+    assert.match(banner, /AnF changes no account setting/);
     const text = await panel.innerText();
     assert.match(text, /Activity from other businesses/);
     assert.match(text, /Businesses may still send/);
@@ -32,11 +32,23 @@ try {
     assert.equal(await panel.getByRole('button', { name: 'Un-skip' }).count(), 0);
     await panel.getByLabel(/Done: Reject non-essential cookies/).check();
     let progress = await panel.locator('.tracker-hardening-progress').innerText();
-    assert.match(progress, /Done 2\/5/);
+    assert.match(progress, /Done 2\/6/);
     assert.match(progress, /next: Tell Meta not to use/);
     const out = await panel.locator('.tracker-hardening-output').innerText();
-    assert.match(out, /Done: 2\/5 · skipped: 0 · pending: 3/);
-    assert.match(out, /No setting was changed by AnF/);
+    assert.match(out, /Done: 2\/6 · skipped: 0 · pending: 4/);
+    assert.match(out, /No account setting was changed by AnF/);
+    // Functioning: deep-link buttons exist; clicking records the URL via stubbed window.open (nothing sent).
+    await page.evaluate(() => { window.__opened = []; window.__ipc = { open_url: (args) => { window.__opened.push(args.url); return null; } }; });
+    await panel.getByRole('button', { name: /Open Meta Accounts Center/ }).click();
+    await panel.getByRole('button', { name: /Open Google My Ad Center/ }).click();
+    const opened = await page.evaluate(() => window.__opened);
+    assert.deepEqual(opened, ['https://accountscenter.facebook.com/info_and_permissions', 'https://myadcenter.google.com/']);
+    // Local checks run on-device and label detected vs manual.
+    await panel.getByRole('button', { name: /Run local checks/ }).click();
+    await page.waitForFunction(() => document.querySelector('.tracker-hardening-output')?.textContent?.includes('Local checks last run'));
+    const checked = await panel.innerText();
+    assert.match(checked, /Local check \[(detected-on|detected-off|unavailable)\] Global Privacy Control/);
+    assert.match(checked, /Verify: manual/);
     await panel.locator('.tracker-hardening-output').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, name + '-tracker-hardening.png') });
     await fx.closeContext(context);

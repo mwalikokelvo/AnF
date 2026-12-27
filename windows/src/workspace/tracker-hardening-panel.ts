@@ -6,9 +6,10 @@
  */
 import { h } from '../views/dom';
 import {
-  TRACKER_LIMITS, TRACKER_STEPS, sanitizeTrackerState, setStepStatus,
-  trackerProgress, trackerReceipt, type StepStatus, type TrackerState,
+  TRACKER_LIMITS, TRACKER_STEPS, evaluateLocalSignals, sanitizeTrackerState, setStepStatus,
+  trackerProgress, trackerReceipt, type LocalSignals, type SignalFinding, type StepStatus, type TrackerState,
 } from './tracker-hardening';
+import { Bridge, IS_TAURI } from '../core/bridge';
 
 const STORAGE_KEY = 'anf-tracker-hardening-v1';
 
@@ -30,8 +31,14 @@ function loadState(): TrackerState {
 export function createTrackerHardeningPanel(
   save: (md: string) => Promise<void>,
   notify: (t: string) => void,
+  openUrl: (url: string) => Promise<void> = async (url) => {
+    if (IS_TAURI) { await Bridge.openUrl(url); return; }
+    window.open(url, '_blank', 'noopener');
+  },
 ) {
   let state = loadState();
+  let findings: SignalFinding[] = [];
+  let checkedAt = '';
   const status = h('p', { role: 'status', class: 'hint' });
   const progress = h('p', { class: 'hint tracker-hardening-progress' });
   const out = h('pre', { class: 'review-output tracker-hardening-output', hidden: true });
@@ -45,8 +52,8 @@ export function createTrackerHardeningPanel(
   const render = (note: string) => {
     const p = trackerProgress(state);
     progress.textContent = `Done ${p.done}/${p.total} · skipped ${p.skipped} · pending ${p.pending}` +
-      (p.next ? ` · next: ${p.next.title}` : ' · all five done — re-check after app updates');
-    out.textContent = trackerReceipt(state, localDate());
+      (p.next ? ` · next: ${p.next.title}` : ' · all six done — re-check after app updates');
+    out.textContent = trackerReceipt(state, localDate(), findings) + (checkedAt ? `\nLocal checks last run: ${checkedAt} (on-device only).` : '\nLocal checks not run yet — press “Run local checks”.');
     out.hidden = false;
     status.textContent = note;
     for (const step of TRACKER_STEPS) {
@@ -78,13 +85,48 @@ export function createTrackerHardeningPanel(
       onclick: () => apply(step.id, state[step.id] === 'skipped' ? 'pending' : 'skipped'),
     }) as HTMLButtonElement;
     skipButtons.set(step.id, skip);
+    const actionBtns = step.actions.map((a) => h('button', {
+      text: a.label, type: 'button', class: 'tracker-hardening-action',
+      'aria-label': `${a.label} (opens in your browser; you flip the switch there)`,
+      onclick: () => { void openUrl(a.url).then(() => render(`Opened ${a.url} in your browser. Flip the switch on that page yourself, then tick here — AnF changed nothing.`)).catch((e) => { status.textContent = `Could not open ${a.url}: ${String(e)}`; }); },
+    }));
+    const findingBox = h('div', { class: 'tracker-hardening-findings', 'data-step': step.id });
     return h('div', { class: 'tracker-hardening-step' },
       h('h3', {}, box, ` ${i + 1}. ${step.title}`),
       h('p', { class: 'hint', text: step.doIt }),
       h('p', { class: 'hint', text: `Limit: ${step.limit}` }),
-      skip);
+      h('p', { class: 'hint tracker-hardening-verify', text: `Verify: ${step.verify} — ${step.verifyNote}` }),
+      h('div', { class: 'row' }, ...actionBtns, skip),
+      findingBox);
   });
 
+  const runChecks = async () => {
+    const nav = navigator as Navigator & { globalPrivacyControl?: boolean; brave?: { isBrave?: () => Promise<boolean> } };
+    let firstParty: boolean | null = null;
+    try {
+      document.cookie = 'anf_tracker_test=1; SameSite=Lax; path=/';
+      firstParty = document.cookie.split(';').some((c) => c.trim().startsWith('anf_tracker_test='));
+      document.cookie = 'anf_tracker_test=; Max-Age=0; SameSite=Lax; path=/';
+    } catch { firstParty = null; }
+    let brave: boolean | null = null;
+    try { brave = nav.brave?.isBrave ? await nav.brave.isBrave() : null; } catch { brave = null; }
+    const sig: LocalSignals = {
+      globalPrivacyControl: typeof nav.globalPrivacyControl === 'boolean' ? nav.globalPrivacyControl : null,
+      doNotTrack: nav.doNotTrack ?? null,
+      cookieEnabled: typeof nav.cookieEnabled === 'boolean' ? nav.cookieEnabled : null,
+      firstPartyCookie: firstParty,
+      brave,
+    };
+    findings = evaluateLocalSignals(sig);
+    checkedAt = new Date().toLocaleString();
+    for (const step of TRACKER_STEPS) {
+      const boxEl = panel.querySelector(`.tracker-hardening-findings[data-step="${step.id}"]`);
+      if (boxEl) boxEl.replaceChildren(...findings.filter((f) => f.stepId === step.id)
+        .map((f) => h('p', { class: 'hint', text: `Local check [${f.state}] ${f.label}: ${f.detail}` })));
+    }
+    render(`Local checks done ${checkedAt}. Detected = read on this device; manual = only you can confirm on the service page. Nothing was sent.`);
+  };
+  const checkBtn = h('button', { text: 'Run local checks (on-device only)', type: 'button', class: 'tracker-hardening-check', onclick: () => { void runChecks(); } });
   const reset = h('button', { text: 'Reset all ticks', type: 'button', onclick: () => {
     state = sanitizeTrackerState(null);
     persist();
@@ -97,12 +139,12 @@ export function createTrackerHardeningPanel(
   } });
 
   const panel = h('details', { class: 'dashboard-task-drawer review-panel tracker-hardening-panel' },
-    h('summary', { text: 'Tracker hardening — five manual steps, harder to track (not stopped)' }),
+    h('summary', { text: 'Tracker hardening — six steps with settings buttons + local checks, harder to track (not stopped)' }),
     h('p', { class: 'hint tracker-hardening-limits', text: TRACKER_LIMITS }),
     progress,
     ...stepNodes,
-    h('div', { class: 'row' }, saveBtn, reset),
+    h('div', { class: 'row' }, checkBtn, saveBtn, reset),
     status, out);
-  render('Tick each step only after doing it yourself in the named app.');
+  render('Press a settings button, flip the switch on that service’s own page, then tick here. Run local checks for what this device can detect.');
   return panel;
 }
