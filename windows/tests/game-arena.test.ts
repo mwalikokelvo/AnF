@@ -194,4 +194,26 @@ test('rematch resets, Infinity input ignored, LAN url check', () => {
   }
   const r = match.receipt();
   assert.equal(receiptKey(r), receiptKey({...r}));
+  // Same broadcast receipt dedupes; an identical rematch result at a
+  // later finish time is a different match and counts again.
+  assert.notEqual(receiptKey(r),
+    receiptKey({...r, finishedAt: '2999-01-01T00:00:00.000Z'}));
+});
+
+test('spawns and respawns never land inside a wall', () => {
+  // Walls over every ring spawn point, centre, and most of the arena.
+  const walls = [];
+  for (let x = 0; x < 640; x += 80) walls.push({x, y: 180, w: 70, h: 40});
+  walls.push({x: 280, y: 160, w: 80, h: 80});
+  const config = {...parseGameCommand('4 player collect').config, walls};
+  const inWall = (x: number, y: number) => walls.some(w =>
+    x > w.x - 12 && x < w.x + w.w + 12 && y > w.y - 12 && y < w.y + w.h + 12);
+  const match = new GameMatch(config, 'WALL1');
+  match.addPlayer('a', 'Ada');
+  match.start(true);
+  for (const p of match.state.players) assert.ok(!inWall(p.x, p.y), `player ${p.id} in wall`);
+  for (const o of match.state.orbs) assert.ok(!inWall(o.x, o.y), 'orb in wall');
+  for (const hz of match.state.hazards) assert.ok(!inWall(hz.x, hz.y), 'hazard in wall');
+  match.resetForRematch();
+  for (const p of match.state.players) assert.ok(!inWall(p.x, p.y), `rematch ${p.id} in wall`);
 });

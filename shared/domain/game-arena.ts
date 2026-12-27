@@ -171,7 +171,7 @@ export function levelFromJson(json: string): GameConfig {
 export function sanitizeName(name: unknown, fallback = 'Player'): string {
   const clean = String(name ?? '')
     .replace(/[`*_~#\[\]()<>|\\]/g, '')
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[^@-^_\u007f]/g, ' ')
     .replace(/\s+/g, ' ').trim().slice(0, 24);
   return clean || fallback;
 }
@@ -211,10 +211,12 @@ export class GameMatch {
     if (this.state.players.length >= this.config.seats) throw new Error('Lobby is full.');
     const i = this.state.players.length;
     const angle = (i / this.config.seats) * Math.PI * 2;
+    const spot = this.freeSpot(
+      this.config.width / 2 + Math.cos(angle) * this.config.width * 0.32,
+      this.config.height / 2 + Math.sin(angle) * this.config.height * 0.32);
     const p: PlayerState = {
       id, name: sanitizeName(name, `Player ${i + 1}`), bot,
-      x: this.config.width / 2 + Math.cos(angle) * this.config.width * 0.32,
-      y: this.config.height / 2 + Math.sin(angle) * this.config.height * 0.32,
+      x: spot.x, y: spot.y,
       score: 0, alive: true, color: PLAYER_COLORS[i % PLAYER_COLORS.length],
     };
     this.state.players.push(p);
@@ -229,10 +231,12 @@ export class GameMatch {
     if (this.state.players.length < 2) throw new Error('Need at least 2 seats filled.');
     this.state.phase = 'playing';
     this.state.orbs = Array.from({ length: this.config.template === 'dodge' ? Math.min(3, this.config.orbCount) : this.config.orbCount }, (_, i) => this.spawnOrb(i));
-    this.state.hazards = Array.from({ length: this.config.hazardCount }, (_, i) => ({
-      id: i, x: this.rand(40, this.config.width - 40), y: this.rand(40, this.config.height - 40),
-      vx: this.rand(-2.4, 2.4) || 1.4, vy: this.rand(-2.4, 2.4) || -1.2,
-    }));
+    this.state.hazards = Array.from({ length: this.config.hazardCount }, (_, i) => {
+      const spot = this.freeSpot(this.rand(40, this.config.width - 40),
+        this.rand(40, this.config.height - 40));
+      return { id: i, x: spot.x, y: spot.y,
+        vx: this.rand(-2.4, 2.4) || 1.4, vy: this.rand(-2.4, 2.4) || -1.2 };
+    });
     this.emit([], { tick: 0, kind: 'start', detail: `${this.config.template} match started in ${THEMES[this.config.theme].label}` });
   }
   /** Rematch: same seats/config, scores/tick/events reset to lobby. */
@@ -248,8 +252,10 @@ export class GameMatch {
     this.rng = mulberry(this.config.seed + ++this.eventSeq);
     this.state.players.forEach((p, i) => {
       const angle = (i / this.config.seats) * Math.PI * 2;
-      p.x = this.config.width / 2 + Math.cos(angle) * this.config.width * 0.32;
-      p.y = this.config.height / 2 + Math.sin(angle) * this.config.height * 0.32;
+      const spot = this.freeSpot(
+        this.config.width / 2 + Math.cos(angle) * this.config.width * 0.32,
+        this.config.height / 2 + Math.sin(angle) * this.config.height * 0.32);
+      p.x = spot.x; p.y = spot.y;
       p.score = 0; p.alive = true;
     });
   }
@@ -260,7 +266,31 @@ export class GameMatch {
     this.inputs.set(id, { dx: clamp(dx / len, -1, 1), dy: clamp(dy / len, -1, 1) });
   }
   private rand(lo: number, hi: number) { return lo + this.rng() * (hi - lo); }
-  private spawnOrb(id: number): Orb { return { id, x: this.rand(28, this.config.width - 28), y: this.rand(28, this.config.height - 28) }; }
+  private spawnOrb(id: number): Orb {
+    const spot = this.freeSpot(this.rand(28, this.config.width - 28),
+      this.rand(28, this.config.height - 28));
+    return { id, x: spot.x, y: spot.y };
+  }
+  /** Nearest unblocked spot to (x, y): deterministic ring search, then
+   *  a grid scan, so spawns/respawns never land inside a wall (where
+   *  the movement check would trap the player). If walls cover the
+   *  whole arena the clamped point is returned as-is. */
+  private freeSpot(x: number, y: number): { x: number; y: number } {
+    const cx = clamp(x, 14, this.config.width - 14);
+    const cy = clamp(y, 14, this.config.height - 14);
+    if (!this.blocked(cx, cy)) return { x: cx, y: cy };
+    for (let r = 16; r <= Math.max(this.config.width, this.config.height); r += 16) {
+      for (let a = 0; a < 16; a++) {
+        const nx = clamp(cx + Math.cos(a / 16 * Math.PI * 2) * r, 14, this.config.width - 14);
+        const ny = clamp(cy + Math.sin(a / 16 * Math.PI * 2) * r, 14, this.config.height - 14);
+        if (!this.blocked(nx, ny)) return { x: nx, y: ny };
+      }
+    }
+    for (let gy = 14; gy <= this.config.height - 14; gy += 14)
+      for (let gx = 14; gx <= this.config.width - 14; gx += 14)
+        if (!this.blocked(gx, gy)) return { x: gx, y: gy };
+    return { x: cx, y: cy };
+  }
   private blocked(x: number, y: number) {
     return this.config.walls.some(w => x > w.x - 12 && x < w.x + w.w + 12 && y > w.y - 12 && y < w.y + w.h + 12);
   }
@@ -327,7 +357,10 @@ export class GameMatch {
           const speedOf = (p: PlayerState) => p.bot ? 1
             : Math.hypot(this.inputs.get(p.id)?.dx ?? 0, this.inputs.get(p.id)?.dy ?? 0);
           const [winner, loser] = speedOf(a) >= speedOf(b) ? [a, b] : [b, a];
-          winner.score++; loser.x = this.rand(40, this.config.width - 40); loser.y = this.rand(40, this.config.height - 40);
+          winner.score++;
+          const spot = this.freeSpot(this.rand(40, this.config.width - 40),
+            this.rand(40, this.config.height - 40));
+          loser.x = spot.x; loser.y = spot.y;
           this.emit(fresh, { tick: s.tick, kind: 'tag', playerId: winner.id, detail: `${winner.name} tagged ${loser.name} (${winner.score})` });
         }
       }
@@ -546,7 +579,8 @@ export function validateReceipt(raw: unknown): MatchReceipt | null {
     finishedAt: typeof r.finishedAt === 'string' ? r.finishedAt.slice(0, 40) : '',
   };
 }
-export const receiptKey = (r: MatchReceipt) => `${r.code}|${r.stateHash}|${r.ticks}|${r.winner}`;
+export const receiptKey = (r: MatchReceipt) =>
+  `${r.code}|${r.stateHash}|${r.ticks}|${r.winner}|${r.finishedAt}`;
 
 /** Bounded replay recording: thin frames instead of growing forever. */
 export function pushFrame(frames: GameState[], frame: GameState): void {
