@@ -30,9 +30,34 @@ fn archive_path(base:&str, reference:&str)->Result<String,String>{
     for part in reference.split('/') {match part {"."|""=>{},".."=>{if parts.pop().is_none(){return Err("EPUB resource leaves its archive.".into());}},_=>parts.push(part)}}
     Ok(parts.join("/"))
 }
+pub struct Book { pub text:String, pub title:Option<String>, pub authors:Vec<String>, pub chapters:Vec<String> }
+fn element_text(xml:&str, tag:&str)->Option<String>{
+    let mut reader=Reader::from_str(xml);let mut inside=false;let mut out=String::new();
+    loop {match reader.read_event().ok()? {
+        Event::Start(e) if e.local_name().as_ref()==tag=>inside=true,
+        Event::Text(e) if inside=>out.push_str(&e),
+        Event::GeneralRef(e) if inside=>{let encoded=format!("&{};",&*e);if let Ok(d)=quick_xml::escape::unescape(&encoded){out.push_str(&d);}},
+        Event::End(e) if e.local_name().as_ref()==tag=>{let t=out.split_whitespace().collect::<Vec<_>>().join(" ");return if t.is_empty(){None}else{Some(t)};},
+        Event::Eof=>return None,_=>{}
+    }}
+}
+fn element_texts(xml:&str, tag:&str)->Vec<String>{
+    let mut reader=Reader::from_str(xml);let mut inside=false;let mut out=String::new();let mut all=Vec::new();
+    loop {match reader.read_event(){Ok(Event::Start(e)) if e.local_name().as_ref()==tag=>{inside=true;out.clear();},
+        Ok(Event::Text(e)) if inside=>out.push_str(&e),
+        Ok(Event::GeneralRef(e)) if inside=>{let encoded=format!("&{};",&*e);if let Ok(d)=quick_xml::escape::unescape(&encoded){out.push_str(&d);}},
+        Ok(Event::End(e)) if e.local_name().as_ref()==tag=>{inside=false;let t=out.split_whitespace().collect::<Vec<_>>().join(" ");if !t.is_empty(){all.push(t);}},
+        Ok(Event::Eof)|Err(_)=>break,_=>{}}}
+    all
+}
 pub fn read(path:&Path, cancel:Option<&crate::reader::Cancellation>)->Result<String,String>{
+    Ok(read_book(path,cancel)?.text)
+}
+pub fn read_book(path:&Path, cancel:Option<&crate::reader::Cancellation>)->Result<Book,String>{
     let mut zip=zip::ZipArchive::new(std::fs::File::open(path).map_err(|e|e.to_string())?).map_err(|_|"This document archive is damaged.")?;
     if zip.len()>10000 {return Err("This document has too many archive members.".into());}
+    // Zip-bomb guard: total declared expansion and per-member ratio.
+    {let mut expanded:u64=0;for i in 0..zip.len(){if let Ok(f)=zip.by_index(i){expanded+=f.size();if f.size()>1024*1024&&f.compressed_size()>0&&f.size()/f.compressed_size()>100{return Err("This archive expands beyond the safe limit (possible zip bomb).".into());}}}if expanded>32*1024*1024{return Err("This archive expands beyond the safe limit (possible zip bomb).".into());}}
     if path.extension().is_some_and(|e|e.eq_ignore_ascii_case("docx")) {
         let xml=member(&mut zip,"word/document.xml")?;
         let mut reader=Reader::from_str(&xml);let mut out=String::new();let mut in_text=false;
@@ -43,16 +68,18 @@ pub fn read(path:&Path, cancel:Option<&crate::reader::Cancellation>)->Result<Str
             Event::End(e)=>{if e.local_name().as_ref()=="t" {in_text=false;} else if e.local_name().as_ref()=="p" {out.push('\n');}},
             Event::Empty(e)=>match e.local_name().as_ref(){"tab"=>out.push('\t'),"br"=>out.push('\n'),_=>{}},
             Event::DocType(_)=>return Err("Unsupported document XML declaration.".into()),Event::Eof=>break,_=>{}
-        }}return Ok(out);
+        }}return Ok(Book{text:out,title:None,authors:vec![],chapters:vec![]});
     }
     let container=member(&mut zip,"META-INF/container.xml")?;
     let root=attributes(&container,"rootfile")?.into_iter().find_map(|a|a.get("full-path").cloned()).ok_or("EPUB package location is missing.")?;
     let root=archive_path("",&root)?;let base=root.rsplit_once('/').map(|(p,_)|p).unwrap_or("");
     let package=member(&mut zip,&root)?;
+    let title=element_text(&package,"title");
+    let authors=element_texts(&package,"creator");
     let manifest:HashMap<String,String>=attributes(&package,"item")?.into_iter().filter_map(|a|Some((a.get("id")?.clone(),a.get("href")?.clone()))).collect();
     let spine=attributes(&package,"itemref")?;
     if spine.is_empty()||spine.len()>1000{return Err("EPUB must contain 1–1,000 reading-order sections.".into());}
-    let mut out=String::new();
+    let mut out=String::new();let mut chapters:Vec<String>=Vec::new();
     for item in spine {
         if let Some(c)=cancel {c.check()?;}
         if item.get("linear").is_some_and(|v|v=="no"){continue;}
@@ -61,9 +88,10 @@ pub fn read(path:&Path, cancel:Option<&crate::reader::Cancellation>)->Result<Str
         let html=member(&mut zip,&path)?;
         let text=crate::workspace::html_text(&html);
         if out.len()+text.len()+2>LIMIT{return Err("EPUB text exceeds 2 MB. Split the book first.".into());}
+        if !text.trim().is_empty(){let heading=["h1","h2","h3","title"].iter().find_map(|t|element_text(&html,t));chapters.push(heading.unwrap_or_else(||format!("Chapter {}",chapters.len()+1)));}
         out.push_str(&text);out.push_str("\n\n");
     }
-    Ok(out)
+    Ok(Book{text:out,title,authors,chapters})
 }
 
 #[cfg(test)] mod tests {

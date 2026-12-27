@@ -4,6 +4,7 @@ import {invoke} from '@tauri-apps/api/core';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {h} from '../views/dom';
 import './companion.css';
+import {parseDocument,receiptLine,DOCUMENT_ACCEPT,type ParsedDocument} from '../../../shared/domain/document-intake';
 const root=document.getElementById('companion-root')!;
 const status=h('p',{role:'status',class:'status',text:'Hi! I can change the volume.'});
 let compact=false;
@@ -44,4 +45,44 @@ const screenButton=button('Screen','Ask about my screen',async()=>{
  }catch(e){status.textContent=String(e);}
 });
 fold.before(screenButton);card.append(help);
+// Drop or pick a document: parsed on this device, receipt shown, then read
+// aloud or save as a note. Nothing is uploaded from the companion.
+let droppedDoc:ParsedDocument|null=null;
+const docStatus=h('p',{role:'status',class:'status',text:'Drop a PDF, MOBI, TXT, EPUB, RTF or FB2 document here.'});
+const docPicker=h('input',{type:'file',multiple:'true',accept:DOCUMENT_ACCEPT,'aria-label':'Choose a document'}) as HTMLInputElement;
+docPicker.style.display='none';
+const readDoc=button('Read aloud','Read the dropped document aloud',()=>{
+ if(!droppedDoc){status.textContent='Drop a document first.';return;}
+ window.speechSynthesis?.cancel();
+ const utterance=new SpeechSynthesisUtterance(droppedDoc.text.slice(0,200000));
+ window.speechSynthesis?.speak(utterance);
+ status.textContent='Reading “'+droppedDoc.title+'” aloud.';
+});
+const saveDoc=button('Save note','Save the dropped document as a note',()=>{
+ if(!droppedDoc){status.textContent='Drop a document first.';return;}
+ const note=new TextEncoder().encode('# '+droppedDoc.title+'\n\n'+droppedDoc.text);
+ void invoke('ingest_bytes',note.buffer,{headers:{'x-file-name':encodeURIComponent(droppedDoc.title+'.md')}})
+  .then(()=>{status.textContent='Saved as a note on this device.';},e=>{status.textContent=String(e);});
+});
+const pickDoc=button('Document','Choose a PDF, MOBI, TXT, EPUB, RTF or FB2 document',()=>docPicker.click());
+async function takeDocuments(files:File[]){
+ for(const file of files){
+  try{
+   docStatus.textContent='Reading '+file.name+' locally…';
+   droppedDoc=await parseDocument(file.name,new Uint8Array(await file.arrayBuffer()),
+    label=>{docStatus.textContent=label;});
+   docStatus.textContent=receiptLine(droppedDoc);
+   // Also copy the original into the local inbox so chat can ask about it.
+   void invoke('ingest_bytes',await file.arrayBuffer(),{headers:{'x-file-name':encodeURIComponent(file.name)}}).catch(()=>{});
+  }catch(err){docStatus.textContent=String(err).replace(/^Error:\s*/,'');}
+ }
+}
+docPicker.addEventListener('change',()=>{if(docPicker.files)void takeDocuments(Array.from(docPicker.files));docPicker.value='';});
+window.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
+window.addEventListener('drop',e=>{
+ if(!e.dataTransfer?.types.includes('Files'))return;
+ e.preventDefault(); // a missed drop must never navigate the companion away
+ void takeDocuments(Array.from(e.dataTransfer.files));
+});
+card.append(h('section',{class:'help','aria-label':'Documents'},docStatus,h('div',{class:'row'},pickDoc,readDoc,saveDoc),docPicker));
 root.append(card);

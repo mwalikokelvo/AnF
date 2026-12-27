@@ -181,7 +181,9 @@ fn user_parts(query: &str, context: Option<&ChatContext>) -> Result<Vec<Value>, 
                 let bytes = std::fs::read(path).map_err(|_| "Could not read attachment.".to_string())?;
                 parts.push(json!({"type":"file", "name":name, "mime":mime,"data":claude::base64_for(&bytes)}));
             } else {
-                if matches!(ext.as_str(), "epub" | "docx") {
+                // Book formats travel as selected excerpts only, and only
+                // after the chat consent prompt names the provider.
+                if matches!(ext.as_str(), "epub" | "docx" | "mobi" | "azw" | "rtf" | "fb2" | "txt") {
                     let source=crate::workspace::read_file(path)?;
                     let excerpts=crate::workspace::excerpts(&source.text,query);
                     parts.push(json!({"type":"text","text":format!("File: {name}\nSelected document excerpts (not the whole book):\n{excerpts}")}));
@@ -189,7 +191,7 @@ fn user_parts(query: &str, context: Option<&ChatContext>) -> Result<Vec<Value>, 
                     return Ok(parts);
                 }
                 if meta.len() > 200_000 { return Err("Text attachments must be under 200 KB.".into()); }
-                let text = std::fs::read_to_string(path).map_err(|_| "This attachment is not supported. Use a PDF, image, or UTF-8 text file.".to_string())?;
+                let text = std::fs::read_to_string(path).map_err(|_| "This attachment is not supported. Use PDF, MOBI, TXT, EPUB, RTF, FB2, or an image.".to_string())?;
                 parts.push(json!({"type":"text","text":format!("File: {name}\nFile contents:\n{text}")}));
             }
         }

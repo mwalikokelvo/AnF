@@ -379,7 +379,18 @@ export class Island {
           this.setView(State.defaultView());
           return;
         }
-        this.swallow(e.file.name, e.file.ingest());
+        // Every dropped document is copied into the local inbox in order;
+        // the last one becomes the chat context.
+        const dropped = e.files?.length ? e.files : [e.file];
+        const ingestAll = (async () => {
+          let last: DroppedFile | null = null;
+          for (const entry of dropped) last = await entry.ingest();
+          if (dropped.length > 1) {
+            State.noteMessage = dropped.length + " documents saved locally. Asking about " + dropped[dropped.length - 1].name + " — nothing uploaded.";
+          }
+          return last!;
+        })();
+        this.swallow(dropped[dropped.length - 1].name, ingestAll);
         break;
       }
     }
@@ -469,13 +480,14 @@ export class Island {
   }
 
   private chooseAttachment(accept:string) {
-    const picker=document.createElement('input');picker.type='file';picker.accept=accept;
+    const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept=accept;
     picker.style.display='none';this.root.append(picker);
     picker.addEventListener('cancel',()=>picker.remove(),{once:true});
     picker.addEventListener('change',()=>{
-      const file=picker.files?.[0];picker.remove();if(!file)return;
-      if(file.size>50*1024*1024){State.noteMessage='Choose an attachment under 50 MB.';this.setView('note');return;}
-      this.swallow(file.name,file.arrayBuffer().then(bytes=>Bridge.ingestBytes(bytes,file.name)));
+      const chosen=Array.from(picker.files??[]);picker.remove();if(!chosen.length)return;
+      if(chosen.some(file=>file.size>50*1024*1024)){State.noteMessage='Choose attachments under 50 MB.';this.setView('note');return;}
+      const ingestAll=(async()=>{let last:DroppedFile|null=null;for(const file of chosen)last=await Bridge.ingestBytes(await file.arrayBuffer(),file.name);return last!;})();
+      this.swallow(chosen[chosen.length-1].name,ingestAll);
     },{once:true});picker.click();
   }
 

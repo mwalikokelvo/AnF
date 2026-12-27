@@ -8,7 +8,7 @@ import { Sound } from "../core/sound";
 import { State, type ChatMessage } from "../core/state";
 import type { ViewHost } from "./views";
 import { BROWSER_APPS, AI_LABELS, chatIdentity, prepareBrowserPrompt, trimChatHistory } from "../core/ai";
-import { ATTACHMENT_ACCEPT } from '../core/attachments';
+import { ATTACHMENT_ACCEPT, DOCUMENT_ATTACHMENT_RE } from '../core/attachments';
 import {paginatedResponse} from '../workspace/response-pages';
 
 let nextId = 1;
@@ -50,7 +50,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     'aria-label':'Your question',
   }) as HTMLTextAreaElement;
   const send = h("button", { class: "send-btn", title: "Send", "aria-label": "Send" }, svg(ICONS.arrowUp, 11));
-  const chooseFile = h("input", { type: "file", accept: ATTACHMENT_ACCEPT, "aria-label": "Choose an attachment" }) as HTMLInputElement;
+  const chooseFile = h("input", { type: "file", multiple: "true", accept: ATTACHMENT_ACCEPT, "aria-label": "Choose PDF, MOBI, TXT, EPUB, RTF or FB2 attachments" }) as HTMLInputElement;
   chooseFile.style.display = "none";
   const attach = h("button", { class: "attach-btn", title: "Attach a file", "aria-label": "Attach a file" }, "＋");
   const bar = h("div", { class: "chat-bar" }, input, attach, send, chooseFile);
@@ -72,7 +72,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     if (!query || sending) return;
     const selected=State.droppedFile;
     const permissionKey=chatIdentity(State.settings)+'|'+selected?.path+'|'+query;
-    if(selected && /\.(epub|docx)$/i.test(selected.name) && State.settings.chatMode==='api' && State.settings.chatProvider!=='local' && approved!==permissionKey){
+    if(selected && DOCUMENT_ATTACHMENT_RE.test(selected.name) && State.settings.chatMode==='api' && State.settings.chatProvider!=='local' && approved!==permissionKey){
       consent.hidden=false;consent.replaceChildren(h('span',{text:`Send excerpts from ${selected.name} to ${AI_LABELS[State.settings.chatProvider]}?`}),h('button',{text:'Send excerpts',onclick:()=>void submit(permissionKey)}),h('button',{text:'Keep local',onclick:()=>{consent.hidden=true;}}));onHeightChange();return;
     }
     consent.hidden=true;
@@ -128,23 +128,27 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   send.addEventListener("click", () => void submit());
   attach.addEventListener("click", () => chooseFile.click());
   chooseFile.addEventListener("change", () => {
-    const selected = chooseFile.files?.[0];
-    if (!selected) return;
-    if (selected.size > 50 * 1024 * 1024) {
-      State.noteMessage = "Choose an attachment under 50 MB.";
-      State.view = "note";
-      State.notify();
-      chooseFile.value = "";
-      return;
-    }
-    void selected.arrayBuffer().then((bytes) => Bridge.ingestBytes(bytes, selected.name)).then((saved) => {
-      State.droppedFile = { name: saved.name, path: saved.path };
-      State.notify();
-    }).catch((err) => {
+    const chosen = Array.from(chooseFile.files ?? []);
+    chooseFile.value = "";
+    if (!chosen.length) return;
+    // Queue every chosen document into the local inbox in order; the last
+    // one becomes the chat context, earlier ones stay saved for later.
+    void (async () => {
+      for (const selected of chosen) {
+        if (selected.size > 50 * 1024 * 1024) throw new Error("Choose attachments under 50 MB.");
+        const saved = await Bridge.ingestBytes(await selected.arrayBuffer(), selected.name);
+        State.droppedFile = { name: saved.name, path: saved.path };
+        State.notify();
+      }
+      if (chosen.length > 1) {
+        State.noteMessage = chosen.length + " documents saved locally. Asking about " + chosen[chosen.length - 1].name + " — nothing uploaded.";
+        State.notify();
+      }
+    })().catch((err) => {
       State.noteMessage = String(err).replace(/^Error:\s*/, "");
       State.view = "note";
       State.notify();
-    }).finally(() => { chooseFile.value = ""; });
+    });
   });
   input.addEventListener("keydown", (e) => {
     if ((e as KeyboardEvent).key === "Enter" && !(e as KeyboardEvent).shiftKey && !(e as KeyboardEvent).isComposing) {

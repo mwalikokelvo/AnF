@@ -111,7 +111,35 @@ public class MainActivity extends Activity {
     if(!quickReady||pendingCapture==null||closing)return;
     Intent intent=pendingCapture;pendingCapture=null;String action=intent.getAction();
     if("com.coucou.QUICK_NOTE".equals(action))web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture()",null);
-    else if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(intent.getType())){String shared=intent.getStringExtra(Intent.EXTRA_TEXT);if(shared!=null)web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture("+JSONObject.quote(shared.substring(0,Math.min(shared.length(),10000)))+")",null);}
+    else if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(intent.getType())&&intent.getParcelableExtra(Intent.EXTRA_STREAM)==null){String shared=intent.getStringExtra(Intent.EXTRA_TEXT);if(shared!=null)web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture("+JSONObject.quote(shared.substring(0,Math.min(shared.length(),10000)))+")",null);}
+    else if(Intent.ACTION_SEND.equals(action)||Intent.ACTION_VIEW.equals(action)){
+      Uri uri=Intent.ACTION_VIEW.equals(action)?intent.getData():(Uri)intent.getParcelableExtra(Intent.EXTRA_STREAM);
+      if(uri!=null)deliverSharedDocument(uri);
+    }
+  }
+  // Shared/opened document: read it here (20 MB cap for the base64 bridge),
+  // hand name + bytes to the page, which parses it locally. The content
+  // URI grant is used only for this read.
+  private void deliverSharedDocument(Uri uri){
+    vaultWorker.execute(()->{
+      try{
+        String name="document";
+        try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+          if(cursor!=null&&cursor.moveToFirst()){String found=cursor.getString(0);if(found!=null&&!found.isEmpty())name=found;}
+        }catch(Exception ignored){}
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(InputStream in=getContentResolver().openInputStream(uri)){
+          if(in==null)throw new IOException("unreadable");
+          byte[] buffer=new byte[65536];int read;
+          while((read=in.read(buffer))!=-1){out.write(buffer,0,read);if(out.size()>20*1024*1024)throw new IOException("too large");}
+        }
+        String base64=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+        String safeName=name;
+        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSharedDocument && window.coucouSharedDocument("+JSONObject.quote(safeName)+","+JSONObject.quote(base64)+")",null);});
+      }catch(Exception e){
+        notice("That shared document could not be read here. Open AnF and choose it from Documents instead.");
+      }
+    });
   }
   private static boolean allowedMusicHost(String host){
     if(host==null)return false;host=host.toLowerCase(Locale.ROOT);

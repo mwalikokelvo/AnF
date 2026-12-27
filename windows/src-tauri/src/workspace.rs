@@ -12,6 +12,14 @@ pub struct Source {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reading: Option<ReadingState>,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chapters: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
     pub text: String,
     #[serde(default)]
     pub pages: Vec<Page>,
@@ -74,7 +82,7 @@ pub fn read_file_with(
     // extension) instead of reading them as text, and the contents must
     // match the extension before any parser sees them.
     if !crate::files::is_document_ext(&ext) {
-        return Err("That file type can't be read here. Documents, images, text, code and EPUB can.".into());
+        return Err("That file type can't be read here. PDF, MOBI, TXT, EPUB, RTF, FB2, images and code can.".into());
     }
     {
         use std::io::Read;
@@ -87,6 +95,7 @@ pub fn read_file_with(
         }
     }
     let mut pages = Vec::new();
+    let (mut doc_title, mut doc_authors, mut doc_chapters) = (None, Vec::new(), Vec::new());
     let text = if ext == "pdf" {
         let extracted = pdf_extract::extract_text_by_pages(path)
             .map_err(|_| "This PDF could not be read. It may be encrypted or damaged.")?;
@@ -129,7 +138,19 @@ pub fn read_file_with(
             .collect::<Vec<_>>()
             .join("\n\n")
     } else if matches!(ext.as_str(), "epub" | "docx") {
-        crate::book::read(path, cancel)?
+        let book = crate::book::read_book(path, cancel)?;
+        doc_title = book.title;
+        doc_authors = book.authors;
+        doc_chapters = book.chapters;
+        book.text
+    } else if matches!(ext.as_str(), "mobi" | "azw" | "rtf" | "fb2") {
+        if let Some(c) = cancel { c.check()?; }
+        let bytes = std::fs::read(path).map_err(|_| "The selected file cannot be read.")?;
+        let parsed = crate::document_formats::parse(&ext, &bytes)?;
+        doc_title = parsed.title;
+        doc_authors = parsed.authors;
+        doc_chapters = parsed.chapters;
+        parsed.text
     } else if matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
         let directory = pack
             .map(|p| p.to_path_buf())
@@ -147,7 +168,16 @@ pub fn read_file_with(
         if meta.len() > MAX_SOURCE as u64 {
             return Err("Text files must be under 2 MB.".into());
         }
-        std::fs::read_to_string(path).map_err(|_| "Use a PDF or a UTF-8 text file.")?
+        // TXT and code: UTF-8, UTF-16 and legacy single-byte encodings.
+        let bytes = std::fs::read(path).map_err(|_| "The selected file cannot be read.")?;
+        if ext == "txt" {
+            let parsed = crate::document_formats::parse_txt(&bytes)?;
+            doc_title = parsed.title;
+            doc_chapters = parsed.chapters;
+            parsed.text
+        } else {
+            crate::document_formats::decode_text(&bytes)?
+        }
     };
     if let Some(c) = cancel {
         c.check()?;
@@ -165,6 +195,10 @@ pub fn read_file_with(
         );
     }
     Ok(Source {reading:None,
+        title: doc_title,
+        authors: doc_authors,
+        chapters: doc_chapters,
+        hash: None,
         name: path
             .file_name()
             .unwrap_or_default()
@@ -297,7 +331,7 @@ pub async fn read_web(url: &str) -> Result<Source, String> {
     if text.len() > MAX_SOURCE {
         return Err("Webpage has too much text. Choose a shorter page.".into());
     }
-    Ok(Source {reading:None,
+    Ok(Source {reading:None,title:None,authors:vec![],chapters:vec![],hash:None,
         name: url.to_string(),
         text,
         pages: Vec::new(),
@@ -685,7 +719,7 @@ mod tests {
     #[test]
     fn retrieval_tracks_pages_and_represents_both_documents() {
         let sources = vec![
-            Source {reading:None,
+            Source {reading:None,title:None,authors:vec![],chapters:vec![],hash:None,
                 name: "A".into(),
                 text: String::new(),
                 pages: vec![Page {
@@ -695,7 +729,7 @@ mod tests {
                 }],
                 path: None,
             },
-            Source {reading:None,
+            Source {reading:None,title:None,authors:vec![],chapters:vec![],hash:None,
                 name: "B".into(),
                 text: "Warranty lasts five years.".into(),
                 pages: vec![],
@@ -710,7 +744,7 @@ mod tests {
     }
     #[test]
     fn summary_samples_end_of_long_source() {
-        let s = Source {reading:None,
+        let s = Source {reading:None,title:None,authors:vec![],chapters:vec![],hash:None,
             name: "Long".into(),
             text: format!("{}FINAL CONCLUSION", "Opening words. ".repeat(1000)),
             pages: vec![],

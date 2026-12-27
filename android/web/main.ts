@@ -31,7 +31,8 @@ import '../../windows/src/workspace/anf-glass.css';
 import {sectionIcon,wordmark} from '../../windows/src/workspace/anf-brand';
 import {h} from '../../windows/src/views/dom';
 import {createWritingEditor,renderWriting} from '../../windows/src/workspace/writing';
-import {readDocument} from './documents';
+import {readDocumentReceipt} from './documents';
+import {receiptLine} from '../../shared/domain/document-intake';
 import {paginatedResponse} from '../../windows/src/workspace/response-pages';
 import {followups,needsClarification,documentQuestion} from '../../windows/src/workspace/followups';
 import {restoreInPlace,mergeReply,type Project} from './project-data';
@@ -86,8 +87,28 @@ function paintModes(){for(const b of modeRail.querySelectorAll('button'))b.setAt
 function show(id:string){const leavingHome=active==='home'&&id!=='home';const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
 function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';nav.append(b);paintModes();}
 for(const id of ['read','ask','listen'] as const){const tab=h('button',{type:'button',role:'tab',text:modeLabels[id],'data-mode':id,'aria-selected':id==='read'?'true':'false'});tab.addEventListener('click',()=>show(id==='read'?'documents':id==='ask'?'chat':'music'));modeRail.append(tab);}
-const file=h('input',{type:'file',accept:'.pdf,.epub,.docx,.txt,.md,.csv,.json,.log','aria-label':'Choose a document'});
-file.addEventListener('change',()=>void run(async()=>{try{const selected=file.files?.[0];if(!selected)return;if(project.sources.length>=4)throw Error('Keep up to four documents per conversation.');notify('Reading '+selected.name+'…');const text=await readDocument(selected,notify);if(!text.trim())throw Error('No readable text found.');project.sources.push({name:selected.name,text});renderSources();await save();show('documents');notify('Document added. Read it here or use its text in Writing.');}finally{file.value='';}}));
+const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.txt,.epub,.rtf,.fb2,.docx,.md,.csv,.json,.log','aria-label':'Choose PDF, MOBI, TXT, EPUB, RTF or FB2 documents'});
+async function addDocumentFiles(chosen:File[]){
+  for(const selected of chosen){
+    if(project.sources.length>=4)throw Error('Keep up to four documents per conversation.');
+    notify('Reading '+selected.name+' locally…');
+    const doc=await readDocumentReceipt(selected,notify);
+    if(project.sources.some(s=>s.hash===doc.contentHash)){notify('Already in your library — not added twice: '+doc.title);continue;}
+    project.sources.push({name:selected.name,title:doc.title,authors:doc.authors,chapters:doc.chapters.map(c=>c.title),hash:doc.contentHash,text:doc.text});
+    renderSources();await save();show('documents');
+    notify(receiptLine(doc)+'. Read it here, ask about it, or use its text in Writing.');
+  }
+}
+file.addEventListener('change',()=>void run(async()=>{try{await addDocumentFiles(Array.from(file.files??[]));}finally{file.value='';}}));
+// Share / open-with: the native side hands over name + base64 (size-capped
+// there); parsing still happens here, on-device.
+(window as unknown as {coucouSharedDocument:(name:string,base64:string)=>void}).coucouSharedDocument=(name,base64)=>{
+  void run(async()=>{
+    const binary=atob(base64);const bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    await addDocumentFiles([new File([bytes],name)]);
+  });
+};
 function exportText(name:string,text:string,mime:string){if(new TextEncoder().encode(text).length>16_000_000){notify('This export exceeds 16 MB. Export smaller conversations separately.');return;}if(native){native.export(name,text,mime);return;}const url=URL.createObjectURL(new Blob([text],{type:mime}));const a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 const contextScope=h('select',{'aria-label':'AI context'},...[["loaded","Loaded documents"],["document","First document"],["draft","Active draft"],["none","General - no saved context"]].map(([value,text])=>h('option',{value,text})));
 const responseLength=h('select',{'aria-label':'Requested response length'},h('option',{value:'standard',text:'Standard response'}),h('option',{value:'long',text:'Aim for 1,700 words per part'}));

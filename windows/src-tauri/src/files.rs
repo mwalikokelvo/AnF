@@ -35,7 +35,8 @@ pub(crate) fn extension_of(name: &str) -> String {
 
 /// Types the document reader may open. Audio and everything else stay out.
 pub(crate) fn is_document_ext(ext: &str) -> bool {
-    matches!(ext, "pdf" | "epub" | "docx" | "png" | "jpg" | "jpeg") || TEXT_EXTS.contains(&ext)
+    matches!(ext, "pdf" | "epub" | "docx" | "png" | "jpg" | "jpeg" | "mobi" | "azw" | "rtf" | "fb2")
+        || TEXT_EXTS.contains(&ext)
 }
 
 /// Magic-byte check on the first bytes. Text has no magic, so it must simply
@@ -48,6 +49,13 @@ pub(crate) fn content_matches(ext: &str, head: &[u8]) -> bool {
         "png" => starts(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]),
         "jpg" | "jpeg" => starts(&[0xff, 0xd8, 0xff]),
         "epub" | "docx" => starts(b"PK\x03\x04"),
+        // PalmDB type/creator at offset 60; RTF and FB2 have text signatures.
+        "mobi" | "azw" => head.len() >= 68 && &head[60..68] == b"BOOKMOBI",
+        "rtf" => head.windows(5).take(64).any(|w| w == b"{\\rtf"),
+        "fb2" => {
+            let text = String::from_utf8_lossy(head).to_ascii_lowercase();
+            text.contains("<fictionbook") || starts(&[0xff, 0xfe]) || starts(&[0xfe, 0xff])
+        }
         "mp3" => starts(b"ID3") || (head.len() > 1 && head[0] == 0xff && head[1] & 0xe0 == 0xe0),
         "wav" => head.len() >= 12 && starts(b"RIFF") && &head[8..12] == b"WAVE",
         "m4a" => head.len() >= 8 && &head[4..8] == b"ftyp",
@@ -56,7 +64,8 @@ pub(crate) fn content_matches(ext: &str, head: &[u8]) -> bool {
         "aac" => starts(b"ID3") || (head.len() > 1 && head[0] == 0xff && head[1] & 0xf6 == 0xf0),
         "webm" => starts(&[0x1a, 0x45, 0xdf, 0xa3]),
         _ if TEXT_EXTS.contains(&ext) => {
-            !head.contains(&0)
+            (starts(&[0xff, 0xfe]) || starts(&[0xfe, 0xff])
+                || !head.contains(&0))
                 && !starts(b"MZ")
                 && !starts(&[0x7f, b'E', b'L', b'F'])
                 && !starts(b"PK\x03\x04")
@@ -75,7 +84,7 @@ fn check_upload(ext: &str, head: &[u8], size: u64) -> Result<&'static str, Strin
     let audio = AUDIO_EXTS.contains(&ext);
     if !audio && !is_document_ext(ext) {
         return Err(
-            "That file type can't be dropped. Documents, images, text, code, EPUB and audio can."
+            "That file type can't be dropped. PDF, MOBI, TXT, EPUB, RTF, FB2, images, code and audio can."
                 .into(),
         );
     }
@@ -93,6 +102,10 @@ fn check_upload(ext: &str, head: &[u8], size: u64) -> Result<&'static str, Strin
         "pdf" => "pdf",
         "epub" => "epub",
         "docx" => "docx",
+        "mobi" => "mobi",
+        "azw" => "azw",
+        "rtf" => "rtf",
+        "fb2" => "fb2",
         "png" => "png",
         "jpg" => "jpg",
         "jpeg" => "jpeg",
