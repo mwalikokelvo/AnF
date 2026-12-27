@@ -199,6 +199,31 @@ user-only, Prompt Pyramid gate on every task/PR.
 - Real example/taste: the user's calm local music control; short confirmation "Paused for 5 minutes."
 
 
+
+## Proposed by Grok research Dec 26 2026 (queue empty — waiting for claim)
+
+### Spoken album of the current track
+- Outcome: Replies with the album name from the current track metadata.
+- Pass/fail: Synthetic album "Test Album" reports it; no track or no album reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing getCurrentTrack album field; no current album-only voice path. Common music query like "what album is this". Local only.
+- Interview: none — read-only on existing metadata.
+- Real example/taste: short reply "This is from the album Test Album."
+
+### Spoken current hour of the day
+- Outcome: Replies with the current hour (1-12 or 0-23) from the local clock, with am/pm if 12-hour.
+- Pass/fail: At 15:00 reports "3 pm" or "15"; no crash; no write.
+- Research: Existing time commands; no current hour-only query. Simple clock query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "It is 3 pm."
+
+### Spoken number of open notes
+- Outcome: Replies with the count of notes that are not archived or done, from the existing vault.
+- Pass/fail: Synthetic vault with 5 open notes reports 5; zero is stated; no write.
+- Research: Existing note count paths; no current open-only count. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "You have 5 open notes."
+
+
 ## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
 
 ### Spoken previous artist
@@ -3121,6 +3146,31 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing note list paths in the app; common voice assistant list count. Local only. No proprietary code copied.
   - Interview: none — read-only on existing local notes.
   - Real example/taste: short reply "You have 5 notes."
+
+
+
+## Proposed by Grok research Dec 26 2026 (queue empty — waiting for claim)
+
+### Spoken album of the current track
+- Outcome: Replies with the album name from the current track metadata.
+- Pass/fail: Synthetic album "Test Album" reports it; no track or no album reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing getCurrentTrack album field; no current album-only voice path. Common music query like "what album is this". Local only.
+- Interview: none — read-only on existing metadata.
+- Real example/taste: short reply "This is from the album Test Album."
+
+### Spoken current hour of the day
+- Outcome: Replies with the current hour (1-12 or 0-23) from the local clock, with am/pm if 12-hour.
+- Pass/fail: At 15:00 reports "3 pm" or "15"; no crash; no write.
+- Research: Existing time commands; no current hour-only query. Simple clock query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "It is 3 pm."
+
+### Spoken number of open notes
+- Outcome: Replies with the count of notes that are not archived or done, from the existing vault.
+- Pass/fail: Synthetic vault with 5 open notes reports 5; zero is stated; no write.
+- Research: Existing note count paths; no current open-only count. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "You have 5 open notes."
 
 
 ## Proposed by Grok research Dec 25 2026 (queue empty — waiting for claim)
