@@ -1,6 +1,7 @@
 import {h} from '../views/dom';
 import {
-  PILLARS, describeKitPlan, isStale, loadReadiness, planKit, renderKitText, saveReadiness, summarize,
+  PILLARS, describeKitPlan, isStale, loadReadiness, planHouseLibrary, planKit,
+  renderHouseLibraryText, renderKitText, saveReadiness, summarize,
   type PillarStatus, type ReadinessState,
 } from '../../../shared/domain/offline-readiness';
 
@@ -81,6 +82,34 @@ export function createOfflineReadinessPanel() {
       preview.hidden = false;
     }});
 
+  // House library: size a separate home Wi-Fi serving Wikipedia, books,
+  // movies and a local AI against the drive and RAM actually owned.
+  const driveInput = h('input', {type: 'number', min: '0', step: 'any', placeholder: 'Enter available GB',
+    'aria-label': 'Available library drive space in gigabytes'});
+  const ramInput = h('input', {type: 'number', min: '0', step: 'any', placeholder: 'Enter RAM GB',
+    'aria-label': 'Always-on computer RAM in gigabytes'});
+  const routerInput = h('input', {type: 'checkbox',
+    'aria-label': 'Spare router for a separate house-library Wi-Fi'});
+  const houseOut = h('p', {class: 'hint offline-house-library-plan', role: 'status'});
+  const houseInput = () => ({driveGb: driveInput.valueAsNumber,
+    ramGb: ramInput.valueAsNumber, separateRouter: routerInput.checked});
+  const refreshHouse = () => {
+    houseOut.textContent = planHouseLibrary(houseInput()).headline;
+    if (!housePreview.hidden) housePreview.textContent = renderHouseLibraryText(houseInput());
+  };
+  for (const el of [driveInput, ramInput, routerInput]) {
+    el.addEventListener('input', refreshHouse);
+    el.addEventListener('change', refreshHouse);
+  }
+  const housePreview = h('pre', {class: 'offline-house-library-preview', hidden: true,
+    style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
+  const houseBtn = h('button', {type: 'button', text: 'Show house library plan',
+    onclick: () => {
+      housePreview.textContent = renderHouseLibraryText(houseInput());
+      housePreview.hidden = false;
+    }});
+  refreshHouse();
+
   refresh();
   return h('details', {class: 'offline-readiness-panel'},
     h('summary', {text: 'OFFLINE READINESS KIT — if the internet goes down tomorrow'}),
@@ -94,5 +123,18 @@ export function createOfflineReadinessPanel() {
     status,
     rows,
     h('div', {class: 'row'}, exportBtn),
-    preview);
+    preview,
+    h('p', {class: 'hint', text:
+      'House library: a separate home Wi-Fi serving Wikipedia, books, ' +
+      'movies and a local AI from one always-on computer — a local ' +
+      'library, not an internet. Size it against your drive and RAM; ' +
+      'the plan names the traps (default passwords, power, one drive) ' +
+      'and ends with an unplug test. Enter measured available storage and total RAM; ' +
+      'the result is an estimate, not an installed or tested stack.'}),
+    h('label', {}, 'Available library storage (GB) ', driveInput),
+    h('label', {}, 'Computer RAM (GB) ', ramInput),
+    h('label', {}, 'Spare router for its own Wi-Fi ', routerInput),
+    houseOut,
+    h('div', {class: 'row'}, houseBtn),
+    housePreview);
 }
