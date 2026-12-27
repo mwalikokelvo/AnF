@@ -69,7 +69,9 @@ describe('talk setup journey', () => {
   it('is wired into the workspace home beside first-run setup, with real probes', () => {
     const main = readFileSync(new URL('../src/workspace/main.ts', import.meta.url), 'utf8');
     assert.match(main, /createTalkSetup/);
-    assert.match(main, /firstRunSetup\.root,talkSetup\.root/);
+    assert.match(main, /panels\.get\('home'\)\?\.append\(talkSetup\.root\)/);
+    assert.doesNotMatch(main, /firstRunSetup\.root,talkSetup\.root/,
+      'talk card must not sit in the shell flow above every view');
     assert.match(main, /workspace_diagnostics/);
     assert.match(main, /workspace_list_projects/);
   });
