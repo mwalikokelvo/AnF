@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn sync_preserves_both_edits_and_stale_desktop_saves(){
         use crate::sync_data::revision;
-        let db=Store::default();let original=db.save(Project{id:String::new(),name:"Sync test".into(),title:"Draft".into(),question:String::new(),draft:"Original".into(),history:vec![],sources:vec![Source{reading:None,name:"private".into(),text:"source".into(),pages:vec![],path:Some("C:\\private\\file.txt".into())}],memory:String::new(),model:"fast".into()}).unwrap();
+        let db=Store::default();let original=db.save(Project{id:String::new(),name:"Sync test".into(),title:"Draft".into(),question:String::new(),draft:"Original".into(),history:vec![],sources:vec![Source{reading:None,name:"private".into(),title:None,authors:vec![],chapters:vec![],hash:None,text:"source".into(),pages:vec![],path:Some("C:\\private\\file.txt".into())}],memory:String::new(),model:"fast".into()}).unwrap();
         let base=revision(&original,false);let full_base=revision(&original,true);
         let mut phone=original.clone();phone.draft="Phone edit".into();phone.sources.clear();
         let merged=db.merge_sync(phone.clone(),Some(&base),false).unwrap();assert!(!merged.conflict);assert!(merged.snapshot.project.sources.is_empty());assert_eq!(db.load(&original.id).unwrap().sources[0].text,"source");
@@ -360,7 +360,7 @@ mod tests {
     #[ignore = "measures search with generated document-heavy projects"]
     fn cached_search_measurement() {
         let store=Store::default();let mut ids=Vec::new();
-        for i in 0..12 {let p=Project{id:String::new(),name:format!("Search measurement {i}"),title:"Notes".into(),question:String::new(),draft:"distinctive benchmark phrase".into(),history:vec![],sources:vec![Source{reading:None,name:"Sample source".into(),text:"source text ".repeat(80000),pages:vec![],path:None}],memory:String::new(),model:"fast".into()};ids.push(store.save(p).unwrap().id);}
+        for i in 0..12 {let p=Project{id:String::new(),name:format!("Search measurement {i}"),title:"Notes".into(),question:String::new(),draft:"distinctive benchmark phrase".into(),history:vec![],sources:vec![Source{reading:None,name:"Sample source".into(),title:None,authors:vec![],chapters:vec![],hash:None,text:"source text ".repeat(80000),pages:vec![],path:None}],memory:String::new(),model:"fast".into()};ids.push(store.save(p).unwrap().id);}
         let start=std::time::Instant::now();assert_eq!(store.list("distinctive benchmark phrase").unwrap().len(),12);let cold=start.elapsed();
         let start=std::time::Instant::now();for _ in 0..10 {assert_eq!(store.list("distinctive benchmark phrase").unwrap().len(),12);}let cached=start.elapsed()/10;
         println!("Search measurement: first scan {:?}; cached scan average {:?} (12 projects, about 11 MB source text).",cold,cached);
