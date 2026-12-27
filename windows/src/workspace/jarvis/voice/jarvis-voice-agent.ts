@@ -109,6 +109,7 @@ import {
 } from './kevo-stopwatch';
 import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
+import { answerMoonPhase } from './kevo-moon-phase';
 import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
@@ -1213,6 +1214,10 @@ export class JarvisVoiceAgent {
     if (dateInDaysMatch) {
       return { handled: true, actionName: 'date_in_days', speechReply: dateInDays(Number(dateInDaysMatch[1])), status: 'success', verified: true };
     }
+    // Explicit local lunar phase estimate, before weather or model fallback.
+    const moonPhase = answerMoonPhase(lower, () => this.now());
+    if (moonPhase) return { handled: true, actionName: 'moon_phase', ...moonPhase };
+
     // Sunrise and sunset (Open-Meteo daily, no key): "when does the sun set today", "what time is sunrise".
     // Before the clock below: its "what time" match would otherwise answer "what time is sunset" with the time here.
     // Same weather switch and "Which city?" follow-up as weather.
