@@ -4,6 +4,7 @@ Original core inspired by the public ReAct pattern (Yao et al., 2022):
 a model alone answers; a harness (tools + loop + step memory) finishes.
 Pure stdlib, no network, no model calls — the ledger a UI can render.
 """
+import html
 from dataclasses import dataclass, field
 
 STOPS = ("goal_met", "step_budget", "tool_error", "user_stop", "unverified")
@@ -59,9 +60,9 @@ class AgentRun:
         return lines
 
 def render_html(run):
-    chips = "".join(f"<span class=chip>{c}</span>" for c in run.memory_chips())
+    chips = "".join(f"<span class=chip>{html.escape(c)}</span>" for c in run.memory_chips())
     rows = "".join(
-        f"<li><b>Reason</b> {s.reason}<br><b>Act</b> {s.tool}<br><b>Observe</b> {s.observation}</li>"
+        f"<li><b>Reason</b> {html.escape(s.reason)}<br><b>Act</b> {html.escape(s.tool)}<br><b>Observe</b> {html.escape(s.observation)}</li>"
         for s in run.steps)
     done = "checked" if run.stop == "goal_met" else ""
     return f"""<!doctype html><html><head><meta charset=utf-8>
@@ -73,7 +74,7 @@ body{{font-family:system-ui;background:#0c1f16;color:#f3ead2;margin:0;padding:24
 li{{margin:10px 0}} .eq{{font-size:20px}} small{{color:#b9cdbd}}
 </style></head><body><div class=card>
 <p class=eq>Agent = model + harness <small>(tools + loop + memory)</small></p>
-<p class=goal>{'✓' if done else '○'} Goal: {run.goal}</p>
+<p class=goal>{'✓' if done else '○'} Goal: {html.escape(run.goal)}</p>
 <ol>{rows}</ol><p>Memory so far:<br>{chips}</p>
 <p><small>Stop: {run.stop or 'running'} · {len(run.steps)}/{run.max_steps} steps · verified: {run.verified}</small></p>
 </div></body></html>"""

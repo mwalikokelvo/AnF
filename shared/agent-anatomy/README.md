@@ -16,3 +16,20 @@ interleaved reasoning traces, actions, environment observations.
 No code, text, or artwork copied from any video/creator.
 Next: wire the ledger into the live agent surface so real runs
 render this trace; UI integration UNVERIFIED until then.
+
+## Full harness (Dec 26 completion)
+- `harness.py` — enforced in code, not prompt: stops (step/cost/time/
+  user/tool-error), bounded retries, verification-or-refused finish,
+  tool allowlist + permission tiers + approval for dangerous tools,
+  token cost metering stopped *before* overrun, deterministic pattern
+  gate (secrets/destructive/path-escape), observer event log with
+  confidence+evidence instincts (>=0.7 trusted, no daemon), bounded
+  generator/critic (GAN) loop, planner/worker/reviewer team defaults
+  (reviewer cannot write), and a spine click-path receipt emitter.
+- Runnable synthetic agent: `python3 harness.py` — scripted model,
+  fake weather/calendar tools, one retryable failure retried, verified
+  finish, receipt with cost + observer counts.
+- `test_harness.py` — 10 enforcement tests (every gate must bite).
+- Honest limits: the harness bounds and verifies execution; it cannot
+  make a weak model reason well or a tool result true. Live-surface
+  wiring into the app and device feel remain UNVERIFIED.
