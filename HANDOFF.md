@@ -2597,3 +2597,6 @@ Verified main first: single unnamed queue persisted, recent added on play, most-
 
 ## 2026-12-27 — Talk setup journey (dec27-lane2-talk-setup)
 - Eight-step say-hello setup on workspace home (brain/home/key-hold/mic-level/system-voice/hello-from-real-projects/auto-choice/first-skill), receipts per step, required proofs expire in 7 days, pack never substituted, send/pay/delete/script always ask. Tests 9/9; synthetic fixture click-path 8/8 desktop+mobile. Device/ears UNVERIFIED; no release.
+
+## 2026-12-27 — Talk setup HOLD fixes (dec27-lane2-talk-setup, PR #579)
+- Reviewer HOLDs + feature-audit GAP-PORT-NOW fixed, no feature deleted: spoken hello is project count only (home folder/titles stay on screen, no heard-claim for typed input); speech resolves a known localService voice (local default first) or declines with the step unproved and refusal in the receipt; hold test starts/stops the real recorder (injectable, fake-asserted start/stop; start/stop failure fails the step labelled key-timing-only/NOT proved); talk card prepends on Home before the dashboard behind a loud missing-panel guard, order asserted in the wiring test. Tests talk-setup 12/12 local, tsc clean. Device/ears UNVERIFIED; no release.

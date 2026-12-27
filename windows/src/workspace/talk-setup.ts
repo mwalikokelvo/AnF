@@ -9,8 +9,12 @@
 // voice each stay visibly unfinished with the fix named.
 //
 // Boundaries kept: no account, no install command, no cloud key. The
-// spoken test uses the system voice and says so — it is never presented
-// as the user's voice pack (pack previews stay preview-only elsewhere).
+// spoken test uses a known local (on-device) system voice only and says
+// so — with no local voice it declines to speak rather than send text to
+// a network voice, and it is never presented as the user's voice pack
+// (pack previews stay preview-only elsewhere). The say-hello answer shown
+// on screen may name the home folder and projects; the spoken line is a
+// project count only, never private titles.
 // "Work on its own" is a choice the user makes here; even on Auto, sending,
 // paying, deleting and running scripts always wait for a yes.
 import {h} from '../views/dom';
@@ -29,10 +33,10 @@ export interface TalkStep {
 export const TALK_STEPS: TalkStep[] = [
   {id: 'brain', title: '1 · The brain is here', plain: 'Check the offline brain is downloaded and the runtime is present. No account, no key.', required: true},
   {id: 'home', title: '2 · Give it a home', plain: 'Name the folder your work lives in, so answers can point at real things.', required: false},
-  {id: 'key', title: '3 · Pick your talk key', plain: 'Hold to talk, let go to stop. This tests the hold inside AnF; a system-wide key on your device is separate and not claimed here.', required: false},
+  {id: 'key', title: '3 · Pick your talk key', plain: 'Hold to talk, let go to stop. The hold test starts the real microphone recorder while held and stops it when you let go. This tests the hold inside AnF; a system-wide key on your device is separate and not claimed here.', required: false},
   {id: 'mic', title: '4 · Let it hear you', plain: 'Allow the microphone once. The test listens for one second to measure level, then stops the mic.', required: true},
   {id: 'voice', title: '5 · Hear it answer', plain: 'A short spoken test in the system voice, labelled as such.', required: false},
-  {id: 'hello', title: '6 · Say hello', plain: 'Ask one real question and get a real answer from your own workspace, spoken back.', required: true},
+  {id: 'hello', title: '6 · Say hello', plain: 'Ask one real question and get a real answer from your own workspace: full answer on screen, project count only spoken aloud.', required: true},
   {id: 'auto', title: '7 · Let it work on its own', plain: 'Choose how much it may do without asking. Sending, paying, deleting and scripts always wait for your yes.', required: false},
   {id: 'skill', title: '8 · Make it yours', plain: 'Teach it one skill in your own words, then test the words that trigger it.', required: false},
 ];
@@ -96,10 +100,11 @@ export function holdDecision(input: {
   heldMs: number;
   releasedAgoMs: number | null;
   maxHoldMs?: number;
+  releaseConfirmMs?: number;
 }): 'recording' | 'stop-released' | 'stop-max' {
   const max = input.maxHoldMs ?? 60_000;
   if (input.heldMs >= max) return 'stop-max';
-  if (input.releasedAgoMs !== null && input.releasedAgoMs >= 300) return 'stop-released';
+  if (input.releasedAgoMs !== null && input.releasedAgoMs >= (input.releaseConfirmMs ?? 300)) return 'stop-released';
   return 'recording';
 }
 
@@ -123,15 +128,38 @@ export function matchSkillTrigger(skills: TalkSkill[], phrase: string): TalkSkil
   });
 }
 
-/** The say-hello answer comes from the user's real workspace, never invented. */
+/**
+ * The say-hello answer shown on screen comes from the user's real
+ * workspace, never invented. It may name the home folder and project
+ * titles because it stays on this screen; it is never the spoken line.
+ */
 export function helloAnswer(home: string, projectTitles: string[]): string {
   const where = home.trim() ? ` in ${home.trim()}` : ' in your workspace';
   if (!projectTitles.length) {
-    return `Hello. I can hear you and answer out loud. There are no projects${where} yet — make one note and ask me again.`;
+    return `Hello. There are no projects${where} yet — make one note and ask me again.`;
   }
   const shown = projectTitles.slice(0, 3).join(', ');
   const more = projectTitles.length > 3 ? `, and ${projectTitles.length - 3} more` : '';
-  return `Hello. I can hear you and answer out loud. You have ${projectTitles.length} project${projectTitles.length === 1 ? '' : 's'}${where}: ${shown}${more}.`;
+  return `Hello. You have ${projectTitles.length} project${projectTitles.length === 1 ? '' : 's'}${where}: ${shown}${more}.`;
+}
+
+/**
+ * The spoken say-hello line: project count only. No home folder, no
+ * project titles, and no claim to have heard a typed question.
+ */
+export function spokenHelloAnswer(projectCount: number): string {
+  if (!projectCount) return 'Hello. There are no projects in your workspace yet.';
+  return `Hello. You have ${projectCount} project${projectCount === 1 ? '' : 's'} in your workspace.`;
+}
+
+export interface SpeakOutcome {
+  ok: boolean;
+  /** Names the local voice used, or why nothing was spoken. */
+  detail: string;
+}
+
+export interface HoldRecorder {
+  stop: () => void | Promise<void>;
 }
 
 export interface TalkSetupDeps {
@@ -139,8 +167,10 @@ export interface TalkSetupDeps {
   listProjects: () => Promise<string[]>;
   /** Real microphone grant test; must stop every track before resolving. */
   testMic?: () => Promise<{ok: boolean; detail: string}>;
-  /** Speak one line; resolves true only when speech actually finished. */
-  speak?: (text: string) => Promise<boolean>;
+  /** Speak one line; ok only when speech actually finished on a local voice. */
+  speak?: (text: string) => Promise<SpeakOutcome>;
+  /** Start the real recorder for the hold test; stop() must stop its tracks. */
+  startRecorder?: () => Promise<HoldRecorder>;
   storage?: Pick<Storage, 'getItem' | 'setItem'>;
   now?: () => number;
 }
@@ -177,17 +207,172 @@ async function defaultTestMic(): Promise<{ok: boolean; detail: string}> {
   }
 }
 
-function defaultSpeak(text: string): Promise<boolean> {
+export interface VoiceLike {
+  name: string;
+  localService: boolean;
+  default?: boolean;
+}
+
+/** A known on-device voice only: local default first, then any local voice. */
+export function pickLocalVoice(voices: readonly VoiceLike[]): VoiceLike | undefined {
+  const local = voices.filter(v => v.localService);
+  return local.find(v => v.default) ?? local[0];
+}
+
+interface UtteranceLike {
+  voice: unknown;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+}
+
+interface SynthLike {
+  getVoices: () => VoiceLike[];
+  speak: (u: UtteranceLike) => void;
+  addEventListener?: (type: string, cb: () => void) => void;
+  removeEventListener?: (type: string, cb: () => void) => void;
+}
+
+export interface SpeakEnv {
+  synth?: SynthLike | null;
+  makeUtterance?: (text: string) => UtteranceLike;
+}
+
+/**
+ * Speak through a known local voice, or decline. A network/default voice
+ * of unknown locality never receives the text: with no local voice the
+ * step stays unproved and the receipt names the refusal.
+ */
+export async function defaultSpeak(text: string, env: SpeakEnv = {}): Promise<SpeakOutcome> {
+  const synth = 'synth' in env ? env.synth : (typeof window !== 'undefined' && 'speechSynthesis' in window
+    ? window.speechSynthesis as unknown as SynthLike
+    : null);
+  if (!synth) return {ok: false, detail: 'No speech synthesis on this surface, so nothing was spoken.'};
+  let voices = synth.getVoices();
+  if (!voices.length && synth.addEventListener) {
+    // Voice lists often populate asynchronously; wait briefly before judging.
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, 1000);
+      synth.addEventListener?.('voiceschanged', () => { clearTimeout(timer); resolve(); });
+    });
+    voices = synth.getVoices();
+  }
+  const voice = pickLocalVoice(voices);
+  if (!voice) {
+    return {ok: false, detail: 'No known local (on-device) voice is available, so nothing was spoken — text is never sent to a network voice. Enable a local system voice, then test again.'};
+  }
   return new Promise(resolve => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) { resolve(false); return; }
-    const u = new SpeechSynthesisUtterance(text);
+    const u = env.makeUtterance
+      ? env.makeUtterance(text)
+      : new SpeechSynthesisUtterance(text) as unknown as UtteranceLike;
+    u.voice = voice;
     let settled = false;
-    const done = (ok: boolean) => { if (!settled) { settled = true; resolve(ok); } };
-    u.onend = () => done(true);
-    u.onerror = () => done(false);
-    try { window.speechSynthesis.speak(u); } catch { done(false); }
-    setTimeout(() => done(false), 15_000);
+    const done = (outcome: SpeakOutcome) => { if (!settled) { settled = true; resolve(outcome); } };
+    u.onend = () => done({ok: true, detail: `Spoken with the local voice “${voice.name}”.`});
+    u.onerror = () => done({ok: false, detail: `The local voice “${voice.name}” did not finish speaking.`});
+    try { synth.speak(u); } catch { done({ok: false, detail: `The local voice “${voice.name}” could not start speaking.`}); }
+    setTimeout(() => done({ok: false, detail: `The local voice “${voice.name}” did not finish speaking in time.`}), 15_000);
   });
+}
+
+/** Real recorder for the hold test: microphone tracks, stopped on stop(). */
+export async function defaultStartRecorder(): Promise<HoldRecorder> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    throw new Error('this surface has no microphone access');
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+  return {stop: () => { stream.getTracks().forEach(t => t.stop()); }};
+}
+
+/**
+ * Hold-to-talk test controller: starts a real recorder on hold and stops
+ * it after release (0.3 s confirm) or at the cap. Injectable so tests can
+ * assert start/stop with a fake. A recorder that cannot start or stop
+ * fails the step, labelled key-timing-only — UI timers alone never claim
+ * the microphone cannot stick.
+ */
+export function createHoldController(opts: {
+  startRecorder: () => Promise<HoldRecorder>;
+  onSettle: (ok: boolean, receipt: string) => void;
+  onListening?: (listening: boolean) => void;
+  now?: () => number;
+  releaseDelayMs?: number;
+  maxHoldMs?: number;
+}) {
+  const now = opts.now ?? (() => Date.now());
+  const releaseDelayMs = opts.releaseDelayMs ?? 300;
+  const maxHoldMs = opts.maxHoldMs ?? 60_000;
+  let active = false;
+  let finishing = false;
+  let settled = false;
+  let recorder: HoldRecorder | null = null;
+  let startPromise: Promise<void> | null = null;
+  let holdStart = 0;
+  let releasedAt: number | null = null;
+  let capTimer: ReturnType<typeof setTimeout> | undefined;
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearTimers = () => {
+    if (capTimer) clearTimeout(capTimer);
+    if (releaseTimer) clearTimeout(releaseTimer);
+    capTimer = releaseTimer = undefined;
+  };
+  const settleOnce = (ok: boolean, receipt: string) => {
+    if (settled) return;
+    settled = true;
+    active = false;
+    clearTimers();
+    opts.onListening?.(false);
+    opts.onSettle(ok, receipt);
+  };
+  const finish = async (why: 'stop-released' | 'stop-max') => {
+    if (!active || finishing || settled) return;
+    finishing = true;
+    clearTimers();
+    await startPromise; // a release during start still stops the recorder
+    if (settled) return;
+    if (!recorder) { finishing = false; return; } // start failure already settled
+    const secs = ((now() - holdStart) / 1000).toFixed(1);
+    try {
+      await recorder.stop();
+    } catch (e) {
+      settleOnce(false, `Recorder started but stopping it failed (${String(e)}). That the microphone stops is NOT proved — check the system microphone indicator, then test again.`);
+      return;
+    }
+    settleOnce(true, why === 'stop-max'
+      ? `Hold hit the ${Math.round(maxHoldMs / 1000)}-second cap and the recorder stopped itself (${secs}s held, tracks stopped).`
+      : `Recorder started while held and stopped after release (${secs}s held, tracks stopped).`);
+  };
+  const begin = (): Promise<void> => {
+    if (active) return startPromise ?? Promise.resolve();
+    active = true;
+    finishing = false;
+    settled = false;
+    recorder = null;
+    releasedAt = null;
+    holdStart = now();
+    opts.onListening?.(true);
+    capTimer = setTimeout(() => {
+      if (holdDecision({heldMs: now() - holdStart, releasedAgoMs: null, maxHoldMs}) === 'stop-max') void finish('stop-max');
+    }, maxHoldMs);
+    startPromise = (async () => {
+      try {
+        recorder = await opts.startRecorder();
+      } catch (e) {
+        settleOnce(false, `Recorder could not start (${String(e)}). Key timing only was tested; that the microphone stops is NOT proved. Allow the microphone, then hold again.`);
+      }
+    })();
+    return startPromise;
+  };
+  const release = () => {
+    if (!active || finishing || releasedAt !== null) return;
+    releasedAt = now();
+    releaseTimer = setTimeout(() => {
+      if (holdDecision({heldMs: now() - holdStart, releasedAgoMs: now() - (releasedAt ?? now()), maxHoldMs, releaseConfirmMs: releaseDelayMs}) === 'stop-released') {
+        void finish('stop-released');
+      }
+    }, releaseDelayMs);
+  };
+  return {begin, release, isActive: () => active};
 }
 
 export function createTalkSetup(deps: TalkSetupDeps) {
@@ -277,41 +462,17 @@ export function createTalkSetup(deps: TalkSetupDeps) {
     window.addEventListener('keydown', onKey, true);
   });
   const holdBtn = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Hold to test, let go to stop'}) as HTMLButtonElement;
-  let holdStart = 0;
-  let releasedAt: number | null = null;
-  let capTimer: ReturnType<typeof setTimeout> | undefined;
-  let releaseTimer: ReturnType<typeof setTimeout> | undefined;
-  const endHold = (why: 'stop-released' | 'stop-max') => {
-    if (capTimer) clearTimeout(capTimer);
-    if (releaseTimer) clearTimeout(releaseTimer);
-    capTimer = releaseTimer = undefined;
-    const secs = ((now() - holdStart) / 1000).toFixed(1);
-    settle('key', true, why === 'stop-max'
-      ? `Hold hit the 60-second cap and stopped itself (${secs}s). The mic can never stick on.`
-      : `Hold released and stop confirmed after 0.3s (${secs}s held). The mic can never stick on.`);
-    holdBtn.textContent = 'Hold to test, let go to stop';
-  };
-  const beginHold = () => {
-    if (capTimer) return;
-    holdStart = now();
-    releasedAt = null;
-    holdBtn.textContent = 'Listening… let go to stop';
-    capTimer = setTimeout(() => {
-      if (holdDecision({heldMs: now() - holdStart, releasedAgoMs: null}) === 'stop-max') endHold('stop-max');
-    }, 60_000);
-  };
-  const releaseHold = () => {
-    if (!capTimer || releasedAt !== null) return;
-    releasedAt = now();
-    releaseTimer = setTimeout(() => {
-      if (holdDecision({heldMs: now() - holdStart, releasedAgoMs: now() - (releasedAt ?? now())}) === 'stop-released') endHold('stop-released');
-    }, 300);
-  };
-  holdBtn.addEventListener('pointerdown', beginHold);
-  holdBtn.addEventListener('pointerup', releaseHold);
-  holdBtn.addEventListener('pointerleave', releaseHold);
-  holdBtn.addEventListener('keydown', e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) beginHold(); });
-  holdBtn.addEventListener('keyup', releaseHold);
+  const hold = createHoldController({
+    startRecorder: deps.startRecorder ?? defaultStartRecorder,
+    now,
+    onSettle: (ok, receipt) => settle('key', ok, receipt),
+    onListening: listening => { holdBtn.textContent = listening ? 'Listening… let go to stop' : 'Hold to test, let go to stop'; },
+  });
+  holdBtn.addEventListener('pointerdown', () => { void hold.begin(); });
+  holdBtn.addEventListener('pointerup', hold.release);
+  holdBtn.addEventListener('pointerleave', hold.release);
+  holdBtn.addEventListener('keydown', e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) void hold.begin(); });
+  holdBtn.addEventListener('keyup', hold.release);
 
   // 4 · microphone
   const micBtn = btn('Allow and test microphone', async () => {
@@ -326,10 +487,10 @@ export function createTalkSetup(deps: TalkSetupDeps) {
   const voiceBtn = btn('Hear the test voice', async () => {
     voiceBtn.disabled = true;
     try {
-      const ok = await (deps.speak ?? defaultSpeak)('Hello. This is the system voice. Your own voice pack is separate and preview-only until you approve it.');
-      settle('voice', ok, ok
-        ? 'System voice spoke and finished. This is not your voice pack.'
-        : 'No speech finished on this surface. Check volume and the system voice, then test again.');
+      const outcome = await (deps.speak ?? defaultSpeak)('Hello. This is the system voice. Your own voice pack is separate and preview-only until you approve it.');
+      settle('voice', outcome.ok, outcome.ok
+        ? `${outcome.detail} This is not your voice pack.`
+        : `${outcome.detail} Check volume and the local system voice, then test again. This is not your voice pack.`);
     } finally { voiceBtn.disabled = false; }
   });
 
@@ -340,8 +501,11 @@ export function createTalkSetup(deps: TalkSetupDeps) {
     try {
       const titles = await deps.listProjects();
       const answer = helloAnswer(state.home, titles);
-      const spoke = await (deps.speak ?? defaultSpeak)(answer);
-      settle('hello', spoke, `You asked: “${helloInput.value.trim() || "What's in my workspace?"}” — ${answer}${spoke ? '' : ' Shown here, but speech did not finish, so this step is not proved yet: check volume/voice (step 5), then ask again.'}`);
+      const spoken = spokenHelloAnswer(titles.length);
+      const outcome = await (deps.speak ?? defaultSpeak)(spoken);
+      settle('hello', outcome.ok, `You asked: “${helloInput.value.trim() || "What's in my workspace?"}” — ${answer}${outcome.ok
+        ? ` Spoken aloud was count only, no home folder or project titles: “${spoken}” ${outcome.detail}`
+        : ` Shown here, but not spoken: ${outcome.detail} This step is not proved yet.`}`);
     } catch (e) {
       settle('hello', false, `Could not read your workspace (${String(e)}). Nothing was invented; try again once projects load.`);
     } finally { helloBtn.disabled = false; }
