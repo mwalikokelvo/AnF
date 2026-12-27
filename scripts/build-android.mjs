@@ -27,7 +27,7 @@ await copyFile(path.join(pdf, 'legacy/build/pdf.worker.min.mjs'), path.join(asse
 for (const directory of ['cmaps', 'standard_fonts', 'wasm']) {
   await cp(path.join(pdf, directory), path.join(assets, directory), { recursive: true });
 }
-for (const name of ['THIRD-PARTY-LICENSES.txt', 'THIRD-PARTY-NATIVE-MEDIA-LICENSES.txt']) {
+for (const name of ['THIRD-PARTY-LICENSES.txt', 'THIRD-PARTY-NATIVE-MEDIA-LICENSES.txt', 'THIRD-PARTY-PHONE-BRAIN-LICENSES.txt']) {
   await copyFile(path.join(android, 'web', name), path.join(assets, name));
 }
 await copyFile(path.join(root, 'windows/THIRD-PARTY-STORAGE-LICENSES.txt'), path.join(assets, 'THIRD-PARTY-STORAGE-LICENSES.txt'));
