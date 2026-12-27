@@ -155,3 +155,14 @@ test('P1: save/delete receipts are verified, throwing storage is honest', () => 
   assert.equal(deleteSession(store), true);
   assert.equal(store.map.has(SESSION_KEY), false);
 });
+
+test('previous-week meter is never exported as this week', () => {
+  const s = addListening(emptySession('2027-01-20T10:00:00Z'), 600); // 10 min
+  const stale = { weekKey: '2026-W52', listeningSec: 999 * 60, sessions: 9 };
+  const receipt = renderReceipt(s, stale, new Date(2027, 0, 20));
+  assert.match(receipt, /Week meter: 10 of 300 min this week/);
+  assert.doesNotMatch(receipt, /1009 of 300/);
+  assert.match(receipt, /previous week — not counted/);
+  const fresh = { weekKey: isoWeekKey(new Date(2027, 0, 20)), listeningSec: 600, sessions: 1 };
+  assert.match(renderReceipt(s, fresh, new Date(2027, 0, 20)), /Week meter: 20 of 300/);
+});

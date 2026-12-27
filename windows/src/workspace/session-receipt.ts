@@ -103,6 +103,12 @@ export interface MeterView {
   label: string;
 }
 
+/** The stored meter only counts if it belongs to the current ISO week.
+ *  A previous week's meter is never shown or exported as this week's. */
+export function currentWeek(meter: WeekMeter | null, now: Date = new Date()): WeekMeter | null {
+  return meter && meter.weekKey === isoWeekKey(now) ? meter : null;
+}
+
 export function meterView(weekListeningSec: number, budgetMinWeek: number): MeterView {
   const usedMin = Math.round((weekListeningSec / 60) * 10) / 10;
   const percent = budgetMinWeek > 0
@@ -148,15 +154,21 @@ function clock(atSec: number): string {
   return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
 
-export function renderReceipt(s: SessionState, week: WeekMeter | null): string {
+export function renderReceipt(
+  s: SessionState, week: WeekMeter | null, now: Date = new Date(),
+): string {
   const sum = summarize(s);
+  const current = currentWeek(week, now);
   const meter = meterView(
-    (week?.listeningSec ?? 0) + s.listeningSec, s.budgetMinWeek);
+    (current?.listeningSec ?? 0) + s.listeningSec, s.budgetMinWeek);
   const out: string[] = [
     'SESSION RECEIPT — local only',
     `Started: ${s.startedAt}`,
     `Listening this session: ${Math.round(s.listeningSec / 60 * 10) / 10} min`,
     `Week meter: ${meter.label}`,
+    ...(week && !current
+      ? [`(Stored meter was for ${week.weekKey}, a previous week — not counted above; this week starts fresh.)`]
+      : []),
     '',
     'Summary (extractive — no model ran, lines below are verbatim):',
     `- ${sum.lineCount} lines (typed ${sum.bySource.typed}, voice ${sum.bySource.voice}, action ${sum.bySource.action}, note ${sum.bySource.note})`,

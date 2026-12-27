@@ -36,11 +36,18 @@ class FakeEl {
 function setup(storage: Map<string, string>,
   opts: { failSetKeys?: (k: string) => boolean; failRemove?: boolean } = {}) {
   const g = globalThis as Record<string, unknown>;
+  const docListeners: Record<string, (() => void)[]> = {};
+  const globalListeners: Record<string, (() => void)[]> = {};
   g.document = {
     createElement: (tag: string) => new FakeEl(tag),
     createTextNode: (t: string) => { const e = new FakeEl('#text'); e._text = t; return e; },
     body: new FakeEl('body'),
+    hidden: false,
+    addEventListener: (ev: string, fn: () => void) => { (docListeners[ev] ??= []).push(fn); },
+    fire: (ev: string) => { for (const fn of docListeners[ev] ?? []) fn(); },
   };
+  g.addEventListener = (ev: string, fn: () => void) => { (globalListeners[ev] ??= []).push(fn); };
+  g.fireGlobal = (ev: string) => { for (const fn of globalListeners[ev] ?? []) fn(); };
   g.localStorage = {
     getItem: (k: string) => storage.get(k) ?? null,
     setItem: (k: string, v: string) => {
@@ -56,6 +63,7 @@ function setup(storage: Map<string, string>,
 function teardown() {
   const g = globalThis as Record<string, unknown>;
   delete g.document; delete g.localStorage;
+  delete g.addEventListener; delete g.fireGlobal;
 }
 const SESSION_KEY = 'anf.session-receipt.v1';
 const WEEK_KEY = 'anf.session-receipt.week.v1';
@@ -132,4 +140,64 @@ test('panel: delete and finish success receipts only after verified writes', asy
     assert.ok(storage.has(WEEK_KEY));
     assert.doesNotMatch(storage.get(SESSION_KEY) ?? '', /synthetic line to keep/);
   } finally { teardown(); }
+});
+
+test('panel P2: stale week resets, preview cleared on finish/delete, clock resets', async () => {
+  const storage = new Map<string, string>([
+    [WEEK_KEY, JSON.stringify({weekKey: '2000-W01', listeningSec: 999 * 60, sessions: 9})],
+  ]);
+  setup(storage);
+  const realNow = Date.now;
+  let fakeNow = realNow();
+  Date.now = () => fakeNow;
+  try {
+    const { panel, input } = await panelWithLine(storage);
+    assert.match(panel.textContent, /Usage meter: 0 of 300 min this week/,
+      'previous week never shown as this week');
+    const preview = () => panel.find((e) => e.className.includes('session-receipt-preview'))!;
+    panel.find((e) => e.tag === 'button' && e.textContent === 'Preview receipt')!.click();
+    assert.match(preview().textContent, /synthetic line to keep/);
+    assert.doesNotMatch(preview().textContent, /999 of 300|1009 of 300/,
+      'previous week never exported as this week');
+    fakeNow += 3600_000; // an hour passes before finishing
+    panel.find((e) => e.tag === 'button' && e.textContent === 'Finish session')!.click();
+    assert.equal(preview().textContent, '', 'preview transcript cleared from DOM on finish');
+    assert.equal(preview().hidden, true);
+    input.value = 'first line of the new session';
+    panel.find((e) => e.tag === 'button' && e.textContent === 'Add line')!.click();
+    const stored = JSON.parse(storage.get(SESSION_KEY) ?? '{}');
+    assert.equal(stored.lines[0].atSec, 0, 'transcript clock reset on finish, not 3600');
+    panel.find((e) => e.tag === 'button' && e.textContent === 'Preview receipt')!.click();
+    assert.match(preview().textContent, /first line of the new session/);
+    const del = () => panel.find((e) => e.tag === 'button' &&
+      /Delete session|Tap again/.test(e.textContent))!;
+    del().click(); del().click();
+    assert.equal(preview().textContent, '', 'preview transcript cleared from DOM on delete');
+    assert.doesNotMatch(panel.textContent, /first line of the new session/);
+  } finally { Date.now = realNow; teardown(); }
+});
+
+test('panel P2: listening elapsed persists on visibility hide and pagehide', async () => {
+  const storage = new Map<string, string>();
+  setup(storage);
+  const realNow = Date.now;
+  let fakeNow = realNow();
+  Date.now = () => fakeNow;
+  try {
+    const { createSessionReceiptPanel } =
+      await import('../src/workspace/session-receipt-panel.js');
+    const panel = createSessionReceiptPanel() as unknown as FakeEl;
+    panel.find((e) => e.tag === 'button' &&
+      e.textContent === 'Start listening meter')!.click();
+    fakeNow += 65_000;
+    const g = globalThis as Record<string, any>;
+    g.document.hidden = true;
+    g.document.fire('visibilitychange');
+    assert.equal(JSON.parse(storage.get(SESSION_KEY) ?? '{}').listeningSec, 65,
+      'elapsed persisted when hidden, not lost on close');
+    fakeNow += 30_000;
+    g.fireGlobal('pagehide');
+    assert.equal(JSON.parse(storage.get(SESSION_KEY) ?? '{}').listeningSec, 95,
+      'pagehide flush adds only the new elapsed, no double count');
+  } finally { Date.now = realNow; teardown(); }
 });

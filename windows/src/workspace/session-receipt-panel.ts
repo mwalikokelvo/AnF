@@ -1,6 +1,6 @@
 import {h} from '../views/dom';
 import {
-  addListening, commitLine, deleteSession, emptySession, foldWeek,
+  addListening, commitLine, currentWeek, deleteSession, emptySession, foldWeek,
   loadSession, loadWeek, meterView, renderReceipt, saveSession,
   saveWeek, setBudget, setInterim, summarize,
   type LineSource, type SessionState, type WeekMeter,
@@ -19,7 +19,7 @@ export function createSessionReceiptPanel() {
     session = loadSession(localStorage, new Date().toISOString());
     week = loadWeek(localStorage);
   } catch { session = emptySession(new Date().toISOString()); }
-  const sessionStartMs = Date.now() - session.listeningSec * 1000;
+  let sessionStartMs = Date.now() - session.listeningSec * 1000;
   let listening = false;
   let listeningSinceMs = 0;
   let tick: ReturnType<typeof setInterval> | undefined;
@@ -56,6 +56,7 @@ export function createSessionReceiptPanel() {
     (listening ? Math.floor((Date.now() - listeningSinceMs) / 1000) : 0);
 
   const refresh = () => {
+    week = currentWeek(week); // previous week resets; never shown as this week
     const view = meterView((week?.listeningSec ?? 0) + liveListeningSec(),
       session.budgetMinWeek);
     meter.textContent = `Usage meter: ${view.label}` +
@@ -95,6 +96,22 @@ export function createSessionReceiptPanel() {
       persistAndRefresh();
     }});
 
+  // Persist elapsed listening on hide/close so closing the panel or tab
+  // mid-listen does not lose it; the clock restarts from the flush so
+  // returning never double-counts.
+  const flushListening = () => {
+    if (!listening) return;
+    const now = Date.now();
+    session = addListening(session, Math.floor((now - listeningSinceMs) / 1000));
+    listeningSinceMs = now;
+    persist();
+  };
+  document.addEventListener?.('visibilitychange', () => {
+    if (document.hidden) flushListening();
+  });
+  globalThis.addEventListener?.('pagehide', flushListening);
+  globalThis.addEventListener?.('beforeunload', flushListening);
+
   const listenBtn = h('button', {type: 'button', text: 'Start listening meter',
     onclick: () => {
       if (!listening) {
@@ -129,6 +146,7 @@ export function createSessionReceiptPanel() {
   });
 
   const showPreview = () => {
+    week = currentWeek(week); // stale week never exported as this week
     const snapshot = {...session, listeningSec: liveListeningSec()};
     preview.textContent = renderReceipt(snapshot, week);
     preview.hidden = false;
@@ -165,6 +183,9 @@ export function createSessionReceiptPanel() {
       week = folded;
       const budgetMin = session.budgetMinWeek;
       session = {...emptySession(new Date().toISOString()), budgetMinWeek: budgetMin};
+      sessionStartMs = Date.now(); // transcript clock resets with the session
+      input.value = '';
+      preview.textContent = ''; // retained transcript leaves the DOM too
       preview.hidden = true;
       const cleared = persist();
       refresh();
@@ -203,7 +224,9 @@ export function createSessionReceiptPanel() {
         tick = undefined;
       }
       session = emptySession(new Date().toISOString());
+      sessionStartMs = Date.now(); // transcript clock resets with the session
       input.value = '';
+      preview.textContent = ''; // retained transcript leaves the DOM too
       preview.hidden = true;
       refresh();
       status.textContent = 'Session transcript deleted from this device (verified gone).';
