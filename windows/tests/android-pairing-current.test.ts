@@ -14,7 +14,7 @@ function fixture(){
   const requests:string[]=[],spoken:string[]=[],messages:string[]=[],timers=new Map<number,()=>void>();
   const badge:boolean[]=[];let seq=0,saves=0,local=false;const localRequests:string[]=[];let pcSaves=0;
   const ctx={window:{}, pairing,
-    brainStatus:()=>local?{models:[{sizeLabel:'synthetic'}]}:null,readyBrainModel:()=>local?{}:null,
+    brainStatus:()=>local?{state:'none',models:[{sizeLabel:'synthetic'}]}:null,brainAskModel:()=>local?{id:'synthetic',verified:true}:null,brainCanUsePcFallback:()=>!local,brainStopBtn:{disabled:false,dataset:{keepEnabled:'1'}},
     brainAsk:(query:string)=>{localRequests.push(query);return Promise.resolve({text:'local answer',spoken:false,speechRefused:true});},
     boundedBrainHistory:()=>[],refreshBrainPanel(){},speakSentence(s:string){spoken.push(s);return {spoken:true,refused:false};},
     deskReplyState(text:string){messages.push(text);}, project:{id:'one',notes:[],sources:[]}, prompt:{value:''},draft:{value:''},title:{value:'synthetic'},contextScope:{value:'none'},syncDocuments:{checked:false},responseLength:{value:'short'},replyPlacement:{value:'append'},
@@ -22,7 +22,7 @@ function fixture(){
     native:{linkRequest(id:string){requests.push(id);}}, deskCompanion:{setState(){},setConnected(v:boolean){badge.push(v);},dismissApproval(){},speakLocal(s:string){spoken.push(s);}},
     notify(s:string){messages.push(s);},show(){},autosave(){saves++;},
     button(label:string,action:()=>void){const b={disabled:false,dataset:{},action};buttons.set(label,b);return b;},
-    root:{querySelectorAll(){return [...controls,settings,pairing,...buttons.values()];},setAttribute(_name:string,value:string){states.push(value);}},editor:{setReadOnly(){},refresh(){}},
+    root:{querySelectorAll(){return [...controls,ctx.brainStopBtn,settings,pairing,...buttons.values()];},setAttribute(_name:string,value:string){states.push(value);}},editor:{setReadOnly(){},refresh(){}},
     setTimeout(fn:()=>void){timers.set(++seq,fn);return seq;},clearTimeout(id:number){timers.delete(id);}};
   const api=runInNewContext(stripTypeScriptTypes(code)+'\n({routeVoiceQuestion,linkCall,invalidatePairing,run,register(el){pairingAccess.add(el);},isBusy(){return busy;},result:window.linkResult, move(){viewGeneration++;}, changeProject(){project={id:"two"};}})',ctx);
   api.register(settings);api.register(pairing);
@@ -62,8 +62,8 @@ test('input and programmatic Forget both invalidate, and async consumers fence b
 
 test('actual busy wrapper preserves only pairing access during PC operation; Forget releases busy',async()=>{
   const f=fixture();
-  const pending=f.api.run(async()=>{await f.api.linkCall('/v1/ask',{});assert.fail('stale request must reject');},true);
-  assert.equal(f.api.isBusy(),true);assert.equal(f.settings.disabled,false);assert.equal(f.ctx.pairing.disabled,false);assert.equal(f.forget.disabled,false);assert.ok(f.controls.every(c=>c.disabled));
+  const pending=f.api.run(async()=>{await f.api.linkCall('/v1/ask',{});assert.fail('stale request must reject');},false,true);
+  assert.equal(f.api.isBusy(),true);assert.equal(f.settings.disabled,false);assert.equal(f.ctx.pairing.disabled,false);assert.equal(f.forget.disabled,false);assert.ok(f.controls.every(c=>c.disabled));assert.equal(f.ctx.brainStopBtn.disabled,true);
   f.forget.action();await pending;assert.equal(f.api.isBusy(),false);assert.equal(f.ctx.pairing.value,'');assert.equal(f.ctx.connectionStatus.textContent,'Pairing code forgotten. Connection not checked.');
   f.response(f.requests[0],'stale');await drain();assert.deepEqual(f.spoken,[]);assert.equal(f.badge.includes(true),false);assert.equal(f.saves(),0);
   assert.deepEqual(f.controls.map(c=>c.disabled),[false,false,false,true]);assert.deepEqual(f.states,['true','false']);
@@ -75,13 +75,13 @@ test('busy exceptions are registered only for Settings, pairing and Forget, and 
   assert.match(source,/if\(id==='settings'\)pairingAccess\.add\(b\)/);
   assert.match(source,/pairingAccess\.add\(pairing\)/);assert.match(source,/pairingAccess\.add\(forgetPairing\)/);
   assert.equal((source.match(/pairingAccess\.add\(/g)||[]).length,3);
-  assert.match(source,/const askPC=button[\s\S]*?\},true\)\);/);
-  assert.match(source,/button\('Check connection',\(\)=>void run[\s\S]*?\},true\)\)/);
-  assert.match(source,/button\('Sync now',\(\)=>void run\(syncNow,true\)/);
+  assert.match(source,/const askPC=button[\s\S]*?\},false,true\)\);/);
+  assert.match(source,/button\('Check connection',\(\)=>void run[\s\S]*?\},false,true\)\)/);
+  assert.match(source,/button\('Sync now',\(\)=>void run\(syncNow,false,true\)/);
 });
 test('busy pairing edit cancels sync request locally without a timeout or stale state',async()=>{
   const f=fixture();
-  const pending=f.api.run(async()=>{await f.api.linkCall('/v1/sync',{});assert.fail('old sync reply must reject');},true);
+  const pending=f.api.run(async()=>{await f.api.linkCall('/v1/sync',{});assert.fail('old sync reply must reject');},false,true);
   const timeout=[...f.timers.values()][0];assert.equal(f.ctx.pairing.disabled,false);
   f.change('B');await pending;timeout();f.response(f.requests[0],'old');await drain();
   assert.equal(f.api.isBusy(),false);assert.equal(f.ctx.connectionStatus.textContent,'Changed');assert.equal(f.badge.includes(true),false);assert.equal(f.timers.size,0);
@@ -100,3 +100,5 @@ test('actual PC Chat ask cannot save a result after Forget',async()=>{
   f.forget.action();f.response(f.requests[0],'stale answer');await drain();
   assert.equal(f.api.isBusy(),false);assert.deepEqual(f.ctx.project.notes,[]);assert.equal(f.ctx.draft.value,'');assert.equal(f.pcSaves(),1);
 });
+
+test('scoped Stop remains enabled only for local Chat generation',async()=>{const f=fixture();let finish!:()=>void;const local=f.api.run(()=>new Promise<void>(resolve=>{finish=resolve;}),true);assert.equal(f.ctx.brainStopBtn.disabled,false);assert.equal(f.settings.disabled,true);assert.equal(f.ctx.pairing.disabled,true);finish();await local;assert.equal(f.ctx.brainStopBtn.disabled,false);});
