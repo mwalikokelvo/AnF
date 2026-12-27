@@ -48,7 +48,7 @@
  * - artist_radio: local radio queue seeded on the track now playing — same artist, then genre, then album, the rest a deterministic shuffle
  * - radio_search: internet radio search by tag or name on Radio Browser (live radio playback is supported)
  * - discover_music: online music discovery from Audius and iTunes (names tracks only, never claims playback)
- * - battery_status / system_status: battery level and charging state (Web Battery API), plus storage free for AnF, approximate memory and session uptime — only what the platform exposes
+ * - battery_status / system_status: native Windows battery snapshot or supported Web Battery API, plus native processor, memory and disk measurements or labelled browser approximations, and session uptime
  * - advanced_calc: BMI (with category), simple interest, square root and tip — pure local computation; basic arithmetic and percent-of stay in the dispatcher's solveArithmetic
  * - clipboard_copy / clipboard_read: voice clipboard via the real navigator.clipboard; no API or refused permission is reported honestly
  * - today_in_history, wikipedia_summary, define_word, convert_currency: online lookups, on unless the owner turns them off
@@ -2300,7 +2300,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'battery_status',
-    description: 'Reports the battery level and charging state from the Web Battery API, or says honestly when the platform does not expose it.',
+    description: 'Reports the battery level, power/charging state and available time estimate from a native Windows snapshot first, or the supported Web Battery API on other platforms. Unknown readings stay unavailable.',
     parameters: {
       type: 'object',
       properties: {},
@@ -2317,7 +2317,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'system_status',
-    description: 'Reports system status: battery, storage free for AnF, approximate memory and session uptime — only what the platform really exposes.',
+    description: 'Reports measured battery, processor, memory and disk status and AnF session uptime. When native host measurements are unavailable, labels browser storage and approximate memory as such.',
     parameters: {
       type: 'object',
       properties: {},

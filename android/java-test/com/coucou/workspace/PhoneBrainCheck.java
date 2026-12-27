@@ -8,7 +8,7 @@ public class PhoneBrainCheck {
 
   public static void main(String[] args) {
     // Catalogue: pinned, verified entries only.
-    ok(PhoneBrainRules.CATALOG.size() == 2, "catalogue size");
+    ok(PhoneBrainRules.CATALOG.size() == 3, "catalogue size");
     PhoneBrainRules.Model main = PhoneBrainRules.byId(PhoneBrainRules.DEFAULT_MODEL_ID);
     PhoneBrainRules.Model small = PhoneBrainRules.byId(PhoneBrainRules.FALLBACK_MODEL_ID);
     ok(main != null && small != null, "catalogue ids");
@@ -17,6 +17,19 @@ public class PhoneBrainCheck {
     ok(small.sizeBytes == 806058496L, "1B size pinned");
     ok("12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d".equals(small.sha256), "1B sha pinned");
     ok(small.sizeBytes < main.sizeBytes, "fallback is smaller");
+    // Qwen3 option: half-size, pinned like the rest, default unchanged.
+    PhoneBrainRules.Model qwen = PhoneBrainRules.byId(PhoneBrainRules.QWEN_MODEL_ID);
+    ok(qwen != null, "qwen catalogue id");
+    ok(PhoneBrainRules.CATALOG.get(0) == main, "gemma 4B stays catalogue first/default");
+    ok(qwen.sizeBytes == 1282439584L, "qwen size pinned");
+    ok("72c5c3cb38fa32d5256e2fe30d03e7a64c6c79e668ad84057e3bd66e250b24fb".equals(qwen.sha256), "qwen sha pinned");
+    ok("dcb19155b962dbb6389f4691a982043a8e651022".equals(qwen.revision), "qwen revision pinned");
+    ok(qwen.downloadUrl().equals("https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/"
+        + qwen.revision + "/Qwen_Qwen3-1.7B-Q4_K_M.gguf?download=true"), "qwen url pinned revision");
+    ok("Apache-2.0".equals(qwen.licence), "qwen licence disclosed");
+    ok("Gemma Terms of Use".equals(main.licence), "gemma licence disclosed");
+    ok(qwen.sizeBytes * 2 < main.sizeBytes + 100_000_000L, "qwen about half the 4B size");
+    ok("1.28 GB".equals(qwen.sizeLabel()), "qwen size label: " + qwen.sizeLabel());
     ok(main.downloadUrl().startsWith("https://huggingface.co/bartowski/"), "download url");
     ok(main.downloadUrl().contains(main.fileName), "download url file");
     ok("71506238f970075ca85125cd749c28b1b0eee84e".equals(main.revision), "4B revision pinned");
@@ -118,6 +131,55 @@ public class PhoneBrainCheck {
     ok(PhoneBrainRules.modelFitsRam(PhoneBrainRules.FALLBACK_MODEL_ID, 3700), "1B fits 4 GB");
     ok(!PhoneBrainRules.modelFitsRam(PhoneBrainRules.FALLBACK_MODEL_ID, 1900), "1B refused on 2 GB");
     ok(PhoneBrainRules.modelFitsRam(PhoneBrainRules.DEFAULT_MODEL_ID, 0), "unknown RAM not refused");
+    ok(PhoneBrainRules.modelFitsRam(PhoneBrainRules.QWEN_MODEL_ID, 3700), "qwen fits marketed 4 GB");
+    ok(!PhoneBrainRules.modelFitsRam(PhoneBrainRules.QWEN_MODEL_ID, 3000), "qwen refused under floor");
+    ok(PhoneBrainRules.modelFitsRam(PhoneBrainRules.QWEN_MODEL_ID, 0), "qwen unknown RAM not refused");
+    ok(!PhoneBrainRules.modelFitsRam("nope", 12000), "unknown model never fits");
+    ok(!PhoneBrainRules.modelFitsRam("nope", 0), "unknown model never fits, unknown RAM too");
+    ok(PhoneBrainRules.modelFitsRam(PhoneBrainRules.QWEN_MODEL_ID, 3400), "qwen at RAM floor");
+    ok(!PhoneBrainRules.modelFitsRam(PhoneBrainRules.QWEN_MODEL_ID, 3399), "qwen under RAM floor");
+    ok(PhoneBrainRules.smallerModelSuggestion(PhoneBrainRules.DEFAULT_MODEL_ID, 3700).contains("Qwen3"),
+        "4B refusal on 4 GB phone names Qwen");
+    ok(!PhoneBrainRules.smallerModelSuggestion(PhoneBrainRules.DEFAULT_MODEL_ID, 3000).contains("Qwen3"),
+        "4B refusal under Qwen floor does not name Qwen");
+    ok(PhoneBrainRules.smallerModelSuggestion(PhoneBrainRules.QWEN_MODEL_ID, 3000).contains("1B"),
+        "qwen refusal names 1B");
+    ok(PhoneBrainRules.smallerModelSuggestion(PhoneBrainRules.FALLBACK_MODEL_ID, 1900).isEmpty(),
+        "1B refusal names nothing smaller");
+    ok(PhoneBrainRules.smallerModelSuggestion(PhoneBrainRules.QWEN_MODEL_ID, 1900).isEmpty(),
+        "qwen refusal under 1B floor names nothing");
+    ok(PhoneBrainRules.smallerModelSuggestion(PhoneBrainRules.DEFAULT_MODEL_ID, 1900).isEmpty(),
+        "4B refusal under every floor names nothing");
+
+    // Thinking honesty: /no_think only for Qwen; think blocks stripped
+    // from the stream across chunk boundaries, never shown or spoken.
+    ok(" /no_think".equals(PhoneBrainRules.promptSuffixFor(PhoneBrainRules.QWEN_MODEL_ID)), "qwen no_think suffix");
+    ok("".equals(PhoneBrainRules.promptSuffixFor(PhoneBrainRules.DEFAULT_MODEL_ID)), "gemma no suffix");
+    PhoneBrainRules.ThinkStripper strip = new PhoneBrainRules.ThinkStripper();
+    String visible = strip.feed("<thi") + strip.feed("nk>secret reasoning. More")
+        + strip.feed(" thought</thi") + strip.feed("nk>Real answer. Second")
+        + strip.feed(" sentence.") + strip.flush();
+    ok("Real answer. Second sentence.".equals(visible), "think block stripped across chunks: " + visible);
+    PhoneBrainRules.ThinkStripper empty = new PhoneBrainRules.ThinkStripper();
+    ok("Direct.".equals(empty.feed("<think>\n\n</think>Direct.") + empty.flush()), "empty think block stripped");
+    PhoneBrainRules.ThinkStripper plain = new PhoneBrainRules.ThinkStripper();
+    ok("Plain <b>text</b> stays.".equals(plain.feed("Plain <b>te") + plain.feed("xt</b> stays.") + plain.flush()),
+        "non-think markup untouched");
+    PhoneBrainRules.ThinkStripper stray = new PhoneBrainRules.ThinkStripper();
+    ok("Answer.".equals(stray.feed("</think>Answer.") + stray.flush()), "stray close tag dropped");
+    PhoneBrainRules.ThinkStripper unclosed = new PhoneBrainRules.ThinkStripper();
+    ok("".equals(unclosed.feed("<think>never closed") + unclosed.flush()), "unclosed think never shown");
+    PhoneBrainRules.ThinkStripper nested = new PhoneBrainRules.ThinkStripper();
+    ok("d".equals(nested.feed("<think>a<think>b</think>c</think>d") + nested.flush()),
+        "nested think never leaks");
+    PhoneBrainRules.ThinkStripper nestedSplit = new PhoneBrainRules.ThinkStripper();
+    ok("Shown.".equals(nestedSplit.feed("<think>x<thi") + nestedSplit.feed("nk>y</think>hidden</thi")
+        + nestedSplit.feed("nk>Shown.") + nestedSplit.flush()), "nested think split across chunks");
+    PhoneBrainRules.ThinkStripper two = new PhoneBrainRules.ThinkStripper();
+    ok("AB".equals(two.feed("<think>1</think>A<think>2</think>B") + two.flush()), "two think blocks");
+    PhoneBrainRules.ThinkStripper falsePartial = new PhoneBrainRules.ThinkStripper();
+    ok("a<thinks>b".equals(falsePartial.feed("a<thi") + falsePartial.feed("nks>b") + falsePartial.flush()),
+        "false partial tag passes through");
 
     // Stateless history normalisation: start with user, alternate, merge.
     java.util.List<String[]> turns = PhoneBrainRules.normalizeTurns(java.util.Arrays.asList(
@@ -149,6 +211,6 @@ public class PhoneBrainCheck {
     ok(!PhoneBrainRules.isLocalInstalledVoice(false, null),
         "unknown voice features refused");
 
-    System.out.println("Phone brain rules passed: catalogue pins, checksum, resume, benchmark, arbiter, sentence splitter, RAM/threads, history, local-voice rule.");
+    System.out.println("Phone brain rules passed: catalogue pins (Gemma 4B default, Qwen3 1.7B, Gemma 1B), checksum, resume, benchmark, arbiter, think stripper, sentence splitter, RAM/threads, history, local-voice rule.");
   }
 }
