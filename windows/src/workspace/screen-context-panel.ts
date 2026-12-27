@@ -381,7 +381,12 @@ export function createScreenContextPanel() {
         ctx.fillText(el.label, el.rect.x + 14, el.rect.y + 28);
       }
     }
-    canvas.toBlob((b) => { if (b) setFrameBlob(b); }, 'image/png');
+    const gen = generation;
+    canvas.toBlob((b) => {
+      if (gen !== generation || state === 'live' || state === 'requesting') return;
+      if (b) setFrameBlob(b);
+      else say('Synthetic fixture could not render on this device.');
+    }, 'image/png');
     video.style.display = 'none';
     frameSize = FIXTURE_FRAME;
     elements = FIXTURE_ELEMENTS;
