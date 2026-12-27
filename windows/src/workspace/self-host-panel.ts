@@ -7,10 +7,13 @@
 import { h } from '../views/dom';
 import {
   HARDWARE_TIERS, HOST_SERVICES, SELF_HOST_LIMITS, addDomain,
-  backupCheck, dedupePhotos, dnsStats, exportDnsLists, hostProgress,
-  journeysReceipt, parseFileManifest, parsePhotoManifest, photoStoragePlan,
-  photoTimeline, powerCost, sanitizeHostState, searchPhotos, setHostStatus,
-  shareDraft, syncPlan, tierFit,
+  backupCheck, backupQueue, breakEvenPlan, countExchange, dedupePhotos,
+  dnsStats, exportDnsLists, hostProgress, journeysReceipt, mediaKinds,
+  memoriesOnThisDay, migrationPlan, parseBaseHashes, parseFileManifest,
+  parsePhotoManifest, photoStoragePlan, photoTimeline, powerCost,
+  queryLogStats, resolveConflict, sanitizeDnsLists, sanitizeHostState,
+  searchPhotos, setHostStatus, shareDraft, syncPlan, tierFit,
+  versionTrashPlan,
   type DnsLists, type HostState, type HostStatus,
 } from './self-host-journeys';
 
@@ -26,13 +29,9 @@ interface Saved { host: HostState; dns: DnsLists }
 function load(): Saved {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-    return {
-      host: sanitizeHostState(raw?.host),
-      dns: {
-        block: Array.isArray(raw?.dns?.block) ? raw.dns.block.filter((x: unknown) => typeof x === 'string') : ['ads.example-tracker.com'],
-        allow: Array.isArray(raw?.dns?.allow) ? raw.dns.allow.filter((x: unknown) => typeof x === 'string') : [],
-      },
-    };
+    const dns = sanitizeDnsLists(raw?.dns);
+    return { host: sanitizeHostState(raw?.host),
+      dns: raw?.dns ? dns : { block: ['ads.example-tracker.com'], allow: [] } };
   } catch {
     return { host: sanitizeHostState(null),
       dns: { block: ['ads.example-tracker.com'], allow: [] } };
@@ -44,16 +43,31 @@ const SAMPLE_PHOTOS = [
   'IMG_0002.jpg,3.8,2026-12-20,Family,bbb222',
   'IMG_0001-copy.jpg,4.2,2026-12-21,Family,aaa111',
   'VID_0010.mp4,180,2026-11-02,Trips,ccc333',
+  'IMG_2019.jpg,3.0,2019-12-27,Family,ddd444',
 ].join('\n');
 const SAMPLE_LOCAL = [
   'notes/todo.md,0.01,h1,2026-12-26',
   'docs/plan.md,0.05,h2new,2026-12-26',
   'photos/cat.jpg,3.1,h3,2026-12-20',
+  'shared/report.md,0.02,h6local,2026-12-26',
 ].join('\n');
 const SAMPLE_REMOTE = [
   'notes/todo.md,0.01,h1,2026-12-25',
   'docs/plan.md,0.05,h2old,2026-12-24',
   'shared/readme.md,0.02,h4,2026-12-23',
+  'shared/report.md,0.02,h6remote,2026-12-26',
+].join('\n');
+const SAMPLE_BASE = [
+  'notes/todo.md,h1',
+  'docs/plan.md,h2old',
+  'shared/report.md,h6base',
+].join('\n');
+const SAMPLE_QUERY_LOG = [
+  'phone,ads.example-tracker.com',
+  'phone,news.example.com',
+  'tablet,ads.example-tracker.com',
+  'smart-tv,ads.example-tracker.com',
+  'smart-tv,video.example.com',
 ].join('\n');
 
 export function createSelfHostPanel(
@@ -68,7 +82,8 @@ export function createSelfHostPanel(
   const out = h('pre', { class: 'review-output self-host-output', hidden: true });
   const boxes = new Map<string, HTMLInputElement>();
   const skipButtons = new Map<string, HTMLButtonElement>();
-  const extra: string[] = [];
+  const extra = new Map<string, string>();
+  const noteExtra = (key: string, text: string) => { extra.set(key, text); };
 
   const persist = () => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ host: state, dns })); }
@@ -78,7 +93,7 @@ export function createSelfHostPanel(
     const p = hostProgress(state);
     progress.textContent = `Done ${p.done}/${p.total} · skipped ${p.skipped} · pending ${p.pending}` +
       (p.next ? ` · next: ${p.next.name}` : ' · no pending services — keep updates and backups monthly');
-    out.textContent = journeysReceipt(state, localDate(), extra);
+    out.textContent = journeysReceipt(state, localDate(), [...extra.values()]);
     out.hidden = false;
     status.textContent = note;
     for (const service of HOST_SERVICES) {
@@ -113,23 +128,29 @@ export function createSelfHostPanel(
       skip);
   });
 
+  const num = (label: string, value: string, step = '1') =>
+    h('input', { type: 'number', value, step, min: '0', 'aria-label': label }) as HTMLInputElement;
+
   /* --- install planner --- */
   const tierSel = h('select', { 'aria-label': 'Hardware tier' },
     ...HARDWARE_TIERS.map((t) => h('option', { value: t.id, text: `${t.name} — ${t.ramGb}GB RAM, ~${t.idleWatts}W idle` }))) as HTMLSelectElement;
-  const rateIn = h('input', { type: 'number', value: '0.20', step: '0.01', min: '0',
-    'aria-label': 'Electricity rate per kWh' }) as HTMLInputElement;
+  const rateIn = num('Electricity rate per kWh', '0.20', '0.01');
+  const hardwareIn = num('Hardware cost you would pay', '150');
+  const subIn = num('Current cloud subscription per month', '10', '0.01');
   const planOut = h('p', { class: 'hint self-host-plan' });
   const runPlan = () => {
     const tier = HARDWARE_TIERS.find((t) => t.id === tierSel.value) ?? HARDWARE_TIERS[0];
     const fit = tierFit(tier.id);
     const cost = powerCost(tier.idleWatts, Number(rateIn.value) || 0);
+    const even = breakEvenPlan(Number(hardwareIn.value) || 0,
+      Number(subIn.value) || 0, cost.costPerMonth);
     planOut.textContent = `${tier.name}: ${tier.note} Comfortable: ${fit.fits.join(', ') || 'none'}` +
       (fit.tight.length ? `; tight: ${fit.tight.join(', ')}` : '') +
       `. Power at ${tier.idleWatts}W idle: ${cost.kwhPerMonth.toFixed(1)} kWh/month, ` +
       `about ${cost.costPerMonth.toFixed(2)}/month, ${cost.costPerYear.toFixed(2)}/year at your rate. ` +
+      `Against a ${Number(subIn.value) || 0}/month subscription: ${even.verdict} ` +
       'Drive, backup copy and your time are extra — software is the only free part.';
-    extra.length = 0;
-    extra.push(`Install plan: ${planOut.textContent}`);
+    noteExtra('plan', `Install plan: ${planOut.textContent}`);
     render('Install plan updated in the receipt below.');
   };
 
@@ -138,25 +159,45 @@ export function createSelfHostPanel(
     SAMPLE_PHOTOS) as HTMLTextAreaElement;
   const photoSearch = h('input', { type: 'search', placeholder: 'Search name, album, or 2026-12',
     'aria-label': 'Search photos' }) as HTMLInputElement;
+  const growthIn = num('Photo growth GB per year', '20');
+  const yearsIn = num('Years to size the drive for', '3');
+  const copiesIn = num('Backup copies you actually have', '1');
+  const mediaIn = num('Kinds of backup media', '1');
+  const offsiteIn = h('input', { type: 'checkbox', 'aria-label': 'One backup copy off-site' }) as HTMLInputElement;
+  const onServerIn = h('input', { type: 'text', value: 'aaa111',
+    'aria-label': 'Hashes already confirmed on your server, comma separated' }) as HTMLInputElement;
   const photoOut = h('pre', { class: 'review-output self-host-photos', hidden: true });
   const runPhotos = () => {
     const { items, errors } = parsePhotoManifest(photoIn.value);
     const { kept, duplicates } = dedupePhotos(items);
     const found = searchPhotos(kept, photoSearch.value);
-    const plan = photoStoragePlan(kept, 20, 3);
-    const backup = backupCheck(1, 1, false);
+    const growth = Number(growthIn.value) || 0;
+    const years = Number(yearsIn.value) || 0;
+    const plan = photoStoragePlan(kept, growth, years);
+    const backup = backupCheck(Number(copiesIn.value) || 0,
+      Number(mediaIn.value) || 0, offsiteIn.checked);
+    const queue = backupQueue(items, onServerIn.value.split(','));
+    const kinds = mediaKinds(items);
+    const today = localDate().slice(5);
+    const memories = memoriesOnThisDay(items, today);
     photoOut.hidden = false;
     photoOut.textContent = [
-      `Catalog: ${kept.length} photos kept, ${duplicates.length} duplicates found` +
+      `Catalog: ${kept.length} items kept (${kinds.photos} photos, ${kinds.videos} videos, ${kinds.videoMb.toFixed(0)} MB of video), ${duplicates.length} duplicates found` +
         (duplicates.length ? ` (${duplicates.map((d) => d.name).join(', ')})` : ''),
       `Search "${photoSearch.value || 'all'}": ${found.length} match`,
       `Timeline: ${photoTimeline(kept).map((t) => `${t.month} ×${t.count}`).join(' · ') || 'empty'}`,
       `Albums: ${plan.albums.join(', ') || 'none'}`,
-      `Library ${plan.libraryGb.toFixed(2)} GB; drive to buy for 3 years at 20 GB/year growth + headroom: ${plan.neededGb} GB`,
-      `3-2-1 backup check with one copy on one drive, none off-site: FAILING (${backup.missing.join(', ')}) — a home server alone is not a backup.`,
+      `On this day (${today}): ${memories.length ? memories.map((m) => `${m.name} (${m.date})`).join(', ') : 'nothing in this catalog'}`,
+      `Backup queue: ${queue.confirmed} confirmed on your server, ${queue.pending} still to back up (${queue.pendingMb.toFixed(1)} MB${queue.pendingNames.length ? `: ${queue.pendingNames.join(', ')}` : ''}). Could free ${queue.freeableMb.toFixed(1)} MB on the phone. ${queue.fence}`,
+      `Library ${plan.libraryGb.toFixed(2)} GB; drive to buy for ${years} years at ${growth} GB/year growth + headroom: ${plan.neededGb} GB`,
+      backup.ok
+        ? '3-2-1 backup check: PASSING on the numbers you entered — still prove it with a restore drill.'
+        : `3-2-1 backup check: FAILING (${backup.missing.join(', ')}) — a home server alone is not a backup.`,
       'Restore drill: restore one month to a different device and open the files before cancelling any cloud tier.',
       ...errors.map((e) => `Skipped ${e}`),
     ].join('\n');
+    noteExtra('photos', `Photo journey: ${kept.length} kept, ${duplicates.length} duplicates, ` +
+      `${queue.pending} pending backup, drive ${plan.neededGb} GB, 3-2-1 ${backup.ok ? 'passing' : 'failing (' + backup.missing.join(', ') + ')'}.`);
     render('Photo journey run — catalog stays in this install.');
   };
 
@@ -165,17 +206,29 @@ export function createSelfHostPanel(
     'aria-label': 'Domain to block or allow' }) as HTMLInputElement;
   const dnsTest = h('input', { type: 'text', value: 'ads.example-tracker.com',
     'aria-label': 'Hostname to test' }) as HTMLInputElement;
+  const queryIn = h('textarea', { rows: '5', 'aria-label': 'Query log rehearsal, one device,domain per line' },
+    SAMPLE_QUERY_LOG) as HTMLTextAreaElement;
+  const exemptIn = h('input', { type: 'text', placeholder: 'exempt devices, comma separated',
+    'aria-label': 'Devices exempt from filtering' }) as HTMLInputElement;
   const dnsOut = h('pre', { class: 'review-output self-host-dns', hidden: true });
   const runDns = (note: string) => {
-    const stats = dnsStats(dns, [dnsTest.value, 'news.example.com', 'video.example.com']);
+    const stats = dnsStats(dns, [dnsTest.value]);
+    const log = queryLogStats(dns, queryIn.value, exemptIn.value.split(','));
     dnsOut.hidden = false;
     dnsOut.textContent = [
       `Block list: ${dns.block.join(', ') || 'empty'}`,
       `Allow list: ${dns.allow.join(', ') || 'empty'}`,
       ...stats.verdicts.map((v) => `${v.host}: ${v.verdict} — ${v.reason}`),
-      `Test batch: ${stats.blocked}/${stats.total} blocked.`,
+      'Query log rehearsal by device:',
+      ...log.devices.map((d) =>
+        `  ${d.device}: ${d.blocked}/${d.total} blocked, ${d.allowed} allowed${d.invalid ? `, ${d.invalid} invalid` : ''}`),
+      `Top blocked: ${log.topBlocked.map((t) => `${t.domain} ×${t.count}`).join(', ') || 'none'}`,
+      log.fence,
       'AnF filtered nothing on your network — this is the match engine and list you would import into your own Pi-hole.',
+      ...log.errors.map((e) => `Skipped ${e}`),
     ].join('\n');
+    noteExtra('dns', `DNS journey: block ${dns.block.length}, allow ${dns.allow.length}; ` +
+      log.devices.map((d) => `${d.device} ${d.blocked}/${d.total} blocked`).join(', ') + '.');
     render(note);
   };
   const addDns = (kind: 'block' | 'allow') => {
@@ -187,21 +240,85 @@ export function createSelfHostPanel(
   /* --- file sync journey --- */
   const localIn = h('textarea', { rows: '4', 'aria-label': 'Local file manifest' }, SAMPLE_LOCAL) as HTMLTextAreaElement;
   const remoteIn = h('textarea', { rows: '4', 'aria-label': 'Server file manifest' }, SAMPLE_REMOTE) as HTMLTextAreaElement;
+  const baseIn = h('textarea', { rows: '3', 'aria-label': 'Last synced base hashes, path,hash per line' }, SAMPLE_BASE) as HTMLTextAreaElement;
+  const sharePathIn = h('input', { type: 'text', value: 'docs/plan.md',
+    'aria-label': 'File or folder to share' }) as HTMLInputElement;
+  const shareDaysIn = num('Share link expiry days', '7');
+  const sharePwIn = h('input', { type: 'checkbox', 'aria-label': 'Share link has a password' }) as HTMLInputElement;
+  const sharePermSel = h('select', { 'aria-label': 'Share permission' },
+    h('option', { value: 'read', text: 'Read only' }),
+    h('option', { value: 'upload', text: 'Upload' })) as HTMLSelectElement;
+  const shareLimitIn = num('Share download limit, 0 for none', '0');
+  const versionsIn = num('File versions kept', '5');
+  const changedIn = num('Percent of library changed per month', '5');
+  const trashIn = num('Trash bin GB', '2', '0.1');
   const fileOut = h('pre', { class: 'review-output self-host-files', hidden: true });
+  const conflictBox = h('div', { class: 'self-host-conflicts' });
   const runFiles = () => {
     const local = parseFileManifest(localIn.value);
     const remote = parseFileManifest(remoteIn.value);
-    const plan = syncPlan(local.items, remote.items, { 'docs/plan.md': 'h2old' });
-    const share = shareDraft('docs/plan.md', 7, false);
+    const { base, errors: baseErrors } = parseBaseHashes(baseIn.value);
+    const plan = syncPlan(local.items, remote.items, base);
+    let shareLine: string;
+    try {
+      const share = shareDraft(sharePathIn.value, Number(shareDaysIn.value) || 0,
+        sharePwIn.checked, sharePermSel.value as 'read' | 'upload',
+        Number(shareLimitIn.value) || 0);
+      shareLine = [`Share draft: ${share.path}, ${share.permission}, expires ${share.expiryDays} days, ` +
+        `password ${share.password ? 'yes' : 'no'}, download limit ${share.downloadLimit || 'none'}.`,
+        ...share.warnings].join('\n');
+    } catch (e) {
+      shareLine = `Share draft refused: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    const libraryGb = remote.items.reduce((sum, f) => sum + f.sizeMb, 0) / 1024;
+    const overhead = versionTrashPlan(libraryGb, Number(versionsIn.value) || 0,
+      Number(changedIn.value) || 0, Number(trashIn.value) || 0);
     fileOut.hidden = false;
     fileOut.textContent = [
       ...plan.map((p) => `${p.action}: ${p.path} — ${p.reason}`),
-      `Share draft: ${share.path}, expires ${share.expiryDays} days, password ${share.password ? 'yes' : 'no'}.`,
-      ...share.warnings,
+      shareLine,
+      `Versions + trash overhead: about ${overhead.versionGb.toFixed(2)} GB of versions and ` +
+        `${overhead.trashGb.toFixed(2)} GB of trash on top of ${libraryGb.toFixed(2)} GB — ` +
+        `budget ${overhead.totalGb.toFixed(2)} GB. ${overhead.note}`,
       'Sync is not backup: deletions and ransomware sync too. Version history plus a separate backup copy still required.',
-      ...[...local.errors, ...remote.errors].map((e) => `Skipped ${e}`),
+      ...[...local.errors, ...remote.errors, ...baseErrors].map((e) => `Skipped ${e}`),
     ].join('\n');
+    conflictBox.replaceChildren();
+    for (const p of plan.filter((x) => x.action === 'conflict')) {
+      const row = h('div', { class: 'row' }, h('span', { text: `Conflict: ${p.path}` }));
+      for (const choice of ['keep-local', 'keep-remote', 'keep-both'] as const) {
+        row.append(h('button', { text: choice, type: 'button',
+          'aria-label': `${choice} for ${p.path}`,
+          onclick: () => {
+            const r = resolveConflict(p.path, choice);
+            fileOut.textContent += `\nResolved ${r.path} (${r.choice}): ${r.text}`;
+            noteExtra(`conflict:${p.path}`, `Conflict ${p.path}: ${r.choice} — ${r.text}`);
+            render(`Conflict choice recorded for ${p.path}. Nothing was synced.`);
+          } }));
+      }
+      conflictBox.append(row);
+    }
+    noteExtra('files', 'File sync plan: ' +
+      plan.map((p) => `${p.action} ${p.path}`).join('; ') + '.');
     render('File sync plan computed — nothing was synced or published.');
+  };
+
+  /* --- calendar / contacts / notes migration --- */
+  const exchangeIn = h('textarea', { rows: '4',
+    'aria-label': 'Paste exported calendar or contacts text to count records' },
+    'BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Example\nEND:VEVENT\nEND:VCALENDAR') as HTMLTextAreaElement;
+  const exchangeOut = h('pre', { class: 'review-output self-host-exchange', hidden: true });
+  const runExchange = (kind: 'calendar' | 'contacts' | 'notes') => {
+    const counts = countExchange(exchangeIn.value);
+    const plan = migrationPlan(kind);
+    exchangeOut.hidden = false;
+    exchangeOut.textContent = [
+      `Counted in the pasted export: ${counts.events} events, ${counts.tasks} tasks, ${counts.contacts} contacts. Contents were counted, not stored.`,
+      ...plan.steps.map((s, n) => `${n + 1}. ${s}`),
+      plan.fence,
+    ].join('\n');
+    noteExtra('exchange', `Migration (${kind}): ${counts.events} events, ${counts.tasks} tasks, ${counts.contacts} contacts counted.`);
+    render(`${kind} migration plan shown — nothing was imported.`);
   };
 
   const saveBtn = h('button', { text: 'Save receipt to today’s log', type: 'button', onclick: () => {
@@ -219,17 +336,18 @@ export function createSelfHostPanel(
     h('p', { class: 'hint self-host-limits', text: SELF_HOST_LIMITS }),
     progress,
     ...serviceNodes,
-    h('h3', { text: 'Install planner — honest hardware and power costs' }),
-    h('div', { class: 'row' }, tierSel, rateIn,
+    h('h3', { text: 'Install planner — honest hardware, power and break-even costs' }),
+    h('div', { class: 'row' }, tierSel, rateIn, hardwareIn, subIn,
       h('button', { text: 'Plan install', type: 'button', onclick: runPlan })),
     planOut,
     h('h3', { text: 'Photo library journey (Immich pattern, local catalog)' }),
-    h('p', { class: 'hint', text: 'One line per photo: name,sizeMB,YYYY-MM-DD,album,hash. Dedupe, timeline, search, drive sizing, 3-2-1 check.' }),
+    h('p', { class: 'hint', text: 'One line per photo: name,sizeMB,YYYY-MM-DD,album,hash. Dedupe, timeline, search, memories, backup queue, drive sizing, 3-2-1 check — with your numbers, not defaults dressed as yours.' }),
     photoIn,
-    h('div', { class: 'row' }, photoSearch,
+    h('div', { class: 'row' }, photoSearch, growthIn, yearsIn, copiesIn, mediaIn,
+      h('label', {}, offsiteIn, ' one copy off-site'), onServerIn,
       h('button', { text: 'Run photo journey', type: 'button', onclick: runPhotos })),
     photoOut,
-    h('h3', { text: 'DNS filtering journey (Pi-hole pattern, match engine + lists)' }),
+    h('h3', { text: 'DNS filtering journey (Pi-hole pattern, match engine + lists + query log)' }),
     h('div', { class: 'row' }, dnsIn,
       h('button', { text: 'Block domain', type: 'button', onclick: () => addDns('block') }),
       h('button', { text: 'Allow domain', type: 'button', onclick: () => addDns('allow') })),
@@ -239,13 +357,27 @@ export function createSelfHostPanel(
         dnsOut.hidden = false; dnsOut.textContent = exportDnsLists(dns);
         render('Lists exported below — import into your own filter.');
       } })),
+    h('p', { class: 'hint', text: 'Query log rehearsal: device,domain per line (phone, tablet, smart TV). Name exempt devices to rehearse a group that skips filtering.' }),
+    queryIn,
+    h('div', { class: 'row' }, exemptIn,
+      h('button', { text: 'Run query log', type: 'button', onclick: () => runDns('Query log rehearsal run.') })),
     dnsOut,
     h('h3', { text: 'File sync journey (Nextcloud pattern, diff + conflicts + share draft)' }),
-    h('p', { class: 'hint', text: 'Local manifest, then server manifest: path,sizeMB,hash,YYYY-MM-DD per line.' }),
-    localIn, remoteIn,
-    h('div', { class: 'row' },
+    h('p', { class: 'hint', text: 'Local manifest, server manifest (path,sizeMB,hash,YYYY-MM-DD per line), then last-synced base hashes (path,hash per line). No base means differing files are conflicts — never a silent overwrite.' }),
+    localIn, remoteIn, baseIn,
+    h('div', { class: 'row' }, sharePathIn, shareDaysIn,
+      h('label', {}, sharePwIn, ' password'), sharePermSel, shareLimitIn,
+      versionsIn, changedIn, trashIn,
       h('button', { text: 'Plan sync', type: 'button', onclick: runFiles })),
-    fileOut,
+    fileOut, conflictBox,
+    h('h3', { text: 'Calendar, contacts and notes migration (Nextcloud pattern)' }),
+    h('p', { class: 'hint', text: 'Paste an exported .ics/.vcf to count records before and after import. Counts only; contents are not stored.' }),
+    exchangeIn,
+    h('div', { class: 'row' },
+      h('button', { text: 'Calendar plan', type: 'button', onclick: () => runExchange('calendar') }),
+      h('button', { text: 'Contacts plan', type: 'button', onclick: () => runExchange('contacts') }),
+      h('button', { text: 'Notes plan', type: 'button', onclick: () => runExchange('notes') })),
+    exchangeOut,
     h('div', { class: 'row' }, saveBtn, reset),
     status, out);
   render('Tick each service only after it is running and you have tested a restore or an undo.');
