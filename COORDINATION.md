@@ -3408,3 +3408,26 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing month commands; no remaining-days query. Local only.
 - Interview: none.
 - Real example/taste: short reply "There are 6 days left in this month."
+
+## Proposed by Grok research Dec 27 2026 evening (queue empty — waiting for claim)
+
+### Spoken current moon phase
+- Outcome: Replies with the approximate current moon phase (new, waxing crescent, first quarter, waxing gibbous, full, waning gibbous, last quarter, waning crescent) calculated from the local date.
+- Pass/fail: On a known full-moon date it reports full; on new-moon date reports new; no crash; no write.
+- Research: Existing date commands; no moon-phase query. Common curiosity query. Local calculation only.
+- Interview: none — read-only, mechanical.
+- Real example/taste: short reply "The moon is full."
+
+### Spoken the name of the current playlist
+- Outcome: Replies with the name of the playlist currently playing, or that none is active.
+- Pass/fail: Synthetic playlist "Chill Mix" reports it; no playlist reports none; missing context mentions Music Hub; no write.
+- Research: Existing Music Hub playlist state; no current name-only voice path. Common music query.
+- Interview: none — read-only.
+- Real example/taste: short reply "Playing the Chill Mix playlist."
+
+### Spoken how many tracks are in the current playlist
+- Outcome: Replies with the count of tracks in the active playlist.
+- Pass/fail: Synthetic playlist with 8 tracks reports 8; no playlist reports none; no write.
+- Research: Existing playlist length data; no current count voice path. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "There are 8 tracks in this playlist."
