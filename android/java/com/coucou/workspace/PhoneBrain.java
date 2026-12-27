@@ -151,6 +151,7 @@ public final class PhoneBrain {
         item.put("sizeBytes", entry.sizeBytes);
         item.put("sizeLabel", entry.sizeLabel());
         item.put("sha256", entry.sha256);
+        item.put("licence", entry.licence);
         item.put("downloaded", downloaded);
         item.put("damaged", damaged);
         boolean verified = downloaded && stampMatches(entry);
@@ -210,8 +211,7 @@ public final class PhoneBrain {
     if (!PhoneBrainRules.modelFitsRam(entry.id, totalMemMb())) {
       events.result(id, "", entry.label + " needs more RAM than this phone has (about "
           + Math.round(totalMemMb() / 1024.0) + " GB)."
-          + (PhoneBrainRules.DEFAULT_MODEL_ID.equals(entry.id)
-              ? " Choose the smaller 1B model instead." : ""));
+          + PhoneBrainRules.smallerModelSuggestion(entry.id, totalMemMb()));
       return;
     }
     if (!arbiter.tryAcquire(PhoneBrainRules.Arbiter.Holder.DOWNLOAD)) {
@@ -515,8 +515,7 @@ public final class PhoneBrain {
     if (!PhoneBrainRules.modelFitsRam(entry.id, totalMemMb())) {
       events.result(id, "", entry.label + " needs more RAM than this phone has (about "
           + Math.round(totalMemMb() / 1024.0) + " GB), so it was not loaded."
-          + (PhoneBrainRules.DEFAULT_MODEL_ID.equals(entry.id)
-              ? " Choose the smaller 1B model instead." : ""));
+          + PhoneBrainRules.smallerModelSuggestion(entry.id, totalMemMb()));
       return;
     }
     if (!arbiter.tryAcquire(PhoneBrainRules.Arbiter.Holder.GENERATE)) {
@@ -605,6 +604,14 @@ public final class PhoneBrain {
     if (cancelRequested.get()) throw new CancelledException();
     List<Pair<String, String>> messages = new ArrayList<>();
     for (String[] turn : turns) messages.add(new Pair<>(turn[0], turn[1]));
+    // Qwen3 hybrid thinking: ask for a direct answer (soft switch on
+    // the final user turn, generation copy only — history is untouched).
+    // The ThinkStripper below still removes any think block emitted.
+    String suffix = PhoneBrainRules.promptSuffixFor(entry.id);
+    if (!suffix.isEmpty() && !messages.isEmpty()) {
+      Pair<String, String> last = messages.get(messages.size() - 1);
+      messages.set(messages.size() - 1, new Pair<>(last.getKey(), last.getValue() + suffix));
+    }
     InferenceParameters params = new InferenceParameters("")
         .withMessages(SYSTEM_PROMPT, messages)
         .withNPredict(PhoneBrainRules.MAX_PREDICT_TOKENS)
@@ -612,6 +619,7 @@ public final class PhoneBrain {
         .withTopP(0.9f);
 
     StringBuilder answer = new StringBuilder();
+    PhoneBrainRules.ThinkStripper thinkStripper = new PhoneBrainRules.ThinkStripper();
     long started = System.nanoTime();
     long firstTokenMs = -1;
     long tokens = 0;
@@ -634,12 +642,20 @@ public final class PhoneBrain {
         if (firstTokenMs < 0) firstTokenMs = (System.nanoTime() - started) / 1_000_000;
         String text = output == null ? "" : output.text;
         if (text == null || text.isEmpty()) continue;
-        answer.append(text);
-        events.token(id, text);
+        // Raw think blocks never reach the reply, the stream, or TTS.
+        String visible = thinkStripper.feed(text);
+        if (visible.isEmpty()) continue;
+        answer.append(visible);
+        events.token(id, visible);
       }
     } finally {
       activeStream = null;
       try { stream.close(); } catch (Exception ignored) {}
+    }
+    String tail = thinkStripper.flush();
+    if (!tail.isEmpty()) {
+      answer.append(tail);
+      events.token(id, tail);
     }
     long elapsedMs = Math.max(1, (System.nanoTime() - started) / 1_000_000);
     String text = answer.toString().trim();
