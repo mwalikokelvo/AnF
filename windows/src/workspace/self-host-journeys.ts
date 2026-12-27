@@ -49,17 +49,17 @@ export const HOST_SERVICES: readonly HostService[] = [
     name: 'Immich — photos on your own server',
     replaces: 'Replaces: a paid photo-cloud plan (for example Google Photos / iCloud storage tiers).',
     does: 'Run Immich (immich-app/immich) on a computer you own; its phone app backs up chosen albums to that server, with timeline, albums, search, and sharing links from your own hardware.',
-    beforeYouStart: 'Before you start: it is the heaviest of the three (the project asks for several GB of RAM and a real database), and phone backup only happens while the server is reachable. Keep the cloud copy until a restore from your server has actually worked.',
+    beforeYouStart: 'Before you start: it is the heaviest of the three (the project asks for at least 6 GB of RAM, 8 GB recommended, 4 GB only with machine learning off, plus a real database), and phone backup only happens while the server is reachable. Keep the cloud copy until a restore from your server has actually worked.',
     limit: 'Limit: your server is not a backup. If that one drive dies, the photos die with it unless a separate copy exists elsewhere (3-2-1: three copies, two kinds of media, one off-site).',
     installSteps: [
-      'Pick an always-on machine with several GB of RAM and a drive sized by the photo journey below (library + growth + headroom).',
+      'Pick an always-on machine with at least 6 GB of RAM (8 GB recommended) and a drive sized by the photo journey below (library + growth + headroom).',
       'Install Docker on that machine, then follow the Immich project install guide (immich-app/immich) — compose file, upload folder on the big drive, database volume backed up separately.',
       'Create the admin account on your LAN only; point the phone app at the LAN address and enable backup for chosen albums.',
       'Wait for the first full backup, then run a restore drill: download a month of photos to a different device and open them.',
       'Only after the drill passes, decide about the paid cloud tier — and keep a second copy (3-2-1) regardless.',
     ],
     undo: 'Undo: turn off phone backup in the Immich app and stop the containers; your originals on the phone and the uploaded copies on the drive remain ordinary files you can copy off.',
-    minRamGb: 4,
+    minRamGb: 6,
     idleWatts: 15,
   },
   {
@@ -179,6 +179,12 @@ export interface PhotoItem {
   name: string; sizeMb: number; date: string; album: string; hash: string;
 }
 
+function validDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const d = new Date(date + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === date;
+}
+
 export function parsePhotoManifest(text: string): { items: PhotoItem[]; errors: string[] } {
   const items: PhotoItem[] = [], errors: string[] = [];
   for (const [i, raw] of text.split('\n').entries()) {
@@ -186,7 +192,7 @@ export function parsePhotoManifest(text: string): { items: PhotoItem[]; errors: 
     if (!line) continue;
     const [name, size, date, album, hash] = line.split(',').map((p) => p?.trim() ?? '');
     const sizeMb = Number(size);
-    if (!name || !(sizeMb > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!name || !(sizeMb > 0) || !validDate(date)) {
       errors.push(`line ${i + 1}: need name,sizeMB,YYYY-MM-DD[,album[,hash]]`);
       continue;
     }
@@ -199,7 +205,7 @@ export function parsePhotoManifest(text: string): { items: PhotoItem[]; errors: 
 export function dedupePhotos(items: PhotoItem[]): { kept: PhotoItem[]; duplicates: PhotoItem[] } {
   const seen = new Set<string>(), kept: PhotoItem[] = [], duplicates: PhotoItem[] = [];
   for (const item of items) {
-    const key = item.hash ? `h:${item.hash}` : `n:${item.name.toLowerCase()}:${item.sizeMb}`;
+    const key = item.hash ? `h:${item.hash.toLowerCase()}` : `n:${item.name.toLowerCase()}:${item.sizeMb}`;
     (seen.has(key) ? duplicates : kept).push(item);
     seen.add(key);
   }
@@ -308,16 +314,21 @@ export function exportDnsLists(lists: DnsLists): string {
 export interface FileEntry { path: string; sizeMb: number; hash: string; modified: string }
 
 export function parseFileManifest(text: string): { items: FileEntry[]; errors: string[] } {
-  const items: FileEntry[] = [], errors: string[] = [];
+  const items: FileEntry[] = [], errors: string[] = [], seenPaths = new Set<string>();
   for (const [i, raw] of text.split('\n').entries()) {
     const line = raw.trim();
     if (!line) continue;
     const [path, size, hash, modified] = line.split(',').map((p) => p?.trim() ?? '');
     const sizeMb = Number(size);
-    if (!path || !(sizeMb >= 0) || !hash || !/^\d{4}-\d{2}-\d{2}/.test(modified)) {
+    if (!path || !(sizeMb >= 0) || !hash || !validDate(modified.slice(0, 10))) {
       errors.push(`line ${i + 1}: need path,sizeMB,hash,YYYY-MM-DD`);
       continue;
     }
+    if (seenPaths.has(path)) {
+      errors.push(`line ${i + 1}: duplicate path ${path} — kept the first, fix the manifest`);
+      continue;
+    }
+    seenPaths.add(path);
     items.push({ path, sizeMb, hash, modified });
   }
   return { items, errors };
@@ -370,17 +381,213 @@ export function resolveConflict(path: string, choice: 'keep-local' | 'keep-remot
 }
 
 /** Share-link draft: a plan, never a published link. */
-export function shareDraft(path: string, expiryDays: number, password: boolean) {
+export function shareDraft(path: string, expiryDays: number, password: boolean,
+  permission: 'read' | 'upload' = 'read', downloadLimit = 0) {
   if (!path.trim()) throw new Error('share path is required');
   if (!(expiryDays >= 1 && expiryDays <= 365)) throw new Error('expiry must be 1-365 days');
+  if (permission !== 'read' && permission !== 'upload') throw new Error('permission must be read or upload');
+  if (!(downloadLimit >= 0)) throw new Error('download limit must be non-negative (0 = no limit)');
   return {
-    path: path.trim(), expiryDays, password,
+    path: path.trim(), expiryDays, password, permission, downloadLimit,
     warnings: [
       ...(password ? [] : ['No password: anyone with the link can open it.']),
+      ...(permission === 'upload' ? ['Upload permission: anyone with the link can add files to your server — use a separate folder and a short expiry.'] : []),
+      ...(downloadLimit === 0 ? ['No download limit set.'] : []),
       'Draft only — AnF published nothing. Create the link in your own server, and revoke it there when done.',
       'A share link is not a backup and not access control for sensitive files.',
     ],
   };
+}
+
+
+/* -------- gap-fill: costs, backup queue, memories, groups -------- */
+
+/**
+ * Break-even against the subscription this replaces. Hardware is a
+ * one-off the user prices themselves; power is the monthly running
+ * cost. Never breaks even when power alone meets the subscription.
+ */
+export function breakEvenPlan(hardwareCost: number, subscriptionPerMonth: number,
+  powerPerMonth: number) {
+  if (!(hardwareCost >= 0) || !(subscriptionPerMonth >= 0) || !(powerPerMonth >= 0)) {
+    throw new Error('costs must be non-negative');
+  }
+  const savingPerMonth = subscriptionPerMonth - powerPerMonth;
+  if (savingPerMonth <= 0) {
+    return { savingPerMonth, months: null as number | null,
+      verdict: 'Never breaks even on money alone: running power meets or beats the subscription. Privacy and control may still be worth it — say so plainly, do not dress it as savings.' };
+  }
+  const months = Math.ceil(hardwareCost / savingPerMonth);
+  return { savingPerMonth, months,
+    verdict: `Breaks even in about ${months} month${months === 1 ? '' : 's'} if the hardware lasts and nothing needs replacing; drives, backup copies and your time are not in this number.` };
+}
+
+/**
+ * Phone-backup queue (Immich pattern): what still has to reach the
+ * server, and what could be freed on the phone afterwards. Only
+ * hashes the user confirms are already on the server count as safe
+ * to free; a duplicate copy is freed only when its kept twin is
+ * confirmed on the server. Nothing here deletes anything.
+ */
+export function backupQueue(items: PhotoItem[], onServerHashes: string[]) {
+  const onServer = new Set(onServerHashes.map((h) => h.trim().toLowerCase()).filter(Boolean));
+  const { kept, duplicates } = dedupePhotos(items);
+  const confirmed = kept.filter((i) => i.hash && onServer.has(i.hash.toLowerCase()));
+  const pending = kept.filter((i) => !(i.hash && onServer.has(i.hash.toLowerCase())));
+  const confirmedHashes = new Set(confirmed.map((i) => i.hash.toLowerCase()));
+  const freeableDuplicates = duplicates.filter(
+    (d) => d.hash && confirmedHashes.has(d.hash.toLowerCase()));
+  return {
+    confirmed: confirmed.length,
+    pending: pending.length,
+    pendingMb: pending.reduce((sum, i) => sum + i.sizeMb, 0),
+    pendingNames: pending.map((i) => i.name),
+    freeableMb: confirmed.reduce((sum, i) => sum + i.sizeMb, 0)
+      + freeableDuplicates.reduce((sum, i) => sum + i.sizeMb, 0),
+    fence: 'Free space only after the server copy is confirmed AND a second copy exists (3-2-1). Freeing the phone copy of the only copy is deletion, not backup.',
+  };
+}
+
+/** On-this-day memories + photo/video split (Immich pattern, local). */
+export function memoriesOnThisDay(items: PhotoItem[], monthDay: string) {
+  if (!/^\d{2}-\d{2}$/.test(monthDay)) throw new Error('monthDay must be MM-DD');
+  return dedupePhotos(items).kept
+    .filter((i) => i.date.slice(5) === monthDay)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function mediaKinds(items: PhotoItem[]) {
+  const video = /\.(mp4|mov|mkv|webm|avi)$/i;
+  const kept = dedupePhotos(items).kept;
+  return {
+    photos: kept.filter((i) => !video.test(i.name)).length,
+    videos: kept.filter((i) => video.test(i.name)).length,
+    videoMb: kept.filter((i) => video.test(i.name))
+      .reduce((sum, i) => sum + i.sizeMb, 0),
+  };
+}
+
+/** Stored lists are untrusted: validate, dedupe, allow wins conflicts. */
+export function sanitizeDnsLists(raw: unknown): DnsLists {
+  const clean = (v: unknown): string[] => [...new Set(
+    (Array.isArray(v) ? v : [])
+      .map((x) => (typeof x === 'string' ? normalizeDomain(x) : null))
+      .filter((x): x is string => x !== null))].sort();
+  const obj = (raw && typeof raw === 'object') ? raw as Record<string, unknown> : {};
+  const allow = clean(obj.allow);
+  const block = clean(obj.block).filter((d) => !allow.includes(d));
+  return { block, allow };
+}
+
+/**
+ * Query-log rehearsal (Pi-hole pattern): lines of `device,domain`.
+ * Per-device verdicts, top blocked domains, and exempt devices
+ * (a group that skips filtering, e.g. a TV that breaks otherwise).
+ * A real query log is a record of the house's browsing — the fence
+ * says to set a privacy level and retention on the real server.
+ */
+export function queryLogStats(lists: DnsLists, text: string, exemptDevices: string[] = []) {
+  const exempt = new Set(exemptDevices.map((d) => d.trim().toLowerCase()).filter(Boolean));
+  const byDevice = new Map<string, { device: string; total: number; blocked: number; allowed: number; invalid: number }>();
+  const blockedDomains = new Map<string, number>();
+  const errors: string[] = [];
+  for (const [i, raw] of text.split('\n').entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    const comma = line.indexOf(',');
+    if (comma < 1) { errors.push(`line ${i + 1}: need device,domain`); continue; }
+    const device = line.slice(0, comma).trim();
+    const domain = line.slice(comma + 1).trim();
+    const row = byDevice.get(device)
+      ?? { device, total: 0, blocked: 0, allowed: 0, invalid: 0 };
+    row.total += 1;
+    if (exempt.has(device.toLowerCase())) {
+      row.allowed += 1;
+    } else {
+      const v = dnsVerdict(lists, domain);
+      if (v.verdict === 'blocked') {
+        row.blocked += 1;
+        blockedDomains.set(v.host, (blockedDomains.get(v.host) ?? 0) + 1);
+      } else if (v.verdict === 'invalid') row.invalid += 1;
+      else row.allowed += 1;
+    }
+    byDevice.set(device, row);
+  }
+  return {
+    devices: [...byDevice.values()].sort((a, b) => a.device.localeCompare(b.device)),
+    topBlocked: [...blockedDomains.entries()]
+      .map(([domain, count]) => ({ domain, count }))
+      .sort((a, b) => b.count - a.count || a.domain.localeCompare(b.domain)),
+    errors,
+    fence: 'A query log records what every device in the house asked for. On the real server set a privacy level and short retention, keep the admin page LAN-only, and exempt a device only when filtering actually breaks it.',
+  };
+}
+
+/** Last-synced base hashes, one `path,hash` per line. */
+export function parseBaseHashes(text: string):
+  { base: Record<string, string>; errors: string[] } {
+  const base: Record<string, string> = {}, errors: string[] = [];
+  for (const [i, raw] of text.split('\n').entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    const comma = line.lastIndexOf(',');
+    const path = comma > 0 ? line.slice(0, comma).trim() : '';
+    const hash = comma > 0 ? line.slice(comma + 1).trim() : '';
+    if (!path || !hash) { errors.push(`line ${i + 1}: need path,hash`); continue; }
+    if (path in base) { errors.push(`line ${i + 1}: duplicate base path ${path}`); continue; }
+    base[path] = hash;
+  }
+  return { base, errors };
+}
+
+/**
+ * Calendar/contacts/notes migration counts (Nextcloud pattern):
+ * count VEVENT/VTODO/VCARD records in pasted .ics/.vcf text so the
+ * user can prove the import matches the export before cancelling
+ * anything. Counts only — contents are never stored or sent.
+ */
+export function countExchange(text: string) {
+  const count = (tag: string) =>
+    (text.match(new RegExp(`^BEGIN:${tag}\\s*$`, 'gim')) ?? []).length;
+  return { events: count('VEVENT'), tasks: count('VTODO'), contacts: count('VCARD') };
+}
+
+export function migrationPlan(kind: 'calendar' | 'contacts' | 'notes') {
+  const plans = {
+    calendar: [
+      'Export each calendar as .ics from the current provider; count events here.',
+      'Enable Calendar on your server, import the .ics, count again — numbers must match.',
+      'Point the phone/computer at the server with CalDAV; check a recurring event and a reminder.',
+      'Keep the old calendar read-only for a month before cancelling anything.',
+    ],
+    contacts: [
+      'Export contacts as .vcf from the current provider; count cards here.',
+      'Enable Contacts on your server, import the .vcf, count again — numbers must match.',
+      'Point the phone at the server with CardDAV; check photos, groups and a duplicate.',
+      'Keep the old address book exported somewhere safe before cancelling anything.',
+    ],
+    notes: [
+      'Export notes as plain files (Markdown/text) — a proprietary export you cannot open elsewhere is a trap.',
+      'Enable Notes on your server and import; open the longest and the oldest note.',
+      'Check attachments separately: note text migrating does not prove images came with it.',
+      'Keep the export folder as a backup copy; sync is not backup.',
+    ],
+  } as const;
+  const steps = plans[kind];
+  if (!steps) throw new Error(`Unknown migration kind: ${String(kind)}`);
+  return { kind, steps: [...steps],
+    fence: 'Migrate counts first, cancel last. A matching count plus a spot-check beats a green import tick.' };
+}
+
+/** Version-history + trash overhead so the drive plan is not fantasy. */
+export function versionTrashPlan(libraryGb: number, versionsKept: number,
+  changedPercentPerMonth: number, trashGb: number) {
+  if (!(libraryGb >= 0) || !(versionsKept >= 0)
+    || !(changedPercentPerMonth >= 0 && changedPercentPerMonth <= 100)
+    || !(trashGb >= 0)) throw new Error('version/trash inputs out of range');
+  const versionGb = libraryGb * (changedPercentPerMonth / 100) * versionsKept;
+  return { versionGb, trashGb, totalGb: libraryGb + versionGb + trashGb,
+    note: 'Versions and trash still occupy the drive until they age out or are emptied; budget for them or the disk fills and sync stops.' };
 }
 
 /* ---------------- receipt ---------------- */
