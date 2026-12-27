@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  MODEL_KINDS, boxIntersect, boxSubtract, buildModel, composeScene,
-  modelStats, parseGLTF, parseOBJ, printCheck, runCommand, toGLTF, toMTL,
-  toOBJ, turntableAngles,
+  MAX_SCALE, MODEL_KINDS, boxIntersect, boxSubtract, buildModel,
+  composeScene, matchParts, modelStats, parseGLTF, parseOBJ, printCheck,
+  runCommand, scaleModel, toGLTF, toMTL, toOBJ, turntableAngles,
+  type Model3D,
 } from '../../shared/domain/model3d.js';
 
 test('every kind builds named parts with real geometry', () => {
@@ -112,14 +114,30 @@ test('turntable export carries a rotation animation', () => {
   assert.ok(Math.abs(angles[18] - Math.PI) < 1e-9);
 });
 
-test('print check: closed parts, size in mm, honest limits', () => {
+test('print check: honest verdict — overlaps/floating are NOT ready', () => {
   for (const kind of MODEL_KINDS) {
     const check = printCheck(buildModel(kind));
-    assert.equal(check.verdict, 'ready', `${kind}: ${check.openParts.join(',')}`);
     assert.equal(check.degenerateFaces, 0, kind);
-    assert.ok(check.sizeMm.every((s) => s > 0), kind);
+    assert.ok(check.sizeMm.every((s) => s > 0 && Number.isFinite(s)), kind);
     assert.match(check.notes.join(' '), /not a slicer/);
+    // Built models overlap parts by design, so READY would be a lie.
+    if (check.warnings.length) assert.equal(check.verdict, 'check', kind);
+    assert.equal(check.notes[0], check.warnings[0] ?? check.notes[0],
+      'warnings are listed first');
   }
+  const chair = printCheck(buildModel('chair'));
+  assert.equal(chair.verdict, 'check');
+  assert.match(chair.warnings.join(' '), /OVERLAPPING PARTS/);
+  const scene = printCheck(runCommand(null, 'scene with table and chair').model);
+  assert.equal(scene.verdict, 'check');
+  assert.match(scene.warnings.join(' '), /GROUND SLAB/);
+  const floating: Model3D = {name: 'f', kind: 'f', history: [], parts: [
+    buildModel('stool').parts[0],
+    {...buildModel('star').parts[0], name: 'hover',
+     positions: buildModel('star').parts[0].positions.map(
+       (v, i) => i % 3 === 1 ? v + 2 : v)},
+  ]};
+  assert.match(printCheck(floating).warnings.join(' '), /FLOATING PARTS.*hover/);
 });
 
 test('unknown commands are refused with the real vocabulary', () => {
@@ -128,4 +146,202 @@ test('unknown commands are refused with the real vocabulary', () => {
   assert.match(r.message, /chair/);
   const empty = runCommand(null, '');
   assert.equal(empty.changed, false);
+});
+
+test('empty model: finite stats, not print-ready, add-after-empty works', () => {
+  let r = runCommand(null, 'make a mug');
+  r = runCommand(r.model, 'remove the cup');
+  r = runCommand(r.model, 'remove the handle');
+  r = runCommand(r.model, 'remove the coffee');
+  assert.equal(r.model.parts.length, 0);
+  assert.match(r.message, /now empty/);
+  const stats = modelStats(r.model);
+  for (const v of [...stats.min, ...stats.max, ...stats.size, stats.volume]) {
+    assert.ok(Number.isFinite(v), 'finite stats');
+  }
+  assert.deepEqual(stats.size, [0, 0, 0]);
+  const check = printCheck(r.model);
+  assert.equal(check.verdict, 'check', 'empty is not print-ready');
+  assert.match(check.warnings.join(' '), /EMPTY MODEL/);
+  r = runCommand(r.model, 'add a ball');
+  assert.equal(r.changed, true);
+  assert.equal(r.model.parts.length, 1);
+  assert.ok(modelStats(r.model).size.every((v) => Number.isFinite(v) && v > 0));
+  r = runCommand({name: 'e', kind: 'e', parts: [], history: []}, 'add a lamp');
+  assert.ok(r.model.parts.length > 1, 'add object after empty works');
+});
+
+test('scene detection does not destroy edits; explicit scene rebuilds', () => {
+  let r = runCommand(null, 'make a red chair');
+  r = runCommand(r.model, 'make it taller');
+  const editedHeight = modelStats(r.model).size[1];
+  // Mentioning two objects in an edit must not rebuild a fresh scene.
+  r = runCommand(r.model, 'recolour the chair blue');
+  assert.equal(r.model.kind, 'chair');
+  assert.ok(Math.abs(modelStats(r.model).size[1] - editedHeight) < 1e-9,
+    'edit preserved');
+  // Add-to-existing preserves existing parts exactly (names + geometry).
+  const beforeParts = JSON.parse(JSON.stringify(r.model.parts));
+  r = runCommand(r.model, 'add a lamp');
+  assert.equal(r.model.kind, 'scene');
+  assert.deepEqual(r.model.parts.slice(0, beforeParts.length), beforeParts,
+    'existing parts untouched');
+  assert.ok(r.model.parts.some((p) => p.name.startsWith('lamp:')));
+  assert.match(r.message, /keeping your existing edits/);
+  // Only an explicit scene command rebuilds from scratch.
+  r = runCommand(r.model, 'scene with table and stool');
+  assert.ok(r.model.parts.some((p) => p.name === 'ground'));
+  assert.ok(!r.model.parts.some((p) => p.name.startsWith('lamp:')));
+  // Duplicates deduped and named in the reply.
+  const dup = runCommand(null, 'scene with chair, chair and lamp');
+  assert.match(dup.message, /duplicate objects listed once/);
+  assert.equal(dup.model.parts.filter((p) => p.name.startsWith('chair:')).length,
+    buildModel('chair').parts.length);
+});
+
+test('scene parts editable by part and by object', () => {
+  let r = runCommand(null, 'scene with chair and lamp');
+  assert.ok(matchParts(r.model, 'remove the chair seat')
+    .every((p) => p.name === 'chair:seat'));
+  r = runCommand(r.model, 'remove the chair seat');
+  assert.ok(!r.model.parts.some((p) => p.name === 'chair:seat'));
+  assert.ok(r.model.parts.some((p) => p.name.startsWith('lamp:')));
+  const lampBefore = r.model.parts.filter((p) => p.name.startsWith('lamp:'))
+    .map((p) => p.material.color);
+  r = runCommand(r.model, 'recolour the lamp purple');
+  const lampAfter = r.model.parts.filter((p) => p.name.startsWith('lamp:'));
+  assert.ok(lampAfter.every((p) => p.material.color[2] > 0.5), 'lamp recoloured');
+  assert.notDeepEqual(lampAfter.map((p) => p.material.color), lampBefore);
+  const chairColors = r.model.parts.filter((p) => p.name.startsWith('chair:'))
+    .map((p) => [...p.material.color]);
+  r = runCommand(r.model, 'recolour the shade green');
+  assert.deepEqual(r.model.parts.filter((p) => p.name.startsWith('chair:'))
+    .map((p) => [...p.material.color]), chairColors, 'chair untouched');
+  r = runCommand(r.model, 'remove the lamp');
+  assert.ok(!r.model.parts.some((p) => p.name.startsWith('lamp:')),
+    'whole object removed');
+  assert.ok(r.model.parts.some((p) => p.name.startsWith('chair:')));
+  r = runCommand(r.model, 'remove the ground');
+  assert.ok(!r.model.parts.some((p) => p.name === 'ground'));
+});
+
+test('size inputs clamped finite; caps named in reply; exports finite', () => {
+  const huge = runCommand(null, 'make a 9999 m tall lamp');
+  assert.ok(modelStats(huge.model).size.every(Number.isFinite));
+  assert.ok(modelStats(huge.model).size[1] <= 1.5 * MAX_SCALE + 0.01);
+  assert.match(huge.message, new RegExp(`Height capped at the ${MAX_SCALE}`));
+  for (const bad of [Number.NaN, Infinity, -Infinity, -3, 0, 1e12]) {
+    const m = buildModel('chair', {heightScale: bad, widthScale: bad, shelves: bad});
+    assert.ok(modelStats(m).size.every((v) => Number.isFinite(v) && v > 0),
+      `scale ${bad}`);
+  }
+  let m = buildModel('house');
+  for (let i = 0; i < 30; i++) m = scaleModel(m, 1.25, 1.25, 1.25);
+  assert.ok(modelStats(m).size.every((v) => Number.isFinite(v) && v <= 50.01),
+    'dimension cap holds under repeated bigger');
+  // Poisoned geometry still exports without Infinity/null/NaN.
+  const poisoned = buildModel('mug');
+  poisoned.parts[0].positions[0] = Infinity;
+  poisoned.parts[0].positions[1] = Number.NaN;
+  poisoned.parts[0].normals[0] = -Infinity;
+  poisoned.parts[0].indices[0] = 999999;
+  poisoned.parts[0].material.color = [Infinity, Number.NaN, 2];
+  for (const text of [toOBJ(poisoned), toMTL(poisoned), toGLTF(poisoned, Number.NaN)]) {
+    assert.doesNotMatch(text, /Infinity|NaN|null/);
+  }
+});
+
+test('mug handle normals are rotated with its positions', () => {
+  const handle = buildModel('mug').parts.find((p) => p.name === 'handle')!;
+  for (let i = 0; i < handle.normals.length; i += 3) {
+    const len = Math.hypot(handle.normals[i], handle.normals[i + 1], handle.normals[i + 2]);
+    assert.ok(Math.abs(len - 1) < 1e-6, 'unit normal');
+  }
+  // Handle ring lies in the XY plane (thin in z): normals of the tube
+  // must have a z component somewhere; unrotated normals would not
+  // match the rotated ring orientation.
+  const maxAbsZ = Math.max(...handle.normals.filter((_, i) => i % 3 === 2)
+    .map(Math.abs));
+  assert.ok(maxAbsZ > 0.5, `rotated normals present (max |nz| ${maxAbsZ})`);
+  const zExtent = modelStats({name: 'h', kind: 'h', history: [], parts: [handle]}).size[2];
+  assert.ok(zExtent < 0.03, 'handle thin in z');
+});
+
+// Independent export validation: decode the actual bytes and check
+// ranges/offsets/materials against the model — not the exporter's own
+// counters (parseGLTF/parseOBJ are not used here).
+test('export validation is non-self-referential (glTF bytes + OBJ/MTL)', () => {
+  const model = runCommand(null, 'scene with chair and lamp').model;
+  const doc = JSON.parse(toGLTF(model, 6));
+  assert.equal(doc.asset.version, '2.0');
+  const uri = doc.buffers[0].uri as string;
+  const bytes = Buffer.from(uri.split(',')[1], 'base64');
+  assert.equal(bytes.length, doc.buffers[0].byteLength);
+  const compSize: Record<number, number> = {5126: 4, 5125: 4, 5123: 2};
+  const typeCount: Record<string, number> = {SCALAR: 1, VEC3: 3, VEC4: 4};
+  for (const view of doc.bufferViews) {
+    assert.ok(view.byteOffset >= 0 && view.byteLength > 0);
+    assert.ok(view.byteOffset + view.byteLength <= bytes.length,
+      'bufferView within buffer');
+  }
+  for (const acc of doc.accessors) {
+    const view = doc.bufferViews[acc.bufferView];
+    assert.ok(acc.count * compSize[acc.componentType] * typeCount[acc.type] <=
+      view.byteLength, 'accessor fits its bufferView');
+  }
+  const modelMaterials = new Set(model.parts.map((p) => p.material.name));
+  assert.deepEqual(new Set(doc.materials.map((m: {name: string}) => m.name)),
+    modelMaterials, 'glTF material names match model materials');
+  assert.equal(doc.meshes.length, model.parts.length);
+  doc.meshes.forEach((mesh: {name: string; primitives: Array<{
+    attributes: {POSITION: number; NORMAL: number};
+    indices: number; material: number;
+  }>}, i: number) => {
+    assert.equal(mesh.name, model.parts[i].name);
+    const prim = mesh.primitives[0];
+    assert.ok(prim.material >= 0 && prim.material < doc.materials.length);
+    const posAcc = doc.accessors[prim.attributes.POSITION];
+    assert.equal(posAcc.count, model.parts[i].positions.length / 3);
+    assert.ok(posAcc.min.every(Number.isFinite) && posAcc.max.every(Number.isFinite));
+    const idxAcc = doc.accessors[prim.indices];
+    const view = doc.bufferViews[idxAcc.bufferView];
+    for (let k = 0; k < idxAcc.count; k++) {
+      const v = bytes.readUInt32LE(view.byteOffset + k * 4);
+      assert.ok(v < posAcc.count, `index ${v} in range`);
+    }
+    // Position bytes decode to the model's actual coordinates.
+    const posView = doc.bufferViews[posAcc.bufferView];
+    assert.ok(Math.abs(bytes.readFloatLE(posView.byteOffset) -
+      model.parts[i].positions[0]) < 1e-6);
+  });
+  // OBJ: face indices within vertex count; usemtl names exist in MTL.
+  const obj = toOBJ(model);
+  const mtl = toMTL(model);
+  const mtlNames = new Set([...mtl.matchAll(/^newmtl (.+)$/gm)].map((m) => m[1]));
+  const vertexCount = (obj.match(/^v /gm) ?? []).length;
+  assert.equal(vertexCount, modelStats(model).vertices);
+  for (const m of obj.matchAll(/^usemtl (.+)$/gm)) {
+    assert.ok(mtlNames.has(m[1]), `usemtl ${m[1]} defined in MTL`);
+  }
+  for (const m of obj.matchAll(/^f (\d+)\/\/\d+ (\d+)\/\/\d+ (\d+)\/\/\d+$/gm)) {
+    for (const idx of [m[1], m[2], m[3]]) {
+      assert.ok(Number(idx) >= 1 && Number(idx) <= vertexCount, 'OBJ index in range');
+    }
+  }
+  assert.deepEqual(new Set([...mtlNames]),
+    new Set([...modelMaterials].map((n) => n.replace(/\s+/g, '_'))));
+});
+
+test('panel: WebM guard, no pinch claim, rAF stops off-DOM, honest downloads', () => {
+  const panel = readFileSync(
+    new URL('../src/workspace/model3d-panel.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(panel, /pinch/);
+  assert.match(panel, /isTypeSupported\('video\/webm'\)/);
+  assert.match(panel, /recorder\.onerror/);
+  assert.match(panel, /already running/);
+  assert.match(panel, /WebM recording is not supported/);
+  assert.match(panel, /canvas\.isConnected/);
+  assert.match(panel, /cancelAnimationFrame\(raf\)/);
+  assert.match(panel, /Requested two downloads/);
+  assert.match(panel, /NOT READY — CHECK FIRST/);
 });
