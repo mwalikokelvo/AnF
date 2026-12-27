@@ -3289,3 +3289,26 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing getUpcoming; common queue end query. Local only. Note: similar to earlier "whether there is a next track" but focused on last.
 - Interview: none — read-only.
 - Real example/taste: short reply "Yes, this is the last song."
+
+## Proposed by Grok research Dec 26 2026 evening (queue empty — waiting for claim)
+
+### Spoken genre of the current track
+- Outcome: Replies with the genre from the current track metadata if present.
+- Pass/fail: Synthetic genre "Jazz" reports "This is Jazz."; none or no track reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing track metadata genre field; no current genre-only voice path. Common Alexa/Spotify query. Local only. Sources: Alexa music commands.
+- Interview: none — read-only on existing metadata.
+- Real example/taste: short reply "This is Jazz."
+
+### Spoken number of playlists
+- Outcome: Replies with the count of playlists in the Music Hub library.
+- Pass/fail: Synthetic 4 playlists reports "You have 4 playlists."; zero clear; no write.
+- Research: Existing playlist list; no current count-only voice path. Common library query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "You have 4 playlists."
+
+### Spoken whether a timer is currently running
+- Outcome: Replies yes or no based on active timers from the existing timer store.
+- Pass/fail: With one active timer reports yes and remaining time; none reports no; no write.
+- Research: Existing timer commands; no current running-status query. Common Alexa timer status. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, a timer is running with 5 minutes left."
