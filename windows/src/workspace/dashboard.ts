@@ -10,8 +10,13 @@ import {createResearchLoopPanel} from './research-loop-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
+import {createJarvisHomePanel} from './jarvis-home-panel';
+import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
+import {createConnectorGatewayPanel} from './connector-gateway-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
+import {createOfferConnectorPanel} from './offer-connector-panel';
+import {createSelfHostPanel} from './self-host-panel';
 import {createFleetHealthPanel} from './fleet-health-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
@@ -710,8 +715,13 @@ export function createDashboard(a:Adapter){
     createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createJustInCasePanel(),
+    createJarvisHomePanel(),
+    createKitchenPanel((md)=>a.capture(md),a.notify),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
+    createConnectorGatewayPanel(),
     createOfflineReadinessPanel(),
+    createOfferConnectorPanel((md)=>a.capture(md),a.notify),
+    createSelfHostPanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify),
     createWatchDeskPanel((md)=>a.capture(md),a.notify),
     createFleetHealthPanel((md)=>a.capture(md),a.notify),
