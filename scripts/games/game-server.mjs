@@ -17,7 +17,7 @@ import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
-  GameMatch, defaultConfig, makeJoinCode, pushFrame, sanitizeName,
+  GameMatch, defaultConfig, isPrivateLanHost, makeJoinCode, pushFrame, sanitizeName,
 } from '../../shared/domain/game-arena.ts';
 
 export const LIMITS = {
@@ -62,17 +62,13 @@ export function originAllowed(origin) {
   if (!origin) return true;
   let u;
   try { u = new URL(origin); } catch { return false; }
-  const host = u.hostname.toLowerCase();
-  if (host === 'localhost' || host === 'tauri.localhost' || host.endsWith('.local')) return true;
-  const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 169 && b === 254);
-  }
-  return host === '::1' || host.startsWith('fe8') || host.startsWith('fe9')
-    || host.startsWith('fea') || host.startsWith('feb')
-    || host.startsWith('fc') || host.startsWith('fd');
+  // The Windows app's own origin, exact name only. Every other DNS
+  // name is denied (see isPrivateLanHost): '.local' mDNS names and
+  // prefix lookalikes like fc-example.invalid do not pass; only
+  // localhost and parsed private/loopback/link-local IP literals do,
+  // bracketed IPv6 included.
+  if (u.hostname.toLowerCase() === 'tauri.localhost') return true;
+  return isPrivateLanHost(u.hostname);
 }
 
 // Minimal RFC 6455 receiver: masked client frames are required (RFC

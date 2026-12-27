@@ -102,6 +102,18 @@ test('origin check: app/LAN allowed, public web refused', () => {
   assert.ok(originAllowed('http://192.168.1.5:1420'));
   assert.ok(!originAllowed('https://evil.example.com'));
   assert.ok(!originAllowed('not a url'));
+  // Strict parsed-IP check, same rule as the panel URL gate: DNS
+  // lookalikes and '.local' names are refused, public IPs too.
+  for (const bad of ['http://fc-example.invalid', 'http://fe8-example.invalid',
+      'http://my-pc.local', 'http://172.32.0.1:1420', 'http://8.8.8.8',
+      'http://[2606:4700:4700::1111]', 'http://[::ffff:8.8.8.8]']) {
+    assert.ok(!originAllowed(bad), bad);
+  }
+  for (const good of ['http://localhost:1420', 'http://10.0.0.5:1420',
+      'http://172.16.0.1:1420', 'http://172.31.0.1:1420',
+      'http://[fd00::1]:1420', 'http://[::1]:1420', 'http://[fe80::1]:1420']) {
+    assert.ok(originAllowed(good), good);
+  }
 });
 
 test('create/join/start flow, host disconnect mid-match continues', async () => {

@@ -381,23 +381,78 @@ export function makeJoinCode(rng?: () => number): string {
 /** LAN-only address check for the panel: ws:// on the game port to a
  *  private/loopback/link-local host. CSP can only scope the port, so
  *  this runtime check is what keeps the panel off the public internet. */
+function privateV4(octets: number[]): boolean {
+  if (octets.length !== 4 || octets.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = octets;
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
+/** Parse an IPv6 literal into its 8 hextets, or null if it is not one.
+ *  Handles '::' compression and an embedded dotted-quad tail; rejects
+ *  zone ids and anything non-hex, so a DNS name can never slip through
+ *  a prefix test (fc-example.invalid is a name, not fc00::/7). */
+function parseV6(host: string): number[] | null {
+  if (!host.includes(':') || host.includes('%')) return null;
+  let rest = host;
+  let tail: number[] = [];
+  if (rest.includes('.')) {
+    const at = rest.lastIndexOf(':');
+    const quad = rest.slice(at + 1).split('.');
+    if (quad.length !== 4 || quad.some(p => !/^(0|[1-9]\d*)$/.test(p))) return null;
+    const octets = quad.map(Number);
+    if (octets.some(n => n > 255)) return null;
+    tail = [(octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]];
+    rest = rest.slice(0, at);
+    if (rest.endsWith(':')) rest += ':'; // '::ffff:1.2.3.4' keeps its '::'
+  }
+  const halves = rest.split('::');
+  if (halves.length > 2) return null;
+  const parseSide = (side: string): number[] | null => {
+    if (side === '') return [];
+    const parts = side.split(':');
+    if (parts.some(p => !/^[0-9a-f]{1,4}$/.test(p))) return null;
+    return parts.map(p => parseInt(p, 16));
+  };
+  const head = parseSide(halves[0]);
+  const last = halves.length === 2 ? parseSide(halves[1]) : [];
+  if (head === null || last === null) return null;
+  const known = head.length + last.length + tail.length;
+  if (halves.length === 1) return known === 8 ? [...head, ...tail] : null;
+  if (known > 7) return null; // '::' must stand for at least one zero group
+  return [...head, ...Array(8 - known).fill(0), ...last, ...tail];
+}
+
+/** Strict private/LAN host check shared by the panel URL gate and the
+ *  LAN server's Origin gate. Only a parsed private/loopback/link-local
+ *  IP literal passes, plus the exact name 'localhost'. Every other DNS
+ *  name is denied — including '.local' mDNS names and lookalikes such
+ *  as fc-example.invalid / fe8-example.invalid — because a name can
+ *  resolve anywhere. Bracketed IPv6 literals ([fd00::1], [::1]) are
+ *  unwrapped and parsed, not prefix-matched. */
+export function isPrivateLanHost(hostname: string): boolean {
+  let host = hostname.toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  if (host === 'localhost') return true;
+  const v4 = host.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+  if (v4) return privateV4(v4.slice(1).map(Number));
+  const v6 = parseV6(host);
+  if (!v6) return false;
+  if (v6.every((g, i) => g === (i === 7 ? 1 : 0))) return true; // ::1
+  if ((v6[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+  if ((v6[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  // IPv4-mapped ::ffff:a.b.c.d inherits the embedded address's verdict.
+  if (v6.slice(0, 5).every(g => g === 0) && v6[5] === 0xffff) {
+    return privateV4([v6[6] >> 8, v6[6] & 255, v6[7] >> 8, v6[7] & 255]);
+  }
+  return false;
+}
+
 export function isPrivateLanGameUrl(url: string): boolean {
   let u: URL;
   try { u = new URL(url); } catch { return false; }
   if (u.protocol !== 'ws:' || u.port !== '8787' || u.username || u.password) return false;
-  const host = u.hostname.toLowerCase();
-  if (host === 'localhost' || host.endsWith('.local')) return true;
-  const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if ([a, b, Number(v4[3]), Number(v4[4])].some(n => n > 255)) return false;
-    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 169 && b === 254);
-  }
-  const v6 = host.replace(/^\[|\]$/g, '');
-  return v6 === '::1' || v6.startsWith('fe8') || v6.startsWith('fe9')
-    || v6.startsWith('fea') || v6.startsWith('feb')
-    || v6.startsWith('fc') || v6.startsWith('fd');
+  return isPrivateLanHost(u.hostname);
 }
 
 // --- Leaderboard (local, persistent via the panel's storage) ---

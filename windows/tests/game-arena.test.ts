@@ -175,6 +175,23 @@ test('rematch resets, Infinity input ignored, LAN url check', () => {
   assert.ok(!isPrivateLanGameUrl('ws://192.168.1.20:9999'));
   assert.ok(!isPrivateLanGameUrl('wss://192.168.1.20:8787'));
   assert.ok(!isPrivateLanGameUrl('ws://evil.example.com:8787'));
+  // Strict parsed-IP check: DNS names never pass, even prefix
+  // lookalikes of fc00::/7 / fe80::/10 or '.local' mDNS names.
+  for (const bad of ['ws://fc-example.invalid:8787', 'ws://fe8-example.invalid:8787',
+      'ws://fd-example.invalid:8787', 'ws://my-pc.local:8787',
+      'ws://172.32.0.1:8787', 'ws://172.15.0.1:8787', 'ws://192.169.1.1:8787',
+      'ws://[2606:4700:4700::1111]:8787', 'ws://[::ffff:8.8.8.8]:8787',
+      'ws://[fe80::1%25eth0]:8787', 'ws://[fd00::g]:8787']) {
+    assert.ok(!isPrivateLanGameUrl(bad), bad);
+  }
+  // Private/loopback/link-local literals pass, bracketed IPv6 included.
+  for (const good of ['ws://172.16.0.1:8787', 'ws://172.31.255.254:8787',
+      'ws://127.0.0.1:8787', 'ws://169.254.1.1:8787',
+      'ws://[fd00::1]:8787', 'ws://[fc12:3456::1]:8787', 'ws://[::1]:8787',
+      'ws://[fe80::1]:8787', 'ws://[febf::1]:8787',
+      'ws://[::ffff:192.168.1.1]:8787']) {
+    assert.ok(isPrivateLanGameUrl(good), good);
+  }
   const r = match.receipt();
   assert.equal(receiptKey(r), receiptKey({...r}));
 });

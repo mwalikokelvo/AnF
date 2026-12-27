@@ -43,6 +43,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   let channel: BroadcastChannel | null = null; // same-device transport
   let socket: WebSocket | null = null;         // LAN transport
   let timer: ReturnType<typeof setInterval> | undefined;
+  let hostTickWanted = false; // host tick runs only while visible
   let frames: GameState[] = [];
   let lastReceipt: MatchReceipt | null = null;
   let countedReceiptKey = '';
@@ -165,6 +166,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   }
   function finishAsHost() {
     if (!match) return;
+    hostTickWanted = false;
     stopTimer();
     if (frames[frames.length - 1]?.tick !== match.state.tick) pushFrame(frames, match.snapshot());
     const receipt = match.receipt();
@@ -173,6 +175,21 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     showReceipt(receipt);
   }
   function stopTimer() { if (timer) { clearInterval(timer); timer = undefined; } }
+  // Host tick (50 ms): runs only while the panel is visible. Hiding the
+  // window pauses the match clock instead of ticking unseen; showing it
+  // resumes the same match (no catch-up burst).
+  function startHostTimer() {
+    stopTimer();
+    if (!hostTickWanted || document.hidden) return;
+    timer = setInterval(() => {
+      if (!match) return;
+      sendInput();
+      match.tick();
+      if (match.state.tick % 2 === 0) pushFrame(frames, match.snapshot());
+      acceptState(match.snapshot());
+      channel?.postMessage({type: 'state', state: match.snapshot()});
+    }, 50);
+  }
 
   function myDirection() {
     let dx = touchDir.dx, dy = touchDir.dy;
@@ -190,6 +207,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   }
 
   function resetMatch() {
+    hostTickWanted = false;
     stopTimer(); match = null; view = null; frames = []; lastReceipt = null; seenEventSeq = 0;
     receiptOut.hidden = true;
     channel?.close(); channel = null; socket?.close(); socket = null;
@@ -287,15 +305,8 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     channel?.postMessage({type: 'state', state: match.snapshot()});
     status.textContent = 'Match running — move with arrow keys / WASD or the touch pad. First to the target, or highest when time ends.';
     canvas.focus();
-    stopTimer();
-    timer = setInterval(() => {
-      if (!match) return;
-      sendInput();
-      match.tick();
-      if (match.state.tick % 2 === 0) pushFrame(frames, match.snapshot());
-      acceptState(match.snapshot());
-      channel?.postMessage({type: 'state', state: match.snapshot()});
-    }, 50);
+    hostTickWanted = true;
+    startHostTimer();
   }
 
   function rematch() {
@@ -402,8 +413,20 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   }, {signal: keyAbort.signal});
   document.addEventListener('keyup', e => { keys.delete(e.key.toLowerCase()); sendInput(); },
     {signal: keyAbort.signal});
-  // Guests on either transport push input steadily so held keys keep moving.
-  const inputTimer = setInterval(() => { if (!match && view?.phase === 'playing') sendInput(); }, 100);
+  // Guests on either transport push input steadily so held keys keep
+  // moving — but only while visible: hidden windows send nothing, and
+  // polling resumes on visibilitychange (same for the host tick above).
+  let inputTimer: ReturnType<typeof setInterval> | undefined;
+  function startInputTimer() {
+    if (inputTimer) { clearInterval(inputTimer); inputTimer = undefined; }
+    if (document.hidden) return;
+    inputTimer = setInterval(() => { if (!match && view?.phase === 'playing') sendInput(); }, 100);
+  }
+  startInputTimer();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { stopTimer(); startInputTimer(); }
+    else { startHostTimer(); startInputTimer(); }
+  }, {signal: keyAbort.signal});
 
   const panel = h('details', {class: 'game-arena-panel'},
     h('summary', {text: 'Game Arena — make a multiplayer game by command'}),
