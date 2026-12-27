@@ -344,6 +344,24 @@ function speakClock(): string {
   const time = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return `It is ${time}, sir.`;
 }
+function speakMoonPhase(): string {
+  const now = new Date();
+  // Approximate moon phase from a known new moon (2000-01-06). Local calculation only.
+  const known = new Date(2000, 0, 6);
+  const days = Math.floor((now.getTime() - known.getTime()) / 86400000);
+  const cycle = 29.53058867;
+  const phase = (days % cycle) / cycle;
+  let name = "waning crescent";
+  if (phase < 0.03 || phase > 0.97) name = "new";
+  else if (phase < 0.22) name = "waxing crescent";
+  else if (phase < 0.28) name = "first quarter";
+  else if (phase < 0.47) name = "waxing gibbous";
+  else if (phase < 0.53) name = "full";
+  else if (phase < 0.72) name = "waning gibbous";
+  else if (phase < 0.78) name = "last quarter";
+  return `The moon is ${name}.`;
+}
+
 
 function speakDate(): string {
   const now = new Date();
@@ -1192,6 +1210,11 @@ export class JarvisVoiceAgent {
     if (/^(?:what time is it in 24 hour|time in military format|what is the time in 24 hour)$/i.test(text.trim())) {
       return { handled: true, actionName: "tell_time_24", speechReply: speakClock24() };
     }
+    // Spoken current moon phase: "what is the moon phase", "what phase is the moon".
+    if (/^(?:what(?:'s| is) the moon phase|what phase is the moon|moon phase today|current moon phase)$/i.test(text.trim())) {
+      return { handled: true, actionName: "tell_moon_phase", speechReply: speakMoonPhase() };
+    }
+
 
     // Clock / calendar (Phase 2B)
     if (

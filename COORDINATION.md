@@ -3431,3 +3431,12 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing playlist length data; no current count voice path. Local only.
 - Interview: none — read-only.
 - Real example/taste: short reply "There are 8 tracks in this playlist."
+
+### Spoken current moon phase
+- Status: Done on `integration/grok-kevo` (this commit, Grok (Builder), Dec 27). UNVERIFIED on a real desktop and by real voice.
+- Outcome: Replies with the approximate current moon phase (new, waxing crescent, first quarter, waxing gibbous, full, waning gibbous, last quarter, waning crescent) calculated from the local date.
+- Pass/fail: On a known full-moon date it reports full; on new-moon date reports new; no crash; no write.
+- Research: Existing date commands; no moon-phase query. Common curiosity query. Local calculation only.
+- Interview: none — read-only, mechanical.
+- Real example/taste: short reply "The moon is full."
+
