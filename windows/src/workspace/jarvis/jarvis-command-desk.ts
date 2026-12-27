@@ -25,6 +25,7 @@ import { SupportOperationsAgent } from './agents/support-agent';
 import { fetchSystemTelemetry } from './connectors/system-connector';
 import { JarvisVoiceListener, type VoiceListenerOptions } from './voice/jarvis-voice-listener';
 import { KevoEarsListener } from './voice/kevo-ears-listener';
+import { PushToTalkGuard, isTypingTarget, PTT_KEY, PTT_MAX_HOLD_MS, PTT_RELEASE_GRACE_MS } from './voice/kevo-push-to-talk';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
 import { captureInboxTurn, JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
@@ -770,6 +771,46 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       speechStatusEl.textContent = 'The microphone or speech recognition is not available in this window. Check the microphone permission in Windows settings.';
     }
   });
+
+  // Hold-to-talk: hold F9, speak, let go. The guard makes sure the
+  // microphone can never stick on (missed key-up, focus loss, a
+  // forgotten press) and never stops a mic the user already had on.
+  const ptt = new PushToTalkGuard();
+  let pttTimer: ReturnType<typeof setTimeout> | undefined;
+  let pttMaxTimer: ReturnType<typeof setTimeout> | undefined;
+  const pttEnd = (verdict: { action: string; receipt: { reason: string; heldMs: number } | null }) => {
+    if (verdict.receipt) { clearTimeout(pttMaxTimer); log('push_to_talk', { reason: verdict.receipt.reason, heldMs: verdict.receipt.heldMs }); }
+    if (verdict.action === 'stop') listener.stop();
+  };
+  const pttTarget: Pick<Window, 'addEventListener'> | null =
+    typeof window !== 'undefined' && typeof window.addEventListener === 'function' ? window : null;
+  pttTarget?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && ptt.isHolding) { clearTimeout(pttTimer); pttEnd(ptt.cancel(Date.now())); return; }
+    if (event.key !== PTT_KEY) return;
+    const action = ptt.press(Date.now(), {
+      repeat: event.repeat,
+      typing: isTypingTarget(event.target),
+      alreadyListening: listener.getListeningState(),
+    });
+    if (action === 'ignore') return;
+    event.preventDefault();
+    if (action === 'start' && !listener.start()) {
+      speechStatusEl.textContent = 'The microphone or speech recognition is not available in this window. Check the microphone permission in Windows settings.';
+      pttEnd(ptt.cancel(Date.now()));
+      return;
+    }
+    listener.keepAwake();
+    clearTimeout(pttMaxTimer);
+    pttMaxTimer = setTimeout(() => pttEnd(ptt.check(Date.now(), true)), PTT_MAX_HOLD_MS + 20);
+    speechStatusEl.textContent = `Listening while ${PTT_KEY} is held…`;
+  });
+  pttTarget?.addEventListener('keyup', (event) => {
+    if (event.key !== PTT_KEY) return;
+    if (ptt.release(Date.now()) !== 'stop-after-grace') return;
+    clearTimeout(pttTimer);
+    pttTimer = setTimeout(() => pttEnd(ptt.settle(Date.now())), PTT_RELEASE_GRACE_MS + 20);
+  });
+  pttTarget?.addEventListener('blur', () => { clearTimeout(pttTimer); pttEnd(ptt.focusLost(Date.now())); });
 
   // Microsoft's natural voices are online: replies are sent to Microsoft to be spoken. On by default; this box turns them off.
   const onlineToggle = document.createElement('label');
