@@ -39,6 +39,9 @@ describe('tracker hardening', () => {
     const p = trackerProgress(s);
     assert.deepEqual([p.done, p.skipped, p.pending], [1, 1, 3]);
     assert.equal(p.next?.id, 'meta-activity');
+    const allSkipped = Object.fromEntries(TRACKER_STEPS.map((x) => [x.id, 'skipped'])) as typeof s;
+    assert.equal(trackerProgress(allSkipped).next?.id, 'browser');
+    assert.match(trackerReceipt(allSkipped, '2026-12-27'), /skipped steps above are not done/);
     s = setStepStatus(s, 'browser', 'pending').state;
     assert.equal(trackerProgress(s).done, 0);
   });

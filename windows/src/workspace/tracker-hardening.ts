@@ -25,7 +25,7 @@ export const TRACKER_LIMITS =
   'Manual checklist only — AnF changes no setting and sends nothing. ' +
   'These steps make tracking harder; they do not stop it. Signed-in ' +
   'activity, server-side event sharing, and fingerprinting can still ' +
-  'link you. Ticks are stored only in this install.';
+  'link you. Ticks are stored only in this install. Beyond these five: Google My Ad Center, location permissions/history, Global Privacy Control, separate browser profiles, and data-broker opt-outs each cut another link.';
 
 export const TRACKER_STEPS: readonly TrackerStep[] = [
   {
@@ -37,7 +37,7 @@ export const TRACKER_STEPS: readonly TrackerStep[] = [
   {
     id: 'meta-activity',
     title: 'Tell Meta not to use activity from other businesses',
-    doIt: 'In Instagram or Facebook: profile/menu → Accounts Center (or Meta Account) → Your information and permissions → Activity from other businesses → choose “Don’t allow us to use this activity to show you relevant content” → Confirm. Menu names vary by app version and country.',
+    doIt: 'In Instagram or Facebook: profile/menu → Accounts Center (or Meta Account) → Your information and permissions → Activity from other businesses → choose “Don’t allow us to use this activity to show you relevant content” → Confirm. Menu names vary by app version and country. If your Facebook and Instagram accounts are not linked in one Accounts Center, repeat this in each account.',
     limit: 'This controls whether Meta uses activity other businesses send it to personalise ads, feed and AI responses. Businesses may still send that activity, and it does not delete data already received.',
   },
   {
@@ -49,8 +49,8 @@ export const TRACKER_STEPS: readonly TrackerStep[] = [
   {
     id: 'phone-tracking',
     title: 'Turn off cross-app tracking on the phone',
-    doIt: 'iPhone: Settings → Privacy & Security → Tracking → turn off “Allow Apps to Request to Track”, and choose “Ask Apps to Stop Tracking” if offered. Android: Settings → Privacy → Ads → Delete advertising ID (menu names vary by maker).',
-    limit: 'Stops apps reading the system advertising identifier for cross-company tracking. It does not stop an app collecting data inside itself, and ads still appear.',
+    doIt: 'iPhone: Settings → Privacy & Security → Tracking → turn off “Allow Apps to Request to Track”, and choose “Ask Apps to Stop Tracking” if offered. Android: search Settings for “Ads”, then Delete advertising ID (paths vary by maker; before Android 12, turn off ad personalization instead).',
+    limit: 'Makes the system advertising identifier unavailable to apps that ask, for cross-company tracking; fingerprinting, location and same-company identifiers remain. It does not stop an app collecting data inside itself, and ads still appear.',
   },
   {
     id: 'cookies',
@@ -107,7 +107,8 @@ export function trackerProgress(state: TrackerState): {
   const clean = sanitizeTrackerState(state);
   const done = TRACKER_STEPS.filter((s) => clean[s.id] === 'done').length;
   const skipped = TRACKER_STEPS.filter((s) => clean[s.id] === 'skipped').length;
-  const next = TRACKER_STEPS.find((s) => clean[s.id] === 'pending') ?? null;
+  const next = TRACKER_STEPS.find((s) => clean[s.id] === 'pending')
+    ?? TRACKER_STEPS.find((s) => clean[s.id] === 'skipped') ?? null;
   return { done, skipped, pending: TRACKER_STEPS.length - done - skipped, total: TRACKER_STEPS.length, next };
 }
 
@@ -130,8 +131,8 @@ export function trackerReceipt(state: TrackerState, date: string): string {
   lines.push('');
   lines.push(
     p.next
-      ? `Next pending step: ${p.next.title}.`
-      : 'No pending steps. Re-check after app updates — menus and defaults change.',
+      ? `Next step to revisit: ${p.next.title} (${clean[p.next.id]}).`
+      : p.done === p.total ? 'All five steps done. Re-check after app updates — menus and defaults change.' : 'No pending steps, but skipped steps above are not done — revisit them when ready.',
   );
   lines.push('No setting was changed by AnF; each tick records a step the user did themselves.');
   return lines.join('\n');

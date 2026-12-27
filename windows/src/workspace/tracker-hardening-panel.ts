@@ -39,13 +39,13 @@ export function createTrackerHardeningPanel(
   const skipButtons = new Map<string, HTMLButtonElement>();
 
   const persist = () => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ticks stay in memory */ }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { status.textContent = 'Warning: ticks could not be saved on this device — they will be lost when AnF closes.'; }
   };
 
   const render = (note: string) => {
     const p = trackerProgress(state);
     progress.textContent = `Done ${p.done}/${p.total} · skipped ${p.skipped} · pending ${p.pending}` +
-      (p.next ? ` · next: ${p.next.title}` : ' · no pending steps — re-check after app updates');
+      (p.next ? ` · next: ${p.next.title}` : ' · all five done — re-check after app updates');
     out.textContent = trackerReceipt(state, localDate());
     out.hidden = false;
     status.textContent = note;
@@ -53,7 +53,7 @@ export function createTrackerHardeningPanel(
       const box = boxes.get(step.id);
       if (box) box.checked = state[step.id] === 'done';
       const skip = skipButtons.get(step.id);
-      if (skip) skip.textContent = state[step.id] === 'skipped' ? 'Un-skip' : 'Skip for now';
+      if (skip) { skip.textContent = state[step.id] === 'skipped' ? 'Un-skip' : 'Skip for now'; skip.setAttribute('aria-label', `${skip.textContent}: ${step.title}`); }
     }
   };
 
@@ -72,6 +72,7 @@ export function createTrackerHardeningPanel(
     }) as HTMLInputElement;
     boxes.set(step.id, box);
     const skip = h('button', {
+      'aria-label': `Skip for now: ${step.title}`,
       text: state[step.id] === 'skipped' ? 'Un-skip' : 'Skip for now',
       type: 'button',
       onclick: () => apply(step.id, state[step.id] === 'skipped' ? 'pending' : 'skipped'),

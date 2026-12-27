@@ -41,5 +41,6 @@ try {
     await page.screenshot({ path: path.join(output, name + '-tracker-hardening.png') });
     await fx.closeContext(context);
   }
-  console.log('tracker-hardening QA ok; problems:', fx.problems?.length ?? 'n/a');
+  assert.equal(fx.problems?.length ?? 0, 0, JSON.stringify(fx.problems));
+  console.log('tracker-hardening QA ok; problems: 0');
 } finally { await fx.close?.(); }
