@@ -14,6 +14,7 @@
 // instead of pretending; the panel then offers its labelled fixture.
 
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use std::process::Command as StdCommand;
 
 /// Exact keys Debloat Desk may read or write. Adding a catalogue entry
