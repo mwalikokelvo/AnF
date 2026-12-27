@@ -1,9 +1,10 @@
 import {h} from '../views/dom';
 import {
-  advanceTask, attestStep, backupCheckpoint, BG_BACKUP_KEY, BG_STORAGE_KEY,
+  advanceTask, attestStep, backupCheckpoint, BG_STORAGE_KEY,
   cancelTask, createLocalExecutor, createTask, handoffPacket, isBudgetBlocked,
-  loadCheckpoint, MAX_BG_TASKS, parseSteps, pauseTask, pickRunnable,
-  recoverOnLaunch, renderTaskText, resumeTask, saveCheckpoint, summarizeQueue,
+  loadCheckpoint, MAX_BG_TASKS, osNotificationText, parseSteps, pauseTask,
+  pickRunnable, recoverOnLaunch, renderTaskText, resumeTask, saveCheckpoint,
+  summarizeQueue, verifiedBackupKey,
   type BgNotification, type BgState, type BgTask, type ScheduleKind,
 } from '../../../shared/domain/background-agent';
 
@@ -18,11 +19,13 @@ import {
 export function createBackgroundAgentPanel(notify?: (text: string) => void) {
   const now = () => Date.now();
   let corruptReason = '';
+  let backupVerified = false;
   let state: BgState;
   try {
     const recovered = recoverOnLaunch(localStorage, now());
     state = recovered.state;
     corruptReason = recovered.corruptReason;
+    backupVerified = recovered.backupVerified;
     for (const n of recovered.notifications) surface(n);
     // Never overwrite the stored checkpoint on launch — least of all a
     // corrupt one (recoverOnLaunch already backed it up). The recovered
@@ -34,10 +37,11 @@ export function createBackgroundAgentPanel(notify?: (text: string) => void) {
   const executor = createLocalExecutor(localStorage, notify);
 
   function surface(n: BgNotification) {
-    notify?.(n.message);
+    notify?.(n.message); // full detail stays in-app
     try {
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        new Notification('AnF background task', {body: n.message});
+        // Lock-screen text is generic only: no task title or step text.
+        new Notification('AnF background task', {body: osNotificationText(n.type)});
       }
     } catch { /* in-app notify already fired */ }
   }
@@ -59,8 +63,9 @@ export function createBackgroundAgentPanel(notify?: (text: string) => void) {
 
   const persist = (): boolean => {
     if (corruptReason) {
-      setSaveWarning('Checkpoint not saved: the stored checkpoint is corrupt and ' +
-        'backed up. Export it or choose "Start fresh" before saving anything new.');
+      setSaveWarning('Checkpoint not saved: the stored checkpoint is corrupt' +
+        (backupVerified ? ' and backed up (verified).' : ' and NOT backed up yet.') +
+        ' Export it or choose "Start fresh" before saving anything new.');
       return false;
     }
     try {
@@ -157,16 +162,37 @@ export function createBackgroundAgentPanel(notify?: (text: string) => void) {
   const corruptActions = h('div', {class: 'row background-agent-corrupt-actions', hidden: true},
     h('button', {type: 'button', text: 'Export corrupt checkpoint (backup)', onclick: () => {
       let raw = '';
-      try { raw = localStorage.getItem(BG_BACKUP_KEY) ?? localStorage.getItem(BG_STORAGE_KEY) ?? ''; }
-      catch { raw = ''; }
+      try {
+        const key = verifiedBackupKey(localStorage);
+        raw = (key ? localStorage.getItem(key) : null) ??
+          localStorage.getItem(BG_STORAGE_KEY) ?? '';
+      } catch { raw = ''; }
       preview.textContent = raw || '(no stored checkpoint found)';
       preview.hidden = false;
     }}),
     h('button', {type: 'button', text: 'Start fresh (backup kept)', onclick: () => {
-      try { backupCheckpoint(localStorage); } catch { /* named below */ }
+      // Gate: only a backup verified by readback lets us overwrite the
+      // only original. A failed backup keeps the corrupt state, the
+      // original bytes and this warning — nothing is cleared.
+      let verified = false;
+      try { verified = backupCheckpoint(localStorage); } catch { verified = false; }
+      backupVerified = verified;
+      if (!verified) {
+        setSaveWarning('Start fresh refused: the corrupt checkpoint could not be ' +
+          'backed up and verified (storage failed or every backup slot holds a ' +
+          'distinct backup). The original is untouched — export it or free storage, then retry.');
+        notify?.('Start fresh refused: backup not verified. The corrupt checkpoint is untouched.');
+        refresh();
+        return;
+      }
       corruptReason = '';
       state = {tasks: []};
-      persist();
+      if (!persist()) {
+        // Empty queue could not be written; the verified backup is kept
+        // and the save warning says progress is not saved.
+        refresh();
+        return;
+      }
       refresh();
       notify?.('Started fresh. The corrupt checkpoint backup is kept in this install for export.');
     }}));
@@ -174,8 +200,12 @@ export function createBackgroundAgentPanel(notify?: (text: string) => void) {
   function refresh() {
     status.textContent = corruptReason
       ? `Background tasks could not be restored: ${corruptReason}. Nothing was ` +
-        'invented and the corrupt checkpoint was backed up, not overwritten. ' +
-        'Export it, or start fresh (backup kept).'
+        'invented. ' + (backupVerified
+          ? 'The corrupt checkpoint was backed up (verified by readback), not ' +
+            'overwritten. Export it, or start fresh (backup kept).'
+          : 'The corrupt checkpoint could NOT be backed up yet — the original is ' +
+            'untouched and Start fresh stays refused until a backup verifies. ' +
+            'Export it, or free storage and retry.')
       : summarizeQueue(state, now()) +
         ' Steps run only while the app is open; checkpoints survive closing/' +
         'sleep and tasks resume from their last proven step on launch — ' +
@@ -189,7 +219,7 @@ export function createBackgroundAgentPanel(notify?: (text: string) => void) {
   const addBtn = h('button', {type: 'button', text: 'Queue background task', onclick: () => {
     if (corruptReason) {
       setSaveWarning('Not queued: resolve the corrupt checkpoint first ' +
-        '(export it or start fresh; the backup is kept).');
+        '(export it, or start fresh once its backup is verified).');
       refresh();
       return;
     }
@@ -233,9 +263,12 @@ export function createBackgroundAgentPanel(notify?: (text: string) => void) {
         if (loaded.ok) {
           state = loaded.state;
           corruptReason = '';
+          backupVerified = false;
           status.textContent = 'Background tasks were changed in another tab — reloaded here.';
         } else {
           corruptReason = loaded.reason;
+          try { backupVerified = backupCheckpoint(localStorage); }
+          catch { backupVerified = false; }
         }
         refresh();
       });

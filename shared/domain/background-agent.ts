@@ -24,6 +24,7 @@ export const BG_STORAGE_KEY = 'anf-background-agent-v1';
 export const BG_BACKUP_KEY = 'anf-background-agent-v1-backup';
 export const BG_NOTES_KEY = 'anf-background-notes-v1';
 export const BG_DRAFTS_KEY = 'anf-background-drafts-v1';
+export const BG_EXECUTED_KEY = 'anf-background-executed-v1';
 export const MAX_BG_TASKS = 50;
 export const MAX_BG_STEPS = 100;
 export const MAX_BG_RECEIPTS = 200;
@@ -87,6 +88,18 @@ export interface BgNotification {
   message: string;
   at: number;
 }
+/** OS/lock-screen text: generic only, never task title or step text. */
+export function osNotificationText(type: BgNotification['type']): string {
+  switch (type) {
+    case 'done': return 'A background task finished. Open AnF for the receipt.';
+    case 'blocked': return 'A background task is blocked. Open AnF for details.';
+    case 'awaiting-review': return 'A background task needs your review. Open AnF to decide.';
+    case 'proposal': return 'A background task has a step awaiting you. Open AnF for details.';
+    case 'resumed': return 'A background task resumed. Open AnF for details.';
+    case 'missed-schedule': return 'A background task was due while the app was closed. Open AnF for details.';
+  }
+}
+
 export interface BgStepResult { ok: boolean; detail: string; actualTokens?: number }
 /** Returns a result only if it really executed the step; null = no executor. */
 export type BgExecutor = (step: BgStep, task: BgTask, now: number) => BgStepResult | null;
@@ -201,9 +214,47 @@ export function createLocalExecutor(
   store: BgStore, notify?: (text: string) => void,
 ): BgExecutor {
   return (step, task, now) => {
+    // Idempotent receipt key for this exact run/step: if the checkpoint
+    // write after execution is lost, a restart replays this step and
+    // must find the receipt instead of duplicating the note/draft or
+    // re-showing the notification.
+    const receiptKey = `${task.id}:${task.runCount}:${task.cursor}`;
     if (step.action === 'notify') {
       if (!notify) return null;
-      notify(step.label);
+      let done: string[] = [];
+      try {
+        const raw = store.getItem(BG_EXECUTED_KEY);
+        const parsed: unknown = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(parsed)) throw new Error('malformed');
+        done = parsed.filter((x): x is string => typeof x === 'string');
+      } catch {
+        return { ok: false, detail: 'notification receipt store is unreadable — ' +
+          'not shown, so it cannot replay or vanish silently' };
+      }
+      if (done.includes(receiptKey)) {
+        return { ok: true, actualTokens: 0,
+          detail: 'notification already shown for this step (idempotent receipt) — not shown again' };
+      }
+      if (done.length >= MAX_BG_LOCAL_ENTRIES) {
+        return { ok: false, detail: `notification receipt cap reached (${MAX_BG_LOCAL_ENTRIES}) — ` +
+          'export/clear old receipts first; nothing was discarded to make room' };
+      }
+      // Receipt first, verified by readback, then show: a crash after
+      // this point cannot replay the notification on restart.
+      try {
+        store.setItem(BG_EXECUTED_KEY, JSON.stringify([...done, receiptKey]));
+        const back: unknown = JSON.parse(store.getItem(BG_EXECUTED_KEY) ?? '[]');
+        if (!Array.isArray(back) || !back.includes(receiptKey)) throw new Error('readback');
+      } catch {
+        return { ok: false, detail: 'notification receipt could not be saved — not shown' };
+      }
+      try {
+        notify(step.label);
+      } catch {
+        // Showing failed: drop the receipt (best effort) so a retry can show it.
+        try { store.setItem(BG_EXECUTED_KEY, JSON.stringify(done)); } catch { /* named below */ }
+        return { ok: false, detail: 'notification surface failed — step not done' };
+      }
       return { ok: true, detail: `notification shown in-app: "${step.label}"`, actualTokens: 0 };
     }
     if (step.action !== 'note' && step.action !== 'draft') return null;
@@ -211,26 +262,42 @@ export function createLocalExecutor(
     let entries: unknown[] = [];
     try {
       const raw = store.getItem(key);
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) entries = parsed;
-    } catch { entries = []; }
-    const entry = { at: now, taskId: task.id, text: step.label };
-    entries.push(entry);
-    const truncated = entries.length > MAX_BG_LOCAL_ENTRIES;
-    if (truncated) entries = entries.slice(-MAX_BG_LOCAL_ENTRIES);
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) throw new Error('malformed');
+        entries = parsed;
+      }
+    } catch {
+      return { ok: false, detail: `existing ${step.action}s are unreadable — ` +
+        'refusing to overwrite them; export/repair storage first' };
+    }
+    const prior = entries.find((e) => !!e && typeof e === 'object' &&
+      (e as { receiptKey?: unknown }).receiptKey === receiptKey);
+    if (prior) {
+      return { ok: true, actualTokens: 0,
+        detail: `${step.action} already saved for this step (idempotent receipt) — not duplicated` };
+    }
+    if (entries.length >= MAX_BG_LOCAL_ENTRIES) {
+      return { ok: false, detail: `${step.action} cap reached (${MAX_BG_LOCAL_ENTRIES} stored) — ` +
+        'export/delete old entries first; nothing was discarded to make room' };
+    }
+    const entry = { at: now, taskId: task.id, text: step.label, receiptKey };
+    const next = [...entries, entry];
     try {
-      store.setItem(key, JSON.stringify(entries));
+      store.setItem(key, JSON.stringify(next));
       const back: unknown = JSON.parse(store.getItem(key) ?? '[]');
-      const last = Array.isArray(back) ? back[back.length - 1] as { text?: unknown } : null;
-      if (!last || last.text !== step.label) {
+      const saved = Array.isArray(back) && back.some((e) => !!e &&
+        typeof e === 'object' &&
+        (e as { receiptKey?: unknown }).receiptKey === receiptKey &&
+        (e as { text?: unknown }).text === step.label);
+      if (!saved) {
         return { ok: false, detail: `${step.action} write could not be read back — not saved` };
       }
     } catch {
       return { ok: false, detail: `${step.action} could not be saved (storage full or blocked)` };
     }
     return { ok: true, actualTokens: 0,
-      detail: `${step.action} saved in this install (${entries.length} stored` +
-        `${truncated ? `, oldest truncated at the ${MAX_BG_LOCAL_ENTRIES} cap` : ''}): "${step.label}"` };
+      detail: `${step.action} saved in this install (${next.length} stored): "${step.label}"` };
   };
 }
 
@@ -272,13 +339,39 @@ export function saveCheckpoint(store: BgStore, state: BgState, now: number): str
   return truncations;
 }
 
-/** Copies the current raw checkpoint aside; never overwrites a backup silently. */
+const MAX_BG_BACKUPS = 10;
+function backupSlots(): string[] {
+  return [BG_BACKUP_KEY,
+    ...Array.from({ length: MAX_BG_BACKUPS - 1 }, (_, i) => `${BG_BACKUP_KEY}-${i + 2}`)];
+}
+
+/** Slot holding a verified copy of the current raw checkpoint, or null. */
+export function verifiedBackupKey(store: BgStore): string | null {
+  const raw = store.getItem(BG_STORAGE_KEY);
+  if (!raw) return null;
+  for (const key of backupSlots()) {
+    if (store.getItem(key) === raw) return key;
+  }
+  return null;
+}
+
+/**
+ * Copies the current raw checkpoint aside and verifies it by readback.
+ * A distinct previous backup is never overwritten: the copy goes to the
+ * next free slot. Returns true only when a slot read back byte-identical
+ * to the current checkpoint; false means NOT backed up (write failed,
+ * readback differed, or every slot holds a distinct backup).
+ */
 export function backupCheckpoint(store: BgStore): boolean {
   const raw = store.getItem(BG_STORAGE_KEY);
   if (!raw) return false;
-  if (store.getItem(BG_BACKUP_KEY) === raw) return true;
-  store.setItem(BG_BACKUP_KEY, raw);
-  return true;
+  if (verifiedBackupKey(store)) return true;
+  for (const key of backupSlots()) {
+    if (store.getItem(key) != null) continue; // distinct backup: keep it
+    store.setItem(key, raw);
+    return store.getItem(key) === raw;
+  }
+  return false;
 }
 
 export type LoadResult =
@@ -722,17 +815,27 @@ export interface RecoverResult {
   state: BgState;
   notifications: BgNotification[];
   corruptReason: string;
+  /** True only when a backup slot read back identical to the corrupt raw. */
+  backupVerified: boolean;
 }
 
 export function recoverOnLaunch(store: BgStore, now: number): RecoverResult {
   const loaded = loadCheckpoint(store);
   if (!loaded.ok) {
-    // Fail closed; keep a backup of the corrupt checkpoint for export.
-    try { backupCheckpoint(store); } catch { /* surfaced via corruptReason */ }
+    // Fail closed; back up the corrupt checkpoint and verify by readback
+    // before claiming it. A failed backup is named, never papered over,
+    // and the original is left exactly where it was.
+    let backupVerified = false;
+    try { backupVerified = backupCheckpoint(store); } catch { backupVerified = false; }
     return {
-      state: emptyBgState(), corruptReason: loaded.reason,
+      state: emptyBgState(), corruptReason: loaded.reason, backupVerified,
       notifications: [{ type: 'blocked', taskId: '', at: now,
-        message: `Background tasks could not be restored: ${loaded.reason}. The corrupt checkpoint was backed up, not overwritten.` }],
+        message: `Background tasks could not be restored: ${loaded.reason}. ` +
+          (backupVerified
+            ? 'The corrupt checkpoint was backed up (verified by readback), not overwritten.'
+            : 'The corrupt checkpoint could NOT be backed up (storage failed or every ' +
+              'backup slot holds a distinct backup) — the original is untouched; ' +
+              'do not start fresh until a backup is verified.') }],
     };
   }
   const notifications: BgNotification[] = [];
@@ -773,7 +876,7 @@ export function recoverOnLaunch(store: BgStore, now: number): RecoverResult {
       });
     }
   }
-  return { state: loaded.state, notifications, corruptReason: '' };
+  return { state: loaded.state, notifications, corruptReason: '', backupVerified: false };
 }
 
 // ---- handoff packet: display/export only unless an importer wires it ----

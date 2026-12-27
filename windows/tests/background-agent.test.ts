@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  advanceTask, attestStep, BG_BACKUP_KEY, BG_NOTES_KEY, cancelTask,
-  createLocalExecutor, createTask, handoffPacket, isBudgetBlocked, isDue,
-  loadCheckpoint, MAX_BG_RECEIPTS, MAX_BG_STEPS, MAX_BG_TASKS, parseSteps,
+  advanceTask, attestStep, backupCheckpoint, BG_BACKUP_KEY, BG_EXECUTED_KEY,
+  BG_NOTES_KEY, BG_STORAGE_KEY, cancelTask, createLocalExecutor, createTask,
+  handoffPacket, isBudgetBlocked, isDue, loadCheckpoint, MAX_BG_LOCAL_ENTRIES,
+  MAX_BG_RECEIPTS, MAX_BG_STEPS, MAX_BG_TASKS, osNotificationText, parseSteps,
   pauseTask, pickRunnable, recoverOnLaunch, renderTaskText, resumeTask,
-  saveCheckpoint, taskFromHandoff, type BgState, type BgStore,
+  saveCheckpoint, taskFromHandoff, verifiedBackupKey, type BgState, type BgStore,
 } from '../../shared/domain/background-agent.js';
 
 function mapStore(): BgStore & { map: Map<string, string> } {
@@ -388,4 +389,95 @@ test('blocked, awaiting-review and proposal tasks re-notify on launch', () => {
   assert.ok(recovered.notifications.some((n) => n.type === 'blocked'));
   assert.ok(recovered.notifications.some((n) => n.type === 'awaiting-review'));
   assert.ok(recovered.notifications.some((n) => n.type === 'proposal' && /not done/.test(n.message)));
+});
+
+test('P1: failed backup is named, never claimed; original untouched', () => {
+  const map = new Map<string, string>([[BG_STORAGE_KEY, '{corrupt-original']]);
+  // Rejects backup-key writes, accepts queue-key writes (review repro).
+  const store: BgStore = {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => {
+      if (k.startsWith(BG_BACKUP_KEY)) throw new Error('backup write blocked');
+      map.set(k, v);
+    },
+    removeItem: (k) => { map.delete(k); },
+  };
+  const recovered = recoverOnLaunch(store, 100);
+  assert.equal(recovered.backupVerified, false);
+  assert.match(recovered.notifications[0].message, /could NOT be backed up/);
+  assert.doesNotMatch(recovered.notifications[0].message, /was backed up/);
+  assert.equal(map.get(BG_STORAGE_KEY), '{corrupt-original', 'original not overwritten');
+  assert.equal(verifiedBackupKey(store), null);
+  // Readback mismatch (write silently dropped) is also not a backup.
+  const dropping: BgStore = { getItem: (k) => map.get(k) ?? null,
+    setItem: () => {}, removeItem: () => {} };
+  assert.equal(backupCheckpoint(dropping), false);
+});
+
+test('P1: distinct previous backup preserved; new backup in next slot, verified', () => {
+  const store = mapStore();
+  store.map.set(BG_STORAGE_KEY, '{corrupt-new');
+  store.map.set(BG_BACKUP_KEY, '{corrupt-old-distinct');
+  assert.equal(backupCheckpoint(store), true);
+  assert.equal(store.map.get(BG_BACKUP_KEY), '{corrupt-old-distinct', 'old backup kept');
+  assert.equal(store.map.get(`${BG_BACKUP_KEY}-2`), '{corrupt-new');
+  assert.equal(verifiedBackupKey(store), `${BG_BACKUP_KEY}-2`);
+  const recovered = recoverOnLaunch(store, 100);
+  assert.equal(recovered.backupVerified, true);
+  assert.match(recovered.notifications[0].message, /backed up \(verified by readback\)/);
+});
+
+test('P1: local executor refuses at cap and on unreadable entries, discards nothing', () => {
+  const store = mapStore();
+  const full = Array.from({ length: MAX_BG_LOCAL_ENTRIES },
+    (_, i) => ({ at: i, taskId: 'old', text: `keep ${i}` }));
+  store.map.set(BG_NOTES_KEY, JSON.stringify(full));
+  const task = createTask({ title: 'Cap', now: 10, steps: parseSteps('note: one more') });
+  const r = advanceTask(task, 10, { executor: createLocalExecutor(store) });
+  assert.equal(task.status, 'blocked');
+  assert.equal(task.cursor, 0);
+  assert.match(task.blockedReason, /cap reached.*nothing was discarded/);
+  assert.equal(JSON.parse(store.map.get(BG_NOTES_KEY)!).length, MAX_BG_LOCAL_ENTRIES);
+  assert.match(JSON.parse(store.map.get(BG_NOTES_KEY)!)[0].text, /keep 0/);
+  assert.ok(r.notifications.some((n) => n.type === 'blocked'));
+  // Unreadable existing entries are never overwritten with a fresh list.
+  store.map.set(BG_NOTES_KEY, '{broken-notes');
+  const t2 = createTask({ title: 'Broken', now: 10, steps: parseSteps('note: x') });
+  advanceTask(t2, 10, { executor: createLocalExecutor(store) });
+  assert.equal(t2.status, 'blocked');
+  assert.equal(store.map.get(BG_NOTES_KEY), '{broken-notes');
+});
+
+test('P1: replay after lost checkpoint does not duplicate note or notification', () => {
+  const store = mapStore();
+  const shown: string[] = [];
+  const exec = createLocalExecutor(store, (t) => shown.push(t));
+  const task = createTask({ id: 'replay-1', title: 'R', now: 10,
+    steps: parseSteps('note: only once\nnotify: only once too') });
+  advanceTask(task, 10, { executor: exec });
+  advanceTask(task, 11, { executor: exec });
+  assert.equal(task.status, 'done');
+  // Simulate checkpoint write lost after execution: restart from cursor 0.
+  const replay = createTask({ id: 'replay-1', title: 'R', now: 10,
+    steps: parseSteps('note: only once\nnotify: only once too') });
+  advanceTask(replay, 20, { executor: exec });
+  advanceTask(replay, 21, { executor: exec });
+  assert.equal(replay.status, 'done');
+  assert.equal(JSON.parse(store.map.get(BG_NOTES_KEY)!).length, 1, 'note not duplicated');
+  assert.deepEqual(shown, ['only once too'], 'notification not re-shown');
+  assert.ok(replay.receipts.some((x) => /idempotent receipt/.test(x.detail)));
+  assert.equal(JSON.parse(store.map.get(BG_EXECUTED_KEY)!).length, 1);
+  // A recurring next run (runCount bumped) is a new receipt, not a replay.
+  replay.runCount = 1; replay.cursor = 0; replay.status = 'queued';
+  advanceTask(replay, 30, { executor: exec });
+  assert.equal(JSON.parse(store.map.get(BG_NOTES_KEY)!).length, 2);
+});
+
+test('P1: OS notification text is generic for every type', () => {
+  for (const type of ['done', 'blocked', 'awaiting-review', 'proposal',
+    'resumed', 'missed-schedule'] as const) {
+    const text = osNotificationText(type);
+    assert.match(text, /Open AnF/);
+    assert.doesNotMatch(text, /secret|step \d|"/i);
+  }
 });
