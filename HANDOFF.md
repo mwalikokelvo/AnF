@@ -2589,3 +2589,6 @@ Notes questions leave the model path: compile pre-computes a sentence index + co
 
 ## 2026-12-23 — Music sessions: named queues/history/smart rules/repeat-N/sleep-by-tracks (kevo/music-queue-history-smart)
 Verified main first: single unnamed queue persisted, recent added on play, most-played current-year seconds only, repeat off/all/track, sleep minutes/end/chapter, mood smart mixes — named queues, threshold, any-range most-played, search rules, repeat-N, sleep-by-tracks were missing and are now built original in `music-sessions.ts` wired into Music Hub. Local/M3U/Navidrome ids only; no copied code/look. Device UNVERIFIED; no release.
+
+## 2026-12-26 — Workflow Studio + live settings (kevo/skydive-gapfill-dec26)
+Gap-fill from the Skydive parity audit: creator-catalog workflow families (coding, agents-for-teams, marketing automation) and small live-loop settings (overlay colours by command, cursor speed, guide/do mode, Esc-twice, mute/stop/minimize) built original, dashboard-wired, gated runs with honest receipts. Device UNVERIFIED; no release.
