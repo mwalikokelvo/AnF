@@ -642,7 +642,7 @@ mod tests {
         assert_eq!(pick_os("linux", "x86_64").as_deref(), Some("AnF-Linux-0.1.67-x86_64.AppImage"));
         // Never debug/unsigned/portable/deb/rpm/APK, and never a guess for an unbuilt machine.
         for (os, arch) in [("windows", "aarch64"), ("linux", "aarch64"), ("macos", "x86_64"), ("android", "aarch64")] {
-            assert_eq!(pick(os, arch), None, "{os}/{arch}");
+            assert_eq!(pick_os(os, arch), None, "{os}/{arch}");
         }
     }
     #[test] fn anything_off_contract_degrades_to_page_only() {
