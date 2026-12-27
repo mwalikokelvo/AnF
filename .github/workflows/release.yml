@@ -362,6 +362,11 @@ jobs:
           javac -d "$RUNNER_TEMP/addon-check" android/java/com/coucou/workspace/AddonRules.java android/java-test/com/coucou/workspace/AddonRulesCheck.java
           java -cp "$RUNNER_TEMP/addon-check" com.coucou.workspace.AddonRulesCheck
 
+      - name: Phone brain rules (Java)
+        run: |
+          javac -d "$RUNNER_TEMP/brain-check" android/java/com/coucou/workspace/PhoneBrainRules.java android/java-test/com/coucou/workspace/PhoneBrainCheck.java
+          java -cp "$RUNNER_TEMP/brain-check" com.coucou.workspace.PhoneBrainCheck
+
       - name: Check packaged stylesheets
         run: node scripts/check-styles.mjs android/build/assets/web
 
@@ -403,6 +408,8 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "releases/AnF-Android-$version-debug.apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "releases/AnF-Android-$version.apk" > releases/android-package.txt
           grep -F "versionName='$version'" releases/android-package.txt
+          grep -F "sdkVersion:'28'" releases/android-package.txt
+          grep -F "native-code: 'arm64-v8a' 'x86_64'" releases/android-package.txt
           cd releases
           sha256sum *.apk > SHA256SUMS-Android
 
@@ -525,19 +532,29 @@ jobs:
           (cd linux && sha256sum AnF-Linux-*) >> "AnF-$VERSION-SHA256SUMS.txt"
           (cd android && sha256sum "AnF-Android-$VERSION.apk") >> "AnF-$VERSION-SHA256SUMS.txt"
           cat "AnF-$VERSION-SHA256SUMS.txt"
-          python3 - "$VERSION" <<'PYEOF'
+          python3 - "$VERSION" "$FULL" <<'PYEOF'
           import os, re, sys
           version = sys.argv[1]
+          full = sys.argv[2] if len(sys.argv) > 2 else version
           text = open('../CHANGELOG.md', encoding='utf-8').read()
           m = re.search(r'(?ms)^## ' + re.escape(version) + r' — [^\n]*\n(.*?)(?=^## |\Z)', text)
           section = m.group(1).strip() if m else ''
+          if full != version:
+              # Preview-suffixed tag: the base section is the last proper
+              # release and would read as stale notes. Prepend Unreleased,
+              # and fail loudly rather than publish stale notes.
+              u = re.search(r'(?ms)^## Unreleased[^\n]*\n(.*?)(?=^## |\Z)', text)
+              unreleased = u.group(1).strip() if u else ''
+              if not unreleased:
+                  sys.exit('::error title=Release notes::preview ' + full + ' has no CHANGELOG Unreleased section; refusing to publish stale base-version notes.')
+              section = '## Unreleased\n\n' + unreleased + ('\n\n## ' + version + '\n\n' + section if section else '')
           if not section:
               section = 'See CHANGELOG.md.'
           notes = section + """
 
           **Installing:** the Windows installer below is unsigned (same as 0.1.66) — SmartScreen will warn and Defender has falsely flagged earlier unsigned installers. Verify the SHA-256 in AnF-""" + version + """-SHA256SUMS.txt before running anything. Quit the app from its tray menu before updating; the installer keeps your data. Linux: AppImage (any distribution, `chmod +x` and run it), Debian/Ubuntu (`.deb`), Fedora/openSUSE (`.rpm`); check with `sha256sum -c AnF-""" + version + """-SHA256SUMS.txt --ignore-missing`.
 
-          Android: sideload the APK below — allow installs from unknown sources (or from your browser) when prompted. It is signed with the same key as 0.1.66, so it updates the installed app in place. Verify its SHA-256 in AnF-""" + version + """-SHA256SUMS.txt before installing."""
+          Android: needs Android 9 or newer on a 64-bit phone (arm64-v8a; x86_64 emulators also work) — Android 8 and 32-bit devices cannot install this build. Sideload the APK below — allow installs from unknown sources (or from your browser) when prompted. The offline phone brain model is not in the APK; download it once in Chat. It is signed with the same key as 0.1.66, so it updates the installed app in place. Verify its SHA-256 in AnF-""" + version + """-SHA256SUMS.txt before installing."""
           open('../release-notes.md', 'w', encoding='utf-8').write(notes)
           PYEOF
 

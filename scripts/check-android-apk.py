@@ -1,4 +1,4 @@
-"""Verify that APK assets match MainActivity's web/ URL handler and 16 KB page alignment."""
+"""Verify APK assets, the packaged phone-brain native libraries, and 16 KB alignment."""
 import struct
 import sys
 import zipfile
@@ -34,7 +34,8 @@ for filename in sys.argv[1:]:
     with zipfile.ZipFile(filename) as apk:
         names = set(apk.namelist())
         for name in ['index.html', 'main.js', 'main.css', 'pdf.worker.mjs',
-                     'THIRD-PARTY-LICENSES.txt', 'THIRD-PARTY-STORAGE-LICENSES.txt']:
+                     'THIRD-PARTY-LICENSES.txt', 'THIRD-PARTY-STORAGE-LICENSES.txt',
+                     'THIRD-PARTY-PHONE-BRAIN-LICENSES.txt']:
             route = 'assets/web/' + name
             if route not in names or not apk.getinfo(route).file_size:
                 raise SystemExit(f'Missing native WebView asset: {route} in {filename}')
@@ -43,5 +44,38 @@ for filename in sys.argv[1:]:
                 raise SystemExit(f'Missing PDF runtime directory: {directory}')
         if 'assets/index.html' in names:
             raise SystemExit('Stale root assets would hide an incorrect native routing layout')
+        # Phone brain: llama.cpp natives for exactly the supported ABIs,
+        # and model weights are downloaded by the user, never bundled.
+        abis = {name.split('/')[1] for name in names
+                if name.startswith('lib/') and len(name.split('/')) > 2}
+        if abis != {'arm64-v8a', 'x86_64'}:
+            raise SystemExit(f'Unexpected native ABIs in {filename}: {sorted(abis)}')
+        for abi in ('arm64-v8a', 'x86_64'):
+            # The exact runtime set libjllama links against (AAR 6.0.0):
+            # a dropped transitive .so must fail here, not on the phone.
+            for lib in ('libjllama.so', 'libllama.so', 'libggml.so', 'libggml-base.so'):
+                route = f'lib/{abi}/{lib}'
+                if route not in names or not apk.getinfo(route).file_size:
+                    raise SystemExit(f'Missing phone-brain native library: {route} in {filename}')
+            if not any(name.startswith(f'lib/{abi}/libggml-cpu-') and name.endswith('.so')
+                       and apk.getinfo(name).file_size for name in names):
+                raise SystemExit(f'Missing ggml CPU backend modules for {abi} in {filename}')
+        if any(name.lower().endswith('.gguf') for name in names):
+            raise SystemExit(f'Model weights must never be bundled in {filename}')
+        if not any(name.startswith('classes') and name.endswith('.dex')
+                   and apk.getinfo(name).file_size for name in names):
+            raise SystemExit(f'Missing classes dex in {filename}')
+        if 'AndroidManifest.xml' not in names:
+            raise SystemExit(f'Missing AndroidManifest.xml in {filename}')
+        bundle = apk.read('assets/web/main.js').decode('utf-8', errors='replace')
+        for needle in ('Phone brain (offline AI)', 'Hugging Face', 'Gemma Terms of Use'):
+            if needle not in bundle:
+                raise SystemExit(f'Packaged web bundle is stale or missing disclosure: {needle}')
+        licence = apk.read('assets/web/THIRD-PARTY-PHONE-BRAIN-LICENSES.txt').decode('utf-8', errors='replace')
+        for needle in ('llama-android', 'Gemma Terms of Use', 'bartowski', 'ai.google.dev/gemma/terms'):
+            if needle not in licence:
+                raise SystemExit(f'Phone-brain licence file is missing: {needle}')
         so_count = verify_alignment(filename)
-        print(f'PASS: packaged WebView, PDF assets, and 16 KB page-alignment in {filename} ({so_count} uncompressed .so libraries aligned)')
+        if so_count == 0:
+            raise SystemExit(f'No uncompressed .so libraries found in {filename}')
+        print(f'PASS: packaged WebView, PDF assets, phone-brain natives (arm64-v8a + x86_64, no bundled model), and 16 KB page-alignment in {filename} ({so_count} uncompressed .so libraries aligned)')

@@ -6,7 +6,7 @@ export function createWikiPreviewPanel(a:Adapter){
   const output=h('div',{class:'second-brain-answer',role:'status',hidden:true,style:'overflow-wrap:anywhere'});
   const clear=h('button',{type:'button',text:'Clear preview',hidden:true});
   const start=h('button',{type:'button',text:'Preview linked updates'});
-  const root=h('div',{},h('p',{class:'hint',text:'In your current note, write a line like [[Project]] Status: Ready. Preview Goal, Status or Decision fields against linked notes. Nothing is changed.'}),h('div',{class:'row'},start,clear),output);
+  const root=h('div',{},h('p',{class:'hint',text:'Computed from your linked local notes only — not connected to any wiki service, and no example notes are shown. In your current note, write a line like [[Project]] Status: Ready. Preview Goal, Status or Decision fields against linked notes. Nothing is changed.'}),h('div',{class:'row'},start,clear),output);
   const active=()=>a.allowed()&&root.isConnected&&!root.closest('[hidden]')&&document.visibilityState==='visible';
   function reset(){generation++;output.replaceChildren();output.hidden=true;clear.hidden=true;start.disabled=false;}
   clear.addEventListener('click',reset);
