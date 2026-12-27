@@ -25,12 +25,15 @@ try {
     // Install planner click-path.
     await panel.getByRole('button', { name: 'Plan install' }).click();
     assert.match(await panel.locator('.self-host-plan').innerText(), /kWh\/month/);
+    assert.match(await panel.locator('.self-host-plan').innerText(), /Breaks even|Never breaks even/);
     // Photo journey click-path (seeded manifest has one duplicate).
     await panel.getByRole('button', { name: 'Run photo journey' }).click();
     const photos = await panel.locator('.self-host-photos').innerText();
     assert.match(photos, /duplicates found/);
     assert.match(photos, /3-2-1 backup check/);
     assert.match(photos, /Restore drill/);
+    assert.match(photos, /Backup queue:/);
+    assert.match(photos, /On this day/);
     // DNS journey: test seeded blocked host, then allow it.
     await panel.getByRole('button', { name: 'Test hostname' }).click();
     assert.match(await panel.locator('.self-host-dns').innerText(), /blocked/);
@@ -39,12 +42,24 @@ try {
     assert.match(await panel.locator('.self-host-dns').innerText(), /allow wins/);
     await panel.getByRole('button', { name: 'Export lists' }).click();
     assert.match(await panel.locator('.self-host-dns').innerText(), /filtered nothing/);
+    await panel.getByRole('button', { name: 'Run query log' }).click();
+    const dnsText = await panel.locator('.self-host-dns').innerText();
+    assert.match(dnsText, /smart-tv:/);
+    assert.match(dnsText, /privacy level/);
     // File sync journey: seeded manifests produce a plan + share draft.
     await panel.getByRole('button', { name: 'Plan sync' }).click();
     const files = await panel.locator('.self-host-files').innerText();
     assert.match(files, /upload: docs\/plan\.md/);
     assert.match(files, /download: shared\/readme\.md/);
     assert.match(files, /Sync is not backup/);
+    assert.match(files, /conflict: shared\/report\.md/);
+    assert.match(files, /Versions \+ trash overhead/);
+    await panel.getByRole('button', { name: 'keep-both for shared/report.md' }).click();
+    assert.match(await panel.locator('.self-host-files').innerText(), /Resolved shared\/report\.md \(keep-both\)/);
+    await panel.getByRole('button', { name: 'Calendar plan' }).click();
+    const exchange = await panel.locator('.self-host-exchange').innerText();
+    assert.match(exchange, /1 events/);
+    assert.match(exchange, /CalDAV/);
     // Skip then check done: skip label must resync.
     await panel.getByRole('button', { name: 'Skip for now' }).first().click();
     assert.match(await panel.locator('.self-host-progress').innerText(), /skipped 1/);
