@@ -47,6 +47,11 @@ export interface CuAction {
 export interface AppGrant {
   app: string;
   granted: boolean;
+  /** Executor-local grant generation: bumped on every grant, revoke
+   *  and rename, so an action captured under an older grant can never
+   *  dispatch under a newer one. Not persisted (native side is the
+   *  durable fence and keeps its own generation). */
+  generation?: number;
   /** Whether Ctrl+Z undo is meaningful in this app (default true). */
   undo?: boolean;
 }
@@ -67,7 +72,23 @@ export interface CuReceipt {
 
 export interface CuBackend {
   name: string;
-  perform(action: CuAction, opts?: { approved?: boolean }): Promise<string>; // resolves with detail, throws on failure
+  perform(action: CuAction, opts?: {
+    /** Exact payload key (actionPayloadKey) the human approved. A
+     *  bare boolean is never accepted as approval. */
+    approvedFor?: string;
+    grantGeneration?: number;
+  }): Promise<string>; // resolves with detail, throws on failure
+}
+
+/** Canonical exact-payload key: every field that can change what the
+ *  action does. Approval is bound to this string, so approving one
+ *  click/type/key can never authorise a different package, kind,
+ *  coordinate, text or key chord. Native sides hash the same fields
+ *  (SHA-256 on Android, canonical key on Windows) before dispatch. */
+export function actionPayloadKey(a: CuAction): string {
+  return JSON.stringify([a.app, a.kind, a.label, a.x ?? null, a.y ?? null,
+    a.toX ?? null, a.toY ?? null, a.button ?? 'left', a.text ?? null,
+    a.keys ?? [], a.dx ?? 0, a.dy ?? 0, a.target ?? null, a.risk ?? null]);
 }
 
 const RISK_ORDER: CuRisk[] = ['normal', 'file', 'send', 'permanent-delete', 'purchase'];
@@ -210,6 +231,7 @@ export interface ExecutorOptions {
 
 export class ComputerUseExecutor {
   private grants = new Map<string, AppGrant>();
+  private grantSeq = 0;
   private seq = 0;
   readonly receipts: CuReceipt[] = [];
   paused = false;
@@ -231,7 +253,12 @@ export class ComputerUseExecutor {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
 
-  setGrant(grant: AppGrant): void { this.grants.set(grant.app, { ...grant }); }
+  setGrant(grant: AppGrant): void {
+    // Every authority change mints a fresh generation: revoke then
+    // re-grant is a different grant, and work captured under the old
+    // generation is denied at dispatch, not carried over.
+    this.grants.set(grant.app, { ...grant, generation: ++this.grantSeq });
+  }
   grantList(): AppGrant[] { return [...this.grants.values()]; }
   isGranted(app: string): boolean { return this.grants.get(app)?.granted === true; }
   /** Renaming the app in the panel moves its grant; no orphan grant. */
@@ -239,7 +266,7 @@ export class ComputerUseExecutor {
     const g = this.grants.get(oldApp);
     if (!g || oldApp === newApp) return;
     this.grants.delete(oldApp);
-    this.grants.set(newApp, { ...g, app: newApp });
+    this.grants.set(newApp, { ...g, app: newApp, generation: ++this.grantSeq });
   }
 
   /** Real user input always wins: pause until explicitly resumed. */
@@ -257,7 +284,12 @@ export class ComputerUseExecutor {
   resumeFromUserPause(): void {
     this.userPaused = false; this.paused = false; this.pauseReason = '';
   }
-  stop(reason = 'stopped'): void { this.stopped = true; this.pauseReason = reason; }
+  stop(reason = 'stopped'): void {
+    this.stopped = true; this.pauseReason = reason;
+    for (const [app, g] of this.grants) {
+      this.grants.set(app, { ...g, generation: ++this.grantSeq });
+    }
+  }
   reset(): void {
     this.stopped = false; this.paused = false; this.userPaused = false; this.pauseReason = '';
   }
@@ -292,28 +324,53 @@ export class ComputerUseExecutor {
    * actions pause for review unless `approved` is true for this exact
    * action (per-action, never sticky).
    */
-  perform(action: CuAction, opts: { approved?: boolean } = {}): Promise<CuReceipt> {
-    const run = this.queue.then(() => this.performNow(action, opts));
+  perform(action: CuAction, opts: { approvedFor?: string } = {}): Promise<CuReceipt> {
+    // Snapshot at call time: mutating the caller's object afterwards
+    // cannot change the payload that approval was bound to.
+    const snapshot: CuAction = { ...action, keys: action.keys ? [...action.keys] : undefined };
+    // Grant generation captured with the approval: a revoke (even
+    // followed by a re-grant) while queued voids this call.
+    const capturedGeneration = this.grants.get(action.app)?.generation;
+    const run = this.queue.then(() => this.performNow(snapshot, opts, capturedGeneration));
     this.queue = run.catch(() => {});
     return run;
   }
 
-  private async performNow(action: CuAction, opts: { approved?: boolean }): Promise<CuReceipt> {
+  private async performNow(action: CuAction, opts: { approvedFor?: string }, capturedGeneration?: number): Promise<CuReceipt> {
     const risk = classifyRisk(action);
     const invalid = validateAction(action);
     if (invalid) return this.record(action, risk, 'refused', 0, invalid);
     if (this.stopped) return this.record(action, risk, 'stopped', 0, this.pauseReason || 'stopped');
     if (this.paused) return this.record(action, risk, 'stopped', 0, `paused: ${this.pauseReason}`);
-    if (!this.isGranted(action.app)) {
+    const grant = this.grants.get(action.app);
+    if (!grant?.granted) {
       return this.record(action, risk, 'refused', 0, `"${action.app}" is not on your grant list — nothing happened`);
     }
+    const generation = grant.generation;
+    if (generation !== capturedGeneration) {
+      return this.record(action, risk, 'refused', 0,
+        'grant changed since this action was approved — nothing happened');
+    }
     const review = reviewReason(action, this.autoApproveUnknown);
-    if (review && !opts.approved) {
+    // Approval must name this exact payload; anything else (missing,
+    // stale, or for a different action) is uncertain and denied.
+    if (review && opts.approvedFor !== actionPayloadKey(action)) {
       return this.record(action, risk, 'paused-review', 0, `${review} — paused, nothing happened`);
+    }
+    // Re-check at dispatch: a revoke/re-grant/stop that landed while
+    // this action waited in the queue voids the captured grant.
+    const current = this.grants.get(action.app);
+    if (this.stopped || this.paused || !current?.granted
+        || current.generation !== generation) {
+      return this.record(action, risk, 'stopped', 0,
+        'grant changed before dispatch — nothing happened');
     }
     const t0 = this.now();
     try {
-      const detail = await this.backend.perform(action, { approved: opts.approved === true });
+      const detail = await this.backend.perform(action, {
+        approvedFor: review ? opts.approvedFor : undefined,
+        grantGeneration: generation,
+      });
       this.lastDone = action;
       return this.record(action, risk, 'done', this.now() - t0, detail);
     } catch (e) {
@@ -326,7 +383,8 @@ export class ComputerUseExecutor {
   async runPlan(actions: CuAction[], approvals: Set<number> = new Set()): Promise<CuReceipt[]> {
     const out: CuReceipt[] = [];
     for (let i = 0; i < actions.length; i++) {
-      const r = await this.perform(actions[i], { approved: approvals.has(i) });
+      const r = await this.perform(actions[i],
+        approvals.has(i) ? { approvedFor: actionPayloadKey(actions[i]) } : {});
       out.push(r);
       if (r.status !== 'done') break;
     }

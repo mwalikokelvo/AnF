@@ -6,6 +6,14 @@
 //! - Native grant record: granting an app is a HUD-approved command that
 //!   stores the grant in this install. A perform call with no stored
 //!   grant is refused outright; no caller-passed flag can substitute.
+//!   Each grant carries a generation, minted on grant and voided by
+//!   revoke/stop: a perform captures the generation before approval
+//!   and re-checks it at dispatch under the dispatch lock (which
+//!   revoke also takes), so a captured grant can never dispatch after
+//!   a per-app revoke — even if the app is re-granted meanwhile.
+//!   Approval is bound to the exact payload key (app/kind/label/
+//!   coordinates/button/text/keys/deltas/target), re-verified after
+//!   the HUD card; any uncertainty denies.
 //! - Grant bound to identity: the first action (or navigate) binds the
 //!   grant to the foreground window's process/title, shown on the HUD
 //!   card. Before every SendInput the foreground window is re-verified
@@ -38,6 +46,9 @@ pub struct Grant {
     /// Window title seen when the grant bound (receipts/HUD only).
     #[serde(default)]
     pub title: Option<String>,
+    /// Grant generation: unique per grant, never reused in-process.
+    #[serde(default)]
+    pub generation: u64,
 }
 
 static GRANTS: Mutex<Option<HashMap<String, Grant>>> = Mutex::new(None);
@@ -48,6 +59,11 @@ static STOPPED: AtomicBool = AtomicBool::new(false);
 /// Epoch-ms until which input is presumed ours (SendInput echo).
 static SYNTHETIC_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static PERFORM_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Held across guard+dispatch in perform, and taken by revoke/stop/
+/// grant-insert, so revocation either lands before dispatch (and the
+/// generation check denies) or waits until dispatch has finished.
+static DISPATCH_LOCK: Mutex<()> = Mutex::new(());
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 static WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
 static APP_HANDLE: Mutex<Option<AppHandle>> = Mutex::new(None);
 
@@ -75,8 +91,12 @@ fn ensure_loaded(app_handle: &AppHandle) {
         let file = dir.join("computer-use-grants.json");
         if let Ok(raw) = std::fs::read_to_string(&file) {
             if let Ok(list) = serde_json::from_str::<Vec<Grant>>(&raw) {
-                for g in list.into_iter().take(50) {
+                for mut g in list.into_iter().take(50) {
                     if !g.app.trim().is_empty() {
+                        // Legacy records have generation 0; mint a
+                        // fresh unique generation for every loaded
+                        // grant so no captured value can collide.
+                        g.generation = NEXT_GENERATION.fetch_add(1, Ordering::SeqCst);
                         map.insert(g.app.clone(), g);
                     }
                 }
@@ -105,10 +125,35 @@ fn grant_for(app: &str) -> Option<Grant> {
     lock(&GRANTS).as_ref().and_then(|m| m.get(app).cloned())
 }
 
-fn store_binding(app: &str, process: &str, title: &str) {
+fn generation_matches(grant: Option<&Grant>, generation: u64) -> bool {
+    generation != 0 && grant.is_some_and(|g| g.generation == generation)
+}
+
+/// Is the captured grant still the stored grant for this app?
+fn grant_is_current(app: &str, generation: u64) -> bool {
+    generation_matches(grant_for(app).as_ref(), generation)
+}
+
+/// Canonical exact-payload key for approval binding. Debug formatting
+/// quotes/escapes strings, so field boundaries cannot be spoofed by
+/// crafted labels or typed text.
+#[allow(clippy::too_many_arguments)]
+pub fn payload_key(
+    app: &str, kind: &str, label: &str, x: Option<f64>, y: Option<f64>,
+    to_x: Option<f64>, to_y: Option<f64>, button: &str, text: Option<&str>,
+    keys: &[String], dx: i32, dy: i32, target: Option<&str>,
+) -> String {
+    format!(
+        "{app:?}|{kind:?}|{label:?}|{x:?}|{y:?}|{to_x:?}|{to_y:?}|{button:?}|{text:?}|{keys:?}|{dx}|{dy}|{target:?}"
+    )
+}
+
+fn store_binding(app: &str, generation: u64, process: &str, title: &str) {
     {
         let mut grants = lock(&GRANTS);
-        if let Some(g) = grants.as_mut().and_then(|m| m.get_mut(app)) {
+        if let Some(g) = grants.as_mut().and_then(|m| m.get_mut(app))
+            .filter(|g| g.generation == generation)
+        {
             g.process = Some(process.to_string());
             g.title = Some(title.to_string());
         }
@@ -117,6 +162,10 @@ fn store_binding(app: &str, process: &str, title: &str) {
 }
 
 fn revoke_all() {
+    // Serialise with dispatch: an in-flight action finishes (or halts
+    // on STOPPED between type chunks) before grants disappear.
+    let _dispatch = lock(&DISPATCH_LOCK);
+    AUTO_APPROVE_UNKNOWN.store(false, Ordering::SeqCst);
     {
         let mut grants = lock(&GRANTS);
         if let Some(map) = grants.as_mut() {
@@ -397,6 +446,18 @@ pub fn approval_summary(
     parts.join(" ")
 }
 
+/// Is a point inside the virtual screen rectangle? Both drag
+/// endpoints and every click/move point must pass this or the action
+/// is denied before any SendInput.
+pub fn point_in_virtual_screen(x: f64, y: f64, vx: i32, vy: i32, vw: i32, vh: i32) -> bool {
+    if !x.is_finite() || !y.is_finite() || vw <= 0 || vh <= 0 {
+        return false;
+    }
+    let (px, py) = (x.round() as i64, y.round() as i64);
+    px >= vx as i64 && py >= vy as i64
+        && px < (vx + vw) as i64 && py < (vy + vh) as i64
+}
+
 /// Windows virtual-key codes for the named keys the executor may send.
 pub fn vk_for(key: &str) -> Option<u16> {
     let k = key.to_lowercase();
@@ -585,7 +646,7 @@ mod native {
     fn check_point(x: f64, y: f64) -> Result<(i64, i64), String> {
         let (vx, vy, vw, vh) = virtual_screen();
         let (px, py) = (x.round() as i64, y.round() as i64);
-        if px < vx as i64 || py < vy as i64 || px >= (vx + vw) as i64 || py >= (vy + vh) as i64 {
+        if !point_in_virtual_screen(x, y, vx, vy, vw, vh) {
             return Err(format!(
                 "point {px},{py} is outside the virtual screen ({vx},{vy} {vw}x{vh}); nothing happened"
             ));
@@ -644,15 +705,17 @@ mod native {
         Ok(format!("dragged {px},{py} -> {tx},{ty}"))
     }
 
-    pub fn type_text(text: &str) -> Result<String, String> {
+    pub fn type_text(text: &str, app: &str, generation: u64) -> Result<String, String> {
         // Chunked so a stop/user-input pause lands between chunks, not
         // after 4000 chars.
         let units: Vec<u16> = text.encode_utf16().collect();
         let mut typed = 0usize;
         for chunk in units.chunks(32) {
-            if STOPPED.load(Ordering::SeqCst) || USER_PAUSED.load(Ordering::SeqCst) {
+            if STOPPED.load(Ordering::SeqCst) || USER_PAUSED.load(Ordering::SeqCst)
+                || !grant_is_current(app, generation)
+            {
                 return Err(format!(
-                    "typing halted after {typed} chars (stop/your input); rest not typed"
+                    "typing halted after {typed} chars (stop/your input/grant revoked); rest not typed"
                 ));
             }
             let mut inputs = Vec::with_capacity(chunk.len() * 2);
@@ -848,7 +911,7 @@ mod native {
     pub fn drag(_x: f64, _y: f64, _tx: f64, _ty: f64) -> Result<String, String> {
         unavailable()
     }
-    pub fn type_text(_t: &str) -> Result<String, String> {
+    pub fn type_text(_t: &str, _app: &str, _generation: u64) -> Result<String, String> {
         unavailable()
     }
     pub fn press_keys(_v: &[u16]) -> Result<String, String> {
@@ -888,10 +951,23 @@ pub async fn computer_use_grant(
         return Err(format!("computer use in \"{app}\" not approved; nothing happened"));
     }
     {
+        // Serialise with dispatch/revoke; re-check under the lock so a
+        // grant inserted while the card was up is not silently replaced
+        // (which would void its generation).
+        let _dispatch = lock(&DISPATCH_LOCK);
         let mut grants = lock(&GRANTS);
-        grants.get_or_insert_with(HashMap::new).insert(
+        let map = grants.get_or_insert_with(HashMap::new);
+        if map.contains_key(&app) {
+            return Ok(format!("\"{app}\" is already granted in this install"));
+        }
+        map.insert(
             app.clone(),
-            Grant { app: app.clone(), process: None, title: None },
+            Grant {
+                app: app.clone(),
+                process: None,
+                title: None,
+                generation: NEXT_GENERATION.fetch_add(1, Ordering::SeqCst),
+            },
         );
     }
     persist();
@@ -911,6 +987,9 @@ pub fn computer_use_revoke(app_handle: AppHandle, app: String) {
     if app.is_empty() {
         revoke_all();
     } else {
+        // Wait out any in-flight dispatch, then remove: after this
+        // returns, no captured grant for the app can dispatch.
+        let _dispatch = lock(&DISPATCH_LOCK);
         {
             let mut grants = lock(&GRANTS);
             if let Some(map) = grants.as_mut() {
@@ -959,6 +1038,9 @@ pub async fn computer_use_set_auto_approve(
     if !crate::kevo_approval::ask(&app_handle, "computer-use-auto-approve", summary).await {
         return Err("auto-approve not approved; unknown clicks still pause".into());
     }
+    if STOPPED.load(Ordering::SeqCst) {
+        return Err("computer use was stopped while approval was open; auto-approve stays off".into());
+    }
     AUTO_APPROVE_UNKNOWN.store(true, Ordering::SeqCst);
     Ok(true)
 }
@@ -1001,6 +1083,11 @@ pub async fn computer_use_perform(
     if USER_PAUSED.load(Ordering::SeqCst) {
         return Err("paused: your input — you have control; resume explicitly; nothing happened".into());
     }
+    let generation = grant.generation;
+    let approved_key = payload_key(
+        &app, &kind, &label, x, y, to_x, to_y, &button, text.as_deref(),
+        &keys, dx, dy, target.as_deref(),
+    );
     native::start_watcher();
     if let Some(reason) = review_reason(
         &kind,
@@ -1018,21 +1105,47 @@ pub async fn computer_use_perform(
         if !crate::kevo_approval::ask(&app_handle, "computer-use-risky", &summary).await {
             return Err(format!("{reason} not approved; nothing happened"));
         }
-        // The world may have changed while the card was up.
+        // The world may have changed while the card was up. Deny
+        // uncertain: stop/pause, a revoked or re-granted app (new
+        // generation), or any payload drift voids the approval.
         if STOPPED.load(Ordering::SeqCst) || USER_PAUSED.load(Ordering::SeqCst) {
             return Err("stopped/paused while approval was open; nothing happened".into());
         }
+        if !grant_is_current(&app, generation) {
+            return Err("grant was revoked or re-granted while approval was open; nothing happened".into());
+        }
+        let now_key = payload_key(
+            &app, &kind, &label, x, y, to_x, to_y, &button, text.as_deref(),
+            &keys, dx, dy, target.as_deref(),
+        );
+        if now_key != approved_key {
+            return Err("approved payload changed; nothing happened".into());
+        }
     }
     let app_name = app.clone();
+    let dispatch_app = app.clone();
     let (detail, bound) = tauri::async_runtime::spawn_blocking(move || {
+        // Dispatch fence: hold the dispatch lock across the generation
+        // re-check, foreground guard and SendInput. Revoke takes the
+        // same lock, so it either lands first (generation check below
+        // denies) or waits until this dispatch has finished.
+        let _dispatch = lock(&DISPATCH_LOCK);
+        if !grant_is_current(&dispatch_app, generation) {
+            return Err("grant was revoked or re-granted before dispatch; nothing happened".into());
+        }
+        if STOPPED.load(Ordering::SeqCst) || USER_PAUSED.load(Ordering::SeqCst) {
+            return Err("stopped/paused before execution; nothing happened".into());
+        }
         // Re-check the foreground at execution time, inside the same
         // blocking step that sends the input.
         if kind == "navigate" {
             return native::focus_window(&grant, target.as_deref().unwrap_or(""));
         }
         let (prefix, bound) = native::guard_foreground(&grant)?;
-        if STOPPED.load(Ordering::SeqCst) || USER_PAUSED.load(Ordering::SeqCst) {
-            return Err("stopped/paused before execution; nothing happened".into());
+        if STOPPED.load(Ordering::SeqCst) || USER_PAUSED.load(Ordering::SeqCst)
+            || !grant_is_current(&dispatch_app, generation)
+        {
+            return Err("stopped/paused/grant revoked before execution; nothing happened".into());
         }
         let detail = match kind.as_str() {
             "click" => native::click(x.unwrap_or(0.0), y.unwrap_or(0.0), &button, false),
@@ -1044,7 +1157,9 @@ pub async fn computer_use_perform(
                 to_y.unwrap_or(0.0),
             ),
             "move" => native::move_to(x.unwrap_or(0.0), y.unwrap_or(0.0)),
-            "type" => native::type_text(text.as_deref().unwrap_or("")),
+            "type" => native::type_text(
+                text.as_deref().unwrap_or(""), &dispatch_app, generation,
+            ),
             "key" => {
                 let vks: Vec<u16> = keys.iter().filter_map(|k| vk_for(k)).collect();
                 native::press_keys(&vks)
@@ -1057,7 +1172,7 @@ pub async fn computer_use_perform(
     .await
     .map_err(|e| format!("computer-use task failed, not retried: {e}"))??;
     if let Some((process, title)) = bound {
-        store_binding(&app_name, &process, &title);
+        store_binding(&app_name, generation, &process, &title);
         return Ok(format!(
             "{detail}; grant for \"{app_name}\" now bound to {process} \"{title}\""
         ));
@@ -1117,7 +1232,7 @@ mod tests {
 
     #[test]
     fn grant_binding_matches_identity() {
-        let unbound = Grant { app: "Mail".into(), process: None, title: None };
+        let unbound = Grant { app: "Mail".into(), process: None, title: None, generation: 7 };
         // Binds to a window naming the app.
         assert_eq!(foreground_matches(&unbound, "OUTLOOK.EXE", "Inbox - Mail", "coucou.exe"), Ok(true));
         assert_eq!(foreground_matches(&unbound, "mail.exe", "Inbox", "coucou.exe"), Ok(true));
@@ -1128,6 +1243,7 @@ mod tests {
             app: "Mail".into(),
             process: Some("OUTLOOK.EXE".into()),
             title: Some("Inbox - Mail".into()),
+            generation: 7,
         };
         assert_eq!(foreground_matches(&bound, "outlook.exe", "Calendar - Mail", "coucou.exe"), Ok(false));
         assert!(foreground_matches(&bound, "chrome.exe", "Inbox - Mail", "coucou.exe").is_err());
@@ -1147,6 +1263,45 @@ mod tests {
             &["ctrl".into(), "Enter".into()], None, None,
         );
         assert!(s.contains("Keys: ctrl+Enter"), "{s}");
+    }
+
+    #[test]
+    fn payload_key_binds_every_field() {
+        let base = payload_key("Mail", "click", "Send", Some(1.0), Some(2.0),
+            None, None, "left", None, &[], 0, 0, None);
+        let variants = [
+            payload_key("Calendar", "click", "Send", Some(1.0), Some(2.0), None, None, "left", None, &[], 0, 0, None),
+            payload_key("Mail", "double-click", "Send", Some(1.0), Some(2.0), None, None, "left", None, &[], 0, 0, None),
+            payload_key("Mail", "click", "Send", Some(999.0), Some(2.0), None, None, "left", None, &[], 0, 0, None),
+            payload_key("Mail", "drag", "Send", Some(1.0), Some(2.0), Some(3.0), Some(4.0), "left", None, &[], 0, 0, None),
+            payload_key("Mail", "type", "Send", None, None, None, None, "left", Some("hi"), &[], 0, 0, None),
+            payload_key("Mail", "key", "Send", None, None, None, None, "left", None, &["Enter".into()], 0, 0, None),
+            payload_key("Mail", "scroll", "Send", None, None, None, None, "left", None, &[], 0, -600, None),
+            payload_key("Mail", "navigate", "Send", None, None, None, None, "left", None, &[], 0, 0, Some("Inbox")),
+        ];
+        assert!(variants.iter().all(|v| v != &base));
+        assert_eq!(base, payload_key("Mail", "click", "Send", Some(1.0), Some(2.0),
+            None, None, "left", None, &[], 0, 0, None));
+    }
+
+    #[test]
+    fn generation_check_denies_revoked_or_regranted() {
+        let g = Grant { app: "Mail".into(), process: None, title: None, generation: 7 };
+        assert!(generation_matches(Some(&g), 7));
+        assert!(!generation_matches(Some(&g), 8)); // re-granted
+        assert!(!generation_matches(None, 7)); // revoked
+        assert!(!generation_matches(Some(&g), 0)); // legacy/uncertain
+    }
+
+    #[test]
+    fn coordinate_endpoints_bounds_verified() {
+        // Virtual screen starting left of primary (negative origin).
+        assert!(point_in_virtual_screen(-800.0, 10.0, -1920, 0, 3840, 1080));
+        assert!(point_in_virtual_screen(1919.0, 1079.0, -1920, 0, 3840, 1080));
+        assert!(!point_in_virtual_screen(1920.0, 10.0, -1920, 0, 3840, 1080));
+        assert!(!point_in_virtual_screen(-1921.0, 10.0, -1920, 0, 3840, 1080));
+        assert!(!point_in_virtual_screen(10.0, 1080.0, -1920, 0, 3840, 1080));
+        assert!(!point_in_virtual_screen(f64::NAN, 10.0, 0, 0, 1920, 1080));
     }
 
     #[test]

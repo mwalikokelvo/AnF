@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  ComputerUseExecutor, classifyRisk, parseGrants, reviewReason,
+  ComputerUseExecutor, actionPayloadKey, classifyRisk, parseGrants, reviewReason,
   serializeGrants, validateAction,
   type CuAction, type CuBackend,
 } from '../src/workspace/computer-use.js';
@@ -40,7 +40,8 @@ describe('computer-use executor gates', () => {
       assert.equal(r.status, 'paused-review', label);
     }
     assert.equal(b.seen.length, 0);
-    const ok = await ex.perform(click('Send', 'Mail'), { approved: true });
+    const send = click('Send', 'Mail');
+    const ok = await ex.perform(send, { approvedFor: actionPayloadKey(send) });
     assert.equal(ok.status, 'done');
     // Approval does not stick to the next risky action.
     assert.equal((await ex.perform(click('Send', 'Mail'))).status, 'paused-review');
@@ -155,7 +156,8 @@ describe('classifier vectors (shared with Rust)', () => {
     ex.setGrant({ app: 'Calendar', granted: true });
     assert.equal((await ex.perform(click('Mystery button'))).status, 'paused-review');
     assert.equal(b.seen.length, 0);
-    assert.equal((await ex.perform(click('Mystery button'), { approved: true })).status, 'done');
+    const mystery = click('Mystery button');
+    assert.equal((await ex.perform(mystery, { approvedFor: actionPayloadKey(mystery) })).status, 'done');
     ex.autoApproveUnknown = true;
     assert.equal((await ex.perform(click('Mystery button'))).status, 'done');
     // Toggle never waives a risky label.
@@ -277,5 +279,72 @@ describe('acceptance journeys (synthetic fixtures, click-path receipts)', () => 
       assert.ok(j.receipts.length >= 3, j.id);
       console.log(j.id, '|', j.outcome, '|', j.receipts.length, 'receipts');
     }
+  });
+});
+
+describe('approval payload binding + grant generation (fake adapter)', () => {
+  test('approval for one payload never authorises another', async () => {
+    const b = fakeBackend();
+    const ex = new ComputerUseExecutor(b);
+    ex.setGrant({ app: 'Mail', granted: true });
+    const approved = click('Send', 'Mail');
+    const key = actionPayloadKey(approved);
+    // Same label, different coordinates / app / kind / text / keys.
+    for (const other of [
+      { ...approved, x: 999 },
+      { ...approved, app: 'Calendar' },
+      { ...approved, kind: 'double-click' as const },
+      { kind: 'type' as const, app: 'Mail', label: 'Send', text: 'hi\n' },
+      { kind: 'key' as const, app: 'Mail', label: 'Send', keys: ['Enter'] },
+    ]) {
+      ex.setGrant({ app: other.app, granted: true });
+      const r = await ex.perform(other, { approvedFor: key });
+      assert.equal(r.status, 'paused-review', JSON.stringify(other));
+    }
+    assert.equal(b.seen.length, 0);
+    ex.setGrant({ app: 'Mail', granted: true });
+    assert.equal((await ex.perform(approved, { approvedFor: actionPayloadKey(approved) })).status, 'done');
+    assert.equal(b.seen.length, 1);
+  });
+
+  test('revoke + re-grant while queued voids the captured grant', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const seen: CuAction[] = [];
+    const slow: CuBackend = { name: 'fake-slow', async perform(a) {
+      seen.push(a); await gate; return 'ok';
+    } };
+    const ex = new ComputerUseExecutor(slow);
+    ex.setGrant({ app: 'Mail', granted: true });
+    const first = ex.perform(click('Save', 'Mail'));
+    const queued = ex.perform(click('Save', 'Mail')); // captured generation N
+    ex.setGrant({ app: 'Mail', granted: false }); // revoke
+    ex.setGrant({ app: 'Mail', granted: true }); // re-grant = new generation
+    release();
+    assert.equal((await first).status, 'done');
+    const r = await queued;
+    assert.equal(r.status, 'refused');
+    assert.match(r.detail, /grant changed/);
+    assert.equal(seen.length, 1); // queued action never dispatched
+    // Fresh call under the new grant runs.
+    assert.equal((await ex.perform(click('Save', 'Mail'))).status, 'done');
+  });
+
+  test('fake adapter receives generation + exact approval key at dispatch', async () => {
+    const calls: { approvedFor?: string; grantGeneration?: number }[] = [];
+    const adapter: CuBackend = { name: 'fake-native', async perform(a, opts) {
+      // Simulate the native fence: deny uncertain at dispatch.
+      if (opts?.approvedFor !== undefined && opts.approvedFor !== actionPayloadKey(a)) {
+        throw new Error('approval payload mismatch; nothing happened');
+      }
+      calls.push({ ...opts });
+      return 'dispatched';
+    } };
+    const ex = new ComputerUseExecutor(adapter);
+    ex.setGrant({ app: 'Mail', granted: true });
+    const a = click('Send', 'Mail');
+    assert.equal((await ex.perform(a, { approvedFor: actionPayloadKey(a) })).status, 'done');
+    assert.equal(calls[0].approvedFor, actionPayloadKey(a));
+    assert.equal(typeof calls[0].grantGeneration, 'number');
   });
 });

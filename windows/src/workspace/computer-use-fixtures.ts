@@ -6,7 +6,7 @@
 // The same executor drives the native Windows/Android backends.
 
 import {
-  ComputerUseExecutor, type CuAction, type CuBackend, type CuReceipt, type SpeedReceipt,
+  ComputerUseExecutor, actionPayloadKey, type CuAction, type CuBackend, type CuReceipt, type SpeedReceipt,
 } from './computer-use';
 
 interface El { id: string; label: string; x: number; y: number; w: number; h: number }
@@ -321,7 +321,8 @@ export async function journeyFileOps(): Promise<JourneyResult> {
   // Attach/download/save-as are file ops: each pauses, runs only approved.
   for (const id of ['confirm-attach', 'download', 'save-as']) {
     receipts.push(await ex.perform(app.clickAction(id))); // paused-review
-    receipts.push(await ex.perform(app.clickAction(id), { approved: true }));
+    const a = app.clickAction(id);
+    receipts.push(await ex.perform(a, { approvedFor: actionPayloadKey(a) }));
   }
   return { id: 'file-ops', title: 'Files: attach/download/save-as, each paused then approved',
     outcome: `attached ${app.attached}, downloaded=${app.downloaded}`, receipts };

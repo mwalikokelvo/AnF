@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { h } from '../views/dom';
 import {
-  ComputerUseExecutor, parseGrants, receiptLine, serializeGrants, speedLine,
+  ComputerUseExecutor, actionPayloadKey, parseGrants, receiptLine, serializeGrants, speedLine,
   type CuAction, type CuBackend,
 } from './computer-use';
 import { runAllJourneys } from './computer-use-fixtures';
@@ -10,9 +10,13 @@ import { runAllJourneys } from './computer-use-fixtures';
 // Computer-use panel: the hands lane. Grant an app, then click/type/key/
 // scroll/navigate in it — every action receipted. The fences live in the
 // native side, not here: Windows keeps a HUD-approved grant record bound
-// to the granted app's foreground process and re-verifies it before every
-// SendInput; Android keeps the grant list natively, bound to the granted
-// package in the foreground, behind the brain token. Send/permanent-
+// to the granted app's foreground process and re-verifies it (grant
+// generation included) before every SendInput; Android keeps the grant
+// list natively, bound to the granted package in the foreground, and
+// every authority change (grant, auto-approve on, one-shot approval of
+// an exact payload) needs a native Android confirmation dialog — the
+// brain token alone can only revoke/disable or act under an existing
+// grant. Send/permanent-
 // delete/purchase, risky keys/typing and unrecognised clicks pause for
 // review (HUD card on Windows showing coordinates/text/keys/target).
 // Your own input pauses (global watcher on Windows); only the Resume
@@ -22,7 +26,9 @@ interface AndroidBridge {
   computerUseGrant(token: string, pkg: string): string;
   computerUseRevoke(token: string, pkg: string): string;
   computerUseSetAutoApprove(token: string, enabled: boolean): string;
-  computerUseApprove(token: string, pkg: string, kind: string, label: string): string;
+  computerUseApprove(token: string, pkg: string, kind: string, label: string,
+    x: number, y: number, toX: number, toY: number, dx: number, dy: number,
+    text: string, keysCsv: string, target: string): string;
   computerUse(token: string, pkg: string, kind: string, label: string,
     x: number, y: number, toX: number, toY: number, dx: number, dy: number,
     text: string, keysCsv: string, target: string): string;
@@ -46,13 +52,23 @@ function makeBackend(plat: Platform): CuBackend {
   if (plat === 'android') {
     return {
       name: 'android-desk',
-      async perform(action: CuAction, opts?: { approved?: boolean }): Promise<string> {
+      async perform(action: CuAction, opts?: { approvedFor?: string }): Promise<string> {
         const bridge = androidBridge();
         if (!bridge) throw new Error('Android Desk bridge unavailable; nothing happened');
-        // One-shot native approval for this exact action, consumed by
-        // the perform below; the native grant/foreground fences still run.
-        if (opts?.approved) {
-          bridge.computerUseApprove(brainToken(), action.app, action.kind, action.label);
+        // One-shot native approval for this exact payload: Android
+        // shows its own confirmation dialog with the full action and
+        // stores a SHA-256 of package/kind/label/coords/text/keys/
+        // target bound to the current grant generation; the perform
+        // below must hash to the same value or it is denied.
+        if (opts?.approvedFor) {
+          if (opts.approvedFor !== actionPayloadKey(action)) {
+            throw new Error('approval does not match this exact action; nothing happened');
+          }
+          const ok = bridge.computerUseApprove(brainToken(), action.app, action.kind,
+            action.label, action.x ?? 0, action.y ?? 0, action.toX ?? 0, action.toY ?? 0,
+            action.dx ?? 0, action.dy ?? 0, action.text ?? '',
+            (action.keys ?? []).join(','), action.target ?? '');
+          if (/nothing happened|not authorised|denied|refused/.test(ok)) throw new Error(ok);
         }
         const detail = bridge.computerUse(brainToken(), action.app, action.kind,
           action.label, action.x ?? 0, action.y ?? 0, action.toX ?? 0, action.toY ?? 0,
@@ -69,7 +85,8 @@ function makeBackend(plat: Platform): CuBackend {
     name: 'native',
     async perform(action: CuAction): Promise<string> {
       // No granted/approved flags: Rust derives both from its stored
-      // grant record and its own HUD approval. Nothing here can fake it.
+      // grant record (generation re-checked at dispatch) and its own
+      // HUD approval of the exact payload. Nothing here can fake it.
       return invoke<string>('computer_use_perform', {
         app: action.app, kind: action.kind, label: action.label,
         x: action.x ?? null, y: action.y ?? null,
@@ -142,7 +159,7 @@ export function createComputerUsePanel(
       const bridge = androidBridge();
       if (!bridge) throw new Error('Android Desk bridge unavailable');
       const detail = bridge.computerUseGrant(brainToken(), name);
-      if (/nothing happened|not authorised/.test(detail)) throw new Error(detail);
+      if (/nothing happened|not authorised|denied/.test(detail)) throw new Error(detail);
       return detail;
     }
     return invoke<string>('computer_use_grant', { app: name });
@@ -208,7 +225,7 @@ export function createComputerUsePanel(
           const bridge = androidBridge();
           if (!bridge) throw new Error('Android Desk bridge unavailable');
           const detail = bridge.computerUseSetAutoApprove(brainToken(), autoBox.checked);
-          if (/not authorised/.test(detail)) throw new Error(detail);
+          if (/not authorised|denied|nothing happened/.test(detail)) throw new Error(detail);
           status.textContent = detail;
         } else if (plat === 'windows') {
           await invoke<boolean>('computer_use_set_auto_approve', { enabled: autoBox.checked });
@@ -274,7 +291,7 @@ export function createComputerUsePanel(
       'aria-label': 'Computer use' },
     h('h3', { text: 'Computer use — hands in your apps' }),
     h('p', { class: 'hint', text: plat === 'android'
-      ? 'Android: actions use the Desk accessibility service you enable in Settings, bound to the granted package in the foreground. Key chords and pointer move are unavailable on Android; Undo is unavailable there. Device behaviour is unverified until you run it there.'
+      ? 'Android: actions use the Desk accessibility service you enable in Settings, bound to the granted package in the foreground. Granting, auto-approve and approving a risky step each need the native Android confirmation dialog — the panel alone cannot grant itself authority. Key chords and pointer move are unavailable on Android; Undo is unavailable there. Device behaviour is unverified until you run it there.'
       : 'Windows: actions use SendInput, bound to the granted app in the foreground (verified before every action). Synthetic fixture journeys below prove the click-paths locally. Device behaviour is unverified until you run it there.' }),
     status,
     appName,
@@ -310,7 +327,7 @@ export function createComputerUsePanel(
           return;
         }
         const a = pending; pending = null;
-        void executor.perform(a, { approved: true }).then((r) => {
+        void executor.perform(a, { approvedFor: actionPayloadKey(a) }).then((r) => {
           show(executor.receipts.map(receiptLine));
           status.textContent = r.detail;
         });
