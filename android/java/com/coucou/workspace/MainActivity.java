@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     });
     WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setMediaPlaybackRequiresUserGesture(false);
     s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    ScreenCaptureService.stateListener=()->runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfScreenCaptureEvent && window.anfScreenCaptureEvent("+JSONObject.quote(ScreenCaptureService.statusJson())+")",null);});
     web.addJavascriptInterface(new LocalActions(),"AnFAndroid");
     web.setWebViewClient(new WebViewClient(){
       @Override public void onPageFinished(WebView w,String url){if(url!=null&&url.startsWith(origin))w.evaluateJavascript("window.__anfBrainToken="+JSONObject.quote(brainToken),null);}
@@ -323,7 +324,7 @@ public class MainActivity extends Activity {
       if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){for(int n=0;n<Math.min(100,data.getClipData().getItemCount());n++)selected.add(data.getClipData().getItemAt(n).getUri());}else if(data.getData()!=null)selected.add(data.getData());}
       picker.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));picker=null;
     }
-    if(request==7){if(result==RESULT_OK&&data!=null){Intent svc=new Intent(this,ScreenCaptureService.class);svc.setAction(ScreenCaptureService.ACTION_START);svc.putExtra("resultCode",result);svc.putExtra("data",data);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(svc);else startService(svc);notice("Screen context live. The notification is your indicator; Stop is one tap.");}else notice("Screen-capture consent declined. Screen context stays off.");}
+    if(request==7){if(result==RESULT_OK&&data!=null){Intent svc=new Intent(this,ScreenCaptureService.class);svc.setAction(ScreenCaptureService.ACTION_START);svc.putExtra("resultCode",result);svc.putExtra("data",data);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(svc);else startService(svc);notice("Screen context live. The notification is your indicator; Stop is one tap.");}else{notice("Screen-capture consent declined. Screen context stays off.");if(ScreenCaptureService.stateListener!=null)ScreenCaptureService.stateListener.run();}}
     if(request==2){byte[] bytes=exportBytes;exportBytes=null;if(result==RESULT_OK&&data!=null&&bytes!=null){new Thread(()->{try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException();out.write(bytes);notice("Export saved.");}catch(Exception e){notice("Could not save this export.");}}).start();}else notice("Export cancelled.");}
   }
   @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(brain!=null&&level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)brain.trimMemory();}

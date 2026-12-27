@@ -67,7 +67,8 @@ export function createScreenContextPanel() {
   let elements: ScreenElement[] = [];
   let frameSize = FIXTURE_FRAME;
   const mentions = new MentionMemory();
-  let androidTimer: number | undefined;
+  let generation = 0; // bumped on Stop: a late picker result is discarded
+  let frameObjectUrl: string | null = null;
 
   const pill = h('span', {class: 'screen-context-pill', role: 'status',
     style: 'display:inline-flex;gap:6px;align-items:center;padding:3px 12px;border-radius:999px;border:1px solid currentColor;font-weight:600'});
@@ -152,19 +153,30 @@ export function createScreenContextPanel() {
     }
   }
 
+  function clearGrounding() {
+    elements = [];
+    overlay.replaceChildren();
+    mentions.clear();
+  }
+  function setFrameSrc(src: string, objectUrl = false) {
+    if (frameObjectUrl) URL.revokeObjectURL(frameObjectUrl);
+    frameObjectUrl = objectUrl ? src : null;
+    frameImg.src = src;
+    frameImg.style.display = 'block';
+  }
+
   function stopCapture(reason: string) {
+    generation++;
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
     const bridge = androidBridge();
     if (bridge?.screenCaptureStop) bridge.screenCaptureStop(bridgeToken());
-    if (androidTimer !== undefined) { clearInterval(androidTimer); androidTimer = undefined; }
     video.style.display = 'none';
     video.srcObject = null;
     frameImg.style.display = 'none';
     frameImg.removeAttribute('src');
-    elements = [];
-    overlay.replaceChildren();
-    mentions.clear();
+    if (frameObjectUrl) { URL.revokeObjectURL(frameObjectUrl); frameObjectUrl = null; }
+    clearGrounding();
     cloudGrant.checked = false; // cloud grant is per-session, dies with capture
     state = 'stopped';
     scope = null;
@@ -177,22 +189,27 @@ export function createScreenContextPanel() {
     if (bridge?.screenCaptureStart) {
       state = 'requesting'; renderPill();
       say('Android will ask for screen-capture consent. The foreground notification is your always-visible indicator; stop from there or here with one tap.');
+      // Native push, not polling: MainActivity calls this on every
+      // consent/start/stop transition.
+      (globalThis as {anfScreenCaptureEvent?: (json: string) => void})
+        .anfScreenCaptureEvent = (json: string) => {
+          try {
+            const st = JSON.parse(json) as {live?: boolean; note?: string};
+            if (st.live && state !== 'live') {
+              state = 'live';
+              scope = {appLabel: 'Android screen', surface: 'screen'};
+              clearGrounding();
+              renderPill();
+              say('Live on Android under your MediaProjection grant. “Look at this frame” reads one frame; nothing is stored by default.');
+            } else if (!st.live && state === 'live') {
+              stopCapture('Capture ended on Android.');
+            } else if (!st.live && state === 'requesting') {
+              state = 'denied'; renderPill();
+              say(st.note ?? 'Screen-capture consent declined. Screen context stays off.');
+            }
+          } catch { /* malformed event: state unchanged */ }
+        };
       bridge.screenCaptureStart(bridgeToken());
-      androidTimer = window.setInterval(() => {
-        try {
-          const s = JSON.parse(bridge.screenCaptureStatus?.() ?? '{}') as {live?: boolean; note?: string};
-          if (s.live && state !== 'live') {
-            state = 'live';
-            scope = {appLabel: 'Android screen', surface: 'screen'};
-            renderPill();
-            say('Live on Android under your MediaProjection grant. “Look at this frame” reads one frame; nothing is stored by default.');
-          } else if (!s.live && state === 'live') {
-            stopCapture('Capture ended on Android.');
-          } else if (!s.live && state === 'requesting' && s.note) {
-            say(s.note);
-          }
-        } catch { /* status not ready yet */ }
-      }, 800);
       return;
     }
     if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -208,12 +225,20 @@ export function createScreenContextPanel() {
     }
     state = 'requesting'; renderPill();
     say(`${targeting.note} Whole screen also shows notifications and background windows.`);
+    const gen = generation;
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: {displaySurface: targeting.pickerHint.displaySurface} as MediaTrackConstraints,
         audio: false,
       });
+      if (gen !== generation) {
+        // Stop was tapped while the picker was open: discard the grant.
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+        return;
+      }
     } catch {
+      if (gen !== generation) return;
       state = 'denied'; renderPill();
       say('Grant declined in the picker. Screen context stays off; nothing was captured.');
       return;
@@ -261,8 +286,8 @@ export function createScreenContextPanel() {
       if (b64) {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         blob = new Blob([bytes], {type: 'image/jpeg'});
-        frameImg.src = `data:image/jpeg;base64,${b64}`;
-        frameImg.style.display = 'block';
+        clearGrounding();
+        setFrameSrc(`data:image/jpeg;base64,${b64}`);
       }
     } else if (state === 'live' && video.videoWidth > 0) {
       blob = await timed('frame', stages, () => new Promise<Blob | null>((resolve) => {
@@ -273,8 +298,8 @@ export function createScreenContextPanel() {
         canvas.toBlob(resolve, 'image/png');
       }));
       if (blob) {
-        frameImg.src = URL.createObjectURL(blob);
-        frameImg.style.display = 'block';
+        clearGrounding();
+        setFrameSrc(URL.createObjectURL(blob), true);
         video.style.display = 'none';
       }
     }
@@ -344,8 +369,7 @@ export function createScreenContextPanel() {
         ctx.fillText(el.label, el.rect.x + 14, el.rect.y + 28);
       }
     }
-    frameImg.src = canvas.toDataURL('image/png');
-    frameImg.style.display = 'block';
+    setFrameSrc(canvas.toDataURL('image/png'));
     video.style.display = 'none';
     frameSize = FIXTURE_FRAME;
     elements = FIXTURE_ELEMENTS;
@@ -405,8 +429,8 @@ export function createScreenContextPanel() {
     const verdict = imageIntakeVerdict(file);
     if (!verdict.ok) { say(verdict.note); return; }
     const stages: LatencyStage[] = [];
-    frameImg.src = URL.createObjectURL(file);
-    frameImg.style.display = 'block';
+    clearGrounding();
+    setFrameSrc(URL.createObjectURL(file), true);
     video.style.display = 'none';
     const ocrReady = await isOcrAvailable().catch(() => false);
     const route = decideVisionRoute({

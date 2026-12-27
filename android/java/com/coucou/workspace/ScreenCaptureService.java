@@ -47,6 +47,12 @@ public class ScreenCaptureService extends Service {
   private static volatile boolean live;
   private static volatile String note = "Screen context is off.";
   private static volatile Bitmap latestFrame;
+  /** Native-to-JS push hook (set by MainActivity); no polling anywhere. */
+  public static volatile Runnable stateListener;
+  private static void notifyState() {
+    Runnable listener = stateListener;
+    if (listener != null) { try { listener.run(); } catch (Exception ignored) { } }
+  }
   private static volatile long latestFrameAt;
 
   private MediaProjection projection;
@@ -136,6 +142,7 @@ public class ScreenCaptureService extends Service {
           reader.getSurface(), null, handler);
       live = true;
       note = "Live under your MediaProjection grant. Stop from the notification or the panel.";
+      notifyState();
     } catch (Exception e) {
       shutdown("Screen capture could not start on this device. Nothing was captured.");
       stopSelf();
@@ -227,6 +234,7 @@ public class ScreenCaptureService extends Service {
     projection = null;
     if (thread != null) { thread.quitSafely(); thread = null; }
     try { stopForeground(true); } catch (Exception ignored) { }
+    notifyState();
   }
 
   @Override public void onDestroy() {
