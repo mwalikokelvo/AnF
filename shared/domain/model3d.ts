@@ -226,7 +226,7 @@ export function triangulatePolygon(
   const cross = (a: [number, number], b: [number, number], c: [number, number]) =>
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
   const inTri = (p: [number, number], a: [number, number], b: [number, number], c: [number, number]) =>
-    cross(a, b, p) > 1e-12 && cross(b, c, p) > 1e-12 && cross(c, a, p) > 1e-12;
+    cross(a, b, p) >= -1e-12 && cross(b, c, p) >= -1e-12 && cross(c, a, p) >= -1e-12;
   const idx = polygon.map((_, i) => i);
   let guard = n * n * 4;
   while (idx.length > 3 && guard-- > 0) {

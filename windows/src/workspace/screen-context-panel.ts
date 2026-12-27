@@ -163,14 +163,10 @@ export function createScreenContextPanel() {
   const isSafeImageSrc = (src: string): boolean =>
     /^blob:/.test(src) ||
     /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(src);
-  function setFrameSrc(src: string, objectUrl = false) {
-    if (!isSafeImageSrc(src)) {
-      say('That frame was refused: it was not a local image.');
-      return;
-    }
+  function setFrameBlob(blob: Blob) {
     if (frameObjectUrl) URL.revokeObjectURL(frameObjectUrl);
-    frameObjectUrl = objectUrl ? src : null;
-    frameImg.src = src;
+    frameObjectUrl = URL.createObjectURL(blob);
+    frameImg.src = frameObjectUrl;
     frameImg.style.display = 'block';
   }
 
@@ -305,7 +301,7 @@ export function createScreenContextPanel() {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         blob = new Blob([bytes], {type: 'image/jpeg'});
         clearGrounding();
-        setFrameSrc(URL.createObjectURL(blob), true);
+        setFrameBlob(blob);
       }
     } else if (state === 'live' && video.videoWidth > 0) {
       blob = await timed('frame', stages, () => new Promise<Blob | null>((resolve) => {
@@ -317,7 +313,7 @@ export function createScreenContextPanel() {
       }));
       if (blob) {
         clearGrounding();
-        setFrameSrc(URL.createObjectURL(blob), true);
+        setFrameBlob(blob);
         video.style.display = 'none';
       }
     }
@@ -390,7 +386,7 @@ export function createScreenContextPanel() {
         ctx.fillText(el.label, el.rect.x + 14, el.rect.y + 28);
       }
     }
-    setFrameSrc(canvas.toDataURL('image/png'));
+    canvas.toBlob((b) => { if (b) setFrameBlob(b); }, 'image/png');
     video.style.display = 'none';
     frameSize = FIXTURE_FRAME;
     elements = FIXTURE_ELEMENTS;
@@ -451,7 +447,7 @@ export function createScreenContextPanel() {
     if (!verdict.ok) { say(verdict.note); return; }
     const stages: LatencyStage[] = [];
     clearGrounding();
-    setFrameSrc(URL.createObjectURL(file), true);
+    setFrameBlob(file);
     video.style.display = 'none';
     const ocrReady = await isOcrAvailable().catch(() => false);
     const route = decideVisionRoute({
