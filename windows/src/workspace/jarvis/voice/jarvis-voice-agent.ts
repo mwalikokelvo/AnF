@@ -88,6 +88,7 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
+import { temperatureUnitReply } from './kevo-temperature-unit';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
 import { CAPTURE_ADD_PREFIX, captureCard, completeCaptureCard, removeCaptureCard, reopenCaptureCard } from './kevo-capture-inbox';
@@ -109,6 +110,7 @@ import {
 } from './kevo-stopwatch';
 import { answerCalendarPosition, answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
+import { answerMoonPhase } from './kevo-moon-phase';
 import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
@@ -1217,6 +1219,10 @@ export class JarvisVoiceAgent {
     if (dateInDaysMatch) {
       return { handled: true, actionName: 'date_in_days', speechReply: dateInDays(Number(dateInDaysMatch[1])), status: 'success', verified: true };
     }
+    // Explicit local lunar phase estimate, before weather or model fallback.
+    const moonPhase = answerMoonPhase(lower, () => this.now());
+    if (moonPhase) return { handled: true, actionName: 'moon_phase', ...moonPhase };
+
     // Sunrise and sunset (Open-Meteo daily, no key): "when does the sun set today", "what time is sunrise".
     // Before the clock below: its "what time" match would otherwise answer "what time is sunset" with the time here.
     // Same weather switch and "Which city?" follow-up as weather.
@@ -1529,6 +1535,13 @@ export class JarvisVoiceAgent {
       }
       const ok = res.kind === 'inserted';
       return { handled: true, actionName: 'insert_in_note', speechReply: formatNoteInsertReply(res), status: ok ? 'success' : 'failure', verified: ok };
+    }
+
+    // Temperature unit by voice ("use Fahrenheit"): the stored choice
+    // wins over the device-language default in main.ts useFahrenheit.
+    const unitReply = temperatureUnitReply(text, typeof navigator !== 'undefined' ? navigator.language : undefined, !!this.context.dryRun);
+    if (unitReply) {
+      return { handled: true, actionName: 'temperature_unit', speechReply: unitReply, status: 'success', verified: true };
     }
 
     // Fast path for shopping / grocery list
