@@ -92,3 +92,89 @@ test('join codes and lobby limits are honest', () => {
   match.addPlayer('a', 'A'); match.addPlayer('b', 'B');
   assert.throws(() => match.addPlayer('c', 'C'), /full/);
 });
+
+import {
+  defaultConfig, isPrivateLanGameUrl, pushFrame, receiptKey, replayHasEvents,
+  sanitizeName, validateLeaderboard, validateReceipt, validateState,
+  MAX_REPLAY_FRAMES,
+} from '../../shared/domain/game-arena.js';
+
+test('config validation: enums, null, Infinity, wall caps', () => {
+  assert.equal(defaultConfig(null).template, 'collect');
+  assert.equal(defaultConfig({template: 'bogus' as never}).template, 'collect');
+  assert.equal(defaultConfig({theme: 'bogus' as never}).theme, 'meadow');
+  assert.equal(defaultConfig({seats: Infinity}).seats, 4);
+  assert.equal(defaultConfig({width: NaN}).width, 640);
+  const walls = Array.from({length: 200}, () => ({x: 1, y: 1, w: 10, h: 10}));
+  assert.equal(defaultConfig({walls}).walls.length, 60);
+  assert.equal(defaultConfig({walls: [{x: Infinity, y: 0, w: 1, h: 1}]}).walls.length, 0);
+  assert.throws(() => levelFromJson('not json'));
+  assert.throws(() => levelFromJson('[]'));
+});
+
+test('names sanitised for markdown receipt', () => {
+  assert.equal(sanitizeName('**Evil** [x](y)\n# hi'), 'Evil xy hi');
+  const md = receiptMarkdown({code: 'ABC12', template: 'collect', theme: 'meadow',
+    winner: '**Evil**', scores: [{name: '[click](x)', score: 3, bot: false}],
+    ticks: 10, stateHash: 'abcd1234', finishedAt: ''});
+  assert.ok(md.includes('Winner: **Evil**') && !md.includes('[click]') && !md.includes('(x)'));
+});
+
+test('state/receipt/leaderboard validation caps and cleans', () => {
+  const match = new GameMatch(parseGameCommand('2 player collect').config, 'VAL1');
+  match.addPlayer('a', 'Ada'); match.start(true);
+  const good = validateState(JSON.parse(JSON.stringify(match.snapshot())));
+  assert.ok(good);
+  assert.equal(validateState({phase: 'playing', tick: 1, players: Array(99).fill({}),
+    orbs: [], hazards: [], events: []}), null);
+  assert.equal(validateState({...match.snapshot(), phase: 'bogus'}), null);
+  const evil = JSON.parse(JSON.stringify(match.snapshot()));
+  evil.players[0].color = 'red; background:url(x)';
+  evil.players[0].x = Infinity;
+  assert.equal(validateState(evil), null); // non-finite rejects frame
+  evil.players[0].x = 10;
+  assert.equal(validateState(evil)?.players[0].color, '#ffffff');
+  assert.equal(validateReceipt({scores: 'nope'}), null);
+  assert.deepEqual(validateLeaderboard('nope'), []);
+  assert.equal(validateLeaderboard([{name: '**A**', wins: 'x'}])[0].name, 'A');
+});
+
+test('events bounded, snapshot is a delta, replay frames thinned', () => {
+  const {config} = parseGameCommand('2 player collect game to 99');
+  const match = new GameMatch({...config, durationTicks: 20 * 600}, 'EVT1');
+  match.addPlayer('a', 'Ada'); match.start(true);
+  for (let t = 0; t < 4000 && match.state.phase === 'playing'; t++) match.tick();
+  assert.ok(match.state.events.length <= 200);
+  assert.ok(match.snapshot().events.length <= 50);
+  const frames: ReturnType<GameMatch['snapshot']>[] = [];
+  for (let i = 0; i < MAX_REPLAY_FRAMES + 500; i++) pushFrame(frames, match.snapshot());
+  assert.ok(frames.length <= MAX_REPLAY_FRAMES);
+  assert.equal(replayHasEvents({version: 1, config, code: 'X',
+    frames: [{...match.snapshot(), events: []}],
+    receipt: match.receipt()}), false);
+  assert.throws(() => replayFromJson('{"version":1,"frames":"x"}'));
+  assert.throws(() => replayFromJson('x'.repeat(8_000_001)));
+});
+
+test('rematch resets, Infinity input ignored, LAN url check', () => {
+  const match = new GameMatch(parseGameCommand('2 player collect game to 2').config, 'REM1');
+  match.addPlayer('a', 'Ada'); match.start(true);
+  match.setInput('a', Infinity, NaN);
+  for (let t = 0; t < 200 && match.state.phase === 'playing'; t++) match.tick();
+  match.resetForRematch();
+  assert.equal(match.state.phase, 'lobby');
+  assert.equal(match.state.tick, 0);
+  assert.ok(match.state.players.every(p => p.score === 0 && p.alive));
+  assert.equal(match.state.events.length, 0);
+  match.start(true);
+  assert.equal(match.state.phase, 'playing');
+  assert.ok(isPrivateLanGameUrl('ws://192.168.1.20:8787'));
+  assert.ok(isPrivateLanGameUrl('ws://10.0.0.5:8787'));
+  assert.ok(isPrivateLanGameUrl('ws://localhost:8787'));
+  assert.ok(!isPrivateLanGameUrl('ws://8.8.8.8:8787'));
+  assert.ok(!isPrivateLanGameUrl('ws://192.168.1.20:9999'));
+  assert.ok(!isPrivateLanGameUrl('wss://192.168.1.20:8787'));
+  assert.ok(!isPrivateLanGameUrl('ws://evil.example.com:8787'));
+  const r = match.receipt();
+  assert.equal(receiptKey(r), receiptKey({...r}));
+});
