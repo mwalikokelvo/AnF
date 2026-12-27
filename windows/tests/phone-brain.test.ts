@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { SentenceStream, readyBrainModel, brainAskModel, brainCanUsePcFallback, BrainStoppedError, brainStatus, benchmarkLine, type BrainStatus } from '../../android/web/phone-brain.ts';
+import { SentenceStream, readyBrainModel, brainAskModel, brainCanUsePcFallback, BrainStoppedError, brainStatus, modelFitsPhone, benchmarkLine, lowRamPreselect, lowRamAdvice, type BrainStatus } from '../../android/web/phone-brain.ts';
 
 // Pure phone-brain client rules: sentence streaming for speech, which
 // downloaded model answers, and the benchmark receipt wording. The
@@ -55,6 +55,16 @@ test('ready model prefers verified over merely downloaded', () => {
   assert.equal(brainCanUsePcFallback(status([{...model('gemma3-4b-q4km',false,false),partialBytes:10}])),false);
   assert.equal(brainCanUsePcFallback(status([model('gemma3-4b-q4km',false,false)])),true);
   assert.equal(readyBrainModel(status([model('gemma3-4b-q4km', false, false)])), null);
+  // Catalogue order: Gemma 4B default wins when both verified; Qwen
+  // answers when it is the downloaded one.
+  const bothVerified = status([
+    model('gemma3-4b-q4km', true, true), model('qwen3-1.7b-q4km', true, true),
+    model('gemma3-1b-q4km', true, true)]);
+  assert.equal(readyBrainModel(bothVerified)?.id, 'gemma3-4b-q4km');
+  const qwenOnly = status([
+    model('gemma3-4b-q4km', false, false), model('qwen3-1.7b-q4km', true, true),
+    model('gemma3-1b-q4km', false, false)]);
+  assert.equal(readyBrainModel(qwenOnly)?.id, 'qwen3-1.7b-q4km');
   assert.equal(readyBrainModel(null), null);
   assert.equal(readyBrainModel({ ...both, available: false }), null);
 });
@@ -70,6 +80,39 @@ test('benchmark line is honest before and after a real answer', () => {
   assert.ok(line.includes('first token 1351 ms'));
   assert.ok(line.includes('6.26 tok/s'));
   assert.ok(line.includes('(Gemma 3 4B)'));
+  const qwen = benchmarkLine({
+    modelId: 'qwen3-1.7b-q4km', loadMs: 900, ttftMs: 400, tokens: 50,
+    elapsedMs: 5000, tokensPerSecond: 10, contextTokens: 2048, threads: 4, at: 0,
+  });
+  assert.ok(qwen.includes('(Qwen3 1.7B)'));
+  assert.ok(qwen.includes('load 0.9s'));
+});
+
+test('low-RAM preselect aligns with the native Qwen floor (3400 MB)', () => {
+  const ids = ['gemma3-4b-q4km', 'qwen3-1.7b-q4km', 'gemma3-1b-q4km'];
+  assert.equal(lowRamPreselect(3700, ids), 'qwen3-1.7b-q4km'); // marketed 4 GB class
+  assert.equal(lowRamPreselect(3400, ids), 'qwen3-1.7b-q4km');
+  assert.equal(lowRamPreselect(3399, ids), 'gemma3-1b-q4km');
+  assert.equal(lowRamPreselect(undefined, ids), 'gemma3-1b-q4km');
+  assert.equal(lowRamPreselect(3700, ['gemma3-4b-q4km']), null);
+  assert.equal(lowRamPreselect(2500, ids), 'gemma3-1b-q4km');
+  assert.equal(lowRamPreselect(2499, ids), null); // native refuses even the 1B
+  assert.equal(lowRamPreselect(1900, ids), null);
+  for (const invalid of [NaN, Infinity, -Infinity, -1]) assert.equal(lowRamPreselect(invalid, ids), null);
+});
+
+test('low-RAM advice never names a model native would refuse', () => {
+  assert.ok(lowRamAdvice(3700).includes('Qwen3 1.7B or Gemma 1B'));
+  assert.ok(lowRamAdvice(3400).includes('Qwen3 1.7B or Gemma 1B'));
+  const mid = lowRamAdvice(3000);
+  assert.ok(mid.includes('Gemma 1B model is the safer choice'));
+  assert.equal(mid.includes('Qwen3 1.7B or'), false);
+  assert.ok(lowRamAdvice(2500).includes('Gemma 1B'));
+  assert.ok(lowRamAdvice(2499).includes('below every catalogue'));
+  assert.ok(lowRamAdvice(1900).includes('below every catalogue'));
+  assert.equal(lowRamAdvice(12000), '');
+  assert.equal(lowRamAdvice(undefined), '');
+  for (const invalid of [NaN, Infinity, -Infinity, -1]) assert.equal(lowRamAdvice(invalid), '');
 });
 
 // Private generated text must never reach a network or default voice:
@@ -220,6 +263,8 @@ test('actual Desk voice route verifies local first and never falls back from inv
   try {
   assert.deepEqual(await run(status([model('gemma3-4b-q4km',true,false)])),['local:gemma3-4b-q4km']);
   assert.deepEqual(await run({...status([model('gemma3-4b-q4km',true,true),model('gemma3-1b-q4km',true,false)]),totalMemMb:3000}),['local:gemma3-1b-q4km']);
+  assert.deepEqual(await run({...status([model('qwen3-1.7b-q4km',true,false)]),totalMemMb:3400}),['local:qwen3-1.7b-q4km']);
+  assert.deepEqual(await run({...status([model('qwen3-1.7b-q4km',true,false)]),totalMemMb:3399}),[]);
   assert.deepEqual(await run(null),[]);
   assert.deepEqual(await run({...status([model('gemma3-4b-q4km',false,false)]),available:false}),[]);
   assert.deepEqual(await run({...status([model('gemma3-4b-q4km',false,false)]),totalMemMb:2000}),[]);
@@ -240,4 +285,67 @@ test('actual Desk voice route verifies local first and never falls back from inv
   assert.deepEqual(await run({...empty,totalMemMb:0}),['pc']);
   assert.deepEqual(await run(empty),['pc']);
   } finally { env.restore(); }
+});
+
+test('native RAM floor and verification agree for all three model choices', () => {
+  const models = [
+    model('gemma3-4b-q4km', true, true),
+    model('qwen3-1.7b-q4km', true, true),
+    model('gemma3-1b-q4km', true, true)
+  ];
+  for (const [ram, expected] of [[2499, null], [2500, models[2].id], [3399, models[2].id],
+    [3400, models[1].id], [4999, models[1].id], [5000, models[0].id]] as const) {
+    const current = {...status(models),totalMemMb:ram};
+    assert.equal(readyBrainModel(current)?.id ?? null, expected);
+    assert.equal(brainAskModel(current)?.id ?? null, expected);
+  }
+  for (const invalid of [NaN, Infinity, -Infinity, -1]) {
+    const current = {...status(models),totalMemMb:invalid};
+    assert.ok(models.every(m => !modelFitsPhone(current,m)));
+    assert.equal(readyBrainModel(current), null);
+    assert.equal(brainAskModel(current), null);
+  }
+  const qwen = {...status([model(models[1].id,true,false)]),totalMemMb:3400};
+  assert.equal(readyBrainModel(qwen),null);
+  assert.equal(brainAskModel(qwen)?.id,models[1].id);
+  assert.equal(brainCanUsePcFallback(qwen),false);
+  assert.equal(brainAskModel({...qwen,totalMemMb:3399}),null);
+});
+
+test('actual phone panel does not present another model as the selected one', () => {
+  const source=readFileSync(new URL('../../android/web/main.ts',import.meta.url),'utf8');
+  const code=source.slice(source.indexOf('function refreshBrainPanel('),source.indexOf('const brainDownloadBtn='));
+  const qwen=model('qwen3-1.7b-q4km',true,false), gemma=model('gemma3-1b-q4km',true,true);
+  let current={...status([qwen,gemma]),totalMemMb:3400};
+  const output={textContent:''}, download={disabled:false}, remove={disabled:false};
+  const modelSelect={value:qwen.id,replaceChildren(...options:{value:string}[]){this.value=options[0]?.value??'';},set selectedIndex(n:number){if(n===-1)this.value='';}};
+  const refresh=new Function('brainStatus','brainAskModel','modelFitsPhone','lowRamPreselect','lowRamAdvice','benchmarkLine',
+    'brainModelSelect','brainStatusText','brainDownloadBtn','brainDeleteBtn','brainBenchmarkText','h',
+    'let busy=false,brainBusy=false,brainModelChosen=true,brainPoll;'+stripTypeScriptTypes(code)+'return refreshBrainPanel;')(
+    ()=>current,brainAskModel,modelFitsPhone,lowRamPreselect,lowRamAdvice,benchmarkLine,modelSelect,output,download,remove,{},(_tag:string,attrs:unknown)=>attrs);
+  refresh(); assert.match(output.textContent,/Awaiting verification: qwen3/); assert.equal(download.disabled,false);
+  current={...current,totalMemMb:3399}; refresh(); assert.match(output.textContent,/Selected model is not usable/); assert.equal(download.disabled,true);
+  current={...status([gemma]),totalMemMb:3399}; refresh(); assert.equal(modelSelect.value,''); assert.match(output.textContent,/Selected model is not usable/);
+  modelSelect.value=gemma.id; refresh(); assert.match(output.textContent,/Ready offline: gemma3/);
+});
+
+test('actual download control only calls a fitting model and requires verified receipt for Ready', async () => {
+  const source=readFileSync(new URL('../../android/web/main.ts',import.meta.url),'utf8');
+  const code=source.slice(source.indexOf('const brainDownloadBtn='),source.indexOf('const brainStopBtn='));
+  const qwen=model('qwen3-1.7b-q4km',false,false);
+  let current={...status([qwen]),totalMemMb:3399}, receipt=current;
+  let calls=0;
+  const progress={textContent:''}, notices:string[]=[];
+  const control=new Function('brainModelSelect','brainStatus','modelFitsPhone','refreshBrainPanel','brainProgressText','brainDownload','notify','button',
+    'let brainBusy=false;'+stripTypeScriptTypes(code)+'return brainDownloadBtn;')(
+    {value:qwen.id},()=>current,modelFitsPhone,()=>{},progress,async()=>{calls++;return receipt;},(s:string)=>notices.push(s),
+    (_label:string,click:()=>void)=>({click,disabled:false}));
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  control.click();await settle();assert.equal(calls,0);
+  current={...current,totalMemMb:3400};receipt={...current,models:[{...qwen,downloaded:true}]};
+  control.click();await settle();assert.equal(calls,1);assert.match(progress.textContent,/not confirmed ready/);
+  receipt={...current,models:[model('gemma3-1b-q4km',true,true)]};
+  control.click();await settle();assert.equal(calls,2);assert.match(progress.textContent,/not confirmed ready/);
+  receipt={...current,models:[{...qwen,downloaded:true,verified:true}]};
+  control.click();await settle();assert.equal(calls,3);assert.match(progress.textContent,/SHA-256 verified/);
 });
