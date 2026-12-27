@@ -68,11 +68,11 @@ for filename in sys.argv[1:]:
         if 'AndroidManifest.xml' not in names:
             raise SystemExit(f'Missing AndroidManifest.xml in {filename}')
         bundle = apk.read('assets/web/main.js').decode('utf-8', errors='replace')
-        for needle in ('Phone brain (offline AI)', 'Hugging Face', 'Gemma Terms of Use'):
+        for needle in ('Phone brain (offline AI)', 'Hugging Face', 'Gemma Terms of Use', 'Qwen3', 'Apache-2.0'):
             if needle not in bundle:
                 raise SystemExit(f'Packaged web bundle is stale or missing disclosure: {needle}')
         licence = apk.read('assets/web/THIRD-PARTY-PHONE-BRAIN-LICENSES.txt').decode('utf-8', errors='replace')
-        for needle in ('llama-android', 'Gemma Terms of Use', 'bartowski', 'ai.google.dev/gemma/terms'):
+        for needle in ('llama-android', 'Gemma Terms of Use', 'bartowski', 'ai.google.dev/gemma/terms', 'Qwen_Qwen3-1.7B-GGUF', 'Apache License 2.0'):
             if needle not in licence:
                 raise SystemExit(f'Phone-brain licence file is missing: {needle}')
         so_count = verify_alignment(filename)
