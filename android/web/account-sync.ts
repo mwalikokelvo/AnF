@@ -117,6 +117,26 @@ export async function decryptRecord(masterKeyBytes, namespace, record) {
   return JSON.parse(decoder.decode(plaintext));
 }
 
+/**
+ * Raw-byte variants for reset re-encryption: plaintext bytes are
+ * preserved exactly, whatever JSON shape another app wrote.
+ */
+async function decryptRecordRaw(masterKeyBytes, namespace, record) {
+  const key = await importAesKey(masterKeyBytes);
+  const plaintext = await subtle().decrypt(
+    { name: 'AES-GCM', iv: base64ToBytes(record.iv), additionalData: encoder.encode(namespace + '/' + record.id) },
+    key, base64ToBytes(record.ciphertext));
+  return new Uint8Array(plaintext);
+}
+
+async function encryptRecordRaw(masterKeyBytes, namespace, id, plaintextBytes) {
+  const iv = randomBytes(12);
+  const key = await importAesKey(masterKeyBytes);
+  const ciphertext = await subtle().encrypt(
+    { name: 'AES-GCM', iv, additionalData: encoder.encode(namespace + '/' + id) }, key, plaintextBytes);
+  return { iv: bytesToBase64(iv), ciphertext: bytesToBase64(new Uint8Array(ciphertext)) };
+}
+
 // --- recovery key ---------------------------------------------------------
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -388,12 +408,16 @@ export class AccountClient {
   }
 
   /**
-   * Password reset with the recovery key. The master key is derived from the
-   * password, so a new password means a new master key: every namespace is
-   * downloaded, decrypted with the recovered old key, re-encrypted under the
-   * new key and uploaded before the new credentials are committed. Do not
-   * close the app mid-reset; if the final step fails it can be retried with
-   * the same recovery key.
+   * Password reset with the recovery key, atomic. The master key is
+   * derived from the password, so a new password means a new master
+   * key: every namespace is downloaded, decrypted with the recovered
+   * old key and re-encrypted under the new key LOCALLY, then the
+   * re-encrypted records and the new credentials are sent in ONE
+   * reset commit. The server swaps both in a single transaction, so
+   * closing the app or failing anywhere mid-reset leaves the old
+   * credentials and old-key records intact together — never a mix.
+   * If records changed during the reset the server refuses (409,
+   * nothing changed) and this retries from a fresh download.
    */
   async resetPassword(email, recoveryKeyText, newPassword, deviceName, onProgress) {
     const recoveryKeyBytes = parseRecoveryKey(recoveryKeyText);
@@ -406,33 +430,45 @@ export class AccountClient {
     this.adoptSession(start, email, oldMaster);
     const newSalt = bytesToBase64(randomBytes(16));
     const newMaster = await deriveMasterKey(newPassword, newSalt);
-    for (const namespace of NAMESPACES) {
-      if (onProgress) onProgress(namespace);
-      const data = await this.request('/api/sync/' + namespace, { auth: true });
-      const records = Array.isArray(data.records) ? data.records : [];
-      if (!records.length) continue;
-      const rewritten = [];
-      for (const record of records) {
-        const value = record.tombstone ? null : await decryptRecord(oldMaster, namespace, record);
-        const sealed = await encryptRecord(newMaster, namespace, record.id, value);
-        rewritten.push({
-          ...record, ...sealed,
-          vv: { ...record.vv, [this.deviceId]: ((record.vv && record.vv[this.deviceId]) || 0) + 1 },
-          updatedAt: Date.now(), deviceId: this.deviceId,
-        });
-      }
-      await this.request('/api/sync/' + namespace, { method: 'PUT', auth: true, body: { records: rewritten } });
-    }
     const wrappedKey = await wrapMasterKey(newMaster, recoveryKeyBytes, newSalt);
-    const done = await this.request('/api/account/reset', {
-      method: 'POST',
-      body: {
-        email, recoveryProof: proof, deviceName,
-        salt: newSalt, wrappedKey, authProof: await authProof(newMaster),
-      },
-    });
-    this.adoptSession(done, email, newMaster);
-    return { deviceId: this.deviceId };
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const records = {};
+      for (const namespace of NAMESPACES) {
+        if (onProgress) onProgress(namespace);
+        const data = await this.request('/api/sync/' + namespace, { auth: true });
+        const held = Array.isArray(data.records) ? data.records : [];
+        records[namespace] = [];
+        for (const record of held) {
+          const plaintext = await decryptRecordRaw(oldMaster, namespace, record);
+          const sealed = await encryptRecordRaw(newMaster, namespace, record.id, plaintext);
+          records[namespace].push({
+            ...record, ...sealed,
+            vv: { ...record.vv, [this.deviceId]: ((record.vv && record.vv[this.deviceId]) || 0) + 1 },
+            updatedAt: Date.now(), deviceId: this.deviceId,
+          });
+        }
+      }
+      try {
+        const done = await this.request('/api/account/reset', {
+          method: 'POST',
+          body: {
+            email, recoveryProof: proof, deviceName,
+            salt: newSalt, wrappedKey, authProof: await authProof(newMaster),
+            records,
+          },
+        });
+        this.adoptSession(done, email, newMaster);
+        return { deviceId: this.deviceId, recordsReencrypted: done.recordsReencrypted };
+      } catch (error) {
+        lastError = error;
+        if (!error || error.status !== 409) throw error;
+        // Records changed mid-reset; server changed nothing. Retry
+        // from a fresh download (session from the first call is
+        // still valid because the commit never happened).
+      }
+    }
+    throw lastError || new Error('Password reset could not be completed; nothing was changed.');
   }
 }
 
@@ -841,7 +877,7 @@ export function accountSyncPanel(options) {
   const resetButton = el('button', { type: 'button', text: 'Reset password with recovery key' });
   resetButton.addEventListener('click', () => void guard(async () => {
     newClient();
-    say('Resetting: re-encrypting every namespace under the new password. Do not close the app…');
+    say('Resetting: re-encrypting every namespace under the new password…');
     await client.resetPassword(emailInput.value.trim(), resetRecoveryInput.value, resetPasswordInput.value,
       deviceInput.value.trim() || 'This device',
       ns => { status.textContent = 'Re-encrypting "' + ns + '" under the new password…'; });
@@ -862,7 +898,7 @@ export function accountSyncPanel(options) {
     passkeyNote,
     el('details', {},
       el('summary', { text: 'Forgot your password?' }),
-      el('p', { text: 'Use the recovery key you saved when the account was created. Reset re-encrypts all synced data under the new password.' }),
+      el('p', { text: 'Use the recovery key you saved when the account was created. Reset re-encrypts all synced data under the new password in one step; if anything fails, nothing changes.' }),
       el('label', { text: 'Recovery key ' }, resetRecoveryInput),
       el('label', { text: 'New password ' }, resetPasswordInput),
       resetButton),

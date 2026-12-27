@@ -9,6 +9,7 @@ const { mergeRecordSets, NAMESPACES } = require(process.argv[2]);
 function makeMockServer() {
   const accounts = new Map(); // email -> {salt, authProof, recoveryProof, wrappedKey, devices:Map, records:{ns:Map}}
   const sessions = new Map(); // token -> {email, deviceId}
+  const serverState = { failNextResetCommit: false };
   let counter = 0;
   const nextId = prefix => prefix + '-' + (++counter);
 
@@ -66,10 +67,35 @@ function makeMockServer() {
       const account = accounts.get(body.email);
       if (!account || account.recoveryProof !== body.recoveryProof) return reply(401, { error: 'Recovery key is incorrect.' });
       if (body.salt && body.authProof && body.wrappedKey) {
+        // Atomic commit (mirrors the real server): re-encrypted
+        // records for EVERY namespace ride in the same request and
+        // must match the held set exactly, or nothing changes. A
+        // credentials-only commit with records held fails closed.
+        if (serverState.failNextResetCommit) {
+          serverState.failNextResetCommit = false;
+          return reply(500, { error: 'Simulated crash mid-commit.' });
+        }
+        const held = NAMESPACES.reduce((n, ns) => n + account.records[ns].size, 0);
+        if (!body.records) {
+          if (held) return reply(409, { error: 'Reset must include re-encrypted records; nothing was changed.' });
+        } else {
+          if (Object.keys(body.records).sort().join() !== [...NAMESPACES].sort().join()) {
+            return reply(400, { error: 'Reset records must cover every namespace.' });
+          }
+          for (const ns of NAMESPACES) {
+            const ids = body.records[ns].map(r => r.id).sort().join();
+            if (ids !== [...account.records[ns].keys()].sort().join()) {
+              return reply(409, { error: 'Records changed during reset; nothing was changed.' });
+            }
+          }
+          for (const ns of NAMESPACES) {
+            account.records[ns] = new Map(body.records[ns].map(r => [r.id, r]));
+          }
+        }
         account.salt = body.salt;
         account.authProof = body.authProof;
         account.wrappedKey = body.wrappedKey;
-        return reply(200, issueSession(account, body.email, body.deviceName));
+        return reply(200, { ...issueSession(account, body.email, body.deviceName), recordsReencrypted: held });
       }
       return reply(200, { ...issueSession(account, body.email, body.deviceName), wrappedKey: account.wrappedKey, salt: account.salt });
     }
@@ -129,7 +155,7 @@ function makeMockServer() {
     return reply(404, { error: 'Not found: ' + path });
   }
 
-  return { fetchFn, accounts, sessions };
+  return { fetchFn, accounts, sessions, serverState };
 }
 
 (async () => {
@@ -326,8 +352,34 @@ console.log('wrong-password login rejected, fake salt for unknown email: ok');
 
 // --- password reset with recovery key re-encrypts --------------------------
 {
+  // A record in ANOTHER app's namespace must ride the same atomic
+  // commit (reset from this app re-encrypts every namespace).
+  const accountBefore = server.accounts.get(email);
+  const oldMaster = await deriveMasterKey(password, accountBefore.salt);
+  const otherSealed = await encryptRecord(oldMaster, 'spanish', 'store:points', { total: 7 });
+  accountBefore.records.spanish.set('store:points', {
+    id: 'store:points', vv: { 'device-x': 1 }, updatedAt: 1000,
+    tombstone: false, deviceId: 'device-x', ...otherSealed,
+  });
+  const otherCipherBefore = accountBefore.records.spanish.get('store:points').ciphertext;
   const clientD = new AccountClient({ server: 'https://sync.example.test', fetchFn });
-  await clientD.resetPassword(email, recoveryKey, 'a-brand-new-password', 'Device D');
+  // Simulated crash mid-commit: old credentials + records intact.
+  server.serverState.failNextResetCommit = true;
+  await assert.rejects(
+    () => clientD.resetPassword(email, recoveryKey, 'a-brand-new-password', 'Device D'),
+    /Simulated crash/);
+  assert.equal(server.accounts.get(email).records.spanish.get('store:points').ciphertext,
+    otherCipherBefore, 'failed commit leaves records untouched');
+  const stillOld = new AccountClient({ server: 'https://sync.example.test', fetchFn });
+  await stillOld.login(email, password, 'Still old password');
+  const resetOut = await clientD.resetPassword(email, recoveryKey, 'a-brand-new-password', 'Device D');
+  assert.ok(resetOut.recordsReencrypted >= 3, 'commit carried every namespace');
+  const newMaster = await deriveMasterKey('a-brand-new-password', server.accounts.get(email).salt);
+  const otherAfter = server.accounts.get(email).records.spanish.get('store:points');
+  assert.notEqual(otherAfter.ciphertext, otherCipherBefore);
+  assert.deepEqual(await decryptRecord(newMaster, 'spanish', otherAfter), { total: 7 },
+    'other-namespace record decrypts under the new password');
+  await assert.rejects(() => decryptRecord(oldMaster, 'spanish', otherAfter));
   const engineD = new SyncEngine({ client: clientD, namespace: NS, storage: defaultStorage(), now });
   await engineD.sync();
   assert.deepEqual((await engineD.decrypted()).settings, { theme: 'system' },
