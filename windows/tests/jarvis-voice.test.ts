@@ -698,4 +698,15 @@ describe('Kevo liked song voice commands', () => {
     assert.strictEqual(res.actionName, "battery_charging");
     assert.ok(res.speechReply);
   });
+
+  it("lists a short set of capabilities on what can you do", async () => {
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+    });
+    const res = await agent.processVoiceInput("what can you do");
+    assert.ok(res.handled);
+    assert.strictEqual(res.actionName, "help");
+    assert.ok(res.speechReply.includes("I can"));
+    assert.ok(res.speechReply.length < 300);
+  });
 });

@@ -6,6 +6,7 @@
 
 import { appendJarvisTurn, clearJarvisHistory, getJarvisHistory, rememberFact, listFacts, deleteFact, clearFacts, type JarvisTurn } from './jarvis-memory';
 import type { KevoActionStatus } from './kevo-actions';
+import { getAllActions } from './kevo-actions';
 import { recordCorrection } from '../../eval-case-store';
 import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFetch } from './kevo-online';
 import { fetchJoke, isJokeRequest } from './kevo-joke';
@@ -637,7 +638,8 @@ export class JarvisVoiceAgent {
     if (/^(help|(\S+ ){0,2}what (else )?can (you|i) (do|say|ask)|what do you do)$/.test(lower)
       // "Which task can you do?", "what kind of things can you help me with", "what are you able to do"
       || /^(\S+ ){0,2}(what|which)( \S+){0,3} (can|could) you (do|handle|help( me)?( with)?)( for me)?$|^what are you (able to do|capable of|good at)$/.test(lower)) {
-      return done('help', 'I can open apps and places in AnF, play or pause music, change the volume, search your notes or the web, take a note, set a timer, do sums, tell the time and date, check the weather, read the news headlines, suggest music like the track playing, tell a joke or a fact, roll dice, and answer questions.');
+      const actions = getAllActions().slice(0, 10).map(a => a.name.replace(/_/g, ' ')).join(', ');
+      return done('help', `I can ${actions}, and more. Ask me to open apps, play music, set timers, check the weather, take notes, or answer questions.`);
     }
 
     // Questions about hearing it: the answer is how the microphone works, which the AI does not know.
