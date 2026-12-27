@@ -134,13 +134,19 @@ export async function runUpdateCheck(
 
 export type AndroidUpdate = {offer: UpdateOffer; assetUrl: string; pageUrl: string};
 
-const strictTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const strictTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?$/;
 
 /** The newest contract release carrying the exact Android APK, or null.
  *  AnF publishes plain vX.Y.Z prereleases, so this reads the releases list:
  *  GitHub's /releases/latest excludes prereleases and would never fire.
- *  Anything off contract (draft, prefixed tag, debug/unsigned APK, missing
- *  digest, an address that is not this project's own) is not offered. */
+ *  A preview tag (v0.1.67-christmas-preview.2: one suffix identifier is
+ *  exactly "preview") is offered, labelled with its full name, only to
+ *  installs older than its base version — a preview install reports the
+ *  plain base, so same-base is silent and never loops, and the plain
+ *  release of that base still pops after a skipped preview.
+ *  Anything off contract (draft, prefixed or non-preview-suffixed tag,
+ *  debug/unsigned APK, missing digest, an address that is not this
+ *  project's own) is not offered. */
 export function pickAndroidRelease(releases: unknown, current: string): AndroidUpdate | null {
   if (!Array.isArray(releases)) return null;
   let best: AndroidUpdate | null = null;
@@ -148,12 +154,15 @@ export function pickAndroidRelease(releases: unknown, current: string): AndroidU
     if (!release || release.draft !== false || typeof release.tag_name !== 'string') continue;
     const match = strictTag.exec(release.tag_name);
     if (!match) continue;
-    const version = `${match[1]}.${match[2]}.${match[3]}`;
+    const suffix = match[5];
+    if (suffix && !suffix.split(/[.-]/).includes('preview')) continue;
+    const base = `${match[1]}.${match[2]}.${match[3]}`;
+    const version = suffix ? `${base}-${suffix}` : base;
     const pageUrl = `https://github.com/mwalikokelvo/AnF/releases/tag/v${version}`;
     if (release.html_url !== pageUrl) continue;
     if ((compareVersions(version, current) ?? 0) <= 0) continue;
     if (best && (compareVersions(version, best.offer.latest) ?? 0) <= 0) continue;
-    const name = `AnF-Android-${version}.apk`;
+    const name = `AnF-Android-${base}.apk`;
     const assetUrl = `https://github.com/mwalikokelvo/AnF/releases/download/v${version}/${name}`;
     const assets = Array.isArray(release.assets) ? release.assets as Record<string, unknown>[] : [];
     const asset = assets.find(a => a?.name === name);

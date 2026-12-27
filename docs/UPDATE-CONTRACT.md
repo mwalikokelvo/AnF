@@ -27,13 +27,21 @@ the workflow, is the fix that keeps that from recurring silently.
    carries the size; progress is labelled indeterminate until real bytes are
    measured — never a fake percentage); opening the installer is its own
    tap after verification. The app never runs what it downloaded.
-3. **Tag is exactly `vX.Y.Z`** — three numeric parts, no prefix, no suffix, no
-   leading zeros. Drafts are never offered. Prefixed tags (`kevo-test-v*` and
-   any legacy shape) are never offered, whatever their numbers say. A preview
-   prerelease may carry a suffix (`v0.1.67-christmas-preview`, published by
-   the same workflow with base-version asset names so the proper tag is not
-   burned); it is likewise never offered — only plain `vX.Y.Z` is the update
-   channel.
+3. **Tag is `vX.Y.Z`, or a preview of it** — three numeric parts, no prefix,
+   no leading zeros. Drafts are never offered. Prefixed tags (`kevo-test-v*`
+   and any legacy shape) and non-preview suffixes (`-beta`) are never
+   offered, whatever their numbers say. A preview prerelease carries a
+   suffix with a `preview` identifier (`v0.1.67-christmas-preview.2`,
+   published by the same workflow with base-version asset names so the
+   proper tag is not burned) and **is** offered, labelled with its full
+   preview name, to installs older than its base version — the newest
+   preview wins (`preview.2` over `preview`), and the plain release of a
+   base always beats a preview of it. An installed preview reports the
+   plain base version, so same-base is silent and never loops; skipping a
+   preview does not skip the plain release of its base. (Until Dec 26, 2026
+   previews were invisible to the checker, so the newest publishes could
+   never be detected — the user's "did the update detection really work?"
+   was answered no for previews, yes for plain releases.)
 4. **Prerelease policy is stated per app**, below, and follows what the
    workflow actually publishes. Changing publishing semantics is the user's
    call, never a side effect of a checker fix.
@@ -85,8 +93,9 @@ yet (above).
 - Workflow: `gh release create "$TAG" … --prerelease`, where `$TAG` is
   `v<version>` from the check job. So for AnF a strict `vX.Y.Z`
   **prerelease is the release channel** and is accepted; a preview version
-  (`0.1.67-christmas-preview`) publishes under its full preview tag instead
-  and stays invisible to the checker. If the
+  (`0.1.67-christmas-preview.2`) publishes under its full preview tag with
+  base-version asset names and is offered, labelled preview, to installs
+  older than the base version (rule 3). If the
   user would rather drop `--prerelease`, that is one line in the workflow, one
   line here, and the contract test updated in the same PR — flagged, not
   decided here.
@@ -116,7 +125,7 @@ yet (above).
   (panel + desktop popup wiring), `windows/src/workspace/update-popup.ts`
   (shared popup, semver, skip/snooze persistence, Android pick) and
   `android/web/main.ts` (Android check; the Java bridge opens only the exact
-  contract APK address).
+  contract APK address, preview tags included).
   The download command re-asks GitHub and proceeds only if the contract pick is
   still exactly the file, size and digest the user saw, so no address is ever
   taken on the front end's word; "Open installer" can open only the file

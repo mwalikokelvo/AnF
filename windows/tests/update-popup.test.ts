@@ -92,6 +92,44 @@ test('Android pick: exact contract APK from the prerelease channel', () => {
   ]) assert.equal(pickAndroidRelease([bad], '0.1.67'), null, JSON.stringify(bad.tag_name));
 });
 
+test('Android pick: preview channel seen, labelled, never loops', () => {
+  // Live shape Dec 25 2026: previews of 0.1.67 (base-version APK name, full
+  // preview tag in the address) over plain v0.1.66.
+  const preview = (full: string) => ({
+    tag_name: `v${full}`, draft: false, prerelease: true,
+    html_url: `https://github.com/mwalikokelvo/AnF/releases/tag/v${full}`,
+    published_at: '2026-12-25T08:49:34Z', body: 'Preview.',
+    assets: [{
+      name: 'AnF-Android-0.1.67.apk', size: 14_365_717, state: 'uploaded', digest,
+      browser_download_url: `https://github.com/mwalikokelvo/AnF/releases/download/v${full}/AnF-Android-0.1.67.apk`,
+    }],
+  });
+  const list = [preview('0.1.67-christmas-preview'), preview('0.1.67-christmas-preview.2'), androidRelease('0.1.66')];
+  const pick = pickAndroidRelease(list, '0.1.66');
+  assert.equal(pick?.offer.latest, '0.1.67-christmas-preview.2', 'newest preview wins');
+  assert.equal(pick?.assetUrl,
+    'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.67-christmas-preview.2/AnF-Android-0.1.67.apk');
+  assert.equal(pickAndroidRelease(list, '0.1.67'), null, 'preview install reports the base: silent, no loop');
+  assert.equal(pickAndroidRelease(list, '0.1.68'), null, 'newer local is never offered an older preview');
+  // Plain release of the same base beats its previews.
+  assert.equal(pickAndroidRelease([androidRelease('0.1.67'), ...list], '0.1.66')?.offer.latest, '0.1.67');
+  // Non-preview suffixes stay off contract.
+  assert.equal(pickAndroidRelease([preview('0.1.68-beta')], '0.1.67'), null);
+  assert.equal(pickAndroidRelease([preview('0.1.68-notpreview')], '0.1.67'), null);
+  assert.equal(pickAndroidRelease([preview('0.1.68-christmas-preview-')], '0.1.67'), null, 'trailing hyphen');
+  assert.equal(pickAndroidRelease([preview('0.1.68-christmas-preview..2')], '0.1.67'), null, 'empty identifier');
+});
+
+test('skipping a preview does not skip the plain release of its base', () => {
+  const storage = memory();
+  savePrefs({ skipped: '0.1.67-christmas-preview.2' }, storage);
+  const prefs = loadPrefs(storage);
+  assert.equal(shouldShowUpdate(offer('0.1.67-christmas-preview.2', '0.1.66'), prefs, 0), false);
+  assert.equal(shouldShowUpdate(offer('0.1.67', '0.1.66'), prefs, 0), true, 'plain release still pops');
+  assert.equal(shouldShowUpdate(offer('0.1.67-christmas-preview.2', '0.1.67'), {}, 0), false,
+    'same-base preview never pops over the base install');
+});
+
 test('release notes are truncated plain text, never HTML', () => {
   assert.equal(truncateNotes('  hello  '), 'hello');
   assert.equal(truncateNotes('x'.repeat(2000)).length, 1201);

@@ -195,8 +195,10 @@ public class MainActivity extends Activity {
     });}
     @JavascriptInterface public void openUpdate(String url){
       // Auto-update popup: only this project's exact contract APK address may
-      // be opened, and the version in the path must be the version in the name.
-      if(url==null||!url.matches("https://github\\.com/mwalikokelvo/AnF/releases/download/v([0-9]+\\.[0-9]+\\.[0-9]+)/AnF-Android-\\1\\.apk"))return;
+      // be opened, and the base version in the path must be the version in the
+      // name. A preview tag (v0.1.67-christmas-preview.2) carries base-version
+      // asset names; only suffixes with a "preview" identifier are allowed.
+      if(url==null||!url.matches("https://github\\.com/mwalikokelvo/AnF/releases/download/v([0-9]+\\.[0-9]+\\.[0-9]+)(-(?:[0-9A-Za-z]+-)*preview(?:[.-][0-9A-Za-z]+)*)?/AnF-Android-\\1\\.apk"))return;
       runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to download the update.");}});
     }
     @JavascriptInterface public void openSpotify(){runOnUiThread(()->{

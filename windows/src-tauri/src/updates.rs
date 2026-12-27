@@ -44,9 +44,61 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     if parts.next().is_some() { None } else { Some(version) }
 }
 
-/// The contract tag, exactly: `vX.Y.Z`. `kevo-test-v*`, `windows-v*` and every other prefixed or
-/// suffixed shape is not a release channel, whatever its numbers say.
-fn tag_version(tag: &str) -> Option<(u64, u64, u64)> { parse_version(tag.strip_prefix('v')?) }
+/// The contract tag: `vX.Y.Z`, or a preview of it, `vX.Y.Z-<suffix>` where one
+/// suffix identifier is exactly `preview` (`v0.1.67-christmas-preview.2`).
+/// `kevo-test-v*`, `windows-v*`, `-beta` and every other prefixed or suffixed
+/// shape is not a release channel, whatever its numbers say. A preview is
+/// offered only when its base version is newer than the installed one: an
+/// installed preview reports the plain base version, so same-base is silent
+/// and can never loop, and a plain release of that base still pops after it.
+fn parse_tag(tag: &str) -> Option<((u64, u64, u64), Option<String>)> {
+    let rest = tag.strip_prefix('v')?;
+    let (core, suffix) = match rest.split_once('-') {
+        Some((core, suffix)) => (core, Some(suffix)),
+        None => (rest, None),
+    };
+    let version = parse_version(core)?;
+    if let Some(suffix) = suffix {
+        let ids: Vec<&str> = suffix.split(['.', '-']).collect();
+        if ids.iter().any(|id| id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric())) {
+            return None;
+        }
+        if !ids.contains(&"preview") { return None; }
+    }
+    Some((version, suffix.map(str::to_string)))
+}
+
+/// Semver prerelease order between two suffixes of the same base version:
+/// no suffix (the plain release) beats any preview, and
+/// `christmas-preview` is older than `christmas-preview.2`.
+fn cmp_suffix(a: Option<&str>, b: Option<&str>) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(a), Some(b)) => {
+            let (a, b): (Vec<&str>, Vec<&str>) = (a.split('.').collect(), b.split('.').collect());
+            for i in 0..a.len().max(b.len()) {
+                let (x, y) = match (a.get(i), b.get(i)) {
+                    (None, Some(_)) => return Ordering::Less,
+                    (Some(_), None) => return Ordering::Greater,
+                    (Some(x), Some(y)) => (*x, *y),
+                    (None, None) => unreachable!(),
+                };
+                if x == y { continue; }
+                let (xn, yn) = (x.bytes().all(|c| c.is_ascii_digit()), y.bytes().all(|c| c.is_ascii_digit()));
+                return match (xn, yn) {
+                    (true, true) => { let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0')); x.len().cmp(&y.len()).then_with(|| x.cmp(y)) }
+                    (true, false) => Ordering::Less, // numeric sorts before alphanumeric
+                    (false, true) => Ordering::Greater,
+                    (false, false) => x.cmp(y),
+                };
+            }
+            Ordering::Equal
+        }
+    }
+}
 
 fn version_text((a, b, c): (u64, u64, u64)) -> String { format!("{a}.{b}.{c}") }
 
@@ -76,13 +128,15 @@ fn parse_digest(digest: &Value) -> Option<String> {
 /// This machine's asset from a release, or None (page-only) if anything at all is off contract:
 /// wrong OS/arch, missing file, not fully uploaded, empty, unusable digest, or a download address
 /// that is not exactly this project's own address for that tag and file.
-fn pick_asset(release: &Value, version: &str, os: &str, arch: &str) -> Option<UpdateAsset> {
+fn pick_asset(release: &Value, version: &str, tag: &str, os: &str, arch: &str) -> Option<UpdateAsset> {
+    // The file is named for the base version; a preview's download address
+    // carries the full preview tag (`.../download/v0.1.67-christmas-preview.2/AnF-...-0.1.67-...`).
     let name = asset_name(os, arch, version)?;
     let asset = release["assets"].as_array()?.iter().find(|a| a["name"].as_str() == Some(name.as_str()))?;
     if asset["state"].as_str() != Some("uploaded") { return None; }
     let size = asset["size"].as_u64().filter(|s| *s > 0)?;
     let digest = parse_digest(&asset["digest"])?;
-    let url = format!("{DOWNLOAD_PREFIX}v{version}/{name}");
+    let url = format!("{DOWNLOAD_PREFIX}{tag}/{name}");
     if asset["browser_download_url"].as_str() != Some(url.as_str()) { return None; }
     Some(UpdateAsset { name, size, digest, url })
 }
@@ -94,38 +148,47 @@ fn parse_list(body: &str) -> Result<Vec<Value>, String> {
 /// The newest contract release among `releases`, compared with `current`.
 /// Drafts are never offered. A strict `vX.Y.Z` prerelease IS AnF's release channel, because the
 /// workflow publishes `--prerelease` — dropping that flag is the user's call, not this code's.
+/// A `vX.Y.Z-...preview...` prerelease is offered the same way when its base
+/// version is newer than the installed one, labelled with its full preview
+/// name; the plain release of a base always beats a preview of it.
 fn pick_latest(releases: &[Value], current: &str, os: &str, arch: &str) -> Result<UpdateInfo, String> {
     let have = parse_version(current).ok_or("This app's version number is not recognised.")?;
-    let mut found: Vec<((u64, u64, u64), String, &Value)> = Vec::new();
+    let mut found: Vec<((u64, u64, u64), Option<String>, String, &Value)> = Vec::new();
     for r in releases {
         // Explicitly not a draft: a missing or mistyped field is off contract, not a release.
         if r["draft"] != false { continue; }
         let (Some(tag), Some(url)) = (r["tag_name"].as_str(), r["html_url"].as_str()) else { continue };
-        let Some(version) = tag_version(tag) else { continue };
+        let Some((version, suffix)) = parse_tag(tag) else { continue };
         // The page address must be this project's own release page for exactly this tag.
-        if url != format!("{PAGE_PREFIX}tag/v{}", version_text(version)) { continue; }
-        found.push((version, url.to_string(), r));
+        if url != format!("{PAGE_PREFIX}tag/{tag}") { continue; }
+        found.push((version, suffix, url.to_string(), r));
     }
-    found.sort_by_key(|(v, _, _)| std::cmp::Reverse(*v));
-    found.dedup_by_key(|(v, _, _)| *v);
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| cmp_suffix(b.1.as_deref(), a.1.as_deref())));
+    found.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     let base = UpdateInfo {
         current: current.to_string(), latest: None, url: None, newer: false, ahead: false,
         platform: platform_label(os), asset: None, previous_url: None,
         published_at: None, notes: None,
     };
-    let Some(((version, url, release), rest)) = found.split_first() else { return Ok(base) };
+    let Some(((version, suffix, url, release), rest)) = found.split_first() else { return Ok(base) };
+    // Base-version comparison only: a preview of the installed base is the
+    // same install reporting itself, never an update to itself.
     let newer = *version > have;
+    let latest = match suffix {
+        Some(suffix) => format!("{}-{suffix}", version_text(*version)),
+        None => version_text(*version),
+    };
     Ok(UpdateInfo {
-        latest: Some(version_text(*version)),
+        latest: Some(latest.clone()),
         url: Some(url.clone()),
         newer,
         ahead: *version < have,
         // A file is only ever offered for a genuinely newer version.
-        asset: if newer { pick_asset(release, &version_text(*version), os, arch) } else { None },
+        asset: if newer { pick_asset(release, &version_text(*version), &format!("v{latest}"), os, arch) } else { None },
         // Keep-previous, honestly scoped: the release before the latest stays reachable, and
         // versioned installer names mean the prior file on disk is never overwritten. This is
         // not a promise that downgrading preserves data.
-        previous_url: rest.first().map(|(_, u, _)| u.clone()),
+        previous_url: rest.first().map(|(_, _, u, _)| u.clone()),
         // For the popup: when it was released and what it says, as plain text.
         // Mistyped fields are simply absent, and notes are capped so a huge
         // release body cannot bloat the answer; the front end truncates again
@@ -402,12 +465,15 @@ mod tests {
 
     #[test] fn versions_parse_strictly() {
         assert_eq!(parse_version("0.1.9"), Some((0, 1, 9)));
-        assert_eq!(tag_version("v0.1.66"), Some((0, 1, 66)));
+        assert_eq!(parse_tag("v0.1.66"), Some(((0, 1, 66), None)));
+        assert_eq!(parse_tag("v0.1.67-christmas-preview.2"),
+                   Some(((0, 1, 67), Some("christmas-preview.2".to_string()))));
         for bad in ["", "v1", "1.2", "1.2.3.4", "1.2.x", "1.2.3-beta", "v-1.2.3", "1..3", "0.01.2", "windows-v0.1.21", "v0.1.21 "] {
             assert_eq!(parse_version(bad), None, "{bad}");
         }
-        for bad in ["0.1.66", "windows-v9.0.0", "kevo-test-v0.1.67", "anf-v0.1.20-downloads", "v0.1.66-beta", "V0.1.66"] {
-            assert_eq!(tag_version(bad), None, "{bad}");
+        for bad in ["0.1.66", "windows-v9.0.0", "kevo-test-v0.1.67", "anf-v0.1.20-downloads", "v0.1.66-beta",
+                    "V0.1.66", "v0.1.67-preview..2", "v0.1.67-preview-", "v0.1.67-notpreview", "v0.1.67-preview_x"] {
+            assert_eq!(parse_tag(bad), None, "{bad}");
         }
     }
     #[test] fn the_real_prerelease_channel_is_finally_seen() {
@@ -441,7 +507,7 @@ mod tests {
             release("v9.0.4", &format!("{}?next=https://evil.example", page("v9.0.4")), r#","draft":false,"prerelease":true"#),
             release("v9.0.5", &page("v0.1.66"), r#","draft":false,"prerelease":true"#), // tag and page disagree
             release("v9.0.6-beta", &page("v9.0.6-beta"), r#","draft":false,"prerelease":true"#),
-            release("v9.0.9-christmas-preview", &page("v9.0.9-christmas-preview"), r#","draft":false,"prerelease":true"#), // preview suffix: never offered
+            release("v9.0.9-beta", &page("v9.0.9-beta"), r#","draft":false,"prerelease":true"#), // non-preview suffix: never offered
             release("v9.0.7", &page("v9.0.7"), r#","prerelease":true"#), // no draft field at all
             release("v9.0.8", &page("v9.0.8"), r#","draft":"false","prerelease":true"#), // mistyped draft
             real_v0_1_66(),
@@ -484,9 +550,9 @@ mod tests {
         // in CI, instead of silently on the user's machine.
         let workflow = include_str!("../../../.github/workflows/release.yml");
         // Proper releases publish the plain vX.Y.Z tag below; a preview
-        // suffix (v0.1.67-christmas-preview) publishes under its full tag
-        // with base-version asset names and is never offered by this
-        // checker (see the christmas-preview fixture above).
+        // suffix (v0.1.67-christmas-preview.2) publishes under its full tag
+        // with base-version asset names and is offered, labelled preview,
+        // to installs older than its base version (see the preview fixture).
         assert!(workflow.contains(r#"gh release create "$TAG""#), "publish no longer creates the checked tag");
         assert!(workflow.contains(r#"tag="v$wanted""#), "tag is no longer v<version>");
         assert!(workflow.contains(r#"base="${wanted%%-*}""#), "preview suffix no longer strips to the base version");
@@ -515,6 +581,50 @@ mod tests {
             r#","draft":false,"prerelease":true,"published_at":42,"body":["<b>hi</b>"]"#);
         let info = pick_latest(&list(&[odd]), "0.1.66", "windows", "x86_64").unwrap();
         assert_eq!((info.published_at, info.notes), (None, None));
+    }
+    #[test] fn the_preview_channel_is_seen_and_never_loops() {
+        // The live shape, Dec 25 2026: the newest publishes are previews of
+        // 0.1.67 with base-version asset names, over a plain v0.1.66. An
+        // install older than 0.1.67 must be offered preview.2 (not the older
+        // preview, not 0.1.66); an install already on 0.1.67 — which is what
+        // a preview install reports — must stay silent.
+        let preview_assets = |full: &str| vec![
+            asset_json("AnF-Windows-0.1.67-setup.exe", full, ""),
+            asset_json("AnF-Android-0.1.67.apk", full, ""),
+            asset_json("AnF-Linux-0.1.67-x86_64.AppImage", full, ""),
+        ];
+        let items = list(&[
+            future("0.1.67-christmas-preview", &preview_assets("0.1.67-christmas-preview")),
+            future("0.1.67-christmas-preview.2", &preview_assets("0.1.67-christmas-preview.2")),
+            future("0.1.68-beta", &all_assets("0.1.68")),
+            real_v0_1_66(),
+        ]);
+        let info = pick_latest(&items, "0.1.66", "windows", "x86_64").unwrap();
+        assert!(info.newer && !info.ahead);
+        assert_eq!(info.latest.as_deref(), Some("0.1.67-christmas-preview.2"));
+        assert_eq!(info.url, Some(page("v0.1.67-christmas-preview.2")));
+        let asset = info.asset.expect("the preview installer");
+        assert_eq!(asset.name, "AnF-Windows-0.1.67-setup.exe");
+        assert_eq!(asset.url,
+            "https://github.com/mwalikokelvo/AnF/releases/download/v0.1.67-christmas-preview.2/AnF-Windows-0.1.67-setup.exe");
+        let linux = pick_latest(&items, "0.1.65", "linux", "x86_64").unwrap();
+        assert_eq!(linux.asset.map(|a| a.name).as_deref(), Some("AnF-Linux-0.1.67-x86_64.AppImage"));
+        // Same base: silent, no asset, not "ahead" — the preview install itself.
+        let same = pick_latest(&items, "0.1.67", "windows", "x86_64").unwrap();
+        assert!(!same.newer && !same.ahead && same.asset.is_none());
+        assert_eq!(same.latest.as_deref(), Some("0.1.67-christmas-preview.2"));
+        // Newer local: ahead is named against the preview, never offered it.
+        let ahead = pick_latest(&items, "0.1.68", "windows", "x86_64").unwrap();
+        assert!(!ahead.newer && ahead.ahead && ahead.asset.is_none());
+        // The plain release of the same base beats its previews.
+        let plain = list(&[future("0.1.67", &all_assets("0.1.67")),
+                           future("0.1.67-christmas-preview.2", &preview_assets("0.1.67-christmas-preview.2"))]);
+        let info = pick_latest(&plain, "0.1.66", "windows", "x86_64").unwrap();
+        assert_eq!(info.latest.as_deref(), Some("0.1.67"));
+        // A preview of an older base never outranks a newer plain release.
+        let older = list(&[future("0.1.65-preview", &preview_assets("0.1.65-preview")), real_v0_1_66()]);
+        let info = pick_latest(&older, "0.1.64", "windows", "x86_64").unwrap();
+        assert_eq!(info.latest.as_deref(), Some("0.1.66"));
     }
     #[test] fn redirects_stay_on_github() {
         let ok = |u: &str| redirect_allowed(&reqwest::Url::parse(u).unwrap());
