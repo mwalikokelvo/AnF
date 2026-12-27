@@ -142,6 +142,10 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public String deskSnapshot(){return DeskAccessibilityService.snapshotJson();}
     @JavascriptInterface public String deskInvoke(String id,boolean approve,String name,String role,String windowId,double x,double y,double w,double h){return DeskAccessibilityService.invoke(id,approve,name,role,windowId,x,y,w,h);}
+    @JavascriptInterface public void screenCaptureStart(String token){if(!brainTokenOk(token)){notice("Screen context is still starting. Try again in a moment.");return;}runOnUiThread(()->{try{android.media.projection.MediaProjectionManager m=(android.media.projection.MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);startActivityForResult(m.createScreenCaptureIntent(),7);}catch(Exception e){notice("Screen capture consent could not open on this device.");}});}
+    @JavascriptInterface public void screenCaptureStop(String token){if(brainTokenOk(token))ScreenCaptureService.requestStop(MainActivity.this);}
+    @JavascriptInterface public String screenCaptureStatus(){return ScreenCaptureService.statusJson();}
+    @JavascriptInterface public String screenCaptureFrame(){return ScreenCaptureService.frameBase64();}
     @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
     // Wake alarm bridge. wakeSet takes JSON {wakeAt, firstCommitmentAt?,
     // prepMinutes?, travelMinutes?, bufferMinutes?, briefing?} (epoch ms)
@@ -319,8 +323,9 @@ public class MainActivity extends Activity {
       if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){for(int n=0;n<Math.min(100,data.getClipData().getItemCount());n++)selected.add(data.getClipData().getItemAt(n).getUri());}else if(data.getData()!=null)selected.add(data.getData());}
       picker.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));picker=null;
     }
+    if(request==7){if(result==RESULT_OK&&data!=null){Intent svc=new Intent(this,ScreenCaptureService.class);svc.setAction(ScreenCaptureService.ACTION_START);svc.putExtra("resultCode",result);svc.putExtra("data",data);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(svc);else startService(svc);notice("Screen context live. The notification is your indicator; Stop is one tap.");}else notice("Screen-capture consent declined. Screen context stays off.");}
     if(request==2){byte[] bytes=exportBytes;exportBytes=null;if(result==RESULT_OK&&data!=null&&bytes!=null){new Thread(()->{try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException();out.write(bytes);notice("Export saved.");}catch(Exception e){notice("Could not save this export.");}}).start();}else notice("Export cancelled.");}
   }
   @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(brain!=null&&level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)brain.trimMemory();}
-  @Override protected void onDestroy(){closing=true;if(brain!=null)brain.close();if(media!=null)media.close();if(addons!=null)addons.close();vaultWorker.shutdown();if(picker!=null)picker.onReceiveValue(null);if(speech!=null){speech.stop();speech.shutdown();}if(web!=null)web.destroy();super.onDestroy();}
+  @Override protected void onDestroy(){closing=true;ScreenCaptureService.requestStop(this);if(brain!=null)brain.close();if(media!=null)media.close();if(addons!=null)addons.close();vaultWorker.shutdown();if(picker!=null)picker.onReceiveValue(null);if(speech!=null){speech.stop();speech.shutdown();}if(web!=null)web.destroy();super.onDestroy();}
 }
