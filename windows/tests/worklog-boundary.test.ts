@@ -61,7 +61,7 @@ test('multiline key-shaped paste does not leave unrecognized body fragments', ()
   const result = parseLocalWorkLog(['-----BEGIN PRIVATE KEY-----', 'synthetic body fragment',
     '-----END PRIVATE KEY-----'].join('\n'));
   assert.deepEqual(result.entries, []);
-  assert.equal(result.droppedSecrets, 1);
+  assert.equal(result.droppedSecrets, 3); // BEGIN, body and END lines each dropped
 });
 
 test('unknown metrics are not fabricated; zero is preserved', () => {

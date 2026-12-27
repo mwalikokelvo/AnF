@@ -263,12 +263,17 @@ export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseRes
     }
     return { entries: dedupeWorkLog(entries), droppedSecrets, skippedUnmerged };
   }
-  // Never retain the remaining lines of a pasted multiline key.
-  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(text))
-    return { entries, droppedSecrets: 1 };
+  // Never retain any line of a pasted multiline key (BEGIN through END, or
+  // to the end of the paste if unterminated), but keep parsing the rest.
+  let inKeyBlock = false;
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
+    if (inKeyBlock || /-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(line)) {
+      droppedSecrets++;
+      inKeyBlock = !/-----END [A-Z ]*PRIVATE KEY-----/i.test(line);
+      continue;
+    }
     if (looksLikeSecret(line)) { droppedSecrets++; continue; }
     // "2026-12-23 abc1234 feat: thing (#485)" | "abc1234 feat: thing" | plain subject
     const m = line.match(/^(?:(\d{4}-\d{2}-\d{2})\s+)?(?:([0-9a-f]{7,40})\s+)?(.+)$/);
