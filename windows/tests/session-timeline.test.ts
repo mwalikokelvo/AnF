@@ -138,3 +138,20 @@ test('identical final text in a new turn is kept with its stamps (Codex P2)', ()
   assert.equal(t.size, 2);
   assert.deepEqual(t.range('turn', 1n, 1n, '/asr').map((e) => e.value), ['turn the lights on']);
 });
+
+test('clear erases the recording but static facts remain; event stamps are unique and sorted', () => {
+  const t = seeded();
+  assert.deepEqual(t.eventStamps('media'), [0n, 1000n, 2000n, 3000n, 9000n]);
+  assert.deepEqual(t.eventStamps('turn'), [0n, 1n, 2n]);
+  t.clear();
+  assert.equal(t.size, 1);
+  assert.deepEqual(t.eventStamps('media'), []);
+  assert.equal(t.bounds('media'), null);
+  assert.equal(t.latestAt('/mic', 'state', 'media', 9000n), null);
+  assert.equal(t.latestAt('/camera', 'state', 'media', 9000n)?.value, 'not connected in this session');
+});
+
+test('blueprint numbers show only entities that record scalars (no empty camera/mic rows)', () => {
+  const numbers = SESSION_BLUEPRINT.panels.find((panel) => panel.title === 'Numbers');
+  assert.deepEqual(numbers?.entities, ['/asr', '/tts']);
+});

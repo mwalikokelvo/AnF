@@ -361,6 +361,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     if (!text) return;
     lastReply = text;
     hud.setReply(text);
+    recordSession('/tts', 'text', redactReadingFeedAddress(text));
+    recordSession('/tts', 'scalar', text.length);
     // A timer that went off while this was being said is said next.
     void speaker.speak(text).then(() => { if (pending.length && !thinking && !speaker.getIsSpeaking()) sayPending(); });
   }
@@ -411,6 +413,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       }, 400);
     },
     onError: (message) => {
+      recordSession('/tts', 'state', 'error');
       speechError = message;
       hud.setReply(message);
       refresh();
@@ -507,7 +510,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     clearCaptureInbox();
     const asked = ++turn;
     sessionClock.nextTurn();
-    if (!typed) recordSession('/asr', 'text', diagnosticRequest(request)); // typed text was not heard
+    if (!typed) {
+      recordSession('/asr', 'state', 'heard');
+      recordSession('/asr', 'text', diagnosticRequest(request)); // typed text was not heard
+      recordSession('/asr', 'scalar', diagnosticRequest(request).length);
+    }
     const heardAt = Date.now();
     let spokenAt = 0;
     markSpoken = () => { spokenAt ||= Date.now(); };
@@ -651,6 +658,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   function stopNow(): void {
     clearCaptureInbox();
     turn++;
+    sessionClock.nextTurn(); // keep replay turn stamps in step with the desk
+    recordSession('/tts', 'state', 'stopped');
     thinking = false;
     kevoRunStatus.finish('cancelled');
     voiceAgent.abandon();
@@ -737,7 +746,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   speechStatusEl.setAttribute('role', 'status');
 
   const listenerOptions: VoiceListenerOptions = {
-    onAwakeChange: () => refresh(),
+    onAwakeChange: (awake) => { recordSession('/wake', 'state', awake ? 'awake' : 'asleep'); refresh(); },
     onListeningStateChange: (listening) => {
       log('mic', { on: listening });
       recordSession('/mic', 'state', listening ? 'on' : 'off');
@@ -750,6 +759,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     onInterimSpeech: (transcript) => {
       if (listener.isAwake()) {
         hud.setHeard(diagnosticRequest(transcript));
+        recordSession('/asr', 'state', 'hearing');
         recordSession('/asr', 'text', diagnosticRequest(transcript));
       }
     },
@@ -771,15 +781,22 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       // Step 1.6: Talking over Kevo stops playback within 300 ms
       if (speaker.getIsSpeaking()) {
         log('barge_in', {});
+        recordSession('/asr', 'state', 'barge-in');
+        recordSession('/tts', 'state', 'stopped');
         speaker.stop();
         listener.setMuted(false);
         listener.keepAwake();
         refresh();
       }
     },
-    onIgnored: (text, reason) => log('ignored', { text: diagnosticRequest(text), reason }),
+    // Neutral receipt only: ignored speech text never enters replay.
+    onIgnored: (text, reason) => {
+      log('ignored', { text: diagnosticRequest(text), reason });
+      recordSession('/asr', 'state', `ignored:${reason}`);
+    },
     onError: (err, code) => {
       log('recognition_error', { code: code ?? null, message: err });
+      recordSession('/asr', 'state', 'error');
       speechStatusEl.textContent = err;
     },
   };
@@ -1148,6 +1165,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     speaker.stop();
     clearTimeout(unmuteTimer);
     voiceAgent.dispose();
+    replayPanel.destroy();
+    sessionTimeline.clear();
     hud.destroy();
   }
 

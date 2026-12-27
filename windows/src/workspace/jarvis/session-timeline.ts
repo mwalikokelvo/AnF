@@ -135,8 +135,19 @@ export class SessionTimeline {
     return entry;
   }
 
+  /** Erase the recorded session; static facts about the session remain true. */
   clear(): void {
-    this.entries = [];
+    this.entries = this.entries.filter((e) => e.isStatic);
+  }
+
+  /** Sorted unique event stamps on one timeline: the stops Play/step visit. */
+  eventStamps(timeline: TimelineName): bigint[] {
+    const stamps = new Set<bigint>();
+    for (const e of this.entries) {
+      const t = e.times[timeline];
+      if (!e.isStatic && t !== undefined) stamps.add(t);
+    }
+    return [...stamps].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   }
 
   /** Earliest/latest stamp present on a timeline, or null when empty. */
@@ -227,7 +238,7 @@ export const SESSION_BLUEPRINT: Blueprint = {
   panels: [
     { title: 'State', kind: 'state', entities: ['/mic', '/wake', '/asr', '/tts', '/camera'] },
     { title: 'Heard / said', kind: 'text', entities: ['/asr', '/tts', '/wake'] },
-    { title: 'Numbers', kind: 'scalar', entities: ['/mic', '/asr', '/tts', '/camera'] },
+    { title: 'Numbers', kind: 'scalar', entities: ['/asr', '/tts'] },
   ],
 };
 
@@ -290,11 +301,16 @@ export class SessionClock {
 }
 
 /**
- * Replay panel for the command desk: one slider (the cursor, on the media
- * timeline) drives the blueprint's state/text/scalar panels together.
- * "Live" pins the cursor to the newest stamp; scrubbing unpins it.
+ * Replay panel for the command desk: one cursor drives the blueprint's
+ * state/text/scalar panels and the event list together, on whichever of the
+ * wall/media/turn timelines is chosen. "Live" pins the cursor to the newest
+ * stamp; scrubbing, stepping event-to-event, or Play unpins it. Clear erases
+ * the recorded session (static facts remain). Camera is a static fact here:
+ * this desk session has no camera feed, so there is no vision to replay.
  */
-export function createSessionReplayPanel(timeline: SessionTimeline): { root: HTMLElement; refresh: () => void } {
+export function createSessionReplayPanel(
+  timeline: SessionTimeline,
+): { root: HTMLElement; refresh: () => void; destroy: () => void } {
   const root = document.createElement('section');
   root.className = 'jarvis-action-card session-replay';
   root.setAttribute('aria-label', 'Session timeline replay');
@@ -304,15 +320,36 @@ export function createSessionReplayPanel(timeline: SessionTimeline): { root: HTM
   const title = document.createElement('h3');
   title.className = 'jarvis-panel-title';
   title.textContent = 'Session replay (ears / vision)';
-  const liveBtn = document.createElement('button');
-  liveBtn.type = 'button';
-  liveBtn.className = 'jarvis-btn-dim';
-  liveBtn.textContent = 'Back to live';
-  header.append(title, liveBtn);
+  header.append(title);
 
   const note = document.createElement('p');
   note.className = 'jarvis-action-empty';
-  note.textContent = 'This session only, in memory. Scrub to see what each sense last reported at that moment.';
+  note.textContent = 'This session only, in memory, never sent anywhere. Scrub, step or play to see '
+    + 'what each sense last reported at that moment. Camera has no feed in this desk session, '
+    + 'so /camera is a static fact, not vision replay. Clear erases the recording.';
+
+  const controls = document.createElement('div');
+  const timelineSel = document.createElement('select');
+  timelineSel.setAttribute('aria-label', 'Replay timeline');
+  for (const [value, label] of [['media', 'Media time'], ['wall', 'Wall clock'], ['turn', 'Turn']] as const) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    timelineSel.appendChild(opt);
+  }
+  const mkBtn = (label: string) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'jarvis-btn-dim';
+    b.textContent = label;
+    return b;
+  };
+  const prevBtn = mkBtn('Previous event');
+  const playBtn = mkBtn('Play');
+  const nextBtn = mkBtn('Next event');
+  const liveBtn = mkBtn('Back to live');
+  const clearBtn = mkBtn('Clear session replay');
+  controls.append(timelineSel, prevBtn, playBtn, nextBtn, liveBtn, clearBtn);
 
   const cursor = document.createElement('input');
   cursor.type = 'range';
@@ -320,7 +357,7 @@ export function createSessionReplayPanel(timeline: SessionTimeline): { root: HTM
   cursor.max = '0';
   cursor.step = '1';
   cursor.value = '0';
-  cursor.setAttribute('aria-label', 'Replay cursor (media milliseconds)');
+  cursor.setAttribute('aria-label', 'Replay cursor');
   cursor.style.width = '100%';
 
   const readout = document.createElement('p');
@@ -332,18 +369,39 @@ export function createSessionReplayPanel(timeline: SessionTimeline): { root: HTM
   panels.style.gridTemplateColumns = 'repeat(auto-fit, minmax(180px, 1fr))';
   panels.style.gap = '10px';
 
+  const eventsTitle = document.createElement('h4');
+  eventsTitle.className = 'jarvis-panel-title';
+  eventsTitle.textContent = 'Events at or before cursor';
+  const events = document.createElement('ul');
+  events.className = 'jarvis-action-list session-replay-events';
+
+  let name: TimelineName = 'media';
   let pinned = true;
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  const format = (at: bigint): string => name === 'wall'
+    ? new Date(Number(at)).toISOString()
+    : name === 'turn' ? `turn ${at.toString()}` : `media ${at.toString()} ms`;
+  const cursorAt = (): bigint => BigInt(Math.trunc(Number(cursor.value) || 0));
+
+  function stopPlay(): void {
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
+    playBtn.textContent = 'Play';
+  }
 
   function render(): void {
-    const b = timeline.bounds('media');
-    const max = b ? Number(b.max) : 0;
-    cursor.max = String(max);
-    if (pinned) cursor.value = String(max);
-    const at = BigInt(Math.trunc(Number(cursor.value) || 0));
+    const b = timeline.bounds(name);
+    cursor.min = b ? String(b.min) : '0';
+    cursor.max = b ? String(b.max) : '0';
+    if (pinned && b) cursor.value = String(b.max);
+    if (b && cursorAt() < b.min) cursor.value = String(b.min);
+    if (b && cursorAt() > b.max) cursor.value = String(b.max);
+    const at = b ? cursorAt() : 0n;
     readout.textContent = b
-      ? `${pinned ? 'Live' : 'Scrubbing'} · media ${at.toString()} ms of ${b.max.toString()} ms · ${timeline.size} entries`
-      : 'No session events yet. Turn the microphone on and speak.';
-    const views = applyBlueprint(timeline.snapshotAt('media', at));
+      ? `${pinned ? 'Live' : 'Scrubbing'} · ${format(at)} of ${format(b.max)} · ${timeline.size} entries`
+      : 'No session events yet. Turn the microphone on and speak, or type a request.';
+    const views = applyBlueprint(timeline.snapshotAt(name, at));
     panels.replaceChildren(...views.map((view) => {
       const box = document.createElement('div');
       const h = document.createElement('h4');
@@ -354,28 +412,77 @@ export function createSessionReplayPanel(timeline: SessionTimeline): { root: HTM
       for (const row of view.rows) {
         const li = document.createElement('li');
         li.className = 'jarvis-action-item';
-        const name = document.createElement('span');
-        name.className = 'jarvis-action-name';
-        name.textContent = row.entity;
+        const rowName = document.createElement('span');
+        rowName.className = 'jarvis-action-name';
+        rowName.textContent = row.entity;
         const val = document.createElement('span');
         val.className = 'jarvis-action-req';
         val.textContent = row.value === null ? '—' : `${String(row.value)}${row.isStatic ? ' (static)' : ''}`;
-        li.append(name, val);
+        li.append(rowName, val);
         list.appendChild(li);
       }
       box.append(h, list);
       return box;
     }));
+    const shown = b ? timeline.range(name, b.min, at).slice(-12) : [];
+    events.replaceChildren(...shown.map((e) => {
+      const li = document.createElement('li');
+      li.className = 'jarvis-action-item';
+      li.textContent = `${e.entity} ${e.kind} ${String(e.value)} @ ${format(e.times[name] ?? at)}`;
+      return li;
+    }));
+  }
+
+  function step(dir: 1 | -1): void {
+    const stamps = timeline.eventStamps(name);
+    const at = cursorAt();
+    const target = dir > 0
+      ? stamps.find((t) => t > at)
+      : [...stamps].reverse().find((t) => t < at);
+    if (target === undefined) return;
+    cursor.value = String(target);
+    const b = timeline.bounds(name);
+    pinned = b !== null && target >= b.max;
+    render();
   }
 
   cursor.addEventListener('input', () => {
-    const b = timeline.bounds('media');
-    pinned = b !== null && Number(cursor.value) >= Number(b.max);
+    stopPlay();
+    const b = timeline.bounds(name);
+    pinned = b !== null && cursorAt() >= b.max;
     render();
   });
-  liveBtn.addEventListener('click', () => { pinned = true; render(); });
+  timelineSel.addEventListener('change', () => {
+    stopPlay();
+    name = timelineSel.value as TimelineName;
+    pinned = true;
+    render();
+  });
+  prevBtn.addEventListener('click', () => { stopPlay(); step(-1); });
+  nextBtn.addEventListener('click', () => { stopPlay(); step(1); });
+  liveBtn.addEventListener('click', () => { stopPlay(); pinned = true; render(); });
+  clearBtn.addEventListener('click', () => {
+    stopPlay();
+    timeline.clear();
+    pinned = true;
+    render();
+  });
+  playBtn.addEventListener('click', () => {
+    if (timer !== undefined) { stopPlay(); render(); return; }
+    const b = timeline.bounds(name);
+    if (!b) return;
+    pinned = false;
+    if (cursorAt() >= b.max) cursor.value = String(b.min);
+    playBtn.textContent = 'Pause';
+    render();
+    timer = setInterval(() => {
+      const before = cursor.value;
+      step(1);
+      if (cursor.value === before || pinned) { stopPlay(); render(); }
+    }, 700);
+  });
 
-  root.append(header, note, cursor, readout, panels);
+  root.append(header, note, controls, cursor, readout, panels, eventsTitle, events);
   render();
-  return { root, refresh: render };
+  return { root, refresh: render, destroy: stopPlay };
 }
