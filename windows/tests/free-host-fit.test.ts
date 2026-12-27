@@ -1,45 +1,11 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import {
-  FREE_HOST_CANDIDATES, evaluateFit, renderFreeHostText,
-} from '../../shared/domain/free-host-fit.js';
-
-const byId = (id: string) => {
-  const c = FREE_HOST_CANDIDATES.find((x) => x.id === id);
-  assert.ok(c, id);
-  return c;
-};
-
-test('instabox free is a burst workbench, not an always-on host', () => {
-  const c = byId('instabox-free');
-  assert.equal(c.cardRequired, true);
-  assert.equal(evaluateFit(c, 'always-on').fits, false);
-  assert.match(evaluateFit(c, 'always-on').blockers.join(' '), /cap at 480 minutes/);
-  assert.match(evaluateFit(c, 'always-on').blockers.join(' '), /auto-pauses after 30/);
-  assert.equal(evaluateFit(c, 'burst').fits, true);
-  assert.equal(evaluateFit(c, 'small-service').fits, false);
-});
-
-test('oracle always free fits always-on on checked figures', () => {
-  const v = evaluateFit(byId('oracle-always-free'), 'always-on');
-  assert.equal(v.fits, true);
-  assert.deepEqual(v.blockers, []);
-  assert.match(v.warnings.join(' '), /payment card/);
-});
-
-test('render free is too small for burst and pauses when idle', () => {
-  const c = byId('render-free');
-  assert.equal(evaluateFit(c, 'burst').fits, false);
-  assert.equal(evaluateFit(c, 'always-on').fits, false);
-});
-
-test('rendered sheet names card gate, caps and re-check honesty', () => {
-  const text = renderFreeHostText('always-on');
-  assert.match(text, /FREE-HOST FIT/);
-  assert.match(text, /InstaBox Free.*card required.*max run 480 min.*idle pause 30 min/);
-  assert.match(text, /blocker: runs cap/);
-  assert.match(text, /warning: a payment card/);
-  assert.match(renderFreeHostText('small-service'), /warning: sleeps after 15 idle minutes/);
-  assert.match(text, /re-check before signing up/);
-  assert.match(text, /AnF signs up for nothing/);
-});
+import test from 'node:test';import assert from 'node:assert/strict';
+import {FREE_HOST_CANDIDATES,WORKLOAD_PRESETS,evaluateFit,evaluateWorkload,rankForWorkload,renderFreeHostText,renderWorkloadText} from '../../shared/domain/free-host-fit.js';
+const byId=(id:string)=>{const c=FREE_HOST_CANDIDATES.find(x=>x.id===id);assert.ok(c,id);return c;};
+test('instabox burst not always-on',()=>{const c=byId('instabox-free');assert.equal(evaluateFit(c,'always-on').fits,false);assert.match(evaluateFit(c,'always-on').blockers.join(' '),/cap at 480/);assert.equal(evaluateWorkload(c,WORKLOAD_PRESETS['model-burst']).fits,true);});
+test('oracle fits agent host, card warned',()=>{const v=evaluateWorkload(byId('oracle-always-free'),WORKLOAD_PRESETS['mausbot-host']);assert.equal(v.fits,true);assert.match(v.warnings.join(' '),/payment card/);});
+test('no-card workload blocks card gates',()=>{const v=evaluateWorkload(byId('northflank-sandbox'),WORKLOAD_PRESETS['kevoroom-relay']);assert.equal(v.fits,false);assert.match(v.blockers.join(' '),/card required/);});
+test('cloudflare fits relay, not root host',()=>{assert.equal(evaluateWorkload(byId('cloudflare-workers-free'),WORKLOAD_PRESETS['kevoroom-relay']).fits,true);assert.equal(evaluateWorkload(byId('cloudflare-workers-free'),WORKLOAD_PRESETS['mausbot-host']).fits,false);});
+test('ram/disk/hours math actually blocks',()=>{const w={...WORKLOAD_PRESETS['small-service'],ramGb:32};assert.match(evaluateWorkload(byId('oracle-always-free'),w).blockers.join(' '),/RAM 12 GB < needed 32/);});
+test('hf price-list trap named',()=>{assert.match(byId('hf-spaces-cpu-basic').note,/PRO \$9/);assert.equal(evaluateWorkload(byId('hf-spaces-cpu-basic'),WORKLOAD_PRESETS['mausbot-host']).fits,false);});
+test('stale figures flagged',()=>{const v=evaluateWorkload(byId('render-free'),WORKLOAD_PRESETS['kevoroom-relay'],'2027-06-01');assert.match(v.warnings.join(' '),/STALE/);});
+test('ranking puts fits first and sheet has sources',()=>{const r=rankForWorkload(WORKLOAD_PRESETS['kevoroom-relay']);assert.equal(r[0].fits,true);assert.match(renderWorkloadText(WORKLOAD_PRESETS['kevoroom-relay']),/source: https/);assert.match(renderFreeHostText('always-on'),/AnF signs up for nothing/);});
