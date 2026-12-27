@@ -145,6 +145,9 @@ function cancelSpeech(): void {
 export interface JarvisSpeakerOptions {
   onStart?: () => void;
   onEnd?: () => void;
+  /** Sound actually started playing (speech engine start / audio playing),
+   *  as opposed to onStart, which fires when a reply is queued. */
+  onSoundStart?: () => void;
   /** Called once per reply when Kevo cannot be heard: a sentence wedged, errored, or speech is unavailable. */
   onError?: (message: string) => void;
   /** ms to wait for a sentence to start sounding before the voice is treated as wedged. Default 5000. */
@@ -163,6 +166,7 @@ export class JarvisSpeaker {
   private audioEl: HTMLAudioElement | null = null;
   private onStart?: () => void;
   private onEnd?: () => void;
+  private onSoundStart?: () => void;
   private onError?: (message: string) => void;
   private speakStartTimeoutMs: number;
   private duckAudio?: (duck: boolean) => void;
@@ -177,6 +181,7 @@ export class JarvisSpeaker {
   constructor(options?: JarvisSpeakerOptions) {
     this.onStart = options?.onStart;
     this.onEnd = options?.onEnd;
+    this.onSoundStart = options?.onSoundStart;
     this.onError = options?.onError;
     this.speakStartTimeoutMs = options?.speakStartTimeoutMs ?? 5000;
     this.duckAudio = options?.duckAudio;
@@ -243,20 +248,13 @@ export class JarvisSpeaker {
       this.isSpeaking = true;
       this.onStart?.();
 
-      // Feed Kevo's speech output into echo canceller reference during normal replies (Review 1.6 Item 1)
-      void (async () => {
-        try {
-          const url = voicePackUrl(profile.filename);
-          let samples = audioSampleCache.get(url);
-          if (!samples) {
-            samples = await fetchAndDecodeTo16kMono(url);
-            if (samples.length) audioSampleCache.set(url, samples);
-          }
-          if (samples && samples.length) {
-            await this.pushRef(samples);
-          }
-        } catch {}
-      })();
+      // No echo-canceller reference is pushed for synthesized replies:
+      // speechSynthesis gives no audio samples, and the voice-pack
+      // recording is not the text being spoken — pushing it would be a
+      // hollow reference. Echo of a reply is guarded at transcript
+      // level against the actual sentences spoken (voice live loop).
+      // Real playback (voice-pack MP3, wake chirp) still pushes its
+      // actual samples below.
 
       if (this.identityCue) await this.playIdentityCue(profile.filename);
 
@@ -286,7 +284,7 @@ export class JarvisSpeaker {
           }
           utterance.rate = tone.rate;
           utterance.pitch = tone.pitch;
-          utterance.onstart = () => { if (settled) return; if (watchdog !== undefined) clearTimeout(watchdog); const waiting = this.soundStartWaiters; this.soundStartWaiters = []; for (const w of waiting) w(); };
+          utterance.onstart = () => { if (settled) return; if (watchdog !== undefined) clearTimeout(watchdog); this.onSoundStart?.(); const waiting = this.soundStartWaiters; this.soundStartWaiters = []; for (const w of waiting) w(); };
           utterance.onend = () => finish(true);
           utterance.onerror = () => finish(false);
           // A voice that never starts must not wedge the reply: cancel the stuck utterance and report it.
@@ -404,6 +402,7 @@ export class JarvisSpeaker {
           resolve(ok);
         };
         const timer = setTimeout(() => done(true), maxMs);
+        audio.addEventListener('playing', () => this.onSoundStart?.());
         audio.addEventListener('ended', () => {
           clearTimeout(timer);
           done(true);

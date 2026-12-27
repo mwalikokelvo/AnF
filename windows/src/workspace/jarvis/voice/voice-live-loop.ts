@@ -15,11 +15,14 @@
  * It never executes anything itself.
  */
 
-export type SttPath = 'local-ears' | 'browser' | 'unavailable';
+/** 'local-pending' = the desktop shell is present but the on-PC ears have
+ *  not actually opened the microphone yet (first start downloads models).
+ *  It is never dressed up as local hearing until the ears report ready. */
+export type SttPath = 'local-ears' | 'local-pending' | 'browser' | 'unavailable';
 
 export type LoopState =
-  | 'idle' | 'listening' | 'hold-to-talk' | 'working'
-  | 'speaking' | 'barge-in' | 'stopped' | 'corrected';
+  | 'idle' | 'listening' | 'hold-starting' | 'hold-to-talk' | 'hold-settling'
+  | 'working' | 'speaking' | 'barge-in' | 'stopped' | 'corrected';
 
 export type MidFlightKind = 'stop' | 'correction' | 'new-intent' | 'echo' | 'ignore';
 
@@ -66,23 +69,29 @@ export interface MidFlightContext {
   speaking: boolean;
   currentRequest?: string;
   lastReply?: string;
+  /** The actual sentences Kevo is speaking / just spoke this job,
+   *  registered before each was spoken. This — not a stale last reply,
+   *  not a voice-pack sample — is the echo reference. */
+  speakingReference?: string;
 }
 
 /**
- * What does speech heard mid-flight mean? Order matters: an exact
- * stop wins over everything, Kevo's own echo never becomes a command,
- * a correction amends the job in flight, anything else substantive
- * is a new intent that replaces it.
+ * What does speech heard mid-flight mean? Order matters: Kevo's own
+ * echo is classified FIRST, so its own voice can never self-command
+ * (a spoken sentence containing "stop" heard back is echo, not a stop);
+ * then an exact stop, then a correction amending the job in flight,
+ * then anything else substantive as a new intent that replaces it.
  */
 export function classifyMidFlight(raw: string, ctx: MidFlightContext): MidFlightDecision {
   const text = norm(raw);
   const b = bare(text);
   if (!b) return { kind: 'ignore', reason: 'Heard nothing usable.' };
+  const reference = ctx.speakingReference ?? (ctx.speaking ? ctx.lastReply : undefined);
+  if (reference && echoOverlap(text, reference) >= 0.8) {
+    return { kind: 'echo', reason: 'That was my own voice coming back — ignored.' };
+  }
   if (STOP.test(b)) {
     return { kind: 'stop', reason: ctx.speaking ? 'Stopped speaking and working.' : 'Stopped the work in flight.' };
-  }
-  if (ctx.speaking && echoOverlap(text, ctx.lastReply ?? '') >= 0.8) {
-    return { kind: 'echo', reason: 'That was my own voice coming back — ignored.' };
   }
   if (CORRECTION.test(b) && ctx.currentRequest) {
     return {
@@ -188,18 +197,22 @@ export class SentenceStreamer {
 export class LatencyReceipt {
   private marks = new Map<string, number>();
   constructor(private now: () => number = () => performance.now()) {}
-  mark(name: string): number {
+  /** First mark wins (a receipt names the first real event), unless forced. */
+  mark(name: string, force = false): number {
     const t = this.now();
-    if (!this.marks.has(name)) this.marks.set(name, t);
+    if (force || !this.marks.has(name)) this.marks.set(name, t);
     return t;
   }
+  has(name: string): boolean { return this.marks.has(name); }
   delta(from: string, to: string): number | null {
     const a = this.marks.get(from), b = this.marks.get(to);
     return a == null || b == null ? null : Math.round(b - a);
   }
   lines(): string[] {
     const pairs: [string, string, string][] = [
-      ['heard', 'first-sentence', 'heard → first spoken sentence'],
+      // 'first-sound' is marked by the speech engine's start event —
+      // when sound actually plays, not when a sentence is queued.
+      ['heard', 'first-sound', 'heard → first sound'],
       ['heard', 'done', 'heard → done'],
       ['barge-in', 'speech-stopped', 'barge-in → speech stopped'],
       ['correction', 'correction-applied', 'correction → applied'],
@@ -210,6 +223,178 @@ export class LatencyReceipt {
       return d == null ? [] : [`${label}: ${d} ms`];
     });
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Guards: mute ownership, hold-to-talk, one job at a time, clarify.   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Who muted the microphone decides who may unmute it. An explicit user
+ * mute is never undone by typed commands, Stop, speech ending, or a
+ * wake tone — only by the user unmuting, or by holding talk (which
+ * restores the mute on release). System mutes (Kevo speaking on the
+ * browser path, wake tone) come and go underneath it.
+ */
+export class MutePolicy {
+  userMuted = false;
+  private systemMuted = false;
+  private holding = false;
+  /** The mute state the listener should actually be in. */
+  effective(): boolean { return !this.holding && (this.userMuted || this.systemMuted); }
+  setUserMuted(muted: boolean): boolean { this.userMuted = muted; return this.effective(); }
+  setSystemMuted(muted: boolean): boolean { this.systemMuted = muted; return this.effective(); }
+  setHolding(holding: boolean): boolean { this.holding = holding; return this.effective(); }
+}
+
+export interface HoldPriorState { listening: boolean; userMuted: boolean }
+
+/**
+ * Hold-to-talk lifecycle. Press captures the prior microphone state;
+ * release flushes the phrase just spoken after a short settle grace
+ * (the recogniser's last words arrive a beat after release), then
+ * restores exactly the prior state — microphone off again if it was
+ * off, user mute back on if it was on. The microphone never stays
+ * open just because talk was held once.
+ */
+export class HoldToTalk {
+  holding = false;
+  settling = false;
+  private prior: HoldPriorState | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  constructor(private opts: {
+    settleMs?: number;
+    onFlush: () => void;
+    onRestore: (prior: HoldPriorState) => void;
+    schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+    cancel?: (timer: ReturnType<typeof setTimeout>) => void;
+  }) {}
+
+  start(prior: HoldPriorState): boolean {
+    if (this.holding || this.settling) return false;
+    this.holding = true;
+    this.prior = prior;
+    return true;
+  }
+
+  /** Release: finish the phrase, then restore the prior state. */
+  release(): void {
+    if (!this.holding) return;
+    this.holding = false;
+    this.settling = true;
+    const schedule = this.opts.schedule ?? ((fn, ms) => setTimeout(fn, ms));
+    this.timer = schedule(() => this.restoreNow(), this.opts.settleMs ?? 1400);
+  }
+
+  /** Restore immediately (mic failed to open, user turned it off, …). */
+  restoreNow(): void {
+    if (this.timer !== undefined) (this.opts.cancel ?? clearTimeout)(this.timer);
+    this.timer = undefined;
+    if (!this.holding && !this.settling) return;
+    this.holding = false;
+    this.settling = false;
+    const prior = this.prior;
+    this.prior = null;
+    if (prior) { this.opts.onFlush(); this.opts.onRestore(prior); }
+  }
+}
+
+/**
+ * One job at a time, with a turn/token guard. A correction supersedes
+ * the job in flight, but the amended job does not start its agent run
+ * until the abandoned run has actually settled — never two concurrent
+ * jobs. A stop during the correction acknowledgement supersedes the
+ * acknowledgement token, so the amended job never starts. An abandoned
+ * job finishing late cannot clear the replacement's thinking state.
+ */
+export class JobGate {
+  private seq = 0;
+  private active: Promise<unknown> | null = null;
+  private thinkingOwner = 0;
+
+  /** A new job (or the token a pending acknowledgement must still hold). */
+  begin(): number { return ++this.seq; }
+  /** Stop / replace: every earlier token is stale from here. */
+  supersede(): number { return ++this.seq; }
+  isCurrent(token: number): boolean { return token === this.seq; }
+
+  noteThinking(token: number): void { this.thinkingOwner = token; }
+  /** True only when `token` still owns the thinking state it may clear. */
+  finishThinking(token: number): boolean {
+    if (this.thinkingOwner !== token) return false;
+    this.thinkingOwner = 0;
+    return true;
+  }
+
+  /**
+   * Run `fn` as job `token`, waiting for any abandoned run to settle
+   * first. Returns undefined without running `fn` if the token was
+   * superseded while waiting (stop during the wait cancels the job).
+   */
+  async run<T>(token: number, fn: () => Promise<T>, onWait?: () => void): Promise<T | undefined> {
+    const prior = this.active;
+    if (prior) {
+      onWait?.();
+      await prior.catch(() => {});
+      if (!this.isCurrent(token)) return undefined;
+    }
+    const run = fn();
+    this.active = run;
+    try {
+      return await run;
+    } finally {
+      if (this.active === run) this.active = null;
+    }
+  }
+}
+
+/**
+ * "This/it" with nothing to point at: ask, and actually wait. The next
+ * short answer is folded into the held request; a full new request
+ * replaces it instead of being mangled into it; stop cancels it.
+ */
+export class ClarificationGate {
+  private held: string | null = null;
+  get waiting(): boolean { return this.held !== null; }
+  ask(request: string): void { this.held = request; }
+  cancel(): void { this.held = null; }
+  /** Fold a short answer in, or report a fresh request. Null = not waiting. */
+  answer(text: string): { combined: string } | { fresh: string } | null {
+    if (this.held === null) return null;
+    const held = this.held;
+    this.held = null;
+    const words = norm(text).split(' ').filter(Boolean);
+    if (words.length <= 8 && !/^(stop|halt|cancel|never ?mind|forget it)$/i.test(bare(text))) {
+      return { combined: `${held} ("this" = ${norm(text).replace(/[.!]+$/, '')})` };
+    }
+    return { fresh: text };
+  }
+}
+
+/**
+ * Keep the no-wake-word follow-up window open while a job is actually
+ * active, renewing it instead of expiring mid-job on a fixed clock.
+ * Returns the cancel function; cancelling stops renewal at once.
+ */
+export function renewWhileActive(
+  active: () => boolean,
+  renew: () => void,
+  intervalMs = 30_000,
+  schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> =
+    (fn, ms) => setTimeout(fn, ms),
+  cancel: (timer: ReturnType<typeof setTimeout>) => void = clearTimeout,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const tick = () => {
+    if (stopped) return;
+    if (!active()) return; // job ended: renewal ends with it
+    renew();
+    timer = schedule(tick, intervalMs);
+  };
+  renew();
+  timer = schedule(tick, intervalMs);
+  return () => { stopped = true; if (timer !== undefined) cancel(timer); };
 }
 
 /* ------------------------------------------------------------------ */
@@ -226,26 +411,49 @@ export class VoiceLoopSession {
   interimTranscript = '';
   finalTranscript = '';
   private events: { kind: string; text: string }[] = [];
+  /** Actual sentences registered before they are spoken (echo reference). */
+  private spoken: string[] = [];
 
-  constructor(readonly sttPath: SttPath) {}
+  constructor(public sttPath: SttPath) {}
+
+  /** The ears actually opened (or stopped): the label follows reality. */
+  setSttPath(path: SttPath): void { this.sttPath = path; }
+  get earsReady(): boolean { return this.sttPath === 'local-ears'; }
+
+  /** Register a sentence as about to be spoken, before it is spoken. */
+  noteSpeaking(sentence: string): void {
+    const clean = norm(sentence);
+    if (!clean) return;
+    this.spoken.push(clean);
+    while (this.spoken.length > 8 || this.spoken.join(' ').length > 2000) this.spoken.shift();
+  }
+  /** The echo reference: the actual text Kevo is speaking this job. */
+  speakingReference(): string { return this.spoken.join(' '); }
+  clearSpeakingReference(): void { this.spoken = []; }
 
   /** Where the audio goes, said plainly. Local first; never dressed up. */
   sttLabel(): string {
     return this.sttPath === 'local-ears'
       ? 'Hearing runs on this PC — audio stays here.'
-      : this.sttPath === 'browser'
-        ? 'Hearing uses the browser recogniser, which may send audio to its provider. Hold-to-talk still works; talk-over-me needs the on-PC ears.'
-        : 'Voice input is not available in this build — type instead.';
+      : this.sttPath === 'local-pending'
+        ? 'On-PC hearing is not open yet — turn the microphone on; the first start may download its models. Until it reports ready, Kevo is not hearing locally.'
+        : this.sttPath === 'browser'
+          ? 'Hearing uses the browser recogniser, which may send audio to its provider. The microphone stays open while Kevo thinks and rests while Kevo speaks; hold-to-talk interrupts. Talk-over-me needs the on-PC ears.'
+          : 'Voice input is not available in this build — type instead.';
   }
 
   label(): string {
     switch (this.state) {
+      case 'hold-starting': return 'Opening the microphone…';
       case 'hold-to-talk': return 'Listening — release to send. I stopped talking so you can.';
+      case 'hold-settling': return 'Released — finishing the phrase, then the microphone returns to how it was.';
       case 'listening': return 'Listening. Keep talking while I work — say "stop" or correct me.';
-      case 'working': return 'Working — keep talking: "stop", "make the subject …", or a new request.';
+      case 'working': return this.sttPath === 'browser'
+        ? 'Working — microphone open while I think: "stop", "make the subject …", or a new request. It rests while I speak.'
+        : 'Working — keep talking: "stop", "make the subject …", or a new request.';
       case 'speaking': return this.sttPath === 'local-ears'
         ? 'Speaking — talk over me and I will stop and listen.'
-        : 'Speaking — hold the talk button to interrupt me.';
+        : 'Speaking — microphone resting while I talk; hold the talk button to interrupt me.';
       case 'barge-in': return 'Heard you over my voice — stopped speaking, listening now.';
       case 'stopped': return 'Stopped. Nothing further will run from that request.';
       case 'corrected': return 'Correction in — working on the amended request.';
@@ -253,8 +461,13 @@ export class VoiceLoopSession {
     }
   }
 
+  holdStarting(): void { this.state = 'hold-starting'; }
+  /** Only once the microphone is actually open may the label say Listening. */
   holdStart(): void { this.state = 'hold-to-talk'; }
-  holdEnd(): void { if (this.state === 'hold-to-talk') this.state = 'listening'; }
+  holdSettling(): void { if (this.state.startsWith('hold-')) this.state = 'hold-settling'; }
+  holdEnd(restore: LoopState = 'idle'): void {
+    if (this.state.startsWith('hold-')) this.state = restore;
+  }
   noteInterim(text: string): void { this.interimTranscript = norm(text); }
   noteFinal(text: string): void {
     this.finalTranscript = norm(text);
@@ -281,29 +494,42 @@ export class VoiceLoopSession {
       mentions.length ? `Mentioned: ${mentions.join(', ')}` : 'Mentioned: nothing yet.',
       ...this.latency.lines().map((l) => `Latency — ${l}`),
       this.sttLabel(),
-      'Planning and corrections sent nothing and deleted nothing by themselves.',
+      'A correction reruns the agent on the amended request; that rerun may send or delete only under the same approval fences as any request — the correction itself approves nothing.',
     ].join('\n');
   }
 
   beginWork(request: string): void {
     this.events.push({ kind: 'request', text: request });
     this.currentRequest = request;
-    this.latency = new LatencyReceipt();
-    this.latency.mark('heard');
+    // An amended job keeps the receipt so correction → applied measures
+    // the real gap; 'heard' restarts for the amended run.
+    if (this.state !== 'corrected') this.latency = new LatencyReceipt();
+    this.latency.mark('heard', true);
+    this.clearSpeakingReference();
     this.mentions.learnFrom(request);
     this.state = 'working';
   }
+  /** The amended job actually started: only now is the correction applied. */
+  correctionApplied(): void { this.latency.mark('correction-applied'); }
   beginSpeaking(): void { if (this.state === 'working') this.state = 'speaking'; }
   bargeIn(): void {
     this.latency.mark('barge-in');
     this.state = 'barge-in';
   }
   speechStopped(): void { this.latency.mark('speech-stopped'); }
-  finish(): void { this.state = 'idle'; this.currentRequest = ''; }
+  finish(): void {
+    this.state = 'idle';
+    this.currentRequest = '';
+    this.clearSpeakingReference();
+  }
 
   /** Route speech heard while working/speaking through the classifier. */
-  midFlight(text: string, ctx: Omit<MidFlightContext, 'currentRequest'>): MidFlightDecision {
-    const decision = classifyMidFlight(text, { ...ctx, currentRequest: this.currentRequest });
+  midFlight(text: string, ctx: Omit<MidFlightContext, 'currentRequest' | 'speakingReference'>): MidFlightDecision {
+    const decision = classifyMidFlight(text, {
+      ...ctx,
+      currentRequest: this.currentRequest,
+      speakingReference: this.speakingReference() || undefined,
+    });
     this.lastDecision = decision;
     if (decision.kind === 'stop') {
       this.latency.mark('stop'); this.state = 'stopped';
@@ -315,7 +541,8 @@ export class VoiceLoopSession {
       this.mentions.learnFrom(text);
       this.state = 'corrected';
       this.events.push({ kind: 'correction', text });
-      this.latency.mark('correction-applied');
+      // 'correction-applied' is marked when the amended job actually
+      // starts (correctionApplied), not at classification time.
     }
     if (decision.kind === 'new-intent') this.events.push({ kind: 'new-intent', text });
     if (decision.kind === 'echo') this.events.push({ kind: 'echo-ignored', text });

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LatencyReceipt, MentionMemory, SentenceStreamer, VoiceLoopSession,
-  amendRequest, classifyMidFlight,
+  ClarificationGate, HoldToTalk, JobGate, LatencyReceipt, MentionMemory,
+  MutePolicy, SentenceStreamer, VoiceLoopSession,
+  amendRequest, classifyMidFlight, renewWhileActive,
 } from '../src/workspace/jarvis/voice/voice-live-loop.js';
 import { KevoEarsListener } from '../src/workspace/jarvis/voice/kevo-ears-listener.js';
 
@@ -57,11 +58,11 @@ test('sentence streamer speaks finished sentences, holds the fragment, flushes r
 test('latency receipt: measured deltas only, nothing invented', () => {
   let t = 1000;
   const r = new LatencyReceipt(() => t);
-  r.mark('heard'); t = 1450; r.mark('first-sentence');
+  r.mark('heard'); t = 1450; r.mark('first-sound');
   t = 2000; r.mark('barge-in'); t = 2080; r.mark('speech-stopped');
-  assert.equal(r.delta('heard', 'first-sentence'), 450);
+  assert.equal(r.delta('heard', 'first-sound'), 450);
   assert.deepEqual(r.lines(), [
-    'heard → first spoken sentence: 450 ms',
+    'heard → first sound: 450 ms',
     'barge-in → speech stopped: 80 ms',
   ]);
 });
@@ -87,6 +88,10 @@ test('session mid-flight correction amends current request and receipts it', () 
   assert.equal(d.kind, 'correction');
   assert.equal(s.currentRequest, 'Draft an email to Andrew and make the subject Skydive');
   assert.equal(s.state, 'corrected');
+  // Not applied at classification time: only when the amended job starts.
+  assert.equal(s.latency.delta('correction', 'correction-applied'), null);
+  s.beginWork(s.currentRequest); // amended job starts, receipt preserved
+  s.correctionApplied();
   assert.ok(s.latency.delta('correction', 'correction-applied')! >= 0);
   const stop = s.midFlight('stop', { working: true, speaking: true });
   assert.equal(stop.kind, 'stop');
@@ -155,7 +160,7 @@ test('live transcription surface + session summary + spoken correction ack', () 
   assert.match(summary, /\[correction\] make the subject Skydive/);
   assert.match(summary, /\[stop\] stop/);
   assert.match(summary, /Mentioned: .*Andrew/);
-  assert.match(summary, /sent nothing and deleted nothing/);
+  assert.match(summary, /reruns the agent.*only under the same approval fences/);
 });
 
 test('keepAwake(ms) holds a long live-loop window, default resets it', async () => {
@@ -163,7 +168,159 @@ test('keepAwake(ms) holds a long live-loop window, default resets it', async () 
   const l = new JarvisVoiceListener({ followUpMs: 30 });
   l.keepAwake(60_000);
   assert.equal(l.isAwake(), true);
-  l.keepAwake(); // back to 30 ms
+  l.keepAwake(); // interim renewal never shrinks the long window
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(l.isAwake(), true);
+  l.resetAwake(); // job ended: back to the 30 ms follow-up window
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(l.isAwake(), false);
+});
+
+test('self-echo stop: own spoken "stop" never self-commands; real stop still stops', () => {
+  // Kevo is speaking a sentence containing "stop"; the mic hears it back.
+  const echoCtx = {
+    working: true, speaking: true, currentRequest: 'Draft an email',
+    speakingReference: 'I will stop the music and draft your email now.',
+  };
+  assert.equal(classifyMidFlight('stop', echoCtx).kind, 'echo');
+  assert.equal(classifyMidFlight('stop the music', echoCtx).kind, 'echo');
+  // A stop that is not in what Kevo is saying is the user's stop.
+  assert.equal(classifyMidFlight('stop', {
+    ...echoCtx, speakingReference: 'Drafting your email to Andrew now.',
+  }).kind, 'stop');
+});
+
+test('streamed sentences are the echo reference, registered before spoken', () => {
+  const s = new VoiceLoopSession('local-ears');
+  s.beginWork('Draft an email to Andrew');
+  s.noteSpeaking('First sentence is ready.');
+  s.noteSpeaking('I will stop after the second one.');
+  // Heard while thinking (not speaking any more): still own-voice echo.
+  const d = s.midFlight('stop after the second one', { working: true, speaking: false });
+  assert.equal(d.kind, 'echo');
+  const real = s.midFlight('make the subject Skydive', { working: true, speaking: false });
+  assert.equal(real.kind, 'correction');
+  s.finish();
+  assert.equal(s.speakingReference(), '');
+});
+
+test('hold-to-talk release flushes then restores the prior microphone state', () => {
+  const events: string[] = [];
+  let scheduled: (() => void) | null = null;
+  const hold = new HoldToTalk({
+    settleMs: 1400,
+    schedule: (fn) => { scheduled = fn; return 1 as never; },
+    cancel: () => {},
+    onFlush: () => events.push('flush'),
+    onRestore: (prior) => events.push(`restore listening=${prior.listening} userMuted=${prior.userMuted}`),
+  });
+  assert.equal(hold.start({ listening: false, userMuted: true }), true);
+  assert.equal(hold.start({ listening: true, userMuted: false }), false); // no double hold
+  hold.release();
+  assert.equal(hold.holding, false);
+  assert.deepEqual(events, []); // settle grace: phrase can still finish
+  scheduled!();
+  assert.deepEqual(events, ['flush', 'restore listening=false userMuted=true']);
+  // Listening label only after the mic opens.
+  const s = new VoiceLoopSession('local-pending');
+  s.holdStarting();
+  assert.match(s.label(), /Opening the microphone/);
+  assert.doesNotMatch(s.label(), /^Listening/);
+  s.holdStart();
+  assert.match(s.label(), /^Listening/);
+  s.holdSettling();
+  assert.match(s.label(), /returns to how it was/);
+});
+
+test('explicit user mute: typed/Stop/speech-end never unmute against it', () => {
+  const mute = new MutePolicy();
+  mute.setUserMuted(true);
+  assert.equal(mute.effective(), true);
+  assert.equal(mute.setSystemMuted(false), true); // typed command / Stop / speech end
+  assert.equal(mute.setSystemMuted(true), true);
+  assert.equal(mute.setSystemMuted(false), true);
+  // Holding talk unmutes for the hold only; release restores the mute.
+  assert.equal(mute.setHolding(true), false);
+  assert.equal(mute.setHolding(false), true);
+  // Only the user unmutes.
+  assert.equal(mute.setUserMuted(false), false);
+  assert.equal(mute.setSystemMuted(true), true); // browser speaking rest
+  assert.equal(mute.setSystemMuted(false), false);
+});
+
+test('correction flow: stop during ack cancels; no concurrent jobs; thinking not clobbered', async () => {
+  const jobs = new JobGate();
+  const first = jobs.begin();
+  jobs.noteThinking(first);
+  let releaseFirst!: () => void;
+  const firstRun = jobs.run(first, () => new Promise<string>((r) => { releaseFirst = () => r('old'); }));
+  // Correction: stop supersedes, ack token held, then amended job begins.
+  const ackToken = jobs.supersede();
+  assert.equal(jobs.isCurrent(ackToken), true);
+  const amended = jobs.begin();
+  jobs.noteThinking(amended);
+  let amendedStarted = false;
+  const amendedRun = jobs.run(amended, async () => { amendedStarted = true; return 'new'; });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(amendedStarted, false); // waits for the abandoned run
+  releaseFirst();
+  assert.equal(await firstRun, 'old');
+  assert.equal(await amendedRun, 'new');
+  assert.equal(amendedStarted, true);
+  // Abandoned job finishing late cannot clear the replacement's thinking.
+  assert.equal(jobs.finishThinking(first), false);
+  assert.equal(jobs.finishThinking(amended), true);
+  // Stop during the acknowledgement cancels the amended job outright.
+  const ack2 = jobs.supersede();
+  jobs.supersede(); // user says stop while the ack is speaking
+  assert.equal(jobs.isCurrent(ack2), false);
+});
+
+test('mention clarify actually waits: short answer folds in, fresh request replaces', () => {
+  const gate = new ClarificationGate();
+  assert.equal(gate.answer('the crit review'), null);
+  gate.ask('move this to tomorrow');
+  assert.equal(gate.waiting, true);
+  assert.deepEqual(gate.answer('the crit review'),
+    { combined: 'move this to tomorrow ("this" = the crit review)' });
+  gate.ask('move this to tomorrow');
+  assert.deepEqual(gate.answer('what is the weather in Nairobi tomorrow morning please tell me'),
+    { fresh: 'what is the weather in Nairobi tomorrow morning please tell me' });
+  gate.ask('send it now');
+  gate.cancel();
+  assert.equal(gate.waiting, false);
+});
+
+test('follow-up window renews while the job is active, ends with it', () => {
+  let renewals = 0;
+  let tick: (() => void) | null = null;
+  let active = true;
+  const cancel = renewWhileActive(
+    () => active,
+    () => { renewals++; },
+    30_000,
+    (fn) => { tick = fn; return 1 as never; },
+    () => {},
+  );
+  assert.equal(renewals, 1);
+  tick!(); tick!();
+  assert.equal(renewals, 3); // renewed, not expired mid-job
+  active = false;
+  tick!();
+  assert.equal(renewals, 3); // job ended: renewal ends
+  cancel();
+});
+
+test('ears label: pending is not local hearing; browser mic state is consistent', () => {
+  const pending = new VoiceLoopSession('local-pending');
+  assert.match(pending.sttLabel(), /not open yet/);
+  assert.equal(pending.earsReady, false);
+  pending.setSttPath('local-ears');
+  assert.match(pending.sttLabel(), /audio stays here/);
+  assert.equal(pending.earsReady, true);
+  const browser = new VoiceLoopSession('browser');
+  browser.beginWork('Draft an email');
+  assert.match(browser.label(), /microphone open while I think/);
+  browser.beginSpeaking();
+  assert.match(browser.label(), /microphone resting while I talk/);
 });
