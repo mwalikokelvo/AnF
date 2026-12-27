@@ -3362,3 +3362,26 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only.
 - Real example/taste: short reply "Battery is at 67 percent."
 
+
+## Proposed by Grok research Dec 26 2026 night (queue empty — waiting for claim)
+
+### Spoken the genre of the current track if available
+- Outcome: Replies with the genre from the current track metadata if present.
+- Pass/fail: Synthetic genre "Rock" reports it; none or no track reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing track metadata genre; no current genre-only voice path. Common music query. Local only.
+- Interview: none — read-only on existing metadata.
+- Real example/taste: short reply "This is Rock."
+
+### Spoken whether the current track is the first in the queue
+- Outcome: Replies yes or no based on the position in the current queue.
+- Pass/fail: At position 0 reports yes; later reports no; empty queue reports none; missing context mentions Music Hub; no write.
+- Research: Existing queue position; no current first-track query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Yes, this is the first track."
+
+### Spoken the number of tracks by the current artist in the library
+- Outcome: Replies with the count of tracks by the current artist from the library.
+- Pass/fail: Synthetic 5 tracks reports 5; no artist or none reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing library search by artist; no current count voice path. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "There are 5 tracks by this artist in the library."
