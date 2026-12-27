@@ -1,0 +1,30 @@
+AnF Android phone brain (offline AI) notices
+
+net.ladenthin:llama-android:6.0.0 — Java/Android bindings for llama.cpp.
+MIT License. Copyright (c) 2026 Bernard Ladenthin.
+Source: https://github.com/bernardladenthin/java-llama.cpp
+The underlying llama.cpp / ggml native libraries are MIT licensed by
+their respective authors (https://github.com/ggml-org/llama.cpp).
+
+Transitive runtime dependencies resolved by Gradle:
+- com.fasterxml.jackson.core:jackson-databind (Apache License 2.0)
+- com.fasterxml.jackson.core:jackson-core (Apache License 2.0)
+- com.fasterxml.jackson.core:jackson-annotations (Apache License 2.0)
+- org.slf4j:slf4j-api (MIT License)
+- org.jspecify:jspecify (Apache License 2.0)
+- org.checkerframework:checker-qual (MIT License)
+
+Model weights are NOT bundled with AnF. At the user's request the app
+downloads one GGUF file from Hugging Face, verifies its pinned
+SHA-256, and stores it in the app's private files directory:
+- Gemma 3 4B: bartowski/google_gemma-3-4b-it-GGUF at revision
+  71506238f970075ca85125cd749c28b1b0eee84e
+- Qwen3 1.7B: bartowski/Qwen_Qwen3-1.7B-GGUF at revision
+  dcb19155b962dbb6389f4691a982043a8e651022
+- Gemma 3 1B: bartowski/google_gemma-3-1b-it-GGUF at revision
+  116f76234503685a98f572982177b11d44ec8ff1
+Gemma is provided under the Gemma Terms of Use
+(https://ai.google.dev/gemma/terms); downloading a Gemma model means
+accepting those terms. Qwen3 is provided under the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). Deleting the model in
+Chat removes the file.

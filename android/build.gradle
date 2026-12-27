@@ -14,7 +14,12 @@ android {
     buildToolsVersion '36.0.0'
     defaultConfig {
         applicationId 'com.coucou.workspace'
-        minSdk 26
+        // minSdk 28 (Android 9): net.ladenthin:llama-android's AAR enforces
+        // 28 as its hard floor (bionic weak-symbol gate); the phone brain
+        // cannot load on Android 8, so the app no longer installs there.
+        minSdk 28
+        // The phone brain ships native libraries for these ABIs only.
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
         targetSdk 35
         versionCode components[0] * 1000000 + components[1] * 1000 + components[2]
         versionName config.version
@@ -68,10 +73,12 @@ dependencies {
     }
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'junit:junit:4.13.2'
-    implementation 'net.zetetic:sqlcipher-android:4.21.0'
+    implementation 'net.zetetic:sqlcipher-android:4.22.0'
     implementation 'androidx.sqlite:sqlite:2.7.0'
     implementation 'androidx.media3:media3-exoplayer:1.6.1'
     implementation 'androidx.media3:media3-session:1.6.1'
+    // On-phone brain: llama.cpp GGUF inference (MIT), minSdk 28 AAR.
+    implementation 'net.ladenthin:llama-android:6.0.0'
 }
 tasks.register('prepareCoucouManifest') {
     inputs.file 'AndroidManifest.xml'
