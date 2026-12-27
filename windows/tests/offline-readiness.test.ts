@@ -95,3 +95,38 @@ test('exported plan carries sizes, marks, and the no-download honesty line', () 
   assert.match(text, /Nothing here was downloaded by AnF/);
   assert.match(text, /re-check the listing/);
 });
+
+import { LAN_SERVICES, planHouseLibrary, renderHouseLibraryText } from '../../shared/domain/offline-readiness.js';
+
+test('house library fits a modest laptop and external drive', () => {
+  const plan = planHouseLibrary({driveGb: 465, ramGb: 8.3, separateRouter: false});
+  assert.equal(plan.tier?.id, 'all-maxi');
+  assert.match(plan.aiClass, /4B-class/);
+  assert.ok(plan.services.every((s) => s.fits));
+  assert.equal(plan.blockers.length, 0);
+  assert.ok(plan.warnings.some((w) => /main router/.test(w)), 'shared-fate warning');
+});
+
+test('house library is honest about RAM and drive limits', () => {
+  const small = planHouseLibrary({driveGb: 10, ramGb: 1, separateRouter: true});
+  assert.ok(small.blockers.length >= 1);
+  assert.equal(small.services.find((s) => s.service.id === 'ai')?.fits, false);
+  const big = planHouseLibrary({driveGb: 4000, ramGb: 32, separateRouter: true});
+  assert.match(big.aiClass, /20B-class/);
+  assert.ok(!big.warnings.some((w) => /main router/.test(w)));
+  const bad = planHouseLibrary({driveGb: Number.NaN, ramGb: Number.NaN, separateRouter: false});
+  assert.equal(bad.tier, null);
+  assert.ok(bad.blockers.length >= 1);
+});
+
+test('house library names the traps and ends with the unplug test', () => {
+  const text = renderHouseLibraryText({driveGb: 465, ramGb: 8.3, separateRouter: true});
+  assert.match(text, /default password/);
+  assert.match(text, /blackout/);
+  assert.match(text, /one point of failure/);
+  assert.match(text, /phones cannot edit hosts files/);
+  assert.match(text, /only as legal as their source/);
+  assert.match(text, /Unplug the internet \(WAN\) cable only/);
+  assert.match(text, /AnF installs and downloads nothing/);
+  assert.deepEqual(LAN_SERVICES.map((s) => s.port), [3001, 8081, 8083, 8096, 8080]);
+});
