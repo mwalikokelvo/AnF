@@ -36,9 +36,9 @@ import {paginatedResponse} from '../../windows/src/workspace/response-pages';
 import {followups,needsClarification,documentQuestion} from '../../windows/src/workspace/followups';
 import {restoreInPlace,mergeReply,type Project} from './project-data';
 import {createDeskCompanionView} from './desk-companion';
-import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,readyBrainModel,benchmarkLine,speakSentence,lowRamPreselect,lowRamAdvice} from './phone-brain';
+import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,brainAskModel,brainCanUsePcFallback,modelFitsPhone,BrainStoppedError,benchmarkLine,speakSentence,lowRamPreselect,lowRamAdvice} from './phone-brain';
 import {createWakeCard} from './wake';
-declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
+declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;checkUpdate?(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};anfUpdateResult?:(id:string,value:string)=>void;linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
 const status=h('p',{role:'status',class:'status',text:'Opening your workspace…'});
@@ -62,7 +62,7 @@ const search=h('input',{type:'search',placeholder:'Find a conversation…','aria
 const drawer=h('aside',{class:'drawer',hidden:true,'aria-label':'Conversation history'});
 const panels=new Map<string,HTMLElement>(),nav=h('nav',{'aria-label':'Workspace sections',class:'bottom-nav'}),host=h('main');
 const button=(label:string,action:()=>void,cls='')=>h('button',{text:label,type:'button',class:cls,onclick:action});
-const run=async(fn:()=>Promise<void>)=>{if(busy)return;busy=true;editor.setReadOnly(true);const controls=Array.from(root.querySelectorAll<HTMLInputElement>('button,input,textarea,select')).filter(el=>el.dataset.keepEnabled!=='1').map(el=>({el,disabled:el.disabled}));controls.forEach(({el})=>el.disabled=true);root.setAttribute('aria-busy','true');try{await fn();}catch(e){notify(String(e).replace(/^Error: /,''));}finally{busy=false;editor.setReadOnly(false);controls.forEach(({el,disabled})=>el.disabled=disabled);root.setAttribute('aria-busy','false');}};
+const run=async(fn:()=>Promise<void>,keepBrainStop=false)=>{if(busy)return;busy=true;editor.setReadOnly(true);const controls=Array.from(root.querySelectorAll<HTMLInputElement>('button,input,textarea,select')).filter(el=>el.dataset.keepEnabled!=='1'||(el===brainStopBtn&&!keepBrainStop)).map(el=>({el,disabled:el.disabled}));controls.forEach(({el})=>el.disabled=true);root.setAttribute('aria-busy','true');try{await fn();}catch(e){notify(String(e).replace(/^Error: /,''));}finally{busy=false;editor.setReadOnly(false);controls.forEach(({el,disabled})=>el.disabled=disabled);root.setAttribute('aria-busy','false');}};
 const editor=createWritingEditor(draft,()=>autosave(),notify);
 function collect(){project.name=title.value.trim()||'New conversation';project.prompt=prompt.value;project.draft=draft.value;project.pendingReply=reply.value;project.responseLength=responseLength.value;project.replyPlacement=replyPlacement.value;return structuredClone(project);}
 async function save(){if(saveTimer)clearTimeout(saveTimer);const snapshot=collect();const key=signature(snapshot);saveQueue=saveQueue.catch(()=>{}).then(async()=>{if(lastSaved===key)return;snapshot.updated=Date.now();await repository.put([snapshot]);lastSaved=key;if(project.id===snapshot.id)project.updated=snapshot.updated;});try{await saveQueue;}catch(e){saveAlert.failed(e);throw e;}saveAlert.saved();notify('Saved on this device.');}
@@ -83,7 +83,7 @@ const modeLabels={read:'Reader',ask:'Assistant',listen:'Music'} as const;
 let workspaceMode:'read'|'ask'|'listen'='read';
 const modeRail=h('div',{class:'mode-rail',role:'tablist','aria-label':'Workspace modes'});
 function paintModes(){for(const b of modeRail.querySelectorAll('button'))b.setAttribute('aria-selected',b.getAttribute('data-mode')===workspaceMode?'true':'false');for(const b of nav.querySelectorAll('button')){const group=b.getAttribute('data-mode');b.hidden=group!=='keep'&&group!==workspaceMode;}}
-function show(id:string){const leavingHome=active==='home'&&id!=='home';const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
+function show(id:string){const leavingHome=active==='home'&&id!=='home';if(active==='audio'&&id!=='audio')audioStudio.clearLectureCard();const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
 function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';nav.append(b);paintModes();}
 for(const id of ['read','ask','listen'] as const){const tab=h('button',{type:'button',role:'tab',text:modeLabels[id],'data-mode':id,'aria-selected':id==='read'?'true':'false'});tab.addEventListener('click',()=>show(id==='read'?'documents':id==='ask'?'chat':'music'));modeRail.append(tab);}
 const file=h('input',{type:'file',accept:'.pdf,.epub,.docx,.txt,.md,.csv,.json,.log','aria-label':'Choose a document'});
@@ -126,7 +126,7 @@ const deskCompanion = createDeskCompanionView({
     // brain via /v1/ask, or Chat prefilled. No fake local LLM, no fake time.
     deskCompanion.handleStandaloneCommand(query);
   },
-  onStop: () => brainCancel('generate'),
+  onStop: () => stopLocalBrainAnswer(),
   onApprove: (id, approved) => {
     if (pairing.value.trim()) {
       linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved }).catch(() => {});
@@ -137,6 +137,14 @@ const deskCompanion = createDeskCompanionView({
 });
 function boundedBrainHistory(){if(contextScope.value==='none')return[];const history=project.notes.slice(-6).map(n=>({role:(n.role==='You'?'user':'assistant') as 'user'|'assistant',text:Array.from(n.text).slice(-800).join('')})).filter(n=>n.text.trim());while(history.reduce((sum,n)=>sum+n.text.length,0)>1500)history.shift();return history;}
 let deskSpeakTimer:ReturnType<typeof setTimeout>|undefined;
+let brainUiEpoch=0;
+function stopLocalBrainAnswer(){
+  brainUiEpoch++;
+  brainCancel('generate');
+  if(deskSpeakTimer)clearTimeout(deskSpeakTimer);
+  deskCompanion.setState('idle');
+  brainStream.textContent='';
+}
 // Desk shows Speaking only when a verified local voice actually queued
 // the reply, and always returns to idle: on a safety timer when spoken
 // (native completion is not wired to Desk), immediately when speech was
@@ -153,16 +161,16 @@ function deskReplyState(text:string,spoken:boolean,refused:boolean){
   else notify(text);
 }
 function routeVoiceQuestion(query:string){
-  const status=brainStatus();const ready=readyBrainModel(status);
-  if(ready){
-    deskCompanion.setState('thinking','Thinking on this phone (offline)…');
+  const status=brainStatus();const ready=brainAskModel(status);
+  if(ready&&status?.state==='none'){
+    deskCompanion.setState('thinking',ready.verified?'Thinking on this phone (offline)…':'Checking model SHA-256 on this phone before answering…');
     notify('Asking the phone brain: '+query);
-    brainAsk(query,{speakSentences:true,history:boundedBrainHistory(),onToken:(_text,soFar)=>deskCompanion.setState('thinking',soFar.slice(-180))})
+    brainAsk(query,{modelId:ready.id,speakSentences:true,history:boundedBrainHistory(),onToken:(_text,soFar)=>deskCompanion.setState('thinking',soFar.slice(-180))})
       .then((reply)=>{deskReplyState(reply.text,reply.spoken===true,reply.speechRefused===true);refreshBrainPanel();})
-      .catch((e)=>{prompt.value=query;show('chat');autosave();refreshBrainPanel();notify('Phone brain did not answer ('+String(e).replace(/^Error: /,'')+'). Your question is ready in Chat.');});
+      .catch((e)=>{if(e instanceof BrainStoppedError){refreshBrainPanel();return;}prompt.value=query;show('chat');autosave();refreshBrainPanel();notify('Phone brain did not answer ('+String(e).replace(/^Error: /,'')+'). Your question is ready in Chat.');});
     return;
   }
-  if(pairing.value.trim()){
+  if(brainCanUsePcFallback(status)&&pairing.value.trim()){
     deskCompanion.setState('thinking','Asking your PC…');
     notify('No phone model downloaded, so asking your PC: ' + query);
     linkCall<{text:string;notice:string}>('/v1/ask',{query,history:[],sources:[],memory:'',model:'fast',longResponse:false})
@@ -171,8 +179,8 @@ function routeVoiceQuestion(query:string){
   }else{
     prompt.value=query;show('chat');autosave();refreshBrainPanel();
     const size=status?.models[0]?.sizeLabel||'2.49 GB';
-    notify('No phone model is downloaded yet, so I cannot answer offline. Download the phone brain model in Chat ('+size+', one time, Wi-Fi recommended), connect your PC, or copy this question to a browser AI.');
-    deskCompanion.speakLocal('No phone model is downloaded yet. Open Chat to download it for offline answers.');
+    notify(brainCanUsePcFallback(status)?'No phone model is downloaded yet. Download the phone brain model in Chat ('+size+', one time, Wi-Fi recommended), or explicitly choose Ask my Windows PC.':'The phone brain cannot answer in its current state. Check its status in Chat. Your question stayed on this phone.');
+    deskCompanion.setState('idle');
   }
 }
 const startHereBtn=(label:string,view:string,cls='')=>{const b=button(label,()=>show(view),cls);b.style.minHeight='48px';return b;};
@@ -183,7 +191,7 @@ section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',
 let nativeMedia:ReturnType<typeof nativeMediaPanel>|undefined;
 let nativeMusic:ReturnType<typeof createNativeMusicPlayer>|undefined;
 const musicHub=createMusicHub({notify,beforePlay:async()=>{audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();}});
-const audioStudio=createAudioStudio(notify,async(name,blob)=>{if(!native?.exportAudio)throw Error('Audio export requires the updated Android app.');const bytes=new Uint8Array(await blob.arrayBuffer());let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));native.exportAudio(name,btoa(text));},undefined,async()=>{musicHub.suspend();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();});
+const audioStudio=createAudioStudio(notify,async(name,blob)=>{if(!native?.exportAudio)throw Error('Audio export requires the updated Android app.');const bytes=new Uint8Array(await blob.arrayBuffer());let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));native.exportAudio(name,btoa(text));},undefined,async()=>{musicHub.suspend();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();},undefined,exportText);
 if(native?.mediaRequest){nativeMedia=nativeMediaPanel(audioStudio.tracks,audioStudio.repeat,async()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');},notify);audioStudio.root.append(nativeMedia.root);}
 if(native?.mediaRequest){musicHub.root.append(phoneMusicPanel(async()=>{musicHub.suspend();audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');},notify).root);}
 if(spotubeAvailable()){
@@ -205,7 +213,7 @@ const brainSpeak=h('input',{type:'checkbox','aria-label':'Read the phone brain r
 let brainBusy=false;
 let brainModelChosen=false;
 let brainPoll:ReturnType<typeof setTimeout>|undefined;
-brainModelSelect.addEventListener('change',()=>{brainModelChosen=true;});
+brainModelSelect.addEventListener('change',()=>{brainModelChosen=true;refreshBrainPanel();});
 function refreshBrainPanel(){
   const status=brainStatus();
   if(!status){brainStatusText.textContent='Phone brain unavailable in this build. Install the updated Android app to download a model and chat offline.';brainBenchmarkText.textContent='';brainDownloadBtn.disabled=true;brainDeleteBtn.disabled=true;return;}
@@ -213,57 +221,81 @@ function refreshBrainPanel(){
   // Native state is the truth after a page reload orphaned an operation:
   // its buttons stay disabled and the panel keeps polling until it ends.
   const nativeBusy=status.state!=='none';
-  brainDownloadBtn.disabled=brainBusy||nativeBusy;brainDeleteBtn.disabled=brainBusy||nativeBusy;
+  brainDownloadBtn.disabled=busy||brainBusy||nativeBusy;brainDeleteBtn.disabled=busy||brainBusy||nativeBusy;
   if(brainPoll)clearTimeout(brainPoll);
   if(nativeBusy&&!brainBusy)brainPoll=setTimeout(refreshBrainPanel,3000);
   const chosen=brainModelSelect.value;
-  brainModelSelect.replaceChildren(...status.models.map(m=>h('option',{value:m.id,text:m.label+' · '+m.sizeLabel+(m.downloaded?(m.verified?' · downloaded':' · downloaded, unverified'):m.damaged?' · damaged — repair':m.partialBytes?' · partly downloaded':'' )})));
+  brainModelSelect.replaceChildren(...status.models.map(m=>h('option',{value:m.id,text:m.label+' · '+m.sizeLabel+(m.downloaded?(m.verified?' · downloaded':' · downloaded, unverified'):m.damaged?' · damaged — repair':m.partialBytes?' · partly downloaded':'' )+(!modelFitsPhone(status,m)?' · not supported on this phone':'')})));
   if(status.models.some(m=>m.id===chosen))brainModelSelect.value=chosen;
-  const ready=readyBrainModel(status);
+  else if(brainModelChosen)brainModelSelect.selectedIndex=-1;
+  const candidate=brainAskModel(status);
   // Until the user picks a model themselves, preselect the one that can
   // actually answer (e.g. only the 1B fallback is downloaded).
-  if(ready&&!brainModelChosen)brainModelSelect.value=ready.id;
+  if(candidate&&!brainModelChosen)brainModelSelect.value=candidate.id;
   const lowRam=status.totalMemMb!==undefined&&status.totalMemMb>0&&status.totalMemMb<7000;
-  if(!ready&&lowRam&&!brainModelChosen){const pick=lowRamPreselect(status.totalMemMb,status.models.map(m=>m.id));if(pick)brainModelSelect.value=pick;}
+  if(!candidate&&lowRam&&!brainModelChosen){const pick=lowRamPreselect(status.totalMemMb,status.models.map(m=>m.id));if(pick)brainModelSelect.value=pick;}
+  const selected=status.models.find(m=>m.id===brainModelSelect.value);
+  if(!selected||!modelFitsPhone(status,selected))brainDownloadBtn.disabled=true;
+  const availableSelection=brainModelChosen
+    ? (selected?.downloaded&&!selected.damaged&&modelFitsPhone(status,selected)?selected:null)
+    : candidate;
+  const ready=availableSelection?.verified?availableSelection:null;
   brainStatusText.textContent=(nativeBusy
     ? 'Phone brain busy: '+status.state+' in progress. Stop / cancel ends it; a partial download is kept for resume.'
     : ready
-    ? 'Ready offline: '+ready.label+' is downloaded'+(ready.verified?' and SHA-256 verified':' (its SHA-256 is checked before the first answer; if it fails, Download repairs it)')+' and answers on this phone (ctx '+status.contextTokens+', '+status.threads+' threads). No internet or PC needed.'
+    ? 'Ready offline: '+ready.label+' is downloaded and SHA-256 verified. Answers run on this phone (ctx '+status.contextTokens+', '+status.threads+' threads). No internet or PC needed.'
+    : availableSelection
+    ? 'Awaiting verification: '+availableSelection.label+' is size-complete. Ask phone brain checks SHA-256 locally before answering; if verification fails, use Download to repair it.'
+    : brainModelChosen
+    ? 'Selected model is not usable yet. Check its download, damage and device requirements, or choose another model.'
+    : status.models.some(m=>m.downloaded)
+    ? 'No usable local model: the downloaded model is damaged, unsupported or does not meet the RAM floor. Check model status.'
+    : status.models.some(m=>m.damaged||m.partialBytes>0)
+    ? 'No complete usable model yet. Repair the damaged file or resume the partial download.'
+    : !status.models.some(m=>modelFitsPhone(status,m))
+    ? 'No supported model meets the device requirements.'
     : 'No model downloaded yet, so the phone brain cannot answer. Download one below (one time, Wi-Fi recommended); after that it answers fully offline.')
      +lowRamAdvice(status.totalMemMb);
   brainBenchmarkText.textContent=benchmarkLine(status.benchmark);
 }
 const brainDownloadBtn=button('Download model',()=>{
   if(brainBusy)return;const modelId=brainModelSelect.value;if(!modelId)return;
-  const state=brainStatus()?.state;if(state&&state!=='none'){notify('Phone brain busy: '+state+' in progress. Stop it first.');refreshBrainPanel();return;}
+  const status=brainStatus();const selected=status?.models.find(m=>m.id===modelId);
+  if(!status?.available||status.state!=='none'||!selected||!modelFitsPhone(status,selected)){notify('Check the selected model and phone status before downloading.');refreshBrainPanel();return;}
   brainBusy=true;brainDownloadBtn.disabled=true;brainProgressText.textContent='Starting download…';
   brainDownload(modelId,(percent,done,total,phase)=>{brainProgressText.textContent=phase==='verifying'?'Download complete. Verifying the model SHA-256 before it can be used…':'Downloading phone model: '+percent+'% ('+(done/1e6).toFixed(0)+' of '+(total/1e6).toFixed(0)+' MB). You can leave this screen; cancelling keeps the partial file for resume.';})
-    .then(()=>{brainProgressText.textContent='Model downloaded and SHA-256 verified. The phone brain can now answer offline.';notify('Phone model ready. Ask the phone brain below.');})
+    .then((receipt)=>{const verified=receipt?.models?.find(m=>m.id===modelId&&m.downloaded===true&&m.verified===true&&m.damaged===false);
+      if(!receipt?.available||!verified||!modelFitsPhone(receipt,verified))throw Error('The selected model is not confirmed ready. Check its status before asking.');
+      brainProgressText.textContent='Model downloaded and SHA-256 verified. The phone brain can now answer offline.';notify('Phone model ready. Ask the phone brain below.');})
     .catch((e)=>{brainProgressText.textContent=String(e).replace(/^Error: /,'');notify(brainProgressText.textContent);})
     .finally(()=>{brainBusy=false;refreshBrainPanel();});
 },'primary');
-const brainStopBtn=button('Stop / cancel',()=>{brainCancel();notify('Stopping the phone brain. A partial download is kept for resume.');});
+const brainStopBtn=button('Stop / cancel',()=>{if(busy)stopLocalBrainAnswer();else{stopLocalBrainAnswer();brainCancel('download');}notify('Stop requested. A partial download is kept for resume.');});
 brainStopBtn.dataset.keepEnabled='1';
 const brainDeleteBtn=button('Delete model',()=>{if(brainBusy)return;const modelId=brainModelSelect.value;if(!modelId)return;const state=brainStatus()?.state;if(state&&state!=='none'){notify('Phone brain busy: '+state+' in progress. Stop it first.');refreshBrainPanel();return;}brainBusy=true;brainDeleteBtn.disabled=true;brainDelete(modelId).then(()=>{brainModelChosen=false;notify('Model deleted from this phone.');}).catch((e)=>notify(String(e).replace(/^Error: /,''))).finally(()=>{brainBusy=false;refreshBrainPanel();});});
 const brainPanel=h('article',{class:'callout'},h('h2',{text:'Phone brain (offline AI)'}),brainStatusText,brainModelSelect,
   h('div',{class:'row'},brainDownloadBtn,brainStopBtn,brainDeleteBtn),
   brainProgressText,brainBenchmarkText,
-  h('p',{class:'muted',text:'Models run on this phone through llama.cpp. Gemma 3 4B (2.49 GB) is the recommended default; Qwen3 1.7B (1.28 GB) is about half the size and faster, with weaker nuance and Spanish; Gemma 3 1B is the smallest fallback. Tapping Download fetches the selected model from Hugging Face (the bartowski GGUF mirror, pinned revision) — Hugging Face sees that connection. Downloading a Gemma model means accepting the Gemma Terms of Use (ai.google.dev/gemma/terms); Qwen3 is Apache-2.0 licensed. The file is checked against a pinned SHA-256 when it arrives and again before first load; an unchanged verified file is not re-hashed on every answer. A damaged file is refused and Download repairs it. After the download, answers need no internet and nothing is sent anywhere.'}));
+  h('p',{class:'muted',text:'Models run on this phone through llama.cpp. Gemma 3 4B (2.49 GB) is the recommended default; Qwen3 1.7B (1.28 GB) is about half the size and may be faster; speed and Spanish quality on this phone are not verified; Gemma 3 1B is the smallest fallback. Tapping Download fetches the selected model from Hugging Face (the bartowski GGUF mirror, pinned revision) — Hugging Face sees that connection. Downloading a Gemma model means accepting the Gemma Terms of Use (ai.google.dev/gemma/terms); Qwen3 is Apache-2.0 licensed. The file is checked against a pinned SHA-256 when it arrives and again before first load; an unchanged verified file is not re-hashed on every answer. A damaged file is refused and Download repairs it. After the download, answers need no internet and nothing is sent anywhere.'}));
 const askPhone=button('Ask phone brain (offline)',()=>void run(async()=>{
   const query=prompt.value.trim();if(!query||needsClarification(query))throw Error('Describe the task, audience or purpose first.');
-  const status=brainStatus();const ready=readyBrainModel(status);
-  if(!ready){refreshBrainPanel();const size=status?.models[0]?.sizeLabel||'2.49 GB';throw Error('No phone model is downloaded yet, so there is no offline reply to give. Download the model above ('+size+', one time) and ask again — or use Ask my Windows PC below.');}
+  const status=brainStatus();const ready=brainAskModel(status);
+  if(status?.state!=='none')throw Error('Phone brain unavailable or busy. Check its status before asking.');
+  if(!ready){refreshBrainPanel();throw Error('No usable local model. Check the Phone brain status in Chat. Your question stayed on this phone.');}
   const selected=status?.models.find(m=>m.id===brainModelSelect.value);
-  if(selected&&!selected.downloaded)throw Error(selected.label+' is selected but not downloaded yet. Download it above, or choose '+ready.label+', which is ready.');
+  if(brainModelChosen&&!selected)throw Error('Selected model is no longer available. Choose a model above.');
+  if(selected&&(!selected.downloaded||selected.damaged||!status||!modelFitsPhone(status,selected)))throw Error(selected.label+' is selected but is not usable on this phone. Choose '+ready.label+' instead.');
   const model=selected?.downloaded?selected:ready;
   if(project.notes.length>998)throw Error('Export this conversation and start a new one before adding more messages.');
-  await save();brainStream.textContent='';notify('Phone brain thinking offline ('+model.label+')…');
+  const epoch=brainUiEpoch;await save();if(epoch!==brainUiEpoch)throw new BrainStoppedError();brainStream.textContent='';notify(model.verified?'Phone brain thinking offline ('+model.label+')…':'Checking SHA-256 locally before answering ('+model.label+')…');
   const boundedHistory=boundedBrainHistory();
-  const reply=await brainAsk(query,{modelId:model.id,history:boundedHistory,speakSentences:brainSpeak.checked,onToken:(_text,soFar)=>{brainStream.textContent=soFar;}});
+  let reply:Awaited<ReturnType<typeof brainAsk>>;
+  try{reply=await brainAsk(query,{modelId:model.id,history:boundedHistory,speakSentences:brainSpeak.checked,onToken:(_text,soFar)=>{brainStream.textContent=soFar;}});}finally{refreshBrainPanel();}
+  if(epoch!==brainUiEpoch)throw new BrainStoppedError();
   project.notes.push({role:'You',text:query},{role:'Phone offline AI',text:reply.text});
   const merged=mergeReply(draft.value,reply.text,replyPlacement.value);draft.value=merged.draft;renderNotes();editor.refresh(project.id);await save();refreshBrainPanel();
   notify('Answered offline on this phone. '+benchmarkLine(reply.benchmark)+(merged.full?' Reply saved in History; writing is full.':'')+(reply.speechRefused?' Not read aloud: no installed offline voice is available, so the reply stayed as text. Install a local voice in Android speech settings to hear replies.':''));
-}),'primary');
+},true),'primary');
 refreshBrainPanel();
 const askPC=button('Ask my Windows PC',()=>void run(async()=>{
   const query=prompt.value.trim();if(!query||needsClarification(query))throw Error('Describe the task, audience or purpose first.');
@@ -351,19 +383,31 @@ foldGuidance(host);show(active);void run(async()=>{const previous=await projectS
 
 editor.setNoteProvider(()=>projectSummaries());
 
+let updateCheckSequence=0;
+function readAndroidReleaseMetadata():Promise<string>{
+ return new Promise(resolve=>{
+  const id=String(++updateCheckSequence);
+  const finish=(value:string)=>{
+   clearTimeout(timer);
+   delete window.anfUpdateResult;
+   resolve(value);
+  };
+  const timer=setTimeout(()=>finish(''),12000);
+  window.anfUpdateResult=(replyId,value)=>{if(replyId===id)finish(value);};
+  try{native!.checkUpdate!(id);}catch{finish('');}
+ });
+}
+
 // Auto-update popup (user, Dec 22, 2026): check on launch and every 6 hours,
 // pop the screen up by itself, silent offline. The releases list is read
 // because AnF publishes plain vX.Y.Z prereleases, which GitHub's
 // /releases/latest excludes. Update now opens the exact contract APK in the
 // browser; installing over this app is the user's tap in Android's installer.
 startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
- if(!native?.openUpdate)return null;
- const ctl=new AbortController();
- const timer=setTimeout(()=>ctl.abort(),15000);
+ if(!native?.openUpdate||!native.checkUpdate)return null;
+ const metadata=await readAndroidReleaseMetadata();
+ if(!metadata)return null;
  try{
-  const response=await fetch('https://api.github.com/repos/mwalikokelvo/AnF/releases?per_page=30',
-   {headers:{Accept:'application/vnd.github+json'},signal:ctl.signal});
-  if(!response.ok)return null;
   // Installed build identity (stamped at release build, persisted here):
   // a preview install is offered plain of its base; a plain install is
   // never loop-nagged. Unknown (pre-stamp) gets plain once, marker below.
@@ -371,7 +415,7 @@ startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
   try{persistedIdentity=localStorage.getItem('anf-build-identity');offeredOnce=localStorage.getItem('anf-update-offered');}catch{}
   const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
   if(identity&&identity!==persistedIdentity){try{localStorage.setItem('anf-build-identity',identity);}catch{}}
-  const pick=pickAndroidRelease(await response.json(),identity??androidVersion,
+  const pick=pickAndroidRelease(JSON.parse(metadata),identity??androidVersion,
    {sameBasePlainOnce:!identity&&offeredOnce!==androidVersion});
   if(!pick)return null;
   if(!identity&&pick.offer.latest===androidVersion){try{localStorage.setItem('anf-update-offered',androidVersion);}catch{}}
@@ -384,5 +428,5 @@ startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
      guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android only allows the update if it is signed with the same key as the installed app. AnF does not verify the APK bytes on Android yet; this is the exact file from the release, and the release page carries its SHA-256 sums.'};
    },
   };
- }finally{clearTimeout(timer);}
+ }catch{return null;}
 });
