@@ -151,7 +151,7 @@ const CREDENTIAL_SHAPES: RegExp[] = [
   /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g,
   /\bBearer(?:\s+|[:=]\s*)\S+/gi,
   /\bey[A-Za-z0-9_-]+\.ey[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+\b/g,
-  /\b(?:password|passwd|api[\s_-]?key|access[\s_-]?token|auth[\s_-]?token|secret|authorization)["']?\s*[:=]/gi,
+  /\b(?:password|passwd|(?:api|private|access|secret)[\s_-]?key|(?:(?:access|auth|refresh|api|id|session|bearer|client)[\s_-]?)?token|(?:(?:client|app)[\s_-]?)?secret|authorization)["']?\s*[:=]/gi,
   /https?:\/\/[^\s/@]+:[^\s/@]+@[^\s]*/gi,
   /https?:\/\/[^\s]*[?#][^\s]*(?:token|key|secret|auth|password)[^\s]*/gi,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,

@@ -298,3 +298,27 @@ test('actual local panel Check then Save never previews or captures rejected raw
     else Reflect.deleteProperty(globalThis, 'document');
   }
 });
+
+test('common token and client-secret assignment names refuse delimiter-bearing chains and direct receipts', () => {
+  const a = assessOssOffer(base);
+  for (const label of [
+    'token', 'client_secret', 'refresh_token', 'api_token', 'id_token',
+    'session-token', 'bearer_token', 'clientToken', 'refreshToken',
+    'clientSecret', 'app_secret', 'private_key', 'access key', 'secret key',
+  ]) {
+    const raw = `send draft, "${label}": "synthetic-first, synthetic-tail and then synthetic-last"`;
+    const steps = planChain(raw);
+    assert.equal(steps.length, 1, label);
+    assert.equal(steps[0].credentialRedacted, true, label);
+    assert.ok(!JSON.stringify(steps).includes('synthetic'), label);
+    const receipt = offerReceipt(a, null, [
+      { text: `send draft with ${label}="synthetic-first`, kind: 'send', approval: '', credentialRedacted: false },
+      { text: 'synthetic-tail and synthetic-last"', kind: 'write', approval: '', credentialRedacted: false },
+    ], '2026-12-27');
+    assert.match(receipt, /No chain steps were planned/, label);
+    assert.ok(!receipt.includes('synthetic'), label);
+  }
+  const clean = planChain('find token usage and check private key documentation');
+  assert.deepEqual(clean.map((s) => s.text), ['find token usage', 'check private key documentation']);
+  assert.ok(clean.every((s) => !s.credentialRedacted));
+});
