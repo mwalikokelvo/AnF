@@ -33,3 +33,14 @@ render this trace; UI integration UNVERIFIED until then.
 - Honest limits: the harness bounds and verifies execution; it cannot
   make a weak model reason well or a tool result true. Live-surface
   wiring into the app and device feel remain UNVERIFIED.
+
+## Independent review fixes (Dec 27, lane 2 re-intake of same video)
+Fresh review reproduced and fixed: fabricated click-path padding steps
+removed (honest receipts only); bare "trust me" evidence no longer
+finishes a run without a verifier (evidence must cite a recorded
+observation); nested/list path-escape held by the pattern gate; cost
+stops before overrun so receipts never exceed budget; bogus role,
+duplicate tools, invalid policy/permission rejected up front; ledger
+card gained a mobile viewport. 17 tests pass locally (plain-assert
+runner); desktop 800px + mobile 390px receipt screenshots eyeballed.
+Live-surface wiring, real-model behaviour, device: still UNVERIFIED.
