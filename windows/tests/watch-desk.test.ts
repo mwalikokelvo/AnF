@@ -5,12 +5,12 @@ import {
   communityLeadMatch, connectorById, connectorsByWave, detectForgotten,
   draftFollowUp, eventJobFires, executeApproved, findOpenSlots, jobDue,
   evaluateJobs, meetingPrep, mineHistory, morningDigest, owedRanking, parseApproval,
-  parseJobSpec, quoteDraft, scopeCheck, sharePageMarkdown, syntheticAdapter,
-  syntheticRecords, watchDeskReceipt, type DraftAction,
+  parseJobSpec, quoteDraft, scopeCheck, sharePageMarkdown, exampleAdapter, connectorRegistryLines,
+  exampleRecords, watchDeskReceipt, type DraftAction,
 } from '../src/workspace/watch-desk.js';
 
 const NOW = '2026-12-24T08:00:00Z';
-const records = syntheticRecords(NOW);
+const records = exampleRecords(NOW);
 const findings = detectForgotten(records, NOW);
 
 describe('watch desk', () => {
@@ -78,16 +78,16 @@ describe('watch desk', () => {
     };
     const approved = approveAction(action, '👍', 'thumbs-up');
     assert.equal(approved.ok, true);
-    const adapter = syntheticAdapter('gmail', records);
+    const adapter = exampleAdapter('gmail', records);
     const sent = await executeApproved(adapter, approved.action!);
     assert.equal(sent.ok, true);
-    assert.match(sent.receipt!, /synthetic:gmail:a1/);
+    assert.match(sent.receipt!, /example:gmail:a1/);
     const tampered = { ...approved.action!, text: 'Different text entirely.' };
     assert.equal((await executeApproved(adapter, tampered)).ok, false);
     const unflagged = { ...approveAction({ ...action, id: 'a3', schoolEmail: true }, 'yes').action!, schoolEmail: false };
     assert.equal((await executeApproved(adapter, unflagged)).ok, false);
     const pay = approveAction({ ...action, id: 'a4', connectorId: 'bank-cards', verb: 'pay' }, 'yes').action!;
-    assert.equal((await executeApproved(syntheticAdapter('bank-cards', []), pay)).ok, false);
+    assert.equal((await executeApproved(exampleAdapter('bank-cards', []), pay)).ok, false);
     const school = approveAction({ ...action, id: 'a2', schoolEmail: true }, 'yes').action!;
     const res = await executeApproved(adapter, school);
     assert.equal(res.copyPaste, action.text);
@@ -116,7 +116,7 @@ describe('watch desk', () => {
     const alert = parseJobSpec('tell me when a deposit is late')!;
     assert.equal(eventJobFires(alert, findings), true);
     const leadJob = parseJobSpec('tell me when a new lead arrives')!;
-    assert.equal(eventJobFires(leadJob, findings, records, NOW), false); // synthetic lead is 3 days old
+    assert.equal(eventJobFires(leadJob, findings, records, NOW), false); // example lead is 3 days old
     const fresh = [{ ...records.find((r) => r.kind === 'lead')!, updatedAt: '2026-12-24T07:00:00Z' }];
     assert.equal(eventJobFires(leadJob, [], fresh, NOW), true);
     const firedAlert = evaluateJobs([alert], findings, records, NOW);
@@ -165,8 +165,71 @@ describe('watch desk', () => {
   test('receipt + share page are local, honest, and send nothing', () => {
     const job = parseJobSpec('Monday 08:00 unanswered list')!;
     const receipt = watchDeskReceipt(findings, morningDigest(findings, 7, 3), [job], '2026-12-24');
-    assert.match(receipt, /not exported anywhere else/);
+    assert.match(receipt, /nothing is exported anywhere else/);
     assert.match(receipt, /Nothing was sent/);
+    assert.match(receipt, /none connected in this panel/);
+    assert.ok(!receipt.includes('Example data — not connected. The records below'));
+    const exampleReceipt = watchDeskReceipt(findings, morningDigest(findings, 7, 0), [job], '2026-12-24', { example: true });
+    assert.match(exampleReceipt, /Example data — not connected/);
+    assert.match(exampleReceipt, /0 of \d+ connectors connected/);
+    // Registry is a catalogue: every entry not-connected, wall named.
+    assert.ok(CONNECTOR_REGISTRY.every((c) => c.status === 'not-connected' && !!c.wall));
+    assert.match(connectorRegistryLines().join('\n'), /WhatsApp — not connected \(wall:/);
+    assert.ok(records.every((r) => r.title.startsWith('Example: ')));
     assert.match(sharePageMarkdown('Recap', [{ heading: 'Next', lines: ['Send quote'] }]), /Made locally/);
+  });
+});
+
+describe('watch desk blockers: approval, slots, secrets, local due day', () => {
+  test('plain yes never batch-approves; zero-duration slots terminate empty', () => {
+    const mk = (id: string): DraftAction => ({
+      id, recordId: id, connectorId: 'gmail', verb: 'send message', to: 'X', text: 'Hi', schoolEmail: false,
+    });
+    assert.equal(approveBatch([mk('a'), mk('b')], 'yes').length, 0);
+    assert.equal(approveBatch([mk('a'), mk('b')], 'send all').length, 2);
+    assert.deepEqual(findOpenSlots(records, NOW, 0), []);
+    assert.deepEqual(findOpenSlots(records, NOW, -30), []);
+    assert.throws(() => quoteDraft('X', [{ label: 'y', qty: -1, unitCents: 100 }], 'terms'), /no total was invented/);
+  });
+
+  test('adapter failure or empty receipt is never claimed sent', async () => {
+    const action: DraftAction = {
+      id: 'a9', recordId: 'r9', connectorId: 'gmail', verb: 'send message',
+      to: 'Ada Example', text: 'Hi', schoolEmail: false,
+    };
+    const approved = approveAction(action, 'yes').action!;
+    const throwing = { connectorId: 'gmail', fetchRecords: async () => [], perform: async () => { throw new Error('boom'); } };
+    assert.equal((await executeApproved(throwing, approved)).ok, false);
+    const empty = { connectorId: 'gmail', fetchRecords: async () => [], perform: async () => ({ receipt: '' }) };
+    const res = await executeApproved(empty, approved);
+    assert.equal(res.ok, false);
+    assert.match(res.reason, /no send is claimed/);
+  });
+
+  test('date-only due today is not overdue late in the local day; conflicts dedupe; secrets redacted', () => {
+    const todayLocal = new Date(); todayLocal.setHours(23, 30, 0, 0);
+    const due = [todayLocal.getFullYear(), String(todayLocal.getMonth() + 1).padStart(2, '0'),
+      String(todayLocal.getDate()).padStart(2, '0')].join('-');
+    const task = [{
+      id: 't1', connectorId: 'local-notes', kind: 'task' as const,
+      title: 'Submit password=hunter2secret', party: 'Project',
+      updatedAt: todayLocal.toISOString(), dueAt: `${due}T00:00:00Z`, dueDateOnly: true,
+      status: 'open' as const, ageKnown: false,
+    }];
+    assert.deepEqual(detectForgotten(task, todayLocal.toISOString()), []);
+    const ev = (id: string, title: string) => ({
+      id, connectorId: 'google-calendar', kind: 'event' as const, title, party: 'X',
+      updatedAt: NOW, dueAt: '2026-12-24T10:00:00Z', endsAt: '2026-12-24T11:00:00Z', status: 'open' as const,
+    });
+    const conflicts = detectForgotten([ev('e1', 'A'), ev('e2', 'B'), ev('e3', 'C')], NOW)
+      .filter((f) => f.kind === 'calendar-conflict');
+    assert.equal(conflicts.length, 3, 'one finding per event, not per pair');
+    const digest = morningDigest([{
+      recordId: 't1', kind: 'overdue-follow-up', title: 'Pay api_key=supersecretvalue',
+      party: 'Project\n## Injected', connectorId: 'local-notes', ageDays: 1,
+      schoolEmail: false, score: 1, why: 'overdue',
+    }], 7, 0);
+    assert.ok(!digest.lines[0].includes('supersecretvalue'));
+    assert.ok(!digest.lines[0].includes('\n'));
   });
 });
