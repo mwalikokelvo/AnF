@@ -246,8 +246,40 @@ pub fn looks_like_password(text: &str) -> bool {
     classes >= 3
 }
 
+/// Typed text that is a shell/script command, whatever the label
+/// says. Mirrors TS looksLikeScriptCommand / Java mirror.
+pub fn looks_like_script_command(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    if t.is_empty() {
+        return false;
+    }
+    let first = t
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .find(|s| !s.is_empty())
+        .unwrap_or("");
+    const COMMANDS: &[&str] = &[
+        "powershell", "pwsh", "cmd", "bash", "sh", "zsh", "python", "python3",
+        "node", "deno", "rm", "del", "erase", "curl", "wget", "iex",
+        "invoke-expression", "start-process", "chmod", "sudo", "reg", "netsh",
+        "msiexec", "rundll32",
+    ];
+    if COMMANDS.contains(&first) {
+        return true;
+    }
+    if t.contains("&&") || t.contains("||") || t.contains("$(") {
+        return true;
+    }
+    [".ps1", ".bat", ".cmd", ".sh", ".exe", ".msi"]
+        .iter()
+        .any(|ext| t.contains(ext))
+}
+
 /// Risk derived from action + target, never the label alone.
 pub fn classify_risk(kind: &str, label: &str, keys: &[String], text: Option<&str>) -> &'static str {
+    // Script/run actions are risky by kind, never by label.
+    if kind == "script" || kind == "run" {
+        return "send";
+    }
     let mut risk = "normal";
     let mut raise = |r: &'static str| {
         if risk_rank(r) > risk_rank(risk) {
@@ -276,12 +308,19 @@ pub fn classify_risk(kind: &str, label: &str, keys: &[String], text: Option<&str
             raise("send");
         } else if has(&["ctrl", "control"]) && has(&["v"]) {
             raise("file");
+        } else if has(&["win", "meta", "super"]) && has(&["r"]) {
+            raise("send"); // Run dialog
+        } else if has(&["ctrl", "control"]) && has(&["alt"]) && has(&["t"]) {
+            raise("send"); // terminal
         }
     }
     if kind == "type" {
         let text = text.unwrap_or("");
         if text.contains('\n') || text.contains('\r') {
             raise("send");
+        }
+        if looks_like_script_command(text) {
+            raise("send"); // script by content, not label
         }
         if has_word(label, &["password", "passcode", "pin", "otp"]) {
             raise("send");
@@ -360,6 +399,16 @@ pub fn validate(
         "navigate" => {
             if target.unwrap_or("").trim().is_empty() {
                 return Err("navigate needs a window title; nothing happened".into());
+            }
+        }
+        "script" | "run" => {
+            if text.unwrap_or("").trim().is_empty()
+                && target.unwrap_or("").trim().is_empty()
+            {
+                return Err(
+                    "script/run needs the command text or target named; nothing happened"
+                        .into(),
+                );
             }
         }
         other => return Err(format!("unknown action kind {other}; nothing happened")),
@@ -449,6 +498,18 @@ pub fn approval_summary(
 /// Is a point inside the virtual screen rectangle? Both drag
 /// endpoints and every click/move point must pass this or the action
 /// is denied before any SendInput.
+/// Is a point inside a window rectangle (left, top, right, bottom,
+/// right/bottom exclusive)? Coordinate endpoints must land inside the
+/// granted foreground window's rect, not just anywhere on screen.
+pub fn point_in_rect(x: f64, y: f64, rect: (i32, i32, i32, i32)) -> bool {
+    if !x.is_finite() || !y.is_finite() {
+        return false;
+    }
+    let (px, py) = (x.round() as i64, y.round() as i64);
+    px >= rect.0 as i64 && py >= rect.1 as i64
+        && px < rect.2 as i64 && py < rect.3 as i64
+}
+
 pub fn point_in_virtual_screen(x: f64, y: f64, vx: i32, vy: i32, vw: i32, vh: i32) -> bool {
     if !x.is_finite() || !y.is_finite() || vw <= 0 || vh <= 0 {
         return false;
@@ -463,6 +524,7 @@ pub fn vk_for(key: &str) -> Option<u16> {
     let k = key.to_lowercase();
     Some(match k.as_str() {
         "ctrl" | "control" => 0x11,
+        "win" | "meta" | "super" => 0x5B,
         "alt" => 0x12,
         "shift" => 0x10,
         "enter" | "return" => 0x0D,
@@ -501,7 +563,7 @@ pub fn vk_for(key: &str) -> Option<u16> {
 mod native {
     use super::*;
     use windows::core::{BOOL, PWSTR};
-    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
@@ -514,7 +576,8 @@ mod native {
         MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowTextW,
+        EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
+        GetWindowTextW,
         GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, SM_CXVIRTUALSCREEN,
         SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     };
@@ -522,6 +585,8 @@ mod native {
     pub struct Foreground {
         pub process: String,
         pub title: String,
+        /// GetWindowRect of the window, (left, top, right, bottom).
+        pub rect: Option<(i32, i32, i32, i32)>,
     }
 
     fn window_title(hwnd: HWND) -> String {
@@ -560,9 +625,27 @@ mod native {
     fn identity(hwnd: HWND) -> Foreground {
         let mut pid = 0u32;
         unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        let mut rect = RECT::default();
+        let rect = if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok()
+            && rect.right > rect.left && rect.bottom > rect.top
+        {
+            Some((rect.left, rect.top, rect.right, rect.bottom))
+        } else {
+            None
+        };
         Foreground {
             process: process_name(pid),
             title: window_title(hwnd),
+            rect,
+        }
+    }
+
+    pub fn cursor() -> Option<(f64, f64)> {
+        let mut point = POINT::default();
+        if unsafe { GetCursorPos(&mut point) }.is_ok() {
+            Some((point.x as f64, point.y as f64))
+        } else {
+            None
         }
     }
 
@@ -579,9 +662,12 @@ mod native {
 
     /// Verify the foreground window against the grant, immediately
     /// before acting. Returns (receipt prefix, newly bound identity).
+    /// Returns (receipt prefix, newly bound identity, granted window
+    /// rect). Coordinate endpoints are checked against that rect by
+    /// the caller before any SendInput.
     pub fn guard_foreground(
         grant: &Grant,
-    ) -> Result<(String, Option<(String, String)>), String> {
+    ) -> Result<(String, Option<(String, String)>, Option<(i32, i32, i32, i32)>), String> {
         let fg = foreground();
         let bind = foreground_matches(grant, &fg.process, &fg.title, &own_process())?;
         let prefix = format!(
@@ -589,7 +675,11 @@ mod native {
             if fg.process.is_empty() { "unknown process" } else { &fg.process },
             fg.title
         );
-        Ok((prefix, bind.then(|| (fg.process.clone(), fg.title.clone()))))
+        Ok((
+            prefix,
+            bind.then(|| (fg.process.clone(), fg.title.clone())),
+            fg.rect,
+        ))
     }
 
     fn mark_synthetic() {
@@ -890,16 +980,21 @@ mod native {
     pub struct Foreground {
         pub process: String,
         pub title: String,
+        /// GetWindowRect of the window, (left, top, right, bottom).
+        pub rect: Option<(i32, i32, i32, i32)>,
     }
     pub fn foreground() -> Foreground {
-        Foreground { process: String::new(), title: String::new() }
+        Foreground { process: String::new(), title: String::new(), rect: None }
+    }
+    pub fn cursor() -> Option<(f64, f64)> {
+        None
     }
     fn unavailable<T>() -> Result<T, String> {
         Err("computer use needs Windows SendInput or the Android Desk service; nothing happened".into())
     }
     pub fn guard_foreground(
         _grant: &Grant,
-    ) -> Result<(String, Option<(String, String)>), String> {
+    ) -> Result<(String, Option<(String, String)>, Option<(i32, i32, i32, i32)>), String> {
         unavailable()
     }
     pub fn click(_x: f64, _y: f64, _b: &str, _d: bool) -> Result<String, String> {
@@ -1141,7 +1236,37 @@ pub async fn computer_use_perform(
         if kind == "navigate" {
             return native::focus_window(&grant, target.as_deref().unwrap_or(""));
         }
-        let (prefix, bound) = native::guard_foreground(&grant)?;
+        let (prefix, bound, window_rect) = native::guard_foreground(&grant)?;
+        // Coordinate endpoints are bound to the granted foreground
+        // window's rect (GetWindowRect): a click/drag/move outside it
+        // — or a scroll whose cursor sits outside it — is denied
+        // before SendInput, even if it is on the virtual screen.
+        let endpoints: Vec<(f64, f64)> = match kind.as_str() {
+            "click" | "double-click" | "move" => {
+                vec![(x.unwrap_or(f64::NAN), y.unwrap_or(f64::NAN))]
+            }
+            "drag" => vec![
+                (x.unwrap_or(f64::NAN), y.unwrap_or(f64::NAN)),
+                (to_x.unwrap_or(f64::NAN), to_y.unwrap_or(f64::NAN)),
+            ],
+            "scroll" => native::cursor().into_iter().collect(),
+            _ => Vec::new(),
+        };
+        if !endpoints.is_empty() || kind == "scroll" {
+            let Some(rect) = window_rect else {
+                return Err(
+                    "granted window rect unavailable; coordinate action denied, nothing happened"
+                        .into(),
+                );
+            };
+            if endpoints.is_empty()
+                || endpoints.iter().any(|(px, py)| !point_in_rect(*px, *py, rect))
+            {
+                return Err(format!(
+                    "coordinate endpoint outside the granted window rect {rect:?}; nothing happened"
+                ));
+            }
+        }
         if STOPPED.load(Ordering::SeqCst) || USER_PAUSED.load(Ordering::SeqCst)
             || !grant_is_current(&dispatch_app, generation)
         {
@@ -1165,6 +1290,13 @@ pub async fn computer_use_perform(
                 native::press_keys(&vks)
             }
             "scroll" => native::scroll(dx, dy),
+            // Script/run pauses for approval by kind (classifier), and
+            // even approved there is no native script-execution lane:
+            // denied honestly rather than typed into a shell.
+            "script" | "run" => Err(
+                "script/run execution is not a native computer-use action; nothing happened"
+                    .into(),
+            ),
             _ => Err("unknown action kind; nothing happened".into()),
         }?;
         Ok((format!("{detail}; {prefix}"), bound))
@@ -1291,6 +1423,23 @@ mod tests {
         assert!(!generation_matches(Some(&g), 8)); // re-granted
         assert!(!generation_matches(None, 7)); // revoked
         assert!(!generation_matches(Some(&g), 0)); // legacy/uncertain
+    }
+
+    #[test]
+    #[test]
+    fn granted_window_rect_bounds_verified() {
+        let rect = (100, 50, 900, 650);
+        assert!(point_in_rect(100.0, 50.0, rect));
+        assert!(point_in_rect(899.0, 649.0, rect));
+        assert!(!point_in_rect(99.0, 50.0, rect));
+        assert!(!point_in_rect(900.0, 50.0, rect));
+        assert!(!point_in_rect(100.0, 650.0, rect));
+        assert!(!point_in_rect(f64::NAN, 50.0, rect));
+        // Script/run risky by kind under a benign label.
+        assert_eq!(classify_risk("script", "Save", &[], Some("echo hi")), "send");
+        assert_eq!(classify_risk("run", "Open", &[], None), "send");
+        assert!(looks_like_script_command("powershell -enc AAA"));
+        assert!(!looks_like_script_command("hello there friend"));
     }
 
     #[test]

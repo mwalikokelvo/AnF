@@ -99,7 +99,7 @@ function makeBackend(plat: Platform): CuBackend {
   };
 }
 
-let escTarget: { executor: ComputerUseExecutor; status: HTMLElement } | null = null;
+let escTarget: { executor: ComputerUseExecutor; halt: () => void } | null = null;
 let escWired = false;
 
 export function createComputerUsePanel(
@@ -247,12 +247,26 @@ export function createComputerUsePanel(
   // Directing from this panel is not a takeover; input in other apps
   // is (global watcher on Windows). A user-input pause clears only via
   // the Resume button.
-  escTarget = { executor, status };
+  // One halt path for Esc twice, Stop and text stop: stop the
+  // executor, clear local grants, and actually invoke the native
+  // revoke (Android bridge revoke-all / Windows computer_use_stop) —
+  // the status line only claims revocation after that call is made.
+  const haltAndRevoke = (reason: string) => {
+    executor.stop(reason);
+    grantBox.checked = false;
+    for (const g of executor.grantList()) executor.setGrant({ ...g, granted: false });
+    grantedApp = '';
+    persistGrants();
+    if (plat === 'android') androidBridge()?.computerUseRevoke(brainToken(), '');
+    else if (plat === 'windows') void invoke('computer_use_stop').catch(() => {});
+    status.textContent = `Stopped (${reason}); native grants revoked. Grant again to restart.`;
+  };
+  escTarget = { executor, halt: () => haltAndRevoke('Esc twice') };
   if (!escWired) {
     escWired = true;
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && escTarget?.executor.handleEscape()) {
-        escTarget.status.textContent = 'Stopped (Esc twice). Native grants revoked.';
+        escTarget.halt();
       }
     });
   }
@@ -337,16 +351,7 @@ export function createComputerUsePanel(
         if (plat === 'windows') void invoke('computer_use_resume').catch(() => {});
         status.textContent = 'Resumed.';
       }),
-      btn('Stop', () => {
-        executor.stop('Stop button');
-        grantBox.checked = false;
-        for (const g of executor.grantList()) executor.setGrant({ ...g, granted: false });
-        grantedApp = '';
-        persistGrants();
-        if (plat === 'android') androidBridge()?.computerUseRevoke(brainToken(), '');
-        else if (plat === 'windows') void invoke('computer_use_stop').catch(() => {});
-        status.textContent = 'Stopped; native grants revoked. Grant again to restart.';
-      }),
+      btn('Stop', () => haltAndRevoke('Stop button')),
       btn('Reset stop', () => {
         executor.reset();
         if (plat === 'windows') void invoke('computer_use_reset').catch(() => {});
@@ -356,9 +361,7 @@ export function createComputerUsePanel(
     stopIn,
     btn('Apply text stop', () => {
       if (executor.handleStopText(stopIn.value)) {
-        if (plat === 'android') androidBridge()?.computerUseRevoke(brainToken(), '');
-        else if (plat === 'windows') void invoke('computer_use_stop').catch(() => {});
-        status.textContent = 'Stopped (text stop); native grants revoked.';
+        haltAndRevoke('text stop');
       } else status.textContent = 'Not a stop command — nothing changed.';
     }),
     btn('Run acceptance journeys (synthetic)', () => {

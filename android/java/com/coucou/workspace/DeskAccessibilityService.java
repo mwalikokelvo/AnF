@@ -300,8 +300,29 @@ public class DeskAccessibilityService extends AccessibilityService {
     return (lower ? 1 : 0) + (upper ? 1 : 0) + (digit ? 1 : 0) + (symbol ? 1 : 0) >= 3;
   }
 
+  /** Typed text that is a shell/script command, whatever the label
+   *  says. Mirrors TS looksLikeScriptCommand / Rust mirror. */
+  private static boolean looksLikeScriptCommand(String text) {
+    if (text == null) return false;
+    String t = text.trim().toLowerCase();
+    if (t.isEmpty()) return false;
+    String[] parts = t.split("[^a-z0-9_-]+");
+    String first = parts.length > 0 ? parts[0] : "";
+    for (String cmd : new String[] {"powershell", "pwsh", "cmd", "bash", "sh",
+        "zsh", "python", "python3", "node", "deno", "rm", "del", "erase",
+        "curl", "wget", "iex", "invoke-expression", "start-process", "chmod",
+        "sudo", "reg", "netsh", "msiexec", "rundll32"})
+      if (cmd.equals(first)) return true;
+    if (t.contains("&&") || t.contains("||") || t.contains("$(")) return true;
+    for (String ext : new String[] {".ps1", ".bat", ".cmd", ".sh", ".exe", ".msi"})
+      if (t.contains(ext)) return true;
+    return false;
+  }
+
   /** Risk from action + target; mirrors the TS/Rust classifier. */
   private static String classifyRisk(String kind, String label, String text, String keysCsv) {
+    // Script/run actions are risky by kind, never by label.
+    if ("script".equals(kind) || "run".equals(kind)) return "send";
     String risk = "normal";
     if (hasWord(label, "buy", "purchase", "pay", "checkout")
         || hasPhrase(label, "place order", "confirm order", "confirm payment",
@@ -326,9 +347,14 @@ public class DeskAccessibilityService extends AccessibilityService {
           && (keys.contains("q") || keys.contains("w"))) risk = "send";
       else if ((keys.contains("ctrl") || keys.contains("control"))
           && keys.contains("v") && "normal".equals(risk)) risk = "file";
+      else if ((keys.contains("win") || keys.contains("meta")
+          || keys.contains("super")) && keys.contains("r")) risk = "send";
+      else if ((keys.contains("ctrl") || keys.contains("control"))
+          && keys.contains("alt") && keys.contains("t")) risk = "send";
     }
     if ("type".equals(kind)) {
       if (text != null && (text.contains("\n") || text.contains("\r"))) risk = "send";
+      if (looksLikeScriptCommand(text)) risk = "send";
       if (hasWord(label, "password", "passcode", "pin", "otp")) risk = "send";
       if (looksLikePassword(text)) risk = "send";
     }
@@ -362,6 +388,22 @@ public class DeskAccessibilityService extends AccessibilityService {
     return ok[0] ? "gesture completed" : "gesture dispatched, completion unconfirmed";
   }
 
+  /** Bounds of the granted package's active window, or null when they
+   *  cannot be established (uncertain: coordinate actions deny). */
+  private static Rect grantedWindowBounds(DeskAccessibilityService service, String pkg) {
+    AccessibilityNodeInfo root = service.getRootInActiveWindow();
+    if (root == null) return null;
+    CharSequence rootPkg = root.getPackageName();
+    if (rootPkg == null || !pkg.equals(rootPkg.toString())) return null;
+    Rect bounds = new Rect();
+    root.getBoundsInScreen(bounds);
+    return bounds.width() > 0 && bounds.height() > 0 ? bounds : null;
+  }
+  private static boolean inBounds(Rect b, double x, double y) {
+    return b != null && Double.isFinite(x) && Double.isFinite(y)
+        && x >= b.left && x < b.right && y >= b.top && y < b.bottom;
+  }
+
   private static String foregroundPackage(DeskAccessibilityService service) {
     AccessibilityNodeInfo root = service.getRootInActiveWindow();
     CharSequence pkg = root == null ? null : root.getPackageName();
@@ -392,7 +434,7 @@ public class DeskAccessibilityService extends AccessibilityService {
     long generation = captured;
     String k = kind == null ? "" : kind;
     if (!java.util.Arrays.asList("click", "double-click", "drag", "move",
-        "scroll", "type", "navigate", "key").contains(k))
+        "scroll", "type", "navigate", "key", "script", "run").contains(k))
       return "unknown action kind; nothing happened";
     // App/package binding: act only while the granted package is in
     // the foreground; navigate may only open the granted package.
@@ -427,14 +469,17 @@ public class DeskAccessibilityService extends AccessibilityService {
           service.getResources().getDisplayMetrics();
       switch (k) {
         case "click": case "double-click": case "drag": {
-          if (!Double.isFinite(x) || !Double.isFinite(y)
+          // Endpoints bound to the granted package's window bounds,
+          // not just the display; unavailable bounds deny.
+          Rect bounds = grantedWindowBounds(service, pkg);
+          if (!inBounds(bounds, x, y)
               || x < 0 || y < 0 || x >= metrics.widthPixels || y >= metrics.heightPixels)
-            return "coordinates outside the display; nothing happened";
+            return "coordinates outside the granted package window; nothing happened";
           if ("drag".equals(k)) {
-            if (!Double.isFinite(toX) || !Double.isFinite(toY)
+            if (!inBounds(bounds, toX, toY)
                 || toX < 0 || toY < 0
                 || toX >= metrics.widthPixels || toY >= metrics.heightPixels)
-              return "drag destination outside the display; nothing happened";
+              return "drag destination outside the granted package window; nothing happened";
             if (!grantCurrent(pkg, generation))
               return "grant was revoked or re-granted before dispatch; nothing happened";
             Path drag = new Path(); drag.moveTo((float) x, (float) y);
@@ -458,14 +503,18 @@ public class DeskAccessibilityService extends AccessibilityService {
         case "scroll": {
           if ((dx == 0 && dy == 0) || Math.abs(dx) > 12000 || Math.abs(dy) > 12000)
             return "scroll delta out of range; nothing happened";
-          float cx = metrics.widthPixels / 2f;
-          float cy = metrics.heightPixels / 2f;
+          Rect bounds = grantedWindowBounds(service, pkg);
+          if (bounds == null)
+            return "granted package window bounds unavailable; scroll denied, nothing happened";
+          float cx = bounds.centerX();
+          float cy = bounds.centerY();
           float endX = cx - dx / 2f;
           float endY = cy - dy / 2f;
-          // Both swipe endpoints bounds-verified, or denied.
-          if (endX < 0 || endY < 0 || endX >= metrics.widthPixels
+          // Both swipe endpoints inside the granted window, or denied.
+          if (!inBounds(bounds, cx, cy) || !inBounds(bounds, endX, endY)
+              || endX < 0 || endY < 0 || endX >= metrics.widthPixels
               || endY >= metrics.heightPixels)
-            return "scroll endpoint outside the display; nothing happened";
+            return "scroll endpoint outside the granted package window; nothing happened";
           if (!grantCurrent(pkg, generation))
             return "grant was revoked or re-granted before dispatch; nothing happened";
           Path swipe = new Path(); swipe.moveTo(cx, cy);
@@ -511,6 +560,10 @@ public class DeskAccessibilityService extends AccessibilityService {
           if (key.equals("home")) return service.performGlobalAction(GLOBAL_ACTION_HOME) ? "home" : "home refused";
           return "key chords are not available on Android accessibility; nothing happened";
         }
+        case "script": case "run":
+          // Risky by kind (classifier pauses it); even approved there
+          // is no native script-execution lane on Android.
+          return "script/run execution is not a native computer-use action; nothing happened";
         default: return "unknown action kind; nothing happened";
       }
     } catch (Exception e) {

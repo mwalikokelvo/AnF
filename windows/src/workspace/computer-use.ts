@@ -21,7 +21,7 @@
 // - Speed mode for repetitive loops is rate-capped and stoppable, and
 //   its receipt reports measured actions/sec and latency.
 
-export type CuActionKind = 'click' | 'double-click' | 'drag' | 'move' | 'type' | 'key' | 'scroll' | 'navigate';
+export type CuActionKind = 'click' | 'double-click' | 'drag' | 'move' | 'type' | 'key' | 'scroll' | 'navigate' | 'script' | 'run';
 export type CuRisk = 'normal' | 'file' | 'send' | 'permanent-delete' | 'purchase';
 
 export interface CuAction {
@@ -133,8 +133,30 @@ export function looksLikePassword(text: string): boolean {
   return classes >= 3;
 }
 
+/** Typed text that is a shell/script command, whatever the label
+ *  says: a leading interpreter/destructive command, shell chaining or
+ *  substitution, or a script/executable filename. Mirrored in Rust
+ *  and Java; shared vectors cover it. */
+const SCRIPT_COMMANDS = ['powershell', 'pwsh', 'cmd', 'bash', 'sh', 'zsh',
+  'python', 'python3', 'node', 'deno', 'rm', 'del', 'erase', 'curl', 'wget',
+  'iex', 'invoke-expression', 'start-process', 'chmod', 'sudo', 'reg',
+  'netsh', 'msiexec', 'rundll32'];
+export function looksLikeScriptCommand(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (!t) return false;
+  const first = t.split(/[^a-z0-9_-]+/).filter(Boolean)[0] ?? '';
+  if (SCRIPT_COMMANDS.includes(first)) return true;
+  if (t.includes('&&') || t.includes('||') || t.includes('$(')) return true;
+  return /\.(ps1|bat|cmd|sh|exe|msi)\b/.test(t);
+}
+
 export function classifyRisk(action: CuAction): CuRisk {
   let risk: CuRisk = action.risk ?? 'normal';
+  // Script/run actions are risky by kind, never by label: a benign
+  // label ("Save", "Open") cannot make executing code look safe.
+  if (action.kind === 'script' || action.kind === 'run') {
+    return RISK_ORDER.indexOf(risk) > RISK_ORDER.indexOf('send') ? risk : 'send';
+  }
   const raise = (r: CuRisk) => {
     if (RISK_ORDER.indexOf(r) > RISK_ORDER.indexOf(risk)) risk = r;
   };
@@ -152,12 +174,15 @@ export function classifyRisk(action: CuAction): CuRisk {
     else if (has('alt') && has('f4')) raise('send'); // closes the window/app
     else if (has('ctrl', 'control') && has('q', 'w')) raise('send'); // quit / close tab
     else if (has('ctrl', 'control') && has('v')) raise('file'); // paste: unknown content lands
+    else if (has('win', 'meta', 'super') && has('r')) raise('send'); // Run dialog
+    else if (has('ctrl', 'control') && has('alt') && has('t')) raise('send'); // terminal
   }
   if (action.kind === 'type') {
     const text = action.text ?? '';
     // A newline can submit a form/chat; password fields and
     // password-like text never type unreviewed.
     if (/[\r\n]/.test(text)) raise('send');
+    if (looksLikeScriptCommand(text)) raise('send'); // script by content, not label
     if (hasWord(label, ['password', 'passcode', 'pin', 'otp'])) raise('send');
     if (looksLikePassword(text)) raise('send');
   }
@@ -203,6 +228,10 @@ export function validateAction(a: CuAction): string | null {
     }
   }
   if (a.kind === 'navigate' && !a.target?.trim()) return 'navigate needs a target';
+  if ((a.kind === 'script' || a.kind === 'run')
+      && !a.text?.trim() && !a.target?.trim()) {
+    return 'script/run needs the command text or target named';
+  }
   return null;
 }
 
@@ -428,8 +457,10 @@ export class ComputerUseExecutor {
       if (this.stopped || this.paused) { stopReason = this.pauseReason || 'stopped'; break; }
       lastStart = this.now();
       const r = await this.perform(action);
-      latencies.push(r.ms);
+      // Only completed actions count toward the speed receipt; a
+      // failed/paused/refused action is the stop reason, not a success.
       if (r.status !== 'done') { stopReason = `${r.status}: ${r.detail}`; break; }
+      latencies.push(r.ms);
       if (i === max - 1) stopReason = `hit maxActions ${max}`;
     }
     const elapsedMs = Math.max(this.now() - t0, 0.001);

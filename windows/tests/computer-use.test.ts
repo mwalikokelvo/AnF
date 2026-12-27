@@ -128,6 +128,25 @@ describe('computer-use executor gates', () => {
       return { kind: 'key', app: 'Game', label: 'Move', keys: ['ArrowLeft'] };
     }, { maxActions: 50, maxPerSec: 30 });
     assert.ok(s3.actions <= 3, `${s3.actions}`);
+    // A failed action is the stop reason, never counted as done.
+    const failing: CuBackend = { name: 'failing',
+      async perform() { throw new Error('backend refused'); } };
+    const ex4 = new ComputerUseExecutor(failing);
+    ex4.setGrant({ app: 'Game', granted: true });
+    const s4 = await ex4.runLoop(
+      () => ({ kind: 'key', app: 'Game', label: 'Move', keys: ['ArrowLeft'] }),
+      { maxActions: 5, maxPerSec: 30 });
+    assert.equal(s4.actions, 0);
+    assert.match(s4.stopReason, /failed/);
+  });
+
+  test('script/run risky by kind, script text risky under a benign label', async () => {
+    assert.equal(classifyRisk({ kind: 'script', app: 'A', label: 'Save', text: 'echo hi' }), 'send');
+    assert.equal(classifyRisk({ kind: 'run', app: 'A', label: 'Open', target: 'thing' }), 'send');
+    assert.ok(reviewReason({ kind: 'script', app: 'A', label: 'Save', text: 'echo hi' }, true));
+    assert.equal(classifyRisk({ kind: 'type', app: 'A', label: 'Field', text: 'powershell -enc AAA' }), 'send');
+    assert.equal(classifyRisk({ kind: 'key', app: 'A', label: 'Shortcut', keys: ['win', 'r'] }), 'send');
+    assert.ok(validateAction({ kind: 'script', app: 'A', label: 'x' }));
   });
 });
 

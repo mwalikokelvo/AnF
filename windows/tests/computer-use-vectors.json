@@ -323,6 +323,40 @@
    "text": "Xk9!mQ2z",
    "risk": "send",
    "review": true
+  },
+  {
+   "kind": "script",
+   "label": "Save",
+   "text": "echo hi",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "run",
+   "label": "Open",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "type",
+   "label": "Field",
+   "text": "powershell -enc AAA",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "type",
+   "label": "Field",
+   "text": "hello there friend",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "kind": "key",
+   "label": "Shortcut",
+   "keys": ["win", "r"],
+   "review": true,
+   "risk": "send"
   }
  ]
 }
