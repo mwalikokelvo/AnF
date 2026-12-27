@@ -199,8 +199,10 @@ export function createScreenContextPanel() {
       say('Android will ask for screen-capture consent. The foreground notification is your always-visible indicator; stop from there or here with one tap.');
       // Native push, not polling: MainActivity calls this on every
       // consent/start/stop transition.
+      const gen = generation;
       (globalThis as {anfScreenCaptureEvent?: (json: string) => void})
         .anfScreenCaptureEvent = (json: string) => {
+          if (gen !== generation) return; // stopped since: stale event
           try {
             const st = JSON.parse(json) as {live?: boolean; note?: string};
             if (st.live && state !== 'live') {

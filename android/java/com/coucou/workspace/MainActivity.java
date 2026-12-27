@@ -42,6 +42,8 @@ public class MainActivity extends Activity {
   private boolean closing;
   private boolean quickReady;
   private Intent pendingCapture;
+  private boolean screenConsentPending;
+  private boolean screenStartAfterNotificationPermission;
   private final java.util.concurrent.atomic.AtomicBoolean linking=new java.util.concurrent.atomic.AtomicBoolean(false);
   private final String origin="https://coucou.local/";
   @Override public void onCreate(Bundle state) {
@@ -143,8 +145,8 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public String deskSnapshot(){return DeskAccessibilityService.snapshotJson();}
     @JavascriptInterface public String deskInvoke(String id,boolean approve,String name,String role,String windowId,double x,double y,double w,double h){return DeskAccessibilityService.invoke(id,approve,name,role,windowId,x,y,w,h);}
-    @JavascriptInterface public void screenCaptureStart(String token){if(!brainTokenOk(token)){notice("Screen context is still starting. Try again in a moment.");return;}runOnUiThread(()->{try{android.media.projection.MediaProjectionManager m=(android.media.projection.MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);startActivityForResult(m.createScreenCaptureIntent(),7);}catch(Exception e){notice("Screen capture consent could not open on this device.");}});}
-    @JavascriptInterface public void screenCaptureStop(String token){if(brainTokenOk(token))ScreenCaptureService.requestStop(MainActivity.this);}
+    @JavascriptInterface public void screenCaptureStart(String token){if(!brainTokenOk(token)){notice("Screen context is still starting. Try again in a moment.");return;}runOnUiThread(()->{if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){screenStartAfterNotificationPermission=true;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},8);return;}launchScreenConsent();});}
+    @JavascriptInterface public void screenCaptureStop(String token){if(brainTokenOk(token)){screenConsentPending=false;screenStartAfterNotificationPermission=false;ScreenCaptureService.requestStop(MainActivity.this);}}
     @JavascriptInterface public String screenCaptureStatus(){return ScreenCaptureService.statusJson();}
     @JavascriptInterface public String screenCaptureFrame(String token){return brainTokenOk(token)?ScreenCaptureService.frameBase64():"";}
     @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
@@ -317,6 +319,8 @@ public class MainActivity extends Activity {
   }
   private void speechError(String id){notice("Read-aloud could not continue. Check installed voice data.");runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSpeechError && window.coucouSpeechError("+JSONObject.quote(id)+")",null);});}
   private void linkResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.linkResult && window.linkResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
+  private void launchScreenConsent(){try{android.media.projection.MediaProjectionManager m=(android.media.projection.MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);screenConsentPending=true;startActivityForResult(m.createScreenCaptureIntent(),7);}catch(Exception e){screenConsentPending=false;notice("Screen capture consent could not open on this device.");}}
+  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==8&&screenStartAfterNotificationPermission){screenStartAfterNotificationPermission=false;if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)launchScreenConsent();else{notice("Notifications are off, so the always-visible capture indicator and Stop cannot show. Screen context stays off; allow notifications for AnF to use it.");if(ScreenCaptureService.stateListener!=null)ScreenCaptureService.stateListener.run();}}}
   @Override protected void onActivityResult(int request,int result,Intent data){
     super.onActivityResult(request,result,data);
     if(request==1&&picker!=null){
@@ -324,7 +328,7 @@ public class MainActivity extends Activity {
       if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){for(int n=0;n<Math.min(100,data.getClipData().getItemCount());n++)selected.add(data.getClipData().getItemAt(n).getUri());}else if(data.getData()!=null)selected.add(data.getData());}
       picker.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));picker=null;
     }
-    if(request==7){if(result==RESULT_OK&&data!=null){Intent svc=new Intent(this,ScreenCaptureService.class);svc.setAction(ScreenCaptureService.ACTION_START);svc.putExtra("resultCode",result);svc.putExtra("data",data);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(svc);else startService(svc);notice("Screen context live. The notification is your indicator; Stop is one tap.");}else{notice("Screen-capture consent declined. Screen context stays off.");if(ScreenCaptureService.stateListener!=null)ScreenCaptureService.stateListener.run();}}
+    if(request==7){boolean pending=screenConsentPending;screenConsentPending=false;if(!pending){notice("Screen capture was stopped before consent finished, so it stays off.");}else if(result==RESULT_OK&&data!=null){Intent svc=new Intent(this,ScreenCaptureService.class);svc.setAction(ScreenCaptureService.ACTION_START);svc.putExtra("resultCode",result);svc.putExtra("data",data);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(svc);else startService(svc);notice("Screen context live. The notification is your indicator; Stop is one tap.");}else{notice("Screen-capture consent declined. Screen context stays off.");if(ScreenCaptureService.stateListener!=null)ScreenCaptureService.stateListener.run();}}
     if(request==2){byte[] bytes=exportBytes;exportBytes=null;if(result==RESULT_OK&&data!=null&&bytes!=null){new Thread(()->{try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException();out.write(bytes);notice("Export saved.");}catch(Exception e){notice("Could not save this export.");}}).start();}else notice("Export cancelled.");}
   }
   @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(brain!=null&&level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)brain.trimMemory();}
