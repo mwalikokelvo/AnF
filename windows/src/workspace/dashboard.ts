@@ -10,10 +10,15 @@ import {createResearchLoopPanel} from './research-loop-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
+import {createJarvisHomePanel} from './jarvis-home-panel';
+import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
+import {createConnectorGatewayPanel} from './connector-gateway-panel';
 import {createSessionReceiptPanel} from './session-receipt-panel';
 import {createScreenContextPanel} from './screen-context-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
+import {createOfferConnectorPanel} from './offer-connector-panel';
+import {createSelfHostPanel} from './self-host-panel';
 import {createBackgroundAgentPanel} from './background-agent-panel';
 import {createModel3dPanel} from './model3d-panel';
 import {PomodoroSession, playChime} from './pomodoro';
@@ -713,10 +718,15 @@ export function createDashboard(a:Adapter){
     createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createJustInCasePanel(),
+    createJarvisHomePanel(),
+    createKitchenPanel((md)=>a.capture(md),a.notify),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
+    createConnectorGatewayPanel(),
     createSessionReceiptPanel(),
     createScreenContextPanel(),
     createOfflineReadinessPanel(),
+    createOfferConnectorPanel((md)=>a.capture(md),a.notify),
+    createSelfHostPanel((md)=>a.capture(md),a.notify),
     createBackgroundAgentPanel(a.notify),
     createModel3dPanel(),
     taskDrawer
