@@ -18,7 +18,9 @@ import java.util.List;
  * google/gemma-3-4b-it-qat-q4_0-gguf repository is gated (manual approval),
  * so the catalogue uses the ungated bartowski GGUF mirrors and pins the
  * exact LFS SHA-256 and byte size of each file. A download that does not
- * match both is never loaded.
+ * match both is never loaded. Qwen3-1.7B (Apache-2.0, base repo
+ * Qwen/Qwen3-1.7B) was added 2026-12-26 as a half-size option; the
+ * Gemma 3 4B stays the default and first in catalogue order.
  */
 public final class PhoneBrainRules {
   private PhoneBrainRules() {}
@@ -33,9 +35,11 @@ public final class PhoneBrainRules {
     public final String fileName;
     public final long sizeBytes;
     public final String sha256;
+    /** Licence the user accepts by downloading, shown in the panel. */
+    public final String licence;
 
     Model(String id, String label, String repo, String revision, String fileName,
-        long sizeBytes, String sha256) {
+        long sizeBytes, String sha256, String licence) {
       this.id = id;
       this.label = label;
       this.repo = repo;
@@ -43,6 +47,7 @@ public final class PhoneBrainRules {
       this.fileName = fileName;
       this.sizeBytes = sizeBytes;
       this.sha256 = sha256;
+      this.licence = licence;
     }
 
     public String downloadUrl() {
@@ -57,6 +62,7 @@ public final class PhoneBrainRules {
   }
 
   public static final String DEFAULT_MODEL_ID = "gemma3-4b-q4km";
+  public static final String QWEN_MODEL_ID = "qwen3-1.7b-q4km";
   public static final String FALLBACK_MODEL_ID = "gemma3-1b-q4km";
 
   public static final List<Model> CATALOG = Collections.unmodifiableList(Arrays.asList(
@@ -67,7 +73,17 @@ public final class PhoneBrainRules {
           "71506238f970075ca85125cd749c28b1b0eee84e",
           "google_gemma-3-4b-it-Q4_K_M.gguf",
           2489758112L,
-          "4996030242583a40aa151ff93f49ed787ac8c25e4120c3ae4588b2e2a7d1ae94"),
+          "4996030242583a40aa151ff93f49ed787ac8c25e4120c3ae4588b2e2a7d1ae94",
+          "Gemma Terms of Use"),
+      new Model(
+          QWEN_MODEL_ID,
+          "Qwen3 1.7B (Q4_K_M) — half the size, faster, weaker nuance/Spanish",
+          "bartowski/Qwen_Qwen3-1.7B-GGUF",
+          "dcb19155b962dbb6389f4691a982043a8e651022",
+          "Qwen_Qwen3-1.7B-Q4_K_M.gguf",
+          1282439584L,
+          "72c5c3cb38fa32d5256e2fe30d03e7a64c6c79e668ad84057e3bd66e250b24fb",
+          "Apache-2.0"),
       new Model(
           FALLBACK_MODEL_ID,
           "Gemma 3 1B (Q4_K_M) — smaller, faster, weaker",
@@ -75,7 +91,8 @@ public final class PhoneBrainRules {
           "116f76234503685a98f572982177b11d44ec8ff1",
           "google_gemma-3-1b-it-Q4_K_M.gguf",
           806058496L,
-          "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d")));
+          "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d",
+          "Gemma Terms of Use")));
 
   public static Model byId(String id) {
     if (id == null) return null;
@@ -103,10 +120,27 @@ public final class PhoneBrainRules {
    * these floors.
    */
   public static boolean modelFitsRam(String modelId, long totalMemMb) {
+    if (byId(modelId) == null) return false;
     if (totalMemMb <= 0) return true;
     if (DEFAULT_MODEL_ID.equals(modelId)) return totalMemMb >= 5000;
+    // 1.28 GB weights + 2048-token KV cache: a marketed 4 GB phone
+    // (about 3.7 GB reported) can hold it; below that, refuse honestly.
+    if (QWEN_MODEL_ID.equals(modelId)) return totalMemMb >= 3400;
     if (FALLBACK_MODEL_ID.equals(modelId)) return totalMemMb >= 2500;
     return false;
+  }
+
+  /** Honest next step when a model is refused for RAM: name a smaller
+   *  catalogue model that actually fits this phone, or nothing. */
+  public static String smallerModelSuggestion(String modelId, long totalMemMb) {
+    if (DEFAULT_MODEL_ID.equals(modelId) && modelFitsRam(QWEN_MODEL_ID, totalMemMb)) {
+      return " Choose the smaller Qwen3 1.7B or Gemma 1B model instead.";
+    }
+    if ((DEFAULT_MODEL_ID.equals(modelId) || QWEN_MODEL_ID.equals(modelId))
+        && modelFitsRam(FALLBACK_MODEL_ID, totalMemMb)) {
+      return " Choose the smaller Gemma 1B model instead.";
+    }
+    return "";
   }
 
   /**
@@ -264,6 +298,100 @@ public final class PhoneBrainRules {
 
     public synchronized boolean busy() {
       return current != Holder.NONE;
+    }
+  }
+
+  // ---- Thinking-mode honesty ---------------------------------------------
+
+  /**
+   * Qwen3 is a hybrid thinking model: left alone it can emit a
+   * {@code <think>...</think>} block before the answer. AnF asks it not
+   * to (the {@code /no_think} soft switch on the final user turn) and
+   * still strips any think block from the token stream, so raw
+   * reasoning is never shown as the reply and never spoken by TTS.
+   * Other catalogue models get no suffix.
+   */
+  public static String promptSuffixFor(String modelId) {
+    return QWEN_MODEL_ID.equals(modelId) ? " /no_think" : "";
+  }
+
+  /**
+   * Streaming filter removing {@code <think>...</think>} blocks (and
+   * stray think tags) across chunk boundaries. Text outside a think
+   * block passes through unchanged; a partial tag at a chunk end is
+   * held until the next chunk decides it.
+   */
+  public static final class ThinkStripper {
+    private static final String OPEN = "<think>";
+    private static final String CLOSE = "</think>";
+    private final StringBuilder held = new StringBuilder();
+    private int depth;
+
+    public String feed(String chunk) {
+      if (chunk == null || chunk.isEmpty()) return "";
+      held.append(chunk);
+      StringBuilder out = new StringBuilder();
+      while (true) {
+        int openAt = held.indexOf(OPEN);
+        int closeAt = held.indexOf(CLOSE);
+        if (depth == 0) {
+          if (closeAt >= 0 && (openAt < 0 || closeAt < openAt)) {
+            // Stray close tag outside a think block: drop it, keep text.
+            out.append(held, 0, closeAt);
+            held.delete(0, closeAt + CLOSE.length());
+            continue;
+          }
+          if (openAt >= 0) {
+            out.append(held, 0, openAt);
+            held.delete(0, openAt + OPEN.length());
+            depth = 1;
+            continue;
+          }
+          int keep = Math.max(partialTagSuffix(held, OPEN), partialTagSuffix(held, CLOSE));
+          int release = held.length() - keep;
+          if (release > 0) {
+            out.append(held, 0, release);
+            held.delete(0, release);
+          }
+          break;
+        }
+        // Inside a think block (depth >= 1): nested opens raise the
+        // depth, closes lower it; nothing is released until depth 0.
+        if (openAt >= 0 && (closeAt < 0 || openAt < closeAt)) {
+          held.delete(0, openAt + OPEN.length());
+          depth++;
+          continue;
+        }
+        if (closeAt >= 0) {
+          held.delete(0, closeAt + CLOSE.length());
+          depth--;
+          continue;
+        }
+        int keep = Math.max(partialTagSuffix(held, OPEN), partialTagSuffix(held, CLOSE));
+        held.delete(0, held.length() - keep);
+        break;
+      }
+      return out.toString();
+    }
+
+    /** End of stream: anything held outside a think block is real text. */
+    public String flush() {
+      String rest = depth == 0 ? held.toString() : "";
+      held.setLength(0);
+      depth = 0;
+      return rest;
+    }
+
+    private static int partialTagSuffix(CharSequence text, String tag) {
+      int max = Math.min(text.length(), tag.length() - 1);
+      for (int len = max; len > 0; len--) {
+        boolean match = true;
+        for (int i = 0; i < len; i++) {
+          if (text.charAt(text.length() - len + i) != tag.charAt(i)) { match = false; break; }
+        }
+        if (match) return len;
+      }
+      return 0;
     }
   }
 
