@@ -228,7 +228,7 @@ export interface LanService {
   id: string;
   title: string;
   role: string;
-  /** Usual local port; the homepage links to host:port. */
+  /** Suggested local port (defaults moved to dodge collisions); homepage links host:port. */
   port: number;
   minRamGb: number;
 }
@@ -261,32 +261,41 @@ export interface HouseLibraryPlan {
 export function planHouseLibrary(input: HouseLibraryInput): HouseLibraryPlan {
   const drive = Number.isFinite(input.driveGb) && input.driveGb > 0 ? input.driveGb : 0;
   const ram = Number.isFinite(input.ramGb) && input.ramGb > 0 ? input.ramGb : 0;
-  // Keep 15% of the drive free: a Wikipedia refresh downloads the whole
-  // new file before the old one can go, and libraries grow.
-  const budget = drive * 0.85;
+  // Wikipedia refresh downloads the whole new file before the old one
+  // can go, so the tier must fit twice over, with room left for books,
+  // movies and model weights: tier <= (drive - 20 GB reserve) / 2.
+  const budget = Math.max(0, (drive - 20) / 2);
   const tier = KNOWLEDGE_TIERS.find((t) => t.gb <= budget) ?? null;
-  const aiClass = ram >= 16
-    ? '20B-class model (about 16 GB RAM) fits'
-    : ram >= 6
-      ? '4B-class model fits; 20B-class needs about 16 GB RAM and does not'
-      : ram >= 2
-        ? '1B-class model only; expect short, simple answers'
-        : 'no local AI fits this RAM — serve the library without it';
+  // RAM is cumulative: OS reserve plus every service at once, and only
+  // what is left can hold a model. Per-service checks alone would claim
+  // the whole stack fits a machine that cannot run it together.
+  const OS_RESERVE_GB = 1.5;
+  const stackGb = OS_RESERVE_GB + LAN_SERVICES
+    .filter((x) => x.id !== 'ai').reduce((sum, x) => sum + x.minRamGb, 0);
+  const modelGb = ram - stackGb;
+  const aiClass = modelGb >= 16
+    ? '20B-class model (about 16 GB for the model alone) fits beside the stack'
+    : modelGb >= 3.5
+      ? '4B-class model fits beside the stack; 20B-class needs about 16 GB for the model alone and does not'
+      : modelGb >= 1.2
+        ? '1B-class model only beside the stack; expect short, simple answers'
+        : 'no local AI fits beside the stack on this RAM — serve the library without it';
   const services = LAN_SERVICES.map((service) => {
     if (service.id === 'knowledge' && !tier) {
       return { service, fits: false, note: 'No Wikipedia tier fits this drive with headroom kept.' };
     }
-    if (service.id === 'ai' && ram < 2) {
-      return { service, fits: false, note: aiClass };
+    if (service.id === 'ai') {
+      const fits = modelGb >= 1.2;
+      return { service, fits, note: aiClass };
     }
-    const fits = ram >= service.minRamGb;
+    const fits = ram >= stackGb;
     return { service, fits, note: fits
-      ? `Runs on the house computer, reachable at its LAN address port ${service.port}.`
-      : `Needs about ${service.minRamGb} GB RAM; this machine has ${ram}.` };
+      ? `Runs on the house computer, reachable at its LAN address, suggested port ${service.port}.`
+      : `The stack together needs about ${stackGb} GB RAM including the OS; this machine has ${ram}.` };
   });
   const blockers: string[] = [];
   if (!tier) blockers.push('Drive too small for even the smallest Wikipedia tier with headroom — free space or use a bigger drive.');
-  if (ram < 2) blockers.push('Under 2 GB RAM cannot serve the stack reliably; use a stronger always-on computer.');
+  if (ram < stackGb) blockers.push(`Under about ${stackGb} GB RAM cannot serve the stack together; use a stronger always-on computer.`);
   const warnings = [
     'Change every default password before anyone joins the Wi-Fi — book servers ship with a well-known admin login, and anyone on the SSID who knows it owns the library.',
     'Power is the real switch: router, computer and drive all need mains. No company can turn it off, but a blackout can; a small UPS is what makes it outage-proof.',
@@ -294,7 +303,7 @@ export function planHouseLibrary(input: HouseLibraryInput): HouseLibraryPlan {
     'Range is the house, realistically one floor per access point. It reaches nobody outside — no messaging, calls or email; keep the mesh pillar for people.',
     'A friendly hostname (like library.home) does not come free with a stock router: phones cannot edit hosts files, so either run your own local DNS or teach people the numeric address and port.',
     'Movies and books are only as legal as their source: owned, licensed or public-domain files belong here; the server software being free does not license the content.',
-    'The Wikipedia file is a snapshot that ages; refreshing means downloading the whole new file while online.',
+    'The Wikipedia file is a snapshot that ages; refreshing means downloading the whole new file while online — the tier above is sized to fit twice so the swap has room, and books/movies/model weights share what is left.',
   ];
   if (!input.separateRouter) {
     warnings.push('On the main router this shares fate with your normal Wi-Fi: an ISP-router reboot or replacement takes the library with it. A cheap spare router as its own SSID, WAN unplugged, is the resilient shape.');
@@ -321,7 +330,7 @@ export function renderHouseLibraryText(input: HouseLibraryInput): string {
     'HOUSE LIBRARY PLAN (own Wi-Fi, no internet needed)',
     plan.headline,
     '',
-    `Drive: ${input.driveGb} GB · RAM: ${input.ramGb} GB · separate router: ${input.separateRouter ? 'yes' : 'no'}`,
+    `Drive: ${Number.isFinite(input.driveGb) && input.driveGb > 0 ? input.driveGb : 0} GB · RAM: ${Number.isFinite(input.ramGb) && input.ramGb > 0 ? input.ramGb : 0} GB · separate router: ${input.separateRouter ? 'yes' : 'no'}`,
     '',
     'Services:',
   ];
