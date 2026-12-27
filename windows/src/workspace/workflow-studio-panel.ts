@@ -64,9 +64,13 @@ export function createWorkflowStudioPanel() {
     status.textContent = okText;
   };
 
+  let templateTouched = false;
+  templateSel.addEventListener('change', () => { templateTouched = true; });
   const startBtn = h('button', {type: 'button', text: 'Start run', onclick: () => {
-    const inferred = inferTemplate(goal.value);
-    const chosen = (templateSel.value as TemplateId) || inferred || 'coding';
+    // Untouched picker: the goal's own words choose the workflow.
+    const chosen = (!templateTouched && inferTemplate(goal.value)) ||
+      (templateSel.value as TemplateId) || 'coding';
+    templateSel.value = chosen;
     const made = createRun(chosen, goal.value, new Date().toISOString());
     if (made.error || !made.run) { status.textContent = made.error ?? 'Could not start.'; return; }
     run = made.run;
