@@ -217,9 +217,13 @@ class AgentHarness:
 
             if "finish" in decision:
                 claim, evidence = decision["finish"], decision.get("evidence", "")
-                ok = bool(str(evidence).strip()) and (
-                    self.verifier(claim, evidence, self.run)
-                    if self.verifier else True)
+                try:
+                    ok = bool(str(evidence).strip()) and (
+                        self.verifier(claim, evidence, self.run)
+                        if self.verifier else True)
+                except Exception as exc:    # broken verifier never passes
+                    self.observer.log("verify_error", exc)
+                    ok = False
                 self.observer.log("verify", f"{claim!r} evidence={bool(evidence)} ok={ok}")
                 if ok:
                     self.run.verified = True
@@ -233,6 +237,9 @@ class AgentHarness:
 
             tool_name = decision.get("tool", "")
             args = decision.get("args") or {}
+            if not isinstance(args, dict):
+                self.observer.log("model_error", "args not a dict")
+                return stop("model_error")
             reason = str(decision.get("reason", ""))[:200]
             spec = self.tools.get(tool_name)
             if spec is None or (p.allowed_tools is not None
@@ -252,7 +259,12 @@ class AgentHarness:
                     return stop("pattern_blocked")
                 continue
             if spec.permission in p.approval_for:
-                approved = bool(self.approver and self.approver(tool_name, args))
+                try:
+                    approved = bool(self.approver
+                                    and self.approver(tool_name, args))
+                except Exception as exc:    # approver crash = not approved
+                    self.observer.log("approval_error", exc)
+                    approved = False
                 self.observer.log("approval", f"{tool_name} approved={approved}")
                 if not approved:
                     return stop("needs_approval")

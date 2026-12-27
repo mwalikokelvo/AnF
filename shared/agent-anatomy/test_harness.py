@@ -150,3 +150,20 @@ def test_receipt_html_escapes_model_text():
     r["goal"] = "<script>alert(1)</script>"
     page = render_receipt_html(r)
     assert "<script>alert" not in page and "&lt;script&gt;" in page
+
+
+def test_broken_verifier_approver_and_args_never_pass_or_crash():
+    h = AgentHarness([echo_tool()],
+                     verifier=lambda c, e, r: 1 / 0,
+                     policy=Policy(max_verify_fails=0))
+    model = scripted([{"finish": "done", "evidence": "receipt"}])
+    assert h.run_goal("g", model)["stop"] == "unverified"
+
+    h = AgentHarness([echo_tool("wipe", "dangerous")],
+                     approver=lambda t, a: 1 / 0)
+    model = scripted([{"reason": "r", "tool": "wipe", "args": {}}])
+    assert h.run_goal("g", model)["stop"] == "needs_approval"
+
+    h = AgentHarness([echo_tool()])
+    model = scripted([{"reason": "r", "tool": "echo", "args": ["x"]}])
+    assert h.run_goal("g", model)["stop"] == "model_error"
