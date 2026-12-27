@@ -138,7 +138,7 @@ function makeMockServer() {
 // merge dominance/concurrent/tombstone, offline queue flush, two-client
 // change propagation, revoke, export/delete, password reset re-encryption.
 const assert = require('node:assert/strict');
-const { AccountClient, SyncEngine, deriveMasterKey, encryptRecord, decryptRecord, mergeRecords, compareVersionVectors, formatRecoveryKey, parseRecoveryKey, wrapMasterKey, unwrapMasterKey, randomBytes, bytesToBase64, defaultStorage } = require(process.argv[2]);
+const { AccountClient, SyncEngine, deriveMasterKey, encryptRecord, decryptRecord, mergeRecords, compareVersionVectors, formatRecoveryKey, parseRecoveryKey, wrapMasterKey, unwrapMasterKey, randomBytes, bytesToBase64, base64ToBytes, defaultStorage } = require(process.argv[2]);
 
 
 const NS = 'anf';
@@ -204,6 +204,24 @@ const now = () => clock;
   assert.equal(tie.receipt.reason, 'concurrent-tie-device');
   assert.equal(mergeRecords(tieB, tieA).winner, tieB, 'tie-break is order-independent');
 
+  // Interop tie rules, identical on server and every client:
+  // writer = deviceId else largest vv key, then ciphertext;
+  // same vv with different bytes picks the larger ciphertext.
+  const noWriterA = { ...base, ciphertext: 'YQ==', vv: { 'dev-aaa': 1, 'dev-zzz': 1 }, updatedAt: 500 };
+  const noWriterB = { ...base, ciphertext: 'Yg==', vv: { 'dev-mmm': 1 }, updatedAt: 500 };
+  assert.equal(mergeRecords(noWriterA, noWriterB).winner, noWriterA,
+    'no deviceId: largest vv key breaks the tie');
+  assert.equal(mergeRecords(noWriterB, noWriterA).winner, noWriterA,
+    'vv-key tie-break is order-independent');
+  const sameVvA = { ...base, ciphertext: 'YQ==', vv: { d1: 1 }, updatedAt: 900, deviceId: 'd1' };
+  const sameVvB = { ...base, ciphertext: 'Yg==', vv: { d1: 1 }, updatedAt: 100, deviceId: 'd1' };
+  assert.equal(mergeRecords(sameVvA, sameVvB).winner, sameVvB,
+    'same vv: larger ciphertext wins regardless of clock');
+  assert.equal(mergeRecords(sameVvB, sameVvA).winner, sameVvB,
+    'same-vv pick is order-independent');
+  // Server canonicalises to base64url: decoder must accept -_ unpadded.
+  assert.deepEqual(base64ToBytes('-_8'), new Uint8Array([251, 255]));
+  assert.deepEqual(base64ToBytes('+/8='), new Uint8Array([251, 255]));
   const tombstone = { ...base, ciphertext: 'dA==', tombstone: true, vv: { d1: 3 }, updatedAt: 400, deviceId: 'd1' };
   const deleted = mergeRecords(newer, tombstone);
   assert.equal(deleted.winner.tombstone, true, 'dominating tombstone propagates');

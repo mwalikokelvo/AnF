@@ -41,7 +41,11 @@ export function bytesToBase64(bytes) {
   return btoa(text);
 }
 export function base64ToBytes(text) {
-  const raw = atob(String(text || ''));
+  // Accept standard base64 and base64url, padded or not: this client
+  // emits standard base64, the server canonicalises to base64url.
+  let clean = String(text || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (clean.length % 4) clean += '=';
+  const raw = atob(clean);
   const out = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
   return out;
@@ -181,13 +185,15 @@ export function compareVersionVectors(a, b) {
 
 function writerOf(record) {
   if (record && typeof record.deviceId === 'string' && record.deviceId) return record.deviceId;
-  // Fallback if a server strips the writer field: canonical vv string keeps
-  // the tie-break deterministic on every device.
-  return Object.keys(record?.vv || {}).sort().map(k => k + ':' + record.vv[k]).join(',');
+  // Records without a writer field: largest vv key, the same fallback
+  // the server and the other app clients use.
+  return Object.keys(record?.vv || {}).sort().pop() || '';
 }
 
 function sameContent(a, b) {
-  return a.ciphertext === b.ciphertext && a.iv === b.iv && !!a.tombstone === !!b.tombstone;
+  // Ciphertext + tombstone only, matching the server and other clients:
+  // same vv and ciphertext is the same record even if iv differs.
+  return a.ciphertext === b.ciphertext && !!a.tombstone === !!b.tombstone;
 }
 
 /**
@@ -203,12 +209,19 @@ export function mergeRecords(a, b, now = Date.now()) {
   if (order === -1) return { winner: b, receipt: null };
   if (order === 0 && sameContent(a, b)) return { winner: a, receipt: null };
   let winner, reason;
-  if (a.updatedAt !== b.updatedAt) {
+  if (order === 0) {
+    // Same vv, different bytes: deterministic pick, still receipted.
+    winner = a.ciphertext >= b.ciphertext ? a : b;
+    reason = 'same-vv';
+  } else if (a.updatedAt !== b.updatedAt) {
     winner = a.updatedAt > b.updatedAt ? a : b;
-    reason = order === 2 ? 'concurrent-lww' : 'equal-vv-lww';
+    reason = 'concurrent-lww';
+  } else if (writerOf(a) !== writerOf(b)) {
+    winner = writerOf(a) > writerOf(b) ? a : b;
+    reason = 'concurrent-tie-device';
   } else {
-    winner = writerOf(a) >= writerOf(b) ? a : b;
-    reason = order === 2 ? 'concurrent-tie-device' : 'equal-vv-tie-device';
+    winner = a.ciphertext >= b.ciphertext ? a : b;
+    reason = 'concurrent-tie-ciphertext';
   }
   const loser = winner === a ? b : a;
   const receipt = sameContent(winner, loser) ? null : {
