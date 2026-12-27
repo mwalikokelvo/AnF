@@ -1,4 +1,5 @@
 import {h} from '../views/dom';
+import {createOfflineJourneysPanel} from './offline-journeys-panel';
 import {
   PILLARS, loadReadiness, planHouseLibrary, planKit, renderHouseLibraryText,
   renderKitText, saveReadiness, summarize,
@@ -117,5 +118,6 @@ export function createOfflineReadinessPanel() {
     houseOut,
     h('div', {class: 'row'}, houseBtn),
     housePreview,
+    createOfflineJourneysPanel(),
     preview);
 }

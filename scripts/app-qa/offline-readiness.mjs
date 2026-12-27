@@ -38,6 +38,23 @@ try {
     const preview = await panel.locator('.offline-readiness-preview').innerText();
     assert.match(preview, /no pictures.*49 GB/);
     assert.match(preview, /Nothing here was downloaded by AnF/);
+    // Journeys: library save+search, maps plan, translate, mesh queue.
+    await panel.getByLabel('Offline article title').fill('Clean water');
+    await panel.getByLabel('Offline article text').fill('Boil water for one minute before drinking.');
+    await panel.getByRole('button', { name: /Save to offline library/ }).click();
+    assert.match(await panel.locator('.offline-library-out').innerText(), /saved offline|1 article/);
+    await panel.getByLabel('Search offline library').fill('water');
+    assert.match(await panel.locator('.offline-library-list').innerText(), /Clean water/);
+    await panel.getByLabel(/Home city.*map pack/).check();
+    assert.match(await panel.locator('.offline-maps-out').innerText(), /estimated/);
+    await panel.getByLabel('Phrase to translate offline').fill('where is the hospital');
+    await panel.getByRole('button', { name: /Translate offline/ }).click();
+    assert.match(await panel.locator('.offline-translate-out').innerText(), /dónde está el hospital/);
+    await panel.getByLabel('Mesh message recipient').fill('neighbour');
+    await panel.getByLabel('Mesh message text').fill('Power out here, are you ok?');
+    await panel.getByRole('button', { name: /Queue mesh message/ }).click();
+    assert.match(await panel.locator('.offline-mesh-list').innerText(), /Power out here/);
+    assert.match(await panel.locator('.offline-mesh-out').innerText(), /UNVERIFIED/);
     await panel.scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, name + '-offline-readiness.png') });
     await fx.closeContext(context);
