@@ -141,6 +141,12 @@ export function escPress(
 
 export type SessionAction = 'start' | 'mute' | 'unmute' | 'stop' | 'minimize' | 'restore';
 
+/** Window event the settings panel dispatches and the voice desk
+ *  handles. The handler sets `handled` so the panel never claims a
+ *  mute/stop happened when the desk is not open. */
+export const LIVE_SESSION_EVENT = 'anf-live-session';
+export interface LiveSessionEventDetail { action: SessionAction; handled: boolean }
+
 /**
  * Mute, stop and minimize are three different things and stay distinct:
  * mute keeps the session but stops listening, minimize keeps it live

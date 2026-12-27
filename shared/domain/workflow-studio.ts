@@ -213,6 +213,9 @@ export function receiptText(run: WorkflowRun): string {
         (s.approved ? '\n  approved: yes' : '');
     }),
     '',
+    'Log:',
+    ...run.log.map((line) => `- ${line}`),
+    '',
     'Honesty: this run planned and tracked steps on this device only.',
     'It wrote no code, messaged no team, posted and sent nothing.',
     'Outward steps were gated on approval + evidence recorded above.',

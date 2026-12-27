@@ -63,6 +63,8 @@ test('gate steps cannot be skipped; blocked steps keep their reason and unblock'
   assert.match(receiptText(run), /waiting on reviewer/);
   run = unblockStep(run);
   assert.equal(currentStep(run)?.step.status, 'active');
+  run = completeStep(run, {evidence: 'roster named'}).run;
+  assert.match(receiptText(run), /Blocked: Name the roster — waiting on reviewer/);
 });
 
 test('a full coding run finishes and its receipt states what did not happen', () => {

@@ -37,13 +37,19 @@ try {
     await panel.getByRole('button', { name: 'Apply command' }).click();
     text = await panel.innerText();
     assert.match(text, /Overlay text colour: #d7263d/);
-    await panel.getByRole('button', { name: 'Start session' }).click();
+    // Start run again must refuse to overwrite recorded progress.
+    await panel.getByRole('button', { name: 'Start run' }).click();
+    text = await panel.innerText();
+    assert.match(text, /Clear run first/);
+    assert.match(text, /1\/7 steps done/);
+    // Session controls go to the real voice desk; with no desk open
+    // the panel must say so, never claim a mute/stop happened.
     await panel.getByRole('button', { name: 'Mute', exact: true }).click();
     text = await panel.innerText();
-    assert.match(text, /Muted: session kept, not listening/);
+    assert.match(text, /Muted: session kept, not listening|Voice desk is not open yet/);
     await panel.getByRole('button', { name: 'Stop session' }).click();
     text = await panel.innerText();
-    assert.match(text, /Stopped: session ended/);
+    assert.match(text, /Stopped: session ended|Voice desk is not open yet/);
     await panel.screenshot({ path: path.join(output, name + '-workflow-studio.png') });
     await fx.closeContext(context);
   }

@@ -616,6 +616,17 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     refresh();
   }
   const stopBtn = makeBtn('Stop', '', () => { log('stop'); stopNow(); });
+  // Live-settings panel controls (mute/stop/start) land here, on the
+  // real listener/speaker. `handled` tells the panel the truth about
+  // whether a desk was open to receive the action.
+  window.addEventListener('anf-live-session', (event) => {
+    const detail = (event as CustomEvent<{action: string; handled: boolean}>).detail;
+    if (!detail) return;
+    if (detail.action === 'mute') { listener.setMuted(true); detail.handled = true; refresh(); }
+    else if (detail.action === 'unmute' || detail.action === 'start') {
+      listener.setMuted(false); listener.keepAwake(); detail.handled = true; refresh();
+    } else if (detail.action === 'stop') { stopNow(); detail.handled = true; }
+  });
   stopBtn.hidden = true;
 
   // Typing works the same as speaking, for when talking is not possible.

@@ -5,8 +5,9 @@ import {
   type TemplateId, type WorkflowRun,
 } from '../../../shared/domain/workflow-studio';
 import {
-  CURSOR_PX_PER_SEC, applySettingsCommand, escPress, loadSettings, saveSettings,
-  sessionTransition, type EscState, type LiveSettings, type SessionState,
+  CURSOR_PX_PER_SEC, LIVE_SESSION_EVENT, applySettingsCommand, escPress, loadSettings,
+  saveSettings, sessionTransition, type EscState, type LiveSessionEventDetail,
+  type LiveSettings, type SessionAction, type SessionState,
 } from '../../../shared/domain/live-settings';
 
 // Workflow Studio + live settings: the gap-fill surfaces from the
@@ -56,17 +57,22 @@ export function createWorkflowStudioPanel() {
     }
   }
 
-  const act = (result: {run: WorkflowRun; error?: string}, okText: string) => {
-    if (result.error) { status.textContent = result.error; return; }
+  const act = (result: {run: WorkflowRun; error?: string}, okText: string): boolean => {
+    if (result.error) { status.textContent = result.error; return false; }
     run = result.run;
     persistRun();
     renderRun();
     status.textContent = okText;
+    return true;
   };
 
   let templateTouched = false;
   templateSel.addEventListener('change', () => { templateTouched = true; });
   const startBtn = h('button', {type: 'button', text: 'Start run', onclick: () => {
+    if (run) {
+      status.textContent = 'A run already exists — Clear run first so its evidence and approvals are never silently overwritten.';
+      return;
+    }
     // Untouched picker: the goal's own words choose the workflow.
     const chosen = (!templateTouched && inferTemplate(goal.value)) ||
       (templateSel.value as TemplateId) || 'coding';
@@ -80,9 +86,12 @@ export function createWorkflowStudioPanel() {
   }});
   const doneBtn = h('button', {type: 'button', text: 'Mark step done', onclick: () => {
     if (!run) { status.textContent = 'Start a run first.'; return; }
-    act(completeStep(run, {evidence: evidence.value, approved: approve.checked}), 'Step done. Next step is waiting.');
-    evidence.value = '';
-    approve.checked = false;
+    // Clear inputs only on success: a gate rejection keeps the
+    // evidence typed so retrying with approval needs no retyping.
+    if (act(completeStep(run, {evidence: evidence.value, approved: approve.checked}), 'Step done. Next step is waiting.')) {
+      evidence.value = '';
+      approve.checked = false;
+    }
   }});
   const blockBtn = h('button', {type: 'button', text: 'Mark blocked', onclick: () => {
     if (!run) { status.textContent = 'Start a run first.'; return; }
@@ -135,9 +144,27 @@ export function createWorkflowStudioPanel() {
     command.value = '';
   }});
 
-  const sessionBtn = (label: string, action: Parameters<typeof sessionTransition>[1]) =>
+  // Mute/unmute/start/stop go to the real voice desk; minimize and
+  // restore are panel-view only and say so. If the desk is not open,
+  // the panel says nothing was muted/stopped instead of claiming it.
+  const dispatchSession = (action: SessionAction): boolean => {
+    const detail: LiveSessionEventDetail = {action, handled: false};
+    window.dispatchEvent(new CustomEvent(LIVE_SESSION_EVENT, {detail}));
+    return detail.handled;
+  };
+  const sessionBtn = (label: string, action: SessionAction) =>
     h('button', {type: 'button', text: label, onclick: () => {
       const r = sessionTransition(session, action);
+      if (action === 'minimize' || action === 'restore') {
+        session = r.state;
+        renderSettings();
+        settingsStatus.textContent = `${r.note} (Panel view only — the voice session itself is unchanged.)`;
+        return;
+      }
+      if (!dispatchSession(action)) {
+        settingsStatus.textContent = 'Voice desk is not open yet — open Talk to Kevo first. Nothing was muted or stopped.';
+        return;
+      }
       session = r.state;
       renderSettings();
       settingsStatus.textContent = r.note;
@@ -147,6 +174,10 @@ export function createWorkflowStudioPanel() {
     const r = escPress(esc, Date.now());
     esc = r.state;
     if (r.triggered) {
+      if (!dispatchSession('stop')) {
+        settingsStatus.textContent = 'Esc twice: voice desk is not open, so nothing was stopped.';
+        return;
+      }
       const stopped = sessionTransition(session, 'stop');
       session = stopped.state;
       renderSettings();
