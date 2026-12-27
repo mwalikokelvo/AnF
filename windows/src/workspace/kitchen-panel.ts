@@ -1,6 +1,7 @@
 import {h} from '../views/dom';
 import {
-  KitchenRunner, STARTER_RECIPE, formatTimer, parseRecipe, scaleIngredient,
+  KitchenRunner, STARTER_RECIPE, STORAGE_TRUTH, formatTimer, parseKitchenCommand,
+  parseRecipe, safetyTempsFor, scaleForServings, scaleIngredient,
 } from './kitchen-runner';
 
 // Kitchen Runner panel: paste a recipe (your notes, or text from a video
@@ -54,7 +55,7 @@ export function createKitchenPanel(
       }));
     const cur = runner.current!;
     const timerLabel = h('span', {class: 'kitchen-timer', 'aria-live': 'polite',
-      text: cur.timerSeconds ? `Timer: ${formatTimer(cur.timerSeconds)}` : 'No timer in this step'});
+      text: cur.timerSeconds ? `Timer: ${formatTimer(cur.timerSeconds)}${cur.timerMaxSeconds ? '–' + formatTimer(cur.timerMaxSeconds) + ' (check at the first)' : ''}${cur.timersSeconds.length > 1 ? ' · also ' + cur.timersSeconds.slice(1).map(formatTimer).join(', ') : ''}` : 'No timer in this step'});
     const timerBtn = h('button', {type: 'button', text: 'Start timer', disabled: !cur.timerSeconds});
     timerBtn.addEventListener('click', () => {
       if (timerId) { stopTimer(); timerBtn.textContent = 'Resume timer'; return; }
@@ -84,8 +85,17 @@ export function createKitchenPanel(
             speechSynthesis.cancel(); speechSynthesis.speak(u);
           } catch { notify?.('Read aloud is not available in this build'); }
         })));
+    const servingsInput = h('input', {'aria-label': 'Servings wanted', type: 'number',
+      min: 1, placeholder: r.servings ? `Serves ${r.servings} → ?` : 'Servings (not stated)'});
+    const servingsBtn = h('button', {type: 'button', text: 'Scale to servings'});
+    servingsBtn.addEventListener('click', () => {
+      if (!r.servings) { status.textContent = 'This recipe does not state servings, so use ×½/×1/×2.'; return; }
+      factor = scaleForServings(r, Number(servingsInput.value));
+      persist(); render();
+    });
     const scaleRow = h('div', {class: 'row'},
-      ...[0.5, 1, 2].map((f) => {
+      servingsInput, servingsBtn,
+      ...[0.5, 1, 2, 3].map((f) => {
         const b = h('button', {type: 'button', text: `×${f}`});
         b.addEventListener('click', () => { factor = f; persist(); render(); });
         return b;
@@ -96,7 +106,46 @@ export function createKitchenPanel(
           if (capture) void capture(md).then(() => notify?.('Recipe saved to today’s log')).catch((e) => notify?.(String(e)));
           else notify?.('Saving is not wired in this view');
         }); return b; })());
-    body.append(claims, ings, stepCard, scaleRow);
+    const temps = safetyTempsFor(r.steps.map((x) => x.text).join(' '), r.ingredients);
+    const safety = h('div', {class: 'kitchen-safety'},
+      ...(temps.length ? [h('h4', {text: 'Safety temperatures (USDA/FDA)'}),
+        ...temps.map((t) => h('p', {class: 'hint',
+          text: `${t.food}: ${t.fahrenheit}°F (${t.celsius}°C). ${t.note}`})),
+        h('p', {class: 'hint', text: STORAGE_TRUTH})] : []));
+    const cmdInput = h('input', {'aria-label': 'Kitchen command: next, back, repeat, timer',
+      placeholder: 'Say or type: next · back · repeat · timer', style: 'flex:1'});
+    const runCommand = (raw: string) => {
+      const cmd = parseKitchenCommand(raw);
+      if (cmd === 'next') { runner!.next(); persist(); render(); }
+      else if (cmd === 'back') { runner!.back(); persist(); render(); }
+      else if (cmd === 'repeat' || cmd === 'read') {
+        try { const u = new SpeechSynthesisUtterance(cur.text);
+          speechSynthesis.cancel(); speechSynthesis.speak(u);
+        } catch { status.textContent = cur.text; }
+      } else if (cmd === 'timer') { timerBtn.click(); }
+      else status.textContent = 'Not a kitchen command. Try: next, back, repeat, timer.';
+    };
+    cmdInput.addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key === 'Enter') runCommand(cmdInput.value);
+    });
+    const voiceBtn = h('button', {type: 'button', text: '🎙 Voice step'});
+    voiceBtn.addEventListener('click', () => {
+      const Rec = (window as unknown as {SpeechRecognition?: new () => {
+        lang: string; onresult: ((e: {results: {0: {0: {transcript: string}}}}) => void) | null;
+        onerror: (() => void) | null; start: () => void;
+      }; webkitSpeechRecognition?: unknown}).SpeechRecognition ??
+        (window as unknown as {webkitSpeechRecognition?: new () => never}).webkitSpeechRecognition;
+      if (!Rec) {
+        status.textContent = 'Voice input is not available in this build — type next/back/repeat/timer instead.';
+        return;
+      }
+      const rec = new Rec(); rec.lang = 'en-US';
+      rec.onresult = (e) => runCommand(e.results[0][0].transcript);
+      rec.onerror = () => { status.textContent = 'Did not hear that — type the command instead.'; };
+      rec.start(); status.textContent = 'Listening… say next, back, repeat or timer.';
+    });
+    const cmdRow = h('div', {class: 'row'}, cmdInput, voiceBtn);
+    body.append(claims, ings, stepCard, cmdRow, safety, scaleRow);
   }
 
   const load = (text: string) => {
@@ -123,6 +172,6 @@ export function createKitchenPanel(
 
   return h('details', {class: 'dashboard-task-drawer kitchen-panel'},
     h('summary', {text: 'Kitchen Runner — cook one big step at a time'}),
-    h('p', {class: 'hint', text: 'Paste any recipe text. You get the real ingredient count (salt and vanilla count), claim checks (healthy / few-ingredient / egg temperature), a checklist, scaling, per-step timers and read-aloud for messy hands. Local only; nothing is fetched or sent.'}),
+    h('p', {class: 'hint', text: 'Paste any recipe text. You get the real ingredient count (salt and vanilla count), claim checks (healthy / few-ingredient / sugar-free / protein / total time / missing safety temperatures), a checklist, scaling by factor or servings, per-step timers (ranges included), USDA/FDA safety temperatures, and voice or typed next/back/repeat/timer commands for messy hands. Local only; nothing is fetched or sent.'}),
     paste, h('div', {class: 'row'}, loadBtn, starterBtn), status, body);
 }

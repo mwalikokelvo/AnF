@@ -19,11 +19,16 @@ export interface Ingredient { raw: string; qty: number | null; unit: string; nam
 export interface RecipeStep {
   text: string;
   timerSeconds: number | null;
+  /** Upper end when the step gives a range ("20-25 minutes"). */
+  timerMaxSeconds: number | null;
+  /** Every duration named in the step, in order. */
+  timersSeconds: number[];
   parallel: boolean;
   cue: string | null;
 }
 export interface Recipe {
   title: string;
+  servings: number | null;
   ingredients: Ingredient[];
   steps: RecipeStep[];
   claims: ClaimFlag[];
@@ -63,13 +68,22 @@ export function scaleIngredient(ing: Ingredient, factor: number): string {
   return `${pretty}${ing.unit ? ' ' + ing.unit : ''} ${ing.name}`.trim();
 }
 
-const TIMER_RE = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/i;
-export function stepTimer(text: string): number | null {
-  const m = text.match(TIMER_RE);
-  if (!m) return /\bovernight\b/i.test(text) ? 8 * 3600 : null;
-  const n = parseFloat(m[1]);
-  const u = m[2].toLowerCase();
+const TIMER_RE = /(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/gi;
+function toSeconds(n: number, unit: string): number {
+  const u = unit.toLowerCase();
   return Math.round(n * (u.startsWith('h') ? 3600 : u.startsWith('m') ? 60 : 1));
+}
+export function stepTimers(text: string): {min: number; max: number}[] {
+  const out: {min: number; max: number}[] = [];
+  for (const m of text.matchAll(TIMER_RE)) {
+    out.push({min: toSeconds(parseFloat(m[1]), m[3]),
+      max: toSeconds(parseFloat(m[2] ?? m[1]), m[3])});
+  }
+  if (!out.length && /\bovernight\b/i.test(text)) out.push({min: 8 * 3600, max: 8 * 3600});
+  return out;
+}
+export function stepTimer(text: string): number | null {
+  return stepTimers(text)[0]?.min ?? null;
 }
 
 const CUES = ['steaming', 'coats the back of a spoon', 'coats a spoon', 'silky', 'stiff peaks',
@@ -109,6 +123,31 @@ export function checkClaims(fullText: string, ingredients: Ingredient[]): ClaimF
     flags.push({ kind: 'food-safety', verdict: 'missing temperature',
       detail: 'Egg custard/ice-cream base: cook it to 160°F (71°C) on a food thermometer (USDA/FDA), then chill fast in an ice bath. "Silky" or "coats a spoon" alone does not prove it got hot enough. Honey: never for babies under 12 months.' });
   }
+  if (/sugar[-\s]?free|no (added )?sugar/.test(low) &&
+      ingredients.some((i) => /honey|sugar|syrup|agave|maple/i.test(i.name))) {
+    flags.push({ kind: 'sugar-free', verdict: 'does not add up',
+      detail: 'Honey, syrup and sugar are all added sugar, whatever the headline calls them. "No refined sugar" is not sugar-free.' });
+  }
+  if (/high[-\s]?protein|protein[-\s]?packed/.test(low) && !/\d+\s*g(ram)?s?\s*(of\s*)?protein/.test(low)) {
+    flags.push({ kind: 'protein', verdict: 'unproven',
+      detail: 'A protein claim with no grams per serving stated. Check the quantities: a spoon of powder in a whole dish is not high-protein per portion.' });
+  }
+  const claimedMins = low.match(/(?:ready|done|total)[^0-9]{0,12}(\d+)\s*(minutes?|mins?)\b/);
+  if (claimedMins) {
+    const stepMins = Math.round(stepTimers(fullText).reduce((n, t) => n + t.min, 0) / 60);
+    if (stepMins > parseInt(claimedMins[1], 10)) {
+      flags.push({ kind: 'total-time', verdict: 'does not add up',
+        detail: `Headline promises about ${claimedMins[1]} minutes, but the steps' own timers already add up to about ${stepMins} minutes, before prep.` });
+    }
+  }
+  for (const t of safetyTempsFor(fullText, ingredients)) {
+    if (t.food.startsWith('Egg')) continue; // custard flag above covers it
+    const stated = new RegExp(`\\b${t.fahrenheit}\\s*°?\\s*f\\b|\\b${t.celsius}\\s*°?\\s*c\\b`, 'i').test(low);
+    if (!stated) {
+      flags.push({ kind: 'food-safety', verdict: 'missing temperature',
+        detail: `${t.food}: cook to ${t.fahrenheit}°F (${t.celsius}°C) on a food thermometer (USDA/FDA). ${t.note}` });
+    }
+  }
   const missingQty = ingredients.filter((i) => i.qty == null);
   if (count > 0 && missingQty.length > 0) {
     flags.push({ kind: 'quantities', verdict: 'incomplete',
@@ -134,13 +173,65 @@ export function parseRecipe(text: string, title = 'My recipe'): Recipe {
     else stepLines.push(line.replace(/^\d+[.)]\s*/, ''));
   }
   const ingredients = ingLines.map(parseIngredient).filter((i) => i.name);
-  const steps = stepLines.filter((s) => s.length > 2).map((s) => ({
-    text: s,
-    timerSeconds: stepTimer(s),
-    parallel: /^(while|meanwhile|at the same time)\b/i.test(s),
-    cue: stepCue(s),
-  }));
-  return { title: foundTitle || title, ingredients, steps, claims: checkClaims(text, ingredients) };
+  const steps = stepLines.filter((s) => s.length > 2).map((s) => {
+    const timers = stepTimers(s);
+    return {
+      text: s,
+      timerSeconds: timers[0]?.min ?? null,
+      timerMaxSeconds: timers[0] && timers[0].max !== timers[0].min ? timers[0].max : null,
+      timersSeconds: timers.map((t) => t.min),
+      parallel: /^(while|meanwhile|at the same time)\b/i.test(s),
+      cue: stepCue(s),
+    };
+  });
+  return { title: foundTitle || title, servings: parseServings(text),
+    ingredients, steps, claims: checkClaims(text, ingredients) };
+}
+
+
+/** Honest safety temperatures (USDA/FDA), matched to what is cooking.
+ *  A sensory cue ("golden", "silky") never replaces a thermometer. */
+export interface SafetyTemp { food: string; fahrenheit: number; celsius: number; note: string }
+export const SAFETY_TEMPS: (SafetyTemp & {match: RegExp})[] = [
+  {food: 'Poultry (whole, pieces, ground)', fahrenheit: 165, celsius: 74, note: 'No rest needed; check the thickest part.', match: /\b(chicken|turkey|duck|poultry)\b/i},
+  {food: 'Ground meat', fahrenheit: 160, celsius: 71, note: 'Burgers and meatloaf included; colour is not proof.', match: /\b(ground (beef|pork|meat)|burger|meatloaf|meatballs?)\b/i},
+  {food: 'Whole cuts of beef/pork/lamb', fahrenheit: 145, celsius: 63, note: 'Then rest 3 minutes before cutting.', match: /\b(steak|roast|pork chop|lamb|beef|pork)\b/i},
+  {food: 'Fish and shellfish', fahrenheit: 145, celsius: 63, note: 'Or until flesh is opaque and flakes.', match: /\b(fish|salmon|tuna|shrimp|prawns?)\b/i},
+  {food: 'Egg dishes and custards', fahrenheit: 160, celsius: 71, note: 'Custard/ice-cream base included; chill fast after.', match: /\b(egg|custard|eggnog|quiche|frittata)\b/i},
+  {food: 'Leftovers and reheats', fahrenheit: 165, celsius: 74, note: 'Reheat once, until steaming throughout.', match: /\b(leftovers?|reheat)\b/i},
+];
+export const STORAGE_TRUTH =
+  'Fridge at or below 40°F (4°C), freezer at 0°F (-18°C). Perishable food ' +
+  'left between 40-140°F (4-60°C) for over 2 hours (1 hour above 90°F/32°C) ' +
+  'should be thrown out — reheating does not undo every toxin.';
+export function safetyTempsFor(text: string, ingredients: Ingredient[]): SafetyTemp[] {
+  const hay = text + ' ' + ingredients.map((i) => i.name).join(' ');
+  const seen = new Set<string>();
+  return SAFETY_TEMPS.filter((t) => t.match.test(hay) && !seen.has(t.food) && seen.add(t.food))
+    .map(({food, fahrenheit, celsius, note}) => ({food, fahrenheit, celsius, note}));
+}
+
+/** Voice / typed step commands for messy hands. Deterministic words
+ *  only; anything else is 'unknown', never guessed into an action. */
+export type KitchenCommand = 'next' | 'back' | 'repeat' | 'timer' | 'read' | 'unknown';
+export function parseKitchenCommand(raw: string): KitchenCommand {
+  const t = String(raw ?? '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(next|done|done next|next step|finished|continue)$/.test(t)) return 'next';
+  if (/^(back|previous|go back|last step)$/.test(t)) return 'back';
+  if (/^(repeat|again|say again|repeat that)$/.test(t)) return 'repeat';
+  if (/^(timer|start timer|start the timer)$/.test(t)) return 'timer';
+  if (/^(read|read it|read aloud|read the step)$/.test(t)) return 'read';
+  return 'unknown';
+}
+
+export function parseServings(text: string): number | null {
+  const m = text.match(/\b(?:serves?|servings?|yield)[:\s]+(\d{1,3})\b/i);
+  const n = m ? parseInt(m[1], 10) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+export function scaleForServings(recipe: Recipe, wanted: number): number {
+  if (!recipe.servings || !(wanted > 0)) return 1;
+  return Math.round((wanted / recipe.servings) * 100) / 100;
 }
 
 /** Built-in starter: our own generic custard ice cream, honest count (6),
@@ -189,6 +280,10 @@ export class KitchenRunner {
     return [`# ${r.title}`, '', `Ingredients (${r.ingredients.length}, counted honestly):`,
       ...r.ingredients.map((i) => `- ${scaleIngredient(i, factor)}`), '', 'Steps:',
       ...r.steps.map((s, i) => `${i + 1}. ${s.text}`),
+      ...(() => { const temps = safetyTempsFor(r.steps.map((x) => x.text).join(' '), r.ingredients);
+        return temps.length ? ['', 'Safety temperatures (USDA/FDA):',
+          ...temps.map((t) => `- ${t.food}: ${t.fahrenheit}°F (${t.celsius}°C). ${t.note}`),
+          `- ${STORAGE_TRUTH}`] : []; })(),
       ...(r.claims.length ? ['', 'Claim checks:', ...r.claims.map((c) => `- ${c.kind}: ${c.verdict} — ${c.detail}`)] : []),
       '', 'Saved from Kitchen Runner in AnF. Local only; verify quantities and temperatures before cooking.'].join('\n');
   }

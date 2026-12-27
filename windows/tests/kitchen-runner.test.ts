@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  KitchenRunner, STARTER_RECIPE, formatTimer, parseIngredient, parseRecipe,
-  scaleIngredient, stepTimer,
+  KitchenRunner, STARTER_RECIPE, formatTimer, parseIngredient, parseKitchenCommand,
+  parseRecipe, safetyTempsFor, scaleForServings, scaleIngredient, stepTimer, stepTimers,
 } from '../src/workspace/kitchen-runner.js';
 
 const VIDEO_STYLE = `The ice cream your grandparents used to eat — just 5 ingredients, healthy!
@@ -77,4 +77,46 @@ test('unsectioned paste still splits ingredients from steps', () => {
   const r = parseRecipe('Toast\n- 2 slices bread\n- 1 tbsp butter\nToast the bread until golden.\nButter it and eat.');
   assert.equal(r.ingredients.length, 2);
   assert.equal(r.steps.length, 2);
+});
+
+test('timer ranges and multiple timers per step', () => {
+  assert.deepEqual(stepTimers('Bake 20-25 minutes, rest 10 minutes'),
+    [{min: 1200, max: 1500}, {min: 600, max: 600}]);
+  const r = parseRecipe('Soup\nIngredients\n1 chicken\nSteps\nSimmer 20-25 minutes.');
+  assert.equal(r.steps[0].timerSeconds, 1200);
+  assert.equal(r.steps[0].timerMaxSeconds, 1500);
+});
+
+test('safety temperatures matched to the food, missing ones flagged', () => {
+  const r = parseRecipe('Roast\nIngredients\n1 whole chicken\nSteps\nRoast until golden, about 1 hour.');
+  const temps = safetyTempsFor('roast chicken', r.ingredients);
+  assert.equal(temps[0].fahrenheit, 165);
+  assert.ok(r.claims.some((c) => c.kind === 'food-safety' && /165°F/.test(c.detail)));
+  const ok = parseRecipe('Roast\nIngredients\n1 whole chicken\nSteps\nRoast to 165°F in the thickest part.');
+  assert.ok(!ok.claims.some((c) => /165/.test(c.detail)));
+  assert.match(new KitchenRunner(r).receipt(), /Safety temperatures \(USDA\/FDA\)/);
+});
+
+test('sugar-free, protein and total-time claims checked', () => {
+  const r = parseRecipe('Sugar-free high-protein bars, ready in 10 minutes!\nIngredients\n1 cup honey\n2 cups oats\nSteps\nBake 30 minutes. Chill 20 minutes.');
+  const kinds = r.claims.map((c) => c.kind);
+  for (const k of ['sugar-free', 'protein', 'total-time']) assert.ok(kinds.includes(k), k);
+});
+
+test('voice commands are exact words, never guessed', () => {
+  assert.equal(parseKitchenCommand('Next'), 'next');
+  assert.equal(parseKitchenCommand('done — next!'), 'next');
+  assert.equal(parseKitchenCommand('go back'), 'back');
+  assert.equal(parseKitchenCommand('repeat that'), 'repeat');
+  assert.equal(parseKitchenCommand('start the timer'), 'timer');
+  assert.equal(parseKitchenCommand('order pizza'), 'unknown');
+  assert.equal(parseKitchenCommand(''), 'unknown');
+});
+
+test('servings parse and scale', () => {
+  const r = parseRecipe('Stew. Serves 4\nIngredients\n2 cups stock\nSteps\nSimmer 30 minutes.');
+  assert.equal(r.servings, 4);
+  assert.equal(scaleForServings(r, 6), 1.5);
+  assert.equal(scaleIngredient(r.ingredients[0], scaleForServings(r, 6)), '3 cups stock');
+  assert.equal(parseRecipe(STARTER_RECIPE).servings, null);
 });
