@@ -34,14 +34,25 @@ so plainly and the user decides whether to proceed without one.
 
 ## Safety shape
 
-- The native side (`windows/src-tauri/src/debloat.rs`) is a narrow
-  allowlist of exact settings keys. There is no general registry or
-  shell command for a script in an AnF window to abuse, and
-  persistence keys (Run, RunOnce, Winlogon logon values, …) are not
-  on it.
-- Only DWORD numbers, short strings, or value deletion can be
-  written. Machine-wide rows fail honestly without administrator
-  rights instead of pretending.
+- The native side (`windows/src-tauri/src/debloat.rs`) carries the
+  exact catalogue table (id + path + value name + apply/restore
+  values). An arbitrary value under an allowlisted key is refused;
+  there is no general registry or shell command for a script in an
+  AnF window to abuse, and persistence values (Run, RunOnce, Winlogon
+  logon values, …) are not in the table.
+- Every native mutation (settings batch, app removal, Explorer
+  restart, restore point) first shows a native Windows confirmation
+  naming the exact targets, defaulting to No. That one answer is the
+  grant for that one batch; it is never stored or reused, and no
+  panel script can answer it.
+- Fail closed on the unknown: a registry read that fails for any
+  reason other than "not found" (access denied, unsupported type,
+  unparseable output) is an error, stops that write before it starts,
+  and can never read back as success. Delete failure is accepted
+  only when the value was already absent, and the checked readback
+  must still confirm absence.
+- Machine-wide rows fail honestly without administrator rights
+  instead of pretending.
 - A Store-app package name reaches PowerShell through an environment
   variable, never interpolated into a script, and protected packages
   are refused natively as well as in the panel.
@@ -60,9 +71,9 @@ so plainly and the user decides whether to proceed without one.
 - **Plugin**: a plain JSON array of entries in the catalogue shape.
   An entry whose id already exists replaces the built-in one, so a
   plugin can correct an entry instead of only adding. A file that
-  cannot be read is one missing plugin, not a crash. Entries on keys
-  outside the native allowlist can be reviewed and exported, not
-  applied directly.
+  cannot be read is one missing plugin, not a crash. Plugin entries
+  are not in the native catalogue table, so they can be reviewed and
+  exported as a .reg file, never read or applied directly.
 - **.reg export**: the ticked selection as a portable registry file
   to carry to another PC, review, and merge by hand.
 - **AI explanations**: off by default. Turning them on shows the

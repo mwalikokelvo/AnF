@@ -23,6 +23,17 @@ test('catalogue is substantial, unique, and every key is on the native allowlist
   for (const entry of DEBLOAT_CATALOGUE) {
     assert.ok(rust.includes(entry.path),
       `${entry.id}: key ${entry.path} missing from debloat.rs allowlist`);
+    // Exact native tuple: id + path + value name on one catalogue line,
+    // so an arbitrary value under an allowlisted key cannot be written.
+    const tuple = rust.split('\n').find((l) =>
+      l.includes(`("${entry.id}",`) && l.includes(entry.path) &&
+      l.includes(`"${entry.valueName}"`));
+    assert.ok(tuple, `${entry.id}: exact tuple missing from debloat.rs catalogue`);
+    const apply = typeof entry.recommended === 'number'
+      ? `RegWrite::Dword(${entry.recommended})`
+      : `RegWrite::Text("${entry.recommended}")`;
+    assert.ok(tuple!.includes(apply),
+      `${entry.id}: apply value ${apply} missing from debloat.rs tuple`);
     assert.ok(entry.plain.length > 20, `${entry.id} needs plain words`);
   }
   const categories = new Set(DEBLOAT_CATALOGUE.map((e) => e.category));

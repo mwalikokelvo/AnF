@@ -10,11 +10,12 @@
 // This catalogue is written for AnF from documented Windows settings; it
 // is not copied from any other tool's rule file. The native side
 // (windows/src-tauri/src/debloat.rs) carries the same id -> path/value
-// table as an allowlist: the web layer can only ask for a catalogue id
-// and "apply" or "restore", never an arbitrary registry write. Entries a
-// user adds through a plugin file are read-only here until the exact
-// path/value/data is confirmed in the panel, and even then the native
-// side refuses anything outside HKCU / non-policy keys.
+// table as an exact allowlist: the web layer can only ask for a
+// catalogue id and "apply" or "restore", never an arbitrary registry
+// write, and every native mutation needs a one-use native Windows
+// confirmation naming the exact targets. Entries a user adds through
+// a plugin file are not in the native table: they can be reviewed and
+// exported as a .reg file, but never read or written natively.
 
 export type DebloatCategory =
   | 'Ads' | 'AI' | 'Appearance' | 'Edge' | 'Explorer' | 'Gaming'

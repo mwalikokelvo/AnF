@@ -177,7 +177,8 @@ export function createDebloatDeskPanel(
       }
     }
     say(`Step 3 of 3: ${mode === 'apply' ? 'applying' : 'restoring'} ` +
-      `${steps.length} settings${appSteps.length ? ` and removing ${appSteps.length} apps` : ''}, then reading every value back…`);
+      `${steps.length} settings${appSteps.length ? ` and removing ${appSteps.length} apps` : ''}, then reading every value back…` +
+      (fixture ? '' : ' Windows will ask you to confirm the exact list in its own dialog first; choosing No changes nothing.'));
     const results = await writeSteps(steps);
     const appLines: string[] = [];
     for (const app of appSteps) {
@@ -381,7 +382,7 @@ export function createDebloatDeskPanel(
       const merged = mergePluginEntries(entries, ioBox.value);
       entries = merged.entries;
       say(`Plugin loaded: ${merged.added} added, ${merged.replaced} replaced. ` +
-        'Entries on keys outside the native allowlist can be reviewed and exported as .reg, not applied directly.');
+        'Plugin entries are not in the native catalogue, so they can be reviewed and exported as .reg, never applied directly.');
       void checkPc();
     } catch (err) {
       say(`Plugin file could not be read (${String(err)}). One missing plugin, not a crash — the catalogue is unchanged.`);
