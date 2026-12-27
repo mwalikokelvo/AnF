@@ -96,6 +96,26 @@ describe('browser privacy defaults checklist', () => {
     const receipt = browserPrivacyReceipt(loaded, '2026-12-27');
     assert.match(receipt, /\[x\] Privacy-preserving product analytics/);
     assert.match(receipt, /self-reported/);
-    assert.match(receipt, /never read or changed a browser profile/);
+    assert.match(receipt, /nothing sent anywhere/);
+  });
+});
+
+import { settingsLink, diffScans, type BrowserScan } from '../../shared/domain/browser-privacy.js';
+describe('functioning layer: deep links + re-scan diff', () => {
+  it('every Brave/LibreWolf item with a settings page links to that browser only', () => {
+    for (const t of PRIVACY_TOGGLES) {
+      const link = settingsLink(t.id);
+      if (!link) continue;
+      if (t.browser === 'brave') assert.ok(link.startsWith('brave://settings'), `${t.id} ${link}`);
+      else assert.ok(link.startsWith('about:'), `${t.id} ${link}`);
+    }
+    assert.equal(settingsLink('brave-session-restore'), 'brave://settings/getStarted');
+  });
+  it('diff names status changes with evidence, silent when unchanged', () => {
+    const mk = (status: 'hardened'|'needs-change'): BrowserScan => ({browser: 'brave', profile: '/x', note: '',
+      items: [{id: 'brave-p3a', status, evidence: 'brave.p3a.enabled = false', applyable: false}]});
+    assert.match(diffScans(mk('needs-change'), mk('hardened'))[0], /needs-change → hardened/);
+    assert.match(diffScans(mk('hardened'), mk('hardened'))[0], /no detected change/);
+    assert.match(diffScans(null, mk('hardened'))[0], /First scan/);
   });
 });

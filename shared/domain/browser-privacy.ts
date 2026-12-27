@@ -305,6 +305,51 @@ export function browserPrivacyReceipt(state: BrowserPrivacyState, date: string):
     }
     lines.push('');
   }
-  lines.push('Marks are self-reported in AnF; AnF never read or changed a browser profile.');
+  lines.push('Marks are self-reported unless a scan detected them; detection and Apply read/write only the local profile on this machine, nothing sent anywhere.');
   return lines.join('\n');
+}
+
+// --- Functioning layer: local detection, deep links, apply, re-scan ---
+// Detection/apply run native-side (browser_privacy.rs) against the user's
+// own profile on this machine. Nothing is sent anywhere.
+export type DetectedStatus = 'hardened' | 'needs-change' | 'unknown';
+export interface DetectedItem { id: string; status: DetectedStatus; evidence: string; applyable: boolean }
+export interface BrowserScan { browser: BrowserId; profile: string; items: DetectedItem[]; note: string }
+
+/** Exact settings page per item, opened in that browser on tap. */
+export const SETTINGS_LINKS: Record<string, string> = {
+  'brave-p3a': 'brave://settings/privacy', 'brave-daily-ping': 'brave://settings/privacy',
+  'brave-diagnostics': 'brave://settings/privacy', 'brave-sponsored-ads': 'brave://settings/privacy',
+  'brave-rewards': 'brave://settings/rewards', 'brave-web-discovery': 'brave://settings/search',
+  'brave-search-suggestions': 'brave://settings/appearance', 'brave-leo-history': 'brave://settings/leo',
+  'brave-wallet-web3': 'brave://settings/appearance', 'brave-location': 'brave://settings/content/location',
+  'brave-translate': 'brave://settings/languages', 'brave-shields-aggressive': 'brave://settings/shields',
+  'brave-session-restore': 'brave://settings/getStarted', 'brave-webrtc': 'brave://settings/privacy',
+  'brave-secure-dns': 'brave://settings/security', 'brave-clear-on-exit': 'brave://settings/clearBrowserData',
+  'brave-sync': 'brave://settings/braveSync', 'brave-extensions': 'brave://settings/extensions',
+  'brave-site-permissions': 'brave://settings/content', 'brave-passwords-autofill': 'brave://settings/autofill',
+  'brave-background-apps': 'brave://settings/system', 'brave-search-engine': 'brave://settings/search',
+  'brave-tor-ipfs': 'brave://settings/extensions', 'brave-safe-browsing': 'brave://settings/security',
+  'brave-preload-prediction': 'brave://settings/cookies',
+  'librewolf-telemetry': 'about:preferences#privacy', 'librewolf-sponsored': 'about:preferences#home',
+  'librewolf-tracking': 'about:preferences#privacy', 'librewolf-safe-browsing': 'about:preferences#privacy',
+  'librewolf-sync-search': 'about:preferences#sync', 'librewolf-session-restore': 'about:preferences#general',
+  'librewolf-rfp': 'about:preferences#privacy', 'librewolf-https-only': 'about:preferences#privacy',
+  'librewolf-doh': 'about:preferences#privacy', 'librewolf-drm': 'about:preferences#general',
+  'librewolf-updates': 'about:preferences#general', 'librewolf-total-cookie-protection': 'about:preferences#privacy',
+  'librewolf-history-autofill-cache': 'about:preferences#privacy', 'librewolf-letterboxing': 'about:config',
+  'librewolf-overrides': 'about:config',
+};
+export function settingsLink(id: string): string | null { return SETTINGS_LINKS[id] ?? null; }
+
+/** Before/after diff between two scans — the re-scan receipt. */
+export function diffScans(before: BrowserScan | null, after: BrowserScan): string[] {
+  if (!before) return [`First scan of ${after.profile}: ${after.items.filter((i) => i.status === 'hardened').length} hardened, ${after.items.filter((i) => i.status === 'needs-change').length} need change, ${after.items.filter((i) => i.status === 'unknown').length} unknown (browser default).`];
+  const prev = new Map(before.items.map((i) => [i.id, i.status]));
+  const lines: string[] = [];
+  for (const item of after.items) {
+    const was = prev.get(item.id);
+    if (was && was !== item.status) lines.push(`${item.id}: ${was} → ${item.status} (${item.evidence})`);
+  }
+  return lines.length ? lines : ['Re-scan: no detected change since last scan.'];
 }
