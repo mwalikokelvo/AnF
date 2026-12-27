@@ -202,3 +202,72 @@ test('panel P1: Android scope is gated and labelled unverified', async () => {
       'stale Android event after Stop ignored');
   } finally { teardown(); }
 });
+
+test('panel P2: Stop clears target input; kept download named honestly', async () => {
+  setup(() => Promise.reject(new Error('no picker in this test')));
+  try {
+    const { createScreenContextPanel } =
+      await import('../src/workspace/screen-context-panel.js');
+    const panel = createScreenContextPanel() as unknown as FakeEl;
+    btn(panel, 'Try synthetic fixture').click();
+    btn(panel, 'Export annotations (JSON)').click(); // explicit keep/export download
+    byLabel(panel, 'Target app or window name').value = 'Notes';
+    btn(panel, 'Stop (one tap)').click();
+    assert.equal(byLabel(panel, 'Target app or window name').value, '',
+      'target input cleared on Stop');
+    const status = byClass(panel, 'screen-context-status').textContent;
+    assert.match(status, /kept\/exported by download remains where you saved it/);
+    assert.match(status, /Stop cannot delete that download/);
+    assert.doesNotMatch(status, /Nothing was stored\./);
+  } finally { teardown(); }
+});
+
+test('panel P2: Android frame size measured actual, never the fixture size', async () => {
+  setup(() => Promise.reject(new Error('desktop picker unused')));
+  const g = globalThis as Record<string, unknown>;
+  g.AnFAndroid = {
+    screenCaptureStart: () => {},
+    screenCaptureStop: () => {},
+    screenCaptureFrame: () => Buffer.from('synthetic-jpeg').toString('base64'),
+  };
+  g.createImageBitmap = async () => ({width: 1080, height: 2400, close() {}});
+  try {
+    const { createScreenContextPanel } =
+      await import('../src/workspace/screen-context-panel.js');
+    const panel = createScreenContextPanel() as unknown as FakeEl;
+    byLabel(panel, 'Target surface').value = 'screen';
+    btn(panel, 'Start — pick a window/screen').click(); await flush();
+    (g.anfScreenCaptureEvent as (json: string) => void)(JSON.stringify({live: true}));
+    await flush();
+    btn(panel, 'Look at this frame').click(); await flush();
+    const receipt = byClass(panel, 'screen-context-receipt').textContent;
+    assert.match(receipt, /Frame: 1080×2400 \(measured/);
+    assert.doesNotMatch(receipt, /800×500/, 'fixture size never claimed for Android');
+    btn(panel, 'Stop (one tap)').click();
+  } finally { delete g.createImageBitmap; teardown(); }
+});
+
+test('panel P2: unmeasurable Android frame labelled unknown', async () => {
+  setup(() => Promise.reject(new Error('desktop picker unused')));
+  const g = globalThis as Record<string, unknown>;
+  g.AnFAndroid = {
+    screenCaptureStart: () => {},
+    screenCaptureStop: () => {},
+    screenCaptureFrame: () => Buffer.from('synthetic-jpeg').toString('base64'),
+  };
+  g.createImageBitmap = async () => { throw new Error('cannot decode'); };
+  try {
+    const { createScreenContextPanel } =
+      await import('../src/workspace/screen-context-panel.js');
+    const panel = createScreenContextPanel() as unknown as FakeEl;
+    byLabel(panel, 'Target surface').value = 'screen';
+    btn(panel, 'Start — pick a window/screen').click(); await flush();
+    (g.anfScreenCaptureEvent as (json: string) => void)(JSON.stringify({live: true}));
+    await flush();
+    btn(panel, 'Look at this frame').click(); await flush();
+    const receipt = byClass(panel, 'screen-context-receipt').textContent;
+    assert.match(receipt, /Frame size unknown/);
+    assert.doesNotMatch(receipt, /800×500/);
+    btn(panel, 'Stop (one tap)').click();
+  } finally { delete g.createImageBitmap; teardown(); }
+});

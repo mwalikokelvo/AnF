@@ -65,7 +65,10 @@ export function createScreenContextPanel() {
   let scope: GrantScope | null = null;
   let stream: MediaStream | null = null;
   let elements: ScreenElement[] = [];
-  let frameSize = FIXTURE_FRAME;
+  // Unknown until a real frame is measured; the fixture size is never
+  // dressed up as a captured frame's size.
+  let frameSize = {width: 0, height: 0};
+  let keptDownload = false;
   const mentions = new MentionMemory();
   // Two fences: captureGeneration guards picker/Android-grant results;
   // opGeneration guards frame/OCR/file/export continuations. Stop bumps
@@ -172,6 +175,20 @@ export function createScreenContextPanel() {
     frameImg.style.display = 'block';
   }
 
+  /** Actual pixel size of a captured/picked image, or null = unknown. */
+  async function measureImage(blob: Blob): Promise<{width: number; height: number} | null> {
+    try {
+      if (typeof createImageBitmap !== 'function') return null;
+      const bmp = await createImageBitmap(blob);
+      const size = {width: bmp.width, height: bmp.height};
+      bmp.close?.();
+      return size.width > 0 && size.height > 0 ? size : null;
+    } catch { return null; }
+  }
+  const frameSizeLabel = () => frameSize.width > 0 && frameSize.height > 0
+    ? `Frame: ${frameSize.width}×${frameSize.height} (measured from the captured image).`
+    : 'Frame size unknown (could not be measured) — no frame size is claimed.';
+
   function stopCapture(reason: string) {
     captureGeneration++;
     opGeneration++;
@@ -192,12 +209,18 @@ export function createScreenContextPanel() {
     receipt.hidden = true;
     findInput.value = '';
     mentionInput.value = '';
+    targetAppInput.value = '';
     imageInput.value = '';
+    frameSize = {width: 0, height: 0};
     state = 'stopped';
     scope = null;
     renderPill();
     say(`${reason} Frame dropped, receipt and inputs cleared, mention memory ` +
-      'cleared, cloud grant revoked. Nothing was stored.');
+      'cleared, cloud grant revoked. ' +
+      (keptDownload
+        ? 'A file you explicitly kept/exported by download remains where you saved it — ' +
+          'Stop cannot delete that download; nothing else was stored.'
+        : 'Nothing was stored.'));
   }
 
   async function startCapture() {
@@ -365,9 +388,16 @@ export function createScreenContextPanel() {
       say('No live frame to look at. Start capture and grant a window/screen first, or try the synthetic fixture.');
       return;
     }
+    // Android frames arrive without dimensions: measure the actual
+    // image; if that fails the size stays honestly unknown.
+    if (!(width > 0 && height > 0)) {
+      const measured = await measureImage(blob);
+      if (!current()) return; // stopped while measuring: install nothing
+      width = measured?.width ?? 0; height = measured?.height ?? 0;
+    }
     // Fence passed: only now may the frame become visible.
     clearGrounding();
-    if (width > 0) frameSize = {width, height};
+    frameSize = {width, height};
     if (frameDataUrl) setFrameSrc(frameDataUrl);
     else { setFrameSrc(URL.createObjectURL(blob), true); video.style.display = 'none'; }
     const ocrReady = await isOcrAvailable().catch(() => false);
@@ -392,12 +422,13 @@ export function createScreenContextPanel() {
             ? `${recipe.title ?? 'Recipe'} — ingredients:\n${recipe.ingredients.map((i) => `• ${i}`).join('\n')}\n${recipe.sourceLabel}`
             : `Text read from the frame:\n${parsed.markdown.slice(0, 2000)}`,
           kept ? 'Frame saved by download because you ticked keep.' : 'Frame not stored (default).',
-          latencyReceipt(stages),
+          frameSizeLabel(), latencyReceipt(stages),
         ]);
       } catch (err) {
         if (!current()) return;
         showReceipt([route.label, `OCR failed honestly: ${String(err)}`,
-          'Nothing was sent anywhere as a fallback.', latencyReceipt(stages)]);
+          'Nothing was sent anywhere as a fallback.',
+          frameSizeLabel(), latencyReceipt(stages)]);
       }
     } else if (route.route === 'tier-a-cloud') {
       showReceipt([
@@ -405,10 +436,11 @@ export function createScreenContextPanel() {
         'Honest limit: no cloud vision transport is wired in this build yet, so the frame was NOT sent. ' +
         'Your grant is recorded for this session only; local OCR is the working route today.',
         kept ? 'Frame saved by download because you ticked keep.' : 'Frame not stored (default).',
-        latencyReceipt(stages),
+        frameSizeLabel(), latencyReceipt(stages),
       ]);
     } else {
-      showReceipt([route.label, 'Frame not stored (default).', latencyReceipt(stages)]);
+      showReceipt([route.label, 'Frame not stored (default).',
+        frameSizeLabel(), latencyReceipt(stages)]);
     }
     if (current()) say('Look finished. Capture is still live until you tap Stop.');
   }
@@ -480,8 +512,10 @@ export function createScreenContextPanel() {
       mark.spoken,
       mark.control
         ? `Marked at x=${mark.control.rect.x}, y=${mark.control.rect.y}, ` +
-          `${mark.control.rect.width}×${mark.control.rect.height} in a ` +
-          `${frameSize.width}×${frameSize.height} frame (source rect, never a model guess).`
+          `${mark.control.rect.width}×${mark.control.rect.height} ` +
+          (frameSize.width > 0
+            ? `in a ${frameSize.width}×${frameSize.height} frame (source rect, never a model guess).`
+            : '(source rect, never a model guess). Frame size unknown — not measured, so none is claimed.')
         : 'No mark drawn — refusing beats pointing at a guess.',
       latencyReceipt(stages),
     ]);
@@ -504,6 +538,8 @@ export function createScreenContextPanel() {
     clearGrounding();
     setFrameSrc(URL.createObjectURL(file), true);
     video.style.display = 'none';
+    frameSize = (await measureImage(file)) ?? {width: 0, height: 0};
+    if (!current()) return; // Stop/superseded while measuring
     const ocrReady = await isOcrAvailable().catch(() => false);
     if (!current()) return; // Stop/superseded during readiness: no OCR/receipt
     const route = decideVisionRoute({
@@ -536,6 +572,7 @@ export function createScreenContextPanel() {
   }
 
   function download(name: string, blob: Blob) {
+    keptDownload = true; // Stop must never claim this download was not stored
     const url = URL.createObjectURL(blob);
     const a = h('a', {href: url, download: name});
     document.body.append(a); a.click(); a.remove();
@@ -544,6 +581,10 @@ export function createScreenContextPanel() {
 
   function exportAnnotationsJson() {
     if (!elements.length) { say('Nothing marked yet — load the fixture or find an element first.'); return; }
+    if (!(frameSize.width > 0 && frameSize.height > 0)) {
+      say('Frame size unknown (not measured), so percentage boxes cannot be exported honestly. Look at a frame again or load the fixture.');
+      return;
+    }
     download('screen-context-annotations.json',
       new Blob([annotationExport(elements, frameSize, scope)], {type: 'application/json'}));
     say('Annotations exported as JSON (labels, source rects, % boxes). The frame itself was not exported.');
@@ -553,6 +594,10 @@ export function createScreenContextPanel() {
     const gen = opGeneration;
     if (!frameImg.src || !elements.length) {
       say('No annotated frame yet — load the fixture or look at a frame and mark elements first.');
+      return;
+    }
+    if (!(frameSize.width > 0 && frameSize.height > 0)) {
+      say('Frame size unknown (not measured), so an annotated PNG cannot be sized honestly. Look at a frame again or load the fixture.');
       return;
     }
     const img = new Image();
