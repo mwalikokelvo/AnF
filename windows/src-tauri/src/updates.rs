@@ -151,9 +151,13 @@ fn parse_list(body: &str) -> Result<Vec<Value>, String> {
 /// A `vX.Y.Z-...preview...` prerelease is offered the same way when its base
 /// version is newer than the installed one, labelled with its full preview
 /// name; the plain release of a base always beats a preview of it.
+/// One contract release candidate: base version, preview suffix, page
+/// address, and the release object itself.
+type Candidate<'a> = ((u64, u64, u64), Option<String>, String, &'a Value);
+
 fn pick_latest(releases: &[Value], current: &str, os: &str, arch: &str) -> Result<UpdateInfo, String> {
     let have = parse_version(current).ok_or("This app's version number is not recognised.")?;
-    let mut found: Vec<((u64, u64, u64), Option<String>, String, &Value)> = Vec::new();
+    let mut found: Vec<Candidate> = Vec::new();
     for r in releases {
         // Explicitly not a draft: a missing or mistyped field is off contract, not a release.
         if r["draft"] != false { continue; }
