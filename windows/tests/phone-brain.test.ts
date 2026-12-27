@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SentenceStream, readyBrainModel, benchmarkLine, type BrainStatus } from '../../android/web/phone-brain.ts';
+import { SentenceStream, readyBrainModel, benchmarkLine, lowRamPreselect, lowRamAdvice, type BrainStatus } from '../../android/web/phone-brain.ts';
 
 // Pure phone-brain client rules: sentence streaming for speech, which
 // downloaded model answers, and the benchmark receipt wording. The
@@ -44,6 +44,16 @@ test('ready model prefers verified over merely downloaded', () => {
   const unverifiedOnly = status([model('gemma3-4b-q4km', true, false)]);
   assert.equal(readyBrainModel(unverifiedOnly)?.id, 'gemma3-4b-q4km');
   assert.equal(readyBrainModel(status([model('gemma3-4b-q4km', false, false)])), null);
+  // Catalogue order: Gemma 4B default wins when both verified; Qwen
+  // answers when it is the downloaded one.
+  const bothVerified = status([
+    model('gemma3-4b-q4km', true, true), model('qwen3-1.7b-q4km', true, true),
+    model('gemma3-1b-q4km', true, true)]);
+  assert.equal(readyBrainModel(bothVerified)?.id, 'gemma3-4b-q4km');
+  const qwenOnly = status([
+    model('gemma3-4b-q4km', false, false), model('qwen3-1.7b-q4km', true, true),
+    model('gemma3-1b-q4km', false, false)]);
+  assert.equal(readyBrainModel(qwenOnly)?.id, 'qwen3-1.7b-q4km');
   assert.equal(readyBrainModel(null), null);
   assert.equal(readyBrainModel({ ...both, available: false }), null);
 });
@@ -59,6 +69,37 @@ test('benchmark line is honest before and after a real answer', () => {
   assert.ok(line.includes('first token 1351 ms'));
   assert.ok(line.includes('6.26 tok/s'));
   assert.ok(line.includes('(Gemma 3 4B)'));
+  const qwen = benchmarkLine({
+    modelId: 'qwen3-1.7b-q4km', loadMs: 900, ttftMs: 400, tokens: 50,
+    elapsedMs: 5000, tokensPerSecond: 10, contextTokens: 2048, threads: 4, at: 0,
+  });
+  assert.ok(qwen.includes('(Qwen3 1.7B)'));
+  assert.ok(qwen.includes('load 0.9s'));
+});
+
+test('low-RAM preselect aligns with the native Qwen floor (3400 MB)', () => {
+  const ids = ['gemma3-4b-q4km', 'qwen3-1.7b-q4km', 'gemma3-1b-q4km'];
+  assert.equal(lowRamPreselect(3700, ids), 'qwen3-1.7b-q4km'); // marketed 4 GB class
+  assert.equal(lowRamPreselect(3400, ids), 'qwen3-1.7b-q4km');
+  assert.equal(lowRamPreselect(3399, ids), 'gemma3-1b-q4km');
+  assert.equal(lowRamPreselect(undefined, ids), 'gemma3-1b-q4km');
+  assert.equal(lowRamPreselect(3700, ['gemma3-4b-q4km']), null);
+  assert.equal(lowRamPreselect(2500, ids), 'gemma3-1b-q4km');
+  assert.equal(lowRamPreselect(2499, ids), null); // native refuses even the 1B
+  assert.equal(lowRamPreselect(1900, ids), null);
+});
+
+test('low-RAM advice never names a model native would refuse', () => {
+  assert.ok(lowRamAdvice(3700).includes('Qwen3 1.7B or Gemma 1B'));
+  assert.ok(lowRamAdvice(3400).includes('Qwen3 1.7B or Gemma 1B'));
+  const mid = lowRamAdvice(3000);
+  assert.ok(mid.includes('Gemma 1B model is the safer choice'));
+  assert.equal(mid.includes('Qwen3 1.7B or'), false);
+  assert.ok(lowRamAdvice(2500).includes('Gemma 1B'));
+  assert.ok(lowRamAdvice(2499).includes('below every catalogue'));
+  assert.ok(lowRamAdvice(1900).includes('below every catalogue'));
+  assert.equal(lowRamAdvice(12000), '');
+  assert.equal(lowRamAdvice(undefined), '');
 });
 
 // Private generated text must never reach a network or default voice:
