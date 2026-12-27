@@ -30,18 +30,25 @@ export function parseGoalLinesChecked(text: string): { goals: Goal[]; errors: st
   const byTitle = new Map<string, string>();
   text.split('\n').forEach((raw, i) => {
     if (!raw.trim()) return;
-    const [head, title, parentTitle] = raw.split('|').map((s) => s?.trim());
-    const [level, period] = (head ?? '').split(/\s+/);
-    if (!title || !period || !['annual', 'monthly', 'weekly'].includes(level)) {
+    const parts = raw.split('|').map((s) => s.trim());
+    const [head, title, parentTitle] = parts;
+    const words = (head ?? '').split(/\s+/);
+    const [level, period] = words;
+    if (parts.length < 2 || parts.length > 3 || words.length !== 2 || !title || !period ||
+        !['annual', 'monthly', 'weekly'].includes(level)) {
       errors.push(`Line ${i + 1} is not "level period | title | parent title": ${raw.trim()}`);
       return;
     }
     const id = `g${goals.length + 1}`;
-    byTitle.set(title.toLowerCase(), id);
+    if (byTitle.has(title.toLowerCase())) {
+      errors.push(`Line ${i + 1} repeats a goal title; use distinct titles for parent references.`);
+      return;
+    }
     goals.push({
       id, title, level: level as GoalLevel, period,
       parentId: parentTitle ? byTitle.get(parentTitle.toLowerCase()) ?? `missing:${parentTitle}` : undefined,
     });
+    byTitle.set(title.toLowerCase(), id);
   });
   return { goals, errors };
 }
@@ -70,10 +77,6 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
 
   // Quarterly compass — previous scores live in localStorage but are never
   // rendered (not even as placeholders) until fresh scores are submitted.
-  let store: CompassStore = {};
-  try { store = JSON.parse(localStorage.getItem('anf-compass-by-quarter') || '{}'); } catch { /* fresh */ }
-  const thisQuarter = quarterLabel();
-  const session = new CompassSession(compassBaseline(store, thisQuarter));
   const scoreInputs = COMPASS_AREAS.map((a) => {
     const input = h('input', { type: 'number', min: 1, max: 10, step: 1,
       'aria-label': `${a.label} score 1 to 10`, class: 'compass-score' });
@@ -83,12 +86,30 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
     try {
       const fresh: Record<string, number> = {};
       for (const s of scoreInputs) fresh[s.area.id] = Number(s.input.value);
-      const rows = session.submitFresh(fresh);
-      try { localStorage.setItem('anf-compass-by-quarter',
-        JSON.stringify(recordCompassScores(store, thisQuarter, fresh))); } catch { /* sealed copy only */ }
-      show(compassToMarkdown(thisQuarter, rows));
-      status.textContent = 'Fresh scores locked in first — last quarter shown only now.';
-    } catch (e) { status.textContent = String(e).replace(/^Error: /, ''); }
+      // Resolve the date and latest store at submission, not panel mount.
+      const thisQuarter = quarterLabel();
+      let store: CompassStore = {};
+      let legacyUndated = false;
+      let canStore = true;
+      try {
+        const stored = JSON.parse(localStorage.getItem('anf-compass-by-quarter') || '{}');
+        if (!stored || typeof stored !== 'object' || Array.isArray(stored)) throw new Error('Invalid score history');
+        store = stored;
+        legacyUndated = localStorage.getItem('anf-compass-previous') !== null;
+      } catch { canStore = false; }
+      const rows = new CompassSession(compassBaseline(store, thisQuarter)).submitFresh(fresh);
+      try {
+        if (canStore) localStorage.setItem('anf-compass-by-quarter', JSON.stringify(recordCompassScores(store, thisQuarter, fresh)));
+      } catch { canStore = false; }
+      show(compassToMarkdown(thisQuarter, rows, legacyUndated));
+      status.textContent = (rows.some(r => r.previous !== null) ? 'Fresh scores locked in first — last quarter shown only now.' : 'Fresh scores locked in — no dated comparison for last quarter.') +
+        (canStore ? '' : ' Score history could not be saved.');
+    } catch (e) {
+      lastMd = '';
+      out.textContent = '';
+      out.hidden = true;
+      status.textContent = String(e).replace(/^Error: /, '');
+    }
   } });
 
   // Goals.
@@ -102,6 +123,7 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
     show(errors.length
       ? '# Goal tree needs fixing\n\n' + errors.map((e) => `- ${e}`).join('\n') + '\n'
       : '# Goal tree · annual → monthly → weekly\n\n' + goalTreeLines(goals).join('\n') + '\n');
+    if (errors.length) lastMd = ''; // Invalid tree is diagnostic only; it cannot be saved.
     status.textContent = errors.length ? `${errors.length} problem(s) named above.` : 'Every weekly goal hangs from a monthly, every monthly from an annual.';
   } });
 

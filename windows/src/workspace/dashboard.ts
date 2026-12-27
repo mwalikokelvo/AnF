@@ -10,7 +10,11 @@ import {createResearchLoopPanel} from './research-loop-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
+import {createLiveLoopPanel} from './live-loop-panel';
+import {createSessionReceiptPanel} from './session-receipt-panel';
+import {createScreenContextPanel} from './screen-context-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
+import {createBackgroundAgentPanel} from './background-agent-panel';
 import {createModel3dPanel} from './model3d-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
@@ -709,7 +713,11 @@ export function createDashboard(a:Adapter){
     createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createJustInCasePanel(),
+    createLiveLoopPanel((md)=>a.capture(md),a.notify),
+    createSessionReceiptPanel(),
+    createScreenContextPanel(),
     createOfflineReadinessPanel(),
+    createBackgroundAgentPanel(a.notify),
     createModel3dPanel(),
     taskDrawer
   );

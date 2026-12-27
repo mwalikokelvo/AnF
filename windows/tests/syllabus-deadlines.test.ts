@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mapSyllabus, approveProposal, rejectProposal, undoDecision,
-  setProposalDate, approvedDeadlines, summarizeBook,
+  setProposalDate, approvedDeadlines, summarizeBook, approvedBook, mergeMappedBook,
 } from '../../shared/domain/syllabus-deadlines.js';
 
 const SYLLABUS = [
@@ -105,9 +105,32 @@ describe('syllabus deadline mapper (approve-first)', () => {
   it('collects mixed date formats on one line and dotted meridiems', () => {
     const book = mapSyllabus({ text: 'Essay drafts due 2027-01-06 and January 13, 2027 at 4:30 p.m.' });
     assert.deepEqual(book.proposals.map((p) => p.date), ['2027-01-06', '2027-01-13']);
-    assert.equal(book.proposals[0].time, '16:30');
+    assert.ok(book.proposals.every(p => p.time === null && p.flags.some(f => f.includes('time unresolved'))));
     const morning = mapSyllabus({ text: 'Quiz due Jan 13, 2027 at 9 a.m.' });
     assert.equal(morning.proposals[0].time, '09:00');
+  });
+
+  it('only persists approved rows and keeps unrelated approvals and corrections on remap', () => {
+    const old = mapSyllabus({ text: 'Quiz 01/06/2027\nEssay due Jan 10, 2027' });
+    const quiz = old.proposals[0], corrected = setProposalDate(old, quiz.id, '2027-06-01').book;
+    const confirmed = approveProposal(corrected, quiz.id).book;
+    assert.equal(approvedBook(confirmed).proposals.length, 1);
+    const same = mergeMappedBook(confirmed, old);
+    assert.equal(approvedBook(same).proposals[0].date, '2027-06-01');
+    const different = mergeMappedBook(confirmed, mapSyllabus({ text: 'Quiz Jan 15, 2027' }));
+    assert.equal(approvedBook(different).proposals[0].date, '2027-06-01');
+    assert.equal(approvedBook(undoDecision(different, quiz.id).book).proposals.length, 0);
+  });
+  it('never assigns one time across multiple dates or validates an impossible clock', () => {
+    const mixed = mapSyllabus({ text: 'Essay draft due Jan 6, 2027 at 4pm; final due Jan 12, 2027 at 11:59pm' });
+    assert.equal(mixed.proposals.length, 2);
+    assert.ok(mixed.proposals.every(p => p.time === null && p.confidence === 'low'));
+    for (const time of ['18:99 p.m.', '13pm', '0am', '23:99', '24:00']) {
+      const proposal = mapSyllabus({ text: 'Quiz Jan 6, 2027 at ' + time }).proposals[0];
+      assert.equal(proposal.time, null);
+      assert.match(proposal.flags.join(' '), /invalid clock/);
+      assert.equal(proposal.confidence, 'low');
+    }
   });
 
   it('rejects impossible dates instead of inventing them', () => {
