@@ -104,6 +104,38 @@ export function checkClipSizes(files: { name: string; size: number }[]): void {
   }
 }
 
+/** Per-export generation fence. Cancel during any await (reading a
+ *  File, the native render, the result landing) wins: that generation
+ *  can never write a receipt or claim success afterwards, and a later
+ *  export gets a fresh generation the old cancel cannot touch. */
+export class ExportGate {
+  private counter = 0;
+  private active = 0;
+  private cancelled = new Set<number>();
+  constructor(private seed = 0) {}
+  begin(): number {
+    this.active = this.seed * 1000 + ++this.counter;
+    return this.active;
+  }
+  cancel(generation = this.active): void {
+    if (generation) this.cancelled.add(generation);
+  }
+  isCancelled(generation: number): boolean {
+    return this.cancelled.has(generation);
+  }
+  isCurrent(generation: number): boolean {
+    return generation === this.active && !this.cancelled.has(generation);
+  }
+  /** Throw the honest cancelled error unless this generation still owns the export. */
+  assertCurrent(generation: number): void {
+    if (!this.isCurrent(generation)) throw new Error('Video export cancelled.');
+  }
+  finish(generation: number): void {
+    if (generation === this.active) this.active = 0;
+    this.cancelled.delete(generation);
+  }
+}
+
 /** Measured-level sound gate, shared wording with the native side. */
 export function soundGatePasses(meanDb: number | null, maxDb: number | null): boolean {
   return meanDb !== null && maxDb !== null

@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 #[cfg(not(target_os = "linux"))]
 use tauri::Manager;
@@ -39,11 +40,23 @@ const ALLOWED_EXTENSIONS: &[&str] = &[
     "mp4", "mov", "mkv", "webm", "m4v", "avi", "mpg", "mpeg", "ts", "m2ts", "ogv", "wmv",
 ];
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
-/// Set by video_export_cancel; bounded runners poll it and kill ffmpeg.
-static EXPORT_CANCELLED: AtomicBool = AtomicBool::new(false);
+/// Per-export generation fence. video_export_cancel records exactly
+/// which generation was cancelled; starting a new export never resets
+/// an earlier cancel, and a cancel for one generation cannot kill (or
+/// be erased by) another. Bounded runners poll it and kill ffmpeg.
+static ACTIVE_GENERATION: AtomicU64 = AtomicU64::new(0);
+static CANCELLED_GENERATION: AtomicU64 = AtomicU64::new(0);
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+thread_local! {
+    static CURRENT_GENERATION: Cell<u64> = const { Cell::new(0) };
+}
+
+fn cancelled_for(generation: u64) -> bool {
+    generation != 0 && CANCELLED_GENERATION.load(Ordering::SeqCst) == generation
+}
 
 fn cancelled() -> bool {
-    EXPORT_CANCELLED.load(Ordering::SeqCst)
+    cancelled_for(CURRENT_GENERATION.with(|g| g.get()))
 }
 
 #[derive(Debug, Clone)]
@@ -286,7 +299,7 @@ fn parse_probe(stderr: &str) -> Probe {
 }
 
 /// Run ffmpeg capturing stderr, bounded by `timeout` and cancellable
-/// through EXPORT_CANCELLED. Returns (success, stderr text).
+/// through the generation fence. Returns (success, stderr text).
 fn run_capture(mut command: Command, timeout: Duration, what: &str) -> Result<(bool, String), String> {
     command
         .stdin(Stdio::null())
@@ -538,13 +551,44 @@ fn execute(
     req: &VideoExportRequest,
     dir: &Path,
 ) -> Result<VideoExportReceipt, String> {
-    let (width, height) = validate(req)?;
-    crate::platform::ensure_private_dir(dir).map_err(|e| e.to_string())?;
-    let key = crate::local_ai::random_key()?;
-    let job = dir.join(format!(".job-{key}"));
-    crate::platform::ensure_private_dir(&job).map_err(|e| e.to_string())?;
-    let result = execute_in(exe, req, dir, &job, &key, width, height);
-    let _ = std::fs::remove_dir_all(&job);
+    execute_generation(exe, req, dir, 0)
+}
+
+fn execute_generation(
+    exe: &Path,
+    req: &VideoExportRequest,
+    dir: &Path,
+    generation: u64,
+) -> Result<VideoExportReceipt, String> {
+    if cancelled_for(generation) {
+        return Err("Video export cancelled.".into());
+    }
+    CURRENT_GENERATION.with(|g| g.set(generation));
+    let result = (|| {
+        let (width, height) = validate(req)?;
+        crate::platform::ensure_private_dir(dir).map_err(|e| e.to_string())?;
+        let key = crate::local_ai::random_key()?;
+        let job = dir.join(format!(".job-{key}"));
+        crate::platform::ensure_private_dir(&job).map_err(|e| e.to_string())?;
+        let result = execute_in(exe, req, dir, &job, &key, width, height);
+        let _ = std::fs::remove_dir_all(&job);
+        result
+    })();
+    CURRENT_GENERATION.with(|g| g.set(0));
+    // Cancel that landed at the very end: delete every written file
+    // and report cancelled, never success.
+    if cancelled_for(generation) {
+        if let Ok(receipt) = &result {
+            let _ = std::fs::remove_file(&receipt.path);
+            if let Some(sidecar) = &receipt.sidecar_path {
+                let _ = std::fs::remove_file(sidecar);
+            }
+            if let Some(thumb) = &receipt.thumbnail_path {
+                let _ = std::fs::remove_file(thumb);
+            }
+        }
+        return Err("Video export cancelled.".into());
+    }
     result
 }
 
@@ -633,7 +677,7 @@ fn execute_in(
         graph.push(format!(
             "[{i}:v]trim=start={:.3}:end={:.3},setpts=(PTS-STARTPTS)/{:.4},\
              scale={width}:{height}:force_original_aspect_ratio=decrease,\
-             pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p,\
+             pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,\
              eq=brightness={:.3}:contrast={:.3}:saturation={:.3}[v{i}]",
             seg.trim_start_sec, end, seg.speed, req.brightness, req.contrast, req.saturation
         ));
@@ -755,10 +799,20 @@ fn execute_in(
         return Err(e);
     }
 
+    if cancelled() {
+        let _ = std::fs::remove_file(&output);
+        return Err("Video export cancelled.".into());
+    }
     // Receipt from probing and measuring the finished file, never the plan.
     // A truncated render (-fs cap, short duration, wrong dimensions) or a
     // measured-silent file is a failure, deleted — never a receipt.
-    let probe = probe_file(exe, &output)?;
+    let probe = match probe_file(exe, &output) {
+        Ok(probe) => probe,
+        Err(e) => {
+            let _ = std::fs::remove_file(&output);
+            return Err(e);
+        }
+    };
     let size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
     let duration_tolerance = (total * 0.1).max(1.0);
     if !probe.has_audio
@@ -787,6 +841,10 @@ fn execute_in(
         return Err(format!(
             "Export refused after rendering: measured audio is silent              (mean {mean_db:.1} dB, max {max_db:.1} dB; gate mean > {SOUND_GATE_MIN_MEAN_DB:.0} dB,              max > {SOUND_GATE_MIN_MAX_DB:.0} dB), so the file was deleted."
         ));
+    }
+    if cancelled() {
+        let _ = std::fs::remove_file(&output);
+        return Err("Video export cancelled.".into());
     }
     let bytes = std::fs::read(&output).map_err(|e| e.to_string())?;
     let sha256 = crate::hashing::sha256_hex(&bytes);
@@ -906,6 +964,10 @@ pub fn video_ffmpeg_status(app: tauri::AppHandle) -> VideoFfmpegStatus {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoExportWireRequest {
+    /// Per-export generation from the panel's ExportGate; a cancel for
+    /// this generation is honoured even if it arrived before this call.
+    #[serde(default)]
+    pub generation: Option<u64>,
     pub clips: Vec<VideoClipWire>,
     pub segments: Vec<VideoSegmentInput>,
     pub captions: Vec<VideoCaptionInput>,
@@ -950,8 +1012,13 @@ impl VideoExportWireRequest {
 }
 
 #[tauri::command]
-pub fn video_export_cancel() {
-    EXPORT_CANCELLED.store(true, Ordering::SeqCst);
+pub fn video_export_cancel(generation: Option<u64>) {
+    let target = generation
+        .filter(|g| *g != 0)
+        .unwrap_or_else(|| ACTIVE_GENERATION.load(Ordering::SeqCst));
+    if target != 0 {
+        CANCELLED_GENERATION.store(target, Ordering::SeqCst);
+    }
 }
 
 #[tauri::command]
@@ -959,14 +1026,38 @@ pub async fn video_export(
     app: tauri::AppHandle,
     request: VideoExportWireRequest,
 ) -> Result<VideoExportReceipt, String> {
-    EXPORT_CANCELLED.store(false, Ordering::SeqCst);
+    // Never reset a cancel: a generation cancelled during the panel's
+    // File.arrayBuffer() read stays cancelled when this call lands.
+    let generation = request
+        .generation
+        .filter(|g| *g != 0)
+        .unwrap_or_else(|| NEXT_GENERATION.fetch_add(1, Ordering::SeqCst));
+    if cancelled_for(generation) {
+        return Err("Video export cancelled.".into());
+    }
+    ACTIVE_GENERATION.store(generation, Ordering::SeqCst);
     let request = request.decode()?;
     validate(&request)?;
     let exe = executable(&app)?;
     let dir = crate::settings::local_dir().join("documents/video-exports");
-    tokio::task::spawn_blocking(move || execute(&exe, &request, &dir))
-        .await
-        .map_err(|_| "Video export stopped.".to_string())?
+    let result = tokio::task::spawn_blocking(move || {
+        execute_generation(&exe, &request, &dir, generation)
+    })
+    .await
+    .map_err(|_| "Video export stopped.".to_string())?;
+    if cancelled_for(generation) {
+        if let Ok(receipt) = &result {
+            let _ = std::fs::remove_file(&receipt.path);
+            if let Some(sidecar) = &receipt.sidecar_path {
+                let _ = std::fs::remove_file(sidecar);
+            }
+            if let Some(thumb) = &receipt.thumbnail_path {
+                let _ = std::fs::remove_file(thumb);
+            }
+        }
+        return Err("Video export cancelled.".into());
+    }
+    result
 }
 
 #[cfg(test)]
@@ -1045,6 +1136,26 @@ mod tests {
         } else {
             'g'
         }
+    }
+
+    #[test]
+    fn cancelled_generation_stays_cancelled_and_does_not_touch_others() {
+        // Unique generations so parallel tests (generation 0) are untouched.
+        video_export_cancel(Some(9_876_543_210));
+        assert!(cancelled_for(9_876_543_210));
+        assert!(!cancelled_for(9_876_543_211));
+        assert!(!cancelled_for(0));
+        // A new export starting must not reset the earlier cancel:
+        // execute_generation refuses before writing anything.
+        let dir = std::env::temp_dir().join("anf-video-cancelled-generation-test");
+        let err = execute_generation(
+            Path::new("ffmpeg"),
+            &request(vec![]),
+            &dir,
+            9_876_543_210,
+        )
+        .unwrap_err();
+        assert!(err.contains("cancelled"), "{err}");
     }
 
     #[test]

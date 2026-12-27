@@ -8,7 +8,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { h } from '../views/dom';
 import {
-  HONESTY_LINES, addClip, applyCommand, buildSrt, checkClipSizes, emptyProject,
+  ExportGate, HONESTY_LINES, addClip, applyCommand, buildSrt, checkClipSizes, emptyProject,
   exportPayload, formatReceipt, planExport, totalDurationSec,
   type ExportReceipt, type VideoProject,
 } from '../../../shared/domain/video-timeline';
@@ -31,6 +31,8 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
   const urls = new Map<string, string>();
   let previewIndex = 0;
   let seq = 0;
+  const exportGate = new ExportGate(Date.now());
+  let activeExport = 0;
 
   const status = h('p', { class: 'hint video-timeline-status', role: 'status', text: 'Checking for the local FFmpeg exporter…' });
   const message = h('p', { class: 'hint video-timeline-message', role: 'status' });
@@ -93,6 +95,12 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
     void video.play().catch(() => say('Preview could not play this clip in the webview; export still probes it natively.'));
   }
 
+  // A clip that plays to its natural end is paused+ended, so timeupdate
+  // alone never rolls on: the ended event advances the preview.
+  video.addEventListener('ended', () => {
+    if (previewIndex + 1 < project.items.length) playFrom(previewIndex + 1);
+    else say('Preview finished.');
+  });
   // Preview honours trims/order/speed: at a segment's end, roll to the next.
   video.addEventListener('timeupdate', () => {
     const item = project.items[previewIndex];
@@ -173,19 +181,24 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
 
   const exportBtn = h('button', { type: 'button', class: 'primary video-timeline-export', text: 'Export video (local FFmpeg)' }) as HTMLButtonElement;
   exportBtn.addEventListener('click', async () => {
+    // Snapshot settings/project at click time: edits during the export
+    // never change what this generation renders or claims.
+    const snapshot = structuredClone(project);
     let plan;
     try {
-      plan = planExport(project);
+      plan = planExport(snapshot);
     } catch (error) {
       say(error instanceof Error ? error.message : String(error));
       return;
     }
+    const generation = exportGate.begin();
+    activeExport = generation;
     exportBtn.disabled = true;
     cancelBtn.hidden = false;
     say('Exporting locally…');
     try {
       // Only clips the timeline uses are sent; removed clips are excluded.
-      const payload = exportPayload(project, plan);
+      const payload = exportPayload(snapshot, plan);
       const used = payload.clips.map((clip) => {
         const file = files.get(clip.id);
         if (!file) throw new Error(`"${clip.name}" is no longer available; add it again.`);
@@ -195,25 +208,36 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
       checkClipSizes(used.map(({ file }) => ({ name: file.name, size: file.size })));
       const clips = [];
       for (const { clip, file } of used) {
-        clips.push({ name: clip.name, bytesBase64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) });
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        exportGate.assertCurrent(generation); // Cancel during the read wins
+        clips.push({ name: clip.name, bytesBase64: bytesToBase64(bytes) });
       }
+      exportGate.assertCurrent(generation);
       const result = await invoke<ExportReceipt>('video_export', {
         request: {
+          generation,
           clips,
           segments: payload.segments,
           captions: plan.captions, captionMode: plan.captionMode,
-          aspect: project.aspect, brightness: plan.colour.brightness,
+          aspect: snapshot.aspect, brightness: plan.colour.brightness,
           contrast: plan.colour.contrast, saturation: plan.colour.saturation,
-          ambient: project.ambient, duckAmbient: project.duckAmbient, title: plan.title,
+          ambient: snapshot.ambient, duckAmbient: snapshot.duckAmbient, title: plan.title,
         },
       });
+      // Cancel that landed during the native render: no receipt, no
+      // success claim, whatever the native side returned.
+      exportGate.assertCurrent(generation);
       receipt.hidden = false;
       receipt.textContent = formatReceipt(result);
       say(`Exported with sound: ${result.path}`);
     } catch (error) {
-      // Honest unavailable/refusal state: no file is claimed.
-      say(`Export did not happen: ${error instanceof Error ? error.message : String(error)}`);
+      // Honest unavailable/refusal/cancelled state: no file is claimed.
+      say(exportGate.isCancelled(generation)
+        ? 'Export cancelled — no file was claimed.'
+        : `Export did not happen: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
+      exportGate.finish(generation);
+      if (activeExport === generation) activeExport = 0;
       exportBtn.disabled = false;
       cancelBtn.hidden = true;
     }
@@ -223,8 +247,12 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
     type: 'button', class: 'video-timeline-cancel', text: 'Cancel export', hidden: true,
   }) as HTMLButtonElement;
   cancelBtn.addEventListener('click', () => {
+    // Fence this generation locally first (covers Cancel during
+    // File.arrayBuffer(), before native ever starts), then tell native
+    // exactly which generation to stop.
+    exportGate.cancel(activeExport);
     say('Cancelling export…');
-    void invoke('video_export_cancel').catch(() => {});
+    void invoke('video_export_cancel', { generation: activeExport }).catch(() => {});
   });
 
   const sidecarBtn = h('button', { type: 'button', text: 'Download caption sidecar (.srt)' }) as HTMLButtonElement;

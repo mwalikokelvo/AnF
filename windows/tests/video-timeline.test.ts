@@ -157,3 +157,27 @@ test('title text is kept literal in the plan', () => {
   const p = applyCommand(project(), 'title %{localtime} 100% literal').project;
   assert.equal(planExport(p).title, '%{localtime} 100% literal');
 });
+
+test('export gate: cancel during a deferred File read wins; next export is a fresh generation', async () => {
+  const {ExportGate} = await import('../../shared/domain/video-timeline.js');
+  const gate = new ExportGate(12345);
+  const gen = gate.begin();
+  let release!: (b: ArrayBuffer) => void;
+  const reading = new Promise<ArrayBuffer>((r) => { release = r; });
+  const attempt = (async () => {
+    await reading; // File.arrayBuffer()
+    gate.assertCurrent(gen);
+    return 'would invoke native and claim success';
+  })();
+  gate.cancel(gen); // Cancel while the read is in flight
+  release(new ArrayBuffer(4));
+  await assert.rejects(attempt, /cancelled/);
+  assert.equal(gate.isCancelled(gen), true);
+  gate.finish(gen);
+  const next = gate.begin();
+  assert.notEqual(next, gen);
+  gate.assertCurrent(next); // old cancel cannot touch the new export
+  // Cancel after native returns still fences the receipt/success claim.
+  gate.cancel(next);
+  assert.throws(() => gate.assertCurrent(next), /cancelled/);
+});
