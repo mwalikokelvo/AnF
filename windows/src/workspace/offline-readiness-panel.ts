@@ -1,6 +1,7 @@
 import {h} from '../views/dom';
 import {
-  PILLARS, loadReadiness, planKit, renderKitText, saveReadiness, summarize,
+  PILLARS, loadReadiness, planHouseLibrary, planKit, renderHouseLibraryText,
+  renderKitText, saveReadiness, summarize,
   type PillarStatus, type ReadinessState,
 } from '../../../shared/domain/offline-readiness';
 
@@ -64,6 +65,30 @@ export function createOfflineReadinessPanel() {
       preview.hidden = false;
     }});
 
+  // House library: size a separate home Wi-Fi serving Wikipedia, books,
+  // movies and a local AI against the drive and RAM actually owned.
+  const driveInput = h('input', {type: 'number', min: '0', step: '1', value: '465',
+    'aria-label': 'Library drive size in gigabytes'});
+  const ramInput = h('input', {type: 'number', min: '0', step: '0.1', value: '8',
+    'aria-label': 'Always-on computer RAM in gigabytes'});
+  const routerInput = h('input', {type: 'checkbox',
+    'aria-label': 'Spare router for a separate house-library Wi-Fi'});
+  const houseOut = h('p', {class: 'hint offline-house-library-plan', role: 'status'});
+  const houseInput = () => ({driveGb: Number(driveInput.value),
+    ramGb: Number(ramInput.value), separateRouter: routerInput.checked});
+  const refreshHouse = () => {
+    houseOut.textContent = planHouseLibrary(houseInput()).headline;
+  };
+  for (const el of [driveInput, ramInput, routerInput]) {
+    el.addEventListener('change', refreshHouse);
+  }
+  const houseBtn = h('button', {type: 'button', text: 'Show house library plan',
+    onclick: () => {
+      preview.textContent = renderHouseLibraryText(houseInput());
+      preview.hidden = false;
+    }});
+  refreshHouse();
+
   refresh();
   return h('details', {class: 'offline-readiness-panel'},
     h('summary', {text: 'OFFLINE READINESS KIT — if the internet goes down tomorrow'}),
@@ -77,5 +102,16 @@ export function createOfflineReadinessPanel() {
     status,
     rows,
     h('div', {class: 'row'}, exportBtn),
+    h('p', {class: 'hint', text:
+      'House library: a separate home Wi-Fi serving Wikipedia, books, ' +
+      'movies and a local AI from one always-on computer — a local ' +
+      'library, not an internet. Size it against your drive and RAM; ' +
+      'the plan names the traps (default passwords, power, one drive) ' +
+      'and ends with an unplug test.'}),
+    h('label', {}, 'Library drive (GB) ', driveInput),
+    h('label', {}, 'Computer RAM (GB) ', ramInput),
+    h('label', {}, 'Spare router for its own Wi-Fi ', routerInput),
+    houseOut,
+    h('div', {class: 'row'}, houseBtn),
     preview);
 }
