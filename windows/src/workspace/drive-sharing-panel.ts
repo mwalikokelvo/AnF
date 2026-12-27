@@ -86,6 +86,8 @@ export function createDriveSharingPanel() {
     h('option', {value: 'public-domain', text: 'Public domain only'}),
     h('option', {value: 'open-licence', text: 'Open licence (Creative Commons etc.)'}),
     h('option', {value: 'own-file', text: 'My own files (self-check)'}));
+  const ownerInput = h('input', {'aria-label': 'Your name as it appears on your files',
+    placeholder: 'Your name as on your files (own-file check)', maxlength: 80});
   const queryOut = h('p', {class: 'hint', role: 'status'});
   const queryText = h('input', {'aria-label': 'Built search query', readonly: true,
     style: 'width:100%;box-sizing:border-box;max-width:100%'});
@@ -95,6 +97,7 @@ export function createDriveSharingPanel() {
     const r = buildDiscoveryQuery({
       topic: topicInput.value,
       intent: intentSelect.value as LicenceIntent,
+      ownerName: ownerInput.value,
     });
     queryText.value = r.query;
     queryOut.textContent = r.reason;
@@ -151,7 +154,7 @@ export function createDriveSharingPanel() {
     h('h4', {text: '2. Walk your Drive account'}),
     stepsBox,
     h('h4', {text: '3. Find public-domain / openly licensed material'}),
-    h('div', {class: 'row'}, topicInput, intentSelect, buildButton, copyButton),
+    h('div', {class: 'row'}, topicInput, intentSelect, ownerInput, buildButton, copyButton),
     queryText, queryOut, checksBox,
     h('h4', {text: '4. Before importing anything into the library'}),
     h('div', {class: 'row'}, gateIntent,

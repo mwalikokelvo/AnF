@@ -117,6 +117,11 @@ export type LicenceIntent = 'public-domain' | 'open-licence' | 'own-file' | 'uns
 export interface DiscoveryRequest {
   topic: string;
   intent: LicenceIntent;
+  /** Own-file self-check only: the name as it appears on the user's own
+   *  files. Quoted into the query as the ownership predicate — web search
+   *  has no owner: operator, so without this the query is generic public
+   *  search and must be labelled as such. */
+  ownerName?: string;
 }
 
 export interface DiscoveryResult {
@@ -156,13 +161,27 @@ export function buildDiscoveryQuery(req: DiscoveryRequest): DiscoveryResult {
     };
   }
   const terms = LICENCE_TERMS[req.intent];
-  const query = ['site:drive.google.com', topic, terms].filter(Boolean).join(' ');
+  const owner = req.intent === 'own-file' ? cleanTopic(req.ownerName ?? '') : '';
+  const query = ['site:drive.google.com', topic, terms, owner ? `"${owner}"` : '']
+    .filter(Boolean).join(' ');
+  if (req.intent === 'own-file') {
+    return {
+      ok: true,
+      query,
+      reason: owner
+        ? `Narrowed to files showing "${owner}" — your own publicly posted files the way a stranger would see them. A self-check, not a harvest; still confirm each result is really yours.`
+        : 'No name given, so this is a generic public search: it can return anyone\u2019s publicly posted files, not only yours. Add the name as it appears on your files to narrow it to your own.',
+      checks: [
+        'Confirm the author shown on each result is you before treating it as your file.',
+        'A file of yours that search can find was posted publicly or published — restrict it if that was not deliberate.',
+        'Someone else\u2019s file in the results is not yours to import: findable is not a licence.',
+      ],
+    };
+  }
   return {
     ok: true,
     query,
-    reason: req.intent === 'own-file'
-      ? 'This finds your own publicly posted files the way a stranger would — a self-check, not a harvest.'
-      : 'Licence terms are baked into the query so results skew to material you may reuse. Still verify each file.',
+    reason: 'Licence terms are baked into the query so results skew to material you may reuse. Still verify each file.',
     checks: [
       'Open the file and find its licence statement inside it — the search result alone proves nothing.',
       'No licence statement = treat as copyrighted: read it, do not copy it into the app or redistribute it.',

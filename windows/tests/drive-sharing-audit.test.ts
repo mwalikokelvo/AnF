@@ -60,6 +60,27 @@ test('discovery bakes licence terms into the query', () => {
   assert.equal(own.query, 'site:drive.google.com my sermon');
 });
 
+test('own-file query carries an ownership predicate or says it is generic', () => {
+  const narrowed = buildDiscoveryQuery(
+    { topic: 'sermon', intent: 'own-file', ownerName: 'A. Example' });
+  assert.equal(narrowed.query, 'site:drive.google.com sermon "A. Example"');
+  assert.match(narrowed.reason, /Narrowed to files showing/);
+  // No name: must not claim these are your own files.
+  const generic = buildDiscoveryQuery({ topic: 'sermon', intent: 'own-file' });
+  assert.match(generic.reason, /generic public search/);
+  assert.match(generic.reason, /anyone/);
+  assert.doesNotMatch(generic.reason, /finds your own/);
+  // Owner name cannot smuggle operators or break out of the quotes.
+  const hostile = buildDiscoveryQuery(
+    { topic: 'sermon', intent: 'own-file', ownerName: 'x" site:evil.example' });
+  assert.equal((hostile.query.match(/site:/g) ?? []).length, 1);
+  assert.equal((hostile.query.match(/"/g) ?? []).length, 2);
+  // Owner name is ignored for licence intents.
+  const pd = buildDiscoveryQuery(
+    { topic: 'notes', intent: 'public-domain', ownerName: 'A. Example' });
+  assert.doesNotMatch(pd.query, /Example/);
+});
+
 test('topic cannot smuggle search operators', () => {
   assert.equal(cleanTopic('site:evil.example filetype:pdf "notes"'), 'notes');
   const r = buildDiscoveryQuery({ topic: 'site:drive.google.com secret', intent: 'open-licence' });
