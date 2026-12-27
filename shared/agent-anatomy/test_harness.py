@@ -23,8 +23,8 @@ def test_synthetic_agent_end_to_end_with_retry_and_receipt():
     assert 0 < r["cost_tokens"] <= r["cost_budget_tokens"]
     cp = r["click_path"]
     assert cp["tier"] == "slice" and cp["sensitive_paths"] == []
-    assert len(cp["steps"]) >= 3
-    assert len({s["action"] for s in cp["steps"]}) >= 3
+    assert len(cp["steps"]) == 2  # honest steps only, never padded
+    assert len({s["action"] for s in cp["steps"]}) == 2
     assert all(s["verdict"] == "pass" for s in cp["steps"])
     assert cp["tokens_used"] <= cp["token_budget"]
 
@@ -83,7 +83,7 @@ def test_permissions_allowlist_role_and_approval():
     # Dangerous tool: no approver -> needs_approval; approver yes -> runs.
     danger = echo_tool("wipe", "dangerous")
     call = lambda: scripted([{"reason": "r", "tool": "wipe", "args": {}},
-                             {"finish": "done", "evidence": "log"}])
+                             {"finish": "done", "evidence": "observed: did wipe"}])
     assert AgentHarness([danger]).run_goal("g", call())["stop"] \
         == "needs_approval"
     h = AgentHarness([danger], approver=lambda t, a: True)
@@ -167,3 +167,35 @@ def test_broken_verifier_approver_and_args_never_pass_or_crash():
     h = AgentHarness([echo_tool()])
     model = scripted([{"reason": "r", "tool": "echo", "args": ["x"]}])
     assert h.run_goal("g", model)["stop"] == "model_error"
+
+
+def test_review_fixes_dec27_gates_actually_bite():
+    # Bare evidence with no verifier and no cited observation: refused.
+    h = AgentHarness([echo_tool()], Policy(max_verify_fails=0))
+    r = h.run_goal("g", scripted([{"finish": "done", "evidence": "trust me"}]))
+    assert r["stop"] == "unverified" and not r["verified"]
+    assert r["click_path"]["steps"] == []        # no fabricated padding
+    # Citing a recorded observation finishes without a verifier.
+    h = AgentHarness([echo_tool()])
+    r = h.run_goal("g", scripted([
+        {"reason": "r", "tool": "echo", "args": {}},
+        {"finish": "done", "evidence": "observed: did echo"}]))
+    assert r["stop"] == "goal_met"
+    # Nested/list path escape held.
+    assert pattern_gate("read", {"x": {"path": "../secret"}})
+    assert pattern_gate("read", {"x": ["../secret"]})
+    # Cost never exceeds budget in the receipt.
+    h = AgentHarness([echo_tool(cost=900)],
+                     Policy(max_cost_tokens=1000, model_turn_tokens=200))
+    r = h.run_goal("g", lambda s: {"tool": "echo", "args": {}})
+    assert r["stop"] == "cost_budget" and r["cost_tokens"] <= 1000
+    assert r["click_path"]["tokens_used"] == r["cost_tokens"]
+    # Bogus role / duplicate tools / bad policy rejected up front.
+    for make in (lambda: AgentHarness([echo_tool()], Policy(), role="bogus"),
+                 lambda: AgentHarness([echo_tool(), echo_tool()]),
+                 lambda: Policy(max_steps=0),
+                 lambda: ToolSpec("x", lambda a: "", "admin")):
+        try:
+            make(); raise AssertionError("invalid config accepted")
+        except ValueError:
+            pass
