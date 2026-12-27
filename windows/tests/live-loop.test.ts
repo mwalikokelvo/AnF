@@ -112,3 +112,29 @@ test('list without source text clarifies, never saves instruction', async () => 
   await runPlan(p, {extractList: () => { throw new Error('must not run'); }});
   assert.equal(p.steps[0].status, 'skipped');
 });
+
+test('rejecting handler fails the step, never sticks running, retry works', async () => {
+  const p = planIntent('Note buy stamps');
+  await runPlan(p, {captureNote: () => { throw new Error('Busy — nothing was saved.'); }});
+  assert.equal(p.steps[0].status, 'failed');
+  assert.match(p.steps[0].error!, /nothing was saved/);
+  assert.match(planReceipt(p), /\[failed\].*failed: Busy/);
+  let saved = '';
+  await runPlan(p, {captureNote: (t) => { saved = t; }});
+  assert.equal(p.steps[0].status, 'done');
+  assert.equal(p.steps[0].error, undefined);
+  assert.match(saved, /buy stamps/);
+});
+
+test('handler reporting false is failed, not done', async () => {
+  const p = planIntent('Note buy stamps');
+  await runPlan(p, {captureNote: () => false});
+  assert.equal(p.steps[0].status, 'failed');
+});
+
+test('recorded proposal is separate from executed action', async () => {
+  const p = planIntent('Move this to tomorrow', {currentTitle: 'Crit review'});
+  await runPlan(p, {moveTask: () => 'recorded' as const});
+  assert.equal(p.steps[0].status, 'recorded');
+  assert.match(planReceipt(p), /\[recorded\].*proposal recorded — not executed/);
+});

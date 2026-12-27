@@ -3,8 +3,10 @@
 //
 // Pattern adopted from studying real-time computer-use assistants
 // (voice + screen context in one live loop, interrupt/correct while it
-// works, pause before send/delete). Original code, typed actions only:
-// this core never clicks through the OS, never sends, never deletes.
+// works, pause before send/delete). Original code. This planner core
+// runs typed actions only and never sends or deletes; user-granted
+// computer use (repo rule 10) is a separate executor slice that must
+// honour the same pauses, grants and receipts.
 // Safe steps run through caller handlers; risky steps park until the
 // user approves that exact step. "This/it" resolves only against a
 // named context the caller supplies — no context, no guess: clarify.
@@ -20,7 +22,9 @@ export interface LiveStep {
   detail: string;
   /** Risky steps never run without explicit per-step approval. */
   needsApproval: boolean;
-  status: 'pending' | 'running' | 'done' | 'paused' | 'skipped' | 'cancelled';
+  status: 'pending' | 'running' | 'done' | 'recorded' | 'failed' | 'paused' | 'skipped' | 'cancelled';
+  /** Why a step failed, in plain words. Failed steps stay retryable. */
+  error?: string;
 }
 
 export interface LiveContext {
@@ -145,11 +149,19 @@ export function applyCorrection(plan: LivePlan, raw: string): string {
   return `Correction recorded, not applied to any step: "${text}". Re-plan if it changes the job.`;
 }
 
+/**
+ * Handler result is the proof, not a courtesy: resolve `true`/void only
+ * when the action verifiably happened, `'recorded'` when only a
+ * proposal/draft was saved (not executed), `false` when it did not
+ * happen. Throwing also means it did not happen. Anything else would
+ * let a receipt claim done for work nobody did.
+ */
+export type LiveHandlerResult = boolean | 'recorded' | void;
 export interface LiveHandlers {
-  captureNote?: (text: string) => Promise<void> | void;
-  draftMessage?: (detail: string) => Promise<void> | void;
-  moveTask?: (detail: string) => Promise<void> | void;
-  extractList?: (detail: string) => Promise<void> | void;
+  captureNote?: (text: string) => Promise<LiveHandlerResult> | LiveHandlerResult;
+  draftMessage?: (detail: string) => Promise<LiveHandlerResult> | LiveHandlerResult;
+  moveTask?: (detail: string) => Promise<LiveHandlerResult> | LiveHandlerResult;
+  extractList?: (detail: string) => Promise<LiveHandlerResult> | LiveHandlerResult;
 }
 
 /**
@@ -166,7 +178,8 @@ export async function runPlan(
   cancelled: () => boolean = () => false,
 ): Promise<LivePlan> {
   for (const s of plan.steps) {
-    if (s.status !== 'pending') continue;
+    // Failed steps are retryable: a re-run tries them again.
+    if (s.status !== 'pending' && s.status !== 'failed') continue;
     if (cancelled()) { s.status = 'cancelled'; continue; }
     if (s.needsApproval && !approved.has(s.id)) { s.status = 'paused'; continue; }
     if (s.kind === 'clarify') { s.status = 'skipped'; continue; }
@@ -181,8 +194,19 @@ export async function runPlan(
     }[s.kind];
     if (!handler) { s.status = 'skipped'; continue; }
     s.status = 'running';
-    await handler(s.detail);
-    s.status = 'done';
+    try {
+      const result = await handler(s.detail);
+      if (result === false) {
+        s.status = 'failed';
+        s.error = 'The handler reported it did not happen. Nothing was saved.';
+      } else {
+        s.status = result === 'recorded' ? 'recorded' : 'done';
+        delete s.error;
+      }
+    } catch (e) {
+      s.status = 'failed';
+      s.error = String(e).replace(/^Error:\s*/, '');
+    }
   }
   return plan;
 }
@@ -191,6 +215,8 @@ export async function runPlan(
 export function planReceipt(plan: LivePlan): string {
   const lines = plan.steps.map((s) =>
     `- [${s.status}] ${s.label}: ${s.detail.split('\n')[0]}` +
+    (s.status === 'recorded' ? ' (proposal recorded — not executed)' : '') +
+    (s.status === 'failed' && s.error ? ` (failed: ${s.error})` : '') +
     (s.needsApproval ? ' (needs your approval)' : ''));
   const corr = plan.corrections.length
     ? `\nCorrections: ${plan.corrections.join(' · ')}` : '';

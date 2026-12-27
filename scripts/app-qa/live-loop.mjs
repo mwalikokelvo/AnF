@@ -31,9 +31,12 @@ try {
     assert.match(text, /Subject: Skydive/);
     await panel.getByRole('button', { name: 'Run safe steps' }).click();
     text = await panel.innerText();
-    assert.match(text, /\[done\] Draft message/);
+    assert.match(text, /\[recorded\] Draft message/);
+    assert.match(text, /\[recorded\] Move to tomorrow/);
+    assert.match(text, /recorded as proposal \(not executed\)/);
     assert.match(text, /\[paused\] Delete item/);
     assert.match(text, /risky step\(s\) paused/);
+    assert.doesNotMatch(text, /\[done\]/);
     await panel.screenshot({ path: path.join(output, name + '-live-loop.png') });
     await fx.closeContext(context);
   }

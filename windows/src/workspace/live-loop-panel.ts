@@ -27,7 +27,7 @@ export function createLiveLoopPanel(
     maxlength: 4000, style: 'width:100%',
     placeholder: 'Paste source text here for "make it a list"'});
   const correction = h('input', {'aria-label': 'Correction', maxlength: 200,
-    'data-keep-enabled': 'true',
+    'data-keep-enabled': '1',
     placeholder: 'Correct it: "make the subject …" or "stop"', style: 'width:100%'});
   const stepsBox = h('div', {});
 
@@ -49,7 +49,7 @@ export function createLiveLoopPanel(
     render();
     status.textContent = `${plan.steps.length} step(s) planned. Nothing has run yet.`;
   }});
-  const correctBtn = h('button', {text: 'Apply correction', 'data-keep-enabled': 'true', onclick: () => {
+  const correctBtn = h('button', {text: 'Apply correction', 'data-keep-enabled': '1', onclick: () => {
     if (!plan) { status.textContent = 'Plan something first.'; return; }
     status.textContent = applyCorrection(plan, correction.value);
     correction.value = '';
@@ -61,17 +61,30 @@ export function createLiveLoopPanel(
     running = true; stop = false;
     try {
     const save = async (detail: string) => { await capture(detail); };
+    // A draft/move saved to today's log is a recorded proposal, not an
+    // executed draft or move — the status must say so, never "done".
+    const record = (what: string) => async (detail: string) => {
+      await capture(`${what} (recorded, not executed): ${detail}`);
+      return 'recorded' as const;
+    };
     await runPlan(plan, {
-      captureNote: save, draftMessage: save, moveTask: save, extractList: save,
+      captureNote: save, draftMessage: record('Draft proposal'),
+      moveTask: record('Move request'), extractList: save,
     }, new Set(), () => stop);
     render();
-    const paused = plan.steps.filter((s) => s.status === 'paused').length;
-    status.textContent = paused
-      ? `Safe steps done. ${paused} risky step(s) paused — approval is yours, in the owning app.`
-      : 'Done. Receipt below can save to today\'s log.';
+    const n = (st: string) => plan!.steps.filter((s) => s.status === st).length;
+    const parts = [
+      n('done') ? `${n('done')} done` : '',
+      n('recorded') ? `${n('recorded')} recorded as proposal (not executed)` : '',
+      n('paused') ? `${n('paused')} risky step(s) paused — approval is yours, in the owning app` : '',
+      n('skipped') ? `${n('skipped')} skipped (needs clarification)` : '',
+      n('failed') ? `${n('failed')} failed — press Run safe steps to retry` : '',
+      n('cancelled') ? `${n('cancelled')} cancelled` : '',
+    ].filter(Boolean);
+    status.textContent = parts.length ? parts.join('. ') + '.' : 'Nothing ran.';
     } finally { running = false; }
   }});
-  const stopBtn = h('button', {text: 'Stop', 'data-keep-enabled': 'true', onclick: () => {
+  const stopBtn = h('button', {text: 'Stop', 'data-keep-enabled': '1', onclick: () => {
     stop = true;
     if (plan) status.textContent = applyCorrection(plan, 'stop');
     render();
