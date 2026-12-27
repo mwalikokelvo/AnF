@@ -28,7 +28,10 @@ interface FfmpegStatus { available: boolean; detail: string }
 export function createVideoTimelinePanel(options: { notify?: (msg: string) => void }): HTMLElement {
   let project: VideoProject = emptyProject();
   const files = new Map<string, File>();
-  const urls = new Map<string, string>();
+  // Object URLs are minted at the sink from the File itself, never
+  // carried as strings (CodeQL js/xss-through-dom root fix).
+  let previewUrl = '';
+  let previewClipId = '';
   let previewIndex = 0;
   let seq = 0;
   const exportGate = new ExportGate(Date.now());
@@ -87,9 +90,14 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
     const item = project.items[index];
     if (!item) return;
     previewIndex = index;
-    const url = urls.get(item.clipId);
-    if (!url) return;
-    if (video.src !== url) video.src = url;
+    const file = files.get(item.clipId);
+    if (!file) return;
+    if (previewClipId !== item.clipId) {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(file);
+      previewClipId = item.clipId;
+      video.src = previewUrl;
+    }
     video.playbackRate = item.speed;
     video.currentTime = item.trimStartSec;
     void video.play().catch(() => say('Preview could not play this clip in the webview; export still probes it natively.'));
@@ -122,9 +130,10 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
       for (const id of [...files.keys()]) {
         if (!project.clips.some((c) => c.id === id)) {
           files.delete(id);
-          const url = urls.get(id);
-          if (url) URL.revokeObjectURL(url);
-          urls.delete(id);
+          if (previewClipId === id) {
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            previewUrl = ''; previewClipId = '';
+          }
         }
       }
       say(result.message);
@@ -151,14 +160,14 @@ export function createVideoTimelinePanel(options: { notify?: (msg: string) => vo
     for (const file of chosen) {
       const id = `clip-${++seq}`;
       files.set(id, file);
-      const url = URL.createObjectURL(file);
-      urls.set(id, url);
       const durationSec = await new Promise<number>((resolve) => {
         const probe = document.createElement('video');
+        const probeUrl = URL.createObjectURL(file);
+        const done = (v: number) => { URL.revokeObjectURL(probeUrl); resolve(v); };
         probe.preload = 'metadata';
-        probe.onloadedmetadata = () => resolve(Number.isFinite(probe.duration) ? probe.duration : 0);
-        probe.onerror = () => resolve(0);
-        probe.src = url;
+        probe.onloadedmetadata = () => done(Number.isFinite(probe.duration) ? probe.duration : 0);
+        probe.onerror = () => done(0);
+        probe.src = probeUrl;
       });
       // The webview cannot prove an audio stream; null = native probe decides.
       project = addClip(project, { id, name: file.name, durationSec, hasAudio: null });
