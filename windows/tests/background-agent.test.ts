@@ -230,7 +230,7 @@ test('corrupt checkpoint fails closed, is backed up, never overwritten', () => {
   assert.match(recovered.corruptReason, /checksum mismatch.*not authentication/);
   assert.equal(store.map.get(BG_BACKUP_KEY), store.map.get('anf-background-agent-v1'),
     'corrupt checkpoint backed up for export');
-  assert.match(recovered.notifications[0].message, /backed up, not overwritten/);
+  assert.match(recovered.notifications[0].message, /backed up \(verified by readback\), not overwritten/);
   // Null / non-object envelopes are corrupt results, never throws.
   for (const bad of ['null', '42', '"text"', '[1]', '{"v":1}', '{broken']) {
     store.map.set('anf-background-agent-v1', bad);
