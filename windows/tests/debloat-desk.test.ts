@@ -169,4 +169,7 @@ test('.reg export is portable, labelled, and escapes strings', () => {
   assert.match(reg, /"Value"="Deny"/);
   assert.match(reg, /dword:00000000/);
   assert.match(reg, /HKEY_CURRENT_USER/);
+  const tricky = selectionToRegFile([{...steps[0],
+    entry: {...steps[0].entry, valueName: 'A\\B"C'}, write: 'x\\y"z'}]);
+  assert.match(tricky, /"A\\\\B\\"C"="x\\\\y\\"z"/);
 });

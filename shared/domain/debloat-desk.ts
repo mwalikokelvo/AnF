@@ -592,13 +592,14 @@ export function selectionToRegFile(steps: ApplyStep[]): string {
   for (const step of steps) {
     lines.push(`; ${step.entry.title}`);
     lines.push(`[${hive(step.entry.path)}]`);
+    const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const name = step.entry.valueName === '(Default)'
-      ? '@' : `"${step.entry.valueName.replace(/"/g, '\\"')}"`;
+      ? '@' : `"${esc(step.entry.valueName)}"`;
     if (step.write === null) lines.push(`${name}=-`);
     else if (typeof step.write === 'number') {
       lines.push(`${name}=dword:${step.write.toString(16).padStart(8, '0')}`);
     } else {
-      lines.push(`${name}="${step.write.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
+      lines.push(`${name}="${esc(step.write)}"`);
     }
     lines.push('');
   }

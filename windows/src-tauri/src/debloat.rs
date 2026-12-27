@@ -135,6 +135,7 @@ fn validate_write(write: &Option<serde_json::Value>) -> Result<(), String> {
 
 /// Parse `reg query <key> /v <name>` output. Returns the value, or None
 /// when the value is absent. Pure, so it is unit-tested off Windows.
+#[cfg(any(windows, test))]
 pub fn parse_reg_query(stdout: &str, value_name: &str) -> Option<serde_json::Value> {
     for line in stdout.lines() {
         let line = line.trim();
@@ -146,7 +147,7 @@ pub fn parse_reg_query(stdout: &str, value_name: &str) -> Option<serde_json::Val
         let (name, kind) = (fields[0], fields[1]);
         let wanted = if value_name == "(Default)" { "(Default)" } else { value_name };
         if !name.eq_ignore_ascii_case(wanted) { continue; }
-        let rest = line.splitn(3, kind).nth(1).unwrap_or("").trim();
+        let rest = line.split(kind).nth(1).unwrap_or("").trim();
         return match kind {
             "REG_DWORD" => u32::from_str_radix(rest.trim_start_matches("0x"), 16)
                 .ok().map(|v| serde_json::json!(v)),
