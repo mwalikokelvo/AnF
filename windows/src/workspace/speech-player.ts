@@ -35,8 +35,8 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
  function populateVoices(){
    const wanted=stored('anf-reader-voice');
    let names:{value:string;label:string}[]=[];
-   try{const raw=native?.voicesJson?.();if(raw)names=(JSON.parse(raw) as {name:string;locale?:string}[]).map(v=>({value:v.name,label:v.name+(v.locale?' ('+v.locale+')':'')}));}catch{}
-   if(!names.length&&window.speechSynthesis?.getVoices){systemVoices=window.speechSynthesis.getVoices();names=systemVoices.map(v=>({value:v.voiceURI||v.name,label:v.name+' ('+v.lang+')'+(v.default?' — default':'')}));}
+   try{const raw=native?.voicesJson?.();if(raw)names=(JSON.parse(raw) as {name:string;locale?:string;network?:boolean;installed?:boolean}[]).map(v=>({value:v.name,label:v.name+(v.locale?' ('+v.locale+')':'')+(v.network?' — network voice, not used for phone-brain replies':v.installed===false?' — voice data not installed':' — offline voice')}));}catch{}
+   if(!names.length&&window.speechSynthesis?.getVoices){systemVoices=window.speechSynthesis.getVoices();names=systemVoices.map(v=>({value:v.voiceURI||v.name,label:v.name+' ('+v.lang+')'+(v.default?' — default':'')+(v.localService?' — offline voice':' — network voice, not used for phone-brain replies')}));}
    voiceSelect.innerHTML='';
    voiceSelect.append(h('option',{value:'',text:names.length?'System default voice':'No voices listed on this device'}));
    for(const n of names)voiceSelect.append(h('option',{value:n.value,text:n.label}));

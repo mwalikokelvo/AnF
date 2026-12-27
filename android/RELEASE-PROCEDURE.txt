@@ -20,8 +20,13 @@ Before release: run Windows native and frontend regression checks, check the
 Android frontend, verify APK signatures and package version, and test the UI with
 sample data at phone and tablet widths. Physical Android device testing is still
 required for full validation of the native file picker, read-aloud, and export.
-Do not claim on-device Android AI, OCR, automatic browser replies, or cloud quota
-bypasses. The first Android edition intentionally uses external browser accounts.
+On-device Android AI is the phone brain: Gemma 3 (4B or 1B) downloaded once in
+Chat from a pinned Hugging Face revision, SHA-256 verified before load, never
+bundled in the APK. Claim it only with that download step named; answer quality,
+speed and sentence speech stay UNVERIFIED until run on a physical phone. Do not
+claim OCR, automatic browser replies, or cloud quota bypasses. Android requires
+Android 9+ (minSdk 28) on arm64-v8a or x86_64; Android 8 and 32-bit devices do
+not install. Release notes must name that requirement.
 
 Build tools are installed only in this workspace. Android requires a full JDK 21,
 Gradle 9.4.1 and Google Android SDK platform 37.0 with build-tools 36.0.0.

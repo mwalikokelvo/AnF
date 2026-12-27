@@ -11,11 +11,12 @@ import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
+import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
 import {SECURITY_CARDS_DECK, evaluateCardAnswer} from './security-cards';
-import {ChatwootInboxManager, type ConversationStatus} from './chatwoot-inbox';
+import {ChatwootInboxManager, matchesExampleConversation, type ConversationStatus} from './chatwoot-inbox';
 import {AppFlowyManager, createAppFlowyBoard} from './appflowy-workspace';
 import {CalDeskManager, createCalDeskPanel} from './cal-desk';
 import {createSemesterDeskPanel} from './semester-desk';
@@ -43,8 +44,12 @@ export function createDashboard(a:Adapter){
     toggleView.textContent=kanbanMode?'List View':'Kanban Board';
   });
   let working=false,epoch=0,currentOpenTasks:{text:string;source:string}[]=[];
+  let allOpenTasks:{text:string;source:string;status:string}[]=[],allDoneTasks:{text:string;source:string}[]=[];
+  let scanState:'idle'|'scanning'|'complete'|'failed'='idle',scanCoverage='';
 
   const exportIcs=button('Export tasks (.ics)',()=>{
+    if(scanState==='scanning'||scanState==='idle'){state.textContent='Task scan has not finished — export waits for the finished scan, so a partial list is never exported as complete. Refresh tasks first.';return;}
+    if(scanState==='failed'){state.textContent='Task scan failed — nothing exported from a partial list. Refresh tasks and try again.';return;}
     if(!currentOpenTasks.length){state.textContent='No open tasks to export.';return;}
     const ics=tasksToIcs(currentOpenTasks);
     const blob=new Blob([ics],{type:'text/calendar;charset=utf-8'});
@@ -52,26 +57,30 @@ export function createDashboard(a:Adapter){
     const downloadLink=h('a',{href:url,download:'anf-tasks-'+new Date().toISOString().slice(0,10)+'.ics'});
     downloadLink.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
-    state.textContent=`Exported ${currentOpenTasks.length} tasks as iCalendar (.ics). Ready for Cal.com, Outlook, or Apple Calendar.`;
+    state.textContent=`Exported ${currentOpenTasks.length} of ${allOpenTasks.length} open tasks found in the drafts scanned, as iCalendar (.ics) — a file download only, nothing was sent or synced.`;
   });
 
   const exportBrag=button('Brag Doc',()=>{
-    const doneTasks: {text:string;source?:string}[] = [];
-    for(const card of Array.from(colDone.querySelectorAll('.kanban-card'))){
-      const t = card.querySelector('.kanban-card-title')?.textContent || '';
-      const s = card.querySelector('.kanban-card-source')?.textContent || '';
-      if(t) doneTasks.push({text:t, source:s});
+    if(scanState==='scanning'||scanState==='idle'){state.textContent='Task scan has not finished — brag export waits for the finished scan. Refresh tasks first.';return;}
+    if(scanState==='failed'){state.textContent='Task scan failed — no brag document from a partial list. Refresh tasks and try again.';return;}
+    // Full lists from the scan, not the capped kanban cards on screen.
+    const doneTasks = allDoneTasks;
+    const inProgress = allOpenTasks.filter(t => t.status === 'in-progress');
+    if (!doneTasks.length && !inProgress.length) {
+      state.textContent = 'Nothing to export yet — no completed or in-progress tasks in the drafts scanned. No example accomplishments are invented.';
+      return;
     }
     const doc = buildBragDocument({
-      completedTasks: doneTasks.length ? doneTasks : [{text:'System reliability and 100% test gate coverage', category:'Quality'}],
-      inProgressTasks: currentOpenTasks.map(t => ({text:t.text, source:t.source})),
+      completedTasks: doneTasks,
+      inProgressTasks: inProgress.map(t => ({text:t.text, source:t.source})),
+      coverageNote: scanCoverage || undefined,
     });
     const blob=new Blob([doc],{type:'text/markdown;charset=utf-8'});
     const url=URL.createObjectURL(blob);
     const link=h('a',{href:url,download:'brag-document-'+new Date().toISOString().slice(0,10)+'.md'});
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
-    state.textContent='Generated Brag Document. Ready for engineering reviews.';
+    state.textContent=`Generated Brag Document from ${doneTasks.length} completed and ${inProgress.length} in-progress task(s) in the drafts scanned.`;
   });
 
   // --- Pomodoro Focus Widget ---
@@ -162,11 +171,13 @@ export function createDashboard(a:Adapter){
       }
       const report = auditVaultHealth(notes);
       lastVaultReport = report;
-      vaultScoreBadge.textContent = `Score: ${report.healthScore}/100`;
-      vaultScoreBadge.setAttribute('data-score', String(report.healthScore));
-      vaultSummaryText.textContent = `${report.totalNotes} notes, ${report.totalWikilinks} links · ${report.brokenLinks.length} broken links · ${report.orphanNotes.length} orphans · density ${(report.graphDensity * 100).toFixed(1)}%`;
+      vaultScoreBadge.textContent = report.totalNotes ? `Score: ${report.healthScore}/100` : 'No notes — no score';
+      if(report.totalNotes)vaultScoreBadge.setAttribute('data-score', String(report.healthScore));else vaultScoreBadge.removeAttribute('data-score');
+      vaultSummaryText.textContent = report.totalNotes
+        ? `${report.totalNotes} notes, ${report.totalWikilinks} links · ${report.brokenLinks.length} broken links · ${report.orphanNotes.length} orphans · density ${(report.graphDensity * 100).toFixed(1)}%`
+        : 'No notes to audit yet — an empty vault earns no score.';
       exportVaultReportBtn.hidden = false;
-      a.notify(`Vault Audit complete: ${report.healthScore}/100 health score.`);
+      a.notify(report.totalNotes ? `Vault Audit complete: ${report.healthScore}/100 health score.` : 'Vault audit: no notes yet, no score.');
     } catch (e) {
       vaultSummaryText.textContent = 'Vault audit error: ' + String(e);
     } finally {
@@ -399,7 +410,7 @@ export function createDashboard(a:Adapter){
 
   // --- Chatwoot Community & Support Modal ---
   function openChatwootModal() {
-    const dialog = h('dialog', {class:'music-dialog chatwoot-dialog', 'aria-label':'Chatwoot Support Inbox'});
+    const dialog = h('dialog', {class:'music-dialog chatwoot-dialog', 'aria-label':'Local support inbox (not connected to Chatwoot)'});
     const cw = new ChatwootInboxManager();
     let currentFilter: ConversationStatus | undefined = undefined;
 
@@ -408,9 +419,16 @@ export function createDashboard(a:Adapter){
 
     function renderList() {
       listContainer.replaceChildren();
+      cw.retryLoad();
+      if (cw.storageState === 'unreadable') {
+        // Not an empty inbox: saved threads are preserved unread, and
+        // claiming none exist would be false.
+        listContainer.append(h('p', {class:'hint', role:'alert', text: cw.storageError ?? 'Your saved threads could not be read; changes are blocked so nothing overwrites them.'}));
+        return;
+      }
       const convos = cw.listConversations(currentFilter);
       if (!convos.length) {
-        listContainer.append(h('p', {class:'hint', text:'No support conversations matching filter.'}));
+        listContainer.append(h('p', {class:'hint', text:'No conversations here yet. Nothing example is shown in their place.'}));
         return;
       }
       for (const c of convos) {
@@ -419,7 +437,7 @@ export function createDashboard(a:Adapter){
             h('strong', {text: c.subject}),
             h('span', {class:`badge badge-${c.status}`, text: c.status.toUpperCase()})
           ),
-          h('p', {class:'hint', text: `${c.contactName} · channel: ${c.channel} · ${c.messages.length} messages`})
+          h('p', {class:'hint', text: `${c.contactName} · channel: ${c.channel} · ${c.messages.length} messages${matchesExampleConversation(c) ? ' · matches an example thread from an older build — kept, not deleted' : ''}`})
         );
         listContainer.append(item);
       }
@@ -439,17 +457,37 @@ export function createDashboard(a:Adapter){
       });
 
       const exportThreadBtn = button('Export Thread (.md)', () => {
-        const md = cw.exportToMarkdown(id);
+        if (!cw.retryLoad()) { a.notify(cw.storageError ?? 'Saved threads could not be read; nothing was exported.'); renderList(); return; }
+        let md: string;
+        try { md = cw.exportToMarkdown(id); } catch (e) { a.notify(e instanceof Error ? e.message : 'Thread could not be exported.'); showThread(id); return; }
         const blob = new Blob([md], {type:'text/markdown;charset=utf-8'});
         const url = URL.createObjectURL(blob);
-        const link = h('a', {href:url, download:`chatwoot-${c.id}.md`});
+        const link = h('a', {href:url, download:`local-support-${c.id}.md`});
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
-        a.notify('Exported support thread to Markdown.');
+        a.notify('Exported local support thread to Markdown. Nothing was sent.');
       });
 
+      const deleteBtn = button('Delete thread', () => {
+        if (!confirm('Delete this thread from this device? This cannot be undone.')) return;
+        if (cw.deleteConversation(id)) {
+          threadView.hidden = true; listContainer.hidden = false; renderList();
+          a.notify(cw.storageState === 'session-only'
+            ? 'Thread removed for this session — inbox storage is unavailable, so nothing was saved.'
+            : 'Thread deleted from this device.');
+        } else {
+          a.notify(cw.storageError ?? 'Thread could not be deleted or saved; it is still here.');
+          showThread(id);
+        }
+      });
       const resolveBtn = button(c.status === 'resolved' ? 'Re-open' : 'Mark Resolved', () => {
-        cw.updateStatus(id, c.status === 'resolved' ? 'open' : 'resolved');
+        try {
+          if (!cw.updateStatus(id, c.status === 'resolved' ? 'open' : 'resolved')) {
+            a.notify(cw.storageError ?? 'Status could not be saved; it stays as it was.');
+          } else if (cw.storageState === 'session-only') {
+            a.notify('Status changed for this session only — inbox storage is unavailable, so it is not saved.');
+          }
+        } catch (e) { a.notify(e instanceof Error ? e.message : 'Status could not be changed.'); }
         showThread(id);
       });
 
@@ -463,12 +501,19 @@ export function createDashboard(a:Adapter){
         msgsDiv.append(msgDiv);
       }
 
-      const replyInput = h('input', {type:'text', placeholder:'Type reply as Maintainer…', class:'chatwoot-reply-input'}) as HTMLInputElement;
-      const sendReplyBtn = button('Reply', () => {
+      const replyInput = h('input', {type:'text', placeholder:'Add a local reply note (not sent to the contact)…', class:'chatwoot-reply-input'}) as HTMLInputElement;
+      const sendReplyBtn = button('Add local reply (not sent)', () => {
         const val = replyInput.value.trim();
         if (!val) return;
-        cw.replyToConversation(id, val);
+        try {
+          cw.replyToConversation(id, val);
+        } catch (e) {
+          // Keep the typed reply in the box; it was not kept or sent.
+          a.notify(e instanceof Error ? e.message : 'Reply could not be saved; it was not kept.');
+          return;
+        }
         replyInput.value = '';
+        if (cw.storageState === 'session-only') a.notify('Local reply added for this session only — inbox storage is unavailable, so it is not saved and was not sent.');
         showThread(id);
       });
 
@@ -477,13 +522,42 @@ export function createDashboard(a:Adapter){
       });
 
       threadView.append(
-        h('div', {class:'row'}, backBtn, resolveBtn, exportThreadBtn),
+        h('div', {class:'row'}, backBtn, resolveBtn, exportThreadBtn, deleteBtn),
         h('h3', {text: c.subject}),
-        h('p', {class:'hint', text: `From: ${c.contactName} (${c.contactEmail || 'anonymous'}) · Status: ${c.status}`}),
+        h('p', {class:'hint', text: `From: ${c.contactName || '(no name recorded)'}${c.contactEmail ? ` (${c.contactEmail})` : ''} · Status: ${c.status} · Local only — replies here are notes on this device, never sent${matchesExampleConversation(c) ? ' · Matches an example thread from an older build — kept, not deleted. Delete it yourself if it is not yours.' : ''}`}),
         msgsDiv,
         h('div', {class:'row chatwoot-reply-row'}, replyInput, sendReplyBtn)
       );
     }
+
+    // Create form: a fresh empty inbox must be usable, not a dead end.
+    const newContact = h('input', {type:'text', placeholder:'Contact name (you type it)', 'aria-label':'New thread contact name'}) as HTMLInputElement;
+    const newEmail = h('input', {type:'email', placeholder:'Contact email (optional, nothing is sent)', 'aria-label':'New thread contact email'}) as HTMLInputElement;
+    const newSubject = h('input', {type:'text', placeholder:'Subject (you type it)', 'aria-label':'New thread subject'}) as HTMLInputElement;
+    const newMessage = h('input', {type:'text', placeholder:'First message as recorded by you', 'aria-label':'New thread first message'}) as HTMLInputElement;
+    const createBtn = button('Add local thread (not sent)', () => {
+      try {
+        const created = cw.createConversation({
+          contactName: newContact.value, contactEmail: newEmail.value || undefined,
+          subject: newSubject.value, initialMessage: newMessage.value,
+        });
+        newContact.value = ''; newEmail.value = ''; newSubject.value = ''; newMessage.value = '';
+        currentFilter = undefined;
+        renderList();
+        a.notify(cw.storageState === 'session-only'
+          ? 'Thread added for this session only — inbox storage is unavailable, so it is not saved and nothing was sent.'
+          : `Local thread added: ${created.subject}. Nothing was sent.`);
+      } catch (e) {
+        // Typed text stays in the boxes; nothing was created or sent.
+        a.notify(e instanceof Error ? e.message : 'Thread could not be created; it was not kept.');
+        renderList();
+      }
+    });
+    const createForm = h('div', {class:'chatwoot-create'},
+      h('h3', {text:'Add a local thread'}),
+      h('p', {class:'hint', text:'Record a conversation you already have. Nothing is sent to the contact.'}),
+      newContact, newEmail, newSubject, newMessage,
+      h('div', {class:'row'}, createBtn));
 
     const filterAll = button('All', () => { currentFilter = undefined; renderList(); });
     const filterOpen = button('Open', () => { currentFilter = 'open'; renderList(); });
@@ -494,8 +568,11 @@ export function createDashboard(a:Adapter){
     renderList();
 
     dialog.append(
-      h('div', {class:'dialog-header'}, h('h2', {text:'Chatwoot Community & Support Inbox'})),
+      h('div', {class:'dialog-header'}, h('h2', {text:'Local support inbox'})),
+      h('p', {class:'hint', text:'Local only — not connected to Chatwoot. A fresh install starts empty; a stored thread matching an older example is labelled and kept until you delete it.'}),
+      ...(cw.storageState === 'session-only' ? [h('p', {class:'hint', role:'alert', text: cw.storageError ?? 'Inbox storage is unavailable; threads are not saved.'})] : []),
       h('div', {class:'row filter-row'}, filterAll, filterOpen, filterPending, filterResolved),
+      createForm,
       listContainer,
       threadView,
       h('div', {class:'row'}, closeDialog)
@@ -507,7 +584,7 @@ export function createDashboard(a:Adapter){
 
   // --- AppFlowy Workspace Modal ---
   function openAppFlowyModal() {
-    const dialog = h('dialog', {class:'music-dialog appflowy-dialog', 'aria-label':'AppFlowy Workspace'});
+    const dialog = h('dialog', {class:'music-dialog appflowy-dialog', 'aria-label':'Local board (not connected to AppFlowy)'});
     const mgr = new AppFlowyManager();
     const board = createAppFlowyBoard(mgr, a.notify);
     const closeDialog = button('Close', () => { dialog.close(); dialog.remove(); });
@@ -522,7 +599,7 @@ export function createDashboard(a:Adapter){
 
   // --- Cal.com Scheduling Desk Modal ---
   function openCalDeskModal() {
-    const dialog = h('dialog', {class:'music-dialog caldesk-dialog', 'aria-label':'Cal.com Scheduling Desk'});
+    const dialog = h('dialog', {class:'music-dialog caldesk-dialog', 'aria-label':'Local scheduling desk (not connected to Cal.com)'});
     const mgr = new CalDeskManager();
     const desk = createCalDeskPanel(mgr, a.notify);
     const closeDialog = button('Close', () => { dialog.close(); dialog.remove(); });
@@ -554,12 +631,18 @@ export function createDashboard(a:Adapter){
   // --- Productivity & Companion Studio Card ---
   const launchSwarm = button('Swarm Review', async () => {
     const cur = a.current();
+    const context = cur.draft || scratch.value;
+    if (!cur.name || !context.trim()) {
+      a.notify('Open or write a draft first — the swarm simulation reviews your own words, and no topic or context is invented for it.');
+      return;
+    }
     const { openSwarmDialog } = await import('./swarm-dialog');
     openSwarmDialog({
-      topic: cur.name || 'Workspace Strategy',
-      context: cur.draft || scratch.value || 'Local offline architecture with zero telemetry, privacy, and simplicity.',
+      topic: cur.name,
+      context,
       onAppend: (md) => {
-        void a.capture('\n\n' + md).then(() => a.notify('Swarm review appended to daily note.'));
+        void a.capture('\n\n' + md).then(() => a.notify('Swarm review appended to daily note.'))
+          .catch(e => a.notify('Swarm review could not be saved to the daily note: ' + String(e).replace(/^Error: /, '')));
       },
       notify: a.notify
     });
@@ -569,10 +652,40 @@ export function createDashboard(a:Adapter){
   // Community Support live in the Ctrl+K palette (main.ts dispatches their anf-open-* events).
   const companionStudioCard = h('div',{class:'bento-strip','aria-label':'Focus timer and vault health'}, pomodoroCard, vaultHealthCard, button('Semester desk', () => openSemesterDeskModal()));
 
-  const capture=button('Save to today’s log',()=>{if(working||!a.allowed())return;working=true;capture.disabled=true;const value=scratch.value;void a.capture(value).then(()=>{if(scratch.value===value){scratch.value='';try{localStorage.removeItem('coucou-quick-capture');}catch{}}state.textContent='Saved in '+dayName()+'.';void refresh();}).catch(e=>state.textContent=String(e).replace(/^Error: /,'')).finally(()=>{working=false;capture.disabled=false;});});
-  try{scratch.value=localStorage.getItem('coucou-quick-capture')||'';}catch{}
-  scratch.addEventListener('input',()=>{try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}});
+  // A failed scratchpad read is not an empty scratchpad: autosave stays
+  // blocked until the stored text is known, so typing cannot overwrite
+  // a saved thought that merely failed to load.
+  let scratchStoredKnown = true;
+  try { scratch.value = localStorage.getItem('coucou-quick-capture') || ''; }
+  catch { scratchStoredKnown = false; }
+  const capture=button('Save to today’s log',()=>{if(working||!a.allowed())return;if(!scratch.value.trim()){state.textContent='Type a thought first — an empty scratchpad is not saved as a log entry.';return;}working=true;capture.disabled=true;const value=scratch.value;void a.capture(value).then(()=>{let keptCopy=false;if(scratch.value===value){scratch.value='';try{if(localStorage.getItem('coucou-quick-capture')===value){localStorage.removeItem('coucou-quick-capture');scratchStoredKnown=true;}else{keptCopy=!scratchStoredKnown;}}catch{keptCopy=true;}}state.textContent='Saved in '+dayName()+'.'+(keptCopy?' An earlier scratchpad copy could not be read, so it was kept rather than deleted.':'');void refresh();}).catch(e=>state.textContent=String(e).replace(/^Error: /,'')).finally(()=>{working=false;capture.disabled=false;});});
+  scratch.addEventListener('input',()=>{
+    if (!scratchStoredKnown) {
+      try {
+        const stored = localStorage.getItem('coucou-quick-capture');
+        if (stored) { state.textContent='An earlier scratchpad thought could not be loaded, so autosave is paused rather than overwriting it; use Save to today’s log for what you typed.'; return; }
+        scratchStoredKnown = true;
+      } catch { state.textContent='Scratchpad cannot be read or saved automatically here; use Save to today’s log.'; return; }
+    }
+    try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}
+  });
   const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
+  // Real local notes for the watch desk / piles: the user's own drafts,
+  // attached sources and daily-log history, exactly as stored here.
+  const loadLocalNotes=async()=>{
+    const listed=await a.list(),current=a.current(),notes:{id:string;name:string;draft:string;sources:{name:string}[]}[]=[];
+    const seen=new Set(),entries=[];
+    for(const entry of listed){if(seen.has(entry.id))continue;seen.add(entry.id);entries.push(entry);}
+    for(const entry of entries.slice(0,200)){
+      const p=entry.id===current.id?current:await a.load(entry.id);
+      if(notes.some(n=>n.id===p.id))continue;
+      notes.push({id:p.id,name:p.name,draft:p.draft,sources:(p.sources||[]).map(s=>({name:s.name}))});
+    }
+    if(!notes.some(n=>n.id===current.id))notes.unshift({id:current.id,name:current.name,draft:current.draft,sources:(current.sources||[]).map(s=>({name:s.name}))});
+    // Honest coverage: panels say when only the first 200 were scanned.
+    // Attached source names are counted by panels; source text is not passed.
+    return {notes,totalNotes:Math.max(entries.length,notes.length)};
+  };
   const root=h('div',{class:'dashboard'},
     h('div',{class:'dashboard-heading'},
       h('p',{class:'eyebrow',text:'YOUR DAY, YOUR SPACE'}),
@@ -593,30 +706,31 @@ export function createDashboard(a:Adapter){
     createWritingIntegrityPanel((md)=>a.capture(md),a.notify),
     createAiConsentPanel((md)=>a.capture(md),a.notify),
     createResearchLoopPanel((md)=>a.capture(md),a.notify),
-    createPileTriagePanel((md)=>a.capture(md),a.notify),
-    createWatchDeskPanel((md)=>a.capture(md),a.notify),
+    createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
+    createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createJustInCasePanel(),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
+    createOfflineReadinessPanel(),
     taskDrawer
   );
 
   async function refresh(){const request=++epoch;const current=a.current(),source=current.sources[0];jump.replaceChildren(h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'READING'}),h('h3',{text:source?.name||'No document open'}),source?h('progress',{max:Math.max(1,source.text.length),value:source.reading?.offset||0,'aria-label':'Saved reading progress'}):h('p',{text:'Add a document in Documents.'}),...(source?[button('Resume reading',()=>a.read(source))]:[])),h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'WRITING'}),h('h3',{text:current.name}),h('p',{class:'draft-snippet',text:current.draft.slice(0,180).replace(/^#{1,6} /gm,'').replace(/\*\*/g,'')||'Empty draft'}),button('Continue writing',a.write)));
-    taskCount.textContent='Reading saved drafts…';tasks.replaceChildren();currentOpenTasks=[];let count=0,scanned=0;const daily=new Map<string,Record<string,boolean>>();
+    scanState='scanning';scanCoverage='';taskCount.textContent='Reading saved drafts…';tasks.replaceChildren();currentOpenTasks=[];allOpenTasks=[];allDoneTasks=[];let count=0,scanned=0;const daily=new Map<string,Record<string,boolean>>();
     const cardsTodo=colTodo.querySelector('.kanban-cards')!,cardsProgress=colProgress.querySelector('.kanban-cards')!,cardsDone=colDone.querySelector('.kanban-cards')!;
     cardsTodo.replaceChildren();cardsProgress.replaceChildren();cardsDone.replaceChildren();
     let todoN=0,progressN=0,doneN=0;
     try{const entries=await a.list();for(const entry of entries.slice(0,200)){if(request!==epoch)return;const p=entry.id===current.id?current:await a.load(entry.id);scanned++;if(p.name.startsWith('Daily · '))daily.set(p.name,habitState(p.draft));
       for(const task of draftTasks(p.draft)){
         if(task.status==='todo'){
-          todoN++;
+          todoN++;allOpenTasks.push({text:task.text,source:p.name,status:task.status});
           if(count<200){currentOpenTasks.push({text:task.text,source:p.name});const row=button(task.text+' — '+p.name,()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));});row.className='dashboard-task';tasks.append(row);count++;}
           if(cardsTodo.childNodes.length<40){const card=h('article',{class:'kanban-card',onclick:()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));}},h('span',{class:'kanban-card-title',text:task.text}),h('span',{class:'kanban-card-source',text:p.name}));cardsTodo.append(card);}
         }else if(task.status==='in-progress'){
-          progressN++;
+          progressN++;allOpenTasks.push({text:task.text,source:p.name,status:task.status});
           if(count<200){currentOpenTasks.push({text:task.text,source:p.name});const row=button('⏳ '+task.text+' — '+p.name,()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));});row.className='dashboard-task';tasks.append(row);count++;}
           if(cardsProgress.childNodes.length<40){const card=h('article',{class:'kanban-card',onclick:()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));}},h('span',{class:'kanban-card-title',text:task.text}),h('span',{class:'kanban-card-source',text:p.name}));cardsProgress.append(card);}
         }else if(task.status==='done'){
-          doneN++;
+          doneN++;allDoneTasks.push({text:task.text,source:p.name});
           if(cardsDone.childNodes.length<30){const card=h('article',{class:'kanban-card kanban-card-done',onclick:()=>{if(a.allowed())void a.open(p.id,task.line).catch(e=>a.notify(String(e)));}},h('span',{class:'kanban-card-title',text:task.text}),h('span',{class:'kanban-card-source',text:p.name}));cardsDone.append(card);}
         }
       }
@@ -625,9 +739,9 @@ export function createDashboard(a:Adapter){
     colProgress.querySelector('.kanban-badge')!.textContent=String(progressN);
     colDone.querySelector('.kanban-badge')!.textContent=String(doneN);
     if(request===epoch){habits.replaceChildren();for(let ago=6;ago>=0;ago--){const date=new Date();date.setDate(date.getDate()-ago);const name=dayName(date),state=daily.get(name)||{},column=h('div',{},h('span',{text:date.toLocaleDateString(undefined,{weekday:'short'})}));for(const key of ['read','write','reflect']){const input=h('input',{type:'checkbox','aria-label':key+' '+name});input.checked=!!state[key];input.disabled=ago!==0;input.addEventListener('change',()=>{if(!a.allowed()){input.checked=!input.checked;return;}input.disabled=true;void a.capture('- ['+(input.checked?'x':' ')+'] #habit/'+key).then(()=>refresh()).catch(e=>{input.checked=!input.checked;input.disabled=false;a.notify(String(e));});});column.append(h('label',{},input,key));}habits.append(column);}}
-    if(request===epoch)taskCount.textContent=`${count}${count===200?'+':''} open tasks · ${scanned} of ${entries.length} drafts checked. Select a task to edit its source.`;
+    if(request===epoch){scanState='complete';scanCoverage=entries.length>scanned?`only ${scanned} of ${entries.length} drafts were scanned; the rest are not in this document`:'';} if(request===epoch)taskCount.textContent=`${allOpenTasks.length} open tasks in the drafts scanned (showing ${count}) · ${scanned} of ${entries.length} drafts checked${entries.length>scanned?' — coverage incomplete, the rest were not scanned':''}. Kanban cards are capped per column; badges show the scanned totals. Select a task to edit its source.`;
     }catch(e){if(request===epoch){habits.replaceChildren();for(let ago=6;ago>=0;ago--){const date=new Date();date.setDate(date.getDate()-ago);const name=dayName(date),state=daily.get(name)||{},column=h('div',{},h('span',{text:date.toLocaleDateString(undefined,{weekday:'short'})}));for(const key of ['read','write','reflect']){const input=h('input',{type:'checkbox','aria-label':key+' '+name});input.checked=!!state[key];input.disabled=ago!==0;input.addEventListener('change',()=>{if(!a.allowed()){input.checked=!input.checked;return;}input.disabled=true;void a.capture('- ['+(input.checked?'x':' ')+'] #habit/'+key).then(()=>refresh()).catch(e=>{input.checked=!input.checked;input.disabled=false;a.notify(String(e));});});column.append(h('label',{},input,key));}habits.append(column);}}
-    if(request===epoch)taskCount.textContent='Could not load tasks: '+String(e);}
+    if(request===epoch){scanState='failed';taskCount.textContent='Could not load tasks: '+String(e);}}
   }
   return{root,refresh};
 }

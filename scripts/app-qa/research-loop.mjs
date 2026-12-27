@@ -23,6 +23,7 @@ try {
     await panel.getByLabel('Hypothesis', { exact: true }).fill('Synthetic hypothesis one');
     await panel.getByLabel(/Experiment plan/).fill('Synthetic plan, run by hand');
     await panel.getByLabel(/Score you measured/).fill('40');
+    await panel.getByLabel(/Cost in budget units/).fill('10');
     await panel.getByRole('button', { name: /Record iteration/ }).click();
     let out = await panel.locator('.research-loop-output').innerText();
     assert.match(out, /off\/stopped \(off\)/);
