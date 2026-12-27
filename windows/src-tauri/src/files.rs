@@ -477,9 +477,11 @@ mod tests {
             ("scan.png", &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 1], "png"),
             ("song.mp3", b"ID3\x04\x00rest", "mp3"),
             ("readme.markdown", b"# Hi", "md"),
-            // Code and HTML keep working, stored as inert text.
+            // Code keeps working stored as inert text; HTML is a
+            // supported document now, stored under the inert .anfhtml
+            // extension so it can never render as a page from the inbox.
             ("app.js", b"console.log(1)", "txt"),
-            ("page.html", b"<p>hi</p>", "txt"),
+            ("page.html", b"<p>hi</p>", "anfhtml"),
             ("tool.py", b"#!/usr/bin/env python3\nprint(1)", "txt"),
         ];
         for (name, bytes, stored) in cases {
