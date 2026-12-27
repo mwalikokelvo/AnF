@@ -286,9 +286,11 @@ export function parseRecipeText(text: string, source: 'local-vision' | 'local-oc
   const ingredients: string[] = [];
   let title: string | null = null;
   let inIngredients = false;
+  let inInstructions = false;
   for (const line of lines) {
-    if (/^ingredients?\b/i.test(line)) { inIngredients = true; continue; }
-    if (/^(method|instructions?|directions?|steps?)\b/i.test(line)) { inIngredients = false; continue; }
+    if (/^ingredients?\b/i.test(line)) { inIngredients = true; inInstructions = false; continue; }
+    if (/^(method|instructions?|directions?|steps?)\b/i.test(line)) { inIngredients = false; inInstructions = true; continue; }
+    if (inInstructions) continue; // numbered steps are not ingredients
     const m = line.match(QUANTITY_RE);
     if (m && /\d|½|¼|¾|⅓|⅔/.test(line)) {
       ingredients.push(m[1].replace(/\s+/g, ' ').trim());

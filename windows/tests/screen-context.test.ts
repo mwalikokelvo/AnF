@@ -137,6 +137,12 @@ describe('recipe handwriting journey (OCR fallback, honest)', () => {
     ]);
     assert.match(recipe.sourceLabel, /handwriting can be misread/);
   });
+  it('numbered method steps never become ingredients', () => {
+    const recipe = parseRecipeText(
+      'Cake\nIngredients\n200 g chocolate\n2 eggs\nMethod\n1. Melt chocolate.\n2. Mix with eggs.',
+      'local-ocr');
+    assert.deepEqual(recipe.ingredients, ['200 g chocolate', '2 eggs']);
+  });
   it('image intake accepts photos, refuses other files and huge ones', () => {
     assert.equal(imageIntakeVerdict({type: 'image/jpeg', size: 1000}).ok, true);
     assert.equal(imageIntakeVerdict({type: 'application/pdf', size: 1000}).ok, false);

@@ -185,6 +185,14 @@ export function createScreenContextPanel() {
   }
 
   async function startCapture() {
+    // Exclusion/targeting gate runs before any platform picker or
+    // consent dialog — Android included.
+    const targeting = targetingVerdict(targetAppInput.value.trim(),
+      targetSurface.value as TargetSurface,
+      {excluded: loadList(EXCLUDE_KEY), grantedApps: loadList(GRANTED_KEY)});
+    if (!targeting.ok) {
+      state = 'excluded'; renderPill(); say(targeting.note); return;
+    }
     const bridge = androidBridge();
     if (bridge?.screenCaptureStart) {
       state = 'requesting'; renderPill();
@@ -217,18 +225,13 @@ export function createScreenContextPanel() {
       say('Screen capture is not available in this build/browser. The synthetic fixture below still works, and nothing was captured.');
       return;
     }
-    const targeting = targetingVerdict(targetAppInput.value.trim(),
-      targetSurface.value as TargetSurface,
-      {excluded: loadList(EXCLUDE_KEY), grantedApps: loadList(GRANTED_KEY)});
-    if (!targeting.ok) {
-      state = 'excluded'; renderPill(); say(targeting.note); return;
-    }
     state = 'requesting'; renderPill();
     say(`${targeting.note} Whole screen also shows notifications and background windows.`);
     const gen = generation;
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {displaySurface: targeting.pickerHint.displaySurface} as MediaTrackConstraints,
+        video: {displaySurface: targeting.pickerHint.displaySurface === 'screen' ? 'monitor'
+          : targeting.pickerHint.displaySurface === 'tab' ? 'browser' : 'window'} as MediaTrackConstraints,
         audio: false,
       });
       if (gen !== generation) {
@@ -247,8 +250,11 @@ export function createScreenContextPanel() {
     const settings = (track?.getSettings?.() ?? {}) as {displaySurface?: string};
     scope = {
       appLabel: track?.label ?? '',
-      surface: (['window', 'screen', 'tab'].includes(settings.displaySurface ?? '')
-        ? settings.displaySurface : 'unknown') as GrantScope['surface'],
+      // Browser API values: monitor/browser/window -> screen/tab/window.
+      surface: (settings.displaySurface === 'monitor' ? 'screen'
+        : settings.displaySurface === 'browser' ? 'tab'
+        : settings.displaySurface === 'window' ? 'window'
+        : 'unknown') as GrantScope['surface'],
     };
     const verdict = evaluateGrant(scope, {
       excluded: loadList(EXCLUDE_KEY),
@@ -278,6 +284,7 @@ export function createScreenContextPanel() {
   }
 
   async function lookAtFrame() {
+    const gen = generation;
     const stages: LatencyStage[] = [];
     const bridge = androidBridge();
     let blob: Blob | null = null;
@@ -303,6 +310,7 @@ export function createScreenContextPanel() {
         video.style.display = 'none';
       }
     }
+    if (gen !== generation) return; // stopped while the frame was read: discard
     if (!blob) {
       say('No live frame to look at. Start capture and grant a window/screen first, or try the synthetic fixture.');
       return;
@@ -316,16 +324,18 @@ export function createScreenContextPanel() {
       providerTier: (tierSelect.value || null) as 'A' | 'B' | null,
     });
     const kept = retainFrame(blob, keepFrame.checked);
+    if (kept) download('screen-context-frame.png', kept);
     if (route.route === 'local-ocr') {
       try {
         const parsed = await timed('local-ocr', stages, () => parseImageBlobWithOcr(blob as Blob));
+        if (gen !== generation) return; // stopped during OCR: discard result
         const recipe = parseRecipeText(parsed.markdown, 'local-ocr');
         showReceipt([
           route.label,
           recipe.ingredients.length
             ? `${recipe.title ?? 'Recipe'} — ingredients:\n${recipe.ingredients.map((i) => `• ${i}`).join('\n')}\n${recipe.sourceLabel}`
             : `Text read from the frame:\n${parsed.markdown.slice(0, 2000)}`,
-          kept ? 'Frame kept on this device because you ticked keep.' : 'Frame not stored (default).',
+          kept ? 'Frame saved by download because you ticked keep.' : 'Frame not stored (default).',
           latencyReceipt(stages),
         ]);
       } catch (err) {
@@ -337,7 +347,7 @@ export function createScreenContextPanel() {
         route.label,
         'Honest limit: no cloud vision transport is wired in this build yet, so the frame was NOT sent. ' +
         'Your grant is recorded for this session only; local OCR is the working route today.',
-        kept ? 'Frame kept on this device because you ticked keep.' : 'Frame not stored (default).',
+        kept ? 'Frame saved by download because you ticked keep.' : 'Frame not stored (default).',
         latencyReceipt(stages),
       ]);
     } else {
