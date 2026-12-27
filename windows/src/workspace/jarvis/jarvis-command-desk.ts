@@ -1110,6 +1110,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     stopNow(); // also abandons an answer being written, so it is never saved into the fresh conversation
     clearJarvisHistory();
     voiceAgent.resetConversation();
+    voiceLoop.resetConversation(); // mentions/transcript/events die with the old conversation
+    clarifyGate.cancel();
+    showTranscript();
+    showLoop();
     lastReply = '';
     hud.setHeard('');
     hud.setReply('Starting fresh. Say “Kevo” and what you need.');

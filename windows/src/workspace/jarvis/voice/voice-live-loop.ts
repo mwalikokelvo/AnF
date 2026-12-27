@@ -166,6 +166,17 @@ export class MentionMemory {
   clear(): void { this.mentions = []; }
 }
 
+/** The desk appends `("this" = <label>)` so the AI knows what "this"
+ *  points at. That suffix must never pollute deterministic command
+ *  text ("open this (\"this\" = Notes)" is not a command any parser
+ *  knows): strip it for dispatch, keep the label for the AI query. */
+export function stripMentionSuffix(text: string):
+  { text: string; mention: string } {
+  const m = text.match(/\s*\("this" = ([\s\S]*)\)\s*$/);
+  if (!m) return { text, mention: '' };
+  return { text: text.slice(0, m.index).trim(), mention: m[1].trim() };
+}
+
 /* ------------------------------------------------------------------ */
 /* Sentence streaming: speak finished sentences while the rest writes. */
 /* ------------------------------------------------------------------ */
@@ -526,6 +537,20 @@ export class VoiceLoopSession {
   finish(): void {
     this.state = 'idle';
     this.currentRequest = '';
+    this.clearSpeakingReference();
+  }
+
+  /** New conversation: mentions, transcript, events and latency from the
+   *  old conversation must not leak into the fresh one. */
+  resetConversation(): void {
+    this.state = 'idle';
+    this.mentions.clear();
+    this.interimTranscript = '';
+    this.finalTranscript = '';
+    this.events = [];
+    this.currentRequest = '';
+    this.lastDecision = null;
+    this.latency = new LatencyReceipt();
     this.clearSpeakingReference();
   }
 

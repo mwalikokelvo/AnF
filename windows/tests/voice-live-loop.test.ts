@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   ClarificationGate, HoldToTalk, JobGate, LatencyReceipt, MentionMemory,
   MutePolicy, SentenceStreamer, VoiceLoopSession,
-  amendRequest, classifyMidFlight, renewWhileActive,
+  amendRequest, classifyMidFlight, renewWhileActive, stripMentionSuffix,
 } from '../src/workspace/jarvis/voice/voice-live-loop.js';
 import { KevoEarsListener } from '../src/workspace/jarvis/voice/kevo-ears-listener.js';
 
@@ -348,4 +349,50 @@ test('mid-flight redaction: raw capture transcript never reaches recorder, log f
   s2.beginWork('Draft an email');
   s2.midFlight('open the SECRET-CAPTURE-TITLE-123 file please', { working: true, speaking: false }, redact);
   assert.doesNotMatch(s2.summary(), /SECRET/);
+});
+
+test('new conversation resets mentions, transcript and events', () => {
+  const s = new VoiceLoopSession('local-ears');
+  s.mentions.remember('the crit report', 'subject');
+  s.noteInterim('half a thought');
+  s.noteFinal('send this to Andrew');
+  s.beginWork('send this to Andrew');
+  s.noteSpeaking('Sending the crit report now.');
+  assert.match(s.summary(), /crit report/);
+  s.resetConversation();
+  assert.deepEqual(s.mentions.list(), []);
+  assert.equal(s.interimTranscript, '');
+  assert.equal(s.finalTranscript, '');
+  assert.equal(s.transcriptLabel(), 'Nothing heard yet this session.');
+  assert.equal(s.currentRequest, '');
+  assert.equal(s.lastDecision, null);
+  assert.equal(s.state, 'idle');
+  assert.equal(s.speakingReference(), '');
+  assert.match(s.summary(), /Nothing yet this session/);
+  assert.match(s.summary(), /Mentioned: nothing yet/);
+  assert.doesNotMatch(s.summary(), /crit report/);
+  const resolved = s.mentions.resolve('send this');
+  assert.ok(resolved && 'clarify' in resolved,
+    'old mentions cannot resolve in the fresh conversation');
+});
+
+test('mention suffix stripped from deterministic text, label kept apart', () => {
+  assert.deepEqual(stripMentionSuffix('open this ("this" = Notes)'),
+    {text: 'open this', mention: 'Notes'});
+  assert.deepEqual(stripMentionSuffix('what time is it'),
+    {text: 'what time is it', mention: ''});
+  assert.deepEqual(
+    stripMentionSuffix('send this to Andrew ("this" = the crit (final) report)'),
+    {text: 'send this to Andrew', mention: 'the crit (final) report'});
+  // Desk + agent wiring: New conversation resets the loop; dispatch
+  // strips the suffix and only the AI query carries the label.
+  const desk = readFileSync(new URL(
+    '../src/workspace/jarvis/jarvis-command-desk.ts', import.meta.url), 'utf8');
+  assert.match(desk, /voiceLoop\.resetConversation\(\);/);
+  assert.match(desk, /clarifyGate\.cancel\(\);/);
+  const agent = readFileSync(new URL(
+    '../src/workspace/jarvis/voice/jarvis-voice-agent.ts', import.meta.url), 'utf8');
+  assert.match(agent, /stripMentionSuffix\(spokenText\)/);
+  assert.match(agent, /const aiQuery = mention \?/);
+  assert.doesNotMatch(agent, /askAI\(text,/);
 });
