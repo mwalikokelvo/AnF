@@ -80,7 +80,9 @@ export function createModel3dPanel() {
         });
       }
     }
-    faces.sort((a, b) => a.depth - b.depth);
+    // Painter's algorithm: larger depth is farther (perspective
+    // shrinks it), so far faces draw first and near faces overpaint.
+    faces.sort((a, b) => b.depth - a.depth);
     for (const face of faces) {
       ctx.beginPath();
       ctx.moveTo(face.pts[0][0], face.pts[0][1]);
@@ -223,8 +225,15 @@ export function createModel3dPanel() {
       spinBtn.textContent = spinning ? 'Stop spin' : 'Spin';
       const tick = () => {
         if (!spinning) return;
-        if (typeof document !== 'undefined' && !canvas.isConnected) {
+        const hidden = typeof document !== 'undefined' &&
+          (document.hidden || !canvas.isConnected ||
+            canvas.getClientRects().length === 0);
+        if (hidden) {
+          // Panel/tab hidden: stop spinning instead of burning frames
+          // nobody can see; the button honestly shows Spin again.
           spinning = false;
+          spinBtn.setAttribute('aria-pressed', 'false');
+          spinBtn.textContent = 'Spin';
           cancelAnimationFrame(raf);
           return;
         }

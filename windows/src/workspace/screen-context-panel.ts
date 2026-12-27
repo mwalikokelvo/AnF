@@ -158,7 +158,16 @@ export function createScreenContextPanel() {
     overlay.replaceChildren();
     mentions.clear();
   }
+  // Only blob: URLs we created and base64 raster data URLs may reach
+  // the img sink — never arbitrary DOM/bridge text as a URL/HTML.
+  const isSafeImageSrc = (src: string): boolean =>
+    /^blob:/.test(src) ||
+    /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(src);
   function setFrameSrc(src: string, objectUrl = false) {
+    if (!isSafeImageSrc(src)) {
+      say('That frame was refused: it was not a local image.');
+      return;
+    }
     if (frameObjectUrl) URL.revokeObjectURL(frameObjectUrl);
     frameObjectUrl = objectUrl ? src : null;
     frameImg.src = src;
@@ -292,11 +301,11 @@ export function createScreenContextPanel() {
     let blob: Blob | null = null;
     if (state === 'live' && bridge?.screenCaptureFrame) {
       const b64 = await timed('frame', stages, async () => bridge.screenCaptureFrame?.(bridgeToken()) ?? '');
-      if (b64) {
+      if (b64 && /^[A-Za-z0-9+/=]+$/.test(b64)) {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         blob = new Blob([bytes], {type: 'image/jpeg'});
         clearGrounding();
-        setFrameSrc(`data:image/jpeg;base64,${b64}`);
+        setFrameSrc(URL.createObjectURL(blob), true);
       }
     } else if (state === 'live' && video.videoWidth > 0) {
       blob = await timed('frame', stages, () => new Promise<Blob | null>((resolve) => {
@@ -510,6 +519,7 @@ export function createScreenContextPanel() {
         say('Annotated PNG exported by your tap — this is the explicit keep/export, nothing was stored before it.');
       }, 'image/png');
     };
+    if (!isSafeImageSrc(frameImg.src)) return;
     img.src = frameImg.src;
   }
 

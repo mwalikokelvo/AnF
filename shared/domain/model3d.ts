@@ -146,10 +146,11 @@ export function cylinderPart(name: string, mat: Material,
     const a0 = (i / segments) * Math.PI * 2, a1 = ((i + 1) / segments) * Math.PI * 2;
     const p = (r: number, a: number, y: number): Vec3 =>
       [cx + r * Math.cos(a), y, cz + r * Math.sin(a)];
-    g.quad(p(rBottom, a0, y0), p(rBottom, a1, y0), p(rTop, a1, y1), p(rTop, a0, y1));
+    // Winding counter-clockwise seen from outside (normals point out).
+    g.quad(p(rBottom, a0, y0), p(rTop, a0, y1), p(rTop, a1, y1), p(rBottom, a1, y0));
     if (capped) {
-      if (rTop > 0.0001) g.tri([cx, y1, cz], p(rTop, a0, y1), p(rTop, a1, y1));
-      if (rBottom > 0.0001) g.tri([cx, y0, cz], p(rBottom, a1, y0), p(rBottom, a0, y0));
+      if (rTop > 0.0001) g.tri([cx, y1, cz], p(rTop, a1, y1), p(rTop, a0, y1));
+      if (rBottom > 0.0001) g.tri([cx, y0, cz], p(rBottom, a0, y0), p(rBottom, a1, y0));
     }
   }
   return g.part(name, mat);
@@ -164,9 +165,9 @@ export function spherePart(name: string, mat: Material,
       cz + r * Math.sin(theta) * Math.sin(phi)];
   };
   for (let j = 0; j < rings; j++) for (let i = 0; i < seg; i++) {
-    if (j === 0) g.tri(pt(i, 0), pt(i, 1), pt(i + 1, 1));
-    else if (j === rings - 1) g.tri(pt(i, j), pt(i, j + 1), pt(i + 1, j));
-    else g.quad(pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j));
+    if (j === 0) g.tri(pt(i, 0), pt(i + 1, 1), pt(i, 1));
+    else if (j === rings - 1) g.tri(pt(i, j), pt(i + 1, j), pt(i, j + 1));
+    else g.quad(pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1));
   }
   return g.part(name, mat);
 }
@@ -181,7 +182,7 @@ export function torusPart(name: string, mat: Material,
     return [cx + rr * Math.cos(a), cy + tubeR * Math.sin(b), cz + rr * Math.sin(a)];
   };
   for (let i = 0; i < seg; i++) for (let j = 0; j < tubeSeg; j++) {
-    g.quad(pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1));
+    g.quad(pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j));
   }
   return g.part(name, mat);
 }
@@ -195,20 +196,72 @@ export function lathePart(name: string, mat: Material,
     return [cx + r * Math.cos(a), y, cz + r * Math.sin(a)];
   };
   for (let k = 0; k < profile.length - 1; k++) for (let i = 0; i < seg; i++) {
-    g.quad(pt(i, k), pt(i + 1, k), pt(i + 1, k + 1), pt(i, k + 1));
+    g.quad(pt(i, k), pt(i, k + 1), pt(i + 1, k + 1), pt(i + 1, k));
   }
   return g.part(name, mat);
 }
 
-/** Extrude a 2D polygon (x,y) along Z by depth, centred. */
+/** Signed area: positive = counter-clockwise. */
+export function polygonSignedArea(polygon: Array<[number, number]>): number {
+  let area = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    const [ax, ay] = polygon[i], [bx, by] = polygon[(i + 1) % polygon.length];
+    area += ax * by - bx * ay;
+  }
+  return area / 2;
+}
+
+/**
+ * Ear-clipping triangulation of a simple polygon (concave included —
+ * a fan from vertex 0 spills outside a star/concave outline). Returns
+ * index triples into the CCW-normalised polygon.
+ */
+export function triangulatePolygon(
+  input: Array<[number, number]>,
+): {polygon: Array<[number, number]>; triangles: Array<[number, number, number]>} {
+  const polygon = polygonSignedArea(input) < 0 ? [...input].reverse() : [...input];
+  const n = polygon.length;
+  const triangles: Array<[number, number, number]> = [];
+  if (n < 3) return {polygon, triangles};
+  const cross = (a: [number, number], b: [number, number], c: [number, number]) =>
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const inTri = (p: [number, number], a: [number, number], b: [number, number], c: [number, number]) =>
+    cross(a, b, p) > 1e-12 && cross(b, c, p) > 1e-12 && cross(c, a, p) > 1e-12;
+  const idx = polygon.map((_, i) => i);
+  let guard = n * n * 4;
+  while (idx.length > 3 && guard-- > 0) {
+    let clipped = false;
+    for (let i = 0; i < idx.length; i++) {
+      const ia = idx[(i + idx.length - 1) % idx.length];
+      const ib = idx[i];
+      const ic = idx[(i + 1) % idx.length];
+      const a = polygon[ia], b = polygon[ib], c = polygon[ic];
+      if (cross(a, b, c) <= 1e-12) continue; // reflex or collinear: not an ear tip
+      const blocked = idx.some((j) => j !== ia && j !== ib && j !== ic &&
+        inTri(polygon[j], a, b, c));
+      if (blocked) continue;
+      triangles.push([ia, ib, ic]);
+      idx.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) break; // degenerate/self-intersecting: stop, never loop
+  }
+  if (idx.length === 3) triangles.push([idx[0], idx[1], idx[2]]);
+  return {polygon, triangles};
+}
+
+/** Extrude a 2D polygon (x,y) along Z by depth, centred. Concave
+ *  polygons get ear-clipped caps; winding is normalised CCW so caps
+ *  and walls face outward whichever way the points were given. */
 export function extrudePart(name: string, mat: Material,
-  polygon: Array<[number, number]>, depth: number, cy = 0): Part {
+  input: Array<[number, number]>, depth: number, cy = 0): Part {
   const g = new Geo();
   const z0 = -depth / 2, z1 = depth / 2;
+  const {polygon, triangles} = triangulatePolygon(input);
   const n = polygon.length;
-  // Fan caps (valid for star-shaped polygons such as a star outline).
-  for (let i = 1; i < n - 1; i++) {
-    const [ax, ay] = polygon[0], [bx, by] = polygon[i], [cx2, cy2] = polygon[i + 1];
+  for (const [ia, ib, ic] of triangles) {
+    const [ax, ay] = polygon[ia], [bx, by] = polygon[ib], [cx2, cy2] = polygon[ic];
     g.tri([ax, ay + cy, z1], [bx, by + cy, z1], [cx2, cy2 + cy, z1]);
     g.tri([ax, ay + cy, z0], [cx2, cy2 + cy, z0], [bx, by + cy, z0]);
   }
@@ -339,12 +392,12 @@ const BUILDERS: Record<string, Builder> = {
       const x = handle.positions[i], y = handle.positions[i + 1], z = handle.positions[i + 2];
       handle.positions[i] = r + 0.012 + (x - (r + 0.012));
       handle.positions[i + 1] = h / 2 + z;
-      handle.positions[i + 2] = y - h / 2;
-      // Rotate normals by the same transform (y,z) -> (z,y) with sign:
-      // the position map is (dx, dy, dz) -> (dx, dz, dy) about the centre.
+      handle.positions[i + 2] = -(y - h / 2);
+      // Proper rotation about X, (dy,dz) -> (dz,-dy): determinant +1,
+      // so winding and outward normals survive (a reflection flips both).
       const ny = handle.normals[i + 1], nz = handle.normals[i + 2];
       handle.normals[i + 1] = nz;
-      handle.normals[i + 2] = ny;
+      handle.normals[i + 2] = -ny;
     }
     return [
       lathePart('cup', mat, 0, 0,

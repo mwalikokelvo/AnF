@@ -345,3 +345,57 @@ test('panel: WebM guard, no pinch claim, rAF stops off-DOM, honest downloads', (
   assert.match(panel, /Requested two downloads/);
   assert.match(panel, /NOT READY — CHECK FIRST/);
 });
+
+test('revolved/extruded winding: normals point outward, signed volume positive', async () => {
+  const {cylinderPart, spherePart, torusPart, lathePart, extrudePart, material, triangulatePolygon, polygonSignedArea} =
+    await import('../../shared/domain/model3d.js');
+  const mat = material('plastic', 'red');
+  const signedVolume = (part: {positions: number[]; indices: number[]}) => {
+    let v = 0;
+    for (let f = 0; f < part.indices.length; f += 3) {
+      const p = [0, 1, 2].map((k) => {
+        const i = part.indices[f + k] * 3;
+        return [part.positions[i], part.positions[i + 1], part.positions[i + 2]];
+      });
+      v += (p[0][0] * (p[1][1] * p[2][2] - p[1][2] * p[2][1])
+        - p[0][1] * (p[1][0] * p[2][2] - p[1][2] * p[2][0])
+        + p[0][2] * (p[1][0] * p[2][1] - p[1][1] * p[2][0])) / 6;
+    }
+    return v;
+  };
+  // Cylinder centred at origin: cap normals ±y, side normals radial.
+  const cyl = cylinderPart('c', mat, 0, 0, 0, 0.5, 0.5, 1, 24);
+  assert.ok(signedVolume(cyl) > 0.7, `cylinder volume ${signedVolume(cyl)}`);
+  for (let i = 0; i < cyl.positions.length; i += 3) {
+    const [x, y, z] = [cyl.positions[i], cyl.positions[i + 1], cyl.positions[i + 2]];
+    const [nx, ny, nz] = [cyl.normals[i], cyl.normals[i + 1], cyl.normals[i + 2]];
+    if (Math.abs(y) === 0.5 && x === 0 && z === 0) assert.equal(Math.sign(ny), Math.sign(y));
+    else if (Math.hypot(x, z) > 0.49 && Math.abs(ny) < 0.1) {
+      assert.ok(nx * x + nz * z > 0, 'side normal radial outward');
+    }
+  }
+  assert.ok(signedVolume(spherePart('s', mat, 0, 0, 0, 0.5)) > 0.4);
+  assert.ok(signedVolume(torusPart('t', mat, 0, 0, 0, 0.4, 0.1)) > 0);
+  assert.ok(signedVolume(lathePart('l', mat, 0, 0,
+    [[0.001, 0], [0.3, 0], [0.3, 0.5], [0.001, 0.5]])) > 0);
+  // Concave L polygon: ear-clipped caps cover exactly the L area,
+  // whichever winding the points arrive in.
+  const ell: Array<[number, number]> = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]];
+  for (const poly of [ell, [...ell].reverse()]) {
+    const {polygon, triangles} = triangulatePolygon(poly);
+    assert.ok(polygonSignedArea(polygon) > 0);
+    const area = triangles.reduce((sum, [a, b, c]) => sum + Math.abs(
+      (polygon[b][0] - polygon[a][0]) * (polygon[c][1] - polygon[a][1])
+      - (polygon[b][1] - polygon[a][1]) * (polygon[c][0] - polygon[a][0])) / 2, 0);
+    assert.equal(area, 3, 'L area, no fan spill into the notch');
+    assert.ok(signedVolume(extrudePart('e', mat, poly, 0.5)) > 1.4);
+  }
+  // Star outline (concave) extrudes with positive volume too.
+  const star: Array<[number, number]> = [];
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI / 2 + (i / 10) * Math.PI * 2;
+    const rad = i % 2 === 0 ? 0.4 : 0.18;
+    star.push([rad * Math.cos(a), rad * Math.sin(a)]);
+  }
+  assert.ok(signedVolume(extrudePart('star', mat, star, 0.12)) > 0);
+});
