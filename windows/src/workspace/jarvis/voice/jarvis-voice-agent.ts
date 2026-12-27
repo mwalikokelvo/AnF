@@ -37,7 +37,7 @@ import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isRecapRequest, formatRecap } from './kevo-recap';
 import { isRepeatRequest, lastAssistantReply } from './kevo-repeat';
 import { isStatusRequest, statusReply } from './kevo-status';
-import { kevoTurnForHistory } from './kevo-action-guard';
+import { guardKevoActionCall, kevoTurnForHistory } from './kevo-action-guard';
 import { UndoStack } from './kevo-undo';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
@@ -1704,6 +1704,13 @@ export class JarvisVoiceAgent {
       && (this.context.openUrl || this.context.dryRun)
     ) {
       const url = /^https?:\/\//i.test(domain[1]) ? domain[1] : `${isLocalHost ? 'http' : 'https'}://${domain[1]}`;
+      // The spoken-domain fast path answers to the same guard as the
+      // model path: a mangled or credential-carrying address is
+      // refused and asked for once more, never opened.
+      const domainGuard = guardKevoActionCall('open_site', { url: domain[1] });
+      if (!domainGuard.ok) {
+        return { handled: true, actionName: 'open_site', speechReply: domainGuard.speechReply, status: 'failure', verified: false, error: domainGuard.speechReply, reason: domainGuard.reason };
+      }
       if (this.context.dryRun) {
         return { handled: true, actionName: 'open_site', speechReply: `Opening ${domainHost}.`, status: 'success', verified: true };
       }
