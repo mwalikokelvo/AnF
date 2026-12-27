@@ -12,7 +12,6 @@
 //! file is produced — never a fake export.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -507,7 +506,7 @@ fn execute_in(
         );
     }
     let bytes = std::fs::read(&output).map_err(|e| e.to_string())?;
-    let sha256 = format!("{:x}", Sha256::digest(&bytes));
+    let sha256 = crate::hashing::sha256_hex(&bytes);
 
     let sidecar_path = if matches!(req.caption_mode.as_str(), "sidecar" | "both")
         && !req.captions.is_empty()
