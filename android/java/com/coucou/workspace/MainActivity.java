@@ -145,7 +145,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void screenCaptureStart(String token){if(!brainTokenOk(token)){notice("Screen context is still starting. Try again in a moment.");return;}runOnUiThread(()->{try{android.media.projection.MediaProjectionManager m=(android.media.projection.MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);startActivityForResult(m.createScreenCaptureIntent(),7);}catch(Exception e){notice("Screen capture consent could not open on this device.");}});}
     @JavascriptInterface public void screenCaptureStop(String token){if(brainTokenOk(token))ScreenCaptureService.requestStop(MainActivity.this);}
     @JavascriptInterface public String screenCaptureStatus(){return ScreenCaptureService.statusJson();}
-    @JavascriptInterface public String screenCaptureFrame(){return ScreenCaptureService.frameBase64();}
+    @JavascriptInterface public String screenCaptureFrame(String token){return brainTokenOk(token)?ScreenCaptureService.frameBase64():"";}
     @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
     // Wake alarm bridge. wakeSet takes JSON {wakeAt, firstCommitmentAt?,
     // prepMinutes?, travelMinutes?, bufferMinutes?, briefing?} (epoch ms)

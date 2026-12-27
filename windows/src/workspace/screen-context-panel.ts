@@ -25,7 +25,7 @@ interface AndroidBridge {
   screenCaptureStart?: (token: string) => void;
   screenCaptureStop?: (token: string) => void;
   screenCaptureStatus?: () => string;
-  screenCaptureFrame?: () => string;
+  screenCaptureFrame?: (token: string) => string;
 }
 const androidBridge = (): AndroidBridge | null =>
   (globalThis as {AnFAndroid?: AndroidBridge}).AnFAndroid ?? null;
@@ -257,7 +257,7 @@ export function createScreenContextPanel() {
     const bridge = androidBridge();
     let blob: Blob | null = null;
     if (state === 'live' && bridge?.screenCaptureFrame) {
-      const b64 = await timed('frame', stages, async () => bridge.screenCaptureFrame?.() ?? '');
+      const b64 = await timed('frame', stages, async () => bridge.screenCaptureFrame?.(bridgeToken()) ?? '');
       if (b64) {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         blob = new Blob([bytes], {type: 'image/jpeg'});
@@ -322,6 +322,10 @@ export function createScreenContextPanel() {
   }
 
   function loadFixture() {
+    if (state === 'live' || state === 'requesting') {
+      say('Stop live capture first — the synthetic fixture never mixes with a real frame.');
+      return;
+    }
     // Draw the labelled synthetic screen so overlay boxes sit on a
     // visible frame with known coordinates.
     const canvas = document.createElement('canvas');
