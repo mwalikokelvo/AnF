@@ -149,7 +149,13 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void screenCaptureStop(String token){if(brainTokenOk(token)){screenConsentPending=false;screenStartAfterNotificationPermission=false;ScreenCaptureService.requestStop(MainActivity.this);}}
     @JavascriptInterface public String screenCaptureStatus(){return ScreenCaptureService.statusJson();}
     @JavascriptInterface public String screenCaptureFrame(String token){return brainTokenOk(token)?ScreenCaptureService.frameBase64():"";}
-    @JavascriptInterface public String computerUse(String kind,String label,double x,double y,String text,String target,boolean granted,boolean approved){return DeskAccessibilityService.computerUse(kind,label,x,y,text,target,granted,approved);}
+    // Computer-use hands lane: brain-token checked like the phone
+    // brain, grants/approvals stored natively in the Desk service.
+    @JavascriptInterface public String computerUseGrant(String token,String pkg){return brainTokenOk(token)?DeskAccessibilityService.computerUseGrant(pkg):"not authorised; nothing happened";}
+    @JavascriptInterface public String computerUseRevoke(String token,String pkg){return brainTokenOk(token)?DeskAccessibilityService.computerUseRevoke(pkg):"not authorised; nothing happened";}
+    @JavascriptInterface public String computerUseSetAutoApprove(String token,boolean enabled){return brainTokenOk(token)?DeskAccessibilityService.computerUseSetAutoApprove(enabled):"not authorised; nothing happened";}
+    @JavascriptInterface public String computerUseApprove(String token,String pkg,String kind,String label){return brainTokenOk(token)?DeskAccessibilityService.computerUseApprove(pkg,kind,label):"not authorised; nothing happened";}
+    @JavascriptInterface public String computerUse(String token,String pkg,String kind,String label,double x,double y,double toX,double toY,int dx,int dy,String text,String keysCsv,String target){return brainTokenOk(token)?DeskAccessibilityService.computerUse(pkg,kind,label,x,y,toX,toY,dx,dy,text,keysCsv,target):"not authorised; nothing happened";}
     @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
     // Wake alarm bridge. wakeSet takes JSON {wakeAt, firstCommitmentAt?,
     // prepMinutes?, travelMinutes?, bufferMinutes?, briefing?} (epoch ms)

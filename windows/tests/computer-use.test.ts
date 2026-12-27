@@ -1,7 +1,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  ComputerUseExecutor, classifyRisk, validateAction,
+  ComputerUseExecutor, classifyRisk, parseGrants, reviewReason,
+  serializeGrants, validateAction,
   type CuAction, type CuBackend,
 } from '../src/workspace/computer-use.js';
 import {
@@ -57,11 +59,11 @@ describe('computer-use executor gates', () => {
     const r = await ex.perform(click());
     assert.equal(r.status, 'stopped');
     assert.match(r.detail, /your input/);
-    ex.resume();
+    ex.resumeFromUserPause(); // only the explicit resume clears it
     assert.equal((await ex.perform(click())).status, 'done');
   });
 
-  test('Esc twice stops; single Esc does not; voice stop works', async () => {
+  test('Esc twice stops; single Esc does not; text stop works', async () => {
     const ex = new ComputerUseExecutor(fakeBackend());
     ex.setGrant({ app: 'Calendar', granted: true });
     assert.equal(ex.handleEscape(1000), false);
@@ -70,10 +72,10 @@ describe('computer-use executor gates', () => {
     assert.equal(ex.handleEscape(5500), true);
     assert.equal((await ex.perform(click())).status, 'stopped');
     ex.reset();
-    assert.equal(ex.handleVoice('stop that'), true);
+    assert.equal(ex.handleStopText('stop that'), true);
     assert.equal((await ex.perform(click())).status, 'stopped');
     ex.reset();
-    assert.equal(ex.handleVoice('keep going'), false);
+    assert.equal(ex.handleStopText('keep going'), false);
   });
 
   test('undo sends Ctrl+Z where allowed, refuses where not', async () => {
@@ -125,6 +127,95 @@ describe('computer-use executor gates', () => {
       return { kind: 'key', app: 'Game', label: 'Move', keys: ['ArrowLeft'] };
     }, { maxActions: 50, maxPerSec: 30 });
     assert.ok(s3.actions <= 3, `${s3.actions}`);
+  });
+});
+
+
+describe('classifier vectors (shared with Rust)', () => {
+  const { vectors } = JSON.parse(readFileSync(
+    new URL('./computer-use-vectors.json', import.meta.url), 'utf8')) as {
+    vectors: { kind: CuAction['kind']; label: string; keys?: string[];
+      text?: string; risk: string; review: boolean }[] };
+  test(`${vectors.length} shared vectors classify + review as specified`, () => {
+    for (const v of vectors) {
+      const a: CuAction = { kind: v.kind, app: 'Mail', label: v.label,
+        x: 10, y: 10, toX: 20, toY: 20, keys: v.keys, text: v.text,
+        dy: -120, target: 'Mail' };
+      assert.equal(classifyRisk(a), v.risk, JSON.stringify(v));
+      assert.equal(reviewReason(a) !== null, v.review, JSON.stringify(v));
+      // Auto-approve toggle only ever waives unknown-label pauses,
+      // never a classified risk.
+      if (v.risk !== 'normal') assert.ok(reviewReason(a, true), JSON.stringify(v));
+    }
+  });
+
+  test('unknown click pauses by default, runs with toggle or approval', async () => {
+    const b = fakeBackend();
+    const ex = new ComputerUseExecutor(b);
+    ex.setGrant({ app: 'Calendar', granted: true });
+    assert.equal((await ex.perform(click('Mystery button'))).status, 'paused-review');
+    assert.equal(b.seen.length, 0);
+    assert.equal((await ex.perform(click('Mystery button'), { approved: true })).status, 'done');
+    ex.autoApproveUnknown = true;
+    assert.equal((await ex.perform(click('Mystery button'))).status, 'done');
+    // Toggle never waives a risky label.
+    assert.equal((await ex.perform(click('Send'))).status, 'paused-review');
+  });
+});
+
+describe('pause semantics + serialisation + grants', () => {
+  test('act/Undo/resume never clear a user-input pause', async () => {
+    const b = fakeBackend();
+    const ex = new ComputerUseExecutor(b);
+    ex.setGrant({ app: 'Calendar', granted: true });
+    assert.equal((await ex.perform(click())).status, 'done');
+    ex.userInput();
+    ex.resume(); // manual resume must not override the user's input
+    assert.equal((await ex.perform(click())).status, 'stopped');
+    assert.equal((await ex.undo()).status, 'stopped');
+    assert.equal(b.seen.length, 1);
+    ex.resumeFromUserPause();
+    assert.equal((await ex.perform(click())).status, 'done');
+  });
+
+  test('performs serialise, never overlap', async () => {
+    let active = 0; let maxActive = 0;
+    const slow: CuBackend = { name: 'slow', async perform() {
+      active++; maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 15));
+      active--; return 'ok';
+    } };
+    const ex = new ComputerUseExecutor(slow);
+    ex.setGrant({ app: 'Calendar', granted: true });
+    const rs = await Promise.all([ex.perform(click()), ex.perform(click()), ex.perform(click())]);
+    assert.ok(rs.every((r) => r.status === 'done'));
+    assert.equal(maxActive, 1);
+  });
+
+  test('grants persist round-trip, rename moves the grant', () => {
+    const ex = new ComputerUseExecutor(fakeBackend());
+    ex.setGrant({ app: 'Calendar', granted: true });
+    ex.setGrant({ app: 'Mail', granted: false, undo: false });
+    const restored = parseGrants(serializeGrants(ex.grantList()));
+    assert.deepEqual(restored, [
+      { app: 'Calendar', granted: true, undo: true },
+      { app: 'Mail', granted: false, undo: false }]);
+    assert.deepEqual(parseGrants('not json'), []);
+    assert.deepEqual(parseGrants('[{"app":1}]'), []);
+    ex.renameGrant('Calendar', 'Agenda');
+    assert.equal(ex.isGranted('Calendar'), false);
+    assert.equal(ex.isGranted('Agenda'), true);
+  });
+
+  test('scroll delta and coordinates validated', () => {
+    const base = { app: 'A', label: 'Scroll' };
+    assert.ok(validateAction({ ...base, kind: 'scroll', dy: 999999 }));
+    assert.ok(validateAction({ ...base, kind: 'scroll', dy: 1.5 }));
+    assert.ok(validateAction({ ...base, kind: 'scroll' }));
+    assert.equal(validateAction({ ...base, kind: 'scroll', dy: -600 }), null);
+    // Negative virtual-desktop coordinates are legitimate.
+    assert.equal(validateAction({ kind: 'click', app: 'A', label: 'Save', x: -800, y: 10 }), null);
+    assert.ok(validateAction({ kind: 'click', app: 'A', label: 'Save', x: -99999, y: 10 }));
   });
 });
 

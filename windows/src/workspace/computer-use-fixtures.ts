@@ -207,6 +207,10 @@ export interface JourneyResult {
 function grantedExecutor(backend: CuBackend): ComputerUseExecutor {
   const ex = new ComputerUseExecutor(backend);
   ex.setGrant({ app: backend.name, granted: true });
+  // Synthetic fixture surfaces with known labels: the explicit session
+  // auto-approve toggle is on here, exactly as a user would turn it on.
+  // Risky labels (send/attach/download/save-as) still pause.
+  ex.autoApproveUnknown = true;
   return ex;
 }
 

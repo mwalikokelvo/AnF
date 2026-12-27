@@ -1,18 +1,25 @@
-// Computer-use executor (user-granted access, Dec 26 order): click, type,
-// key, scroll and navigate in real apps the user has granted, one typed
-// action at a time, every action receipted. Typed deterministic commands
-// stay primary; this is the hands lane for apps with no typed route.
+// Computer-use executor (user-granted access): click, type, key, scroll
+// and navigate in real apps the user has granted, one typed action at a
+// time, every action receipted. Typed deterministic commands stay
+// primary; this is the hands lane for apps with no typed route.
 //
 // Safety shape (designed in, not bolted on):
-// - Per-app grant list: no grant, no action. Grants live in this install.
-// - Send / permanent delete / purchase pause for review and run only with
-//   an explicit per-action approval; approval never carries to the next.
-// - The user's own input always wins: real input pauses the executor.
-// - Stop three ways: Stop button, Esc twice, or saying/typing "stop".
+// - Per-app grant list: no grant, no action. Grants persist in this
+//   install. The native side keeps its own grant record bound to the
+//   granted app's foreground identity and re-checks it before acting;
+//   nothing the caller passes can substitute for that record.
+// - Risk is derived from action + target, never from the label alone:
+//   send / permanent delete / purchase / file ops pause for per-action
+//   approval, key chords and typed text are classified too, and a
+//   click whose label matches no known-safe pattern pauses by default
+//   (an explicit per-session auto-approve toggle, default off, is the
+//   only way past that). Approval never carries to the next action.
+// - The user's own input always wins: real input pauses the executor,
+//   and only an explicit resume (never act/Undo) clears a user pause.
+// - Stop three ways: Stop button, Esc twice, or typing "stop".
 // - Undo sends Ctrl+Z where the granted app allows it.
-// - Speed mode for repetitive loops is rate-capped and stoppable, and its
-//   receipt reports measured actions/sec and latency — never a claimed
-//   multiplier.
+// - Speed mode for repetitive loops is rate-capped and stoppable, and
+//   its receipt reports measured actions/sec and latency.
 
 export type CuActionKind = 'click' | 'double-click' | 'drag' | 'move' | 'type' | 'key' | 'scroll' | 'navigate';
 export type CuRisk = 'normal' | 'file' | 'send' | 'permanent-delete' | 'purchase';
@@ -31,9 +38,9 @@ export interface CuAction {
   /** e.g. ['ctrl','z'], ['ArrowLeft'], ['Enter'] */
   keys?: string[];
   dx?: number; dy?: number;
-  /** navigate: window title (Windows) or package/activity hint (Android). */
+  /** navigate: window title (Windows) or package name (Android). */
   target?: string;
-  /** Caller-declared risk; label heuristics can only raise it, never lower. */
+  /** Caller-declared risk; heuristics can only raise it, never lower. */
   risk?: CuRisk;
 }
 
@@ -65,42 +72,135 @@ export interface CuBackend {
 
 const RISK_ORDER: CuRisk[] = ['normal', 'file', 'send', 'permanent-delete', 'purchase'];
 
+// Classifier lists. Mirrored in Rust (computer_use.rs) and Java
+// (DeskAccessibilityService); windows/tests/computer-use-vectors.json is
+// the shared test-vector set TS and Rust both run.
+const PURCHASE_WORDS = ['buy', 'purchase', 'pay', 'checkout'];
+const PURCHASE_PHRASES = ['place order', 'confirm order', 'confirm payment', 'complete purchase', 'pay now'];
+const DELETE_WORDS = ['delete', 'erase', 'wipe', 'remove', 'discard'];
+const DELETE_PHRASES = ['delete permanently', 'permanent delete', 'empty trash', 'empty recycle'];
+const SEND_WORDS = ['send', 'submit', 'post', 'publish', 'deliver', 'forward', 'reply',
+  'confirm', 'ok', 'yes', 'continue', 'proceed', 'accept', 'agree', 'allow'];
+const SEND_PHRASES = ['reply all'];
+const FILE_WORDS = ['upload', 'attach', 'download', 'export', 'share', 'rename', 'overwrite'];
+const FILE_PHRASES = ['save as', 'move file'];
+// A click/drag label matching one of these is known-safe; anything else
+// pauses for review unless the session auto-approve toggle is on. This
+// is what makes an unlabelled "OK" on a risky dialog safe by default:
+// the label alone never proves a click harmless.
+const SAFE_CLICK_WORDS = ['save', 'cancel', 'close', 'back', 'open', 'select', 'edit',
+  'view', 'search', 'find', 'refresh', 'reload', 'zoom', 'play', 'pause', 'stop',
+  'scroll', 'focus', 'field', 'menu', 'tab', 'expand', 'collapse'];
+
+function words(label: string): string[] {
+  return label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+function hasWord(label: string, list: string[]): boolean {
+  const ws = words(label);
+  return list.some((w) => ws.includes(w));
+}
+function hasPhrase(label: string, list: string[]): boolean {
+  const l = label.toLowerCase();
+  return list.some((p) => l.includes(p));
+}
+
+/** Password-like typed text: one token, mixed classes, no spaces. */
+export function looksLikePassword(text: string): boolean {
+  if (text.length < 8 || /\s/.test(text)) return false;
+  const classes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/]
+    .filter((re) => re.test(text)).length;
+  return classes >= 3;
+}
+
 export function classifyRisk(action: CuAction): CuRisk {
   let risk: CuRisk = action.risk ?? 'normal';
-  const label = action.label.toLowerCase();
   const raise = (r: CuRisk) => {
     if (RISK_ORDER.indexOf(r) > RISK_ORDER.indexOf(risk)) risk = r;
   };
-  // File ops that leave the install or overwrite pause for review too;
-  // plain Save/Open stay normal.
-  if (/\b(upload|attach|download|export|share|rename|move file|save as|overwrite)\b/.test(label)) raise('file');
-  if (/\b(send|submit|post|publish|reply all)\b/.test(label)) raise('send');
-  if (/\b(delete permanently|permanent delete|erase|wipe|empty trash|empty recycle)\b/.test(label)) {
-    raise('permanent-delete');
+  const label = action.label;
+  if (hasWord(label, PURCHASE_WORDS) || hasPhrase(label, PURCHASE_PHRASES)) raise('purchase');
+  else if (hasWord(label, DELETE_WORDS) || hasPhrase(label, DELETE_PHRASES)) raise('permanent-delete');
+  else if (hasWord(label, SEND_WORDS) || hasPhrase(label, SEND_PHRASES)) raise('send');
+  else if (hasWord(label, FILE_WORDS) || hasPhrase(label, FILE_PHRASES)) raise('file');
+
+  if (action.kind === 'key') {
+    const keys = (action.keys ?? []).map((k) => k.toLowerCase());
+    const has = (...ks: string[]) => ks.some((k) => keys.includes(k));
+    if (has('delete', 'del')) raise('permanent-delete');
+    else if (has('enter', 'return')) raise('send'); // Enter submits in most apps
+    else if (has('alt') && has('f4')) raise('send'); // closes the window/app
+    else if (has('ctrl', 'control') && has('q', 'w')) raise('send'); // quit / close tab
+    else if (has('ctrl', 'control') && has('v')) raise('file'); // paste: unknown content lands
   }
-  if (/\b(buy|purchase|pay|checkout|place order|confirm payment)\b/.test(label)) raise('purchase');
+  if (action.kind === 'type') {
+    const text = action.text ?? '';
+    // A newline can submit a form/chat; password fields and
+    // password-like text never type unreviewed.
+    if (/[\r\n]/.test(text)) raise('send');
+    if (hasWord(label, ['password', 'passcode', 'pin', 'otp'])) raise('send');
+    if (looksLikePassword(text)) raise('send');
+  }
   return risk;
+}
+
+/**
+ * Why this action must pause for per-action review, or null to run.
+ * Risky actions always pause; unknown-label clicks/drags pause unless
+ * the explicit session auto-approve toggle is on.
+ */
+export function reviewReason(action: CuAction, autoApproveUnknown = false): string | null {
+  const risk = classifyRisk(action);
+  if (risk !== 'normal') return `${risk} needs your review first`;
+  if ((action.kind === 'click' || action.kind === 'double-click' || action.kind === 'drag')
+      && !autoApproveUnknown && !hasWord(action.label, SAFE_CLICK_WORDS)) {
+    return 'unrecognised click target needs your review first ' +
+      '(or turn on auto-approve for unknown clicks this session)';
+  }
+  return null;
 }
 
 export function validateAction(a: CuAction): string | null {
   if (!a.app.trim()) return 'no app named';
   if (!a.label.trim()) return 'no target label';
-  if (a.kind === 'drag') {
-    if (![a.x, a.y, a.toX, a.toY].every((v) => Number.isFinite(v) && (v ?? -1) >= 0 && (v ?? 0) <= 20000)) {
-      return 'drag needs finite in-range from/to coordinates';
-    }
+  // Virtual-desktop coordinates can be negative (monitor left of the
+  // primary); the native side checks the real virtual screen bounds.
+  const coord = (v: number | undefined) => Number.isFinite(v) && Math.abs(v ?? 0) <= 20000;
+  if (a.kind === 'drag' && ![a.x, a.y, a.toX, a.toY].every(coord)) {
+    return 'drag needs finite in-range from/to coordinates';
   }
-  if (a.kind === 'click' || a.kind === 'double-click' || a.kind === 'move') {
-    if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) return 'click needs finite x/y';
-    if ((a.x ?? -1) < 0 || (a.y ?? -1) < 0 || (a.x ?? 0) > 20000 || (a.y ?? 0) > 20000) {
-      return 'click coordinates out of range';
-    }
+  if ((a.kind === 'click' || a.kind === 'double-click' || a.kind === 'move')
+      && (!coord(a.x) || !coord(a.y))) {
+    return 'click coordinates out of range';
   }
   if (a.kind === 'type' && (!a.text || a.text.length > 4000)) return 'type needs 1..4000 chars';
   if (a.kind === 'key' && (!a.keys?.length || a.keys.length > 4)) return 'key needs 1..4 keys';
-  if (a.kind === 'scroll' && !Number.isFinite(a.dy ?? a.dx)) return 'scroll needs a delta';
+  if (a.kind === 'scroll') {
+    const ok = (v: number | undefined) =>
+      v === undefined || (Number.isInteger(v) && Math.abs(v) <= 12000);
+    if (!ok(a.dx) || !ok(a.dy) || !(a.dx || a.dy)) {
+      return 'scroll needs an integer delta within ±12000';
+    }
+  }
   if (a.kind === 'navigate' && !a.target?.trim()) return 'navigate needs a target';
   return null;
+}
+
+/** Grants persist in this install (panel stores this JSON locally). */
+export function serializeGrants(grants: AppGrant[]): string {
+  return JSON.stringify(grants.filter((g) => g.app.trim())
+    .map((g) => ({ app: g.app, granted: g.granted === true, undo: g.undo !== false })));
+}
+export function parseGrants(json: string | null): AppGrant[] {
+  if (!json) return [];
+  try {
+    const raw: unknown = JSON.parse(json);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((g): g is AppGrant =>
+      typeof g === 'object' && g !== null
+      && typeof (g as AppGrant).app === 'string' && (g as AppGrant).app.trim() !== '')
+      .slice(0, 50)
+      .map((g) => ({ app: g.app.slice(0, 80), granted: g.granted === true, undo: g.undo !== false }));
+  } catch { return []; }
 }
 
 export interface ExecutorOptions {
@@ -115,8 +215,14 @@ export class ComputerUseExecutor {
   paused = false;
   stopped = false;
   pauseReason = '';
+  /** True when the pause came from the user's own input. Only an
+   *  explicit resumeFromUserPause() clears it — act/Undo never do. */
+  userPaused = false;
+  /** Explicit per-session toggle, default off. */
+  autoApproveUnknown = false;
   private lastEscAt = -Infinity;
   private lastDone: CuAction | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
 
@@ -128,14 +234,33 @@ export class ComputerUseExecutor {
   setGrant(grant: AppGrant): void { this.grants.set(grant.app, { ...grant }); }
   grantList(): AppGrant[] { return [...this.grants.values()]; }
   isGranted(app: string): boolean { return this.grants.get(app)?.granted === true; }
+  /** Renaming the app in the panel moves its grant; no orphan grant. */
+  renameGrant(oldApp: string, newApp: string): void {
+    const g = this.grants.get(oldApp);
+    if (!g || oldApp === newApp) return;
+    this.grants.delete(oldApp);
+    this.grants.set(newApp, { ...g, app: newApp });
+  }
 
   /** Real user input always wins: pause until explicitly resumed. */
   userInput(): void {
-    if (!this.stopped) { this.paused = true; this.pauseReason = 'your input — you have control'; }
+    if (!this.stopped) {
+      this.paused = true; this.userPaused = true;
+      this.pauseReason = 'your input — you have control';
+    }
   }
-  resume(): void { this.paused = false; this.pauseReason = ''; }
+  /** Clears a manual pause only; a user-input pause needs the explicit
+   *  resume below, so directing the next action can never override it. */
+  resume(): void {
+    if (!this.userPaused) { this.paused = false; this.pauseReason = ''; }
+  }
+  resumeFromUserPause(): void {
+    this.userPaused = false; this.paused = false; this.pauseReason = '';
+  }
   stop(reason = 'stopped'): void { this.stopped = true; this.pauseReason = reason; }
-  reset(): void { this.stopped = false; this.paused = false; this.pauseReason = ''; }
+  reset(): void {
+    this.stopped = false; this.paused = false; this.userPaused = false; this.pauseReason = '';
+  }
 
   /** Esc twice within 800 ms stops. Returns true when it stopped. */
   handleEscape(atMs?: number): boolean {
@@ -145,9 +270,9 @@ export class ComputerUseExecutor {
     return false;
   }
 
-  /** Voice/text stop hook: "stop", "stop that", "cancel that" etc. */
-  handleVoice(text: string): boolean {
-    if (/^\s*(stop|cancel|halt|enough)\b/i.test(text)) { this.stop('voice stop'); return true; }
+  /** Text stop hook: "stop", "stop that", "cancel that" etc. */
+  handleStopText(text: string): boolean {
+    if (/^\s*(stop|cancel|halt|enough)\b/i.test(text)) { this.stop('text stop'); return true; }
     return false;
   }
 
@@ -162,10 +287,18 @@ export class ComputerUseExecutor {
   }
 
   /**
-   * Run one action. Risky actions pause for review unless `approved`
-   * is true for this exact action (per-action, never sticky).
+   * Run one action, serialised: performs never overlap, so a second
+   * call waits for the first instead of racing it. Risky/unknown
+   * actions pause for review unless `approved` is true for this exact
+   * action (per-action, never sticky).
    */
-  async perform(action: CuAction, opts: { approved?: boolean } = {}): Promise<CuReceipt> {
+  perform(action: CuAction, opts: { approved?: boolean } = {}): Promise<CuReceipt> {
+    const run = this.queue.then(() => this.performNow(action, opts));
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  private async performNow(action: CuAction, opts: { approved?: boolean }): Promise<CuReceipt> {
     const risk = classifyRisk(action);
     const invalid = validateAction(action);
     if (invalid) return this.record(action, risk, 'refused', 0, invalid);
@@ -174,9 +307,9 @@ export class ComputerUseExecutor {
     if (!this.isGranted(action.app)) {
       return this.record(action, risk, 'refused', 0, `"${action.app}" is not on your grant list — nothing happened`);
     }
-    if (risk !== 'normal' && !opts.approved) {
-      return this.record(action, risk, 'paused-review', 0,
-        `${risk} needs your review first — paused, nothing happened`);
+    const review = reviewReason(action, this.autoApproveUnknown);
+    if (review && !opts.approved) {
+      return this.record(action, risk, 'paused-review', 0, `${review} — paused, nothing happened`);
     }
     const t0 = this.now();
     try {
@@ -200,7 +333,8 @@ export class ComputerUseExecutor {
     return out;
   }
 
-  /** Ctrl+Z in the last acted app, where that app allows undo. */
+  /** Ctrl+Z in the last acted app, where that app allows undo. Never
+   *  clears a user pause: perform() refuses while paused. */
   async undo(): Promise<CuReceipt> {
     const app = this.lastDone?.app ?? '';
     const probe: CuAction = { kind: 'key', app, label: 'Undo (Ctrl+Z)', keys: ['ctrl', 'z'] };
