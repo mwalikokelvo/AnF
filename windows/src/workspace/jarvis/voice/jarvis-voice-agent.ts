@@ -88,6 +88,7 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
+import { temperatureUnitReply } from './kevo-temperature-unit';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
 import { CAPTURE_ADD_PREFIX, captureCard, completeCaptureCard, removeCaptureCard, reopenCaptureCard } from './kevo-capture-inbox';
@@ -107,8 +108,9 @@ import {
   lapStopwatch,
   stopwatchStatus,
 } from './kevo-stopwatch';
-import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
+import { answerCalendarPosition, answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
+import { answerMoonPhase } from './kevo-moon-phase';
 import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
@@ -1195,6 +1197,10 @@ export class JarvisVoiceAgent {
       if (reply) return { handled: true, actionName: 'time_in_place', speechReply: reply, status: 'success', verified: true };
       return { handled: true, actionName: 'time_in_place', speechReply: `I do not know the time zone for ${placeName(tzPlace)} yet.`, status: 'failure', verified: false, reason: 'UNKNOWN_PLACE' };
     }
+    const calendarPosition = answerCalendarPosition(lower, () => new Date(this.now()));
+    if (calendarPosition) {
+      return { handled: true, actionName: 'calendar_position', speechReply: calendarPosition.speechReply, status: calendarPosition.verified ? 'success' : 'failure', verified: calendarPosition.verified };
+    }
     // Days-until / date math ("how many days until Christmas?", "what day is it in 10 days?").
     // This sits before the clock/calendar block below: "what day is it in 10 days" contains
     // "what day is", which tell_date would otherwise answer with today's date.
@@ -1213,6 +1219,10 @@ export class JarvisVoiceAgent {
     if (dateInDaysMatch) {
       return { handled: true, actionName: 'date_in_days', speechReply: dateInDays(Number(dateInDaysMatch[1])), status: 'success', verified: true };
     }
+    // Explicit local lunar phase estimate, before weather or model fallback.
+    const moonPhase = answerMoonPhase(lower, () => this.now());
+    if (moonPhase) return { handled: true, actionName: 'moon_phase', ...moonPhase };
+
     // Sunrise and sunset (Open-Meteo daily, no key): "when does the sun set today", "what time is sunrise".
     // Before the clock below: its "what time" match would otherwise answer "what time is sunset" with the time here.
     // Same weather switch and "Which city?" follow-up as weather.
@@ -1525,6 +1535,13 @@ export class JarvisVoiceAgent {
       }
       const ok = res.kind === 'inserted';
       return { handled: true, actionName: 'insert_in_note', speechReply: formatNoteInsertReply(res), status: ok ? 'success' : 'failure', verified: ok };
+    }
+
+    // Temperature unit by voice ("use Fahrenheit"): the stored choice
+    // wins over the device-language default in main.ts useFahrenheit.
+    const unitReply = temperatureUnitReply(text, typeof navigator !== 'undefined' ? navigator.language : undefined, !!this.context.dryRun);
+    if (unitReply) {
+      return { handled: true, actionName: 'temperature_unit', speechReply: unitReply, status: 'success', verified: true };
     }
 
     // Fast path for shopping / grocery list

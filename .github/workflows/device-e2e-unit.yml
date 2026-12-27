@@ -1,0 +1,40 @@
+name: Device E2E harness (unit)
+
+# Fake-ADB unit tests only: no emulator, no APK, no device, no artifacts.
+# Path-filtered to the harness itself so it never drags the Android build
+# along, and deliberately not part of android.yml's paths. Harness green
+# here is not app green; a real evidence bundle is what proves a device.
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/app-qa/device_e2e.py'
+      - 'scripts/app-qa/test_device_e2e.py'
+      - 'scripts/app-qa/device-tasks.json'
+      - '.github/workflows/device-e2e-unit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/app-qa/device_e2e.py'
+      - 'scripts/app-qa/test_device_e2e.py'
+      - 'scripts/app-qa/device-tasks.json'
+      - '.github/workflows/device-e2e-unit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: device-e2e-unit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate the named tasks (touches no device)
+        run: python3 scripts/app-qa/device_e2e.py validate
+      - name: Fake-ADB unit tests
+        run: python3 -m unittest discover -s scripts/app-qa -p 'test_device_e2e.py' -v
