@@ -135,6 +135,7 @@ export function createSelfHostPanel(
   /* --- install planner --- */
   const tierSel = h('select', { 'aria-label': 'Hardware tier' },
     ...HARDWARE_TIERS.map((t) => h('option', { value: t.id, text: `${t.name} — ${t.ramGb}GB RAM, ~${t.idleWatts}W idle` }))) as HTMLSelectElement;
+  tierSel.value = 'mini-pc'; // trio-capable default; smaller tiers warn honestly
   const rateIn = num('Electricity rate per kWh', '0.20', '0.01');
   const hardwareIn = num('Hardware cost you would pay', '150');
   const subIn = num('Current cloud subscription per month', '9.99', '0.01');
