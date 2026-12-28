@@ -3,6 +3,10 @@
 // integrations land here too in a later stage.
 
 import "./settings.css";
+import "../workspace/form-ux.css";
+import { installFormUx } from "../workspace/form-ux";
+
+installFormUx();
 import { Bridge, onEvent, type HookStatus } from "../core/bridge";
 import { DEFAULT_SETTINGS, type Settings } from "../core/state";
 import { h, clear } from "../views/dom";
@@ -199,6 +203,7 @@ function apiSection(hasKey: boolean, provider: "claude" | "openai" | "gemini" = 
 
   const field = h("input", {
     type: "password",
+    "aria-label": `${provider} API key`,
     placeholder: hasKey ? "••••••••••••  (stored)" : placeholder,
     style: "flex:1 1 auto;min-width:0",
     autocomplete: "off",
@@ -373,6 +378,7 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
     for (const field of def.fields) {
       const input = h("input", {
         type: field.secret ? "password" : "text",
+        "aria-label": field.label,
         placeholder: present[field.key] ? "••••••••  (stored)" : field.placeholder,
         autocomplete: "off",
         spellcheck: "false",
@@ -429,7 +435,7 @@ function generalSection(): HTMLElement {
   });
 
   const autoClose = h("input", {
-    type: "number", min: "3", max: "120", step: "1",
+    type: "number", "aria-label": "Auto-close seconds", min: "3", max: "120", step: "1",
     value: String(Math.round(settings.autoCloseInterval)),
     style: "width:72px",
   }) as HTMLInputElement;
@@ -439,7 +445,7 @@ function generalSection(): HTMLElement {
     void save();
   });
 
-  const screen = h("select", {}) as HTMLSelectElement;
+  const screen = h("select", { "aria-label": "Island lives on" }) as HTMLSelectElement;
   screen.append(
     h("option", { value: "primary", text: "Main display" }),
     h("option", { value: "cursor", text: "Display under the cursor" }),
@@ -450,7 +456,7 @@ function generalSection(): HTMLElement {
     void save();
   });
 
-  const hearing = h("select", {}) as HTMLSelectElement;
+  const hearing = h("select", { "aria-label": "Hearing" }) as HTMLSelectElement;
   hearing.append(
     h("option", { value: "pc", text: "On this PC (recommended)" }),
     h("option", { value: "browser", text: "Browser (old)" }),
@@ -463,6 +469,7 @@ function generalSection(): HTMLElement {
 
   const modelFolderInput = h("input", {
     type: "text",
+    "aria-label": "Model folder",
     value: settings.modelFolder ?? "",
     placeholder: "Default (local-ai/models)",
     style: "flex: 1; min-width: 200px; padding: 4px 8px;",
@@ -510,7 +517,7 @@ function generalSection(): HTMLElement {
     h("div", { class: "row" },
       h("label", { text: "Kevo voice pack" }),
       (() => {
-        const sel = h("select", {}) as HTMLSelectElement;
+        const sel = h("select", { "aria-label": "Kevo voice pack" }) as HTMLSelectElement;
         for (const v of JARVIS_VOICE_PACK) {
           sel.append(h("option", { value: v.id, text: v.name }));
         }
@@ -621,7 +628,7 @@ function tiersSection(hasKey: boolean): HTMLElement {
     body.append(h("div", { class: "row" }, ack,
       h("span", { class: "hint", text: `I understand the Tier ${tier} privacy labels above. Cloud stays off for this tier until ticked.` })));
   }
-  const keyField = h("input", { type: "password", placeholder: hasKey ? "••••••••••••  (stored)" : "Your FreeLLMAPI key", autocomplete: "off", spellcheck: "false", style: "flex:1 1 auto;min-width:0" }) as HTMLInputElement;
+  const keyField = h("input", { type: "password", "aria-label": "Cloud key", placeholder: hasKey ? "••••••••••••  (stored)" : "Your FreeLLMAPI key", autocomplete: "off", spellcheck: "false", style: "flex:1 1 auto;min-width:0" }) as HTMLInputElement;
   const saveKey = h("button", { class: "primary", text: "Save key" });
   const clearKey = h("button", { class: "danger", text: "Remove key" });
   saveKey.addEventListener("click", async () => {
