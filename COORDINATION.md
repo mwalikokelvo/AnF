@@ -3463,3 +3463,14 @@ deleting deployments, storage, or data; messages to other people.
 - Research: Existing timer list; Alexa "what timers are running". Local only.
 - Interview: none — read-only.
 - Real example/taste: short reply "Pasta timer has 4 minutes left. Tea timer has 2 minutes left."
+
+
+## Proposed by Grok research Dec 27 2026 (queue empty — waiting for claim)
+
+### Spoken current day of the week
+- Outcome: Replies with the weekday name from the system clock.
+- Pass/fail: On a known date it matches the weekday; no write.
+- Research: Existing tell_time and date commands; no day-of-week only form. Local only. Alexa/Siri common query.
+- Interview: none — read-only.
+- Real example/taste: short reply "Today is Sunday, sir."
+
