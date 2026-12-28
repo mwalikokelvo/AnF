@@ -23,6 +23,7 @@ import {newSyncId,toWire,fromWire,syncFailureKind,utf8Prefix,restoreEitherHost,t
 import {androidBuildStamp,androidVersion,androidVersionLabel} from './app-version';
 import {pickAndroidRelease,resolveBuildIdentity,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
 import {decryptPack,encryptPack} from '../../windows/src/workspace/encrypted-pack';
+import '../../windows/src/always-forever-sans.css';
 import './style.css';
 import '../../windows/src/workspace/anf-design.css';
 import '../../windows/src/workspace/anf-color.css';

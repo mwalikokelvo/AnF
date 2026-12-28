@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         String path=u.getPath();if(path==null||path.contains("..")||path.contains("\\"))return blocked();
         if(path.startsWith("/podcast-file/")){String name=path.substring("/podcast-file/".length());if(!name.matches("[0-9]{1,16}\\.mp3"))return blocked();java.io.File file=new java.io.File(new java.io.File(getCacheDir(),"podcasts"),name);if(!file.isFile())return blocked();try{return new WebResourceResponse("audio/mpeg","",new java.io.FileInputStream(file));}catch(IOException e){return blocked();}}
         if(path.equals("/"))path="/index.html";
-        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".html")?"text/html":"application/octet-stream";
+        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".woff2")?"font/woff2":path.endsWith(".html")?"text/html":"application/octet-stream";
         try{return new WebResourceResponse(mime,"UTF-8",getAssets().open("web"+path));}catch(IOException e){return blocked();}
       }
     });

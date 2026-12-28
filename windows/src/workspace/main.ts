@@ -31,6 +31,7 @@ import {createVirtualList,debounce} from './virtual-list';
 import {createLazyViewRegistry} from './lazy-views';
 import {neuralSpeechEnabled,neuralSpeechToggleAvailable,setNeuralSpeechEnabled} from './neural-speech';
 import {clipText,type ReadingState} from './reader-data';
+import '../always-forever-sans.css';
 import './workspace.css';
 import './anf-design.css';
 import './anf-color.css';
