@@ -177,7 +177,8 @@ public class MainActivity extends Activity {
           try{String resolved=getContentResolver().getType(uri);if(resolved!=null)mime=resolved;}catch(Exception ignored){}
           safeName=safeName+extensionForMime(mime);
         }
-        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSharedDocument && window.coucouSharedDocument("+JSONObject.quote(safeName)+","+JSONObject.quote(base64)+")",null);});
+        final String deliverName=safeName;
+        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSharedDocument && window.coucouSharedDocument("+JSONObject.quote(deliverName)+","+JSONObject.quote(base64)+")",null);});
       }catch(Exception e){
         if(e instanceof IOException&&"too large".equals(e.getMessage())){
           notice("That shared file is over the 20 MB share limit. Open AnF and choose it from Documents instead (up to 50 MB, 200 MB for audio).");
