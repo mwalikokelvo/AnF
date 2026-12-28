@@ -887,7 +887,7 @@ async function main() {
     feedbackSection(),
     h("div", {
       class: "hint",
-      text: "No telemetry. Network requests only go to the services you configure yourself.",
+      text: "No telemetry and no analytics. Network requests go to the services you configure yourself, plus AnF's automatic update check to GitHub on launch and every 6 hours, and built-in lookups (weather, lyrics, music) when you use those features.",
     }),
   );
 
