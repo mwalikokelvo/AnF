@@ -119,13 +119,13 @@ export function decideVisionRoute(input: {
   providerTier: 'A' | 'B' | null;
 }): RouteVerdict {
   if (input.localVisionCapable) {
-    return { route: 'local-vision', label: 'Looked at on this device (local vision). Nothing left the device.' };
+    return { route: 'local-vision', label: 'Route chosen: local vision on this device. This decision alone looked at nothing and nothing left the device.' };
   }
   if (input.cloudGrant && input.providerTier === 'A') {
-    return { route: 'tier-a-cloud', label: 'Sent to your Tier A (private-ok, no-training) provider under your explicit cloud grant for this session.' };
+    return { route: 'tier-a-cloud', label: 'Route chosen: your Tier A (private-ok, no-training) provider, under your explicit cloud grant for this session. This decision alone sent nothing.' };
   }
   if (input.cloudGrant && input.providerTier === 'B' && input.sensitivity === 'public-image') {
-    return { route: 'tier-b-cloud-public', label: 'Public image sent under your explicit cloud grant. A private screen would never take this route.' };
+    return { route: 'tier-b-cloud-public', label: 'Route chosen: Tier B cloud for a public image, under your explicit cloud grant. This decision alone sent nothing. A private screen would never take this route.' };
   }
   if (input.localOcrCapable) {
     const why = input.providerTier === 'B' && input.sensitivity === 'private-screen'

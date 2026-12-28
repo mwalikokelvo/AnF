@@ -103,6 +103,12 @@ export interface MeterView {
   label: string;
 }
 
+/** The stored meter only counts if it belongs to the current ISO week.
+ *  A previous week's meter is never shown or exported as this week's. */
+export function currentWeek(meter: WeekMeter | null, now: Date = new Date()): WeekMeter | null {
+  return meter && meter.weekKey === isoWeekKey(now) ? meter : null;
+}
+
 export function meterView(weekListeningSec: number, budgetMinWeek: number): MeterView {
   const usedMin = Math.round((weekListeningSec / 60) * 10) / 10;
   const percent = budgetMinWeek > 0
@@ -148,15 +154,21 @@ function clock(atSec: number): string {
   return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
 
-export function renderReceipt(s: SessionState, week: WeekMeter | null): string {
+export function renderReceipt(
+  s: SessionState, week: WeekMeter | null, now: Date = new Date(),
+): string {
   const sum = summarize(s);
+  const current = currentWeek(week, now);
   const meter = meterView(
-    (week?.listeningSec ?? 0) + s.listeningSec, s.budgetMinWeek);
+    (current?.listeningSec ?? 0) + s.listeningSec, s.budgetMinWeek);
   const out: string[] = [
     'SESSION RECEIPT — local only',
     `Started: ${s.startedAt}`,
     `Listening this session: ${Math.round(s.listeningSec / 60 * 10) / 10} min`,
     `Week meter: ${meter.label}`,
+    ...(week && !current
+      ? [`(Stored meter was for ${week.weekKey}, a previous week — not counted above; this week starts fresh.)`]
+      : []),
     '',
     'Summary (extractive — no model ran, lines below are verbatim):',
     `- ${sum.lineCount} lines (typed ${sum.bySource.typed}, voice ${sum.bySource.voice}, action ${sum.bySource.action}, note ${sum.bySource.note})`,
@@ -192,11 +204,19 @@ export interface ReceiptStore {
   removeItem(k: string): void;
 }
 
-const SESSION_KEY = 'anf.session-receipt.v1';
-const WEEK_KEY = 'anf.session-receipt.week.v1';
+export const SESSION_KEY = 'anf.session-receipt.v1';
+export const WEEK_KEY = 'anf.session-receipt.week.v1';
 
-export function saveSession(store: ReceiptStore, s: SessionState): void {
-  store.setItem(SESSION_KEY, JSON.stringify(s));
+/**
+ * Persist committed state only. The interim (unsubmitted) line is never
+ * serialized, so an unrelated save — e.g. editing the weekly budget —
+ * cannot persist a raw draft the user never added. Returns true only
+ * when the write read back identical; throws propagate to the caller.
+ */
+export function saveSession(store: ReceiptStore, s: SessionState): boolean {
+  const raw = JSON.stringify({ ...s, interim: '' });
+  store.setItem(SESSION_KEY, raw);
+  return store.getItem(SESSION_KEY) === raw;
 }
 
 export function loadSession(store: ReceiptStore, nowIso: string): SessionState {
@@ -221,8 +241,11 @@ export function loadSession(store: ReceiptStore, nowIso: string): SessionState {
   } catch { return emptySession(nowIso); }
 }
 
-export function saveWeek(store: ReceiptStore, w: WeekMeter): void {
-  store.setItem(WEEK_KEY, JSON.stringify(w));
+/** Returns true only when the week meter read back identical. */
+export function saveWeek(store: ReceiptStore, w: WeekMeter): boolean {
+  const raw = JSON.stringify(w);
+  store.setItem(WEEK_KEY, raw);
+  return store.getItem(WEEK_KEY) === raw;
 }
 
 export function loadWeek(store: ReceiptStore): WeekMeter | null {
@@ -239,6 +262,8 @@ export function loadWeek(store: ReceiptStore): WeekMeter | null {
   } catch { return null; }
 }
 
-export function deleteSession(store: ReceiptStore): void {
+/** Returns true only when the stored transcript is verifiably gone. */
+export function deleteSession(store: ReceiptStore): boolean {
   store.removeItem(SESSION_KEY);
+  return store.getItem(SESSION_KEY) == null;
 }

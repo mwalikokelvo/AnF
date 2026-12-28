@@ -38,6 +38,17 @@ export interface ModelStats {
   volume: number; // signed-tetra sum, m^3 (parts may overlap)
 }
 
+export const MIN_SCALE = 0.1;
+export const MAX_SCALE = 5;
+export const MAX_DIMENSION_M = 50;
+export const MAX_COORDINATE = 1e6;
+export function clampScale(v: number | undefined, fallback = 1): number {
+  if (v === undefined || !Number.isFinite(v)) return fallback;
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, v));
+}
+const finite = (v: number, fallback = 0): number =>
+  Number.isFinite(v) ? Math.min(MAX_COORDINATE, Math.max(-MAX_COORDINATE, v)) : fallback;
+
 export const HONEST_LABEL =
   'Procedural generation: geometry is computed locally from your command ' +
   'parameters. This is not AI mesh generation and nothing leaves the device.';
@@ -135,10 +146,11 @@ export function cylinderPart(name: string, mat: Material,
     const a0 = (i / segments) * Math.PI * 2, a1 = ((i + 1) / segments) * Math.PI * 2;
     const p = (r: number, a: number, y: number): Vec3 =>
       [cx + r * Math.cos(a), y, cz + r * Math.sin(a)];
-    g.quad(p(rBottom, a0, y0), p(rBottom, a1, y0), p(rTop, a1, y1), p(rTop, a0, y1));
+    // Winding counter-clockwise seen from outside (normals point out).
+    g.quad(p(rBottom, a0, y0), p(rTop, a0, y1), p(rTop, a1, y1), p(rBottom, a1, y0));
     if (capped) {
-      if (rTop > 0.0001) g.tri([cx, y1, cz], p(rTop, a0, y1), p(rTop, a1, y1));
-      if (rBottom > 0.0001) g.tri([cx, y0, cz], p(rBottom, a1, y0), p(rBottom, a0, y0));
+      if (rTop > 0.0001) g.tri([cx, y1, cz], p(rTop, a1, y1), p(rTop, a0, y1));
+      if (rBottom > 0.0001) g.tri([cx, y0, cz], p(rBottom, a0, y0), p(rBottom, a1, y0));
     }
   }
   return g.part(name, mat);
@@ -153,9 +165,9 @@ export function spherePart(name: string, mat: Material,
       cz + r * Math.sin(theta) * Math.sin(phi)];
   };
   for (let j = 0; j < rings; j++) for (let i = 0; i < seg; i++) {
-    if (j === 0) g.tri(pt(i, 0), pt(i, 1), pt(i + 1, 1));
-    else if (j === rings - 1) g.tri(pt(i, j), pt(i, j + 1), pt(i + 1, j));
-    else g.quad(pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j));
+    if (j === 0) g.tri(pt(i, 0), pt(i + 1, 1), pt(i, 1));
+    else if (j === rings - 1) g.tri(pt(i, j), pt(i + 1, j), pt(i, j + 1));
+    else g.quad(pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1));
   }
   return g.part(name, mat);
 }
@@ -170,7 +182,7 @@ export function torusPart(name: string, mat: Material,
     return [cx + rr * Math.cos(a), cy + tubeR * Math.sin(b), cz + rr * Math.sin(a)];
   };
   for (let i = 0; i < seg; i++) for (let j = 0; j < tubeSeg; j++) {
-    g.quad(pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1));
+    g.quad(pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j));
   }
   return g.part(name, mat);
 }
@@ -184,20 +196,80 @@ export function lathePart(name: string, mat: Material,
     return [cx + r * Math.cos(a), y, cz + r * Math.sin(a)];
   };
   for (let k = 0; k < profile.length - 1; k++) for (let i = 0; i < seg; i++) {
-    g.quad(pt(i, k), pt(i + 1, k), pt(i + 1, k + 1), pt(i, k + 1));
+    g.quad(pt(i, k), pt(i, k + 1), pt(i + 1, k + 1), pt(i + 1, k));
   }
   return g.part(name, mat);
 }
 
-/** Extrude a 2D polygon (x,y) along Z by depth, centred. */
+/** Signed area: positive = counter-clockwise. */
+export function polygonSignedArea(polygon: Array<[number, number]>): number {
+  let area = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    const [ax, ay] = polygon[i], [bx, by] = polygon[(i + 1) % polygon.length];
+    area += ax * by - bx * ay;
+  }
+  return area / 2;
+}
+
+/**
+ * Ear-clipping triangulation of a simple polygon (concave included —
+ * a fan from vertex 0 spills outside a star/concave outline). Returns
+ * index triples into the CCW-normalised polygon.
+ */
+export function triangulatePolygon(
+  input: Array<[number, number]>,
+): {polygon: Array<[number, number]>; triangles: Array<[number, number, number]>} {
+  // Drop consecutive duplicates (incl. a closing repeat): a zero-length
+  // edge stalls ear-clipping and leaves a silent hole in the cap.
+  const deduped = input.filter((p, i) =>
+    i === 0 || p[0] !== input[i - 1][0] || p[1] !== input[i - 1][1]);
+  if (deduped.length > 1) {
+    const [f, l] = [deduped[0], deduped[deduped.length - 1]];
+    if (f[0] === l[0] && f[1] === l[1]) deduped.pop();
+  }
+  const polygon = polygonSignedArea(deduped) < 0 ? [...deduped].reverse() : [...deduped];
+  const n = polygon.length;
+  const triangles: Array<[number, number, number]> = [];
+  if (n < 3) return {polygon, triangles};
+  const cross = (a: [number, number], b: [number, number], c: [number, number]) =>
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const inTri = (p: [number, number], a: [number, number], b: [number, number], c: [number, number]) =>
+    cross(a, b, p) >= -1e-12 && cross(b, c, p) >= -1e-12 && cross(c, a, p) >= -1e-12;
+  const idx = polygon.map((_, i) => i);
+  let guard = n * n * 4;
+  while (idx.length > 3 && guard-- > 0) {
+    let clipped = false;
+    for (let i = 0; i < idx.length; i++) {
+      const ia = idx[(i + idx.length - 1) % idx.length];
+      const ib = idx[i];
+      const ic = idx[(i + 1) % idx.length];
+      const a = polygon[ia], b = polygon[ib], c = polygon[ic];
+      if (cross(a, b, c) <= 1e-12) continue; // reflex or collinear: not an ear tip
+      const blocked = idx.some((j) => j !== ia && j !== ib && j !== ic &&
+        inTri(polygon[j], a, b, c));
+      if (blocked) continue;
+      triangles.push([ia, ib, ic]);
+      idx.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) break; // degenerate/self-intersecting: stop, never loop
+  }
+  if (idx.length === 3) triangles.push([idx[0], idx[1], idx[2]]);
+  return {polygon, triangles};
+}
+
+/** Extrude a 2D polygon (x,y) along Z by depth, centred. Concave
+ *  polygons get ear-clipped caps; winding is normalised CCW so caps
+ *  and walls face outward whichever way the points were given. */
 export function extrudePart(name: string, mat: Material,
-  polygon: Array<[number, number]>, depth: number, cy = 0): Part {
+  input: Array<[number, number]>, depth: number, cy = 0): Part {
   const g = new Geo();
   const z0 = -depth / 2, z1 = depth / 2;
+  const {polygon, triangles} = triangulatePolygon(input);
   const n = polygon.length;
-  // Fan caps (valid for star-shaped polygons such as a star outline).
-  for (let i = 1; i < n - 1; i++) {
-    const [ax, ay] = polygon[0], [bx, by] = polygon[i], [cx2, cy2] = polygon[i + 1];
+  for (const [ia, ib, ic] of triangles) {
+    const [ax, ay] = polygon[ia], [bx, by] = polygon[ib], [cx2, cy2] = polygon[ic];
     g.tri([ax, ay + cy, z1], [bx, by + cy, z1], [cx2, cy2 + cy, z1]);
     g.tri([ax, ay + cy, z0], [cx2, cy2 + cy, z0], [bx, by + cy, z0]);
   }
@@ -249,6 +321,7 @@ export interface BuildOptions {
   color?: string;
   materialName?: string;
   heightScale?: number; // multiplies overall height
+  heightM?: number; // absolute overall height in metres ("2 m tall")
   widthScale?: number;
   shelves?: number;
   legs?: number;
@@ -328,7 +401,12 @@ const BUILDERS: Record<string, Builder> = {
       const x = handle.positions[i], y = handle.positions[i + 1], z = handle.positions[i + 2];
       handle.positions[i] = r + 0.012 + (x - (r + 0.012));
       handle.positions[i + 1] = h / 2 + z;
-      handle.positions[i + 2] = y - h / 2;
+      handle.positions[i + 2] = -(y - h / 2);
+      // Proper rotation about X, (dy,dz) -> (dz,-dy): determinant +1,
+      // so winding and outward normals survive (a reflection flips both).
+      const ny = handle.normals[i + 1], nz = handle.normals[i + 2];
+      handle.normals[i + 1] = nz;
+      handle.normals[i + 2] = -ny;
     }
     return [
       lathePart('cup', mat, 0, 0,
@@ -423,10 +501,13 @@ export function buildModel(kind: string, options: BuildOptions = {}): Model3D {
   if (!builder) throw new Error(`Unknown model kind: ${kind}. Try: ${MODEL_KINDS.join(', ')}`);
   const parts = builder({
     ...options,
-    heightScale: options.heightScale ?? 1,
-    widthScale: options.widthScale ?? 1,
+    heightScale: clampScale(options.heightScale),
+    widthScale: clampScale(options.widthScale),
+    shelves: options.shelves === undefined || !Number.isFinite(options.shelves)
+      ? undefined : Math.max(1, Math.min(8, Math.floor(options.shelves))),
   });
-  return {name: kind, kind, parts, history: [`make a ${kind}`]};
+  const model: Model3D = {name: kind, kind, parts, history: [`make a ${kind}`]};
+  return options.heightM === undefined ? model : resizeToHeight(model, options.heightM);
 }
 
 // ---- transforms / edits --------------------------------------------------
@@ -434,10 +515,34 @@ export function cloneModel(m: Model3D): Model3D {
   return JSON.parse(JSON.stringify(m)) as Model3D;
 }
 export function scaleModel(m: Model3D, sx: number, sy: number, sz: number): Model3D {
+  sx = clampScale(sx); sy = clampScale(sy); sz = clampScale(sz);
+  const before = modelStats(m).size;
+  const shrink = Math.min(1,
+    ...[sx, sy, sz].map((f, i) => before[i] > 0
+      ? MAX_DIMENSION_M / (before[i] * f) : 1));
+  if (shrink < 1) { sx *= shrink; sy *= shrink; sz *= shrink; }
   const out = cloneModel(m);
   for (const p of out.parts) {
     for (let i = 0; i < p.positions.length; i += 3) {
       p.positions[i] *= sx; p.positions[i + 1] *= sy; p.positions[i + 2] *= sz;
+    }
+    recomputeNormals(p);
+  }
+  return out;
+}
+/** Resize so the model's overall height is exactly `metres` (absolute,
+ *  not a scale factor): "a 2 m tall lamp" is 2 m, whatever the default
+ *  lamp height was. Capped at MAX_DIMENSION_M; ground (min y) preserved. */
+export function resizeToHeight(model: Model3D, metres: number): Model3D {
+  const target = Number.isFinite(metres)
+    ? Math.min(MAX_DIMENSION_M, Math.max(0.001, metres)) : 0;
+  const stats = modelStats(model);
+  if (!target || !(stats.size[1] > 0)) return cloneModel(model);
+  const factor = target / stats.size[1];
+  const out = cloneModel(model);
+  for (const p of out.parts) {
+    for (let i = 1; i < p.positions.length; i += 3) {
+      p.positions[i] = stats.min[1] + (p.positions[i] - stats.min[1]) * factor;
     }
     recomputeNormals(p);
   }
@@ -480,8 +585,9 @@ export function modelStats(m: Model3D): ModelStats {
     faces += p.indices.length / 3;
     for (let i = 0; i < p.positions.length; i += 3) {
       for (let k = 0; k < 3; k++) {
-        min[k] = Math.min(min[k], p.positions[i + k]);
-        max[k] = Math.max(max[k], p.positions[i + k]);
+        if (!Number.isFinite(p.positions[i + k])) continue;
+        min[k] = Math.min(min[k], finite(p.positions[i + k]));
+        max[k] = Math.max(max[k], finite(p.positions[i + k]));
       }
     }
     for (let f = 0; f < p.indices.length; f += 3) {
@@ -493,13 +599,20 @@ export function modelStats(m: Model3D): ModelStats {
         + A[2] * (B[0] * C[1] - B[1] * C[0])) / 6;
     }
   }
-  return {parts: m.parts.length, vertices, faces, min, max,
-    size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
-    volume: Math.abs(volume)};
+  if (!vertices) {
+    return {parts: m.parts.length, vertices: 0, faces: 0,
+      min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0], volume: 0};
+  }
+  const fmin = min.map((v) => finite(v)) as Vec3;
+  const fmax = max.map((v) => finite(v)) as Vec3;
+  return {parts: m.parts.length, vertices, faces, min: fmin, max: fmax,
+    size: [0, 1, 2].map((k) => Math.max(0, finite(fmax[k] - fmin[k]))) as Vec3,
+    volume: finite(Math.abs(volume))};
 }
 
 export interface PrintCheck {
   verdict: 'ready' | 'check';
+  warnings: string[];
   notes: string[];
   manifoldParts: number;
   openParts: string[];
@@ -538,7 +651,47 @@ export function printCheck(m: Model3D): PrintCheck {
     if (open) openParts.push(p.name); else manifoldParts++;
   }
   const stats = modelStats(m);
-  const sizeMm = stats.size.map((s) => Math.round(s * 1000)) as Vec3;
+  const sizeMm = stats.size.map((s) => Math.round(finite(s) * 1000)) as Vec3;
+  const warnings: string[] = [];
+  if (!m.parts.length || stats.faces === 0) {
+    warnings.push('EMPTY MODEL: nothing to print — add or make an object first.');
+  }
+  if (m.parts.some((part) => part.name === 'ground')) {
+    warnings.push('GROUND SLAB INCLUDED: the scene ground would print as a slab — remove the ground part before printing.');
+  }
+  // Overlaps + floating, from part bounding boxes.
+  const boxes = m.parts.map((part) => {
+    const lo: Vec3 = [Infinity, Infinity, Infinity];
+    const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < part.positions.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        const v = part.positions[i + k];
+        if (!Number.isFinite(v)) continue;
+        lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v);
+      }
+    }
+    return {name: part.name, lo, hi};
+  }).filter((b) => Number.isFinite(b.lo[0]));
+  const overlaps: string[] = [];
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    const depth = [0, 1, 2].map((k) =>
+      Math.min(a.hi[k], b.hi[k]) - Math.max(a.lo[k], b.lo[k]));
+    if (depth.every((d) => d > 0.002)) overlaps.push(`${a.name} ∩ ${b.name}`);
+  }
+  if (overlaps.length) {
+    warnings.push(`OVERLAPPING PARTS (${overlaps.length} pair${overlaps.length > 1 ? 's' : ''}: ` +
+      `${overlaps.slice(0, 6).join(', ')}${overlaps.length > 6 ? ', …' : ''}) — ` +
+      'union them in the slicer; not print-ready as separate shells.');
+  }
+  const floating = boxes.filter((b) => b.name !== 'ground' && b.lo[1] > 0.005 &&
+    !boxes.some((o) => o !== b && Math.abs(o.hi[1] - b.lo[1]) < 0.01 &&
+      Math.min(o.hi[0], b.hi[0]) > Math.max(o.lo[0], b.lo[0]) &&
+      Math.min(o.hi[2], b.hi[2]) > Math.max(o.lo[2], b.lo[2])));
+  if (floating.length) {
+    warnings.push(`FLOATING PARTS (${floating.map((b) => b.name).slice(0, 6).join(', ')}) — ` +
+      'nothing supports them from below; they may fail or need supports.');
+  }
   if (openParts.length) {
     notes.push(`Open (non-manifold) parts: ${openParts.join(', ')} — a slicer may need repair.`);
   } else notes.push(`All ${manifoldParts} parts are closed (every edge shared by 2 faces).`);
@@ -548,10 +701,12 @@ export function printCheck(m: Model3D): PrintCheck {
     ? `${overhangFaces} downward overhang faces (${overhangPct}%) — supports may be needed.`
     : 'No steep downward overhangs found.');
   notes.push(`Size at 1 unit = 1 m: ${sizeMm.join(' × ')} mm — scale in your slicer to fit the bed.`);
-  notes.push('Parts may overlap each other; union them in the slicer if it asks. This check is not a slicer.');
+  notes.push('This check is not a slicer; bounding-box overlap/floating checks are approximate.');
   return {
-    verdict: openParts.length === 0 && degenerateFaces === 0 ? 'ready' : 'check',
-    notes, manifoldParts, openParts, degenerateFaces, overhangFaces, sizeMm,
+    verdict: warnings.length === 0 && openParts.length === 0 &&
+      degenerateFaces === 0 ? 'ready' : 'check',
+    warnings, notes: [...warnings, ...notes],
+    manifoldParts, openParts, degenerateFaces, overhangFaces, sizeMm,
   };
 }
 
@@ -563,7 +718,7 @@ export function composeScene(models: Model3D[], gap = 0.35): Model3D {
   const total = widths.reduce((s, w) => s + w, 0) + gap * Math.max(0, models.length - 1);
   const parts: Part[] = [
     boxPart('ground', material('fabric', 'cream'), 0, -0.025, 0,
-      total + 0.5, 0.05, Math.max(...depths, 0.6) + 0.5),
+      finite(total, 0) + 0.5, 0.05, Math.max(...depths.map((d) => finite(d)), 0.6) + 0.5),
   ];
   let x = 0;
   x = -total / 2;
@@ -605,7 +760,11 @@ function parseOptions(text: string): BuildOptions {
   const shelfMatch = text.match(/(\d+|one|two|three|four|five|six|seven|eight)\s+shelves/);
   if (shelfMatch) o.shelves = Number(shelfMatch[1]) || NUMBER_WORDS[shelfMatch[1]];
   const metres = text.match(/(\d+(?:\.\d+)?)\s*(m|metres?|meters?)\s+tall/);
-  if (metres) o.heightScale = Number(metres[1]); // builders are ~1 unit tall class
+  // Absolute height in metres, NOT a scale factor: a 2 m tall lamp
+  // (default 1.5 m) must end up 2 m, not 3 m.
+  if (metres) o.heightM = Number(metres[1]);
+  if (o.heightScale !== undefined) o.heightScale = clampScale(o.heightScale);
+  if (o.widthScale !== undefined) o.widthScale = clampScale(o.widthScale);
   return o;
 }
 const ADD_PARTS: Record<string, (m: Model3D, color?: string) => Part> = {
@@ -639,6 +798,51 @@ const ADD_PARTS: Record<string, (m: Model3D, color?: string) => Part> = {
   },
 };
 
+
+/** "chair:seat" -> {object:'chair', part:'seat'}; "seat" -> object ''. */
+function splitPartName(name: string): {object: string; part: string} {
+  const i = name.indexOf(':');
+  return i < 0 ? {object: '', part: name}
+    : {object: name.slice(0, i), part: name.slice(i + 1)};
+}
+/**
+ * Parts a command refers to, by object ("the lamp" in a scene), by part
+ * ("the seat", "the chair seat"), or exact name. Empty = no match.
+ */
+export function matchParts(m: Model3D, text: string): Part[] {
+  const words = text.replace(/-/g, ' ');
+  const has = (w: string) => w !== '' &&
+    new RegExp(`\\b${w.replace(/-/g, ' ')}\\b`).test(words);
+  const byObjectPart = m.parts.filter((part) => {
+    const {object, part: base} = splitPartName(part.name);
+    return object && has(object) && has(base.replace(/-\d+$/, ''));
+  });
+  if (byObjectPart.length) return byObjectPart;
+  const byPart = m.parts.filter((part) => {
+    const {part: base} = splitPartName(part.name);
+    return has(base) || has(base.replace(/-\d+$/, ''));
+  });
+  // A bare object word ("remove the chair") only counts when it is not
+  // also a part name in this model, to avoid eating part matches.
+  const byObject = m.parts.filter((part) => has(splitPartName(part.name).object));
+  if (byObject.length && !byPart.some((part) =>
+      splitPartName(part.name).object === '')) {
+    // Prefer object match when the named object exists in a scene and
+    // the part match is only inside that same object.
+    const objects = new Set(byObject.map((part) => splitPartName(part.name).object));
+    if ([...objects].some((o) => has(o)) &&
+        byPart.every((part) => objects.has(splitPartName(part.name).object)) &&
+        !byPart.some((part) => {
+          const {object, part: base} = splitPartName(part.name);
+          return object && has(base.replace(/-\d+$/, '')) &&
+            !MODEL_KINDS.includes(base.replace(/-\d+$/, ''));
+        })) {
+      return byObject;
+    }
+  }
+  return byPart;
+}
+
 /**
  * Run one plain-language command. Create: "make a red wooden chair",
  * "a tall lamp", "scene with table, chair and lamp". Edit the current
@@ -649,34 +853,61 @@ export function runCommand(current: Model3D | null, raw: string): CommandResult 
   const text = raw.toLowerCase().trim();
   if (!text) return {model: current ?? buildModel('chair'), message: 'Say what to make, e.g. "make a red chair".', changed: false};
 
-  const kindsFound = MODEL_KINDS.filter((k) => new RegExp(`\\b${k}s?\\b`).test(text))
+  const kindsRaw = MODEL_KINDS.filter((k) => new RegExp(`\\b${k}s?\\b`).test(text))
     .sort((a, b) => text.indexOf(a) - text.indexOf(b));
-  const wantsScene = /\bscene\b|\broom\b/.test(text) || kindsFound.length > 1;
-  if (wantsScene && kindsFound.length >= 2) {
-    const models = kindsFound.map((k) => buildModel(k, parseOptions(text)));
-    const scene = composeScene(models);
+  const kindsFound = [...new Set(kindsRaw)];
+  const mentions = kindsFound.reduce((n, k) =>
+    n + (text.match(new RegExp(`\\b${k}s?\\b`, 'g'))?.length ?? 0), 0);
+  const dedupeNote = mentions > kindsFound.length
+    ? ' (duplicate objects listed once)' : '';
+  const explicitScene = /\bscene\b|\broom\b/.test(text);
+  const explicitMake = /\b(make|build|create|generate)\b/.test(text);
+  const editVerb = /\b(taller|shorter|wider|narrower|bigger|smaller|recolou?r|paint|add|remove|delete)\b/.test(text)
+    || (current !== null && kindsFound.length === 0 &&
+      /\d+(?:\.\d+)?\s*(m|metres?|meters?)\s+tall/.test(text));
+  // Only an explicit scene command (or an explicit make with several
+  // objects, or several objects with nothing to preserve) rebuilds a
+  // scene. Edit commands never destroy the current model's edits.
+  const wantsScene = kindsFound.length >= 2 &&
+    (explicitScene || explicitMake || !current) && !editVerb;
+  if (wantsScene) {
+    const opts = parseOptions(text);
+    const models = kindsFound.map((k) => buildModel(k, {...opts, heightM: undefined}));
+    const composed = composeScene(models);
+    const scene = opts.heightM === undefined ? composed
+      : resizeToHeight(composed, opts.heightM);
     const stats = modelStats(scene);
     return {model: scene, changed: true,
-      message: `Scene composed: ${kindsFound.join(' + ')} — ${stats.parts} parts, ${stats.faces} faces. ${HONEST_LABEL}`};
+      message: `Scene composed: ${kindsFound.join(' + ')}${dedupeNote} — ${stats.parts} parts, ${stats.faces} faces. ${HONEST_LABEL}`};
   }
 
-  const isEdit = current !== null &&
-    /\b(taller|shorter|wider|narrower|bigger|smaller|recolou?r|paint|add|remove|delete)\b/.test(text) &&
-    !/\b(make|build|create|generate)\s+(a|an|the)?\s*(red |blue |green |gold |tall |wide |small |big )?(chair|table|lamp|bookshelf|mug|vase|house|tree|rocket|star|stool|sofa)\b/.test(text);
+  const isEdit = current !== null && editVerb &&
+    !(explicitMake && kindsFound.length === 1 && !/\b(add|remove|delete|recolou?r|paint)\b/.test(text));
 
   if (!isEdit && kindsFound.length === 1) {
     const model = buildModel(kindsFound[0], parseOptions(text));
     model.history = [raw];
     const stats = modelStats(model);
+    const metresMatch = text.match(/(\d+(?:\.\d+)?)\s*(m|metres?|meters?)\s+tall/);
+    const clampNote = metresMatch && Number(metresMatch[1]) > MAX_DIMENSION_M
+      ? ` Height capped at ${MAX_DIMENSION_M} m (asked ${metresMatch[1]} m).` : '';
     return {model, changed: true,
-      message: `Made a ${kindsFound[0]}: ${stats.parts} named parts (${model.parts.map((p) => p.name).join(', ')}), ${stats.vertices} vertices, ${stats.faces} faces, ${stats.size.map((s) => s.toFixed(2)).join(' × ')} m. ${HONEST_LABEL}`};
+      message: `Made a ${kindsFound[0]}:${clampNote} ${stats.parts} named parts (${model.parts.map((p) => p.name).join(', ')}), ${stats.vertices} vertices, ${stats.faces} faces, ${stats.size.map((s) => s.toFixed(2)).join(' × ')} m. ${HONEST_LABEL}`};
   }
 
   if (current) {
     let model = cloneModel(current);
     const color = findWord(text, Object.keys(COLORS));
     let message = '';
-    if (/\btaller\b/.test(text)) { model = scaleModel(model, 1, 1.25, 1); message = 'Made it 25% taller.'; }
+    const metresEdit = text.match(/(\d+(?:\.\d+)?)\s*(m|metres?|meters?)\s+tall/);
+    if (metresEdit && !/\b(add|remove|delete)\b/.test(text)) {
+      const asked = Number(metresEdit[1]);
+      model = resizeToHeight(model, asked);
+      message = asked > MAX_DIMENSION_M
+        ? `Made it ${MAX_DIMENSION_M} m tall (capped; asked ${asked} m).`
+        : `Made it ${asked} m tall.`;
+    }
+    else if (/\btaller\b/.test(text)) { model = scaleModel(model, 1, 1.25, 1); message = 'Made it 25% taller.'; }
     else if (/\bshorter\b/.test(text)) { model = scaleModel(model, 1, 0.8, 1); message = 'Made it 20% shorter.'; }
     else if (/\bwider\b/.test(text)) { model = scaleModel(model, 1.25, 1, 1.1); message = 'Made it wider.'; }
     else if (/\bnarrower\b/.test(text)) { model = scaleModel(model, 0.8, 1, 0.9); message = 'Made it narrower.'; }
@@ -685,44 +916,55 @@ export function runCommand(current: Model3D | null, raw: string): CommandResult 
     else if (/\b(recolou?r|paint)\b/.test(text) || (color && /\bmake it\b/.test(text))) {
       if (!color) return {model: current, changed: false,
         message: `Which colour? I know: ${Object.keys(COLORS).join(', ')}.`};
-      const partWord = model.parts.find((p) =>
-        text.includes(p.name.replace(/-\d+$/, '').replace(/-/g, ' ')) ||
-        text.includes(p.name.split('-')[0]));
-      const targets = partWord
-        ? model.parts.filter((p) => p.name.split('-')[0] === partWord.name.split('-')[0])
-        : model.parts;
+      const matched = matchParts(model, text);
+      const partWord = matched[0];
+      const targets = matched.length ? matched : model.parts;
       for (const p of targets) {
         p.material = {...p.material, color: [...COLORS[color]] as Vec3,
           name: `${color} ${p.material.name.replace(/^\w+ /, '')}`};
       }
       message = partWord
-        ? `Recoloured the ${partWord.name.split('-')[0]} ${color} (${targets.length} part${targets.length > 1 ? 's' : ''}).`
+        ? `Recoloured ${targets.map((p) => p.name).join(', ')} ${color}.`
         : `Recoloured the whole ${model.kind} ${color}.`;
     } else if (/\badd\b/.test(text)) {
       const addKind = findWord(text, Object.keys(ADD_PARTS));
       const sceneKind = kindsFound[0];
       if (addKind) {
+        const wasEmpty = model.parts.length === 0;
         model.parts.push(ADD_PARTS[addKind](model, color));
+        if (wasEmpty) model.kind = addKind;
         message = `Added a ${addKind} on top. Parts now: ${model.parts.map((p) => p.name).join(', ')}.`;
       } else if (sceneKind) {
-        const scene = composeScene([model, buildModel(sceneKind, parseOptions(text))]);
-        scene.history = [...model.history, raw];
-        const stats = modelStats(scene);
-        return {model: scene, changed: true,
-          message: `Added a ${sceneKind} beside it — scene of ${stats.parts} parts, ${stats.faces} faces.`};
+        // Preserve the existing model exactly (edits, names, ground);
+        // place the new object beside it, prefixed by its kind.
+        const added = buildModel(sceneKind, parseOptions(text));
+        const cur = modelStats(model);
+        const addStats = modelStats(added);
+        const dx = (cur.parts ? cur.max[0] + 0.35 - addStats.min[0] : -addStats.min[0]);
+        for (const part of added.parts) {
+          const moved = translatePart(part, dx, -addStats.min[1], 0);
+          moved.name = `${sceneKind}:${part.name}`;
+          model.parts.push(moved);
+        }
+        model.kind = 'scene';
+        model.name = 'scene';
+        model.history = [...current.history, raw];
+        const stats = modelStats(model);
+        return {model, changed: true,
+          message: `Added a ${sceneKind} beside it, keeping your existing edits — ${stats.parts} parts, ${stats.faces} faces.`};
       } else {
         return {model: current, changed: false,
           message: `Add what? Parts: ${Object.keys(ADD_PARTS).join(', ')} — or another object (${MODEL_KINDS.join(', ')}) to start a scene.`};
       }
     } else if (/\b(remove|delete)\b/.test(text)) {
-      const target = model.parts.find((p) =>
-        text.includes(p.name.replace(/-/g, ' ')) || text.includes(p.name.split('-')[0]));
-      if (!target) return {model: current, changed: false,
-        message: `Remove which part? Parts: ${model.parts.map((p) => p.name).join(', ')}.`};
-      const base = target.name.split('-')[0];
-      const before = model.parts.length;
-      model.parts = model.parts.filter((p) => p.name.split('-')[0] !== base);
-      message = `Removed ${before - model.parts.length} part(s) named ${base}.`;
+      const targets = matchParts(model, text);
+      if (!targets.length) return {model: current, changed: false,
+        message: `Remove which part or object? Parts: ${model.parts.map((p) => p.name).join(', ')}.`};
+      const names = new Set(targets.map((p) => p.name));
+      model.parts = model.parts.filter((p) => !names.has(p.name));
+      message = `Removed ${targets.length} part(s): ${[...names].join(', ')}.` +
+        (model.parts.length === 0
+          ? ' The model is now empty — make or add an object to continue.' : '');
     }
     if (message) {
       model.history = [...current.history, raw];
@@ -742,10 +984,10 @@ export function toOBJ(m: Model3D): string {
   for (const p of m.parts) {
     lines.push(`o ${p.name}`, `usemtl ${p.material.name.replace(/\s+/g, '_')}`);
     for (let i = 0; i < p.positions.length; i += 3) {
-      lines.push(`v ${p.positions[i].toFixed(6)} ${p.positions[i + 1].toFixed(6)} ${p.positions[i + 2].toFixed(6)}`);
+      lines.push(`v ${finite(p.positions[i]).toFixed(6)} ${finite(p.positions[i + 1]).toFixed(6)} ${finite(p.positions[i + 2]).toFixed(6)}`);
     }
     for (let i = 0; i < p.normals.length; i += 3) {
-      lines.push(`vn ${p.normals[i].toFixed(6)} ${p.normals[i + 1].toFixed(6)} ${p.normals[i + 2].toFixed(6)}`);
+      lines.push(`vn ${finite(p.normals[i]).toFixed(6)} ${finite(p.normals[i + 1]).toFixed(6)} ${finite(p.normals[i + 2]).toFixed(6)}`);
     }
     for (let f = 0; f < p.indices.length; f += 3) {
       const a = p.indices[f] + offset, b = p.indices[f + 1] + offset, c = p.indices[f + 2] + offset;
@@ -761,8 +1003,8 @@ export function toMTL(m: Model3D): string {
   const lines: string[] = [];
   for (const mat of seen.values()) {
     lines.push(`newmtl ${mat.name.replace(/\s+/g, '_')}`,
-      `Kd ${mat.color.map((c) => c.toFixed(4)).join(' ')}`,
-      `Ns ${Math.round((1 - mat.roughness) * 200)}`, '');
+      `Kd ${mat.color.map((c) => Math.min(1, Math.max(0, finite(c))).toFixed(4)).join(' ')}`,
+      `Ns ${Math.round((1 - Math.min(1, Math.max(0, finite(mat.roughness, 0.6)))) * 200)}`, '');
   }
   return lines.join('\n');
 }
@@ -792,6 +1034,8 @@ function base64(bytes: Uint8Array): string {
 /** glTF 2.0 JSON with one embedded buffer; optional turntable animation
  *  (root node rotates 360° over `turntableSeconds`). */
 export function toGLTF(m: Model3D, turntableSeconds = 0): string {
+  turntableSeconds = Number.isFinite(turntableSeconds)
+    ? Math.min(60, Math.max(0, turntableSeconds)) : 0;
   const chunks: Uint8Array[] = [];
   const bufferViews: unknown[] = [];
   const accessors: unknown[] = [];
@@ -815,30 +1059,33 @@ export function toGLTF(m: Model3D, turntableSeconds = 0): string {
       materials.push({
         name: p.material.name,
         pbrMetallicRoughness: {
-          baseColorFactor: [...p.material.color, 1],
-          metallicFactor: p.material.metallic,
-          roughnessFactor: p.material.roughness,
+          baseColorFactor: [...p.material.color.map((c) =>
+            Math.min(1, Math.max(0, finite(c)))), 1],
+          metallicFactor: Math.min(1, Math.max(0, finite(p.material.metallic))),
+          roughnessFactor: Math.min(1, Math.max(0, finite(p.material.roughness, 0.6))),
         },
       });
     }
-    const pos = new Float32Array(p.positions);
+    const pos = new Float32Array(p.positions.map((v) => finite(v)));
     const min: Vec3 = [Infinity, Infinity, Infinity];
     const max: Vec3 = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < p.positions.length; i += 3) {
       for (let k = 0; k < 3; k++) {
-        min[k] = Math.min(min[k], p.positions[i + k]);
-        max[k] = Math.max(max[k], p.positions[i + k]);
+        min[k] = Math.min(min[k], finite(p.positions[i + k]));
+        max[k] = Math.max(max[k], finite(p.positions[i + k]));
       }
     }
+    if (!p.positions.length) { min[0] = min[1] = min[2] = 0; max[0] = max[1] = max[2] = 0; }
     const posView = pushBuffer(pos);
     accessors.push({bufferView: posView, componentType: 5126,
       count: p.positions.length / 3, type: 'VEC3', min, max});
     const posAccessor = accessors.length - 1;
-    const normView = pushBuffer(new Float32Array(p.normals));
+    const normView = pushBuffer(new Float32Array(p.normals.map((v) => finite(v))));
     accessors.push({bufferView: normView, componentType: 5126,
       count: p.normals.length / 3, type: 'VEC3'});
     const normAccessor = accessors.length - 1;
-    const idxView = pushBuffer(new Uint32Array(p.indices));
+    const idxView = pushBuffer(new Uint32Array(p.indices.map((v) =>
+      Number.isFinite(v) ? Math.min(Math.max(0, Math.floor(v)), Math.max(0, p.positions.length / 3 - 1)) : 0)));
     accessors.push({bufferView: idxView, componentType: 5125,
       count: p.indices.length, type: 'SCALAR'});
     const idxAccessor = accessors.length - 1;
