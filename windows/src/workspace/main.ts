@@ -8,7 +8,7 @@ import {createMusicHub} from './music-hub';
 import {fetchOnlineLyrics} from './lyrics-provider';
 import {attachDesktopSpotube} from './spotube-desktop';
 import {backupTools} from './backup-tools';
-import {marketplacePanel,restoreTheme} from './addons';
+import {marketplacePanel,restoreTheme,restoreFont} from './addons';
 import {updatesPanel,startDesktopUpdatePopup} from './updates';
 import {startStuckSignal} from './stuck-signal';
 import {offlineModelsPanel} from './offline-models';
@@ -1119,6 +1119,7 @@ window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.c
   }});
 
 foldGuidance(panelHost);showView('home');
+void restoreTheme().then(()=>restoreFont()); // marketplace theme + font compose; font last
 startDesktopUpdatePopup(root); // launch + 6-hourly check; silent offline, never blocks use
 startStuckSignal(root); // on-device stuck counters; asks once, never sends anything
 renderSources();setBusy(true);cancel.disabled=true;

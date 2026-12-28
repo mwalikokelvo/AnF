@@ -4,7 +4,7 @@ import { appendReceipt, describePack, INSTALLABLE, createAddonHost } from '../sr
 
 describe('marketplace functioning honesty', () => {
   it('installable kinds are exactly the ones native stores', () => {
-    assert.deepEqual(INSTALLABLE, ['theme', 'variety', 'skill', 'connector', 'agent']);
+    assert.deepEqual(INSTALLABLE, ['theme', 'variety', 'font', 'skill', 'connector', 'agent']);
   });
   it('receipts append newest-first and cap', () => {
     let list = appendReceipt([], { action: 'install', id: 'a', name: 'A', at: 't1', detail: 'x' }, 2);
@@ -28,7 +28,7 @@ describe('marketplace functioning honesty', () => {
   });
 });
 
-import { validatePack, sanitizeThemeCss, parseEnabled, parseReceipts } from '../src/workspace/addons-core.js';
+import { validatePack, sanitizeThemeCss, sanitizeFontCss, fontFaceCss, parseEnabled, parseReceipts } from '../src/workspace/addons-core.js';
 
 describe('marketplace pelican hostile-review fixes', () => {
   it('invalid, mismatched or empty packs must not enable', () => {
@@ -44,6 +44,16 @@ describe('marketplace pelican hostile-review fixes', () => {
     assert.doesNotMatch(css, /@import|evil\.example|expression/);
     assert.match(css, /--bg:#111/);
     assert.equal(sanitizeThemeCss(':root{--bg:#181818}'), ':root{--bg:#181818}');
+  });
+  it('fonts keep only embedded WOFF2; themes cannot smuggle @font-face', () => {
+    const font = '@font-face{font-family:"Inter";src:url(data:font/woff2;base64,d09GMg==) format("woff2")}html{font-family:"Inter",sans-serif}';
+    assert.equal(sanitizeFontCss(font), font);
+    assert.doesNotMatch(sanitizeThemeCss(font), /@font-face|data:font/);
+    const evil = sanitizeFontCss('@import "https://evil.example/x.css";@font-face{src:url(https://evil.example/f.woff2)}a{background:url(https://evil.example/p.png)}');
+    assert.doesNotMatch(evil, /evil\.example|@import/);
+    assert.doesNotMatch(sanitizeFontCss('@font-face{src:url(data:image/png;base64,AAAA)}'), /data:image/);
+    assert.match(fontFaceCss(font + 'html{color:red}'), /^@font-face/);
+    assert.doesNotMatch(fontFaceCss(font + 'html{color:red}'), /color:red/);
   });
   it('corrupt saved state parses to empty, never crashes the panel', () => {
     assert.deepEqual(parseEnabled('not json'), []);
