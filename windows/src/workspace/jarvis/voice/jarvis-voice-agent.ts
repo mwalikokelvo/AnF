@@ -58,6 +58,7 @@ import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNex
 import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
 import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, isBareWhatsNext, nextReminder, formatNextReminderReply, type QueueVoiceResult } from './kevo-queue';
 import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
+import { stripMentionSuffix } from './voice-live-loop';
 import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
 import { parseLikedRequest } from "./kevo-liked";
 import { parseLastSongRequest } from "./kevo-last-song";
@@ -949,6 +950,11 @@ export class JarvisVoiceAgent {
 
   /** Carries out a request and remembers what was said, so "say that again" repeats any kind of answer. */
   async processVoiceInput(spokenText: string, onPart?: (text: string) => void): Promise<ActionResult> {
+    // The desk's mention suffix ('("this" = Notes)') is context for the
+    // AI, not command text: strip it before any deterministic parsing
+    // or splitting, and carry the label separately to the AI query.
+    const { text: strippedText, mention } = stripMentionSuffix(spokenText);
+    spokenText = strippedText;
     // Before normalizing or splitting, isolate any private command and its
     // entire tail. A capture's text must not reach ordinary dispatch.
     const privateTurn = captureInboxTurn(spokenText);
@@ -968,7 +974,7 @@ export class JarvisVoiceAgent {
       const results: ActionResult[] = [];
       const asked = this.generation;
       for (const request of requests) {
-        results.push(await this.handleOne(request));
+        results.push(await this.handleOne(request, undefined, mention));
         // Stop pressed during one part: do not go on to open, play or write the next.
         if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
       }
@@ -988,7 +994,7 @@ export class JarvisVoiceAgent {
     } else if (privateTurn) {
       result = this.handleCaptureTurn(privateTurn.capture);
     } else {
-      result = await this.handleOne(requests[0] ?? '', onPart);
+      result = await this.handleOne(requests[0] ?? '', onPart, mention);
     }
     if (result.speechReply && result.actionName !== 'repeat') this.lastSpoken = result.speechReply;
     return result;
@@ -1076,9 +1082,9 @@ export class JarvisVoiceAgent {
     };
   }
 
-  private async handleOne(text: string, onPart?: (text: string) => void): Promise<ActionResult> {
+  private async handleOne(text: string, onPart?: (text: string) => void, mention = ''): Promise<ActionResult> {
     this.pruneFollowUpState();
-    const result = await this.handle(text, onPart);
+    const result = await this.handle(text, onPart, mention);
     // Stopped while it was being worked out: whatever was said after Stop owns the follow-up state now.
     if (result.actionName === 'abandoned') return result;
     const short = text.replace(/[.!?]+$/, '').trim();
@@ -1126,7 +1132,7 @@ export class JarvisVoiceAgent {
     }
   }
 
-  private async handle(spokenText: string, onPart?: (text: string) => void): Promise<ActionResult> {
+  private async handle(spokenText: string, onPart?: (text: string) => void, mention = ''): Promise<ActionResult> {
     let text = spokenText.trim();
     if (!text) {
       return { handled: false, actionName: 'none', speechReply: 'I am listening, sir.' };
@@ -2977,14 +2983,15 @@ export class JarvisVoiceAgent {
           pendingApproval: () => this.getPendingApproval(),
           recordUndo: (label: string, reverse: () => void | Promise<void>) => this.undoStack.record(label, reverse),
         };
-        let aiResult = await this.context.askAI(text, { history: session, onPart: holding(), answerOnly, ...approvalDoors });
+        const aiQuery = mention ? `${text} ("this" = ${mention})` : text;
+        let aiResult = await this.context.askAI(aiQuery, { history: session, onPart: holding(), answerOnly, ...approvalDoors });
         let aiAnswer = typeof aiResult === 'string' ? aiResult : (aiResult?.text ?? '');
         let aiAction = (typeof aiResult === 'object' && aiResult?.actionName) ? aiResult.actionName : 'ai_conversation';
         if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
         // The same answer as last time means the model is stuck on the history, not answering: ask once more afresh.
         if (previous && squash(aiAnswer) === previous) {
           // Retry without context, but never erase saved memory.
-          aiResult = await this.context.askAI(text, { history: [], onPart: holding(), answerOnly, ...approvalDoors });
+          aiResult = await this.context.askAI(aiQuery, { history: [], onPart: holding(), answerOnly, ...approvalDoors });
           aiAnswer = typeof aiResult === 'string' ? aiResult : (aiResult?.text ?? '');
           aiAction = (typeof aiResult === 'object' && aiResult?.actionName) ? aiResult.actionName : 'ai_conversation';
           if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
