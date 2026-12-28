@@ -1360,6 +1360,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   if(isEmbed){
    if(document.hidden||studioLayout.classList.contains('drawer-collapsed')||!drawerArt.offsetParent){report('YouTube player is hidden — open the Music tab to play.');return;}
    const ytFrame=drawerArt.querySelector('iframe.music-drawer-yt') as HTMLIFrameElement;
+   if(!ytFrame){report('YouTube player is not ready — open the Music tab to play.');return;}
+   if(!ytFrame.getAttribute('src')){ytFrame.onload=()=>ytFrame.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'anf-yt',channel:'widget'}),'https://www.youtube-nocookie.com');ytFrame.src=source;}
+   ytFrame.hidden=false;drawerArtImg.hidden=true;drawerArtFallback.style.display='none';
    sendYouTubeCommand(ytFrame,'playVideo');
    setPlaybackState('playing');
    if('mediaSession' in navigator)navigator.mediaSession.playbackState='playing';
@@ -1674,10 +1677,10 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
     drawerArt.style.position='relative';
     drawerArt.append(ytFrame);
    }
-   studioLayout.classList.add('yt-embed-active'); studioLayout.classList.remove('drawer-collapsed'); const ytRect=drawerArt.getBoundingClientRect(); if(play&&drawerArt.offsetParent&&(ytRect.bottom<0||ytRect.top>window.innerHeight))drawerArt.scrollIntoView({block:'center'}); ytFrame.src=play&&!document.hidden&&drawerArt.offsetParent?source:source.replace('autoplay=1','autoplay=0');
+   studioLayout.classList.add('yt-embed-active'); studioLayout.classList.remove('drawer-collapsed'); const ytRect=drawerArt.getBoundingClientRect(); if(play&&drawerArt.offsetParent&&(ytRect.bottom<0||ytRect.top>window.innerHeight))drawerArt.scrollIntoView({block:'center'}); /* No YouTube load before the play tap: a restored or paused embed stays unloaded (no iframe src, no network to YouTube) until resume() loads it. */ const loadEmbed=play&&!document.hidden&&!!drawerArt.offsetParent; if(loadEmbed){if(ytFrame.getAttribute('src')!==source)ytFrame.src=source;}else{ytFrame.removeAttribute('src');}
    ytFrame.onload=()=>ytFrame.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'anf-yt',channel:'widget'}),'https://www.youtube-nocookie.com');
-   ytFrame.hidden=false;
-   drawerArtImg.hidden=true;
+   ytFrame.hidden=!loadEmbed;
+   drawerArtImg.hidden=loadEmbed;
    drawerArtFallback.style.display='none';
    studioLayout.classList.remove('drawer-collapsed');
   }else{
