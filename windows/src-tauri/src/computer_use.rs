@@ -36,7 +36,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
+#[cfg(windows)]
+use tauri::Emitter;
 
 /// (receipt prefix, newly bound identity, granted window rect) from
 /// verifying the foreground window against a grant before acting.
@@ -62,6 +64,7 @@ static AUTO_APPROVE_UNKNOWN: AtomicBool = AtomicBool::new(false);
 static USER_PAUSED: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 /// Epoch-ms until which input is presumed ours (SendInput echo).
+#[cfg(windows)]
 static SYNTHETIC_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static PERFORM_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Held across guard+dispatch in perform, and taken by revoke/stop/
@@ -69,9 +72,11 @@ static PERFORM_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// generation check denies) or waits until dispatch has finished.
 static DISPATCH_LOCK: Mutex<()> = Mutex::new(());
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+#[cfg(windows)]
 static WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
 static APP_HANDLE: Mutex<Option<AppHandle>> = Mutex::new(None);
 
+#[cfg(windows)]
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -180,6 +185,7 @@ fn revoke_all() {
     persist();
 }
 
+#[cfg(windows)]
 fn emit(event: &str) {
     if let Some(handle) = lock(&APP_HANDLE).as_ref() {
         let _ = handle.emit(event, ());
@@ -422,6 +428,7 @@ pub fn validate(
 /// Does this foreground window satisfy the grant? Bound grants match on
 /// process identity; unbound grants may bind only to a window whose
 /// process or title names the granted app. Our own window never counts.
+#[cfg(any(windows, test))]
 pub fn foreground_matches(
     grant: &Grant,
     fg_process: &str,
@@ -513,6 +520,7 @@ pub fn point_in_rect(x: f64, y: f64, rect: (i32, i32, i32, i32)) -> bool {
         && px < rect.2 as i64 && py < rect.3 as i64
 }
 
+#[cfg(any(windows, test))]
 pub fn point_in_virtual_screen(x: f64, y: f64, vx: i32, vy: i32, vw: i32, vh: i32) -> bool {
     if !x.is_finite() || !y.is_finite() || vw <= 0 || vh <= 0 {
         return false;
@@ -983,11 +991,9 @@ mod native {
     pub struct Foreground {
         pub process: String,
         pub title: String,
-        /// GetWindowRect of the window, (left, top, right, bottom).
-        pub rect: Option<(i32, i32, i32, i32)>,
     }
     pub fn foreground() -> Foreground {
-        Foreground { process: String::new(), title: String::new(), rect: None }
+        Foreground { process: String::new(), title: String::new() }
     }
     pub fn cursor() -> Option<(f64, f64)> {
         None
