@@ -1087,6 +1087,13 @@ describe('Kevo tool-schema pruning', () => {
     assert.equal(needsBroaderTools({ text: 'I can\u2019t do that.' }), true);
   });
 
+  it('general why/explain questions do not select define_word', () => {
+    const sel = selectKevoTools('Why does ice float on water? Explain it simply.');
+    assert.ok(!sel.names.includes('define_word'),
+      `ice query must not select define_word (got ${sel.names.join(',')})`);
+    assert.ok(selectKevoTools('what does serendipity mean').names.includes('define_word'));
+  });
+
   it('held-out paraphrases keep their tools', () => {
     const heldOut: [string, string][] = [
       ['wake me at six tomorrow', 'set_alarm'],
