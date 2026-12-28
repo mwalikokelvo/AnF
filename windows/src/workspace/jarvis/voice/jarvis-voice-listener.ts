@@ -223,7 +223,6 @@ export class JarvisVoiceListener {
     this.setAwakeUntil(Date.now() + this.followUpMs);
   }
 
-  getMuted(): boolean { return this.muted; }
 
   /** Send whatever phrase is buffered right now (hold-to-talk release). */
   flushHeard(): void {
