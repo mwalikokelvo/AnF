@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
           if(path.endsWith(".ogg")){
             // Bundled chant audio: real mime + Range so WebView can seek
             // and report duration instead of octet-stream guesses.
-            byte[] data;try(InputStream in=getAssets().open("web"+path)){data=in.readAllBytes();}
+            byte[] data;try(InputStream in=getAssets().open("web"+path)){ByteArrayOutputStream buf=new ByteArrayOutputStream();byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))>=0)buf.write(chunk,0,n);data=buf.toByteArray();}
             Map<String,String> headers=new HashMap<>();headers.put("Accept-Ranges","bytes");
             String range=r.getRequestHeaders().get("Range");
             if(range!=null&&range.startsWith("bytes=")){
