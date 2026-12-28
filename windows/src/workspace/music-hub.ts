@@ -1,4 +1,5 @@
 import {h,svg} from '../views/dom';
+import {loadHiddenSongs,saveHiddenSongs,hideSong,unhideSong,isHidden} from '../../../shared/domain/hidden-songs';
 import {createVirtualList,debounce} from './virtual-list';
 import {AbLoopEngine} from './ab-loop';
 import {SponsorBlockEngine,fetchSponsorBlockSegments,sponsorBlockVideoId} from './media/sponsorblock';
@@ -1320,9 +1321,18 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }
  }
 
+ function syncPositionState(){
+  // Seamless-playback slice: lock-screen/OS position bar. Honest bounds:
+  // only when duration is real; position clamped; rate from the element.
+  if(!current||!('mediaSession' in navigator)||typeof navigator.mediaSession.setPositionState!=='function')return;
+  const dur=duration();
+  if(!Number.isFinite(dur)||dur<=0)return;
+  try{navigator.mediaSession.setPositionState({duration:dur,playbackRate:audio.playbackRate||1,position:Math.min(dur,Math.max(0,audio.currentTime||0))});}catch{/* Optional OS surface. */}
+ }
  function metadata(){
   if(!current||!('mediaSession' in navigator))return;
   navigator.mediaSession.metadata=new MediaMetadata({title:current.title,artist:current.artist,album:current.album,artwork:cover?[{src:cover,type:current.cover?current.cover.type:'image/png'}]:[]});
+  syncPositionState();
   for(const [action,fn] of Object.entries({
    play:()=>void run(resume),
    pause,
@@ -1466,7 +1476,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  function nextPlayableId(automatic=false){
   if(!current)return undefined;
   const id=nextTrack(queue,current.id,prefs.repeat,automatic);
-  return id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>isClipOnlyTrack(tracks.find(x=>x.id===candidate)??{}),1):undefined;
+  const hiddenNow=loadHiddenSongs(localStorage);
+  return id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>isClipOnlyTrack(tracks.find(x=>x.id===candidate)??{})||isHidden(hiddenNow,candidate,Date.now()),1):undefined;
  }
 
  /** Resolve the next track and warm it in the standby element while the current track still plays. Stale results are dropped after the await: the epoch check catches a track change (select() bumps it), and the nextPlayableId(true) re-check catches any other change to what plays next. */
@@ -1856,6 +1867,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   let coListened:Set<string>|undefined;const favoriteSet=new Set(prefs.favorites);
   if(smart.withText){const seed=tracks.find(t=>t.title.toLocaleLowerCase().includes(smart.withText!.toLocaleLowerCase()));coListened=seed?coListenedIds(seed.id,prefs.historyEvents,prefs.namedQueues):new Set();}
   const base = localMix<AudioTrack>(tracks,mix === 'completed' || mix === 'inprogress' ? 'all' : mix,prefs.favorites,prefs.recent);
+  const hiddenNow=loadHiddenSongs(localStorage);
   return base.filter((t:AudioTrack)=>{
    if(mix==='completed' || mix==='inprogress'){
     const pos=listening.positions[t.id]||0;
@@ -1864,6 +1876,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
     if(mix==='completed' && pct!==100)return false;
     if(mix==='inprogress' && (pct<=0 || pct>=100))return false;
    }
+   if(isHidden(hiddenNow,t.id,Date.now()))return false;
    const kind=t.kind||'music';
    if(tab==='audiobooks'&&kind!=='audiobook')return false;
    if(tab==='music'&&kind!=='music')return false;
@@ -3737,6 +3750,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     updateChips();
    }
   }
+  syncPositionState();
   sample();
   if(audio.currentTime){
    pending=audio.currentTime;
@@ -3846,6 +3860,29 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   /** Kevo's "how many liked songs do I have": the playable Liked mix count, as playLikedMix counts it. */
   getLikedCount: (): number => tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t)).length,
+  /** Kevo's "hide this song for a month": persisted expiry, removed from queue, playback advances. Storage refusal is reported, never faked. */
+  setCurrentTrackHidden: (hidden: boolean, days: number): { ok: boolean; changed: boolean; count: number; title?: string; until?: number; saved?: boolean } => {
+    const now = Date.now();
+    const list = loadHiddenSongs(localStorage, now);
+    if (!current) return { ok: false, changed: false, count: list.length };
+    const was = isHidden(list, current.id, now);
+    if (was === hidden) return { ok: true, changed: false, count: list.length, title: current.title, saved: true };
+    const next = hidden ? hideSong(list, current.id, current.title, now, days) : unhideSong(list, current.id);
+    const saved = saveHiddenSongs(localStorage, next);
+    if (!saved) return { ok: true, changed: false, count: list.length, title: current.title, saved: false };
+    if (hidden) {
+      const hidId = current.id;
+      queue = queue.filter((id) => id !== hidId);
+      prefs.originalQueue = prefs.originalQueue.filter((id) => id !== hidId);
+      save(); render();
+      // Advance off the hidden song; if nothing playable remains, stop honestly.
+      if (playbackState === 'playing' || playbackState === 'buffering') void run(async () => { const before = current; await step(1); if (current === before) stop(); });
+      else { pause(); }
+    } else { render(); }
+    const entry = next.find((x) => x.id === current!.id);
+    return { ok: true, changed: true, count: next.length, title: current.title, until: entry?.until, saved: true };
+  },
+  getHiddenCount: (): number => loadHiddenSongs(localStorage).length,
   /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
   seekRelative: (seconds: number): boolean => {
    const to = seekTarget(audio.currentTime || 0, seconds, duration());
