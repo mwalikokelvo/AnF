@@ -44,7 +44,7 @@ describe('Always Forever Sans house type', () => {
     assert.match(css, /--font-house:"Always Forever Sans",system-ui/);
     assert.match(css, /--font-display:"Always Forever Sans Display"/);
     assert.match(css, /--font-mono:"Cascadia Mono"/);
-    for (const p of SURFACES.slice(1, 11)) {
+    for (const p of [...SURFACES.slice(1, 10), 'docs/site.css']) {
       assert.match(read(p), /Always Forever Sans/, p);
     }
   });
