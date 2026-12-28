@@ -79,7 +79,12 @@ function freshAgent(): JarvisVoiceAgent {
           messages,
           tools,
           tool_choice: 'auto',
-          temperature: 0.3,
+          // Deterministic gate: sampling at 0.3 made pass/fail a coin
+          // flip near the 95% threshold (owner session 10/11 one run,
+          // green on sibling PRs the same hour). Greedy + fixed seed
+          // measures the routing, not the dice. Thresholds unchanged.
+          temperature: 0,
+          seed: 42,
           chat_template_kwargs: { enable_thinking: false },
         }),
       });

@@ -13,7 +13,7 @@ import { Agent } from 'undici';
 import { JarvisVoiceAgent, type ActionResult } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { clearJarvisHistory } from '../src/workspace/jarvis/voice/jarvis-memory';
 import {
-  getOpenAITools,
+  selectKevoTools,
   getKevoSystemPrompt,
   getKevoMemoryPrompt,
   executeKevoToolCalls,
@@ -139,7 +139,7 @@ function kevoMessages(query: string, history: { role: string; text: string }[], 
 }
 
 /** The request body local_ai.rs reply_tools sends for kevo_ask. */
-function kevoRequest(messages: unknown[], maxTokens: number) {
+function kevoRequest(messages: unknown[], maxTokens: number, query = '') {
   return JSON.stringify({
     model: 'coucou-local',
     messages,
@@ -147,7 +147,11 @@ function kevoRequest(messages: unknown[], maxTokens: number) {
     temperature: 0.3,
     chat_template_kwargs: { enable_thinking: false },
     stream: true,
-    tools: getOpenAITools(),
+    // Production prunes tools per request (main.ts kevoPrompt ->
+    // selectKevoTools); the full registry here was look-alike bait the
+    // model never sees live — it called define_word for a science
+    // question and the lookups-off notice replaced the answer.
+    tools: selectKevoTools(query).tools,
     tool_choice: 'auto',
   });
 }
@@ -192,7 +196,7 @@ function createBenchmarkAgent(memoryStore: Map<string, string>): {
             headersTimeout: GATE_FETCH_TIMEOUT_MS,
             bodyTimeout: GATE_FETCH_TIMEOUT_MS,
           }),
-          body: kevoRequest(messages, 160),
+          body: kevoRequest(messages, 160, query),
         });
         if (!resp.ok) throw new Error(`Server returned ${resp.status}`);
         let fullText = '';

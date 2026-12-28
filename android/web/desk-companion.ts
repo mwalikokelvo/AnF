@@ -10,6 +10,7 @@
  */
 
 import { h } from '../../windows/src/views/dom';
+import { pickLocalWebVoice, speakSentence } from './phone-brain';
 
 function getNativeAndroid(): any {
   if (typeof window !== 'undefined' && (window as any).AnFAndroid) return (window as any).AnFAndroid;
@@ -40,7 +41,7 @@ export interface DeskCompanionOptions {
 
 const STATE_MESSAGES: Record<DeskCompanionState, string> = {
   off: 'Kevo is offline',
-  idle: 'Say “Kevo” or hold to talk',
+  idle: 'Hold to talk',
   listening: 'Listening…',
   thinking: 'Thinking…',
   speaking: 'Speaking…',
@@ -425,61 +426,59 @@ export class DeskCompanionView {
     try { getNativeAndroid()?.haptic?.(); } catch {}
   }
 
-  /** Speak using Android native speech or Web Speech API in standalone mode */
+  /**
+   * Speak a fast-path reply only on a verified local voice, and show
+   * Speaking only when speech was actually queued. Native: speakSentence
+   * (installed non-network voice or refusal). Preview: a Web Speech voice
+   * reported as a local service. Otherwise the reply stays text-only —
+   * never the default/network voice, never a fake Speaking state.
+   */
   speakLocal(text: string): void {
-    // A new utterance replaces the old one: drop its safety timer so it cannot fire mid-speech later.
     if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
-    this.setState('speaking', text);
-    this.setLevel(0.75);
-    const native = getNativeAndroid();
-    if (native?.speak) {
-      native.speak(text);
+    const refused = () => {
+      this.setState('idle', text + ' (Not read aloud: no verified offline voice is available.)');
+      this.setLevel(0);
+    };
+    const armIdleTimer = () => {
       this.speakLocalTimer = setTimeout(() => {
-        if (this.state === 'speaking') {
-          this.setState('idle');
-          this.setLevel(0);
-        }
+        if (this.state === 'speaking') { this.setState('idle'); this.setLevel(0); }
       }, Math.max(1200, text.length * 60));
-    } else if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis) {
+    };
+    if (getNativeAndroid()) {
+      const outcome = speakSentence(text);
+      if (!outcome.spoken) { refused(); return; }
+      this.setState('speaking', text);
+      this.setLevel(0.75);
+      armIdleTimer();
+      return;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis) {
+      let chosen = '';
+      try { chosen = localStorage.getItem('anf-reader-voice') || ''; } catch { /* preview */ }
+      const voice = pickLocalWebVoice(
+        window.speechSynthesis.getVoices?.(), chosen,
+        (typeof navigator !== 'undefined' && navigator.language) || '');
+      if (!voice) { refused(); return; }
       try {
         const u = new SpeechSynthesisUtterance(text);
-        u.onend = () => {
+        u.voice = voice as SpeechSynthesisVoice;
+        u.lang = voice.lang;
+        const done = () => {
           if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
-          if (this.state === 'speaking') {
-            this.setState('idle');
-            this.setLevel(0);
-          }
+          if (this.state === 'speaking') { this.setState('idle'); this.setLevel(0); }
         };
-        // Without this, an utterance that errors or wedges leaves the companion on "Speaking…" forever.
-        u.onerror = () => {
-          if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
-          if (this.state === 'speaking') {
-            this.setState('idle');
-            this.setLevel(0);
-          }
-        };
+        u.onend = done;
+        u.onerror = done;
+        this.setState('speaking', text);
+        this.setLevel(0.75);
         window.speechSynthesis.speak(u);
-        // Same safety reset as the native branch: a voice that never reports back still returns to idle.
-        // (Assigned after speak: an utterance that ends synchronously still arms it, and the callback
-        // only acts while still speaking, so it is a harmless no-op in that case.)
-        this.speakLocalTimer = setTimeout(() => {
-          if (this.state === 'speaking') {
-            this.setState('idle');
-            this.setLevel(0);
-          }
-        }, Math.max(1200, text.length * 60));
-      } catch {
-        this.setState('idle');
-        this.setLevel(0);
-      }
-    } else {
-      this.speakLocalTimer = setTimeout(() => {
-        if (this.state === 'speaking') {
-          this.setState('idle');
-          this.setLevel(0);
-        }
-      }, 1200);
+        // Safety reset if the voice never reports back; a synchronous end
+        // above already returned to idle, so this then no-ops.
+        if (this.state === 'speaking') armIdleTimer();
+      } catch { refused(); }
+      return;
     }
+    refused();
   }
 
   /** Stop speaking on local phone */
@@ -543,7 +542,7 @@ export function processLocalPhoneVoiceCommand(
   if (capture) {
     const text = capture[1].trim();
     actions?.captureNote?.(text);
-    return say(`Note captured: ${text}`, 'capture_note');
+    return say(`Capturing note: ${text}`, 'capture_note');
   }
 
   // Time and date only when actually asked — never as a fallback.
