@@ -9,13 +9,42 @@ export interface InstallReceipt { id:string; name:string; version:string; type:A
 export interface MarketplaceReceipt { action:'install'|'enable'|'disable'|'remove'|'apply'|'clear'; id:string; name:string; version?:string; sha256?:string; at:string; detail:string }
 /** Append a receipt, newest first, capped; pure so tests can prove it. */
 export function appendReceipt(list:MarketplaceReceipt[],r:MarketplaceReceipt,cap=100):MarketplaceReceipt[]{return [r,...list].slice(0,cap);}
+/** Why a declarative pack must not be enabled, or null when it is sound. Pure. */
+export function validatePack(kind:AddonKind,body:string):string|null{
+  let o:any; try{o=JSON.parse(body);}catch{return 'Pack is not valid JSON — not enabled.';}
+  if(!o||typeof o!=='object'||o.kind!==kind)return 'Pack kind mismatch — not enabled.';
+  if((kind==='skill'||kind==='agent')&&!String(o.instructions||'').trim())
+    return 'Pack has no instructions — not enabled.';
+  if(kind==='connector'&&!String(o.endpointTemplate||'').trim())
+    return 'Pack has no endpoint template — not enabled.';
+  return null;
+}
 /** Declarative pack truth check for display; native side re-checks before storing. */
 export function describePack(kind:AddonKind,body:string):string{
-  try{const o=JSON.parse(body);if(o.kind!==kind)return 'Pack kind mismatch — not enabled.';
-    if(kind==='skill'||kind==='agent')return String(o.instructions||'No instructions in pack.');
-    if(kind==='connector')return `Endpoint template: ${o.endpointTemplate||'missing'} · auth: ${o.auth||'unspecified'} · ${o.notes||''}`;
-  }catch{return 'Pack is not valid JSON — not enabled.';}
+  const bad=validatePack(kind,body); if(bad)return bad;
+  const o=JSON.parse(body);
+  if(kind==='skill'||kind==='agent')return String(o.instructions);
+  if(kind==='connector')return `Endpoint template: ${o.endpointTemplate} · auth: ${o.auth||'unspecified'} · ${o.notes||''}`;
   return '';
+}
+/** Theme CSS must never fetch: strip @import and every url(...) before it is applied. Pure. */
+export function sanitizeThemeCss(css:string):string{
+  return css
+    .replace(/@import[^;}]*(;|(?=\})|$)/gi,'')
+    .replace(/url\(\s*(?:'[^']*'|"[^"]*"|[^)]*)\)/gi,'none')
+    .replace(/expression\([^)]*\)/gi,'none');
+}
+/** Saved enabled-ids, tolerant of corrupt storage: only strings survive. Pure. */
+export function parseEnabled(raw:string|null):string[]{
+  try{const v=JSON.parse(raw||'[]');return Array.isArray(v)?v.filter(x=>typeof x==='string'):[];}
+  catch{return [];}
+}
+/** Saved receipts, tolerant of corrupt storage: only well-shaped rows survive. Pure. */
+export function parseReceipts(raw:string|null):MarketplaceReceipt[]{
+  try{const v=JSON.parse(raw||'[]');if(!Array.isArray(v))return [];
+    return v.filter(r=>r&&typeof r==='object'&&typeof r.action==='string'&&typeof r.id==='string'
+      &&typeof r.name==='string'&&typeof r.at==='string'&&typeof r.detail==='string');}
+  catch{return [];}
 }
 export interface AddonManifest {
   id: string;
@@ -180,13 +209,10 @@ export function createAddonHost(call: Call): AddonHost {
     },
 
     async installAddon(manifest: AddonManifest, packageBlob: Blob): Promise<void> {
+      if (!manifest.sha256) throw new Error(`Refusing to install ${manifest.id}: no checksum, no trust.`);
       const bytes = new Uint8Array(await packageBlob.arrayBuffer());
-      if (manifest.sha256) {
-        const ok = await this.verifyIntegrity(bytes, manifest.sha256);
-        if (!ok) {
-          throw new Error(`Integrity verification failed for addon ${manifest.id}`);
-        }
-      }
+      const ok = await this.verifyIntegrity(bytes, manifest.sha256);
+      if (!ok) throw new Error(`Integrity verification failed for addon ${manifest.id}`);
       await call('addons_install', { id: manifest.id });
     },
 
@@ -247,7 +273,7 @@ export function createMarketplace(call: Call) {
     try { cssText = await call<string>('addons_read', { id }); } catch { /* not installed */ }
     if (!cssText && bundled?.css) cssText = bundled.css;
     if (!cssText) throw new Error(`Theme ${id} could not be loaded.`);
-    tag().textContent = cssText;
+    tag().textContent = sanitizeThemeCss(cssText);
     remember(id);
   }
 
@@ -283,16 +309,19 @@ export function createMarketplace(call: Call) {
     let filter: string = 'all';
     let query = '';
 
-    const loadJson = <T,>(key:string,fallback:T):T => { try { return JSON.parse(localStorage.getItem(key)||'') as T; } catch { return fallback; } };
     const saveJson = (key:string,value:unknown) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { notice.textContent='Storage unavailable — change not saved.'; } };
-    const enabled = () => new Set<string>(loadJson<string[]>('anf_marketplace_enabled', []));
-    const receipts = () => loadJson<MarketplaceReceipt[]>('anf_marketplace_receipts', []);
+    const stored = (k:string) => { try { return localStorage.getItem(k); } catch { return null; } };
+    const enabled = () => new Set<string>(parseEnabled(stored('anf_marketplace_enabled')));
+    const receipts = () => parseReceipts(stored('anf_marketplace_receipts'));
     const record = (r: Omit<MarketplaceReceipt,'at'>) => saveJson('anf_marketplace_receipts', appendReceipt(receipts(), {...r, at:new Date().toISOString()}));
 
+    let busy=false;
     const run = async (done: string, work: () => Promise<void>) => {
+      if(busy)return; busy=true;
       notice.textContent = 'Working…';
       try { await work(); notice.textContent = done; }
       catch (e) { notice.textContent = String(e).replace(/^Error: /, ''); }
+      finally { busy=false; }
       await draw();
     };
 
@@ -318,7 +347,7 @@ export function createMarketplace(call: Call) {
 
       const shown = store.filter(e =>
         (filter==='all' || e.type===filter) &&
-        (!query || `${e.name} ${e.description} ${e.author}`.toLowerCase().includes(query)));
+        (!query || `${e.name} ${e.description} ${e.author} ${e.type} ${e.id}`.toLowerCase().includes(query)));
 
       list.replaceChildren(...(shown.length ? shown.map(e => {
         const bundled = BUNDLED_SPICETIFY_THEMES.some(t=>t.id===e.id);
@@ -334,25 +363,37 @@ export function createMarketplace(call: Call) {
         } else if (!isInstalled) {
           actions.push(btn('Install', () => void run(`Installed ${e.name}.`, async () => {
             const r = await call<InstallReceipt>('addons_install', { id:e.id });
-            record({action:'install',id:e.id,name:e.name,version:r?.version||e.version,sha256:r?.sha256||e.sha256,
-              detail:`${r?.bytes??'?'} bytes, checksum verified and read back`});
+            const proven = !!r?.sha256 && typeof r.bytes==='number';
+            const mismatch = proven && !!e.sha256 && r.sha256.toLowerCase()!==e.sha256.toLowerCase();
+            record({action:'install',id:e.id,name:e.name,version:r?.version||e.version,sha256:r?.sha256,
+              detail: mismatch ? `${r.bytes} bytes, but native sha256 differs from the registry — verify before enabling`
+                : proven ? `${r.bytes} bytes, checksum verified and read back by native`
+                : 'native receipt incomplete — checksum not shown, not claimed verified'});
           }), true));
         } else {
           if (isCss) {
             actions.push(isActive
-              ? btn('Disable (default theme)', () => { clearTheme(); record({action:'disable',id:e.id,name:e.name,detail:'default theme restored'}); notice.textContent='Default theme restored.'; void draw(); })
+              ? btn('Disable (default theme)', () => { if(busy)return; clearTheme(); record({action:'disable',id:e.id,name:e.name,detail:'default theme restored'}); notice.textContent='Default theme restored.'; void draw(); })
               : btn('Enable', () => void run(`Enabled ${e.name}.`, async () => { await applyTheme(e.id); record({action:'enable',id:e.id,name:e.name,detail:'theme applied'}); }), true));
           } else {
             actions.push(isActive
-              ? btn('Disable', () => { const s=enabled(); s.delete(e.id); saveJson('anf_marketplace_enabled',[...s]); record({action:'disable',id:e.id,name:e.name,detail:'pack disabled on this device'}); void draw(); })
+              ? btn('Disable', () => { if(busy)return; const s=enabled(); s.delete(e.id); saveJson('anf_marketplace_enabled',[...s]); record({action:'disable',id:e.id,name:e.name,detail:'pack disabled on this device'}); void draw(); })
               : btn('Enable', () => void run(`Enabled ${e.name}.`, async () => {
                   const body = await call<string>('addons_read', { id:e.id });
+                  const bad = validatePack(e.type, body);
                   packText.set(e.id, describePack(e.type, body));
+                  if (bad) throw new Error(bad);
                   const s=enabled(); s.add(e.id); saveJson('anf_marketplace_enabled',[...s]);
                   record({action:'enable',id:e.id,name:e.name,detail:'declarative pack enabled; no code runs'});
                 }), true));
             if (isActive && !packText.has(e.id)) {
-              void call<string>('addons_read',{id:e.id}).then(b=>{packText.set(e.id,describePack(e.type,b)); void draw();}).catch(()=>{});
+              void call<string>('addons_read',{id:e.id}).then(b=>{
+                packText.set(e.id,describePack(e.type,b));
+                if (validatePack(e.type,b)) { const s=enabled(); s.delete(e.id);
+                  saveJson('anf_marketplace_enabled',[...s]);
+                  record({action:'disable',id:e.id,name:e.name,detail:'auto-disabled: pack failed validation'});
+                  notice.textContent=`${e.name} was enabled but its pack is invalid — disabled.`; }
+                void draw();}).catch(()=>{});
             }
           }
           if (!bundled) actions.push(btn('Remove', () => void run(`Removed ${e.name}.`, async () => {
@@ -394,10 +435,12 @@ export function createMarketplace(call: Call) {
     const exportBtn = h('button', { type:'button', text:'Export receipts', onclick: () => {
       const blob = new Blob([JSON.stringify(receipts(),null,2)],{type:'application/json'});
       const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='anf-marketplace-receipts.json'; a.click();
-      URL.revokeObjectURL(a.href); notice.textContent='Receipts exported.';
+      setTimeout(()=>URL.revokeObjectURL(a.href),1000); notice.textContent='Receipts exported.';
     }});
     const kinds = ['all','theme','variety','skill','connector','agent','plugin','companion-app'];
-    const filterRow = h('div',{class:'row'},...kinds.map(k=>h('button',{type:'button',text:k,onclick:()=>{filter=k;void draw();}})));
+    const filterRow = h('div',{class:'row'},...kinds.map(k=>h('button',{type:'button',text:k,'aria-pressed':k===filter?'true':'false',
+      onclick:(ev:Event)=>{filter=k;const row=(ev.currentTarget as HTMLElement).parentElement;
+        row?.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===k)));void draw();}})));
     const search = h('input',{type:'search',placeholder:'Search marketplace', 'aria-label':'Search marketplace',
       oninput:(ev:Event)=>{query=(ev.target as HTMLInputElement).value.trim().toLowerCase();void draw();}});
 
