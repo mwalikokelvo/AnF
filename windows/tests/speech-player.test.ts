@@ -202,7 +202,9 @@ describe('reader speech players', () => {
     const root = player.root as any;
     const info = root.children[0] as FakeEl;
     const preview = root.children[9] as any;
-    preview.onclick();
+    const clicks = preview.listeners.click;
+    assert.equal(clicks?.length, 1, 'preview button registers one click listener');
+    clicks[0]({});
     await sleep(50);
     assert.equal(info.textContent, 'Voice unavailable. Check installed speech data.');
   });
