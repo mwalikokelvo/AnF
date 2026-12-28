@@ -34,7 +34,14 @@ export type UpdateStep = {
   /** A further explicit tap, e.g. "Open installer" after a verified download. */
   next?: {label: string; run: () => Promise<string>};
 };
-export type UpdateCheckResult = {offer: UpdateOffer; update: () => Promise<UpdateStep>};
+export type UpdateProgress = {phase: string; done: number; total: number};
+export type UpdateCheckResult = {
+  offer: UpdateOffer;
+  /** One tap downloads in-app; report bytes through onProgress. */
+  update: (onProgress?: (p: UpdateProgress) => void) => Promise<UpdateStep>;
+  /** Pause the in-app download; what arrived is kept for Resume. */
+  pause?: () => Promise<void>;
+};
 export type UpdatePrefs = {skipped?: string; snoozedVersion?: string; snoozeUntil?: number};
 export type PrefsStorage = {getItem(key: string): string | null; setItem(key: string, value: string): void};
 
@@ -140,7 +147,7 @@ export async function runUpdateCheck(
 
 // ---- Android release pick (desktop picks in Rust, same contract) ----
 
-export type AndroidUpdate = {offer: UpdateOffer; assetUrl: string; pageUrl: string};
+export type AndroidUpdate = {offer: UpdateOffer; assetUrl: string; pageUrl: string; sizeBytes: number; digest: string};
 
 const strictTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?$/;
 
@@ -212,7 +219,7 @@ export function pickAndroidRelease(
     if (typeof asset.size !== 'number' || asset.size <= 0) continue;
     if (typeof asset.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(asset.digest)) continue;
     best = {
-      assetUrl, pageUrl,
+      assetUrl, pageUrl, sizeBytes: asset.size, digest: asset.digest.slice('sha256:'.length),
       offer: {
         current, latest: version, newer: true, sizeLabel: formatSize(asset.size),
         publishedAt: typeof release.published_at === 'string' ? release.published_at : null,
@@ -242,6 +249,10 @@ export function showUpdatePopup(
   const update = h('button', {type: 'button', class: 'primary', 'data-keep-enabled': true,
     text: offer.actionLabel ?? 'Update now'}) as HTMLButtonElement;
   const later = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Later'}) as HTMLButtonElement;
+  const bar = h('progress', {'aria-label': 'Update download progress', max: 100, value: 0, hidden: true,
+    style: 'width:100%;height:10px;margin:6px 0'}) as HTMLProgressElement;
+  const pause = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Pause', hidden: true}) as HTMLButtonElement;
+  pause.addEventListener('click', () => { void result.pause?.(); });
   const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip this version'}) as HTMLButtonElement;
   let busy = false, finished = false;
   const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey); };
@@ -255,12 +266,19 @@ export function showUpdatePopup(
     savePrefs({...loadPrefs(storage), skipped: offer.latest}, storage);
     close();
   });
-  const runStep = async (step: () => Promise<UpdateStep>, progress: string) => {
+  const runStep = async (step: (onProgress?: (p: UpdateProgress) => void) => Promise<UpdateStep>, progress: string) => {
     busy = true;
     update.disabled = later.disabled = skip.disabled = true;
+    pause.hidden = !result.pause;
     status.textContent = progress;
     try {
-      const done = await step();
+      const done = await step(p => {
+        if (p.total > 0) { bar.hidden = false; bar.value = Math.min(100, Math.floor(p.done / p.total * 100)); }
+        const pct = p.total > 0 ? Math.floor(p.done / p.total * 100) : 0;
+        status.textContent = p.phase === 'verifying'
+          ? 'Download complete. Verifying SHA-256 before anything is offered…'
+          : `Downloading in AnF… ${pct}% (${formatSize(p.done)} of ${formatSize(p.total)}). Pause keeps what arrived.`;
+      });
       status.textContent = done.message;
       guidance.textContent = done.guidance ?? '';
       guidance.hidden = !done.guidance;
@@ -278,10 +296,13 @@ export function showUpdatePopup(
       }
     } catch (error) {
       // Plain words, installer never offered: a checksum mismatch lands here.
+      // Paused/interrupted keeps the partial, so the same button resumes it.
       status.textContent = String(error).replace(/^Error:\s*/, '');
+      if (result.pause) update.textContent = offer.sizeLabel ? `Resume update (${offer.sizeLabel})` : 'Resume update';
       update.disabled = false;
     } finally {
       busy = false;
+      pause.hidden = true;
       later.disabled = skip.disabled = false;
     }
   };
@@ -292,8 +313,8 @@ export function showUpdatePopup(
       h('p', {class: 'update-popup-meta', text: meta}),
       // Release notes are untrusted text: rendered as text only, never as HTML.
       notes ? h('pre', {class: 'update-popup-notes', text: notes}) : null,
-      status, guidance,
-      h('div', {class: 'update-popup-actions'}, update, later, skip),
+      status, bar, guidance,
+      h('div', {class: 'update-popup-actions'}, update, pause, later, skip),
     ));
   document.addEventListener('keydown', onKey);
   root.append(backdrop);

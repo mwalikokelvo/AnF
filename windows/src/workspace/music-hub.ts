@@ -2403,14 +2403,14 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       h('div',{class:'music-episode-actions'},
        button(ep.playbackPosition>0&&!ep.played?'Resume ('+durationText(ep.playbackPosition)+')':ep.played?'Play again':'Play episode',()=>void run(()=>playPodcastEpisode(ep,f)),'play'),
        button(ep.played?'Mark unplayed':'Mark played',()=>void run(async()=>{markEpisodePlayed(ep.id,!ep.played);ep.played=!ep.played;render();})),
-       button(isDownloaded?'Delete download':ep.downloadStatus==='downloading'?'Downloading...':'Download offline',()=>void run(async()=>{
+       button(isDownloaded?'Delete download':ep.downloadStatus==='downloading'?'Downloading in AnF...':ep.downloadStatus==='error'?'Retry download':ep.enclosureLength?'Download offline ('+Math.round(ep.enclosureLength/1e6)+' MB)':'Download offline',()=>void run(async()=>{
         if(isDownloaded){
          await removeDownloadedPodcast(library,ep.id);
          ep.downloadStatus='none';
          await refresh();
          report('Deleted downloaded episode.');
         }else{
-         report('Downloading episode offline...');
+         report('Downloading episode inside AnF for offline listening...');
          await downloadPodcastEnclosure(library,ep,f.title);
          await refresh();
          report('Episode downloaded for offline listening.');
