@@ -3464,9 +3464,10 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   }
   if(more)content.append(button('Show more',()=>{libraryLimit+=80;render();}));
   if(!list.length){
-   content.append(h('p',{class:'music-empty',text:tab==='favorites'?'No liked tracks yet. Heart a track to add it here.':search.value.trim()?`No local tracks match "${search.value.trim()}". This search is local-only and there is no streaming catalog in this build — add local tracks, connect Spotube, or search online below.`:'No tracks here. Import audio files or add a podcast feed.'}));
-   if(tab==='music'&&search.value.trim()){
-    const q=search.value.trim();
+   const q=search.value.trim();
+   const localSmart=tab==='music'&&parseSmartQuery(q).hasRules;
+   content.append(h('p',{class:'music-empty',text:localSmart?'No local tracks match these smart rules.':tab==='favorites'?'No liked tracks yet. Heart a track to add it here.':q?`No local tracks match "${q}". This search is local-only and there is no streaming catalog in this build — add local tracks, connect Spotube, or search online below.`:'No tracks here. Import audio files or add a podcast feed.'}));
+   if(tab==='music'&&q&&!localSmart){
     content.append(
      button('Search online for "'+q+'" (Audius, YouTube, Global Catalogue)',()=>{
       tab='streaming';
@@ -3585,7 +3586,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      report(describeStreamError(err));
     });
    }else if(tab==='music'){
-    const smartQ=parseSmartQuery(q);const localMatches=smartQ.hasRules?visible():tracks.filter(t=>t.title.toLowerCase().includes(q.toLowerCase())||t.artist.toLowerCase().includes(q.toLowerCase()));
+    // Smart rules can include local track titles. No match is a local result, not an online query.
+    if(parseSmartQuery(q).hasRules){render();return;}
+    const localMatches=tracks.filter(t=>t.title.toLowerCase().includes(q.toLowerCase())||t.artist.toLowerCase().includes(q.toLowerCase()));
     if(localMatches.length===0){
      tab='streaming';
      streamingQuery=q;
@@ -3818,8 +3821,31 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   step,
   getCurrentTrack: () =>
     current && playbackState !== 'idle' && playbackState !== 'ended' && playbackState !== 'error'
-      ? { title: current.title, artist: current.artist, album: current.album, genre: current.genre }
+      ? {
+          title: current.title, artist: current.artist, album: current.album, genre: current.genre,
+          // A YouTube embed's position is not readable from here: omit it
+          // rather than report 0, so Kevo says so instead of inventing one.
+          ...(isYouTubeEmbedUrl(source) ? {} : { positionSec: audio.currentTime || 0 }),
+          ...(duration() > 0 ? { durationSec: duration() } : {}),
+          state: playbackState,
+          liked: prefs.favorites.includes(current.id),
+        }
       : null,
+  /** Kevo's "like this song" / "unlike this song": the same favorites list the heart button changes. */
+  setCurrentTrackLiked: (liked: boolean): { ok: boolean; liked: boolean; changed: boolean; count: number; title?: string } => {
+    const count = () => tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t)).length;
+    if (!current) return { ok: false, liked: false, changed: false, count: count() };
+    const was = prefs.favorites.includes(current.id);
+    if (was !== liked) {
+      prefs.favorites = liked ? [...prefs.favorites, current.id] : prefs.favorites.filter(id => id !== current!.id);
+      save();
+      paint();
+      render();
+    }
+    return { ok: true, liked, changed: was !== liked, count: count(), title: current.title };
+  },
+  /** Kevo's "how many liked songs do I have": the playable Liked mix count, as playLikedMix counts it. */
+  getLikedCount: (): number => tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t)).length,
   /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
   seekRelative: (seconds: number): boolean => {
    const to = seekTarget(audio.currentTime || 0, seconds, duration());
