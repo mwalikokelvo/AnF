@@ -35,6 +35,7 @@ import {createDesignReviewPanel} from './design-review-panel';
 import {createSelfHostPanel} from './self-host-panel';
 import {createSevenLayersPanel} from './seven-layers-panel';
 import {createStackDeskPanel} from './stack-desk-panel';
+import {createMigrationZeroBillPanel} from './migration-zero-bill-panel';
 import {createFreeLearningPanel} from './free-learning-panel';
 import {createBrowserPrivacyPanel} from './browser-privacy-panel';
 import {createMeshPresencePanel} from './mesh-presence-panel';
@@ -49,6 +50,8 @@ import {createGameArenaPanel} from './game-arena-panel';
 import {createWorkflowStudioPanel} from './workflow-studio-panel';
 import {createDriftGatesPanel} from './drift-gates-panel';
 import {createPavedPathsPanel} from './paved-paths-panel';
+import {createProcessFolderPanel} from './process-folder-panel';
+import {createFreshProbePanel} from './fresh-probe-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -767,6 +770,7 @@ export function createDashboard(a:Adapter){
     createSelfHostPanel((md)=>a.capture(md),a.notify),
     createSevenLayersPanel(),
     createStackDeskPanel(),
+    createMigrationZeroBillPanel(),
     createFreeLearningPanel(),
     createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
     createMeshPresencePanel((md)=>a.capture(md),a.notify),
@@ -783,6 +787,8 @@ export function createDashboard(a:Adapter){
     createWorkflowStudioPanel(),
     createDriftGatesPanel(a.notify),
     createPavedPathsPanel(a.notify),
+    createProcessFolderPanel(a.notify),
+    createFreshProbePanel(a.notify),
     taskDrawer
   );
 
