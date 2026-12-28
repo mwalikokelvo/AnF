@@ -15,7 +15,7 @@
  * Local only: parsing is deterministic, nothing is fetched or sent.
  */
 
-export interface Ingredient { raw: string; qty: number | null; unit: string; name: string }
+export interface Ingredient { raw: string; qty: number | null; qtyMax?: number | null; unit: string; name: string }
 export interface RecipeStep {
   text: string;
   timerSeconds: number | null;
@@ -52,6 +52,20 @@ export function parseQty(s: string): number | null {
 
 export function parseIngredient(line: string): Ingredient {
   const raw = line.replace(/^[-*•]\s*/, '').replace(/^\d+[.)]\s+/, '').trim();
+  const range = raw.match(/^(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z]+)?\s+(.*)$/);
+  if (range) {
+    const unit = (range[3] ?? '').toLowerCase();
+    const ok = UNITS.includes(unit);
+    return { raw, qty: parseQty(range[1]), qtyMax: parseQty(range[2]),
+      unit: ok ? unit : '', name: (ok ? range[4] : `${range[3] ?? ''} ${range[4]}`).trim() };
+  }
+  const uniMixed = raw.match(/^(\d+)\s*([½¼¾⅓⅔⅛])\s*([a-zA-Z]+)?\s+(.*)$/);
+  if (uniMixed) {
+    const unit = (uniMixed[3] ?? '').toLowerCase();
+    const ok = UNITS.includes(unit);
+    return { raw, qty: +uniMixed[1] + (FRACTIONS[uniMixed[2]] ?? 0),
+      unit: ok ? unit : '', name: (ok ? uniMixed[4] : `${uniMixed[3] ?? ''} ${uniMixed[4]}`).trim() };
+  }
   const m = raw.match(/^([\d]+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?|[½¼¾⅓⅔⅛])\s*([a-zA-Z]+)?\s+(.*)$/);
   if (m) {
     const unit = (m[2] ?? '').toLowerCase();
@@ -61,11 +75,17 @@ export function parseIngredient(line: string): Ingredient {
   return { raw, qty: null, unit: '', name: raw };
 }
 
+const SINGULAR: Record<string,string> = {cups:'cup', tablespoons:'tablespoon', teaspoons:'teaspoon', cloves:'clove', cans:'can'};
 export function scaleIngredient(ing: Ingredient, factor: number): string {
-  if (ing.qty == null || factor === 1) return ing.raw;
-  const q = Math.round(ing.qty * factor * 100) / 100;
-  const pretty = Number.isInteger(q) ? String(q) : String(q).replace(/0+$/, '').replace(/\.$/, '');
-  return `${pretty}${ing.unit ? ' ' + ing.unit : ''} ${ing.name}`.trim();
+  if (ing.qty == null || !(factor > 0)) return ing.raw;
+  if (factor === 1) return ing.raw;
+  const fmt = (n: number) => { const q = Math.round(n * factor * 100) / 100;
+    return Number.isInteger(q) ? String(q) : String(q).replace(/0+$/, '').replace(/\.$/, ''); };
+  const qty = ing.qtyMax != null ? `${fmt(ing.qty)}-${fmt(ing.qtyMax)}` : fmt(ing.qty);
+  let unit = ing.unit;
+  if (ing.qtyMax == null && ing.qty * factor <= 1 && SINGULAR[unit]) unit = SINGULAR[unit];
+  if (ing.qtyMax == null && ing.qty * factor > 1 && unit === 'cup') unit = 'cups';
+  return `${qty}${unit ? ' ' + unit : ''} ${ing.name}`.trim();
 }
 
 const TIMER_RE = /(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/gi;
@@ -141,6 +161,12 @@ export function checkClaims(fullText: string, ingredients: Ingredient[]): ClaimF
     flags.push({ kind: 'food-safety', verdict: 'verify with a thermometer',
       detail: `${t.food}: cook to ${t.fahrenheit}°F (${t.celsius}°C) measured inside the food with a food thermometer (USDA/FDA). A pasted temperature or a sensory cue is not proof that the food reached this target. ${t.note}${eggCustard ? ' Honey: never for babies under 12 months.' : ''}` });
   }
+  const categories = fullText + ' ' + ingredients.map((i) => i.name).join(' ');
+  if (/\b(beef|pork|lamb|veal|steaks?|tenderloins?|burgers?|meatloaf|meatballs?|(?:ground|minced) meat)\b/i.test(categories)
+    && !namedGroundRed(categories) && !namedWholeCut(categories)) {
+    flags.push({kind: 'food-safety', verdict: 'verify meat category',
+      detail: 'The pasted wording does not identify a meat category clearly enough for a specific target. Verify whether it is a whole cut, ground meat, or poultry against authoritative food-safety guidance.'});
+  }
   const missingQty = ingredients.filter((i) => i.qty == null);
   if (count > 0 && missingQty.length > 0) {
     flags.push({ kind: 'quantities', verdict: 'incomplete',
@@ -197,16 +223,21 @@ export const STORAGE_TRUTH =
   'Fridge at or below 40°F (4°C), freezer at 0°F (-18°C). Perishable food ' +
   'left between 40-140°F (4-60°C) for over 2 hours (1 hour above 90°F/32°C) ' +
   'should be thrown out — reheating does not undo every toxin.';
+function namedGroundRed(text: string): boolean {
+  return /\b(?:ground|minced) (?:beef|pork|lamb|veal)\b/i.test(text);
+}
+function namedWholeCut(text: string): boolean {
+  const withoutGround = text.replace(/\b(?:ground|minced) (?:beef|pork|lamb|veal|meat)(?:\s+(?:steaks?|roasts?|chops?|tenderloins?|whole cuts?))?\b/gi, '');
+  return /\b(?:beef|pork|lamb|veal)\s+(?:steaks?|chops?|roasts?|tenderloins?|whole cuts?)\b|\b(?:whole cuts?|steaks?|chops?|tenderloins?)\s+(?:of\s+)?(?:beef|pork|lamb|veal)\b/i.test(withoutGround);
+}
 export function safetyTempsFor(text: string, ingredients: Ingredient[]): SafetyTemp[] {
   const hay = text + ' ' + ingredients.map((i) => i.name).join(' ');
   const seen = new Set<string>();
-  // Ground beef/pork/etc. also contains the generic meat word. Do not
-  // show a lower whole-cut target unless a distinct cut is named.
-  const ground = SAFETY_TEMPS.find(t => t.food === 'Ground meat')!.match.test(hay);
-  const cuts = /\b(steaks?|(?:pork|lamb|veal) chops?|(?:beef|pork|lamb|veal) roast|tenderloin|whole cuts?)\b/i;
-  const distinctCut = cuts.test(hay.replace(/\b(?:ground|minced) (?:beef|pork|lamb|veal|meat)(?:\s+(?:steaks?|roast))?\b/gi, ''));
-  return SAFETY_TEMPS.filter((t) => t.match.test(hay) && (!t.food.startsWith('Whole cuts') || !ground || distinctCut)
-      && !seen.has(t.food) && seen.add(t.food))
+  const ground = namedGroundRed(hay), distinctCut = namedWholeCut(hay);
+  return SAFETY_TEMPS.filter((t) => t.match.test(hay)
+    && (t.food !== 'Ground meat' || ground)
+    && (!t.food.startsWith('Whole cuts') || distinctCut)
+    && !seen.has(t.food) && seen.add(t.food))
     .map(({food, fahrenheit, celsius, note}) => ({food, fahrenheit, celsius, note}));
 }
 
@@ -293,4 +324,20 @@ export function formatTimer(seconds: number): string {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
     : `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+/** Deadline-based timer: remaining is computed from wall clock, so
+ *  background-tab throttling or navigating steps cannot stretch it. */
+export class KitchenTimer {
+  endAt: number | null = null;
+  pausedLeft: number | null = null;
+  constructor(public seconds: number) {}
+  start(now = Date.now()) { this.endAt = now + (this.pausedLeft ?? this.seconds) * 1000; this.pausedLeft = null; }
+  pause(now = Date.now()) { if (this.endAt != null) { this.pausedLeft = this.remaining(now); this.endAt = null; } }
+  get running() { return this.endAt != null; }
+  remaining(now = Date.now()): number {
+    if (this.endAt != null) return Math.max(0, Math.ceil((this.endAt - now) / 1000));
+    return this.pausedLeft ?? this.seconds;
+  }
+  get done() { return this.endAt != null && this.remaining() === 0; }
 }

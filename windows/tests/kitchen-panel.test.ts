@@ -12,6 +12,8 @@ class Element {
   value = '';
   open = true;
   isConnected = true;
+  hiddenAncestor = false;
+  closest(selector: string) { return selector === '[hidden]' && this.hiddenAncestor ? this : null; }
   constructor(public tag: string) {}
   get textContent(): string { return this.text + this.children.map(c => c.textContent).join(''); }
   set textContent(text: string) { this.text = text; this.children = []; }
@@ -24,6 +26,7 @@ class Element {
   emit(name: string, event: {key?: string} = {}) {
     for (const h of this.listeners.get(name) ?? []) h(event);
   }
+  querySelectorAll(_selector: string) { return []; }
   click() { this.emit('click'); }
   find(predicate: (element: Element) => boolean): Element | undefined {
     if (predicate(this)) return this;
@@ -43,9 +46,21 @@ class Utterance {
 
 function fixture(voices: Voice[], Rec?: unknown) {
   const spoken: Utterance[] = [];
-  const synth = {getVoices: () => voices, cancel() {}, speak: (u: Utterance) => spoken.push(u)};
+  const events = new EventTarget();
+  const listeners = new Map<string, Set<EventListener>>();
+  const synth = {getVoices: () => voices, cancel() { assert.fail('must not cancel shared speech queue'); }, speak: (u: Utterance) => spoken.push(u)};
   Object.assign(globalThis, {
     document: {
+      hidden: false,
+      addEventListener: (type: string, fn: EventListener) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+        events.addEventListener(type, fn);
+      },
+      removeEventListener: (type: string, fn: EventListener) => {
+        listeners.get(type)?.delete(fn);
+        events.removeEventListener(type, fn);
+      },
       createElement: (tag: string) => new Element(tag),
       createTextNode: (s: string) => { const e = new Element('#text'); e.text = s; return e; },
     },
@@ -75,7 +90,10 @@ function fixture(voices: Voice[], Rec?: unknown) {
     el.value = value;
     el.emit('keydown', {key: 'Enter'});
   };
-  return {panel, button, load, type, spoken};
+  return {panel, button, load, type, spoken, listeners,
+    viewChange: () => events.dispatchEvent(new Event('anf-view-changed')),
+    hideDocument: () => { (document as unknown as {hidden: boolean}).hidden = true;
+      events.dispatchEvent(new Event('visibilitychange')); }};
 }
 
 const remote = {lang: 'en-US', localService: false};
@@ -222,4 +240,69 @@ test('closing the panel aborts active recognition and fences its late result', a
   assert.equal(rec.aborted, true);
   callback(result);
   assert.match(f.panel.textContent, /STEP 1 OF 2/);
+});
+
+test('timer completion uses only explicit local voice, never default or remote', () => {
+  const savedInterval = globalThis.setInterval, savedClear = globalThis.clearInterval, savedNow = Date.now;
+  let tick: (() => void) | undefined;
+  let now = 1000;
+  try {
+    globalThis.setInterval = ((fn: () => void) => { tick = fn; return 1; }) as unknown as typeof setInterval;
+    globalThis.clearInterval = (() => {}) as typeof clearInterval;
+    Date.now = () => now;
+    for (const voices of [[remote], [], [remote, local]]) {
+      tick = undefined;
+      const f = fixture(voices);
+      f.load('Synthetic\nIngredients\n1 cup water\nSteps\nWait for 1 second.');
+      f.button(/^Start timer$/).click();
+      assert.ok(tick);
+      now += 1000;
+      tick();
+      assert.equal(f.spoken.length, voices.includes(local) ? 1 : 0);
+      if (voices.includes(local)) assert.equal(f.spoken[0].voice, local);
+    }
+  } finally {
+    globalThis.setInterval = savedInterval;
+    globalThis.clearInterval = savedClear;
+    Date.now = savedNow;
+  }
+});
+
+test('hidden Home refuses pending recognition and local read, aborts active recognition', async () => {
+  let resolve!: (answer: string) => void;
+  class Delayed extends FakeRecognition {
+    static available() { return new Promise<string>(r => { resolve = r; }); }
+  }
+  FakeRecognition.starts.length = 0;
+  const f = fixture([local], Delayed);
+  f.button(/voice step/i).click();
+  f.panel.hiddenAncestor = true; f.viewChange(); resolve('available'); await flush();
+  assert.equal(FakeRecognition.starts.length, 0);
+  f.button(/^Read aloud$/).click(); f.type('repeat'); assert.equal(f.spoken.length, 0);
+  f.panel.hiddenAncestor = false; f.viewChange();
+  f.button(/voice step/i).click(); resolve('available'); await flush();
+  const rec = FakeRecognition.starts[0]; assert.ok(rec);
+  const late = rec.onresult!;
+  f.panel.hiddenAncestor = true; f.viewChange();
+  assert.equal(rec.aborted, true);
+  late(result); assert.match(f.panel.textContent, /STEP 1 OF 2/);
+  assert.equal(f.listeners.get('anf-view-changed')?.size ?? 0, 0);
+  assert.equal(f.listeners.get('visibilitychange')?.size ?? 0, 0);
+});
+
+test('document hide aborts and removes active-only listeners; unavailable leaves none', async () => {
+  FakeRecognition.starts.length = 0;
+  const f = fixture([local], FakeRecognition);
+  f.button(/voice step/i).click(); await flush();
+  const rec = FakeRecognition.starts[0]; assert.ok(rec);
+  assert.equal(f.listeners.get('anf-view-changed')?.size, 1);
+  assert.equal(f.listeners.get('visibilitychange')?.size, 1);
+  f.hideDocument(); assert.equal(rec.aborted, true);
+  assert.equal(f.listeners.get('anf-view-changed')?.size ?? 0, 0);
+  assert.equal(f.listeners.get('visibilitychange')?.size ?? 0, 0);
+  f.button(/^Read aloud$/).click(); assert.equal(f.spoken.length, 0);
+  const unavailable = fixture([local]);
+  unavailable.button(/voice step/i).click(); await flush();
+  assert.equal(unavailable.listeners.get('anf-view-changed')?.size ?? 0, 0);
+  assert.equal(unavailable.listeners.get('visibilitychange')?.size ?? 0, 0);
 });

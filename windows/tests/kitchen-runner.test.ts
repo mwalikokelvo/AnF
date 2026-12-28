@@ -48,7 +48,7 @@ test('starter is honest: 6 ingredients, quantities, temperature, thermometer rem
 test('quantities parse and scale, fractions included', () => {
   assert.equal(parseIngredient('1 1/2 cups milk').qty, 1.5);
   assert.equal(parseIngredient('½ cup honey').qty, 0.5);
-  assert.equal(scaleIngredient(parseIngredient('2 cups cream'), 0.5), '1 cup'.replace('cup', 'cups') + ' cream');
+  assert.equal(scaleIngredient(parseIngredient('2 cups cream'), 0.5), '1 cup cream');
   assert.equal(scaleIngredient(parseIngredient('5 egg yolks'), 2), '10 egg yolks');
   assert.equal(scaleIngredient(parseIngredient('salt to taste'), 2), 'salt to taste');
 });
@@ -123,6 +123,29 @@ test('servings parse and scale', () => {
   assert.equal(parseRecipe(STARTER_RECIPE).servings, null);
 });
 
+test('range and unicode-mixed quantities scale for real', () => {
+  assert.equal(scaleIngredient(parseIngredient('1-2 cups stock'), 2), '2-4 cups stock');
+  assert.equal(scaleIngredient(parseIngredient('1½ cups milk'), 2), '3 cups milk');
+  assert.equal(scaleIngredient(parseIngredient('2 cups cream'), 0.5), '1 cup cream');
+  assert.equal(scaleIngredient(parseIngredient('0.5 cup honey'), 2), '1 cup honey');
+});
+
+test('ground poultry is 165 only, never also 160 ground-meat', () => {
+  const temps = safetyTempsFor('cook ground chicken burgers', []);
+  assert.deepEqual(temps.map((t) => t.fahrenheit), [165]);
+});
+
+test('deadline timer survives throttling and pause/resume', async () => {
+  const {KitchenTimer} = await import('../src/workspace/kitchen-runner.js');
+  const t = new KitchenTimer(600);
+  const t0 = 1_000_000;
+  t.start(t0);
+  assert.equal(t.remaining(t0 + 61_000), 539);
+  t.pause(t0 + 61_000);
+  assert.equal(t.remaining(t0 + 999_000), 539);
+  t.start(t0 + 999_000);
+  assert.equal(t.remaining(t0 + 999_000 + 539_000), 0);
+});
 
 test('egg dishes retain an internal-temperature reminder despite unrelated or inadequate pasted numbers', () => {
   for (const step of [
@@ -171,4 +194,16 @@ Cook both.`);
   const mixedTemps = safetyTempsFor(mixed.steps.map(s => s.text).join(' '), mixed.ingredients);
   assert.deepEqual(mixedTemps.map(t => t.fahrenheit), [160, 145]);
   assert.match(mixedTemps[1].note, /Whole cuts only/);
+});
+
+test('ambiguous meat references require category verification, not an inferred lower target', () => {
+  const mixed = parseRecipe('Synthetic\nIngredients\nGround poultry\nBeef stock\nSteps\nMix together.');
+  assert.deepEqual(safetyTempsFor(mixed.steps.map(s => s.text).join(' '), mixed.ingredients).map(t => t.food),
+    ['Poultry (whole, pieces, ground)']);
+  assert.ok(mixed.claims.some(c => c.verdict === 'verify meat category'));
+  const generic = parseRecipe('Synthetic\nIngredients\nBurger\nSteps\nCheck mixture.');
+  assert.equal(safetyTempsFor('', generic.ingredients).length, 0);
+  assert.ok(generic.claims.some(c => c.verdict === 'verify meat category'));
+  const distinct = parseRecipe('Synthetic\nIngredients\nChicken\nPork chop\nSteps\nCheck both.');
+  assert.ok(safetyTempsFor('', distinct.ingredients).some(t => t.food.startsWith('Whole cuts')));
 });
