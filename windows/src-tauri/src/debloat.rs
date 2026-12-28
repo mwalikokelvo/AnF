@@ -494,7 +494,9 @@ pub fn debloat_write(requests: Vec<DebloatWriteRequest>) -> Vec<DebloatWriteResu
                                     Ok(write_result(&req.id, true, readback,
                                                     before, true, None))
                                 } else {
-                                    Err("Readback did not match the requested value.".into())
+                                    Ok(write_result(&req.id, false, readback,
+                                                    before, true,
+                                                    Some("Readback did not match the requested value.".into())))
                                 }
                             }
                             Err(e) => Ok(write_result(&req.id, false, None,
