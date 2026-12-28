@@ -122,3 +122,30 @@ for (const [name, data] of Object.entries(files)) {
 const ico = encodeICO([16, 24, 32, 48, 64, 128, 256].map((size) => ({ size, png: png(size) })));
 writeFileSync(join(OUT, "icon.ico"), ico);
 console.log(`icon.ico — ${ico.length} bytes`);
+
+// ── ICNS (PNG-in-ICNS, for the macOS bundle) ─────────────────────────────────
+function encodeICNS(entries) {
+  const parts = entries.map((e) => {
+    const head = Buffer.alloc(8);
+    head.write(e.type, 0, "ascii");
+    head.writeUInt32BE(e.png.length + 8, 4);
+    return Buffer.concat([head, e.png]);
+  });
+  const body = Buffer.concat(parts);
+  const head = Buffer.alloc(8);
+  head.write("icns", 0, "ascii");
+  head.writeUInt32BE(body.length + 8, 4);
+  return Buffer.concat([head, body]);
+}
+
+const icns = encodeICNS([
+  { type: "icp5", png: png(32) },
+  { type: "ic11", png: png(32) },
+  { type: "ic07", png: png(128) },
+  { type: "ic08", png: png(256) },
+  { type: "ic13", png: png(256) },
+  { type: "ic09", png: png(512) },
+  { type: "ic14", png: png(512) },
+]);
+writeFileSync(join(OUT, "icon.icns"), icns);
+console.log(`icon.icns — ${icns.length} bytes`);

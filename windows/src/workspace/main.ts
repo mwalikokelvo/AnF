@@ -1,6 +1,7 @@
 import {snapshotPanel,type SavedVersion} from './snapshot-panel';
 import {vaultPanel,type VaultStatus} from './vault-panel';
 import {workflowButtons} from './workflows';
+import {createWorkflowPathPanel} from './workflow-path';
 import {quickCapture} from './quick-capture';
 import {createAudioStudio} from './audio-studio';
 import {createMusicHub} from './music-hub';
@@ -20,7 +21,7 @@ import {createReplyToDraft} from './reply-to-draft';
 import {createSaveAlert} from './save-alert';
 import {libraryCard,refreshLibrary,libraryControls} from './library';
 import {createDashboard,foldGuidance} from './dashboard';
-import {captureText,dayName} from './dashboard-data';
+import {assertCaptureReadback,captureText,dayName} from './dashboard-data';
 import {createReader} from './reader';
 import {readAloudDraft} from './read-aloud';
 import {createVirtualList,debounce} from './virtual-list';
@@ -353,7 +354,7 @@ function showView(id:string){ensureViewBuilt(id);document.body.classList.toggle(
 document.addEventListener('anf-switch-view',(e:Event)=>{const target=(e as CustomEvent<string>).detail;if(typeof target==='string'&&panels.has(target))showView(target);});
 function section(id:string,label:string,...children:Node[]){const panel=h('section',{class:'workspace-panel',id:'panel-'+id,'aria-label':label},...children);panel.hidden=id!=='chat';panels.set(id,panel);panelHost.append(panel);const nav=h('button',{text:label,'data-view':id,'data-keep-enabled':true,'aria-current':id==='chat'?'page':'false'});nav.replaceChildren(sectionIcon(id),h('span',{text:label}));nav.addEventListener('click',()=>showView(id));navigation.append(nav);}
 function lazySection(id:string,label:string,builder:(panel:HTMLElement)=>void){const panel=h('section',{class:'workspace-panel',id:'panel-'+id,'aria-label':label});panel.hidden=id!=='chat';panels.set(id,panel);panelHost.append(panel);lazyRegistry.register(id,p=>{builder(p);foldGuidance(p);});const nav=h('button',{text:label,'data-view':id,'data-keep-enabled':true,'aria-current':id==='chat'?'page':'false'});nav.replaceChildren(sectionIcon(id),h('span',{text:label}));nav.addEventListener('click',()=>showView(id));navigation.append(nav);}
-const captureDaily=async (text:string)=>{if(busy)throw Error('Busy with another task — nothing was saved. Try again when it finishes.');let failure:unknown;await run(async()=>{try{await saveProject();const entries=await invoke<Entry[]>('workspace_list_projects',{query:''}),entry=entries.find(p=>p.name===dayName());const p=entry?await invoke<Project>('workspace_load_project',{id:entry.id}):{id:'',name:dayName(),title:dayName(),draft:'',question:'',history:[],sources:[],memory:'',model:'deepseek-v4-pro-qwen3.5-9b'} as Project;p.draft=captureText(p.draft,text);const savedDaily=await invoke<Project>('workspace_save_project',{project:p,expectedRevision:p.revision});if(savedDaily.id===projectId){draft.value=savedDaily.draft;projectRevision=savedDaily.revision;lastSavedSignature=JSON.stringify(snapshot());writing?.refresh(projectId);}await refreshProjects();}catch(e){failure=e;throw e;}},'Saving quick capture');if(failure)throw failure;};
+const captureDaily=async (text:string)=>{if(busy)throw Error('Busy with another task — nothing was saved. Try again when it finishes.');let failure:unknown;await run(async()=>{try{await saveProject();const entries=await invoke<Entry[]>('workspace_list_projects',{query:''}),entry=entries.find(p=>p.name===dayName());const p=entry?await invoke<Project>('workspace_load_project',{id:entry.id}):{id:'',name:dayName(),title:dayName(),draft:'',question:'',history:[],sources:[],memory:'',model:'deepseek-v4-pro-qwen3.5-9b'} as Project;p.draft=captureText(p.draft,text);const savedDaily=await invoke<Project>('workspace_save_project',{project:p,expectedRevision:p.revision});const readBack=await invoke<Project>('workspace_load_project',{id:savedDaily.id});assertCaptureReadback(p.draft,readBack.draft);if(savedDaily.id===projectId){draft.value=savedDaily.draft;projectRevision=savedDaily.revision;lastSavedSignature=JSON.stringify(snapshot());writing?.refresh(projectId);}await refreshProjects();}catch(e){failure=e;throw e;}},'Saving quick capture');if(failure)throw failure;};
 const quickNote=quickCapture(captureDaily,()=>!busy);
 const dashboard=createDashboard({current:()=>({id:projectId,name:name.value,draft:draft.value,sources}),allowed:()=>!busy,notify:t=>status.textContent=t,
  list:()=>invoke<Entry[]>('workspace_list_projects',{query:''}),load:id=>invoke<Project>('workspace_load_project',{id}),read:source=>reader.open(source),write:()=>showView('writing'),
@@ -437,6 +438,8 @@ const jarvisActionContext: JarvisActionContext = {
     clearQueue:()=>musicHub.clearQueue(),
     setPlaybackSpeed:(change)=>musicHub.setPlaybackSpeed(change),
     playLikedMix: () => musicHub.playLikedMix(),
+    setCurrentTrackLiked:(liked)=>musicHub.setCurrentTrackLiked(liked),
+    getLikedCount:()=>musicHub.getLikedCount(),
     getPreviousTrack: () => musicHub.getPreviousTrack(),
 
 
@@ -730,6 +733,7 @@ function getAudioStudio():ReturnType<typeof createAudioStudio>{
   return audioStudio;
 }
 void attachDesktopSpotube(musicHub.root,()=>{musicHub.suspend();audioStudio?.stop();audioStudio?.hideDock();},text=>{status.textContent=text;},()=>showView('music')).then(player=>{nativeMusic=player;}).catch(e=>{status.textContent=String(e);});
+lazySection('workflow','Workflow Path',panel=>{panel.append(createWorkflowPathPanel(text=>{status.textContent=text;}).root);});
 section('music','Music Hub',musicHub.root);
 lazySection('audio','Audio Studio',panel=>{panel.append(getAudioStudio().root);});
 
