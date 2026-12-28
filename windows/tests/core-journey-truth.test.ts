@@ -97,7 +97,9 @@ test('standalone parser: help, date, views, capture, unknown never repeats time'
   assert.equal(processLocalPhoneVoiceCommand('what day is it', actions).action, 'tell_date');
   assert.equal(processLocalPhoneVoiceCommand('open music', actions).action, 'open_music');
   assert.equal(processLocalPhoneVoiceCommand('open reader', actions).action, 'open_documents');
-  assert.equal(processLocalPhoneVoiceCommand('capture note buy milk', actions).action, 'capture_note');
+  const capture = processLocalPhoneVoiceCommand('capture note buy milk', actions);
+  assert.equal(capture.action, 'capture_note');
+  assert.ok(capture.reply.startsWith('Capturing note:'), 'async save must not be claimed done: ' + capture.reply);
   assert.deepEqual(notes, ['buy milk']);
   const unknown = processLocalPhoneVoiceCommand('explain music theory to me', actions);
   assert.equal(unknown.action, 'offline_notice');

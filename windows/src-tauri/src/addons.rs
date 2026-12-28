@@ -1,6 +1,6 @@
-//! Marketplace themes. CSS only: plugins are listed but cannot be installed until
-//! they have a reviewed sandbox. Only the registry below is contacted, and only when
-//! the user opens the marketplace or presses Install.
+//! Marketplace: themes/varieties (CSS only) and declarative skill/connector/agent packs
+//! (JSON data, never code). Plugins/companion apps are listed but not installable.
+//! Only the registry below is contacted, and only when the user presses Browse or Install.
 use serde::{Deserialize,Serialize};
 use std::path::{Path,PathBuf};
 const REGISTRY:&str="https://raw.githubusercontent.com/mwalikokelvo/AnF/main/marketplace/registry.json";
@@ -11,7 +11,7 @@ pub struct Entry{pub id:String,pub name:String,pub version:String,#[serde(rename
 pub fn valid_id(id:&str)->bool{let b=id.as_bytes();!b.is_empty()&&b.len()<=64&&b[0].is_ascii_alphanumeric()&&b.iter().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||*c==b'-')}
 fn check_entry(e:&Entry)->Result<(),String>{
     if !valid_id(&e.id){return Err("Invalid add-on id.".into());}
-    if e.kind!="theme"&&e.kind!="plugin"&&e.kind!="companion-app"{return Err("Unknown add-on type.".into());}
+    if !matches!(e.kind.as_str(),"theme"|"variety"|"skill"|"connector"|"agent"|"plugin"|"companion-app"){return Err("Unknown add-on type.".into());}
     let tail=e.download_url.strip_prefix(PREFIX).unwrap_or("");
     if tail.is_empty()||tail.contains("..")||tail.contains(['?','#','\\','@'])||e.sha256.len()!=64||!e.sha256.bytes().all(|c|c.is_ascii_hexdigit()){return Err("Add-on entry is not trusted.".into());}
     if e.name.len()>80||e.description.len()>400||e.version.len()>20||e.author.len()>80{return Err("Add-on text is too long.".into());}
@@ -35,20 +35,85 @@ pub fn check_css(css:&str)->Result<(),String>{
     for part in low.split("url(").skip(1){if !part.trim_start().trim_start_matches(['"','\'']).starts_with("data:"){return Err("Themes can only use url(data:…).".into());}}
     Ok(())
 }
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct Receipt{pub id:String,pub name:String,pub version:String,#[serde(rename="type")]pub kind:String,pub sha256:String,pub bytes:usize,pub installed_at_unix:u64}
+pub fn installable(kind:&str)->bool{matches!(kind,"theme"|"variety"|"skill"|"connector"|"agent")}
+/// Declarative packs are data, never code: id/kind must match the registry entry,
+/// no secret-shaped or executable fields, connector endpoints https-only.
+pub fn check_pack(e:&Entry,body:&str)->Result<(),String>{
+    if body.len()>200_000{return Err("Pack is larger than 200 KB.".into());}
+    let v:serde_json::Value=serde_json::from_str(body).map_err(|_|"Pack is not valid JSON.".to_string())?;
+    let o=v.as_object().ok_or("Pack must be a JSON object.")?;
+    if o.get("id").and_then(|x|x.as_str())!=Some(e.id.as_str()){return Err("Pack id does not match the registry.".into());}
+    if o.get("kind").and_then(|x|x.as_str())!=Some(e.kind.as_str()){return Err("Pack kind does not match the registry.".into());}
+    fn scan(v:&serde_json::Value)->Result<(),String>{
+        match v{serde_json::Value::Object(m)=>{for(k,val) in m{let lk=k.to_ascii_lowercase();
+            if ["password","secret","token","api_key","apikey","credential","script","command","exec","shell","code"].iter().any(|b|lk.contains(b)){return Err(format!("Packs cannot carry a {k} field."));}
+            scan(val)?;}Ok(())}
+        serde_json::Value::Array(a)=>{for x in a{scan(x)?;}Ok(())}
+        serde_json::Value::String(t)=>{if t.len()>20_000{Err("Pack text is too long.".into())}else{Ok(())}}
+        _=>Ok(())}}
+    scan(&v)?;
+    match e.kind.as_str(){
+        "skill"|"agent"=>{let t=o.get("instructions").and_then(|x|x.as_str()).unwrap_or("");if t.is_empty()||t.len()>10_000{return Err("Skill/agent pack needs instructions up to 10 KB.".into());}}
+        "connector"=>{let t=o.get("endpointTemplate").and_then(|x|x.as_str()).unwrap_or("");if !t.starts_with("https://"){return Err("Connector endpoint must be https.".into());}}
+        _=>return Err("Not a declarative pack.".into())}
+    Ok(())
+}
+fn write_atomic(path:&Path,body:&str)->Result<(),String>{
+    let tmp=path.with_extension("tmp");
+    std::fs::write(&tmp,body).map_err(|x|x.to_string())?;
+    std::fs::rename(&tmp,path).map_err(|x|x.to_string())
+}
 fn theme_dir(base:&Path,id:&str)->Result<PathBuf,String>{if !valid_id(id){return Err("Invalid theme id.".into());}Ok(base.join("addons").join("themes").join(id))}
 pub fn save_theme(base:&Path,e:&Entry,css:&str)->Result<(),String>{
     check_entry(e)?;check_css(css)?;
     let dir=theme_dir(base,&e.id)?;std::fs::create_dir_all(&dir).map_err(|x|x.to_string())?;
-    std::fs::write(dir.join("theme.css"),css).map_err(|x|x.to_string())?;
-    std::fs::write(dir.join("manifest.json"),serde_json::to_string(e).map_err(|x|x.to_string())?).map_err(|x|x.to_string())
+    write_atomic(&dir.join("theme.css"),css)?;
+    write_atomic(&dir.join("manifest.json"),&serde_json::to_string(e).map_err(|x|x.to_string())?)
 }
-pub fn read_theme(base:&Path,id:&str)->Result<String,String>{let css=std::fs::read_to_string(theme_dir(base,id)?.join("theme.css")).map_err(|_|"Theme is not installed.".to_string())?;check_css(&css)?;Ok(css)}
+pub fn read_theme(base:&Path,id:&str)->Result<String,String>{
+    // Themes/varieties live under themes/, declarative packs under packs/.
+    for(sub,file)in[("themes","theme.css"),("packs","pack.json")]{
+        let dir=base.join("addons").join(sub).join(id);
+        if let Ok(body)=std::fs::read_to_string(dir.join(file)){
+            if let Ok(m)=std::fs::read_to_string(dir.join("manifest.json")){
+                if let Ok(e)=serde_json::from_str::<Entry>(&m){
+                    if e.id!=id||check_entry(&e).is_err(){return Err("Installed add-on manifest is not trusted.".into());}
+                    if !matches_hash(&body,&e.sha256){return Err("Installed add-on does not match its checksum; reinstall it.".into());}
+                    if sub=="themes"{check_css(&body)?;}else{check_pack(&e,&body)?;}
+                    return Ok(body);
+                }
+            }
+            return Err("Installed add-on manifest is missing.".into());
+        }
+    }
+    Err("Add-on is not installed.".into())
+}
+pub fn save_pack(base:&Path,e:&Entry,body:&str)->Result<(),String>{
+    check_entry(e)?;check_pack(e,body)?;
+    if !valid_id(&e.id){return Err("Invalid add-on id.".into());}
+    let dir=base.join("addons").join("packs").join(&e.id);
+    std::fs::create_dir_all(&dir).map_err(|x|x.to_string())?;
+    write_atomic(&dir.join("pack.json"),body)?;
+    write_atomic(&dir.join("manifest.json"),&serde_json::to_string(e).map_err(|x|x.to_string())?)
+}
 pub fn list(base:&Path)->Vec<Entry>{
-    let Ok(rows)=std::fs::read_dir(base.join("addons").join("themes")) else{return vec![]};
-    let mut out:Vec<Entry>=rows.flatten().filter_map(|r|serde_json::from_str::<Entry>(&std::fs::read_to_string(r.path().join("manifest.json")).ok()?).ok()).filter(|e|check_entry(e).is_ok()).collect();
-    out.sort_by(|a,b|a.id.cmp(&b.id));out
+    let mut out=Vec::new();
+    for sub in["themes","packs"]{
+        if let Ok(rows)=std::fs::read_dir(base.join("addons").join(sub)){
+            for r in rows.flatten(){
+                if let Ok(e)=serde_json::from_str::<Entry>(&std::fs::read_to_string(r.path().join("manifest.json")).unwrap_or_default()){
+                    if check_entry(&e).is_ok()&&r.file_name().to_string_lossy()==e.id{out.push(e);}
+                }
+            }
+        }
+    }
+    out.sort_by(|a,b|a.id.cmp(&b.id));out.dedup_by(|a,b|a.id==b.id);out
 }
-pub fn remove(base:&Path,id:&str)->Result<(),String>{let dir=theme_dir(base,id)?;if dir.exists(){std::fs::remove_dir_all(dir).map_err(|e|e.to_string())?;}Ok(())}
+pub fn remove(base:&Path,id:&str)->Result<(),String>{if !valid_id(id){return Err("Invalid add-on id.".into());}for sub in["themes","packs"]{let dir=base.join("addons").join(sub).join(id);if dir.exists(){std::fs::remove_dir_all(dir).map_err(|e|e.to_string())?;}}Ok(())}
 async fn fetch(url:&str,max:usize)->Result<String,String>{
     let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).redirect(reqwest::redirect::Policy::none()).build().map_err(|e|e.to_string())?;
     let mut response=client.get(url).header("User-Agent","AnF marketplace").send().await.map_err(|_|"The marketplace could not be reached.")?;
@@ -59,13 +124,18 @@ async fn fetch(url:&str,max:usize)->Result<String,String>{
 pub fn parse_registry(body:&str)->Vec<Entry>{serde_json::from_str::<Vec<Entry>>(body).unwrap_or_default().into_iter().filter(|e|check_entry(e).is_ok()).take(100).collect()}
 fn matches_hash(content:&str,expected:&str)->bool{crate::hashing::sha256_hex(content).eq_ignore_ascii_case(expected)}
 #[tauri::command]pub async fn addons_registry()->Result<Vec<Entry>,String>{Ok(parse_registry(&fetch(REGISTRY,200_000).await?))}
-#[tauri::command]pub async fn addons_install(id:String)->Result<(),String>{
+#[tauri::command]pub async fn addons_install(id:String)->Result<Receipt,String>{
     // The page names only an id; the URL and hash come from the registry, never from the page.
     let entry=parse_registry(&fetch(REGISTRY,200_000).await?).into_iter().find(|e|e.id==id).ok_or("That add-on is not in the marketplace.")?;
-    if entry.kind!="theme"{return Err("Plugins and companion apps cannot be installed yet.".into());}
-    let css=fetch(&entry.download_url,200_000).await?;
-    if !matches_hash(&css,&entry.sha256){return Err("The download does not match the marketplace checksum, so it was not installed.".into());}
-    save_theme(&crate::settings::local_dir(),&entry,&css)
+    if !installable(&entry.kind){return Err("Plugins and companion apps are listed only; AnF does not install them.".into());}
+    let body=fetch(&entry.download_url,200_000).await?;
+    if !matches_hash(&body,&entry.sha256){return Err("The download does not match the marketplace checksum, so it was not installed.".into());}
+    let base=crate::settings::local_dir();
+    if matches!(entry.kind.as_str(),"theme"|"variety"){save_theme(&base,&entry,&body)?;}else{save_pack(&base,&entry,&body)?;}
+    // Read back through the checksum-verifying path before claiming installed.
+    let back=read_theme(&base,&entry.id)?;
+    if back!=body{return Err("Installed add-on did not read back; not claimed installed.".into());}
+    Ok(Receipt{id:entry.id.clone(),name:entry.name.clone(),version:entry.version.clone(),kind:entry.kind.clone(),sha256:entry.sha256.clone(),bytes:body.len(),installed_at_unix:std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d|d.as_secs()).unwrap_or(0)})
 }
 #[tauri::command]pub fn addons_list()->Vec<Entry>{list(&crate::settings::local_dir())}
 #[tauri::command]pub fn addons_read(id:String)->Result<String,String>{read_theme(&crate::settings::local_dir(),&id)}
@@ -87,11 +157,28 @@ fn matches_hash(content:&str,expected:&str)->bool{crate::hashing::sha256_hex(con
     }
     #[test]fn registry_drops_bad_entries_and_garbage(){let mut bad=good("b");bad.download_url="https://evil.example/x".into();let json=serde_json::to_string(&vec![good("a"),bad]).unwrap();let got=parse_registry(&json);assert_eq!(got.len(),1);assert_eq!(got[0].id,"a");assert!(parse_registry("not json").is_empty());}
     #[test]fn checksum_must_match(){let css="#workspace-root{--bg:#111}";let hash=crate::hashing::sha256_hex(css);assert!(matches_hash(css,&hash));assert!(matches_hash(css,&hash.to_uppercase()));assert!(!matches_hash("#workspace-root{--bg:#222}",&hash));}
-    #[test]fn save_read_list_remove_round_trip(){let base=temp("rt");let e=good("night");save_theme(&base,&e,"#workspace-root{--bg:#000}").unwrap();assert_eq!(read_theme(&base,"night").unwrap(),"#workspace-root{--bg:#000}");assert_eq!(list(&base).len(),1);assert!(save_theme(&base,&good("bad"),"@import 'x';").is_err());assert!(!base.join("addons/themes/bad").exists());std::fs::write(base.join("addons/themes/night/theme.css"),"a{b:url(https://x)}").unwrap();assert!(read_theme(&base,"night").is_err(),"tampered file is refused");remove(&base,"night").unwrap();assert!(list(&base).is_empty());let _=std::fs::remove_dir_all(&base);}
+    #[test]fn save_read_list_remove_round_trip(){let base=temp("rt");let mut e=good("night");e.sha256=crate::hashing::sha256_hex("#workspace-root{--bg:#000}");save_theme(&base,&e,"#workspace-root{--bg:#000}").unwrap();assert_eq!(read_theme(&base,"night").unwrap(),"#workspace-root{--bg:#000}");assert_eq!(list(&base).len(),1);assert!(save_theme(&base,&good("bad"),"@import 'x';").is_err());assert!(!base.join("addons/themes/bad").exists());std::fs::write(base.join("addons/themes/night/theme.css"),"a{b:url(https://x)}").unwrap();assert!(read_theme(&base,"night").is_err(),"tampered file is refused");remove(&base,"night").unwrap();assert!(list(&base).is_empty());let _=std::fs::remove_dir_all(&base);}
     #[test]fn published_registry_matches_its_files(){
         let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../marketplace");
         let entries=parse_registry(&std::fs::read_to_string(root.join("registry.json")).unwrap());
         assert!(!entries.is_empty(),"the published registry must parse");
-        for e in entries{let file=std::fs::read_to_string(root.join(e.download_url.strip_prefix(PREFIX).unwrap())).unwrap();assert!(matches_hash(&file,&e.sha256),"{} checksum is stale: update marketplace/registry.json",e.id);if e.kind=="theme"{check_css(&file).unwrap();}}
+        for e in entries{let file=std::fs::read_to_string(root.join(e.download_url.strip_prefix(PREFIX).unwrap())).unwrap();assert!(matches_hash(&file,&e.sha256),"{} checksum is stale: update marketplace/registry.json",e.id);if matches!(e.kind.as_str(),"theme"|"variety"){check_css(&file).unwrap();}else if installable(&e.kind){check_pack(&e,&file).unwrap();}}
+    }
+
+    #[test]fn packs_are_data_never_code(){
+        let mut e=good("skill-x");e.kind="skill".into();e.download_url=format!("{PREFIX}skill-x/pack.json");
+        assert!(check_pack(&e,r#"{"kind":"skill","id":"skill-x","instructions":"recall first"}"#).is_ok());
+        for bad in[r#"{"kind":"skill","id":"other","instructions":"x"}"#,r#"{"kind":"agent","id":"skill-x","instructions":"x"}"#,r#"{"kind":"skill","id":"skill-x","instructions":"x","api_key":"no"}"#,r#"{"kind":"skill","id":"skill-x","instructions":"x","script":"rm"}"#,r#"{"kind":"skill","id":"skill-x"}"#,"not json"]{assert!(check_pack(&e,bad).is_err(),"{bad}");}
+        let mut c=good("conn-x");c.kind="connector".into();c.download_url=format!("{PREFIX}conn-x/pack.json");
+        assert!(check_pack(&c,r#"{"kind":"connector","id":"conn-x","endpointTemplate":"https://example.com/feed"}"#).is_ok());
+        assert!(check_pack(&c,r#"{"kind":"connector","id":"conn-x","endpointTemplate":"http://example.com/feed"}"#).is_err());
+    }
+    #[test]fn pack_save_read_list_remove_and_tamper_refused(){
+        let base=temp("pack");let mut e=good("skill-x");e.kind="skill".into();e.download_url=format!("{PREFIX}skill-x/pack.json");
+        let body=r#"{"kind":"skill","id":"skill-x","instructions":"recall first"}"#;e.sha256=crate::hashing::sha256_hex(body);
+        save_pack(&base,&e,body).unwrap();assert_eq!(read_theme(&base,"skill-x").unwrap(),body);assert_eq!(list(&base).len(),1);
+        std::fs::write(base.join("addons/packs/skill-x/pack.json"),r#"{"kind":"skill","id":"skill-x","instructions":"tampered"}"#).unwrap();
+        assert!(read_theme(&base,"skill-x").is_err(),"checksum re-verified on read");
+        remove(&base,"skill-x").unwrap();assert!(list(&base).is_empty());let _=std::fs::remove_dir_all(&base);
     }
 }
