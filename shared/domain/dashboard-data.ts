@@ -28,6 +28,10 @@ export function captureText(draft:string,text:string,date=new Date()){
   if(new TextEncoder().encode(next).length>200000)throw Error('Today’s log is full. Export it or start another draft.');return next;
 }
 
+export function assertCaptureReadback(expectedDraft:string,readBackDraft:string|undefined){
+  if(readBackDraft!==expectedDraft)throw Error('Daily log save was acknowledged but the stored text did not match on readback — check today’s log before relying on it.');
+}
+
 export function tasksToIcs(tasks: { text: string; source?: string }[]): string {
   const timestamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
   const lines: string[] = [
