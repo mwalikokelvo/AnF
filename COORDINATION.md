@@ -3540,3 +3540,27 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only.
 - Real example/taste: short reply "15 minutes until the next hour, sir."
 
+
+## Proposed by Grok research Dec 28 2026 (queue empty — waiting for claim)
+
+### Spoken current volume level
+- Outcome: Replies with the current Music Hub volume percentage.
+- Pass/fail: At 60 reports 60; no music context mentions Music Hub; no write.
+- Research: Existing volume set/get in Music Hub; no current level-only voice path. Common assistant query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "The volume is at 60 percent, sir."
+
+### Spoken next track artist
+- Outcome: Replies with the artist of the next track in the queue.
+- Pass/fail: Synthetic next track by "Adele" reports it; no next track reports none; missing context mentions Music Hub; no write.
+- Research: Existing getUpcoming; common music query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "The next song is by Adele, sir."
+
+### Spoken days until the weekend
+- Outcome: Replies with how many days until Saturday or the weekend start.
+- Pass/fail: On Thursday reports 2; on Saturday reports 0 or today; no write.
+- Research: Existing date commands; no weekend countdown. Simple calendar query. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Two days until the weekend, sir."
+
