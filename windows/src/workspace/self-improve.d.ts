@@ -5,6 +5,9 @@
 declare module '*self-improve-loop.mjs' {
   export const LOOP_DEFAULT_ENABLED: boolean;
   export const SAFE_SETTING_KEYS: string[];
+  export const MAX_QUEUE: number;
+  export function normalizeKind(kind?: unknown): string;
+  export function redactSecrets(text?: unknown): string;
   export function createLoopState(raw?: unknown): any;
   export function checkAction(action?: Record<string, unknown>): any;
   export function requestDisable(state: any, opts?: Record<string, unknown>): any;

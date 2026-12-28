@@ -29,23 +29,40 @@ anticipated action — then pause and ask plainly."
   `shared/domain/self-improve-loop.mjs`): no spending, no
   posting/sending externally, no secrets access/use (the secret broker
   is never called from this loop), no release/publish without the
-  owner. Private data + untrusted content + external communication is
-  never combined unapproved.
+  owner. Matching is normalized — trim, lowercase, `_`/space to `-`,
+  token + substring — so `spend-money`, `send_email`, and ` release `
+  hit the same fence as `spend`/`send`/`release`. Disable/pause/
+  weaken/opt-out action kinds are likewise refused for anyone but the
+  owner with explicit permission. Private data + untrusted content +
+  external communication is never combined unapproved.
 - **Danger pauses and asks.** Destructive, irreversible,
   security-weakening, data-loss, or trifecta-risk actions pause with a
-  plain-language risk message and queue for the owner; safe parts
-  proceed freely.
-- **Ledger.** Append-only receipts per cycle (observed, proposal,
-  verdict, fix, proof, applied/rolled-back/queued/refused/
-  danger-paused), persisted on-device (`localStorage`), exportable as
-  JSON from the panel. Rollback of the last applied fix is one tap.
+  plain-language risk message and queue for the owner; the safe part
+  of that same cycle still proceeds, and the result names both.
+- **Healthy means quiet.** A routine startup/manual/health cycle that
+  finds no weakness writes no queue entry and no ledger row, however
+  often the dashboard opens. Identical queued proposals (and repeated
+  disable/danger requests) dedupe onto one entry with a count, and
+  the queue is capped at 100 (oldest queued code proposals drop
+  first; their ledger rows remain).
+- **Ledger.** Append-only receipts for cycles that observe a weakness
+  or apply/queue/refuse/pause something (observed, proposal, verdict,
+  fix, proof, applied/rolled-back/queued/refused/danger-paused),
+  persisted on-device (`localStorage`), exportable as JSON from the
+  panel with secret-shaped snapshot values redacted on export.
+  Rollback of the last applied fix is one owner tap; rollback is
+  owner-only in the core, because restoring a snapshot could
+  re-weaken a setting past the disable fence — non-owner attempts are
+  refused and ledgered.
 
 Core: `shared/domain/self-improve-loop.mjs` (dependency-free; the eval
 gate is injected). Tests: `windows/tests/self-improve-loop.test.ts`
-(default-on, synthetic weakness end-to-end, rollback, agent
-self-disable refused, owner-permitted disable stops the loop, fence
-refusals, danger pause + safe proceeds, self-review refused, secret
-redaction).
+(default-on, synthetic weakness end-to-end, owner-only rollback with
+non-owner refusals ledgered, agent self-disable refused,
+owner-permitted disable stops the loop, normalized fence variants,
+opt-out kinds refused for non-owners, danger pause + safe part same
+cycle, healthy cycle writes nothing, proposal dedupe + queue cap,
+self-review refused, secret redaction incl. ledger export).
 
 ## UNVERIFIED
 
