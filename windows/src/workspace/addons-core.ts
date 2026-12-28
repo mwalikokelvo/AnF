@@ -421,7 +421,7 @@ export function createMarketplace(call: Call) {
             ? 'Listed only — plugins need a reviewed sandbox; AnF does not install or run them.'
             : 'Listed only — companion apps are not downloaded or installed by AnF.' }));
         } else if (!isInstalled) {
-          actions.push(btn('Install', () => void run(`Installed ${e.name}.`, async () => {
+          actions.push(btn('Install in AnF', () => void run(`Installed ${e.name} (downloaded in AnF, checksum verified).`, async () => {
             const r = await call<InstallReceipt>('addons_install', { id:e.id });
             const proven = !!r?.sha256 && typeof r.bytes==='number';
             const mismatch = proven && !!e.sha256 && r.sha256.toLowerCase()!==e.sha256.toLowerCase();
