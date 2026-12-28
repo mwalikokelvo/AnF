@@ -1,4 +1,5 @@
 import {h} from '../views/dom';
+import {createOfflineJourneysPanel} from './offline-journeys-panel';
 import {
   PILLARS, describeKitPlan, isStale, loadReadiness, planHouseLibrary, planKit,
   renderHouseLibraryText, renderKitText, saveReadiness, summarize,
@@ -136,5 +137,7 @@ export function createOfflineReadinessPanel() {
     h('label', {}, 'Spare router for its own Wi-Fi ', routerInput),
     houseOut,
     h('div', {class: 'row'}, houseBtn),
-    housePreview);
+    housePreview,
+    createOfflineJourneysPanel(),
+    preview);
 }

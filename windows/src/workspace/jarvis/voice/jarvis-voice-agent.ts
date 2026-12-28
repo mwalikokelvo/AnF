@@ -4,7 +4,7 @@
  * When a voice instruction isn't an explicit command, it routes to local AI with conversational memory.
  */
 
-import { appendJarvisTurn, clearJarvisHistory, getJarvisHistory, rememberFact, listFacts, deleteFact, clearFacts, type JarvisTurn } from './jarvis-memory';
+import { appendJarvisTurn, getJarvisHistory, getJarvisSession, rememberFact, listFacts, deleteFact, clearFacts, type JarvisTurn } from './jarvis-memory';
 import type { KevoActionStatus } from './kevo-actions';
 import { recordCorrection } from '../../eval-case-store';
 import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFetch } from './kevo-online';
@@ -37,7 +37,7 @@ import { isHistoryRequest, todayInHistory } from './kevo-history';
 import { isRecapRequest, formatRecap } from './kevo-recap';
 import { isRepeatRequest, lastAssistantReply } from './kevo-repeat';
 import { isStatusRequest, statusReply } from './kevo-status';
-import { kevoTurnForHistory } from './kevo-action-guard';
+import { guardKevoActionCall, kevoSelfRepeatVerdict, kevoTurnForHistory } from './kevo-action-guard';
 import { UndoStack } from './kevo-undo';
 import { isAdviceRequest, randomAdvice } from './kevo-advice';
 import { fetchHeadlines, isNewsRequest } from './kevo-news';
@@ -88,9 +88,10 @@ import {
   clearShoppingList,
   removeFromShoppingList,
 } from './kevo-shopping';
+import { temperatureUnitReply } from './kevo-temperature-unit';
 import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
 import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
-import { CAPTURE_COMMAND, CAPTURE_TRIAGE, captureCard, completeCaptureCard, describeCaptureInbox, listCaptureCards, removeCaptureCard, reopenCaptureCard } from './kevo-capture-inbox';
+import { CAPTURE_ADD_PREFIX, captureCard, completeCaptureCard, removeCaptureCard, reopenCaptureCard } from './kevo-capture-inbox';
 import {
   addHabit,
   checkHabit,
@@ -107,8 +108,9 @@ import {
   lapStopwatch,
   stopwatchStatus,
 } from './kevo-stopwatch';
-import { answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
+import { answerCalendarPosition, answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
 import { advancedCalc } from './kevo-advanced-calc';
+import { answerMoonPhase } from './kevo-moon-phase';
 import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
@@ -117,6 +119,15 @@ import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from '
 import { isTimerLeftRequest, formatTimersLeft, type RunningTimer } from './kevo-timer-left';
 import { parseConversionRequest } from './kevo-unit-convert';
 import { parseNoteInsert, formatNoteInsertReply, type NoteInsertRequest, type NoteInsertResult } from './kevo-note-insert';
+
+// Dictated text that doubled inside itself on a deterministic fast path
+// (shopping/todo/note/clipboard/reminder/remember parsers) is refused
+// before anything is saved — same verdict and reply as the action guard
+// seam in kevo-action-guard. Empty extracted text keeps each parser's
+// own reply, exactly as the guard seam leaves empty arguments alone.
+const REPEATED_FAST_PATH_REPLY = 'That came through twice, sir, so I have not saved it. Say it once more and I will.';
+const kevoFastPathRepeated = (extracted: string): boolean =>
+  Boolean(extracted.trim()) && !kevoSelfRepeatVerdict(extracted).ok;
 
 export type JarvisAskAiResult =
   | string
@@ -306,6 +317,8 @@ export interface ActionResult {
   handled: boolean;
   actionName: string;
   speechReply: string;
+  /** Presentation marker only; private bodies are fetched by the local desk. */
+  showCaptureInbox?: true;
   data?: unknown;
   status?: KevoActionStatus;
   verified?: boolean;
@@ -433,16 +446,68 @@ function isQuotedCommand(lower: string): boolean {
   });
 }
 
-const COMMAND_START = /^(?:(?:open|launch|start|play|stream|pause|resume|skip|set|cancel|search|google|look up|go to|show|take a note|note that|write this down|remember|keep in mind|forget|remind me|capture)\b|(?:idea|task|errand)\s*[:,-]|(?:mark|complete|finish|clear)\s+(?:the\s+)?capture\b|done with\s+(?:the\s+)?capture\b)/i;
+const COMMAND_START = /^(?:open|launch|start|play|stream|pause|resume|skip|set|cancel|search|google|look up|go to|show|take a note|note that|write this down|remember|keep in mind|forget|remind me|capture)\b/i;
+
+function withoutCommandLeadIn(text: string): string {
+  return text.replace(/^(?:(?:in the meantime|meanwhile|also|now|and|ok(?:ay)?|so|then)[\s,]+)*(?:(?:can|could|would|will) you|please|i (?:need|want) you to|go ahead and)(?:\s+(?:please|just))*[\s,]+/i, '');
+}
 
 /** "In the meantime, can you open Brave browser?" is the command "open Brave browser". A question stays as it is. */
 export function stripLeadIn(text: string): string {
   const whole = text.trim();
-  const rest = whole
-    .replace(/^(?:(?:in the meantime|meanwhile|also|now|and|ok(?:ay)?|so|then)[\s,]+)*(?:(?:can|could|would|will) you|please|i (?:need|want) you to|go ahead and)(?:\s+(?:please|just))*[\s,]+/i, '')
+  const rest = withoutCommandLeadIn(whole)
     .replace(/[\s,]+please(?=[.!?]*$)/i, '')
     .replace(/\?+$/, '');
   return rest !== whole && COMMAND_START.test(rest) ? rest : whole;
+}
+
+function stripVoiceAddress(text: string): string {
+  return text.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo\b)|kevo\b|(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)(?=[,:]))[\s,.:!]+(?=\S)/i, '');
+}
+
+export type CaptureInboxRequest =
+  | {kind: 'add'; payload: string}
+  | {kind: 'list'}
+  | {kind: 'done'; fragment: string};
+
+const CAPTURE_CHAIN_BOUNDARY = /(?:,\s*|\s+)(?:and(?:\s+then)?|then)\s+|[;\r\n]+[ \t]*(?:(?:and(?:[ \t]+then)?|then)[ \t]+)?/gi;
+
+/** Shared by dispatch, splitting and diagnostics; private fragments never become another command. */
+export function captureInboxRequest(text: string): CaptureInboxRequest | null {
+  const command = withoutCommandLeadIn(stripVoiceAddress(text));
+  if (/^(?:idea|task|errand)\s*[:,-]/i.test(command) || CAPTURE_ADD_PREFIX.test(command)) {
+    return {kind: 'add', payload: command};
+  }
+  const normalized = command.replace(/[\s,]+please(?=[.!?]*$)/i, '').replace(/[.!?,;:]+$/, '');
+  const triage = /^(?:(?:mark|complete|finish|clear)\s+(?:the\s+)?capture(?:\s+([\s\S]*))?|done with\s+(?:the\s+)?capture(?:\s+([\s\S]*))?)$/i.exec(normalized);
+  if (triage) return {kind: 'done', fragment: (triage[1]?.replace(/(?:^|\s+)done$/i, '') ?? triage[2] ?? '').trim()};
+  // A list request is terminal too; any chain-looking remainder is inert.
+  const first = normalized.split(CAPTURE_CHAIN_BOUNDARY, 1)[0].trim().replace(/[.!?,;:]+$/, '');
+  if (/^(?:what(?:['’\u02BC]s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(first)) {
+    return {kind: 'list'};
+  }
+  return null;
+}
+
+/**
+ * Reserve the first capture clause before the ordinary splitter sees any of
+ * its content. Only the preceding ordinary commands may reach dispatch.
+ */
+export function captureInboxTurn(text: string): {before: string; capture: CaptureInboxRequest} | null {
+  const command = stripVoiceAddress(text);
+  const first = captureInboxRequest(command);
+  if (first) return {before: '', capture: first};
+  // Legacy Socratic capture owns its text; do not reinterpret a title in it
+  // as a new inbox clause when searching for terminal commands.
+  const isSocratic = (part: string) => /^capture\s+(?:claim|quote)\b/i.test(withoutCommandLeadIn(part));
+  if (isSocratic(command)) return null;
+  for (const join of command.matchAll(CAPTURE_CHAIN_BOUNDARY)) {
+    const clause = command.slice(join.index + join[0].length);
+    if (isSocratic(clause)) return null;
+    const capture = captureInboxRequest(clause);
+    if (capture) return {before: command.slice(0, join.index).trim(), capture};
+  }
+  return null;
 }
 
 /** A volume wish trailing a request ("play jazz radio, but not too loud", "set a timer, quietly"): split off as its own volume step, run after the rest. The comma or "but" keeps a song title ending in "loudly" intact ("play say it loudly" stays one request). */
@@ -452,9 +517,7 @@ const VOLUME_MODIFIER_UP = new RegExp(`${VOLUME_MODIFIER_SEP}(?:loudly|nice and 
 
 /** "open Brave and play YouTube" is two requests. Only split where a new command starts ("rock and roll" stays one). */
 export function splitRequests(text: string): string[] {
-  // A capture is payload, not a chain: "idea: write a book and open the
-  // library" records the whole thought and must never run its tail.
-  if (CAPTURE_COMMAND.test(text.trim()) || CAPTURE_TRIAGE.test(text.trim().replace(/[.!?]+$/, ''))) return [text.trim()];
+  if (captureInboxRequest(text)) return [text.trim()];
   const parts = text
     .split(/,?\s+(?:and(?: then)?|then)\s+(?=(?:undo\b|open|launch|start|play|stream|pause|set|search|google|look up|go to|show|take a note|skip|turn (?:it|the|up|down)|mute|unmute|louder|quieter|softer|volume|(?:what'?s|what is|how'?s|how is|check|tell me) (?:the )?(?:weather|time|clock|date|air quality|air(?= (?:in|for|at|near|today|now|tonight|like)|$))|weather (?:in|for|today|tomorrow|now)|weather (?:this|next|coming) week|will it rain|chance of rain|when (?:does|is) the sun (?:rise|set)|when (?:is|does)(?: the)? (?:sunrise|sunset)|sun(?:rise|set)(?: time)?|next (?:public )?holidays?|when is (?:the )?next (?:public )?holidays?|what(?:'s| is) (?:the )?next (?:public )?holidays?|(?:how many days until|days until)|what day (?:is it|will it be)|tell me (?:a|another) joke|joke|flip (?:a|the) coin|roll (?:a |the |some )?(?:dice|die)|roll \w*d\d+|dj (?:for|something)|artist radio|play (?:a |an )?radio|start (?:a |an )?radio|shuffle|turn shuffle (?:on|off)|turn (?:on|off) shuffle|repeat (?:this|the) (?:song|track)|repeat (?:all|off|on)|wake me|remind me|list (?:my |the )?(?:playlists|habits|to-do|todo|shopping|reminders|alarms|memories)|add .+ to (?:the |my )?(?:(?:shopping|to-do|todo) list|habits|playlist)|check off|(?:pomodoro|focus timer)(?: status)?|extend (?:the |my )?(?:pomodoro|focus)|cancel (?:the |my )?(?:pomodoro|focus timer|alarm|reminder)|stop (?:the )?stopwatch|stopwatch|(?:crypto|stock) price of|what(?:'s| is) the price of|(?:football|soccer|live) scores|what(?:'s| is) the score|what are the lyrics|lyrics(?: to| for)?|show(?: me)? the lyrics|sing along|find (?:a |some )?podcasts? (?:about|on)|podcasts? (?:about|on)|find (?:a |an |some )?(?:\w+ )?radio stations?|play (?:a |an )?(?:\w+ )?radio station|find .+ on spotify|spotify search|discover(?: new)? (?:music|songs?|tracks?)|find new music (?:like|about|on)|translate|define|convert|spell (?:the word )?|how (?:do you )?spell|remember\b|schedule (?:a |the )?(?:daily |morning )?briefing|create (?:a )?playlist|make a playlist|next (?:track|song)|previous (?:track|song)|(?:tell|give) me (?:the )?(?:latest )?(?:news|headlines)|(?:the )?(?:latest )?(?:news|headlines)|what(?:'s| is) (?:happening|the news|in the news)|hacker news|tech news|what(?:'s| is) new in tech|top stories (?:on|from) hacker news|trivia|quiz me|(?:ask|give|tell) me (?:a |another )?(?:trivia|quiz) question|(?:the )?time|(?:the )?clock|what(?:'s| is) playing|what song is this|what are we listening to|(?:what happened )?(?:today in history|on this day)|(?:(?:tell|give) me (?:some |a piece of )?|random |some )?advice)\b)/i)
     .map((part) => part.trim())
@@ -636,6 +699,9 @@ export class JarvisVoiceAgent {
     if (remMatch && remMatch[1]) {
       const fact = remMatch[1].trim().replace(/[.!?]+$/, '');
       if (fact && !/^(?:what|who|where|when|why|how)\b/i.test(fact)) {
+        if (kevoFastPathRepeated(fact)) {
+          return done('remember_fact', REPEATED_FAST_PATH_REPLY, { status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' });
+        }
         if (this.context.rememberFact) {
           this.context.rememberFact(fact).catch(() => {});
         } else {
@@ -738,6 +804,9 @@ export class JarvisVoiceAgent {
       // "remind me in an hour" (no message) is a reminder too, with a plain message.
       const about = /remind me in .*? to (.+)$/.exec(lower)?.[1]
         ?? (/\bremind me in\b/.test(lower) && !/\btimer\b/.test(lower) ? 'Reminder' : undefined);
+      if (about && about !== 'Reminder' && kevoFastPathRepeated(about)) {
+        return done('create_reminder', REPEATED_FAST_PATH_REPLY, { status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' });
+      }
       // "set a timer for 30 minutes for the laundry": the second "for" names
       // it. A trailing length ("for five minutes") is not a name.
       const nameMatch = about ? null : /^.*\bfor\s+(?:the\s+)?([a-z][a-z ]*)$/.exec(lower);
@@ -880,19 +949,21 @@ export class JarvisVoiceAgent {
 
   /** Carries out a request and remembers what was said, so "say that again" repeats any kind of answer. */
   async processVoiceInput(spokenText: string, onPart?: (text: string) => void): Promise<ActionResult> {
-    spokenText = normalizeCommandText(spokenText);
-    // A typed "Hey Kevo, why…" is the question after the name.
-    // Only with a greeting, the exact name, or a comma after it: "Cave diving is fun" keeps its first word.
-    // "Calvo," is Kevo misheard; only that spelling, so "Calves, cows are livestock" keeps its first word.
-    const unnamed = spokenText.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo\b)|kevo\b|(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)(?=[,:]))[\s,.:!]+(?=\S)/i, '');
-    let requests = splitRequests(stripLeadIn(unnamed));
+    // Before normalizing or splitting, isolate any private command and its
+    // entire tail. A capture's text must not reach ordinary dispatch.
+    const privateTurn = captureInboxTurn(spokenText);
+    const ordinary = privateTurn
+      ? normalizeCommandText(privateTurn.before)
+      : stripVoiceAddress(normalizeCommandText(spokenText));
+    let requests = splitRequests(stripLeadIn(ordinary));
+    if (privateTurn) requests = requests.slice(0, 2); // existing three-step limit, including capture
     // "Open Brave and play YouTube": opening the site already opens the browser. Starting the browser as well
     // races it, and the late browser window lands a blank New Tab over YouTube (session 3).
     if (requests.length > 1 && requests.slice(1).some((r) => WEB_REQUEST.test(r))) {
       requests = requests.filter((r, i) => i > 0 || !opensOnlyABrowser(r));
     }
     let result: ActionResult;
-    if (requests.length > 1) {
+    if (requests.length > 1 || (privateTurn && requests.length)) {
       // One after another, each with its own short reply. Not streamed: the replies are joined.
       const results: ActionResult[] = [];
       const asked = this.generation;
@@ -901,6 +972,8 @@ export class JarvisVoiceAgent {
         // Stop pressed during one part: do not go on to open, play or write the next.
         if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
       }
+      const captureResult = privateTurn ? this.handleCaptureTurn(privateTurn.capture) : null;
+      if (captureResult) results.push(captureResult);
       // A part that was not understood, or that failed, is named as such: the joined reply never
       // claims success for an action that did not run. A failed first part does not stop the second.
       const parts = results.map((r, i) => (!r.handled ? `I didn't understand "${requests[i]}".` : r.speechReply));
@@ -909,13 +982,67 @@ export class JarvisVoiceAgent {
         handled: results.some((r) => r.handled),
         actionName: results.map((r) => r.actionName).join('+'),
         speechReply: parts.filter(Boolean).join(' '),
-        status: failed ? 'failure' : 'success',
+        status: failed ? 'failure' : captureResult?.status === 'unverified' ? 'unverified' : 'success',
+        ...(captureResult?.showCaptureInbox ? {showCaptureInbox: true} : {}),
       };
+    } else if (privateTurn) {
+      result = this.handleCaptureTurn(privateTurn.capture);
     } else {
       result = await this.handleOne(requests[0] ?? '', onPart);
     }
     if (result.speechReply && result.actionName !== 'repeat') this.lastSpoken = result.speechReply;
     return result;
+  }
+
+  private handleCaptureTurn(request: CaptureInboxRequest): ActionResult {
+    // Do not seed "open it" from a short private dictation or fragment.
+    this.lastSubject = '';
+    this.lastSubjectTime = 0;
+    const result = this.runCaptureInbox(request);
+    this.lastAction = result.actionName;
+    this.lastActionTime = this.now();
+    return result;
+  }
+
+  private runCaptureInbox(request: CaptureInboxRequest): ActionResult {
+    const actionName = `capture_inbox_${request.kind}`;
+    const reply = (speechReply: string, status: KevoActionStatus, verified: boolean): ActionResult =>
+      ({handled: true, actionName, speechReply, status, verified});
+    if (request.kind === 'list') {
+      return this.context.dryRun
+        ? reply('Capture inbox not opened in preview.', 'unverified', false)
+        : {...reply('You can read your capture inbox on this device.', 'success', true), showCaptureInbox: true};
+    }
+    if (request.kind === 'done') {
+      if (!request.fragment) return reply('Say which capture to mark done.', 'failure', false);
+      if (this.context.dryRun) return reply('Nothing changed. This was a preview.', 'unverified', false);
+      const done = completeCaptureCard(request.fragment);
+      if (done.kind !== 'done') {
+        return reply({
+          none: 'No waiting capture matches.',
+          ambiguous: 'More than one capture matches. Say a more specific part of the card.',
+          denied: 'The change could not be saved. The capture is still waiting.',
+        }[done.kind], 'failure', false);
+      }
+      this.undoStack.record('capture reopened', () => {
+        if (!reopenCaptureCard(done.card.id)) throw new Error('The inbox card could not be reopened.');
+      });
+      return done.persisted
+        ? reply('Capture marked done. Say undo to reopen it.', 'success', true)
+        : reply('Marked done for this session only. Say undo to reopen it.', 'unverified', false);
+    }
+    if (!request.payload.replace(CAPTURE_ADD_PREFIX, '').replace(/^(?:idea|task|errand)\s*[:,-]/i, '').trim()) {
+      return reply('I did not catch what to capture.', 'failure', false);
+    }
+    if (this.context.dryRun) return reply('Nothing saved. This was a preview.', 'unverified', false);
+    const saved = captureCard(request.payload, this.now());
+    if (!saved) return reply('I did not catch what to capture.', 'failure', false);
+    this.undoStack.record('capture inbox card', () => {
+      if (!removeCaptureCard(saved.card.id)) throw new Error('The inbox card could not be removed.');
+    });
+    return saved.persisted
+      ? reply('Saved to your capture inbox. Say undo to remove it.', 'success', true)
+      : reply('Kept for this session only. It was not saved to storage.', 'unverified', false);
   }
 
   /** Runs a named routine: resolves its plan, then runs the steps as one chained request. Steps with no voice action are named, never faked. */
@@ -1050,6 +1177,9 @@ export class JarvisVoiceAgent {
     // "Undo" reverses the newest reversible action at once — no confirmation,
     // because reversal is the safety. Irreversible actions never land here.
     if (/^(?:please\s+)?undo(?:\s+that|\s+it|\s+the last(?:\s+one|\s+action)?)?$/.test(lower.replace(/[.!?]+$/, '').trim())) {
+      if (this.context.dryRun) {
+        return { handled: true, actionName: 'undo', speechReply: 'Nothing changed. This was a preview.', status: 'unverified', verified: false };
+      }
       const result = await this.undoStack.undo();
       if (result.ok) {
         return { handled: true, actionName: 'undo', speechReply: `Undone, sir: ${result.label}.`, status: 'success', verified: true };
@@ -1082,6 +1212,10 @@ export class JarvisVoiceAgent {
       if (reply) return { handled: true, actionName: 'time_in_place', speechReply: reply, status: 'success', verified: true };
       return { handled: true, actionName: 'time_in_place', speechReply: `I do not know the time zone for ${placeName(tzPlace)} yet.`, status: 'failure', verified: false, reason: 'UNKNOWN_PLACE' };
     }
+    const calendarPosition = answerCalendarPosition(lower, () => new Date(this.now()));
+    if (calendarPosition) {
+      return { handled: true, actionName: 'calendar_position', speechReply: calendarPosition.speechReply, status: calendarPosition.verified ? 'success' : 'failure', verified: calendarPosition.verified };
+    }
     // Days-until / date math ("how many days until Christmas?", "what day is it in 10 days?").
     // This sits before the clock/calendar block below: "what day is it in 10 days" contains
     // "what day is", which tell_date would otherwise answer with today's date.
@@ -1100,6 +1234,10 @@ export class JarvisVoiceAgent {
     if (dateInDaysMatch) {
       return { handled: true, actionName: 'date_in_days', speechReply: dateInDays(Number(dateInDaysMatch[1])), status: 'success', verified: true };
     }
+    // Explicit local lunar phase estimate, before weather or model fallback.
+    const moonPhase = answerMoonPhase(lower, () => this.now());
+    if (moonPhase) return { handled: true, actionName: 'moon_phase', ...moonPhase };
+
     // Sunrise and sunset (Open-Meteo daily, no key): "when does the sun set today", "what time is sunrise".
     // Before the clock below: its "what time" match would otherwise answer "what time is sunset" with the time here.
     // Same weather switch and "Which city?" follow-up as weather.
@@ -1273,6 +1411,16 @@ export class JarvisVoiceAgent {
         };
       }
       if (message && (!timeWord || parsed)) {
+        if (kevoFastPathRepeated(message)) {
+          return {
+            handled: true,
+            actionName: 'create_reminder',
+            speechReply: REPEATED_FAST_PATH_REPLY,
+            status: 'failure',
+            verified: false,
+            reason: 'REPEATED_TYPED_TEXT',
+          };
+        }
         const tomorrow = Boolean(tomorrowRemMatch) || /\btomorrow\b/i.test(clockRemMatch![0].slice(0, clockRemMatch![0].toLowerCase().indexOf(' to ')));
         let triggerAt: number;
         let when: string;
@@ -1310,6 +1458,16 @@ export class JarvisVoiceAgent {
         // for that time. A time with no message still asks, below.
         const after = duration ? null : parseMessageThenTime(remText);
         if (after) {
+          if (kevoFastPathRepeated(after.message)) {
+            return {
+              handled: true,
+              actionName: 'create_reminder',
+              speechReply: REPEATED_FAST_PATH_REPLY,
+              status: 'failure',
+              verified: false,
+              reason: 'REPEATED_TYPED_TEXT',
+            };
+          }
           const parsed = after.clock ? parseTimeOfDay(after.clock) : null;
           let triggerAt: number;
           let when: string;
@@ -1351,6 +1509,16 @@ export class JarvisVoiceAgent {
         const delayMs = duration ? duration.ms : 60000;
         const triggerAt = this.now() + delayMs;
         const cleanMsg = remText.replace(/\s+(?:in|after|for)\s+\d+\s*(?:seconds?|minutes?|hours?)$/i, '').trim();
+        if (kevoFastPathRepeated(cleanMsg || remText)) {
+          return {
+            handled: true,
+            actionName: 'create_reminder',
+            speechReply: REPEATED_FAST_PATH_REPLY,
+            status: 'failure',
+            verified: false,
+            reason: 'REPEATED_TYPED_TEXT',
+          };
+        }
         if (!this.context.dryRun) {
           if (this.context.createReminder) {
             await this.context.createReminder(cleanMsg || remText, triggerAt);
@@ -1414,6 +1582,13 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'insert_in_note', speechReply: formatNoteInsertReply(res), status: ok ? 'success' : 'failure', verified: ok };
     }
 
+    // Temperature unit by voice ("use Fahrenheit"): the stored choice
+    // wins over the device-language default in main.ts useFahrenheit.
+    const unitReply = temperatureUnitReply(text, typeof navigator !== 'undefined' ? navigator.language : undefined, !!this.context.dryRun);
+    if (unitReply) {
+      return { handled: true, actionName: 'temperature_unit', speechReply: unitReply, status: 'success', verified: true };
+    }
+
     // Fast path for shopping / grocery list
     const shopText = text
       .trim()
@@ -1424,6 +1599,9 @@ export class JarvisVoiceAgent {
     const addShopMatch = /^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?(?:shopping|grocery)\s+list$/i.exec(shopText);
     if (addShopMatch) {
       const item = addShopMatch[1].trim();
+      if (kevoFastPathRepeated(item)) {
+        return { handled: true, actionName: 'add_to_shopping_list', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
+      }
       if (this.context.dryRun) {
         return { handled: true, actionName: 'add_to_shopping_list', speechReply: `Added ${item} to your shopping list.`, status: 'success', verified: true };
       }
@@ -1528,37 +1706,6 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'approval_requested', speechReply: 'Clear all your habits? Say yes to confirm or no to cancel.', status: 'success', verified: true };
     }
 
-    // Voice capture inbox ("idea: verb stories", "capture buy candles",
-    // "what's in my capture inbox"): spoken while walking/driving, stored
-    // offline as a triage card, reversible by saying "undo". No screen taps.
-    // Triage by voice: "mark capture verb stories done" clears that card;
-    // an ambiguous fragment asks instead of guessing, undo reopens it.
-    const captureDone = CAPTURE_TRIAGE.exec(shopText);
-    if (captureDone) {
-      const fragment = (captureDone[1] ?? captureDone[2]).trim();
-      const matches = listCaptureCards().filter(c => c.text.toLowerCase().includes(fragment.toLowerCase()));
-      if (!matches.length) return { handled: true, actionName: 'capture_inbox_done', speechReply: `No waiting capture matches "${fragment}", sir.`, status: 'failure', verified: false };
-      if (matches.length > 1) return { handled: true, actionName: 'capture_inbox_done', speechReply: `${matches.length} captures match "${fragment}": ${matches.slice(0, 3).map(c => c.text).join('; ')}. Say it more exactly, sir.`, status: 'failure', verified: false };
-      if (this.context.dryRun) return { handled: true, actionName: 'capture_inbox_done', speechReply: `Marked done: ${matches[0].text}.`, status: 'success', verified: true };
-      const done = completeCaptureCard(fragment);
-      if (!done) return { handled: true, actionName: 'capture_inbox_done', speechReply: `No waiting capture matches "${fragment}", sir.`, status: 'failure', verified: false };
-      this.undoStack.record(`capture reopened: ${done.kind}: ${done.text.slice(0, 40)}`, () => { reopenCaptureCard(done.id); });
-      return { handled: true, actionName: 'capture_inbox_done', speechReply: `Done: ${done.kind}: ${done.text}. Say undo to reopen it.`, status: 'success', verified: true };
-    }
-    if (CAPTURE_COMMAND.test(text.trim())) {
-      const spoken = text.trim();
-      if (this.context.dryRun) {
-        return { handled: true, actionName: 'capture_inbox_add', speechReply: 'Captured. It will wait in your capture inbox.', status: 'success', verified: true };
-      }
-      const card = captureCard(spoken, this.now());
-      if (!card) return { handled: true, actionName: 'capture_inbox_add', speechReply: 'I did not catch what to capture, sir.', status: 'failure', verified: false };
-      this.undoStack.record(`capture removed: ${card.kind}: ${card.text.slice(0, 40)}`, () => { removeCaptureCard(card.id); });
-      return { handled: true, actionName: 'capture_inbox_add', speechReply: `Captured as an ${card.kind === 'idea' ? 'idea' : card.kind}: ${card.text}. Say undo to remove it.`, status: 'success', verified: true };
-    }
-    if (/^(?:what(?:'s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(text.trim().replace(/[.!?]+$/, ''))) {
-      return { handled: true, actionName: 'capture_inbox_list', speechReply: describeCaptureInbox(), status: 'success', verified: true };
-    }
-
     // Fast path for the voice to-do list ("add write report to my to-do
     // list", "complete task 2", "clear completed tasks"). The dashboard
     // tasks are checkboxes in vault drafts, not a list store, so this is
@@ -1567,6 +1714,9 @@ export class JarvisVoiceAgent {
       || /^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?tasks$/i.exec(shopText);
     if (addTodoMatch) {
       const task = addTodoMatch[1].trim();
+      if (kevoFastPathRepeated(task)) {
+        return { handled: true, actionName: 'todo_add', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
+      }
       if (this.context.dryRun) {
         return { handled: true, actionName: 'todo_add', speechReply: `Added ${task} to your to-do list.`, status: 'success', verified: true };
       }
@@ -1704,6 +1854,13 @@ export class JarvisVoiceAgent {
       && (this.context.openUrl || this.context.dryRun)
     ) {
       const url = /^https?:\/\//i.test(domain[1]) ? domain[1] : `${isLocalHost ? 'http' : 'https'}://${domain[1]}`;
+      // The spoken-domain fast path answers to the same guard as the
+      // model path: a mangled or credential-carrying address is
+      // refused and asked for once more, never opened.
+      const domainGuard = guardKevoActionCall('open_site', { url: domain[1] });
+      if (!domainGuard.ok) {
+        return { handled: true, actionName: 'open_site', speechReply: domainGuard.speechReply, status: 'failure', verified: false, error: domainGuard.speechReply, reason: domainGuard.reason };
+      }
       if (this.context.dryRun) {
         return { handled: true, actionName: 'open_site', speechReply: `Opening ${domainHost}.`, status: 'success', verified: true };
       }
@@ -2635,6 +2792,9 @@ export class JarvisVoiceAgent {
     const clipboardReq = parseClipboardRequest(lower);
     if (clipboardReq) {
       if (clipboardReq.kind === 'write') {
+        if (kevoFastPathRepeated(clipboardReq.text)) {
+          return { handled: true, actionName: 'clipboard_copy', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
+        }
         const res = await writeClipboard(clipboardReq.text);
         if (res.ok) return { handled: true, actionName: 'clipboard_copy', speechReply: 'Copied to the clipboard, sir.', status: 'success', verified: true };
         return { handled: true, actionName: 'clipboard_copy', speechReply: `${formatClipboardFailure(res.reason)}, sir.`, status: 'failure', verified: false };
@@ -2741,6 +2901,9 @@ export class JarvisVoiceAgent {
       const noteContent = text
         .replace(/^(?:(?:take|make|write) a note|note that|note down|write this down)(?::|\s+that|\s+saying)?\s*/i, '')
         .trim();
+      if (noteContent && kevoFastPathRepeated(noteContent)) {
+        return { handled: true, actionName: 'take_note', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
+      }
       if (noteContent && (this.context.saveQuickNote || this.context.dryRun)) {
         try {
           if (!this.context.dryRun) {
@@ -2790,7 +2953,8 @@ export class JarvisVoiceAgent {
         // A short history keeps the local model quick and stops old exchanges steering new answers.
         const asked = this.generation;
         const squash = (t: string) => t.replace(/\s+/g, '');
-        const previous = squash(getJarvisHistory().filter((t) => t.role === 'assistant').pop()?.text ?? '');
+        const session = getJarvisSession();
+        const previous = squash(session.at(-1)?.text ?? '');
         // Sentences are held back while they only repeat the previous answer, so a stuck answer is never spoken twice.
         const holding = () => {
           let held: string[] | null = previous ? [] : null;
@@ -2813,13 +2977,13 @@ export class JarvisVoiceAgent {
           pendingApproval: () => this.getPendingApproval(),
           recordUndo: (label: string, reverse: () => void | Promise<void>) => this.undoStack.record(label, reverse),
         };
-        let aiResult = await this.context.askAI(text, { history: getJarvisHistory(8), onPart: holding(), answerOnly, ...approvalDoors });
+        let aiResult = await this.context.askAI(text, { history: session, onPart: holding(), answerOnly, ...approvalDoors });
         let aiAnswer = typeof aiResult === 'string' ? aiResult : (aiResult?.text ?? '');
         let aiAction = (typeof aiResult === 'object' && aiResult?.actionName) ? aiResult.actionName : 'ai_conversation';
         if (asked !== this.generation) return { handled: true, actionName: 'abandoned', speechReply: '' };
         // The same answer as last time means the model is stuck on the history, not answering: ask once more afresh.
         if (previous && squash(aiAnswer) === previous) {
-          clearJarvisHistory();
+          // Retry without context, but never erase saved memory.
           aiResult = await this.context.askAI(text, { history: [], onPart: holding(), answerOnly, ...approvalDoors });
           aiAnswer = typeof aiResult === 'string' ? aiResult : (aiResult?.text ?? '');
           aiAction = (typeof aiResult === 'object' && aiResult?.actionName) ? aiResult.actionName : 'ai_conversation';
@@ -2833,9 +2997,8 @@ export class JarvisVoiceAgent {
         // expected output is invented, it never blocks or delays the reply,
         // and anything that is not an explicit correction records nothing.
         try {
-          const history = getJarvisHistory();
-          const bad = [...history].reverse().find((t) => t.role === 'assistant');
-          const askedBefore = bad ? [...history.slice(0, history.indexOf(bad))].reverse().find((t) => t.role === 'user') : undefined;
+          const bad = session.at(-1);
+          const askedBefore = session.at(-2);
           if (bad && askedBefore) recordCorrection(text, askedBefore.text, bad.text);
         } catch {
           // Evidence only: a broken local store must never cost the reply.

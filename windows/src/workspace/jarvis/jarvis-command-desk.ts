@@ -25,8 +25,9 @@ import { SupportOperationsAgent } from './agents/support-agent';
 import { fetchSystemTelemetry } from './connectors/system-connector';
 import { JarvisVoiceListener, type VoiceListenerOptions } from './voice/jarvis-voice-listener';
 import { KevoEarsListener } from './voice/kevo-ears-listener';
+import { PushToTalkGuard, isTypingTarget, PTT_KEY, PTT_MAX_HOLD_MS, PTT_RELEASE_GRACE_MS } from './voice/kevo-push-to-talk';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
-import { JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
+import { captureInboxTurn, JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
 import { listReminders, listRemindersWithHealth, cancelReminder, clearReminders, type KevoReminder } from './voice/jarvis-schedule';
 import { getTodoItemsWithHealth, type TodoItem } from './voice/kevo-todo-list';
@@ -36,8 +37,10 @@ import { JARVIS_VOICE_PACK, getSelectedVoiceId, setSelectedVoiceId } from './voi
 import { kevoLinkBus } from './kevo-link-bus';
 import { createKevoLog, type KevoLogStore } from './kevo-log';
 import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
+import { describeCaptureInbox } from './voice/kevo-capture-inbox';
 import { Bridge } from '../../core/bridge';
 import { runKevoSelfTest } from './kevo-selftest';
+import { createSafeDiagnosticExport } from './safe-diagnostic-export';
 import { loadReadingQueue } from '../article-publishing';
 
 export interface JarvisCommandDeskOptions {
@@ -470,11 +473,26 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     get dryRun() { return options?.voiceActionContext?.dryRun ?? false; },
   });
 
+  const captureInbox = document.createElement('section');
+  captureInbox.hidden = true;
+  captureInbox.setAttribute('aria-label', 'Capture inbox on this device');
+  captureInbox.className = 'jarvis-speech-status';
+  const clearCaptureInbox = () => {
+    captureInbox.hidden = true;
+    captureInbox.textContent = '';
+  };
+  const diagnosticRequest = (text: string) => captureInboxTurn(text)
+    ? 'Capture inbox request'
+    : redactReadingFeedAddress(text);
+
   /** Carries out one request, spoken or typed, and answers it. */
   async function handleCommand(request: string, typed = false): Promise<void> {
     // Kevo's own words coming back through the microphone are not a command. Typed text is never an echo.
     if (thinking) return;
-    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: redactReadingFeedAddress(request), reason: 'own_voice' }); return; }
+    const privateCapture = captureInboxTurn(request) !== null;
+    const requestLabel = privateCapture ? 'Capture inbox request' : redactReadingFeedAddress(request);
+    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: requestLabel, reason: 'own_voice' }); return; }
+    clearCaptureInbox();
     const asked = ++turn;
     const heardAt = Date.now();
     let spokenAt = 0;
@@ -489,7 +507,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       const elapsedMs = firstSentenceAt - heardAt;
       const rawModel = options?.activeModel?.() ?? options?.voiceActionContext?.getActiveModel?.() ?? 'Qwen 1.7B Q8';
       const activeModel = formatModelDisplayName(rawModel);
-      log('ttfs', { type: 'ttfs', ms: elapsedMs, model: activeModel, text: redactReadingFeedAddress(request) });
+      log('ttfs', { type: 'ttfs', ms: elapsedMs, model: activeModel, text: requestLabel });
       const badge = formatTtfsBadge(elapsedMs, activeModel);
       hud.setBadge(badge);
       if (typeof options?.voiceActionContext?.setFloatBadge === 'function') {
@@ -501,10 +519,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
     // One line per request; a timer that was set shows as actionName "timer_set".
     const record = () => log('request', {
-      text: redactReadingFeedAddress(request), typed, actionName, reply: reply.slice(0, 2000), ms: spokenAt ? spokenAt - heardAt : null,
+      text: requestLabel, typed, actionName, reply: reply.slice(0, 2000), ms: spokenAt ? spokenAt - heardAt : null,
     });
-    hud.setHeard(redactReadingFeedAddress(request));
-    hud.pulseMessage(`You: ${redactReadingFeedAddress(request)}`);
+    hud.setHeard(requestLabel);
+    hud.pulseMessage(`You: ${requestLabel}`);
     thinking = true;
     kevoRunStatus.start(heardAt); // the HUD clock; the model path adds model/round/tool facts
     stopBtn.hidden = false;
@@ -517,7 +535,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     let shown = '';
     let complete = false;
     const onPart = (part: string) => {
-      if (asked !== turn || complete) return;
+      if (asked !== turn || complete || privateCapture) return;
       recordTtfs();
       shown = shown ? `${shown} ${part}` : part;
       hud.setReply(shown);
@@ -526,6 +544,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     let actionStatus: 'success' | 'failure' | 'unverified' = 'unverified';
     let actionVerified = false;
     let actionReason: string | undefined = undefined;
+    let showCaptureInbox = false;
     try {
       const res = await voiceAgent.processVoiceInput(request, onPart);
       actionName = res.actionName;
@@ -533,9 +552,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       actionStatus = res.status ?? (res.handled ? 'success' : 'failure');
       actionVerified = res.verified ?? (actionStatus === 'success');
       actionReason = res.reason ?? res.error;
+      showCaptureInbox = res.showCaptureInbox === true;
     } catch (err: any) {
       actionName = 'error';
-      reply = 'That did not work: ' + String(err).replace(/^Error:\s*/, '');
+      reply = privateCapture ? 'The capture inbox request did not work.' : 'That did not work: ' + String(err).replace(/^Error:\s*/, '');
       actionStatus = 'failure';
       actionVerified = false;
       actionReason = 'EXECUTION_FAILED';
@@ -551,7 +571,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const elapsed = Date.now() - heardAt;
     actionHistory.unshift({
       time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      request: redactReadingFeedAddress(request),
+      request: requestLabel,
       actionName,
       status: actionStatus,
       verified: actionVerified,
@@ -563,6 +583,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       // Stopped, or a new conversation was started, while Kevo was working: this answer is not wanted.
       record();
       return;
+    }
+    if (privateCapture && showCaptureInbox && !options?.voiceActionContext?.dryRun) {
+      // Card bodies only reach this local DOM node, never HUD speech, repeat,
+      // linked-device replies, progress messages, or diagnostic records.
+      captureInbox.textContent = describeCaptureInbox();
+      captureInbox.hidden = false;
     }
     lastReply = reply;
     if (reply) {
@@ -603,6 +629,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
   /** Stops whatever Kevo is doing: the answer being written and the one being spoken. */
   function stopNow(): void {
+    clearCaptureInbox();
     turn++;
     thinking = false;
     kevoRunStatus.finish('cancelled');
@@ -700,7 +727,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      if (listener.isAwake()) hud.setHeard(redactReadingFeedAddress(transcript));
+      if (listener.isAwake()) hud.setHeard(diagnosticRequest(transcript));
     },
     onWakeWord: (word) => {
       log('wake', { word });
@@ -724,7 +751,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         refresh();
       }
     },
-    onIgnored: (text, reason) => log('ignored', { text: redactReadingFeedAddress(text), reason }),
+    onIgnored: (text, reason) => log('ignored', { text: diagnosticRequest(text), reason }),
     onError: (err, code) => {
       log('recognition_error', { code: code ?? null, message: err });
       speechStatusEl.textContent = err;
@@ -744,6 +771,46 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       speechStatusEl.textContent = 'The microphone or speech recognition is not available in this window. Check the microphone permission in Windows settings.';
     }
   });
+
+  // Hold-to-talk: hold F9, speak, let go. The guard makes sure the
+  // microphone can never stick on (missed key-up, focus loss, a
+  // forgotten press) and never stops a mic the user already had on.
+  const ptt = new PushToTalkGuard();
+  let pttTimer: ReturnType<typeof setTimeout> | undefined;
+  let pttMaxTimer: ReturnType<typeof setTimeout> | undefined;
+  const pttEnd = (verdict: { action: string; receipt: { reason: string; heldMs: number } | null }) => {
+    if (verdict.receipt) { clearTimeout(pttMaxTimer); log('push_to_talk', { reason: verdict.receipt.reason, heldMs: verdict.receipt.heldMs }); }
+    if (verdict.action === 'stop') listener.stop();
+  };
+  const pttTarget: Pick<Window, 'addEventListener'> | null =
+    typeof window !== 'undefined' && typeof window.addEventListener === 'function' ? window : null;
+  pttTarget?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && ptt.isHolding) { clearTimeout(pttTimer); pttEnd(ptt.cancel(Date.now())); return; }
+    if (event.key !== PTT_KEY) return;
+    const action = ptt.press(Date.now(), {
+      repeat: event.repeat,
+      typing: isTypingTarget(event.target),
+      alreadyListening: listener.getListeningState(),
+    });
+    if (action === 'ignore') return;
+    event.preventDefault();
+    if (action === 'start' && !listener.start()) {
+      speechStatusEl.textContent = 'The microphone or speech recognition is not available in this window. Check the microphone permission in Windows settings.';
+      pttEnd(ptt.cancel(Date.now()));
+      return;
+    }
+    listener.keepAwake();
+    clearTimeout(pttMaxTimer);
+    pttMaxTimer = setTimeout(() => pttEnd(ptt.check(Date.now(), true)), PTT_MAX_HOLD_MS + 20);
+    speechStatusEl.textContent = `Listening while ${PTT_KEY} is held…`;
+  });
+  pttTarget?.addEventListener('keyup', (event) => {
+    if (event.key !== PTT_KEY) return;
+    if (ptt.release(Date.now()) !== 'stop-after-grace') return;
+    clearTimeout(pttTimer);
+    pttTimer = setTimeout(() => pttEnd(ptt.settle(Date.now())), PTT_RELEASE_GRACE_MS + 20);
+  });
+  pttTarget?.addEventListener('blur', () => { clearTimeout(pttTimer); pttEnd(ptt.focusLost(Date.now())); });
 
   // Microsoft's natural voices are online: replies are sent to Microsoft to be spoken. On by default; this box turns them off.
   const onlineToggle = document.createElement('label');
@@ -823,7 +890,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   };
 
   // "Run self-test" button on the Kevo screen (Phase 0 step 0.4b)
+  const safeDiagnostic = createSafeDiagnosticExport();
   const btnRunSelfTest = makeBtn('Run self-test', '', async () => {
+    if (btnRunSelfTest.disabled) return;
+    const diagnosticRun = safeDiagnostic.begin();
     btnRunSelfTest.disabled = true;
     speechStatusEl.textContent = 'Running self-test...';
     try {
@@ -836,17 +906,20 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         appVersion: await resolveAppVersion(),
         onProgress: (step) => { speechStatusEl.textContent = step; },
       });
+      safeDiagnostic.complete(diagnosticRun, report);
       if (options?.voiceActionContext) options.voiceActionContext.dryRun = false;
       speechStatusEl.textContent = `Self-test complete: ${report.result}`;
       hud.pulseMessage(`Self-test complete: ${report.result}`);
     } catch (err) {
+      safeDiagnostic.fail(diagnosticRun);
       speechStatusEl.textContent = `Self-test error: ${String(err)}`;
     } finally {
+      if (options?.voiceActionContext) options.voiceActionContext.dryRun = false;
       btnRunSelfTest.disabled = false;
     }
   });
 
-  voiceBar.append(btnRunSelfTest, onlineToggle, voiceEngineIndicator, speechStatusEl);
+  voiceBar.append(btnRunSelfTest, onlineToggle, voiceEngineIndicator, speechStatusEl, safeDiagnostic.root);
 
   // When launched with --kevo-selftest, start listening in dry-run, execute the self-test, and quit
   void Bridge.isKevoSelftest().then(async (selftestActive) => {
@@ -1086,9 +1159,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   team.append(teamTitle, agentRow, briefingPanel, toolbar);
 
   // The page already shows "Kevo" as its title, so the desk does not repeat it.
-  root.append(hud.root, typeBox, voiceBar, actionSection, memorySection, scheduleSection, team);
+  root.append(hud.root, typeBox, voiceBar, captureInbox, actionSection, memorySection, scheduleSection, team);
 
   function destroy(): void {
+    safeDiagnostic.dispose();
     kevoLinkBus.setCommandHandler(async () => {});
     kevoLinkBus.setApprovalHandler(() => {});
     listener.stop();

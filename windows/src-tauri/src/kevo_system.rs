@@ -1,9 +1,10 @@
 // kevo_system — system-level commands and self-diagnostics for the AnF Tauri backend.
 //
-// Exposes four Tauri commands to the front end:
+// Exposes Tauri commands to the front end:
 //   shell_exec        — run an arbitrary shell command and return its output.
 //   app_control       — start or stop an application.
 //   system_stats      — aggregate host metrics (CPU / memory / disks).
+//   battery_status_snapshot — one local Windows power-status read.
 //   diagnostics       — a self-report snapshot of the host added to a timestamp.
 //
 // Depends on the `sysinfo` crate for cross-platform system information.
@@ -99,6 +100,48 @@ pub struct KevoHardwareProfile {
     pub recommended_tier: String,
     pub recommended_threads: u32,
     pub avx2_supported: bool,
+}
+
+/// One read-only host power snapshot. Unknown values stay null.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeBatteryStatus {
+    battery_present: Option<bool>,
+    level_percent: Option<u8>,
+    on_ac: Option<bool>,
+    charging: Option<bool>,
+    remaining_seconds: Option<u32>,
+}
+
+/// Win32 SYSTEM_POWER_STATUS sentinels: 255 means unknown (not all bits set);
+/// the no-system-battery and charging bits are meaningful only otherwise.
+/// BatteryLifeTime is a discharge estimate, not a time-to-full estimate.
+#[cfg(any(windows, test))]
+fn normalize_battery_status(ac: u8, flags: u8, percent: u8, lifetime: u32) -> NativeBatteryStatus {
+    let battery_present = (flags != 255).then_some(flags & 128 == 0);
+    let on_ac = match ac { 0 => Some(false), 1 => Some(true), _ => None };
+    let charging = (battery_present == Some(true)).then_some(flags & 8 != 0);
+    let level_percent = (battery_present != Some(false) && percent <= 100).then_some(percent);
+    let remaining_seconds = (battery_present != Some(false) && on_ac == Some(false)
+        && charging != Some(true) && (lifetime > 0 || (percent == 0 && battery_present == Some(true))) && lifetime != u32::MAX).then_some(lifetime);
+    NativeBatteryStatus { battery_present, level_percent, on_ac, charging, remaining_seconds }
+}
+
+#[tauri::command]
+pub fn battery_status_snapshot() -> Result<Option<NativeBatteryStatus>, String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+        let mut status = SYSTEM_POWER_STATUS::default();
+        // SAFETY: the API writes to this correctly sized, aligned stack struct.
+        unsafe { GetSystemPowerStatus(&mut status) }.map_err(|_| "Windows battery status could not be read".to_string())?;
+        Ok(Some(normalize_battery_status(status.ACLineStatus, status.BatteryFlag,
+            status.BatteryLifePercent, status.BatteryLifeTime)))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(None)
+    }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -667,5 +710,41 @@ mod open_app_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod battery_snapshot_tests {
+    use super::normalize_battery_status;
+    #[test]
+    fn windows_battery_sentinels_and_power() {
+        let discharge = normalize_battery_status(0, 1, 70, 8100);
+        assert_eq!(discharge.battery_present, Some(true));
+        assert_eq!(discharge.on_ac, Some(false));
+        assert_eq!(discharge.charging, Some(false));
+        assert_eq!(discharge.level_percent, Some(70));
+        assert_eq!(discharge.remaining_seconds, Some(8100));
+        let charge = normalize_battery_status(1, 8, 50, 8000);
+        assert_eq!(charge.charging, Some(true));
+        assert_eq!(charge.remaining_seconds, None);
+        let plugged = normalize_battery_status(1, 1, 100, u32::MAX);
+        assert_eq!(plugged.charging, Some(false));
+        assert_eq!(plugged.on_ac, Some(true));
+        let absent = normalize_battery_status(1, 128, 100, 100);
+        assert_eq!(absent.battery_present, Some(false));
+        assert_eq!(absent.level_percent, None);
+        assert_eq!(absent.remaining_seconds, None);
+        let unknown = normalize_battery_status(255, 255, 255, u32::MAX);
+        assert_eq!(unknown.battery_present, None);
+        assert_eq!(unknown.charging, None);
+        assert_eq!(unknown.on_ac, None);
+        assert_eq!(unknown.level_percent, None);
+        assert_eq!(unknown.remaining_seconds, None);
+        let empty = normalize_battery_status(0, 4, 0, 0);
+        assert_eq!(empty.level_percent, Some(0));
+        assert_eq!(empty.remaining_seconds, Some(0));
+        assert_eq!(normalize_battery_status(0, 0, 40, 0).remaining_seconds, None);
+        assert_eq!(normalize_battery_status(0, 0, 40, u32::MAX).remaining_seconds, None);
+        assert_eq!(normalize_battery_status(0, 255, 40, 600).battery_present, None);
     }
 }

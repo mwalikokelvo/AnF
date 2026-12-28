@@ -17,7 +17,7 @@ export interface RunningTimer {
 /**
  * "how much time is left on the timer", "how much time left on my timer", "how long is left on the timer",
  * "how long until the timer goes off", "time left on the timer", "how much longer on the timer",
- * "timer status". The word timer is required: a bare "how much time is left" may be the Pomodoro or the day.
+ * "timer status", "is a timer running", "are any timers running". The word timer is required: a bare "how much time is left" may be the Pomodoro or the day.
  */
 export function isTimerLeftRequest(lower: string): boolean {
   const said = bareRequest(lower.replace(/[\u2018\u2019]/g, "'"));
@@ -27,7 +27,8 @@ export function isTimerLeftRequest(lower: string): boolean {
     /^(?:how much time|how long)(?: is)? (?:left|remaining)(?: on| for| in) (?:the|my|that) timers?$/.test(said) ||
     /^how long (?:until|till|before) (?:the|my|that) timer (?:goes off|is done|ends|rings)$/.test(said) ||
     /^(?:what's |what is )?(?:the )?time (?:left|remaining) (?:on|for|in) (?:the|my|that) timers?$/.test(said) ||
-    /^(?:timer status|(?:what's|what is) (?:the|my) timer at)$/.test(said)
+    /^(?:timer status|(?:what's|what is) (?:the|my) timer at)$/.test(said) ||
+    /^(?:is (?:there )?(?:a|any|the|my) timer|are (?:there )?(?:(?:any|the|my) )?timers|do i have (?:a timer|any timers?)) (?:currently )?running(?: now)?$/.test(said)
   );
 }
 
