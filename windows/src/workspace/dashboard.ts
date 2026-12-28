@@ -29,6 +29,7 @@ import {createBrowserPrivacyPanel} from './browser-privacy-panel';
 import {createMeshPresencePanel} from './mesh-presence-panel';
 import {createPhoneBrainPanel} from './phone-brain-panel';
 import {createFleetHealthPanel} from './fleet-health-panel';
+import {createWindowsQuietPanel} from './windows-quiet-panel';
 import {createMeetingCopilotPanel} from './meeting-copilot-panel';
 import {createBackgroundAgentPanel} from './background-agent-panel';
 import {createModel3dPanel} from './model3d-panel';
@@ -752,6 +753,7 @@ export function createDashboard(a:Adapter){
     createWatchDeskPanel((md)=>a.capture(md),a.notify),
     createPhoneBrainPanel(),
     createFleetHealthPanel((md)=>a.capture(md),a.notify),
+    createWindowsQuietPanel((md)=>a.capture(md),a.notify),
     createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
     createBackgroundAgentPanel(a.notify),
     createModel3dPanel(),
