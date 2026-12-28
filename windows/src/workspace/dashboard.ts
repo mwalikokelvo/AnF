@@ -530,7 +530,7 @@ export function createDashboard(a:Adapter){
         msgsDiv.append(msgDiv);
       }
 
-      const replyInput = h('input', {type:'text', placeholder:'Add a local reply note (not sent to the contact)…', class:'chatwoot-reply-input'}) as HTMLInputElement;
+      const replyInput = h('input', {type:'text', placeholder:'Add a local reply note (not sent to the contact)…', 'aria-label':'Local reply note', class:'chatwoot-reply-input'}) as HTMLInputElement;
       const sendReplyBtn = button('Add local reply (not sent)', () => {
         const val = replyInput.value.trim();
         if (!val) return;
