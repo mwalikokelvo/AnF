@@ -22,6 +22,7 @@ import {createDesignReviewPanel} from './design-review-panel';
 import {createSelfHostPanel} from './self-host-panel';
 import {createMeetingCopilotPanel} from './meeting-copilot-panel';
 import {createBackgroundAgentPanel} from './background-agent-panel';
+import {createModel3dPanel} from './model3d-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -731,6 +732,7 @@ export function createDashboard(a:Adapter){
     createSelfHostPanel((md)=>a.capture(md),a.notify),
     createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
     createBackgroundAgentPanel(a.notify),
+    createModel3dPanel(),
     taskDrawer
   );
 

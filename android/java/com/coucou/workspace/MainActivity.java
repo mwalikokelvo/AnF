@@ -110,6 +110,7 @@ public class MainActivity extends Activity {
   @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
     super.onRequestPermissionsResult(requestCode,permissions,grantResults);
     if(requestCode==7108&&web!=null&&!closing)web.evaluateJavascript("window.dispatchEvent(new Event('anf-wake-refresh'))",null);
+    if(requestCode==8&&screenStartAfterNotificationPermission){screenStartAfterNotificationPermission=false;if(grantResults.length>0&&grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)launchScreenConsent();else{notice("Notifications are off, so the always-visible capture indicator and Stop cannot show. Screen context stays off; allow notifications for AnF to use it.");if(ScreenCaptureService.stateListener!=null)ScreenCaptureService.stateListener.run();}}
   }
   private void deliverCapture(){
     if(!quickReady||pendingCapture==null||closing)return;
