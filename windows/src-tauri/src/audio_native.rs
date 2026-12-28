@@ -788,13 +788,13 @@ fn execute(exe:&Path,bytes:&[u8],format:&str,preset:&str,dir:&Path,cancel:&Atomi
  let _=std::fs::remove_file(&input);if result.is_err(){let _=std::fs::remove_file(&output);}result
 }
 fn executable(app:&tauri::AppHandle)->Result<PathBuf,String>{
- #[cfg(target_os="linux")]
+ #[cfg(any(target_os="linux",target_os="macos"))]
  {
   let _=app;
   if Command::new("ffmpeg").arg("-version").output().map(|o|o.status.success()).unwrap_or(false){return Ok(PathBuf::from("ffmpeg"));}
-  Err("Install the FFmpeg package to use audio conversion on Linux.".into())
+  Err(if cfg!(target_os="macos"){"Install FFmpeg (for example: brew install ffmpeg) to use audio conversion on macOS. AnF does not bundle it there."}else{"Install the FFmpeg package to use audio conversion on Linux."}.into())
  }
- #[cfg(not(target_os="linux"))]
+ #[cfg(not(any(target_os="linux",target_os="macos")))]
  {
  let bundled=app.path().resource_dir().map_err(|e|e.to_string())?.join("media/ffmpeg.exe");if bundled.is_file(){return Ok(bundled);}
  #[cfg(debug_assertions)]{let local=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../media/ffmpeg.exe");if local.is_file(){return Ok(local);}}
