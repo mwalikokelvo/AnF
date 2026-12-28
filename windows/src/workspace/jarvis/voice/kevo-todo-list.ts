@@ -106,7 +106,8 @@ export function addTodo(task: string): string {
   };
   setStoredList([...items, item]);
   const open = getTodoItems(false).length;
-  return `Added ${clean} to your to-do list. You now have ${open} open task${open === 1 ? '' : 's'}, sir.`;
+  const kept = storageWriteFailed ? ' Storage write failed, so it is kept in memory only and may not survive a restart.' : '';
+  return `Added ${clean} to your to-do list. You now have ${open} open task${open === 1 ? '' : 's'}, sir.${kept}`;
 }
 
 export function listTodos(): string {
@@ -151,4 +152,15 @@ export function clearTodoList(): string {
   const count = items.length;
   setStoredList([]);
   return `Cleared ${count} task${count === 1 ? '' : 's'} from your to-do list, sir.`;
+}
+
+export function countOpenTodos(): number {
+  return getTodoItems(false).length;
+}
+
+export function spokenTodoCount(): string {
+  const count = countOpenTodos();
+  if (count === 0) return 'You have no to-dos.';
+  if (count === 1) return 'You have 1 to-do.';
+  return `You have ${count} to-dos.`;
 }
