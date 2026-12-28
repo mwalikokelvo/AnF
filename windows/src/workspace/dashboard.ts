@@ -49,6 +49,7 @@ import {createWorkflowStudioPanel} from './workflow-studio-panel';
 import {createDriftGatesPanel} from './drift-gates-panel';
 import {createPavedPathsPanel} from './paved-paths-panel';
 import {createProcessFolderPanel} from './process-folder-panel';
+import {createFreshProbePanel} from './fresh-probe-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -783,6 +784,7 @@ export function createDashboard(a:Adapter){
     createDriftGatesPanel(a.notify),
     createPavedPathsPanel(a.notify),
     createProcessFolderPanel(a.notify),
+    createFreshProbePanel(a.notify),
     taskDrawer
   );
 
