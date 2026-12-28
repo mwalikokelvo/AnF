@@ -3508,3 +3508,11 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only.
 - Real example/taste: short reply "This is Hello by Adele, sir."
 
+
+### Spoken minutes until the next hour
+- Outcome: Replies with how many minutes until the top of the next hour.
+- Pass/fail: At :45 reports 15; at :00 reports 60; no write.
+- Research: Existing time commands; no until-next-hour form. Simple clock query. Local only. Alexa/Siri common.
+- Interview: none — read-only.
+- Real example/taste: short reply "15 minutes until the next hour, sir."
+
