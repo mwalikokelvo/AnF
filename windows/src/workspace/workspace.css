@@ -38,7 +38,13 @@ body:has(#panel-jarvis:not([hidden])) .kevo-micro-pill{display:none}
 .bento-strip .row{flex-wrap:wrap;gap:6px}.bento-strip .row button{min-height:44px;padding:4px 12px;font-size:12.5px}
 .bento-strip .hint{margin:4px 0 8px;font-size:12.5px}
 @media(max-width:900px){.bento-strip{grid-template-columns:1fr}.topbar-search{min-width:0;gap:12px}.workspace-header.anf-topbar{grid-template-columns:minmax(0,1fr) auto auto}}
-@media(max-width:640px){.anf-topbar .project-title :not(input),.kevo-micro-label{display:none}}
+@media(max-width:640px){.anf-topbar .project-title :not(input),.kevo-micro-label{display:none}
+/* Thumb test: 48px controls no longer fit one row beside the project name;
+   wrap to two rows instead of letting search overlap the name field. */
+.workspace-header.anf-topbar{height:auto;min-height:104px;padding:8px 12px;gap:8px;grid-template-columns:minmax(0,1fr) auto}
+.anf-topbar .project-title{grid-column:1/-1}
+.anf-topbar .project-title input{flex:1 1 auto;min-width:48px}
+.topbar-search{min-width:0}}
 @media (prefers-reduced-motion: reduce) { .kevo-micro-dot { transition: none; } }
 
 /* Cloud backup settings panel */
