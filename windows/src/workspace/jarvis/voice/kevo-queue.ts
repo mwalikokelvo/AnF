@@ -10,6 +10,7 @@
 
 import { bareRequest } from './kevo-fun';
 import { findTrackByQuery, type PlaylistTrackMeta } from './kevo-playlist';
+import { cleanSpokenName, cleanSpokenTitle } from './kevo-whats-playing';
 
 export type QueueRequest =
   | { kind: 'add'; query: string; next: boolean }
@@ -91,16 +92,16 @@ export type QueueVoiceResult =
   | { ok: true; track: string; outcome: QueueAddOutcome; playing: boolean }
   | { ok: false; reason: 'not-found' | 'preview-only'; track?: string };
 
-const named = (t: QueueTrackMeta) => `"${t.title}"${t.artist ? ` by ${t.artist}` : ''}`;
+const named = (t: QueueTrackMeta) => `"${cleanSpokenTitle(t.title, t.artist)}"${t.artist ? ` by ${cleanSpokenName(t.artist)}` : ''}`;
 
 /** Spoken reply for an add or "play next" request, naming the real outcome. */
 export function formatQueueAddReply(query: string, next: boolean, res: QueueVoiceResult): string {
   if (!res.ok) {
     return res.reason === 'preview-only'
-      ? `"${res.track ?? query}" only has a 30-second preview clip, so I did not queue it, sir.`
+      ? `"${cleanSpokenTitle(res.track ?? query)}" only has a 30-second preview clip, so I did not queue it, sir.`
       : `I could not find "${query}" in your music library, sir.`;
   }
-  const t = `"${res.track}"`;
+  const t = `"${cleanSpokenTitle(res.track)}"`;
   if (res.outcome === 'playing') return `${t} is playing now, sir.`;
   if (res.outcome === 'already-queued') return `${t} is already in the queue, sir.`;
   const tail = res.playing ? '' : ' Nothing is playing yet; say "play music" to start.';

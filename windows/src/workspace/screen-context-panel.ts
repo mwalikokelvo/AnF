@@ -168,10 +168,10 @@ export function createScreenContextPanel() {
     overlay.replaceChildren();
     mentions.clear();
   }
-  function setFrameSrc(src: string, objectUrl = false) {
+  function setFrameBlob(blob: Blob) {
     if (frameObjectUrl) URL.revokeObjectURL(frameObjectUrl);
-    frameObjectUrl = objectUrl ? src : null;
-    frameImg.src = src;
+    frameObjectUrl = URL.createObjectURL(blob);
+    frameImg.src = frameObjectUrl;
     frameImg.style.display = 'block';
   }
 
@@ -373,6 +373,8 @@ export function createScreenContextPanel() {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         blob = new Blob([bytes], {type: 'image/jpeg'});
         frameDataUrl = `data:image/jpeg;base64,${b64}`;
+        clearGrounding();
+        setFrameBlob(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], {type: 'image/jpeg'}));
       }
     } else if (state === 'live' && video.videoWidth > 0) {
       width = video.videoWidth; height = video.videoHeight;
@@ -383,6 +385,11 @@ export function createScreenContextPanel() {
         canvas.toBlob(resolve, 'image/png');
       }));
       if (!current()) return; // stopped during toBlob: no object URL, no image
+      if (blob) {
+        clearGrounding();
+        setFrameBlob(blob);
+        video.style.display = 'none';
+      }
     }
     if (!blob) {
       say('No live frame to look at. Start capture and grant a window/screen first, or try the synthetic fixture.');
@@ -398,8 +405,8 @@ export function createScreenContextPanel() {
     // Fence passed: only now may the frame become visible.
     clearGrounding();
     frameSize = {width, height};
-    if (frameDataUrl) setFrameSrc(frameDataUrl);
-    else { setFrameSrc(URL.createObjectURL(blob), true); video.style.display = 'none'; }
+    setFrameBlob(blob);
+    if (!frameDataUrl) video.style.display = 'none';
     const ocrReady = await isOcrAvailable().catch(() => false);
     if (!current()) return; // stopped during readiness: no OCR, no keep/download
     const route = decideVisionRoute({
@@ -469,7 +476,12 @@ export function createScreenContextPanel() {
         ctx.fillText(el.label, el.rect.x + 14, el.rect.y + 28);
       }
     }
-    setFrameSrc(canvas.toDataURL('image/png'));
+    const gen = generation;
+    canvas.toBlob((b) => {
+      if (gen !== generation || state === 'live' || state === 'requesting') return;
+      if (b) setFrameBlob(b);
+      else say('Synthetic fixture could not render on this device.');
+    }, 'image/png');
     video.style.display = 'none';
     frameSize = FIXTURE_FRAME;
     elements = FIXTURE_ELEMENTS;
@@ -536,7 +548,7 @@ export function createScreenContextPanel() {
     if (!verdict.ok) { say(verdict.note); return; }
     const stages: LatencyStage[] = [];
     clearGrounding();
-    setFrameSrc(URL.createObjectURL(file), true);
+    setFrameBlob(file);
     video.style.display = 'none';
     frameSize = (await measureImage(file)) ?? {width: 0, height: 0};
     if (!current()) return; // Stop/superseded while measuring
