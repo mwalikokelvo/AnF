@@ -175,13 +175,30 @@ export function deletePacket(store: PacketStore): void {
 
 // Strict snapshot seam for a mounted editor. Unlike loadPacket, storage errors
 // must not look like an empty record; compare the exact serialized value.
-export function readPacketSnapshot(store: PacketStore): {raw: string | null; packet: PacketAnswers} {
+// A storage-unavailable getItem throw propagates. An unparseable record is
+// different: it is reported as corrupt with its raw value retained, so the
+// caller can block edits/preview (never silently overwrite it) while still
+// removing that exact record via deleteCurrentPacket.
+export interface PacketSnapshot {
+  raw: string | null; packet: PacketAnswers; corrupt: boolean;
+}
+export function readPacketSnapshot(store: PacketStore): PacketSnapshot {
   const raw = store.getItem(PACKET_STORAGE_KEY);
-  return {raw, packet: raw === null ? emptyPacket() : normalizePacket(JSON.parse(raw))};
+  if (raw === null) return {raw, packet: emptyPacket(), corrupt: false};
+  try {
+    return {raw, packet: normalizePacket(JSON.parse(raw)), corrupt: false};
+  } catch {
+    return {raw, packet: emptyPacket(), corrupt: true};
+  }
 }
 
 export function saveCurrentPacket(store: PacketStore, expected: string | null, packet: PacketAnswers): string | null {
   if (store.getItem(PACKET_STORAGE_KEY) !== expected) throw new Error('Packet changed');
+  if (expected !== null) {
+    try { JSON.parse(expected); } catch {
+      throw new Error('Packet record is corrupt and unreadable; remove it before saving new answers');
+    }
+  }
   const raw = JSON.stringify(normalizePacket(packet));
   store.setItem(PACKET_STORAGE_KEY, raw);
   if (store.getItem(PACKET_STORAGE_KEY) !== raw) throw new Error('Packet save not verified');

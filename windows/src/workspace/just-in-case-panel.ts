@@ -12,11 +12,13 @@ import {
 export function createJustInCasePanel() {
   let packet: PacketAnswers = emptyPacket();
   let revision: string | null | undefined;
+  let corrupt = false;
   try {
     const initial = readPacketSnapshot(localStorage);
     revision = initial.raw;
     packet = initial.packet;
-  } catch { /* unavailable; never treat an unreadable record as empty */ }
+    corrupt = initial.corrupt;
+  } catch { /* storage unavailable; never treat an unreadable store as empty */ }
   const chosen = new Set<string>(); // nothing pre-shared; user picks sections
   const status = h('p', {class: 'hint', role: 'status'});
   const preview = h('pre', {class: 'just-in-case-preview', hidden: true,
@@ -37,6 +39,14 @@ export function createJustInCasePanel() {
       status.textContent = 'Could not read local answers. Reload or retry after storage is available.';
       return;
     }
+    if (corrupt) {
+      status.textContent =
+        'Saved local answers are unreadable (corrupt record). Editing, preview, ' +
+        'print and export are blocked and changes are not saved, so the record ' +
+        'is not silently overwritten. Reload will not fix it; use “Delete my ' +
+        'answers” below and tap twice to remove the corrupt record.';
+      return;
+    }
     const p = packetProgress(packet);
     const docs = completeness(packet);
     const present = docs.filter((d) => d.status === 'present' && d.location.trim()).length;
@@ -46,24 +56,33 @@ export function createJustInCasePanel() {
       `nothing is synced or sent to a model. ${PACKET_LABEL}.`;
   };
 
-  const current = (forceRefresh = false) => {
+  // forDelete: a corrupt record blocks edits/preview but must stay removable.
+  const current = (forceRefresh = false, forDelete = false) => {
     if (!panel.isConnected) {
       revision = undefined;
+      corrupt = false;
       invalidate();
       return false;
     }
     listen();
     try {
       const snapshot = readPacketSnapshot(localStorage);
-      if (!forceRefresh && revision !== undefined && snapshot.raw === revision) return true;
+      if (!forceRefresh && revision !== undefined && snapshot.raw === revision) {
+        if (corrupt && !forDelete) { refreshStatus(); return false; }
+        return true;
+      }
       revision = snapshot.raw;
       packet = snapshot.packet;
+      corrupt = snapshot.corrupt;
       chosen.clear();
       invalidate();
       renderFields();
-      status.textContent = 'Local answers changed or were unreadable. Review the current answers before trying again.';
+      if (!corrupt) {
+        status.textContent = 'Local answers changed. Review the current answers before trying again.';
+      }
     } catch {
       revision = undefined;
+      corrupt = false;
       invalidate();
       status.textContent = 'Could not verify local answers. No change made; retry when storage is available.';
     }
@@ -76,6 +95,7 @@ export function createJustInCasePanel() {
       window.dispatchEvent(new CustomEvent('anf-packet-changed', {detail: panel}));
     } catch {
       revision = undefined;
+      corrupt = false;
       status.textContent = 'Could not verify this save on this device. Changes may not be saved.';
     }
   };
@@ -182,24 +202,31 @@ export function createJustInCasePanel() {
     }});
   const deleteBtn = h('button', {type: 'button', text: 'Delete my answers',
     onclick: () => {
-      if (!current()) return;
+      if (!current(false, true)) return;
       if (!deleteArmed) {
         deleteArmed = true;
-        deleteBtn.textContent = 'Tap again to remove local answers';
+        deleteBtn.textContent = corrupt
+          ? 'Tap again to remove the corrupt record'
+          : 'Tap again to remove local answers';
         return;
       }
+      const wasCorrupt = corrupt;
       invalidate();
       try { deleteCurrentPacket(localStorage, revision!); }
       catch {
         revision = undefined;
+        corrupt = false;
         status.textContent = 'Could not verify removal. Local answers may remain; try again.';
         return;
       }
       revision = null;
+      corrupt = false;
       packet = emptyPacket();
       chosen.clear();
       renderFields();
-      status.textContent = 'Local answer record removed. Previously printed or exported copies are not removed.';
+      status.textContent = wasCorrupt
+        ? 'Corrupt local record removed. You can enter answers again. Previously printed or exported copies are not removed.'
+        : 'Local answer record removed. Previously printed or exported copies are not removed.';
       window.dispatchEvent(new CustomEvent('anf-packet-changed', {detail: panel}));
     }});
 
@@ -221,6 +248,7 @@ export function createJustInCasePanel() {
     if (event instanceof CustomEvent && event.detail === panel) return;
     if (!panel.isConnected) {
       revision = undefined;
+      corrupt = false;
       invalidate();
       listening = false;
       window.removeEventListener('storage', externalChange);

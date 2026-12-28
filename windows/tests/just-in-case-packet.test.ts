@@ -174,3 +174,30 @@ test('current record writes and removal verify exact snapshot and readback', () 
   mode = 'read failure';
   assert.throws(() => readPacketSnapshot(store), /read failure/i);
 });
+
+test('corrupt record is distinguished, save blocked, verified removal works', () => {
+  const store = mapStore();
+  store.setItem('anf-just-in-case-packet-v1', '{corrupt-json');
+  // Parse-corrupt does not throw like storage-unavailable; raw is retained.
+  const snapshot = readPacketSnapshot(store);
+  assert.equal(snapshot.corrupt, true);
+  assert.equal(snapshot.raw, '{corrupt-json');
+  assert.deepEqual(snapshot.packet, emptyPacket());
+  // Edits must never silently overwrite the corrupt record.
+  assert.throws(
+    () => saveCurrentPacket(store, snapshot.raw, fixture),
+    /corrupt.*remove it before saving/i);
+  assert.equal(store.map.get('anf-just-in-case-packet-v1'), '{corrupt-json');
+  // Removal of that exact record succeeds and verifies absence.
+  deleteCurrentPacket(store, snapshot.raw);
+  assert.equal(store.map.size, 0);
+  const after = readPacketSnapshot(store);
+  assert.equal(after.raw, null);
+  assert.equal(after.corrupt, false);
+  // Storage-unavailable stays a distinct thrown failure, not "corrupt".
+  const unavailable: PacketStore = {
+    getItem: () => { throw new Error('storage unavailable'); },
+    setItem: () => {}, removeItem: () => {},
+  };
+  assert.throws(() => readPacketSnapshot(unavailable), /storage unavailable/i);
+});
