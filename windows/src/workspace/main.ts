@@ -1,6 +1,7 @@
 import {snapshotPanel,type SavedVersion} from './snapshot-panel';
 import {vaultPanel,type VaultStatus} from './vault-panel';
 import {workflowButtons} from './workflows';
+import {createWorkflowPathPanel} from './workflow-path';
 import {quickCapture} from './quick-capture';
 import {createAudioStudio} from './audio-studio';
 import {createMusicHub} from './music-hub';
@@ -732,6 +733,7 @@ function getAudioStudio():ReturnType<typeof createAudioStudio>{
   return audioStudio;
 }
 void attachDesktopSpotube(musicHub.root,()=>{musicHub.suspend();audioStudio?.stop();audioStudio?.hideDock();},text=>{status.textContent=text;},()=>showView('music')).then(player=>{nativeMusic=player;}).catch(e=>{status.textContent=String(e);});
+lazySection('workflow','Workflow Path',panel=>{panel.append(createWorkflowPathPanel(text=>{status.textContent=text;}).root);});
 section('music','Music Hub',musicHub.root);
 lazySection('audio','Audio Studio',panel=>{panel.append(getAudioStudio().root);});
 
