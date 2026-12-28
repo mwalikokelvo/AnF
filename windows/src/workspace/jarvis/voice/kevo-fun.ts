@@ -8,23 +8,40 @@ const TENS_WORDS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, 
 const ONES_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
 
 /**
- * A count said in digits or words: "30", "thirty", "twenty-five", "twenty five", "a hundred".
- * Null when it is not a number. Shared by the dice limit reply and the skip and snooze amounts.
+ * A count said in digits or words: "30", "thirty", "twenty-five",
+ * "twenty five", "a hundred", "two hundred and fifty", "a dozen",
+ * "half a dozen", "zero". Null when it is not a number. Shared by the dice
+ * limit reply and the skip, snooze and random-queue amounts.
  */
 export function parseSpokenCount(word: string): number | null {
   const w = word.trim().toLowerCase().replace(/-/g, ' ').replace(/\s+/g, ' ');
   if (/^\d+$/.test(w)) return Number(w);
-  if (w in NUMBER_WORDS && w !== 'a' && w !== 'an') return NUMBER_WORDS[w];
-  if (w === 'a' || w === 'an') return 1;
-  if (/^(?:a |one )?hundred$/.test(w)) return 100;
+  if (w === 'zero' || w === 'none') return 0;
+  if (w === 'a dozen' || w === 'one dozen' || w === 'dozen') return 12;
+  if (w === 'half a dozen' || w === 'half dozen') return 6;
+  // Hundreds and thousands with a spoken tail: "two hundred and fifty",
+  // "a hundred twenty", "three thousand". The tail is itself a count < 1000.
+  const big = /^(a|an|one|two|three|four|five|six|seven|eight|nine) (hundred|thousand)(?: (?:and )?(\S+(?: \S+)?))?$/.exec(w)
+    ?? /^(hundred|thousand)(?: (?:and )?(\S+(?: \S+)?))?$/.exec(w);
+  if (big) {
+    const named = big.length === 4;
+    const head = named ? (big[1] === 'a' || big[1] === 'an' ? 1 : NUMBER_WORDS[big[1]]) : 1;
+    const scale = (named ? big[2] : big[1]) === 'hundred' ? 100 : 1000;
+    const tailWord = named ? big[3] : big[2];
+    if (!head) return null;
+    if (!tailWord) return head * scale;
+    const tail = parseSpokenCount(tailWord);
+    return tail === null || tail >= scale ? null : head * scale + tail;
+  }
+  if (w in NUMBER_WORDS) return NUMBER_WORDS[w];
   if (w in TENS_WORDS) return TENS_WORDS[w];
   const parts = w.split(' ');
   if (parts.length === 2 && parts[0] in TENS_WORDS && parts[1] in ONES_WORDS) return TENS_WORDS[parts[0]] + ONES_WORDS[parts[1]];
   return null;
 }
 
-/** A count as digits or words, for building command patterns. */
-export const SPOKEN_COUNT = String.raw`(?:\d+|(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|an?|(?:a |one )?hundred))`;
+/** A count as digits or words, for building command patterns. Longest forms first. */
+export const SPOKEN_COUNT = String.raw`(?:\d+|zero|half (?:a )?dozen|(?:a |one )?dozen|(?:(?:a|an|one|two|three|four|five|six|seven|eight|nine) )?(?:hundred|thousand)(?: (?:and )?(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen))?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|an?)`;
 
 /** Strips "kevo", "please" and "can you" around a request. */
 export function bareRequest(lower: string): string {

@@ -414,7 +414,7 @@ describe('Kevo Phase 8: desk companion local speech recovers from a failed voice
     };
     g.window = Object.assign(new EventTarget(), {
       speechSynthesis: {
-        getVoices: () => [],
+        getVoices: () => (g as any).__deskVoices ?? [{ name: 'Local EN', voiceURI: 'local-en', lang: 'en-US', localService: true }],
         cancel: () => {},
         speak: (u: any) => { spoken.push(u); fire?.(u); },
       },
@@ -423,6 +423,16 @@ describe('Kevo Phase 8: desk companion local speech recovers from a failed voice
   afterEach(() => {
     g.window = savedWindow;
     g.SpeechSynthesisUtterance = savedUtterance;
+    delete (g as any).__deskVoices;
+  });
+
+  it('no verified local voice: reply stays text-only, never fake Speaking', () => {
+    (g as any).__deskVoices = [{ name: 'Remote EN', voiceURI: 'remote-en', lang: 'en-US', localService: false }];
+    const companion = createDeskCompanionView();
+    companion.speakLocal('It is currently 7:00 AM.');
+    assert.strictEqual(companion.getState(), 'idle');
+    assert.strictEqual(companion.getLevel(), 0);
+    assert.equal(spoken.length, 0, 'remote/default voice must not speak private text');
   });
 
   it('an utterance error returns the companion to idle instead of sticking on Speaking…', async () => {

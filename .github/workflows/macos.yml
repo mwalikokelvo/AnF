@@ -1,0 +1,142 @@
+name: macOS
+
+# Builds the current AnF Tauri app for macOS (Apple Silicon, aarch64 only —
+# not universal) as an unsigned/ad-hoc .app + .dmg review artifact.
+#
+# Free route only: no Apple Developer account, no paid certificate, no
+# notarization. `APPLE_SIGNING_IDENTITY=-` is ad-hoc signing, which is what
+# lets the app run at all on Apple Silicon; Gatekeeper will still warn on
+# first open because the app is not notarized (right-click > Open, once).
+# Nothing here is published to Releases.
+#
+# Honest status: until a run of this workflow is green and someone opens the
+# artifact on a real Mac, the macOS build is UNVERIFIED. A queued run is not
+# a passing build.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/macos.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # macos-14 runners are Apple Silicon (arm64); the artifact is aarch64 only.
+    runs-on: macos-14
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+      # Ad-hoc signing. No certificate, no secrets, no notarization.
+      APPLE_SIGNING_IDENTITY: '-'
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            windows/target
+          key: macos-cargo-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: macos-cargo-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.99.0
+
+      # The app bundles target/release/coucou-hook as a resource, and its build
+      # script refuses to run until that file exists (same as Linux).
+      - name: Build the hook relay and the frontend
+        run: |
+          cargo build --release --locked -p coucou-hook
+          npm run build
+
+      - name: Test
+        run: cargo test --workspace --locked -- --test-threads=1
+
+      # tauri.macos.conf.json carries the app+dmg targets, the .icns icon,
+      # minimumSystemVersion 11.0 and ad-hoc signingIdentity "-".
+      # kevo-ears matches the Windows/Linux pack feature set.
+      - name: Build the app (unsigned, ad-hoc)
+        timeout-minutes: 60
+        run: npx tauri build --features kevo-ears
+
+      - name: Package, checksum and verify what was produced
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          bundle=target/release/bundle
+          app=$(find "$bundle/macos" -maxdepth 1 -name '*.app' | head -1)
+          dmg=$(find "$bundle/dmg" -maxdepth 1 -name '*.dmg' | head -1)
+          test -n "$app" || { echo "::error title=No app produced::tauri build finished without a .app"; exit 1; }
+          test -n "$dmg" || { echo "::error title=No dmg produced::tauri build finished without a .dmg"; exit 1; }
+          # Ad-hoc signature must be present (Apple Silicon refuses unsigned
+          # code); notarization is expected to FAIL and is not a gate.
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -E 'Signature|TeamIdentifier' || true
+          spctl --assess --type execute "$app" || echo "spctl: not notarized (expected for the free unsigned route)"
+          mkdir -p release
+          ditto -c -k --keepParent "$app" "release/AnF-macOS-$version-aarch64-unsigned.zip"
+          cp "$dmg" "release/AnF-macOS-$version-aarch64-unsigned.dmg"
+          cd release
+          shasum -a 256 AnF-macOS-* > SHA256SUMS
+          ls -la
+          cat SHA256SUMS
+
+      - name: Install instructions (unsigned build)
+        run: |
+          {
+            echo "## AnF for macOS — unsigned review build (Apple Silicon only)"
+            echo ""
+            echo "This build is **not code-signed with an Apple certificate and not notarized**"
+            echo "(free route, no Apple Developer account). It is ad-hoc signed only."
+            echo "Requires macOS 11 or later on an Apple Silicon Mac; Intel Macs are not supported by this artifact."
+            echo ""
+            echo "1. Download the artifact and check it: \`shasum -a 256 -c SHA256SUMS\`"
+            echo "2. Open the .dmg (or unzip the .zip) and drag **AnF** to Applications."
+            echo "3. First launch: **right-click (or Control-click) AnF > Open**, then **Open** again"
+            echo "   in the Gatekeeper dialog. Double-clicking first will be blocked — that is"
+            echo "   expected for an unnotarized app, not a sign the download is corrupt."
+            echo "4. If macOS still refuses: System Settings > Privacy & Security > **Open Anyway**."
+            echo "   Last resort in Terminal: \`xattr -dr com.apple.quarantine /Applications/AnF.app\`"
+            echo ""
+            echo "Known limits of this first macOS build: the island is a regular always-on-top"
+            echo "window (no notch/click-through region), no bundled local-AI sidecar, and audio"
+            echo "conversion needs a system \`ffmpeg\`. Opening it on a real Mac is the verdict."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The repo is public, so artifacts are downloadable by any signed-in
+      # GitHub user; retention-days: 7 limits exposure (same as Linux).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AnF-macOS-unsigned
+          path: |
+            windows/release/AnF-macOS-*
+            windows/release/SHA256SUMS
+          retention-days: 7
+          if-no-files-found: error
