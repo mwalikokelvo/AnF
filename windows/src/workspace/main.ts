@@ -437,6 +437,8 @@ const jarvisActionContext: JarvisActionContext = {
     clearQueue:()=>musicHub.clearQueue(),
     setPlaybackSpeed:(change)=>musicHub.setPlaybackSpeed(change),
     playLikedMix: () => musicHub.playLikedMix(),
+    setCurrentTrackLiked:(liked)=>musicHub.setCurrentTrackLiked(liked),
+    getLikedCount:()=>musicHub.getLikedCount(),
     getPreviousTrack: () => musicHub.getPreviousTrack(),
 
 

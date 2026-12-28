@@ -1,6 +1,6 @@
 import {h} from '../views/dom';
 import {
-  KitchenRunner, STARTER_RECIPE, STORAGE_TRUTH, formatTimer, parseKitchenCommand,
+  KitchenRunner, KitchenTimer, STARTER_RECIPE, STORAGE_TRUTH, formatTimer, parseKitchenCommand,
   parseRecipe, safetyTempsFor, scaleForServings, scaleIngredient,
 } from './kitchen-runner';
 
@@ -20,8 +20,22 @@ export function createKitchenPanel(
   const body = h('div', {class: 'kitchen-body'});
   let runner: KitchenRunner | null = null;
   let factor = 1;
-  let timerLeft: number | null = null;
-  let timerId: ReturnType<typeof setInterval> | null = null;
+  // Timers live outside render(): navigating steps or scaling must
+  // never kill a running timer. Deadline-based, alert on zero.
+  const timers = new Map<string, KitchenTimer>();
+  let tickId: ReturnType<typeof setInterval> | null = null;
+  const alertDone = (label: string) => {
+    notify?.(`Kitchen timer done: ${label}`);
+    try { navigator.vibrate?.([300, 150, 300]); } catch { /* no vibrate */ }
+    try {
+      const AC = (window as unknown as {AudioContext?: typeof AudioContext}).AudioContext;
+      if (AC) { const ctx = new AC(); const o = ctx.createOscillator(); const g = ctx.createGain();
+        o.frequency.value = 880; g.gain.value = 0.2; o.connect(g); g.connect(ctx.destination);
+        o.start(); o.stop(ctx.currentTime + 0.8); }
+    } catch { /* no audio */ }
+    try { const u = new SpeechSynthesisUtterance(`Timer done. ${label}`);
+      speechSynthesis.speak(u); } catch { /* no speech */ }
+  };
 
   const persist = () => {
     try {
@@ -31,10 +45,8 @@ export function createKitchenPanel(
       }));
     } catch { /* storage blocked: cooking continues, resume just will not */ }
   };
-  const stopTimer = () => { if (timerId) clearInterval(timerId); timerId = null; };
 
   function render() {
-    stopTimer(); timerLeft = null;
     body.replaceChildren();
     if (!runner || runner.total === 0) {
       status.textContent = 'Paste a recipe and press Load, or use the starter. Ingredient count includes salt and vanilla; claim checks run on the pasted words.';
@@ -54,19 +66,32 @@ export function createKitchenPanel(
           ` ${scaleIngredient(ing, factor)}`);
       }));
     const cur = runner.current!;
-    const timerLabel = h('span', {class: 'kitchen-timer', 'aria-live': 'polite',
-      text: cur.timerSeconds ? `Timer: ${formatTimer(cur.timerSeconds)}${cur.timerMaxSeconds ? '–' + formatTimer(cur.timerMaxSeconds) + ' (check at the first)' : ''}${cur.timersSeconds.length > 1 ? ' · also ' + cur.timersSeconds.slice(1).map(formatTimer).join(', ') : ''}` : 'No timer in this step'});
-    const timerBtn = h('button', {type: 'button', text: 'Start timer', disabled: !cur.timerSeconds});
-    timerBtn.addEventListener('click', () => {
-      if (timerId) { stopTimer(); timerBtn.textContent = 'Resume timer'; return; }
-      timerLeft = timerLeft ?? cur.timerSeconds;
-      timerBtn.textContent = 'Pause timer';
-      timerId = setInterval(() => {
-        timerLeft = Math.max(0, (timerLeft ?? 0) - 1);
-        timerLabel.textContent = `Timer: ${formatTimer(timerLeft)}`;
-        if (timerLeft === 0) { stopTimer(); timerBtn.textContent = 'Timer done'; notify?.('Kitchen timer done'); }
-      }, 1000);
+    const timerRows = cur.timersSeconds.map((secs, ti) => {
+      const key = `${runner!.step}:${ti}`;
+      if (!timers.has(key)) timers.set(key, new KitchenTimer(secs));
+      const t = timers.get(key)!;
+      const label = h('span', {class: 'kitchen-timer', 'aria-live': 'polite',
+        text: `Timer ${ti + 1}: ${formatTimer(t.remaining())}${ti === 0 && cur.timerMaxSeconds ? '–' + formatTimer(cur.timerMaxSeconds) + ' (check at the first)' : ''}`});
+      const btn = h('button', {type: 'button',
+        text: t.running ? 'Pause timer' : (t.pausedLeft != null ? 'Resume timer' : 'Start timer')});
+      btn.addEventListener('click', () => {
+        if (t.running) { t.pause(); btn.textContent = 'Resume timer'; return; }
+        t.start(); btn.textContent = 'Pause timer';
+        if (!tickId) tickId = setInterval(() => {
+          let anyRunning = false;
+          for (const [k, tt] of timers) {
+            if (tt.running) { anyRunning = true;
+              if (tt.done) { tt.pause(); alertDone(`step ${+k.split(':')[0] + 1}`); render(); } }
+          }
+          if (!anyRunning && tickId) { clearInterval(tickId); tickId = null; }
+          const live = body.querySelectorAll('.kitchen-timer');
+          cur.timersSeconds.forEach((_, i) => { const tt = timers.get(`${runner!.step}:${i}`);
+            if (live[i] && tt) live[i].textContent = `Timer ${i + 1}: ${formatTimer(tt.remaining())}`; });
+        }, 500);
+      });
+      return h('div', {class: 'row'}, label, btn);
     });
+    const timerBtn = {click: () => { const b = body.querySelector('.kitchen-step .row button') as HTMLButtonElement | null; b?.click(); }};
     const big = (text: string, fn: () => void) => {
       const b = h('button', {type: 'button', text, style: 'font-size:1.25em;padding:14px 22px;min-height:56px'});
       b.addEventListener('click', fn); return b;
@@ -75,7 +100,7 @@ export function createKitchenPanel(
       h('p', {class: 'eyebrow', text: `STEP ${runner.step + 1} OF ${runner.total}${cur.parallel ? ' · DO THIS WHILE THE OTHER THING COOKS' : ''}`}),
       h('p', {style: 'font-size:1.6em;line-height:1.35', text: cur.text}),
       cur.cue ? h('p', {class: 'hint', text: `Done when: ${cur.cue}`}) : null,
-      h('div', {class: 'row'}, timerLabel, timerBtn),
+      ...(timerRows.length ? timerRows : [h('p', {class: 'hint', text: 'No timer in this step'})]),
       h('div', {class: 'row'},
         big('← Back', () => { runner!.back(); persist(); render(); }),
         big(runner.finished ? 'Finished ✓' : 'Done — next →', () => { runner!.next(); persist(); render(); }),
@@ -105,6 +130,21 @@ export function createKitchenPanel(
           const md = `${runner!.receipt(factor)}\n\nStill to get:\n${runner!.groceryList(factor)}`;
           if (capture) void capture(md).then(() => notify?.('Recipe saved to today’s log')).catch((e) => notify?.(String(e)));
           else notify?.('Saving is not wired in this view');
+        }); return b; })(),
+      (() => { const b = h('button', {type: 'button', text: 'Copy grocery list'});
+        b.addEventListener('click', () => {
+          const md = `Grocery list — ${r.title} (×${factor})\n${runner!.groceryList(factor)}`;
+          const done = () => notify?.('Grocery list copied');
+          if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(md).then(done)
+            .catch(() => notify?.('Copy blocked in this build — use Download instead'));
+          else notify?.('Copy is not available in this build — use Download instead');
+        }); return b; })(),
+      (() => { const b = h('button', {type: 'button', text: 'Download grocery list (.md)'});
+        b.addEventListener('click', () => {
+          const md = `Grocery list — ${r.title} (×${factor})\n${runner!.groceryList(factor)}\n`;
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([md], {type: 'text/markdown'}));
+          a.download = 'grocery-list.md'; a.click(); URL.revokeObjectURL(a.href);
         }); return b; })());
     const temps = safetyTempsFor(r.steps.map((x) => x.text).join(' '), r.ingredients);
     const safety = h('div', {class: 'kitchen-safety'},
