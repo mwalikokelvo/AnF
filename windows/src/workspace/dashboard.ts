@@ -32,6 +32,7 @@ import {createCaptureBoundary} from './boundary-nudge';
 import {createDriveSharingPanel} from './drive-sharing-panel';
 import {createDesignReviewPanel} from './design-review-panel';
 import {createSelfHostPanel} from './self-host-panel';
+import {createSevenLayersPanel} from './seven-layers-panel';
 import {createBrowserPrivacyPanel} from './browser-privacy-panel';
 import {createMeshPresencePanel} from './mesh-presence-panel';
 import {createPhoneBrainPanel} from './phone-brain-panel';
@@ -758,6 +759,7 @@ export function createDashboard(a:Adapter){
     createTrackerHardeningPanel((md)=>a.capture(md),a.notify),
     createDesignReviewPanel((md)=>a.capture(md),a.notify),
     createSelfHostPanel((md)=>a.capture(md),a.notify),
+    createSevenLayersPanel(),
     createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
     createMeshPresencePanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify),
