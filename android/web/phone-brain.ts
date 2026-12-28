@@ -94,24 +94,55 @@ export function brainStatus(): BrainStatus | null {
   const native = bridge();
   if (!native?.brainStatus) return null;
   try {
-    return JSON.parse(native.brainStatus()) as BrainStatus;
+    const status = JSON.parse(native.brainStatus()) as BrainStatus;
+    if (typeof status?.available !== 'boolean' || !['none','download','generate','delete'].includes(status.state)
+      || (status.totalMemMb !== undefined && (typeof status.totalMemMb !== 'number' || !Number.isFinite(status.totalMemMb) || status.totalMemMb < 0))
+      || !Array.isArray(status.models)
+      || status.models.some(m => !m || typeof m.id !== 'string' || typeof m.label !== 'string'
+        || typeof m.downloaded !== 'boolean' || typeof m.verified !== 'boolean'
+        || typeof m.damaged !== 'boolean' || !Number.isFinite(m.partialBytes) || m.partialBytes < 0
+        || (m.verified && (!m.downloaded || m.damaged)))) return null;
+    return status;
   } catch {
     return null;
   }
 }
 
-/** The downloaded model that would answer: a verified model always wins
- *  over a merely size-complete one, then catalogue order (4B first). */
+// Match the native RAM floors. Unknown RAM is still checked by native
+// at first use; don't claim a benchmark or a loaded model from metadata.
+export function modelFitsPhone(status: BrainStatus, model: BrainModelStatus): boolean {
+  const floor = model.id === 'gemma3-4b-q4km' ? 5000
+    : model.id === 'qwen3-1.7b-q4km' ? 3400
+    : model.id === 'gemma3-1b-q4km' ? 2500 : 0;
+  const ram = status.totalMemMb;
+  return floor > 0 && (ram === undefined || ram === 0 || (Number.isFinite(ram) && ram >= floor));
+}
+
 export function readyBrainModel(status: BrainStatus | null): BrainModelStatus | null {
   if (!status?.available) return null;
-  return status.models.find((model) => model.downloaded && model.verified)
-    ?? status.models.find((model) => model.downloaded)
-    ?? null;
+  return status.models.find(m => m.downloaded && !m.damaged && m.verified && modelFitsPhone(status, m)) ?? null;
+}
+
+// A complete unverified file can be asked locally; native verifies its
+// SHA before loading it. It is not a ready model until that succeeds.
+export function brainAskModel(status: BrainStatus | null): BrainModelStatus | null {
+  if (!status?.available) return null;
+  return readyBrainModel(status) ?? status.models.find(m => m.downloaded && !m.damaged && modelFitsPhone(status, m)) ?? null;
+}
+
+export function brainCanUsePcFallback(status: BrainStatus | null): boolean {
+  return !!status?.available && status.models.some(m => modelFitsPhone(status, m)) && status.state === 'none'
+    && status.models.every(m => !m.downloaded && !m.damaged && !m.verified && m.partialBytes === 0);
+}
+
+export class BrainStoppedError extends Error {
+  constructor() { super('Stopped the local answer. No reply was saved.'); this.name = 'BrainStoppedError'; }
 }
 
 /** Low-RAM preselect, aligned with the native RAM floors: Qwen3 from
  *  3400 MB reported (marketed 4 GB class), else the 1B fallback. */
 export function lowRamPreselect(totalMemMb: number | undefined, modelIds: readonly string[]): string | null {
+  if (totalMemMb !== undefined && (!Number.isFinite(totalMemMb) || totalMemMb < 0)) return null;
   if (totalMemMb !== undefined && totalMemMb >= 3400 && modelIds.includes('qwen3-1.7b-q4km')) {
     return 'qwen3-1.7b-q4km';
   }
@@ -122,7 +153,7 @@ export function lowRamPreselect(totalMemMb: number | undefined, modelIds: readon
 /** Low-RAM panel advice mirroring the native floors: never call a
  *  model the native side would refuse the safer choice. */
 export function lowRamAdvice(totalMemMb: number | undefined): string {
-  if (totalMemMb === undefined || totalMemMb <= 0 || totalMemMb >= 7000) return '';
+  if (totalMemMb === undefined || !Number.isFinite(totalMemMb) || totalMemMb <= 0 || totalMemMb >= 7000) return '';
   const gb = Math.round(totalMemMb / 1024);
   if (totalMemMb >= 3400) {
     return ` This phone has about ${gb} GB of RAM, so a smaller model (Qwen3 1.7B or Gemma 1B) is the safer choice; the 4B model may run out of memory.`;
@@ -139,6 +170,7 @@ interface Pending {
   onToken?: (text: string) => void;
   onProgress?: (percent: number, doneBytes: number, totalBytes: number, phase: string) => void;
   timer: ReturnType<typeof setTimeout>;
+  cancelKind: 'generate' | 'download' | null;
 }
 
 // Random start: after a page reload the pending map is empty while a
@@ -192,7 +224,7 @@ function call(
         ? 'The phone brain did not answer in time and was stopped. Check its status in Chat and try again.'
         : 'The phone brain is taking longer than expected and is still working. Check its status in Chat before trying again.'));
     }, timeoutMs);
-    pending.set(id, { resolve, reject, timer, ...handlers });
+    pending.set(id, { resolve, reject, timer, cancelKind, ...handlers });
     try {
       start(id);
     } catch (error) {
@@ -244,7 +276,13 @@ export function brainCancel(kind?: 'generate' | 'download'): void {
   // Both the native queue and any Web Speech utterance are cancelled.
   if (kind !== 'download') {
     speechEpoch++;
-    bridge()?.stopSpeaking?.();
+    for (const [id, entry] of pending) {
+      if (entry.cancelKind !== 'generate') continue;
+      pending.delete(id);
+      clearTimeout(entry.timer);
+      entry.reject(new BrainStoppedError());
+    }
+    try { bridge()?.stopSpeaking?.(); } catch { /* native speech unavailable */ }
     try { window.speechSynthesis?.cancel(); } catch { /* no web speech */ }
   }
 }
@@ -424,6 +462,7 @@ export async function brainAsk(
     (id) => native.brainAsk!(id, options?.modelId ?? '', prompt, historyJson, token),
     15 * 60 * 1000, {
     onToken: (text) => {
+      if (epoch !== speechEpoch) return;
       soFar += text;
       options?.onToken?.(text, soFar);
       if (options?.speakSentences) {
@@ -431,6 +470,7 @@ export async function brainAsk(
       }
     },
   }, 'generate');
+  if (epoch !== speechEpoch) throw new BrainStoppedError();
   if (options?.speakSentences) {
     const rest = splitter.flush();
     if (rest) speak(rest);
