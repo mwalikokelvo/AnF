@@ -3500,3 +3500,11 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only on existing queue data.
 - Real example/taste: short reply "Yes, this is the first song, sir."
 
+
+### Spoken artist and title together
+- Outcome: Replies with both the artist and title of the current track in one sentence.
+- Pass/fail: Synthetic "Hello" by "Adele" reports both; missing one reports the available; no track reports unknown; missing context mentions Music Hub; no write.
+- Research: Existing getCurrentTrack artist and title; no combined voice path. Common "what song is this" variant. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "This is Hello by Adele, sir."
+
