@@ -183,3 +183,9 @@ test('drain stops when the window closes between jobs', async () => {
   assert.equal((await q.drain()).length, 1);
   assert.equal(q.list()[1].status, 'queued');
 });
+
+test('pickBestQuant with SSD offload does not throw on non-engram models', () => {
+  const fourB = hubModel('qwen3.5-4b')!;
+  assert.equal(pickBestQuant(fourB, { ramGb: 8 }, { ssdOffloadEngram: true })!.status, 'fits');
+  assert.equal(pickBestQuant(qwen4, { ramGb: 8 }, { ssdOffloadEngram: true }), null);
+});
