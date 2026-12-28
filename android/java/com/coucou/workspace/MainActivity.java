@@ -267,7 +267,7 @@ public class MainActivity extends Activity {
       });
     }
     private void feedResult(String id,String text,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouFeedResult && window.coucouFeedResult("+JSONObject.quote(id)+","+JSONObject.quote(text)+","+JSONObject.quote(error)+")",null);});}
-    @JavascriptInterface public void speak(String text){runOnUiThread(()->{if(!speechReady){notice("Android read-aloud is not ready. Check installed voice data.");return;}speech.stop();int max=TextToSpeech.getMaxSpeechInputLength()-100;for(int start=0;start<text.length();){int end=Math.min(text.length(),start+max);if(end<text.length()){int stop=text.lastIndexOf('.',end);if(stop>start+max/2)end=stop+1;}speech.speak(text.substring(start,end),TextToSpeech.QUEUE_ADD,null,"coucou-"+start);start=end;}notice("Reading with your Android voice.");});}
+    @JavascriptInterface public void speak(String text){runOnUiThread(()->{if(!speechReady){notice("Android read-aloud is not ready. Check installed voice data.");return;}speech.stop();int max=TextToSpeech.getMaxSpeechInputLength()-100;boolean queued=false;for(int start=0;start<text.length();){int end=Math.min(text.length(),start+max);if(end<text.length()){int stop=text.lastIndexOf('.',end);if(stop>start+max/2)end=stop+1;}if(speech.speak(text.substring(start,end),TextToSpeech.QUEUE_ADD,null,"coucou-"+start)!=TextToSpeech.ERROR)queued=true;start=end;}notice(queued?"Reading with your Android voice.":"Android read-aloud could not start. Check installed voice data.");});}
     @JavascriptInterface public void speakPart(String text,float rate,String id){if(text.length()>2000||id.length()>30)return;runOnUiThread(()->{if(!speechReady){speechError(id);return;}speech.stop();speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));if(speech.speak(text,TextToSpeech.QUEUE_FLUSH,null,id)==TextToSpeech.ERROR)speechError(id);});}
     @JavascriptInterface public String voicesJson(){if(!speechReady||speech.getVoices()==null)return "[]";org.json.JSONArray out=new org.json.JSONArray();for(android.speech.tts.Voice v:speech.getVoices()){try{org.json.JSONObject o=new org.json.JSONObject();o.put("name",v.getName());o.put("locale",v.getLocale()==null?"":v.getLocale().toLanguageTag());o.put("network",v.isNetworkConnectionRequired());o.put("installed",v.getFeatures()!=null&&!v.getFeatures().contains(PhoneBrainRules.VOICE_NOT_INSTALLED));o.put("local",isLocalInstalled(v));out.put(o);}catch(Exception ignored){}}return out.toString();}
     @JavascriptInterface public void setVoice(String name,float pitch){speechPitch=Math.max(.5f,Math.min(2f,pitch));runOnUiThread(()->{if(!speechReady)return;speech.setPitch(speechPitch);if(name!=null&&!name.isEmpty()&&speech.getVoices()!=null){for(android.speech.tts.Voice v:speech.getVoices()){if(name.equals(v.getName())){speech.setVoice(v);break;}}}});}
@@ -307,17 +307,16 @@ public class MainActivity extends Activity {
       if(text==null||text.isEmpty()||text.length()>2000||!brainTokenOk(token)||!speechReady||speech==null)return false;
       final android.speech.tts.Voice voice=resolveLocalVoice(voiceName);
       if(voice==null)return false;
-      runOnUiThread(()->{
-        // Re-verify at speak time and re-apply the verified voice, so a
-        // voice change queued in between cannot route this text to a
-        // network voice.
-        if(!speechReady||!isLocalInstalled(voice))return;
-        if(speech.setVoice(voice)==TextToSpeech.ERROR)return;
-        speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));
-        speech.setPitch(Math.max(.5f,Math.min(2f,pitch)));
-        speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());
-      });
-      return true;
+      // Synchronous, so the boolean is a receipt: true only when the
+      // verified local voice actually accepted the utterance. (Previously
+      // this returned true before the UI thread ran, so a failed setVoice
+      // still reported "spoken".) Re-verify and re-apply the voice here so
+      // a voice change in between cannot route this text to a network voice.
+      if(!speechReady||!isLocalInstalled(voice))return false;
+      if(speech.setVoice(voice)==TextToSpeech.ERROR)return false;
+      speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));
+      speech.setPitch(Math.max(.5f,Math.min(2f,pitch)));
+      return speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime())!=TextToSpeech.ERROR;
     }
     @JavascriptInterface public void haptic(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));}
     @JavascriptInterface public void stopSpeaking(){runOnUiThread(()->speech.stop());}

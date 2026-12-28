@@ -128,10 +128,17 @@ const deskCompanion = createDeskCompanionView({
   },
   onStop: () => stopLocalBrainAnswer(),
   onApprove: (id, approved) => {
-    if (pairing.value.trim()) {
-      linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved }).catch(() => {});
+    // Only claim the decision landed when the paired PC confirms it.
+    if (!pairing.value.trim()) {
+      notify('Not sent: no PC is paired, so the action was neither approved nor denied on your PC.');
+      return;
     }
-    notify(`Action ${approved ? 'approved' : 'denied'}.`);
+    notify('Sending your decision to your PC…');
+    linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved })
+      .then((res) => notify(res?.ok
+        ? `Action ${approved ? 'approved' : 'denied'} on your PC.`
+        : 'Your PC did not confirm the decision. Check the PC before relying on it.'))
+      .catch((e) => notify('Decision not delivered (' + String(e).replace(/^Error: /, '') + '). The action was neither approved nor denied on your PC.'));
   },
   notify,
 });
