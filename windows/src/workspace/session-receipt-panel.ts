@@ -1,6 +1,6 @@
 import {h} from '../views/dom';
 import {
-  addListening, commitLine, currentWeek, deleteSession, emptySession, foldWeek,
+  addListening, commitLine, deleteSession, emptySession, foldWeek,
   loadSession, loadWeek, meterView, renderReceipt, saveSession,
   saveWeek, setBudget, setInterim, summarize,
   type LineSource, type SessionState, type WeekMeter,
@@ -19,7 +19,7 @@ export function createSessionReceiptPanel() {
     session = loadSession(localStorage, new Date().toISOString());
     week = loadWeek(localStorage);
   } catch { session = emptySession(new Date().toISOString()); }
-  let sessionStartMs = Date.now() - session.listeningSec * 1000;
+  const sessionStartMs = Date.now() - session.listeningSec * 1000;
   let listening = false;
   let listeningSinceMs = 0;
   let tick: ReturnType<typeof setInterval> | undefined;
@@ -33,30 +33,18 @@ export function createSessionReceiptPanel() {
     style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
 
   const persist = (): boolean => {
-    try {
-      if (saveSession(localStorage, session)) return true;
-      status.textContent = 'Save NOT confirmed on this device (readback differed). ' +
-        'Your lines are still shown here; export the receipt to keep them.';
-      return false;
-    } catch {
-      status.textContent = 'Could not save on this device (storage full or blocked). ' +
-        'Your lines are still shown here; export the receipt to keep them.';
-      return false;
-    }
+    try { saveSession(localStorage, session); return true; }
+    catch { return false; } // caller warns after refresh; session kept in memory
   };
-
-  const persistAndRefresh = () => {
-    const ok = persist();
-    const warning = ok ? '' : status.textContent;
-    refresh();
-    if (!ok) status.textContent = warning;
+  const warnUnsaved = () => {
+    status.textContent = 'Could not save on this device (storage full or blocked) — ' +
+      'the session and receipt are kept here in memory only; export the receipt before closing.';
   };
 
   const liveListeningSec = () => session.listeningSec +
     (listening ? Math.floor((Date.now() - listeningSinceMs) / 1000) : 0);
 
   const refresh = () => {
-    week = currentWeek(week); // previous week resets; never shown as this week
     const view = meterView((week?.listeningSec ?? 0) + liveListeningSec(),
       session.budgetMinWeek);
     meter.textContent = `Usage meter: ${view.label}` +
@@ -93,24 +81,9 @@ export function createSessionReceiptPanel() {
       if (r.error) { status.textContent = r.error; return; }
       session = r.session;
       input.value = '';
-      persistAndRefresh();
+      const saved = persist(); refresh();
+      if (!saved) warnUnsaved();
     }});
-
-  // Persist elapsed listening on hide/close so closing the panel or tab
-  // mid-listen does not lose it; the clock restarts from the flush so
-  // returning never double-counts.
-  const flushListening = () => {
-    if (!listening) return;
-    const now = Date.now();
-    session = addListening(session, Math.floor((now - listeningSinceMs) / 1000));
-    listeningSinceMs = now;
-    persist();
-  };
-  document.addEventListener?.('visibilitychange', () => {
-    if (document.hidden) flushListening();
-  });
-  globalThis.addEventListener?.('pagehide', flushListening);
-  globalThis.addEventListener?.('beforeunload', flushListening);
 
   const listenBtn = h('button', {type: 'button', text: 'Start listening meter',
     onclick: () => {
@@ -128,7 +101,9 @@ export function createSessionReceiptPanel() {
         listenBtn.textContent = 'Start listening meter';
         if (tick) clearInterval(tick);
         tick = undefined;
-        persistAndRefresh();
+        const saved = persist();
+        refresh();
+        if (!saved) warnUnsaved();
         return;
       }
       refresh();
@@ -140,13 +115,11 @@ export function createSessionReceiptPanel() {
   budget.addEventListener('change', () => {
     session = setBudget(session, Number(budget.value));
     budget.value = String(session.budgetMinWeek);
-    // saveSession never serializes the interim draft, so this budget
-    // save cannot persist an unsubmitted line.
-    persistAndRefresh();
+    const saved = persist(); refresh();
+    if (!saved) warnUnsaved();
   });
 
   const showPreview = () => {
-    week = currentWeek(week); // stale week never exported as this week
     const snapshot = {...session, listeningSec: liveListeningSec()};
     preview.textContent = renderReceipt(snapshot, week);
     preview.hidden = false;
@@ -168,33 +141,30 @@ export function createSessionReceiptPanel() {
   const finishBtn = h('button', {type: 'button', text: 'Finish session',
     onclick: () => {
       if (listening) listenBtn.click();
-      const folded = foldWeek(week, session, new Date());
-      let weekSaved = false;
-      try { weekSaved = saveWeek(localStorage, folded); } catch { weekSaved = false; }
-      if (!weekSaved) {
-        // Honest receipt + state retention: nothing was folded, the
-        // session stays exactly as it was so Finish can be retried.
-        refresh();
-        status.textContent = 'Finish NOT saved: the week meter could not be written ' +
-          'on this device, so this session was NOT folded in and has NOT been ' +
-          'cleared. Your lines are still here — export the receipt or retry Finish.';
+      const keptSession = session;
+      const keptWeek = week;
+      week = foldWeek(week, session, new Date());
+      try { saveWeek(localStorage, week); } catch {
+        week = keptWeek;
+        showPreview();
+        status.textContent = 'Could not save the week meter (storage full or blocked) — ' +
+          'the session was not finished and its receipt above is still here. Export it first.';
         return;
       }
-      week = folded;
       const budgetMin = session.budgetMinWeek;
       session = {...emptySession(new Date().toISOString()), budgetMinWeek: budgetMin};
-      sessionStartMs = Date.now(); // transcript clock resets with the session
-      input.value = '';
-      preview.textContent = ''; // retained transcript leaves the DOM too
+      if (!persist()) {
+        session = keptSession;
+        week = keptWeek;
+        showPreview();
+        refresh();
+        warnUnsaved();
+        return;
+      }
       preview.hidden = true;
-      const cleared = persist();
       refresh();
-      status.textContent = cleared
-        ? 'Session finished and folded into the week meter (save verified). ' +
-          'Export before finishing next time if you want the receipt file.'
-        : 'Session folded into the week meter (save verified), but clearing the ' +
-          'stored session was NOT confirmed — the old transcript may reappear on ' +
-          'reload. Do not finish it again (that would double-count); delete it instead.';
+      status.textContent = 'Session finished and folded into the week meter. ' +
+        'Export before finishing next time if you want the receipt file.';
     }});
   let deleteArmed = false;
   const deleteBtn = h('button', {type: 'button', text: 'Delete session',
@@ -206,30 +176,17 @@ export function createSessionReceiptPanel() {
       }
       deleteArmed = false;
       deleteBtn.textContent = 'Delete session';
-      let deleted = false;
-      try { deleted = deleteSession(localStorage); } catch { deleted = false; }
-      if (!deleted) {
-        // Honest receipt + state retention: transcript may still be on
-        // this device, so keep showing it and never claim deletion.
-        refresh();
-        status.textContent = 'Delete NOT confirmed: storage refused or the transcript ' +
-          'is still present on this device. Nothing was cleared here — your lines ' +
-          'are still shown. Free storage or check permissions, then delete again.';
+      try { deleteSession(localStorage); } catch {
+        showPreview();
+        status.textContent = 'Could not delete the saved session (storage blocked) — ' +
+          'nothing was deleted; the session and receipt above are still here.';
         return;
       }
-      if (listening) {
-        listening = false;
-        listenBtn.textContent = 'Start listening meter';
-        if (tick) clearInterval(tick);
-        tick = undefined;
-      }
       session = emptySession(new Date().toISOString());
-      sessionStartMs = Date.now(); // transcript clock resets with the session
       input.value = '';
-      preview.textContent = ''; // retained transcript leaves the DOM too
       preview.hidden = true;
       refresh();
-      status.textContent = 'Session transcript deleted from this device (verified gone).';
+      status.textContent = 'Session transcript deleted from this device.';
     }});
 
   refresh();
