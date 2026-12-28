@@ -2597,3 +2597,6 @@ Verified main first: single unnamed queue persisted, recent added on play, most-
 ## 2026-12-23 — Workspace click question cooldown (`codex/anf-stuck-click-cooldown`)
 
 The click question distinguishes repeated clicks on one control from different controls with the same label, and honors its existing cooldown when storage is unavailable. [#479](https://github.com/mwalikokelvo/AnF/pull/479) click-only follow-up. Tested the production listener with the Node test suite and disposable Chromium at 1280×800 and 390×844; no real device or profile. Hosted gates and independent review belong to this branch's PR. Other detector wiring and export are unchanged; installed behavior UNVERIFIED; no release.
+## 2026-12-23 — Keep Music smart search local
+
+A zero-match smart rule in Music could fall through to streaming discovery, including a local title entered as `with:`. Both Enter and the zero-results action now keep recognized filters in Music. Explicit Streaming search and existing plain-text behavior are unchanged. Browser regression in `scripts/app-qa/music-sessions.mjs` uses a synthetic library, mocks all non-loopback requests and checks desktop/narrow local match/empty results and the explicit online control. No release or installed-device claim.
