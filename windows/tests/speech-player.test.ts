@@ -196,6 +196,17 @@ describe('reader speech players', () => {
     }
   });
 
+  it('workspace player: a failed voice preview is surfaced, not silent', async () => {
+    fire = (u) => { queueMicrotask(() => u.onerror?.()); };
+    const player = createWorkspacePlayer({ watchdogMs: 1000 });
+    const root = player.root as any;
+    const info = root.children[0] as FakeEl;
+    const preview = root.children[9] as any;
+    preview.onclick();
+    await sleep(50);
+    assert.equal(info.textContent, 'Voice unavailable. Check installed speech data.');
+  });
+
   it('audio player: a voice that never starts reports instead of sticking on Pause', async () => {
     const player = createAudioPlayer({ watchdogMs: 50 });
     const { info, play } = infoAndPlay(player);

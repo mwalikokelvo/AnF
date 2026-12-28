@@ -190,6 +190,7 @@ export function createSupoclipPanel(options: {
 
   const transcriptInput = h('textarea', {
     class: 'supoclip-transcript-input',
+    'aria-label': 'Transcript',
     placeholder: 'Paste or import Whisper transcription to generate word-synced animated subtitles…',
     rows: 4,
   }) as HTMLTextAreaElement;

@@ -220,26 +220,26 @@ export class JarvisSpeaker {
     return new Promise((resolve) => this.soundStartWaiters.push(resolve));
   }
 
-  /** Speak a phrase out loud. */
-  async speak(text: string): Promise<void> {
-    if (!text || typeof window === 'undefined') return;
+  /** Speak a phrase out loud. True only when every part was actually spoken. */
+  async speak(text: string): Promise<boolean> {
+    if (!text || typeof window === 'undefined') return false;
     const stream = this.beginStream();
     stream.push(text);
-    await stream.end();
+    return stream.end();
   }
 
   /**
    * Speaks an answer while it is still being written: `push` each finished sentence, then `end`.
    * It is one stretch of speech (one start, one end), so the microphone stays rested between sentences.
    */
-  beginStream(): { push: (text: string) => void; end: () => Promise<void> } {
+  beginStream(): { push: (text: string) => void; end: () => Promise<boolean> } {
     const queue: string[] = [];
     let ended = false;
     const before = this.utteranceToken;
     const done = (async () => {
       // Let a wake cue that is still playing finish instead of cutting it off or talking over it.
       await this.cue;
-      if (before !== this.utteranceToken) return; // stopped or replaced while waiting
+      if (before !== this.utteranceToken) return false; // stopped or replaced while waiting
       this.stop();
       const token = ++this.utteranceToken;
 
@@ -260,19 +260,20 @@ export class JarvisSpeaker {
 
       const canSpeak = 'speechSynthesis' in window;
       const voices = canSpeak ? await loadVoices() : [];
-      if (token !== this.utteranceToken) return; // stop() already finished this reply
+      if (token !== this.utteranceToken) return false; // stop() already finished this reply
       cancelSpeech(); // only when something is still queued: cancelling right before speaking clips the first word
       const voice = pickVoice(voices, profile, onlineVoicesAllowed());
       const tone = STYLE_TONE[profile.style || ''] || { rate: 1, pitch: 1 };
+      let allSpoken = true;
       for (;;) {
-        if (token !== this.utteranceToken) return;
+        if (token !== this.utteranceToken) return false;
         const part = queue.shift();
         if (part === undefined) {
           if (ended) break;
           await new Promise<void>((resolve) => { this.streamWake = resolve; }); // the next sentence, the end, or stop()
           continue;
         }
-        if (!canSpeak) { this.onError?.("Kevo couldn't speak — speech is unavailable on this device."); break; }
+        if (!canSpeak) { allSpoken = false; this.onError?.("Kevo couldn't speak — speech is unavailable on this device."); break; }
         const spoken = await new Promise<boolean>((resolve) => {
           let settled = false;
           let watchdog: ReturnType<typeof setTimeout> | undefined;
@@ -291,9 +292,10 @@ export class JarvisSpeaker {
           watchdog = setTimeout(() => { cancelSpeech(); finish(false); }, this.speakStartTimeoutMs);
           try { window.speechSynthesis.speak(utterance); } catch { finish(false); }
         });
-        if (!spoken) { this.onError?.("Kevo couldn't speak — check installed voices."); break; }
+        if (!spoken) { allSpoken = false; this.onError?.("Kevo couldn't speak — check installed voices."); break; }
       }
       if (token === this.utteranceToken) this.finishSpeaking();
+      return allSpoken && token === this.utteranceToken;
     })();
     const wake = () => { const w = this.streamWake; this.streamWake = null; w?.(); };
     return {
@@ -354,14 +356,12 @@ export class JarvisSpeaker {
     let fallbackUsed = false;
     if (!played && token === this.utteranceToken) {
       fallbackUsed = true;
-      try {
-        const sampleIntro = `Hello, I am ${prof.name.replace(/\s*\(.*$/, '')}. Voice preview active.`;
-        await this.speak(sampleIntro);
-        played = true;
-      } catch {
-        await this.playChirpCue();
-        played = true;
-      }
+      // The recording is missing: a system voice must never impersonate the
+      // pack voice. Say plainly whose recording is missing and that this is
+      // a system voice; success only when that actually sounded. A chirp is
+      // not a voice preview and never counts as one.
+      const shortName = prof.name.replace(/\s*\(.*$/, '');
+      played = await this.speak(`The ${shortName} recording is missing from this build. This is a system voice, not ${shortName}.`).catch(() => false);
     }
 
     if (token === this.utteranceToken) this.finishSpeaking();
