@@ -18,6 +18,7 @@ import {createStudySprintPanel} from './study-sprint-panel';
 import {createJarvisHomePanel} from './jarvis-home-panel';
 import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
+import {createSelfImprovePanel} from './self-improve-panel';
 import {createConnectorGatewayPanel} from './connector-gateway-panel';
 import {createSessionReceiptPanel} from './session-receipt-panel';
 import {createScreenContextPanel} from './screen-context-panel';
@@ -742,6 +743,7 @@ export function createDashboard(a:Adapter){
     createJarvisHomePanel(),
     createKitchenPanel((md)=>a.capture(md),a.notify),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
+    createSelfImprovePanel(a.notify),
     createConnectorGatewayPanel(),
     createSessionReceiptPanel(),
     createScreenContextPanel(),
