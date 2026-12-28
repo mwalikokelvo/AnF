@@ -3,6 +3,7 @@
 import {invoke} from '@tauri-apps/api/core';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {h} from '../views/dom';
+import '../always-forever-sans.css';
 import './companion.css';
 import '../workspace/form-ux.css';
 import {installFormUx} from '../workspace/form-ux';
