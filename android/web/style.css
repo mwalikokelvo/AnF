@@ -70,3 +70,11 @@ input[type=checkbox]{width:20px;height:20px;min-height:20px;vertical-align:middl
 .desk-driving-status{font-size:13px}
 .desk-driving-queue{font-size:12px;color:var(--muted);margin:6px 0;padding-left:18px;word-break:break-word}
 .desk-companion-container{overflow-y:auto}
+
+/* Account sync panel */
+.account-sync-panel{margin:16px 0;padding:16px;border:1px solid var(--border,#8884);border-radius:14px}
+.account-sync-panel label{display:block;margin:10px 0}
+.account-sync-panel input[type=url],.account-sync-panel input[type=email],.account-sync-panel input[type=password],.account-sync-panel input[type=text]{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px;border-radius:8px}
+.account-sync-panel button{margin:6px 6px 6px 0;min-height:44px}
+.account-sync-recovery-key{font-family:monospace;word-break:break-all}
+@media(max-width:560px){.account-sync-panel{padding:12px}}
