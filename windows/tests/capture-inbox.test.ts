@@ -342,3 +342,27 @@ test('Stop during an ordinary leading step does not run or present the private t
     assert.equal(listCaptureCards().length, 0);
   } finally { resetCaptureInboxForTests(); }
 });
+
+test('typed separators and speech apostrophes keep private capture clauses local', async () => {
+  const views: string[] = []; const ai: string[] = []; const streamed: string[] = [];
+  const agent = new JarvisVoiceAgent({switchView: v => {views.push(v);}, askAI: async q => {ai.push(q); return 'ordinary fixture';}});
+  resetCaptureInboxForTests();
+  try {
+    const payload = 'PRIVATE_FIXTURE and open the library; keep this text';
+    const add = await agent.processVoiceInput('open music; then idea: ' + payload, t => streamed.push(t));
+    assert.equal(add.actionName, 'navigate_music+capture_inbox_add'); assert.equal(listCaptureCards()[0].text,payload);
+    const listed = await agent.processVoiceInput('open music\nshow my capture inbox; open the library');
+    assert.equal(listed.actionName,'navigate_music+capture_inbox_list'); assert.equal(listed.showCaptureInbox,true);
+    const direct = await agent.processVoiceInput('what\u02BCs in my capture inbox'); assert.equal(direct.showCaptureInbox,true);
+    const spaced = await agent.processVoiceInput('show my capture inbox ; mark capture ' + payload + ' done');
+    assert.equal(spaced.actionName, 'capture_inbox_list'); assert.equal(listCaptureCards().length, 1);
+    assert.equal(captureInboxTurn('show my capture inbox  \nopen the library')?.capture.kind, 'list');
+    const done = await agent.processVoiceInput('open music; mark capture ' + payload + ' done');
+    assert.equal(done.actionName,'navigate_music+capture_inbox_done'); assert.equal(listCaptureCards().length,0);
+    assert.deepEqual(views,['music','music','music']); assert.deepEqual(ai,[]); assert.deepEqual(streamed,[]);
+    assert.doesNotMatch(JSON.stringify([add,listed,direct,done]), /PRIVATE_FIXTURE/);
+    assert.equal(captureInboxTurn('capture quote: A; idea: B'),null);
+    const preview = new JarvisVoiceAgent({switchView() {},dryRun:true});
+    assert.equal((await preview.processVoiceInput('show my capture inbox; open the library')).showCaptureInbox,undefined);
+  } finally {resetCaptureInboxForTests();}
+});

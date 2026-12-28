@@ -65,9 +65,17 @@ export function createScreenContextPanel() {
   let scope: GrantScope | null = null;
   let stream: MediaStream | null = null;
   let elements: ScreenElement[] = [];
-  let frameSize = FIXTURE_FRAME;
+  // Unknown until a real frame is measured; the fixture size is never
+  // dressed up as a captured frame's size.
+  let frameSize = {width: 0, height: 0};
+  let keptDownload = false;
   const mentions = new MentionMemory();
-  let generation = 0; // bumped on Stop: a late picker result is discarded
+  // Two fences: captureGeneration guards picker/Android-grant results;
+  // opGeneration guards frame/OCR/file/export continuations. Stop bumps
+  // both, so nothing deferred can install a frame, receipt or download
+  // after revoke. A new operation supersedes the previous one.
+  let captureGeneration = 0;
+  let opGeneration = 0;
   let frameObjectUrl: string | null = null;
 
   const pill = h('span', {class: 'screen-context-pill', role: 'status',
@@ -125,7 +133,9 @@ export function createScreenContextPanel() {
     const ind = indicatorFor(state, scope);
     pill.textContent = `${ind.live ? '●' : '○'} ${ind.label}`;
     pill.setAttribute('data-state', ind.state);
-    stopBtn.disabled = !(state === 'live' || state === 'requesting');
+    // Stop is always reachable: it also clears a file/fixture frame,
+    // receipt and inputs when no capture is live.
+    stopBtn.disabled = false;
     startBtn.disabled = state === 'live' || state === 'requesting';
   }
   function say(text: string) { status.textContent = text; }
@@ -158,22 +168,33 @@ export function createScreenContextPanel() {
     overlay.replaceChildren();
     mentions.clear();
   }
-  // Only blob: URLs we created and base64 raster data URLs may reach
-  // the img sink — never arbitrary DOM/bridge text as a URL/HTML.
-  const isSafeImageSrc = (src: string): boolean =>
-    /^blob:/.test(src) ||
-    /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(src);
-  function setFrameBlob(blob: Blob) {
+  function setFrameSrc(src: string, objectUrl = false) {
     if (frameObjectUrl) URL.revokeObjectURL(frameObjectUrl);
-    frameObjectUrl = URL.createObjectURL(blob);
-    frameImg.src = frameObjectUrl;
+    frameObjectUrl = objectUrl ? src : null;
+    frameImg.src = src;
     frameImg.style.display = 'block';
   }
 
+  /** Actual pixel size of a captured/picked image, or null = unknown. */
+  async function measureImage(blob: Blob): Promise<{width: number; height: number} | null> {
+    try {
+      if (typeof createImageBitmap !== 'function') return null;
+      const bmp = await createImageBitmap(blob);
+      const size = {width: bmp.width, height: bmp.height};
+      bmp.close?.();
+      return size.width > 0 && size.height > 0 ? size : null;
+    } catch { return null; }
+  }
+  const frameSizeLabel = () => frameSize.width > 0 && frameSize.height > 0
+    ? `Frame: ${frameSize.width}×${frameSize.height} (measured from the captured image).`
+    : 'Frame size unknown (could not be measured) — no frame size is claimed.';
+
   function stopCapture(reason: string) {
-    generation++;
-    stream?.getTracks().forEach((t) => t.stop());
+    captureGeneration++;
+    opGeneration++;
+    const current = stream;
     stream = null;
+    current?.getTracks().forEach((t) => t.stop());
     const bridge = androidBridge();
     if (bridge?.screenCaptureStop) bridge.screenCaptureStop(bridgeToken());
     video.style.display = 'none';
@@ -183,10 +204,23 @@ export function createScreenContextPanel() {
     if (frameObjectUrl) { URL.revokeObjectURL(frameObjectUrl); frameObjectUrl = null; }
     clearGrounding();
     cloudGrant.checked = false; // cloud grant is per-session, dies with capture
+    keepFrame.checked = false;
+    receipt.textContent = '';
+    receipt.hidden = true;
+    findInput.value = '';
+    mentionInput.value = '';
+    targetAppInput.value = '';
+    imageInput.value = '';
+    frameSize = {width: 0, height: 0};
     state = 'stopped';
     scope = null;
     renderPill();
-    say(`${reason} Frame dropped, mention memory cleared, cloud grant revoked. Nothing was stored.`);
+    say(`${reason} Frame dropped, receipt and inputs cleared, mention memory ` +
+      'cleared, cloud grant revoked. ' +
+      (keptDownload
+        ? 'A file you explicitly kept/exported by download remains where you saved it — ' +
+          'Stop cannot delete that download; nothing else was stored.'
+        : 'Nothing was stored.'));
   }
 
   async function startCapture() {
@@ -200,22 +234,45 @@ export function createScreenContextPanel() {
     }
     const bridge = androidBridge();
     if (bridge?.screenCaptureStart) {
+      // Honest Android gate: MediaProjection's dialog scope (whole
+      // screen vs one app) is not reported back to this panel, so a
+      // window/tab label cannot be bound to the actual grant and the
+      // excluded-app list cannot be enforced. Require the user to
+      // acknowledge whole-screen scope explicitly.
+      if (targetSurface.value !== 'screen') {
+        state = 'denied'; renderPill();
+        say('Android scope cannot be verified here: the system dialog does not tell ' +
+          'this panel whether you granted the whole screen or one app, so a ' +
+          'window/tab grant cannot be promised and excluded apps cannot be kept ' +
+          'out. Choose "Whole screen" to acknowledge that scope, or stay off.');
+        return;
+      }
+      captureGeneration++;
+      opGeneration++;
       state = 'requesting'; renderPill();
-      say('Android will ask for screen-capture consent. The foreground notification is your always-visible indicator; stop from there or here with one tap.');
+      say('Android will ask for screen-capture consent. Treat the grant as whole-screen: ' +
+        'this panel cannot verify a narrower scope or enforce excluded apps on Android, ' +
+        'so do not open excluded apps while live. The foreground notification is your ' +
+        'always-visible indicator; stop from there or here with one tap.');
       // Native push, not polling: MainActivity calls this on every
       // consent/start/stop transition.
-      const gen = generation;
+      const gen = captureGeneration;
       (globalThis as {anfScreenCaptureEvent?: (json: string) => void})
         .anfScreenCaptureEvent = (json: string) => {
-          if (gen !== generation) return; // stopped since: stale event
+          if (gen !== captureGeneration) return; // stopped/superseded: stale event
           try {
             const st = JSON.parse(json) as {live?: boolean; note?: string};
             if (st.live && state !== 'live') {
               state = 'live';
-              scope = {appLabel: 'Android screen', surface: 'screen'};
+              // Scope is NOT bound by the preselected label: unknown,
+              // treated as whole screen, exclusions unenforceable here.
+              scope = {appLabel: 'Android — scope unverified, treat as whole screen',
+                surface: 'unknown'};
               clearGrounding();
               renderPill();
-              say('Live on Android under your MediaProjection grant. “Look at this frame” reads one frame; nothing is stored by default.');
+              say('Live on Android under your MediaProjection grant — scope unverified, ' +
+                'treat as whole screen (excluded apps cannot be kept out on Android). ' +
+                '“Look at this frame” reads one frame; nothing is stored by default.');
             } else if (!st.live && state === 'live') {
               stopCapture('Capture ended on Android.');
             } else if (!st.live && state === 'requesting') {
@@ -232,28 +289,32 @@ export function createScreenContextPanel() {
       say('Screen capture is not available in this build/browser. The synthetic fixture below still works, and nothing was captured.');
       return;
     }
+    captureGeneration++;
+    opGeneration++;
+    const gen = captureGeneration;
     state = 'requesting'; renderPill();
     say(`${targeting.note} Whole screen also shows notifications and background windows.`);
-    const gen = generation;
+    // Keep the picker result LOCAL until its generation is proven
+    // current: a stale picker must never overwrite or clear a newer
+    // capture's stream (that would orphan the newer tracks on Stop).
+    let picked: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
+      picked = await navigator.mediaDevices.getDisplayMedia({
         video: {displaySurface: targeting.pickerHint.displaySurface === 'screen' ? 'monitor'
           : targeting.pickerHint.displaySurface === 'tab' ? 'browser' : 'window'} as MediaTrackConstraints,
         audio: false,
       });
-      if (gen !== generation) {
-        // Stop was tapped while the picker was open: discard the grant.
-        stream.getTracks().forEach((t) => t.stop());
-        stream = null;
-        return;
-      }
     } catch {
-      if (gen !== generation) return;
+      if (gen !== captureGeneration) return;
       state = 'denied'; renderPill();
       say('Grant declined in the picker. Screen context stays off; nothing was captured.');
       return;
     }
-    const track = stream.getVideoTracks()[0];
+    if (gen !== captureGeneration) {
+      picked.getTracks().forEach((t) => t.stop()); // stale local only
+      return;
+    }
+    const track = picked.getVideoTracks()[0];
     const settings = (track?.getSettings?.() ?? {}) as {displaySurface?: string};
     scope = {
       appLabel: track?.label ?? '',
@@ -269,60 +330,78 @@ export function createScreenContextPanel() {
       userPickedThisTime: true,
     });
     if (!verdict.allowed) {
-      stream.getTracks().forEach((t) => t.stop());
-      stream = null;
+      picked.getTracks().forEach((t) => t.stop());
+      if (stream === picked) stream = null;
+      scope = null;
       state = verdict.state; renderPill();
       say(verdict.reason);
       return;
     }
+    stream = picked;
     if (scope.appLabel) {
       const granted = loadList(GRANTED_KEY);
       if (!granted.includes(scope.appLabel)) saveList(GRANTED_KEY, [...granted, scope.appLabel]);
     }
     state = 'live'; renderPill();
-    video.srcObject = stream;
+    video.srcObject = picked;
     video.style.display = 'block';
     frameImg.style.display = 'none';
     void video.play().catch(() => undefined);
+    // Ended handling bound to THIS grant: a stale track ending must not
+    // stop a newer capture.
     track?.addEventListener('ended', () => {
-      if (state === 'live') stopCapture('Sharing ended from the system bar.');
+      if (stream === picked && state === 'live') {
+        stopCapture('Sharing ended from the system bar.');
+      }
     });
     say(`${verdict.reason} The pill above stays visible while live; Stop is one tap.`);
   }
 
   async function lookAtFrame() {
-    const gen = generation;
+    const gen = ++opGeneration; // supersedes any earlier deferred op
+    const current = () => gen === opGeneration;
     const stages: LatencyStage[] = [];
     const bridge = androidBridge();
     let blob: Blob | null = null;
+    let frameDataUrl = '';
+    let width = 0;
+    let height = 0;
     if (state === 'live' && bridge?.screenCaptureFrame) {
       const b64 = await timed('frame', stages, async () => bridge.screenCaptureFrame?.(bridgeToken()) ?? '');
-      if (b64 && /^[A-Za-z0-9+/=]+$/.test(b64)) {
+      if (!current()) return; // stopped while reading: install nothing
+      if (b64) {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         blob = new Blob([bytes], {type: 'image/jpeg'});
-        clearGrounding();
-        setFrameBlob(blob);
+        frameDataUrl = `data:image/jpeg;base64,${b64}`;
       }
     } else if (state === 'live' && video.videoWidth > 0) {
+      width = video.videoWidth; height = video.videoHeight;
       blob = await timed('frame', stages, () => new Promise<Blob | null>((resolve) => {
         const canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-        frameSize = {width: canvas.width, height: canvas.height};
+        canvas.width = width; canvas.height = height;
         canvas.getContext('2d')?.drawImage(video, 0, 0);
         canvas.toBlob(resolve, 'image/png');
       }));
-      if (blob) {
-        clearGrounding();
-        setFrameBlob(blob);
-        video.style.display = 'none';
-      }
+      if (!current()) return; // stopped during toBlob: no object URL, no image
     }
-    if (gen !== generation) return; // stopped while the frame was read: discard
     if (!blob) {
       say('No live frame to look at. Start capture and grant a window/screen first, or try the synthetic fixture.');
       return;
     }
+    // Android frames arrive without dimensions: measure the actual
+    // image; if that fails the size stays honestly unknown.
+    if (!(width > 0 && height > 0)) {
+      const measured = await measureImage(blob);
+      if (!current()) return; // stopped while measuring: install nothing
+      width = measured?.width ?? 0; height = measured?.height ?? 0;
+    }
+    // Fence passed: only now may the frame become visible.
+    clearGrounding();
+    frameSize = {width, height};
+    if (frameDataUrl) setFrameSrc(frameDataUrl);
+    else { setFrameSrc(URL.createObjectURL(blob), true); video.style.display = 'none'; }
     const ocrReady = await isOcrAvailable().catch(() => false);
+    if (!current()) return; // stopped during readiness: no OCR, no keep/download
     const route = decideVisionRoute({
       sensitivity: 'private-screen',
       localVisionCapable: false, // no local vision model wired in this build yet
@@ -335,7 +414,7 @@ export function createScreenContextPanel() {
     if (route.route === 'local-ocr') {
       try {
         const parsed = await timed('local-ocr', stages, () => parseImageBlobWithOcr(blob as Blob));
-        if (gen !== generation) return; // stopped during OCR: discard result
+        if (!current()) return; // stopped during OCR: discard result
         const recipe = parseRecipeText(parsed.markdown, 'local-ocr');
         showReceipt([
           route.label,
@@ -343,11 +422,13 @@ export function createScreenContextPanel() {
             ? `${recipe.title ?? 'Recipe'} — ingredients:\n${recipe.ingredients.map((i) => `• ${i}`).join('\n')}\n${recipe.sourceLabel}`
             : `Text read from the frame:\n${parsed.markdown.slice(0, 2000)}`,
           kept ? 'Frame saved by download because you ticked keep.' : 'Frame not stored (default).',
-          latencyReceipt(stages),
+          frameSizeLabel(), latencyReceipt(stages),
         ]);
       } catch (err) {
+        if (!current()) return;
         showReceipt([route.label, `OCR failed honestly: ${String(err)}`,
-          'Nothing was sent anywhere as a fallback.', latencyReceipt(stages)]);
+          'Nothing was sent anywhere as a fallback.',
+          frameSizeLabel(), latencyReceipt(stages)]);
       }
     } else if (route.route === 'tier-a-cloud') {
       showReceipt([
@@ -355,15 +436,17 @@ export function createScreenContextPanel() {
         'Honest limit: no cloud vision transport is wired in this build yet, so the frame was NOT sent. ' +
         'Your grant is recorded for this session only; local OCR is the working route today.',
         kept ? 'Frame saved by download because you ticked keep.' : 'Frame not stored (default).',
-        latencyReceipt(stages),
+        frameSizeLabel(), latencyReceipt(stages),
       ]);
     } else {
-      showReceipt([route.label, 'Frame not stored (default).', latencyReceipt(stages)]);
+      showReceipt([route.label, 'Frame not stored (default).',
+        frameSizeLabel(), latencyReceipt(stages)]);
     }
-    say('Look finished. Capture is still live until you tap Stop.');
+    if (current()) say('Look finished. Capture is still live until you tap Stop.');
   }
 
   function loadFixture() {
+    opGeneration++; // supersedes any deferred frame/OCR/file op
     if (state === 'live' || state === 'requesting') {
       say('Stop live capture first — the synthetic fixture never mixes with a real frame.');
       return;
@@ -386,12 +469,7 @@ export function createScreenContextPanel() {
         ctx.fillText(el.label, el.rect.x + 14, el.rect.y + 28);
       }
     }
-    const gen = generation;
-    canvas.toBlob((b) => {
-      if (gen !== generation || state === 'live' || state === 'requesting') return;
-      if (b) setFrameBlob(b);
-      else say('Synthetic fixture could not render on this device.');
-    }, 'image/png');
+    setFrameSrc(canvas.toDataURL('image/png'));
     video.style.display = 'none';
     frameSize = FIXTURE_FRAME;
     elements = FIXTURE_ELEMENTS;
@@ -400,6 +478,7 @@ export function createScreenContextPanel() {
   }
 
   async function recipeFromFixture() {
+    const gen = ++opGeneration;
     const stages: LatencyStage[] = [];
     const route = decideVisionRoute({
       sensitivity: 'public-image', localVisionCapable: false,
@@ -408,6 +487,7 @@ export function createScreenContextPanel() {
     });
     const recipe = await timed('recipe-parse', stages, async () =>
       parseRecipeText(FIXTURE_RECIPE_TEXT, 'local-ocr'));
+    if (gen !== opGeneration) return; // stopped/superseded meanwhile
     showReceipt([
       'Synthetic handwriting fixture through the OCR-fallback path (no real photo, no cloud).',
       route.label,
@@ -432,8 +512,10 @@ export function createScreenContextPanel() {
       mark.spoken,
       mark.control
         ? `Marked at x=${mark.control.rect.x}, y=${mark.control.rect.y}, ` +
-          `${mark.control.rect.width}×${mark.control.rect.height} in a ` +
-          `${frameSize.width}×${frameSize.height} frame (source rect, never a model guess).`
+          `${mark.control.rect.width}×${mark.control.rect.height} ` +
+          (frameSize.width > 0
+            ? `in a ${frameSize.width}×${frameSize.height} frame (source rect, never a model guess).`
+            : '(source rect, never a model guess). Frame size unknown — not measured, so none is claimed.')
         : 'No mark drawn — refusing beats pointing at a guess.',
       latencyReceipt(stages),
     ]);
@@ -446,15 +528,20 @@ export function createScreenContextPanel() {
   }
 
   async function readImageFile() {
+    const gen = ++opGeneration; // supersedes any earlier deferred op
+    const current = () => gen === opGeneration;
     const file = imageInput.files?.[0];
     if (!file) { say('Pick an image first — a recipe card, handwriting, a page.'); return; }
     const verdict = imageIntakeVerdict(file);
     if (!verdict.ok) { say(verdict.note); return; }
     const stages: LatencyStage[] = [];
     clearGrounding();
-    setFrameBlob(file);
+    setFrameSrc(URL.createObjectURL(file), true);
     video.style.display = 'none';
+    frameSize = (await measureImage(file)) ?? {width: 0, height: 0};
+    if (!current()) return; // Stop/superseded while measuring
     const ocrReady = await isOcrAvailable().catch(() => false);
+    if (!current()) return; // Stop/superseded during readiness: no OCR/receipt
     const route = decideVisionRoute({
       sensitivity: 'public-image', localVisionCapable: false,
       localOcrCapable: ocrReady, cloudGrant: cloudGrant.checked,
@@ -470,6 +557,7 @@ export function createScreenContextPanel() {
     }
     try {
       const parsed = await timed('local-ocr', stages, () => parseImageBlobWithOcr(file));
+      if (!current()) return; // stopped during OCR: discard result
       const recipe = parseRecipeText(parsed.markdown, 'local-ocr');
       showReceipt([verdict.note, route.label,
         recipe.ingredients.length
@@ -477,12 +565,14 @@ export function createScreenContextPanel() {
           : `Text read from the image:\n${parsed.markdown.slice(0, 2000)}`,
         'Image not stored (default).', latencyReceipt(stages)]);
     } catch (err) {
+      if (!current()) return;
       showReceipt([verdict.note, route.label, `OCR failed honestly: ${String(err)}`,
         'Nothing was sent anywhere as a fallback.', latencyReceipt(stages)]);
     }
   }
 
   function download(name: string, blob: Blob) {
+    keptDownload = true; // Stop must never claim this download was not stored
     const url = URL.createObjectURL(blob);
     const a = h('a', {href: url, download: name});
     document.body.append(a); a.click(); a.remove();
@@ -491,18 +581,28 @@ export function createScreenContextPanel() {
 
   function exportAnnotationsJson() {
     if (!elements.length) { say('Nothing marked yet — load the fixture or find an element first.'); return; }
+    if (!(frameSize.width > 0 && frameSize.height > 0)) {
+      say('Frame size unknown (not measured), so percentage boxes cannot be exported honestly. Look at a frame again or load the fixture.');
+      return;
+    }
     download('screen-context-annotations.json',
       new Blob([annotationExport(elements, frameSize, scope)], {type: 'application/json'}));
     say('Annotations exported as JSON (labels, source rects, % boxes). The frame itself was not exported.');
   }
 
   function exportAnnotatedPng() {
+    const gen = opGeneration;
     if (!frameImg.src || !elements.length) {
       say('No annotated frame yet — load the fixture or look at a frame and mark elements first.');
       return;
     }
+    if (!(frameSize.width > 0 && frameSize.height > 0)) {
+      say('Frame size unknown (not measured), so an annotated PNG cannot be sized honestly. Look at a frame again or load the fixture.');
+      return;
+    }
     const img = new Image();
     img.onload = () => {
+      if (gen !== opGeneration) return; // stopped meanwhile: no export
       const canvas = document.createElement('canvas');
       canvas.width = frameSize.width; canvas.height = frameSize.height;
       const ctx = canvas.getContext('2d');
@@ -516,11 +616,11 @@ export function createScreenContextPanel() {
         ctx.fillText(box.label, box.rect.x + 4, Math.max(16, box.rect.y - 4));
       }
       canvas.toBlob((blob) => {
+        if (gen !== opGeneration) return;
         if (blob) download('screen-context-annotated.png', blob);
         say('Annotated PNG exported by your tap — this is the explicit keep/export, nothing was stored before it.');
       }, 'image/png');
     };
-    if (!isSafeImageSrc(frameImg.src)) return;
     img.src = frameImg.src;
   }
 
@@ -543,9 +643,11 @@ export function createScreenContextPanel() {
   return h('details', {class: 'screen-context-panel'},
     h('summary', {text: 'SCREEN CONTEXT — look at this with me, grant-first'}),
     h('p', {class: 'hint', text:
-      'Grant one window/tab/screen in the system picker (Android: the MediaProjection consent). ' +
+      'Grant one window/tab/screen in the system picker (Android: the MediaProjection consent, ' +
+      'treated as whole-screen because its scope cannot be verified here). ' +
       'The indicator pill is always visible, Stop is one tap, frames are not stored by default, ' +
-      'excluded apps are refused even under a broader grant, and a private screen never goes to a ' +
+      'a picked excluded window is refused (whole-screen/Android scope cannot keep excluded ' +
+      'apps out — do not open them while live), and a private screen never goes to a ' +
       'Tier B (training) provider — cloud needs its own explicit grant and is Tier A only.'}),
     h('div', {class: 'row'}, pill, startBtn, stopBtn, lookBtn),
     h('div', {class: 'row'}, targetAppInput, targetSurface),

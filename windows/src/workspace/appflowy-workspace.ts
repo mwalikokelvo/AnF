@@ -121,10 +121,15 @@ export class AppFlowyManager {
     }
     if (raw === this.lastSeenRaw) return true;
     const read = this.readStored();
-    this.adopt(read);
-    if (read.state !== 'unreadable') {
-      this.error = 'Your board changed elsewhere (another tab or window), so this change was not kept and the saved board is shown instead. Try again.';
+    if (read.state !== 'ready') {
+      // A failed adoption read is not an authoritative empty snapshot.
+      // Keep the last known visible records and block further writes.
+      this.state = 'unreadable';
+      this.error = read.error;
+      return false;
     }
+    this.adopt(read);
+    this.error = 'Your board changed elsewhere (another tab or window), so this change was not kept and the saved board is shown instead. Try again.';
     return false;
   }
 
@@ -133,7 +138,7 @@ export class AppFlowyManager {
   retryLoad(): boolean {
     if (this.state !== 'unreadable') return true;
     const read = this.readStored();
-    if (read.state === 'unreadable') { this.error = read.error; return false; }
+    if (read.state !== 'ready') { this.error = read.error; return false; }
     this.adopt(read);
     return true;
   }
@@ -165,15 +170,19 @@ export class AppFlowyManager {
    * memory (storageError says they are not saved). */
   private commit(snapshot: AppFlowyDatabase): boolean {
     if (this.state === 'session-only') { this.notifyListeners(); return true; }
+    // Hide the tentative mutation until the freshness check and write
+    // succeed. A healthy conflicting read may adopt a newer snapshot.
+    const candidate = this.db;
+    this.db = snapshot;
     if (!this.storageUnchanged()) { this.notifyListeners(); return false; }
     let ok = true;
-    const raw = JSON.stringify(this.db);
+    const raw = JSON.stringify(candidate);
     try {
       localStorage.setItem(STORAGE_KEY, raw);
       this.lastSeenRaw = raw;
+      this.db = candidate;
     } catch { ok = false; }
     if (!ok) {
-      this.db = snapshot;
       this.error = 'The board could not be saved on this device, so the change was not kept. Your previous board is unchanged.';
     } else if (this.state === 'ready') {
       this.error = null;
