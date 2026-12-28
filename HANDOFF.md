@@ -1,4 +1,6 @@
 # AnF shared handoff
+## 2026-12-23 - Private wake plan preview (Codex)
+- Explicit typed command uses the shared `planWake` core. No schedule changes, speech, model or history. Existing alarms remain unchanged. Durable wake escalation is a separate native lifecycle contract, not implemented here. Draft pending exact hosted checks and independent review. Device UNVERIFIED.
 
 **Start here: [docs/BUILDER-RUNBOOK.md](docs/BUILDER-RUNBOOK.md)** - the shared recipe (reaching the user's PC, Windows and Android builds, CI limits, PR conventions, verification labels). Read it before this file's status table, and append your result below when you finish.
 
@@ -2594,6 +2596,6 @@ Verified main first: single unnamed queue persisted, recent added on play, most-
 - Reconciled after #481: keep voice completion and its Undo, but handle fragments as data before chaining. No card body in ordinary speech, diagnostics, history, repeat or undo labels. Explicit list is local text only. Capture/completion receipts report durable, session-only or failure honestly; preview cannot write or pop Undo. No transcription or release changes.
 - Verification: installed runner capture 10/10, voice 33/33, undo 19/19; typecheck, Vite build, and synthetic production command desk at 1280×800 and 390×844 using an online-only speech stub and blocked external requests. Packaged app, real microphone and actual provider behavior UNVERIFIED.
 - Follow-up: reserve the first private inbox clause and its entire tail before splitting earlier ordinary commands. Completion/list work in a chain; only a local-only marker reaches the desk. Stop during a leading step prevents the private action/presentation. Existing runner capture 12/12, voice 33/33, undo 19/19; TypeScript/Vite and desktop/narrow fake-online browser proof passed. Spotube fixture gate unchanged; open-rail reduced-space assertion reproduces equally on exact pre-fix main and candidate.
+## 2026-12-23 — Workspace click question cooldown (`codex/anf-stuck-click-cooldown`)
 
-## 2026-12-23 - Private wake plan preview (Codex)
-- Explicit typed command uses the shared `planWake` core. No schedule changes, speech, model or history. Existing alarms remain unchanged. Durable wake escalation is a separate native lifecycle contract, not implemented here. Draft pending exact hosted checks and independent review. Device UNVERIFIED.
+The click question distinguishes repeated clicks on one control from different controls with the same label, and honors its existing cooldown when storage is unavailable. [#479](https://github.com/mwalikokelvo/AnF/pull/479) click-only follow-up. Tested the production listener with the Node test suite and disposable Chromium at 1280×800 and 390×844; no real device or profile. Hosted gates and independent review belong to this branch's PR. Other detector wiring and export are unchanged; installed behavior UNVERIFIED; no release.
