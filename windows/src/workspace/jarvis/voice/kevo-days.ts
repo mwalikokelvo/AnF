@@ -193,3 +193,25 @@ export function dateInDays(days: number, from: Date = new Date()): string {
   if (days === 1) return `Tomorrow is ${formatLongDate(target)}.`;
   return `In ${days} days it will be ${formatLongDate(target)}.`;
 }
+
+/** Explicit, local calendar-position questions only. No timestamp arithmetic: DST
+ * cannot change the number of remaining civil dates in the current month. */
+export function answerCalendarPosition(query: string, now: Date | (() => Date) = () => new Date()): { speechReply: string; verified: boolean } | null {
+  const text = query.toLowerCase().trim().replace(/[.!?]+$/, '').trim()
+    .replace(/^(?:(?:can|could|would|will) you(?:\s+please)?|please)[\s,]+/, '')
+    .replace(/,?\s+please$/, '').trim();
+  const quarter = /^(?:(?:what|which) (?:calendar )?quarter(?: of the year)? (?:are we in|is it)(?: now)?|what(?:'s| is) (?:the )?current (?:calendar )?quarter|tell me the current (?:calendar )?quarter)$/.test(text);
+  const monthEnd = /^(?:(?:how many )?days (?:are )?(?:left|remaining) (?:in )?(?:this|the current) month|how many days (?:until|till|to) (?:the )?end of (?:this|the current) month)$/.test(text);
+  if (!quarter && !monthEnd) return null;
+  const date = typeof now === 'function' ? now() : now;
+  if (!Number.isFinite(date.getTime())) return { speechReply: 'I cannot read the local date right now.', verified: false };
+  const month = date.getMonth();
+  if (quarter) {
+    const ordinal = ['first', 'second', 'third', 'fourth'][Math.floor(month / 3)];
+    return { speechReply: `It is the ${ordinal} calendar quarter (Q${Math.floor(month / 3) + 1}).`, verified: true };
+  }
+  const year = date.getFullYear();
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month] - date.getDate();
+  return { speechReply: `There ${days === 1 ? 'is 1 day' : `are ${days} days`} left in this month.`, verified: true };
+}

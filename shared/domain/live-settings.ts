@@ -145,7 +145,71 @@ export type SessionAction = 'start' | 'mute' | 'unmute' | 'stop' | 'minimize' | 
  *  handles. The handler sets `handled` so the panel never claims a
  *  mute/stop happened when the desk is not open. */
 export const LIVE_SESSION_EVENT = 'anf-live-session';
-export interface LiveSessionEventDetail { action: SessionAction; handled: boolean }
+export type MicState = 'listening' | 'muted' | 'stopped' | 'off';
+export interface LiveSessionEventDetail {
+  action: SessionAction;
+  handled: boolean;
+  /** Actual microphone state reported by the desk after the action. */
+  micState?: MicState;
+  note?: string;
+}
+
+export interface MicListenerLike {
+  setMuted(muted: boolean): void;
+  keepAwake?: () => void;
+  getMuted?: () => boolean;
+  getListeningState?: () => boolean;
+}
+
+/**
+ * Explicit user mute/stop fence. Automatic paths (speech ending, a wake
+ * tone finishing, an empty reply) may only reopen the microphone through
+ * autoUnmute(), which is a no-op while the user has muted or stopped —
+ * including a deferred callback scheduled before the user acted. Only an
+ * explicit user resume clears the fence.
+ */
+export function createUserMicFence(listener: MicListenerLike) {
+  let userMuted = false;
+  let stopped = false;
+  let generation = 0;
+  const state = (): MicState => {
+    if (stopped) return 'stopped';
+    if (userMuted || listener.getMuted?.()) return 'muted';
+    return listener.getListeningState?.() ? 'listening' : 'off';
+  };
+  return {
+    state,
+    generation: () => generation,
+    get userMuted() { return userMuted; },
+    get stopped() { return stopped; },
+    muteByUser(): MicState {
+      userMuted = true; generation++;
+      listener.setMuted(true);
+      return state();
+    },
+    stopByUser(): MicState {
+      stopped = true; userMuted = true; generation++;
+      listener.setMuted(true);
+      return state();
+    },
+    resumeByUser(): MicState {
+      userMuted = false; stopped = false; generation++;
+      listener.setMuted(false);
+      listener.keepAwake?.();
+      return state();
+    },
+    /** System mute (Kevo talking/thinking): never clears the user fence. */
+    autoMute(): void { listener.setMuted(true); },
+    autoUnmute(sinceGeneration?: number): boolean {
+      if (userMuted || stopped) return false;
+      if (sinceGeneration !== undefined && sinceGeneration !== generation) return false;
+      listener.setMuted(false);
+      listener.keepAwake?.();
+      return true;
+    },
+  };
+}
+export type UserMicFence = ReturnType<typeof createUserMicFence>;
 
 /**
  * Mute, stop and minimize are three different things and stay distinct:

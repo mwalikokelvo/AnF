@@ -334,6 +334,11 @@ export class JarvisVoiceListener {
     return this.isRunning;
   }
 
+  /** Actual mute state, for honest session reporting. */
+  getMuted(): boolean {
+    return this.muted;
+  }
+
   /** True only while the recogniser session is actually open. */
   isMicOpen(): boolean { return this.isListening && !this.muted; }
 

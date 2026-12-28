@@ -1,8 +1,10 @@
 import {h} from '../views/dom';
 import {
-  GameMatch, THEMES, applyLevelCommand, applyReceiptToLeaderboard, levelFromJson,
-  levelToJson, makeJoinCode, parseGameCommand, receiptMarkdown, replayFromJson,
-  replayToJson, stateHash,
+  GameMatch, THEMES, applyLevelCommand, applyReceiptToLeaderboard,
+  defaultConfig, isPrivateLanGameUrl, levelFromJson, levelToJson,
+  makeJoinCode, parseGameCommand, pushFrame, receiptKey, receiptMarkdown,
+  replayFromJson, replayHasEvents, replayToJson, stateHash, validateLeaderboard,
+  validateReceipt, validateState,
   type GameConfig, type GameState, type LeaderRow, type MatchReceipt, type Replay,
 } from '../../../shared/domain/game-arena';
 
@@ -12,9 +14,19 @@ import {
 // joiners must be another window/tab of AnF on the same device/browser.
 // Real LAN play uses the zero-dependency server in scripts/games/
 // game-server.mjs on one computer on the Wi-Fi — enter its ws:// address.
-// There is no internet multiplayer and none is claimed. The host (or the
-// LAN server) runs the authoritative tick; guests send inputs and render
-// the host's snapshots, so the winner receipt is the same everywhere.
+// There is no internet multiplayer and none is claimed: the panel only
+// connects to private/LAN addresses on the game port (checked before
+// connecting; CSP scopes the port, this check scopes the address).
+// CSP note: connect-src carries ws://*:8787 because LAN join needs a
+// user-entered private IP and CSP host-sources cannot express private
+// CIDR ranges (10/8, 172.16/12, 192.168/16, fc00::/7, fe80::/10) —
+// the wildcard is narrowed as far as the platform allows (ws scheme,
+// game port only, connect-src only), and the strict parsed-private-IP
+// check in isPrivateLanGameUrl gates every connect before the socket
+// is created. No other code path opens a WebSocket.
+// The host (or the LAN server) runs the authoritative tick; guests send
+// inputs and render the host's snapshots, so the winner receipt is the
+// same everywhere. Server/peer state is validated before it renders.
 export function createGameArenaPanel(capture: (md: string) => Promise<void>, notify: (t: string) => void) {
   const status = h('p', {class: 'hint game-status', role: 'status', text: 'Describe a game, then host it. Example: "make a 4 player space collect game to 10 with 4 walls".'});
   const command = h('input', {class: 'game-command', 'aria-label': 'Describe your game', placeholder: 'make a 4 player space collect game to 10', style: 'flex:1;min-width:200px'});
@@ -38,8 +50,10 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   let channel: BroadcastChannel | null = null; // same-device transport
   let socket: WebSocket | null = null;         // LAN transport
   let timer: ReturnType<typeof setInterval> | undefined;
+  let hostTickWanted = false; // host tick runs only while visible
   let frames: GameState[] = [];
   let lastReceipt: MatchReceipt | null = null;
+  let countedReceiptKey = '';
   let lastReplay: Replay | null = null;
   let editMode = false;
   const keys = new Set<string>();
@@ -73,7 +87,10 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   const eventFreq = (kind: string) => kind === 'orb' ? 880 : kind === 'tag' ? 520 : kind === 'hit' ? 180 : kind === 'win' ? 1320 : 440;
 
   // --- Leaderboard (this device only, labelled as such) ---
-  const loadBoard = (): LeaderRow[] => { try { return JSON.parse(localStorage.getItem('anf-game-leaderboard') || '[]') as LeaderRow[]; } catch { return []; } };
+  const loadBoard = (): LeaderRow[] => {
+    try { return validateLeaderboard(JSON.parse(localStorage.getItem('anf-game-leaderboard') || '[]')); }
+    catch { return []; }
+  };
   function renderBoard() {
     const rows = loadBoard();
     leaderOut.replaceChildren(h('h4', {text: 'Leaderboard (this device)'}),
@@ -81,19 +98,21 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
         : [h('p', {class: 'hint', text: 'No finished matches yet on this device.'})]));
   }
 
-  function draw(state: GameState | null) {
+  // cfg defaults to the player's built level; replay passes the
+  // replay's own config so watching/importing never overwrites it.
+  function draw(state: GameState | null, cfg: GameConfig = config) {
     const ctx = canvas.getContext('2d'); if (!ctx) return;
-    if (canvas.width !== config.width) { canvas.width = config.width; canvas.height = config.height; }
-    const theme = THEMES[config.theme];
-    ctx.fillStyle = theme.bg; ctx.fillRect(0, 0, config.width, config.height);
+    if (canvas.width !== cfg.width) { canvas.width = cfg.width; canvas.height = cfg.height; }
+    const theme = THEMES[cfg.theme];
+    ctx.fillStyle = theme.bg; ctx.fillRect(0, 0, cfg.width, cfg.height);
     ctx.fillStyle = theme.floor;
-    for (let x = 0; x < config.width; x += 40) for (let y = 0; y < config.height; y += 40)
+    for (let x = 0; x < cfg.width; x += 40) for (let y = 0; y < cfg.height; y += 40)
       if ((x + y) / 40 % 2 === 0) ctx.fillRect(x, y, 40, 40);
     ctx.fillStyle = theme.accent;
-    for (const w of config.walls) ctx.fillRect(w.x, w.y, w.w, w.h);
+    for (const w of cfg.walls) ctx.fillRect(w.x, w.y, w.w, w.h);
     if (!state) {
       ctx.fillStyle = '#ffffff'; ctx.font = '600 20px system-ui';
-      ctx.fillText(`${theme.label} ${config.template} — host or join to play`, 24, 44);
+      ctx.fillText(`${theme.label} ${cfg.template} — host or join to play`, 24, 44);
       return;
     }
     for (const orb of state.orbs) {
@@ -114,9 +133,9 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     }
     if (state.phase === 'finished') {
       const w = state.players.find(p => p.id === state.winnerId);
-      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, config.height / 2 - 44, config.width, 88);
+      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, cfg.height / 2 - 44, cfg.width, 88);
       ctx.fillStyle = '#ffffff'; ctx.font = '700 30px system-ui'; ctx.textAlign = 'center';
-      ctx.fillText(`${w?.name ?? '—'} wins!`, config.width / 2, config.height / 2 + 10); ctx.textAlign = 'left';
+      ctx.fillText(`${w?.name ?? '—'} wins!`, cfg.width / 2, cfg.height / 2 + 10); ctx.textAlign = 'left';
     }
   }
   function renderScores(state: GameState) {
@@ -125,31 +144,79 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
         text: `${p.name}: ${p.score}${p.alive ? '' : ' (out)'}`})),
       h('span', {class: 'hint', text: ` · tick ${state.tick} · state ${stateHash(state)}`}));
   }
-  let seenEvents = 0;
+  let seenEventSeq = 0;
   function acceptState(state: GameState) {
-    view = state; draw(state); renderScores(state);
-    for (const e of state.events.slice(seenEvents)) bleep(eventFreq(e.kind));
-    seenEvents = state.events.length;
+    view = state; draw(state); renderScores(state); syncInputTimer();
+    for (const e of state.events) if (e.seq > seenEventSeq) bleep(eventFreq(e.kind));
+    seenEventSeq = Math.max(seenEventSeq, ...state.events.map(e => e.seq), 0);
     if (state.phase === 'finished' && match && !lastReceipt) finishAsHost();
   }
+  // Untrusted state (LAN server / peer window) is validated first.
+  function acceptWireState(raw: unknown): boolean {
+    const state = validateState(raw);
+    if (!state) { status.textContent = 'Ignored an invalid game state from the host/server.'; return false; }
+    acceptState(state);
+    return true;
+  }
   function showReceipt(receipt: MatchReceipt, countOnBoard = true) {
+    // The same receipt arriving twice (host + server, replay import,
+    // or another AnF window on this device sharing localStorage) is
+    // counted once on this device's leaderboard: counted keys persist
+    // in localStorage, checked and recorded in the same synchronous
+    // step as the board update, so a second window sees the key.
+    let count = countOnBoard;
+    if (count && receiptKey(receipt) === countedReceiptKey) count = false;
+    if (count) {
+      countedReceiptKey = receiptKey(receipt);
+      try {
+        const counted: string[] = JSON.parse(
+          localStorage.getItem('anf-game-counted-receipts') || '[]');
+        if (Array.isArray(counted) && counted.includes(countedReceiptKey)) {
+          count = false;
+        } else {
+          const next = [...(Array.isArray(counted) ? counted : []),
+            countedReceiptKey].slice(-50);
+          localStorage.setItem('anf-game-counted-receipts', JSON.stringify(next));
+          localStorage.setItem('anf-game-leaderboard',
+            JSON.stringify(applyReceiptToLeaderboard(loadBoard(), receipt)));
+        }
+      } catch { /* storage full/blocked: shown, not counted */ }
+    }
     lastReceipt = receipt;
     receiptOut.hidden = false;
     receiptOut.textContent = receiptMarkdown(receipt);
-    try { if (countOnBoard) localStorage.setItem('anf-game-leaderboard', JSON.stringify(applyReceiptToLeaderboard(loadBoard(), receipt))); } catch { /* storage full */ }
     renderBoard();
     status.textContent = `Match finished — ${receipt.winner} wins. Receipt below; replay and clip export are ready.`;
   }
+  function validReplay(raw: unknown): Replay | null {
+    try { return raw ? replayFromJson(JSON.stringify(raw)) : null; } catch { return null; }
+  }
   function finishAsHost() {
     if (!match) return;
+    hostTickWanted = false;
     stopTimer();
-    if (frames[frames.length - 1]?.tick !== match.state.tick) frames.push(match.snapshot());
+    if (frames[frames.length - 1]?.tick !== match.state.tick) pushFrame(frames, match.snapshot());
     const receipt = match.receipt();
     lastReplay = {version: 1, config, code, frames, receipt};
     channel?.postMessage({type: 'receipt', receipt, replay: lastReplay});
     showReceipt(receipt);
   }
   function stopTimer() { if (timer) { clearInterval(timer); timer = undefined; } }
+  // Host tick (50 ms): runs only while the panel is visible. Hiding the
+  // window pauses the match clock instead of ticking unseen; showing it
+  // resumes the same match (no catch-up burst).
+  function startHostTimer() {
+    stopTimer();
+    if (!hostTickWanted || document.hidden || !panel.open) return;
+    timer = setInterval(() => {
+      if (!match) return;
+      sendInput();
+      match.tick();
+      if (match.state.tick % 2 === 0) pushFrame(frames, match.snapshot());
+      acceptState(match.snapshot());
+      channel?.postMessage({type: 'state', state: match.snapshot()});
+    }, 50);
+  }
 
   function myDirection() {
     let dx = touchDir.dx, dy = touchDir.dy;
@@ -167,7 +234,9 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   }
 
   function resetMatch() {
-    stopTimer(); match = null; view = null; frames = []; lastReceipt = null; seenEvents = 0;
+    hostTickWanted = false;
+    stopTimer(); match = null; view = null; frames = []; lastReceipt = null; seenEventSeq = 0;
+    keys.clear(); syncInputTimer();
     receiptOut.hidden = true;
     channel?.close(); channel = null; socket?.close(); socket = null;
   }
@@ -180,11 +249,18 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     channel.onmessage = ev => {
       const msg = ev.data as {type: string; from?: string; name?: string; dx?: number; dy?: number};
       if (!match) return;
-      if (msg.type === 'join' && msg.from) {
-        try { match.addPlayer(msg.from, msg.name || 'Guest'); } catch (e) { channel?.postMessage({type: 'error', to: msg.from, message: String(e)}); return; }
+      if (msg.type === 'join' && typeof msg.from === 'string') {
+        try { match.addPlayer(msg.from.slice(0, 64), String(msg.name ?? 'Guest')); } catch (e) { channel?.postMessage({type: 'error', to: msg.from, message: String(e)}); return; }
         channel?.postMessage({type: 'joined', to: msg.from, config, state: match.snapshot()});
         acceptState(match.snapshot());
-      } else if (msg.type === 'input' && msg.from) match.setInput(msg.from, msg.dx ?? 0, msg.dy ?? 0);
+      } else if (msg.type === 'input' && typeof msg.from === 'string'
+          && match.state.players.some(p => p.id === msg.from)) {
+        match.setInput(msg.from, Number.isFinite(msg.dx) ? msg.dx! : 0, Number.isFinite(msg.dy) ? msg.dy! : 0);
+      } else if (msg.type === 'leave' && typeof msg.from === 'string') {
+        const seat = match.state.players.find(p => p.id === msg.from);
+        if (seat && match.state.phase === 'playing') seat.bot = true; // bot takes the seat
+        status.textContent = 'A guest left; a bot took their seat.';
+      }
     };
     acceptState(match.snapshot());
     status.textContent = `Hosting on this device — lobby code ${code}. Friends open AnF in another window/tab on this same device and join with the code. For other devices on your Wi-Fi, use the LAN server below. Then tap Start match (bots fill empty seats).`;
@@ -198,12 +274,18 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     channel = new BroadcastChannel('anf-game-' + code);
     channel.onmessage = ev => {
       const msg = ev.data as {type: string; to?: string; config?: GameConfig; state?: GameState; receipt?: MatchReceipt; replay?: Replay; message?: string};
-      if (msg.type === 'joined' && msg.to === myId && msg.config && msg.state) {
-        config = msg.config; acceptState(msg.state);
-        status.textContent = `Joined lobby ${code}. Waiting for the host to start — move with arrow keys / WASD or the touch pad.`;
-      } else if (msg.type === 'state' && msg.state) acceptState(msg.state);
-      else if (msg.type === 'receipt' && msg.receipt) { lastReplay = msg.replay ?? null; showReceipt(msg.receipt); }
-      else if (msg.type === 'error' && msg.to === myId) status.textContent = msg.message ?? 'Could not join.';
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'joined' && msg.to === myId && msg.state) {
+        config = defaultConfig(msg.config);
+        if (acceptWireState(msg.state)) {
+          canvas.focus();
+          status.textContent = `Joined lobby ${code}. Waiting for the host to start — move with arrow keys / WASD or the touch pad.`;
+        }
+      } else if (msg.type === 'state') acceptWireState(msg.state);
+      else if (msg.type === 'receipt') {
+        const receipt = validateReceipt(msg.receipt);
+        if (receipt) { lastReplay = validReplay(msg.replay); showReceipt(receipt); }
+      } else if (msg.type === 'error' && msg.to === myId) status.textContent = String(msg.message ?? 'Could not join.').slice(0, 200);
     };
     channel.postMessage({type: 'join', from: myId, name: nameInput.value || 'Guest'});
     status.textContent = `Joining lobby ${code} on this device… if nothing happens, the host window must be open on this same device/browser.`;
@@ -211,26 +293,37 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   function connectLan(create: boolean) {
     ensureAudio(); resetMatch();
     const url = serverInput.value.trim();
-    if (!/^ws:\/\/[^/]+:8787\/?$/.test(url)) { status.textContent = 'Enter the LAN server address on port 8787, like ws://192.168.1.20:8787 (run scripts/games/game-server.mjs on one computer on your Wi-Fi; the app only allows that one LAN port out).'; return; }
+    if (!isPrivateLanGameUrl(url)) { status.textContent = 'Enter a private/LAN server address on port 8787, like ws://192.168.1.20:8787 (run scripts/games/game-server.mjs on one computer on your Wi-Fi). Public internet addresses are refused.'; return; }
     if (!create) code = codeInput.value.trim().toUpperCase();
     socket = new WebSocket(url);
     socket.onopen = () => socket?.send(JSON.stringify(create
       ? {type: 'create', config, name: nameInput.value || 'Host'}
       : {type: 'join', code, name: nameInput.value || 'Guest'}));
     socket.onmessage = ev => {
-      const msg = JSON.parse(String(ev.data)) as {type: string; code?: string; playerId?: string; config?: GameConfig; state?: GameState; receipt?: MatchReceipt; replay?: Replay; message?: string};
+      let msg: {type: string; code?: string; playerId?: string; config?: GameConfig; state?: GameState; receipt?: MatchReceipt; replay?: Replay; message?: string};
+      try { msg = JSON.parse(String(ev.data)); } catch { return; }
+      if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'created' || msg.type === 'joined') {
-        code = msg.code ?? code; myId = msg.playerId ?? myId;
-        if (msg.config) config = msg.config;
-        if (msg.state) acceptState(msg.state);
+        code = String(msg.code ?? code).slice(0, 12); myId = String(msg.playerId ?? myId).slice(0, 64);
+        config = defaultConfig(msg.config);
+        if (msg.state) acceptWireState(msg.state);
+        canvas.focus();
         status.textContent = msg.type === 'created'
           ? `LAN lobby ${code} created on ${url}. Friends on the same Wi-Fi join with that server address + code. Tap Start match when ready (bots fill empty seats).`
           : `Joined LAN lobby ${code}. Waiting for the host to start.`;
-      } else if (msg.type === 'state' && msg.state) acceptState(msg.state);
-      else if (msg.type === 'receipt' && msg.receipt) { lastReplay = msg.replay ?? null; showReceipt(msg.receipt); }
-      else if (msg.type === 'error') status.textContent = msg.message ?? 'Server error.';
+      } else if (msg.type === 'state') acceptWireState(msg.state);
+      else if (msg.type === 'receipt') {
+        const receipt = validateReceipt(msg.receipt);
+        if (receipt) { lastReplay = validReplay(msg.replay); showReceipt(receipt); }
+      } else if (msg.type === 'host-left') status.textContent = String(msg.message ?? 'Host left.').slice(0, 200);
+      else if (msg.type === 'left') status.textContent = 'Left the lobby.';
+      else if (msg.type === 'error') status.textContent = String(msg.message ?? 'Server error.').slice(0, 200);
     };
     socket.onerror = () => { status.textContent = `Could not reach ${url}. Is the LAN server running on that computer, same Wi-Fi?`; };
+    socket.onclose = ev => {
+      if (socket) status.textContent = `LAN connection closed${ev.code ? ` (code ${ev.code})` : ''}. Host or join again to keep playing.`;
+      socket = null;
+    };
   }
   function startMatch() {
     ensureAudio();
@@ -242,28 +335,45 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     channel?.postMessage({type: 'state', state: match.snapshot()});
     status.textContent = 'Match running — move with arrow keys / WASD or the touch pad. First to the target, or highest when time ends.';
     canvas.focus();
+    hostTickWanted = true;
+    startHostTimer();
+  }
+
+  function rematch() {
+    ensureAudio();
+    if (socket?.readyState === WebSocket.OPEN) { socket.send(JSON.stringify({type: 'rematch'})); status.textContent = 'Rematch requested — only the host can start it.'; return; }
+    if (!match) { status.textContent = 'Only the host can start a rematch.'; return; }
     stopTimer();
-    timer = setInterval(() => {
-      if (!match) return;
-      sendInput();
-      match.tick();
-      if (match.state.tick % 2 === 0) frames.push(match.snapshot());
-      acceptState(match.snapshot());
-      channel?.postMessage({type: 'state', state: match.snapshot()});
-    }, 50);
+    match.resetForRematch();
+    frames = []; lastReceipt = null; seenEventSeq = 0; receiptOut.hidden = true;
+    channel?.postMessage({type: 'state', state: match.snapshot()});
+    startMatch();
+  }
+  function leave() {
+    if (channel && !match) channel.postMessage({type: 'leave', from: myId});
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type: 'leave'}));
+    const wasHost = !!match;
+    resetMatch(); draw(null); renderBoard();
+    status.textContent = wasHost
+      ? 'Lobby stopped. Host a new one any time.'
+      : 'Left the lobby. Join again with a code any time.';
   }
 
   // --- Replay + clip export (clip always carries a sound track) ---
   function playReplay(onFrame?: (s: GameState) => void, done?: () => void) {
     if (!lastReplay) { status.textContent = 'Finish a match first — then its replay can play and export.'; return; }
-    config = lastReplay.config;
+    // Draw with the replay's config; the built level stays untouched.
+    const replayConfig = lastReplay.config;
+    if (!replayHasEvents(lastReplay)) {
+      status.textContent = 'Eventless replay (no events were recorded) — frames play without event sounds.';
+    }
     let i = 0, seen = 0;
     const step = () => {
       if (!lastReplay || i >= lastReplay.frames.length) { done?.(); return; }
       const frame = lastReplay.frames[i++];
-      draw(frame); renderScores(frame); onFrame?.(frame);
-      for (const e of frame.events.slice(seen)) bleep(eventFreq(e.kind));
-      seen = frame.events.length;
+      draw(frame, replayConfig); renderScores(frame); onFrame?.(frame);
+      for (const e of frame.events) if (e.seq > seen) bleep(eventFreq(e.kind));
+      seen = Math.max(seen, ...frame.events.map(e => e.seq), 0);
       setTimeout(step, 100);
     };
     step();
@@ -292,8 +402,8 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     // an exported clip is never silent.
     let seen = 0;
     playReplay(frame => {
-      for (const e of frame.events.slice(seen)) bleep(eventFreq(e.kind), audioDest);
-      seen = frame.events.length;
+      for (const e of frame.events) if (e.seq > seen) bleep(eventFreq(e.kind), audioDest);
+      seen = Math.max(seen, ...frame.events.map(e => e.seq), 0);
     }, () => setTimeout(() => recorder.stop(), 250));
   }
   function download(name: string, text: string) {
@@ -317,25 +427,54 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     const rect = canvas.getBoundingClientRect();
     const x = Math.round((ev.clientX - rect.left) / rect.width * config.width) - 40;
     const y = Math.round((ev.clientY - rect.top) / rect.height * config.height) - 7;
-    config = {...config, walls: [...config.walls, {x, y, w: 80, h: 14}]};
+    if (config.walls.length >= 60) { status.textContent = 'Wall limit reached (60). Clear walls in the editor to add more.'; return; }
+    config = defaultConfig({...config, walls: [...config.walls, {x, y, w: 80, h: 14}]});
     draw(view);
     status.textContent = `Wall added (${config.walls.length} total). Host a new lobby to play this level.`;
   });
+  const keyAbort = new AbortController();
+  // Movement keys are intercepted only while this panel is open and
+  // on screen and focus is inside it — a collapsed/hidden panel or
+  // typing elsewhere in the app must never lose WASD/arrows to a game.
+  const panelActive = () => panel.isConnected && panel.open && !document.hidden
+    && panel.contains(document.activeElement);
   document.addEventListener('keydown', e => {
     const target = e.target as HTMLElement | null;
-    if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+        || target.isContentEditable)) return;
     const key = e.key.toLowerCase();
-    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(key) && view?.phase === 'playing') {
+    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(key)
+        && view?.phase === 'playing' && panelActive()) {
       keys.add(key); sendInput(); e.preventDefault();
     }
-  });
-  document.addEventListener('keyup', e => { keys.delete(e.key.toLowerCase()); sendInput(); });
-  // Guests on either transport push input steadily so held keys keep moving.
-  setInterval(() => { if (!match && view?.phase === 'playing') sendInput(); }, 100);
+  }, {signal: keyAbort.signal});
+  document.addEventListener('keyup', e => {
+    if (keys.delete(e.key.toLowerCase())) sendInput();
+  }, {signal: keyAbort.signal});
+  // Guests on either transport push input steadily so held keys keep
+  // moving — but the timer exists only while a guest match is actually
+  // playing in a visible, open panel; it is created/stopped by
+  // syncInputTimer on every state change, never left running in the
+  // lobby, after leave/finish, or while hidden/collapsed.
+  let inputTimer: ReturnType<typeof setInterval> | undefined;
+  function syncInputTimer() {
+    const wanted = !match && view?.phase === 'playing' && !document.hidden
+      && panel.isConnected && panel.open;
+    if (!wanted) {
+      if (inputTimer) { clearInterval(inputTimer); inputTimer = undefined; }
+      return;
+    }
+    if (!inputTimer) inputTimer = setInterval(sendInput, 100);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { stopTimer(); keys.clear(); }
+    else startHostTimer();
+    syncInputTimer();
+  }, {signal: keyAbort.signal});
 
   const panel = h('details', {class: 'game-arena-panel'},
     h('summary', {text: 'Game Arena — make a multiplayer game by command'}),
-    h('p', {class: 'hint', text: 'Templates: collect orbs, dodge hazards, arena tag. Themes: meadow, space, ocean, neon. Bots fill empty seats. Same-device hosting joins other AnF windows on this device; LAN play needs the game server script on one computer on your Wi-Fi. No internet multiplayer.'}),
+    h('p', {class: 'hint', text: 'Templates: collect orbs, dodge hazards, arena tag. Themes: meadow, space, ocean, neon. Bots fill empty seats. Same-device hosting joins other AnF windows on this device; LAN play needs the game server script on one computer on your Wi-Fi; the panel only connects to private/LAN addresses on the game port. No internet multiplayer.'}),
     h('div', {class: 'row'}, command, btn('Build game', () => {
       ensureAudio();
       const built = parseGameCommand(command.value || 'collect');
@@ -345,7 +484,9 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     h('div', {class: 'row'}, h('label', {text: 'Name '}, nameInput),
       btn('Host on this device', hostOnDevice, 'game-host'),
       codeInput, btn('Join code', joinOnDevice, 'game-join'),
-      btn('Start match', startMatch, 'game-start'), muteBtn),
+      btn('Start match', startMatch, 'game-start'),
+      btn('Rematch', rematch, 'game-rematch'),
+      btn('Leave / stop', leave, 'game-leave'), muteBtn),
     h('div', {class: 'row'}, serverInput,
       btn('Create on LAN server', () => connectLan(true), 'game-lan-create'),
       btn('Join via LAN server', () => connectLan(false), 'game-lan-join')),
@@ -358,7 +499,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
       btn('Export clip with sound', exportClip, 'game-clip'),
       btn('Export replay JSON', () => { if (lastReplay) download(`game-arena-replay-${code || 'match'}.json`, replayToJson(lastReplay)); else status.textContent = 'Finish a match first.'; }),
       btn('Import replay', () => {
-        try { lastReplay = replayFromJson(levelBox.value); config = lastReplay.config; showReceipt(lastReplay.receipt, false); draw(lastReplay.frames[lastReplay.frames.length - 1]); status.textContent = 'Replay imported — Watch replay or Export clip.'; }
+        try { lastReplay = replayFromJson(levelBox.value); showReceipt(lastReplay.receipt, false); draw(lastReplay.frames[lastReplay.frames.length - 1], lastReplay.config); status.textContent = 'Replay imported — Watch replay or Export clip. Your built level is unchanged.'; }
         catch (e) { status.textContent = `Replay import failed: ${String(e)} (paste replay JSON in the box below).`; }
       })),
     leaderOut,
@@ -378,6 +519,21 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
         try { config = levelFromJson(levelBox.value); resetMatch(); draw(null); status.textContent = 'Level imported. Host a lobby to play it.'; }
         catch (e) { status.textContent = `Level import failed: ${String(e)}`; }
       })));
+  panel.addEventListener('toggle', () => {
+    if (!panel.open) { keys.clear(); stopTimer(); }
+    else startHostTimer();
+    syncInputTimer();
+  });
   draw(null); renderBoard();
+  // Remove global listeners/timers when the panel leaves the page.
+  new MutationObserver((_, observer) => {
+    if (!panel.isConnected) {
+      keyAbort.abort();
+      clearInterval(inputTimer); inputTimer = undefined; keys.clear();
+      stopTimer();
+      channel?.close(); socket?.close();
+      observer.disconnect();
+    }
+  }).observe(document.body, {childList: true, subtree: true});
   return panel;
 }

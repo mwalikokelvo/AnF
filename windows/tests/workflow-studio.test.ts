@@ -143,3 +143,41 @@ test('settings persistence sanitizes unknown stored values', () => {
   store.setItem('anf-live-settings-v1', '{"overlayBg":"red","cursorSpeed":"warp","mode":"yolo"}');
   assert.deepEqual(loadSettings(store), DEFAULT_SETTINGS);
 });
+
+test('user mute/stop fence: deferred auto-unmute never undoes explicit mute or stop (fake listener)', async () => {
+  const {createUserMicFence} = await import('../../shared/domain/live-settings.js');
+  const fake = {
+    muted: false, listening: true, awake: 0,
+    setMuted(m: boolean) { this.muted = m; },
+    keepAwake() { this.awake++; },
+    getMuted() { return this.muted; },
+    getListeningState() { return this.listening; },
+  };
+  const fence = createUserMicFence(fake);
+  // Speech ends; the 400 ms idle callback is scheduled (deferred).
+  fence.autoMute();
+  const genAtSchedule = fence.generation();
+  let release!: () => void;
+  const deferred = new Promise<void>((r) => { release = r; });
+  const idleCallback = deferred.then(() => fence.autoUnmute(genAtSchedule));
+  // User presses Mute before the deferred callback fires.
+  assert.equal(fence.muteByUser(), 'muted');
+  release();
+  assert.equal(await idleCallback, false);
+  assert.equal(fake.muted, true, 'explicit user mute survives the deferred idle callback');
+  assert.equal(fence.state(), 'muted');
+  // Only explicit resume reopens.
+  assert.equal(fence.resumeByUser(), 'listening');
+  assert.equal(fake.muted, false);
+  // Stop: same fence, actual state reported as stopped, auto paths no-op.
+  const gen2 = fence.generation();
+  assert.equal(fence.stopByUser(), 'stopped');
+  assert.equal(fence.autoUnmute(gen2), false);
+  assert.equal(fence.autoUnmute(), false);
+  assert.equal(fake.muted, true, 'stop never unmutes');
+  assert.equal(fence.resumeByUser(), 'listening');
+  // No user fence: deferred auto-unmute still reopens (normal follow-up).
+  fence.autoMute();
+  assert.equal(fence.autoUnmute(fence.generation()), true);
+  assert.equal(fake.muted, false);
+});

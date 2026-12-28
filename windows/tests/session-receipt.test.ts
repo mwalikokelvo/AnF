@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addListening, commitLine, deleteSession, emptySession, foldWeek,
   isoWeekKey, loadSession, loadWeek, meterView, renderReceipt,
-  saveSession, saveWeek, setBudget, setInterim, summarize,
+  saveSession, saveWeek, SESSION_KEY, setBudget, setInterim, summarize, WEEK_KEY,
   type ReceiptStore,
 } from '../src/workspace/session-receipt.js';
 
@@ -111,4 +111,58 @@ test('persistence round-trips; delete removes; garbage loads empty', () => {
   assert.equal(loadSession(store, '2026-12-27T00:00:00Z').lines.length, 0);
   store.map.set('anf.session-receipt.v1', '{not json');
   assert.equal(loadSession(store, '2026-12-27T00:00:00Z').lines.length, 0);
+});
+
+test('P1: interim draft is never serialized, even by a budget-edit save', () => {
+  const store = mapStore();
+  let s = commitLine(emptySession('2026-12-26T21:00:00Z'),
+    'typed', 'committed line', 1).session;
+  s = setInterim(s, 'UNSUBMITTED-DRAFT-XYZ');
+  s = setBudget(s, 240); // the budget-edit path that used to persist it
+  assert.equal(saveSession(store, s), true);
+  const raw = store.map.get(SESSION_KEY)!;
+  assert.doesNotMatch(raw, /UNSUBMITTED-DRAFT-XYZ/);
+  assert.match(raw, /committed line/);
+  assert.equal(JSON.parse(raw).interim, '');
+  assert.equal(loadSession(store, '2026-12-27T00:00:00Z').interim, '');
+});
+
+test('P1: save/delete receipts are verified, throwing storage is honest', () => {
+  const store = mapStore();
+  const s = commitLine(emptySession('2026-12-26T21:00:00Z'),
+    'typed', 'keep me', 1).session;
+  assert.equal(saveSession(store, s), true);
+  assert.equal(saveWeek(store, { weekKey: '2026-W52', listeningSec: 60, sessions: 1 }), true);
+  assert.ok(store.map.has(WEEK_KEY));
+  // Silently-dropping store: writes do not read back -> false, not success.
+  const dropping: ReceiptStore = {
+    getItem: (k) => store.map.get(k) ?? null,
+    setItem: () => {}, removeItem: () => {},
+  };
+  assert.equal(saveWeek(dropping,
+    { weekKey: '2026-W52', listeningSec: 999, sessions: 9 }), false);
+  assert.equal(deleteSession(dropping), false, 'transcript still present');
+  assert.match(store.map.get(SESSION_KEY)!, /keep me/);
+  // Throwing store propagates; callers must not claim success.
+  const throwing: ReceiptStore = {
+    getItem: (k) => store.map.get(k) ?? null,
+    setItem: () => { throw new Error('full'); },
+    removeItem: () => { throw new Error('blocked'); },
+  };
+  assert.throws(() => saveWeek(throwing,
+    { weekKey: '2026-W52', listeningSec: 1, sessions: 1 }));
+  assert.throws(() => deleteSession(throwing));
+  assert.equal(deleteSession(store), true);
+  assert.equal(store.map.has(SESSION_KEY), false);
+});
+
+test('previous-week meter is never exported as this week', () => {
+  const s = addListening(emptySession('2027-01-20T10:00:00Z'), 600); // 10 min
+  const stale = { weekKey: '2026-W52', listeningSec: 999 * 60, sessions: 9 };
+  const receipt = renderReceipt(s, stale, new Date(2027, 0, 20));
+  assert.match(receipt, /Week meter: 10 of 300 min this week/);
+  assert.doesNotMatch(receipt, /1009 of 300/);
+  assert.match(receipt, /previous week — not counted/);
+  const fresh = { weekKey: isoWeekKey(new Date(2027, 0, 20)), listeningSec: 600, sessions: 1 };
+  assert.match(renderReceipt(s, fresh, new Date(2027, 0, 20)), /Week meter: 20 of 300/);
 });

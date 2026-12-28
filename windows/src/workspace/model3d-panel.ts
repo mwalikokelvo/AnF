@@ -20,7 +20,7 @@ export function createModel3dPanel() {
   const printOut = h('pre', {class: 'model3d-print', hidden: true,
     style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
   const canvas = h('canvas', {class: 'model3d-canvas', width: '640', height: '420',
-    'aria-label': '3D preview. Drag to orbit, scroll or pinch to zoom.',
+    'aria-label': '3D preview. Drag to orbit, scroll to zoom.',
     style: 'width:100%;max-width:640px;height:auto;touch-action:none;border-radius:12px;background:#10201a'});
   const input = h('input', {type: 'text', class: 'model3d-command',
     'aria-label': '3D command, for example: make a tall red lamp',
@@ -80,7 +80,9 @@ export function createModel3dPanel() {
         });
       }
     }
-    faces.sort((a, b) => a.depth - b.depth);
+    // Painter's algorithm: larger depth is farther (perspective
+    // shrinks it), so far faces draw first and near faces overpaint.
+    faces.sort((a, b) => b.depth - a.depth);
     for (const face of faces) {
       ctx.beginPath();
       ctx.moveTo(face.pts[0][0], face.pts[0][1]);
@@ -139,7 +141,9 @@ export function createModel3dPanel() {
   const exportObj = h('button', {text: 'Export OBJ + MTL', type: 'button', onclick: () => {
     download(`${model.name}.obj`, toOBJ(model), 'text/plain');
     download(`${model.name}.mtl`, toMTL(model), 'text/plain');
-    status.textContent = `Exported ${model.name}.obj + .mtl (${modelStats(model).faces} faces).`;
+    status.textContent = `Requested two downloads: ${model.name}.obj then .mtl ` +
+      `(${modelStats(model).faces} faces). If only one arrived, your browser may ` +
+      'block multiple downloads — allow them for this app or export again.';
   }});
   const exportTurntable = h('button', {text: 'Turntable glTF (animated)', type: 'button',
     onclick: () => {
@@ -148,43 +152,71 @@ export function createModel3dPanel() {
     }});
   const exportVideo = h('button', {text: 'Turntable video (WebM)', type: 'button',
     onclick: () => { void recordTurntable(); }});
+  let recording = false;
   async function recordTurntable() {
+    if (recording) {
+      status.textContent = 'A turntable recording is already running — wait for it to finish.';
+      return;
+    }
     const streamFn = (canvas as HTMLCanvasElement & {
       captureStream?: (fps: number) => MediaStream;
     }).captureStream;
-    if (!streamFn || typeof MediaRecorder === 'undefined') {
-      status.textContent = 'This browser cannot record canvas video — use the animated turntable glTF instead.';
+    if (!streamFn || typeof MediaRecorder === 'undefined' ||
+        (typeof MediaRecorder.isTypeSupported === 'function' &&
+         !MediaRecorder.isTypeSupported('video/webm'))) {
+      status.textContent = 'WebM recording is not supported in this browser — ' +
+        'use the animated turntable glTF instead.';
       return;
     }
-    const recorder = new MediaRecorder(streamFn.call(canvas, 30),
-      {mimeType: 'video/webm'});
-    const chunks: Blob[] = [];
-    recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-    const done = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
-    recorder.start();
+    recording = true;
     const startYaw = yaw;
-    for (const angle of turntableAngles(72)) {
-      yaw = startYaw + angle;
+    try {
+      const recorder = new MediaRecorder(streamFn.call(canvas, 30),
+        {mimeType: 'video/webm'});
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      const done = new Promise<void>((resolve, reject) => {
+        recorder.onstop = () => resolve();
+        recorder.onerror = () => reject(new Error('recorder error'));
+      });
+      recorder.start();
+      for (const angle of turntableAngles(72)) {
+        yaw = startYaw + angle;
+        draw();
+        await new Promise((r) => setTimeout(r, 42));
+      }
+      recorder.stop();
+      await done;
+      if (!chunks.length) throw new Error('recorder produced no data');
+      const url = URL.createObjectURL(new Blob(chunks, {type: 'video/webm'}));
+      const a = h('a', {href: url, download: `${model.name}-turntable.webm`});
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      status.textContent = `Exported ${model.name}-turntable.webm (72 frames, one full turn).`;
+    } catch {
+      status.textContent = 'WebM recording failed in this browser — ' +
+        'use the animated turntable glTF instead.';
+    } finally {
+      recording = false;
+      yaw = startYaw;
       draw();
-      await new Promise((r) => setTimeout(r, 42));
     }
-    recorder.stop();
-    await done;
-    const url = URL.createObjectURL(new Blob(chunks, {type: 'video/webm'}));
-    const a = h('a', {href: url, download: `${model.name}-turntable.webm`});
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    status.textContent = `Exported ${model.name}-turntable.webm (72 frames, one full turn).`;
   }
   const printBtn = h('button', {text: 'Print-ready check', type: 'button', onclick: () => {
     const check = printCheck(model);
     printOut.hidden = false;
     printOut.textContent =
-      `Print check: ${check.verdict === 'ready' ? 'READY' : 'CHECK FIRST'}\n` +
-      check.notes.map((n) => `• ${n}`).join('\n');
-    status.textContent = `Print check done: ${check.verdict}.`;
+      `Print check: ${check.verdict === 'ready' ? 'READY' : 'NOT READY — CHECK FIRST'}` +
+      (check.warnings.length
+        ? `\n⚠ ${check.warnings.length} warning(s):\n` +
+          check.warnings.map((n) => `⚠ ${n}`).join('\n')
+        : '') +
+      '\n' + check.notes.map((n) => `• ${n}`).join('\n');
+    status.textContent = check.verdict === 'ready'
+      ? 'Print check done: ready.'
+      : `Print check done: NOT ready — ${check.warnings.length} warning(s) listed first.`;
   }});
   const spinBtn = h('button', {text: 'Spin', type: 'button', 'aria-pressed': 'false',
     onclick: () => {
@@ -193,6 +225,18 @@ export function createModel3dPanel() {
       spinBtn.textContent = spinning ? 'Stop spin' : 'Spin';
       const tick = () => {
         if (!spinning) return;
+        const hidden = typeof document !== 'undefined' &&
+          (document.hidden || !canvas.isConnected ||
+            canvas.getClientRects().length === 0);
+        if (hidden) {
+          // Panel/tab hidden: stop spinning instead of burning frames
+          // nobody can see; the button honestly shows Spin again.
+          spinning = false;
+          spinBtn.setAttribute('aria-pressed', 'false');
+          spinBtn.textContent = 'Spin';
+          cancelAnimationFrame(raf);
+          return;
+        }
         yaw += 0.02;
         draw();
         raf = requestAnimationFrame(tick);

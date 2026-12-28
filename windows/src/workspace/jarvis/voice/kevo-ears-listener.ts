@@ -201,6 +201,11 @@ export class KevoEarsListener {
   /** True only once the on-PC ears have actually opened the microphone. */
   isMicOpen(): boolean { return this.isRunning && this.reported && !this.muted; }
 
+  /** Actual mute state, for honest session reporting. */
+  getMuted(): boolean {
+    return this.muted;
+  }
+
   addStateListener(fn: (listening: boolean) => void): () => void {
     this.stateListeners.push(fn);
     return () => {
