@@ -16,6 +16,7 @@ import {createLiveLoopPanel} from './live-loop-panel';
 import {createConnectorGatewayPanel} from './connector-gateway-panel';
 import {createSessionReceiptPanel} from './session-receipt-panel';
 import {createScreenContextPanel} from './screen-context-panel';
+import {createComputerUsePanel} from './computer-use-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {createOfferConnectorPanel} from './offer-connector-panel';
 import {createDesignReviewPanel} from './design-review-panel';
@@ -727,6 +728,7 @@ export function createDashboard(a:Adapter){
     createConnectorGatewayPanel(),
     createSessionReceiptPanel(),
     createScreenContextPanel(),
+    createComputerUsePanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
     createOfferConnectorPanel((md)=>a.capture(md),a.notify),
     createDesignReviewPanel((md)=>a.capture(md),a.notify),
