@@ -55,7 +55,7 @@ export function updatesPanel(){
  check.onclick=async()=>{
   check.disabled=true;open.hidden=true;download.hidden=true;openInstaller.hidden=true;previous.hidden=true;guidance.hidden=true;status.textContent='Checking…';
   try{
-   info=await invoke<UpdateInfo>('update_check');
+   info=await invoke<UpdateInfo>('update_check',{auto:false});
    status.textContent=updateMessage(info);
    if(info.newer&&info.asset){download.textContent=`Download ${info.latest} (${formatSize(info.asset.size)})`;download.hidden=false;}
    open.hidden=!(info.newer&&info.url);
@@ -71,11 +71,11 @@ export function updatesPanel(){
  *  panel, silent on any failure (update-popup.ts swallows errors). */
 export function startDesktopUpdatePopup(root:HTMLElement):()=>void{
  return startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
-  const info=await invoke<UpdateInfo>('update_check');
+  const info=await invoke<UpdateInfo>('update_check',{auto:true});
   if(!info.newer||!info.latest)return null;
   const asset=info.asset;
   return {
-   offer:{current:info.current,latest:info.latest,publishedAt:info.published_at,notes:info.notes,
+   offer:{current:info.current,latest:info.latest,newer:info.newer,publishedAt:info.published_at,notes:info.notes,
     sizeLabel:asset?formatSize(asset.size):null,
     actionLabel:asset?`Update now (${formatSize(asset.size)})`:'Open download page',
     progressLabel:asset
