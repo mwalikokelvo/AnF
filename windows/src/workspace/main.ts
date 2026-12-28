@@ -13,6 +13,7 @@ import {updatesPanel,startDesktopUpdatePopup} from './updates';
 import {startStuckSignal} from './stuck-signal';
 import {offlineModelsPanel} from './offline-models';
 import {createFirstRunSetup, engineResidencyNote, type EngineResidency} from './first-run-setup';
+import {createTalkSetup} from './talk-setup';
 import {chooseBrainProfileId,engineProfileId,ESCALATION_PROFILE_ID} from './local-ai-manager';
 import {createStudio} from './studio';
 import {appendDraft} from './knowledge-data';
@@ -1003,6 +1004,15 @@ navigation.querySelector('[data-view=home]')?.before(navSection('Workspace'));
 navigation.querySelector('[data-view=music]')?.before(navSection('Studio'));
 navigation.querySelector('[data-view=settings]')?.before(navSection('System'));
 const firstRunSetup=createFirstRunSetup({onReady:()=>{readyConfirmed=true;void diagnostics();}});
+const talkSetup=createTalkSetup({checkBrain:async()=>{const d=await invoke<{runtime:boolean;model:boolean}>('workspace_diagnostics');return d.runtime&&d.model?{ok:true,detail:'Offline brain and runtime are present on this machine. No account or key needed.'}:{ok:false,detail:!d.model?'The offline brain is not downloaded yet — use the setup card above, then check again.':'The offline runtime is missing — open Settings \u2192 Check installation, then check again.'};},listProjects:async()=>(await invoke<Entry[]>('workspace_list_projects')).map(e=>e.name)});
+// Talk setup lives on Home, not in the shell flow: an always-visible card
+// above every view stole height from Music and pushed its native bounds
+// over the activity bar (spotube-bounds gate). It prepends before the
+// dashboard so it is not buried below it; a missing home panel fails
+// loud instead of silently dropping the card.
+const homePanel=panels.get('home');
+if(!homePanel)throw new Error('Talk setup: home panel missing — card not placed');
+homePanel.prepend(talkSetup.root);
 main.replaceChildren(h('header',{class:'workspace-header anf-topbar'},viewTitle,h('div',{class:'project-title'},name,saved),h('div',{class:'topbar-center'},searchPill,kevoPill),quickNoteButton),firstRunSetup.root,panelHost,h('footer',{class:'activity-bar'},h('div',{},status,progress,saveAlert.root,replyDraft.bar),cancel));
 window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){const active=document.activeElement as HTMLElement|null;if(!active?.closest('input,textarea,select')&&!active?.isContentEditable){event.preventDefault();void studio.open();return;}}if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();if(!busy)void run(ask,'Thinking locally');}if(event.ctrlKey&&event.key.toLowerCase()==='s'){event.preventDefault();if(!busy)void saveProject().catch(()=>{});}if(event.ctrlKey&&event.key.toLowerCase()==='f'){event.preventDefault();searchHistory.focus();}
   if((event.key==='?'&&!((event.target as HTMLElement)?.closest('input,textarea,select')||(event.target as HTMLElement)?.isContentEditable))||(event.ctrlKey&&event.key==='/')){
