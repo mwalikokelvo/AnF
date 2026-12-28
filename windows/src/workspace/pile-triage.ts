@@ -49,7 +49,7 @@ export interface SortedItem {
   why: string;
 }
 
-const SECRET = /(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+)/gi;
+const SECRET = /(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+)/gi;
 /** Existing scanner first (known shapes incl. Google keys), then assignment-style. */
 export const redactPileSecrets = (text: string) =>
   redactSecrets(text, Infinity).replace(SECRET, '[redacted]');

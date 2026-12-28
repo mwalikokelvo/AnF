@@ -86,36 +86,38 @@ public final class WakeScheduler {
 
   /**
    * Device-protected scheduling state; migrates the pre-Direct-Boot
-   * credential-protected copy once. The legacy record is preserved until
+   * credential-protected copy once. Migration is complete only after
    * the destination copy has committed AND been read back verified, the
    * private briefing line has committed, and the migrated flag itself has
-   * committed — only then is legacy cleared, so an interrupted or failed
-   * commit at any point retries from the intact original instead of
-   * losing the only copy. ringAt is initialised from the actual legacy
-   * value (a snoozed ring survives; old plans without ringAt ring at
+   * committed. Keep the credential-protected original as recovery data;
+   * the marker prevents it reviving an already migrated or replaced plan
+   * even if a failed write leaves the marker visible in memory. ringAt is
+   * initialised from the actual legacy value (a snoozed ring survives; old plans without ringAt ring at
    * wakeAt). Before first unlock nothing here touches credential storage.
    */
-  static SharedPreferences prefs(Context context) {
+  static synchronized SharedPreferences prefs(Context context) {
     SharedPreferences store = context.createDeviceProtectedStorageContext()
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     if (!userUnlocked(context)) return store;
     SharedPreferences legacy = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     java.util.Map<String, ?> legacyAll = legacy.getAll();
     if (store.getBoolean("migrated", false)) {
-      // A legacy clear that failed after the flag committed is retried here;
-      // the flag already prevents the legacy copy resurrecting anything.
-      if (!legacyAll.isEmpty()) legacy.edit().clear().commit();
+      // A cached marker is not proof of a durable commit. In particular a
+      // failed marker write may still be visible in memory. Never clear
+      // legacy on this path; the marker prevents it resurrecting anything.
       return store;
     }
+    long legacySession = legacyAll.get("sessionId") instanceof Long
+        ? (Long) legacyAll.get("sessionId") : 0;
     long legacyWakeAt = legacyAll.get("wakeAt") instanceof Long
         ? (Long) legacyAll.get("wakeAt") : 0;
     long legacyRingAt = legacyAll.get("ringAt") instanceof Long
         ? (Long) legacyAll.get("ringAt") : 0;
     long expectedRingAt = WakeLadder.migrationRingAt(legacyRingAt, legacyWakeAt);
     boolean destinationAuthoritative = store.contains("active")
-        && (store.getLong("sessionId", 0)
-                != (legacyAll.get("sessionId") instanceof Long
-                    ? (Long) legacyAll.get("sessionId") : 0)
+        && (store.getLong("sessionId", 0) != legacySession
+            || store.getBoolean("active", false)
+                != Boolean.TRUE.equals(legacyAll.get("active"))
             || store.getLong("wakeAt", 0) != legacyWakeAt
             || store.getLong("ringAt", store.getLong("wakeAt", 0)) != expectedRingAt
             || store.getBoolean("ringing", false)
@@ -164,23 +166,21 @@ public final class WakeScheduler {
         }
       }
     }
-    // Briefing: copy the legacy line, or clear a stale private line when the
-    // legacy plan had none and this copy is the plan being adopted. When the
-    // destination is authoritative its own briefing is already private.
-    boolean briefingCommitted;
-    if (legacyBriefing instanceof String
-        && (WakeLadder.MIGRATION_COPY.equals(action) || briefingText(context).isEmpty())) {
-      briefingCommitted = storeBriefing(context, (String) legacyBriefing);
-    } else if (WakeLadder.MIGRATION_COPY.equals(action)) {
-      briefingCommitted = clearBriefing(context);
-    } else {
-      briefingCommitted = true;
-    }
-    boolean migratedFlagCommitted = copyCommitted && copyVerified && briefingCommitted
-        && store.edit().putBoolean("migrated", true).commit();
-    if (WakeLadder.legacyClearAllowed(copyCommitted, copyVerified,
-        briefingCommitted, migratedFlagCommitted)) {
-      legacy.edit().clear().commit();
+    if (!copyCommitted || !copyVerified) return store;
+    // A different authoritative plan owns its own private line, including
+    // an intentionally empty line. Do not copy or clear it from legacy.
+    boolean copying = WakeLadder.MIGRATION_COPY.equals(action);
+    boolean briefingCommitted = !copying || legacySession == 0
+        || !Boolean.TRUE.equals(legacyAll.get("active"))
+        || (legacyBriefing instanceof String
+        ? storeBriefing(context, legacySession, (String) legacyBriefing)
+        : clearBriefing(context, legacySession));
+    if (!briefingCommitted) return store;
+    boolean migratedFlagCommitted = store.edit().putBoolean("migrated", true).commit();
+    if (!migratedFlagCommitted) {
+      // commit(false) can still mutate the cached map. Remove that marker so
+      // a later read can retry; retain the original even if removal fails.
+      store.edit().remove("migrated").commit();
     }
     return store;
   }
@@ -192,20 +192,47 @@ public final class WakeScheduler {
   }
 
   static String briefingText(Context context) {
+    return briefingText(context, null);
+  }
+
+  static synchronized String briefingText(Context context, Long expectedSession) {
     SharedPreferences store = privatePrefs(context);
     if (store == null) return "";
-    String briefing = store.getString("briefing", "");
-    return briefing == null ? "" : briefing;
+    SharedPreferences plan = context.createDeviceProtectedStorageContext()
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    java.util.Map<String, ?> current = plan.getAll();
+    java.util.Map<String, ?> privateLine = store.getAll();
+    Object session = current.get("sessionId");
+    // The plan and credential-protected text are separate commits. An
+    // interrupted replacement must not speak a previous plan's line. An
+    // untagged line has no provable owner, so use the tone fallback.
+    if (!Boolean.TRUE.equals(current.get("active")) || !(session instanceof Long)
+        || (Long) session == 0 || (expectedSession != null && !session.equals(expectedSession))
+        || !session.equals(privateLine.get("briefingSession"))) return "";
+    Object briefing = privateLine.get("briefing");
+    return briefing instanceof String ? (String) briefing : "";
   }
 
-  private static boolean storeBriefing(Context context, String briefing) {
-    SharedPreferences store = privatePrefs(context);
-    return store != null && store.edit().putString("briefing", briefing).commit();
+  // All session-changing scheduler entry points and migration share the
+  // class monitor. Recheck the immutable owner before writing private data.
+  private static boolean ownsBriefing(Context context, long session) {
+    SharedPreferences plan = context.createDeviceProtectedStorageContext()
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    java.util.Map<String, ?> current = plan.getAll();
+    return session != 0 && Boolean.TRUE.equals(current.get("active"))
+        && Long.valueOf(session).equals(current.get("sessionId"));
   }
 
-  private static boolean clearBriefing(Context context) {
+  private static synchronized boolean storeBriefing(Context context, long session, String briefing) {
     SharedPreferences store = privatePrefs(context);
-    return store != null && store.edit().remove("briefing").commit();
+    return store != null && ownsBriefing(context, session) && store.edit().putString("briefing", briefing)
+        .putLong("briefingSession", session).commit();
+  }
+
+  private static synchronized boolean clearBriefing(Context context, long session) {
+    SharedPreferences store = privatePrefs(context);
+    return store != null && ownsBriefing(context, session) && store.edit().remove("briefing")
+        .remove("briefingSession").commit();
   }
 
   /** Snapshot/restore for commit-failure rollback of the scheduling store. */
@@ -485,7 +512,7 @@ public final class WakeScheduler {
    * is already scheduled or ringing keeps doing so. Only a fully valid,
    * permitted request replaces it — stopping the old ringing service first.
    */
-  public static JSONObject set(Context context, JSONObject input) {
+  public static synchronized JSONObject set(Context context, JSONObject input) {
     JSONObject out = new JSONObject();
     try {
       Long wakeField = integralField(input, "wakeAt");
@@ -579,9 +606,9 @@ public final class WakeScheduler {
       context.stopService(new Intent(context, WakeService.class));
       WakeService.stopVibration(context);
       restorePersistedVolume(context);
-      if (!storeBriefing(context, briefing)) {
+      if (!storeBriefing(context, session, briefing)) {
         // Never let a previous alarm's private line attach to this one.
-        clearBriefing(context);
+        clearBriefing(context, session);
       }
       if (!scheduleFireAt(context, wakeAt, session, true)) {
         out.put("needsExactAlarmPermission", true);
@@ -603,7 +630,7 @@ public final class WakeScheduler {
    * registration. Returns false too when the cancel cannot be committed
    * durably (previous state restored, alarm re-registered to match).
    */
-  static boolean cancelIfSession(Context context, long displayedSession) {
+  static synchronized boolean cancelIfSession(Context context, long displayedSession) {
     SharedPreferences store = prefs(context);
     if (!WakeLadder.cancelAllowed(store.getLong("sessionId", 0), displayedSession)) {
       return false;
@@ -651,7 +678,7 @@ public final class WakeScheduler {
    * Terminal response from the wake screen if the service cannot be reached.
    * Only the ringing session that is actually active may end the alarm.
    */
-  static boolean markResponded(Context context, long session) {
+  static synchronized boolean markResponded(Context context, long session) {
     SharedPreferences store = prefs(context);
     if (!store.getBoolean("active", false) || !store.getBoolean("ringing", false)) {
       return false;
@@ -748,7 +775,7 @@ public final class WakeScheduler {
     expire(context, store);
   }
 
-  private static void expire(Context context, SharedPreferences store) {
+  private static synchronized void expire(Context context, SharedPreferences store) {
     cancelAlarm(context);
     store.edit()
         .putLong("sessionId", nextSession(store))

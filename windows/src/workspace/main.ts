@@ -48,6 +48,7 @@ import {paginatedResponse} from './response-pages';
 import {createZimReader,extractZimArticleText} from './zim-reader';
 import {createJarvisCommandDesk} from './jarvis/jarvis-command-desk';
 import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
+import {useFahrenheit as kevoUseFahrenheit} from './jarvis/voice/kevo-temperature-unit';
 import {getOpenAITools,selectKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
 import {createKevoLog} from './jarvis/kevo-log';
@@ -396,7 +397,7 @@ const jarvisActionContext: JarvisActionContext = {
     // by default, the owner's choice of 22 Nov 2026. "turn off weather" / "turn off online lookups" stores '0' and stops them.
     weatherEnabled:kevoWeather.get,
     setWeatherEnabled:kevoWeather.set,
-    useFahrenheit:()=>/-US$/i.test(navigator.language),
+    useFahrenheit:()=>kevoUseFahrenheit(navigator.language),
     onlineLookupsEnabled:kevoOnline.get,
     setOnlineLookupsEnabled:kevoOnline.set,
     // Weather from Open-Meteo, only when asked. No place named: the last place asked about, kept on this device.
@@ -405,7 +406,7 @@ const jarvisActionContext: JarvisActionContext = {
      let saved:string|null=null;try{saved=localStorage.getItem(key);}catch{/* No saved place. */}
      const where=place?.trim()||saved;
      if(!where)return null;
-     const summary=await fetchWeather(where,{fahrenheit:/-US$/i.test(navigator.language),day});
+     const summary=await fetchWeather(where,{fahrenheit:kevoUseFahrenheit(navigator.language),day});
      try{localStorage.setItem(key,where);}catch{/* Next time Kevo asks again. */}
      return summary;
     },
