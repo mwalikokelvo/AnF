@@ -306,7 +306,7 @@ pub async fn offline_library_download(
 async fn download_pack(
     id: &str, file: &str, first: &Url, size: u64, sha256: &str, dir: &Path,
     cancel: &Arc<AtomicBool>,
-    send: &dyn Fn(&'static str, u64, Option<String>, Option<String>),
+    send: &(dyn Fn(&'static str, u64, Option<String>, Option<String>) + Send + Sync),
 ) -> Result<String, String> {
     let final_path = dir.join(file);
     let part_path = dir.join(format!("{file}.part"));
