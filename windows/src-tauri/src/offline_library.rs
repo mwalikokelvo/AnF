@@ -180,13 +180,12 @@ fn receipt_path(dir: &Path, file: &str) -> PathBuf {
 }
 
 fn write_receipt(dir: &Path, id: &str, file: &str, size: u64, sha256: &str) -> Result<(), String> {
+    let t = crate::platform::local_time();
+    let verified_at = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second);
     let receipt = serde_json::json!({
         "packId": id, "file": file, "sizeBytes": size, "sha256": sha256,
         "publisherSha256": sha256,
-        "verifiedAt": {
-            let t = crate::platform::local_time();
-            format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second)
-        },
+        "verifiedAt": verified_at,
     });
     std::fs::write(receipt_path(dir, file), receipt.to_string() + "\n")
         .map_err(|e| format!("Download verified, but the receipt could not be written: {e}"))
