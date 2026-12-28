@@ -22,6 +22,7 @@ import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {createOfferConnectorPanel} from './offer-connector-panel';
 import {createDesignReviewPanel} from './design-review-panel';
 import {createSelfHostPanel} from './self-host-panel';
+import {createBrowserPrivacyPanel} from './browser-privacy-panel';
 import {createMeetingCopilotPanel} from './meeting-copilot-panel';
 import {createBackgroundAgentPanel} from './background-agent-panel';
 import {createModel3dPanel} from './model3d-panel';
@@ -736,6 +737,7 @@ export function createDashboard(a:Adapter){
     createOfferConnectorPanel((md)=>a.capture(md),a.notify),
     createDesignReviewPanel((md)=>a.capture(md),a.notify),
     createSelfHostPanel((md)=>a.capture(md),a.notify),
+    createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
     createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
     createBackgroundAgentPanel(a.notify),
     createModel3dPanel(),
