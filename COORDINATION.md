@@ -3474,3 +3474,11 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only.
 - Real example/taste: short reply "Today is Sunday, sir."
 
+
+### Spoken current month
+- Outcome: Replies with the month name from the system clock.
+- Pass/fail: On a known date it matches the month; no write.
+- Research: Existing date commands; no month-only form. Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "It is December, sir."
+
