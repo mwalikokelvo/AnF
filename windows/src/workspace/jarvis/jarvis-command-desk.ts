@@ -18,6 +18,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { createJarvisHud, kevoHudReporter, kevoState } from './jarvis-hud';
 import { kevoRunEnding, kevoRunStatus } from './kevo-run-status';
+import { claimNextWhenIdle, createPendingQueue, createTurnGate, decideBusySend, enqueueFailureMessage, type BusySendMode } from './kevo-pending-queue';
+import { createPendingQueuePanel } from './kevo-pending-queue-panel';
 import { JarvisExecutive, isRealWorkspaceDataOnly, scheduleBriefingData, setRealWorkspaceDataOnly, type WorkspaceBriefingData } from './jarvis-executive';
 import { TomDeveloperAgent } from './agents/tom-developer';
 import { ScoutGrowthAgent } from './agents/scout-growth';
@@ -355,6 +357,13 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   const actionHistory: ActionHistoryEntry[] = [];
   let renderActionList: () => void = () => {};
   let unmuteTimer: ReturnType<typeof setTimeout> | undefined;
+  // Only the current turn clears thinking or drains the queue; a
+  // stale turn returning after Stop + a newer turn touches neither.
+  // (Pending-queue gate; the voice loop's JobGate below owns job
+  // serialisation and the `thinking` flag — both run, neither replaces
+  // the other.)
+  const turnGate = createTurnGate();
+  const isThinking = () => turnGate.thinking();
   // Explicit user mute/stop fence: deferred auto-unmute callbacks
   // (speech-end 400 ms, wake tone, empty reply) must never undo it.
   const micFence = createUserMicFence({
@@ -402,6 +411,33 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   let markSpoken: (() => void) | null = null;
   /** Things Kevo has to say on its own (a timer going off) that came while it was busy: said once it is free. */
   const pending: string[] = [];
+  /** Requests sent while a turn runs (typed, spoken, or from a linked device): queued, never dropped, each claimed once. */
+  const pendingQueue = createPendingQueue();
+  /** The waiting-requests panel: list, position, edit, reorder, remove — every control acts on the queue above. */
+  const queuePanel = createPendingQueuePanel(pendingQueue, {
+    // Capture-inbox text never shows in the panel and cannot be edited
+    // there; everything else shows redacted like the HUD does.
+    labelFor: (message) => captureInboxTurn(message.text) !== null
+      ? { text: 'Capture inbox request', editable: false }
+      : { text: redactReadingFeedAddress(message.text), editable: true },
+  });
+  /**
+   * Runs the next queued typed request, if any. Never claims while a
+   * turn is thinking — that turn drains the queue when it finishes —
+   * so a claimed message can never be dropped by handleCommand's
+   * busy guard or run concurrently with the thinking turn. A claimed
+   * turn that throws still drains onward from its own finally; the
+   * catch here only keeps that throw from surfacing unhandled.
+   */
+  function drainPendingQueue(): boolean {
+    const next = claimNextWhenIdle(pendingQueue, turnGate);
+    queuePanel.render();
+    if (!next) return false;
+    void handleCommand(next.text, true).catch((err) => {
+      log('turn_error', { error: String(err).slice(0, 200) });
+    });
+    return true;
+  }
   function sayPending(): void {
     const text = pending.splice(0).join(' ');
     if (!text) return;
@@ -409,7 +445,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     voiceLoop.noteSpeaking(text);
     hud.setReply(text);
     // A timer that went off while this was being said is said next.
-    void speaker.speak(text).then(() => { if (pending.length && !thinking && !speaker.getIsSpeaking()) sayPending(); });
+    void speaker.speak(text).then(() => { if (pending.length && !(thinking || isThinking()) && !speaker.getIsSpeaking()) sayPending(); });
   }
   const reportState = kevoHudReporter(invoke);
   /** Last speech failure to show in the pill line until Kevo speaks again. */
@@ -417,7 +453,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   /** Shows on the orb, and tells the float HUD, what Kevo is doing right now. */
   const refresh = () => {
     const state = kevoState({
-      micOn: listener.getListeningState(), awake: listener.isAwake(), thinking, speaking: speaker.getIsSpeaking(),
+      micOn: listener.getListeningState(), awake: listener.isAwake(), thinking: (thinking || isThinking()), speaking: speaker.getIsSpeaking(),
     });
     hud.setState(state);
     reportState(state);
@@ -450,7 +486,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       const gen = micFence.generation();
       clearTimeout(unmuteTimer);
       unmuteTimer = setTimeout(() => {
-        if (speaker.getIsSpeaking() || thinking) return; // a newer request took over
+        if (speaker.getIsSpeaking() || thinking || isThinking()) return; // a newer request took over
         micFence.autoUnmute(gen);
         if (speaker.getIsSpeaking()) return; // a newer reply took over
         // Speech ended: the mic reopens (browser path included) even
@@ -531,7 +567,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       log('timer_fired', { text });
       hud.pulseMessage(`Kevo: ${text}`);
       pending.push(text);
-      if (!thinking && !speaker.getIsSpeaking()) sayPending();
+      if (!(thinking || isThinking()) && !speaker.getIsSpeaking()) sayPending();
     },
     triageSupport: () => support.autoTriage(),
     getBriefing: async () => {
@@ -560,7 +596,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   /** Carries out one request, spoken or typed, and answers it. */
   async function handleCommand(request: string, typed = false): Promise<void> {
     // Kevo's own words coming back through the microphone are not a command. Typed text is never an echo.
-    if (thinking) return;
+    if (thinking || isThinking()) return;
     const privateCapture = captureInboxTurn(request) !== null;
     const requestLabel = privateCapture ? 'Capture inbox request' : redactReadingFeedAddress(request);
     // Kevo's own voice coming back is never a command: checked against
@@ -571,14 +607,21 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       return;
     }
     clearCaptureInbox();
-    const asked = jobs.begin();
-    turn = asked;
+    // Thinking from here, before any prefix work: a throw in the
+    // synchronous prefix still has a current turn whose finally
+    // below drains the queue instead of stranding it. Two tokens, one
+    // per gate: `asked` owns queue draining, `job` owns the voice
+    // loop's serialised agent run.
+    const asked = turnGate.begin();
+    const job = jobs.begin();
+    turn = job;
     const heardAt = Date.now();
     let spokenAt = 0;
     markSpoken = () => { spokenAt ||= Date.now(); };
     let actionName = 'none';
     let reply = '';
     let firstSentenceAt = 0;
+    let completed = false;
 
     const recordTtfs = () => {
       if (firstSentenceAt) return;
@@ -600,6 +643,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const record = () => log('request', {
       text: requestLabel, typed, actionName, reply: reply.slice(0, 2000), ms: spokenAt ? spokenAt - heardAt : null,
     });
+    try {
     hud.setHeard(requestLabel);
     hud.pulseMessage(`You: ${requestLabel}`);
     // "this/it" resolves against session mentions, or Kevo asks and
@@ -630,8 +674,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     voiceLoop.beginWork(requestLabel);
     showLoop();
     thinking = true;
-    jobs.noteThinking(asked);
-    activeJobToken = asked;
+    jobs.noteThinking(job);
+    activeJobToken = job;
     kevoRunStatus.start(heardAt); // the HUD clock; the model path adds model/round/tool facts
     stopBtn.hidden = false;
     // Talk while Kevo works: the microphone stays open so "stop", a
@@ -646,7 +690,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     // as long as the job is actually active, never expiring mid-job.
     cancelAwakeRenewal?.();
     cancelAwakeRenewal = renewWhileActive(
-      () => jobs.isCurrent(asked) && (thinking || speaker.getIsSpeaking()),
+      () => jobs.isCurrent(job) && (thinking || speaker.getIsSpeaking()),
       () => listener.keepAwake(45_000),
     );
     refresh();
@@ -656,7 +700,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     let shown = '';
     let complete = false;
     const onPart = (part: string) => {
-      if (asked !== turn || complete || privateCapture) return;
+      if (job !== turn || !turnGate.isCurrent(asked) || complete || privateCapture) return;
       recordTtfs();
       shown = shown ? `${shown} ${part}` : part;
       hud.setReply(shown);
@@ -674,7 +718,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     try {
       // One job at a time: an amended job waits for the abandoned run
       // to settle; superseded while waiting, it never starts.
-      const res = await jobs.run(asked, () => voiceAgent.processVoiceInput(request, onPart), () => {
+      const res = await jobs.run(job, () => voiceAgent.processVoiceInput(request, onPart), () => {
         loopStatus.textContent = 'Waiting for the stopped job to actually end before starting the amended one…';
       });
       if (!res) { record(); return; }
@@ -693,10 +737,13 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     } finally {
       // Only the job that owns the thinking state may clear it: an
       // abandoned job returning late must not clobber its replacement.
-      if (jobs.finishThinking(asked)) thinking = false;
-      // First ending wins in the bus, so a Stop already shown as
-      // Cancelled is never overwritten when the abandoned work returns.
-      if (asked === turn) kevoRunStatus.finish(kevoRunEnding(actionStatus, actionReason));
+      if (jobs.finishThinking(job)) thinking = false;
+      // Only the current turn clears thinking. A stale turn clearing
+      // it would let a drain claim a queued message into a concurrent
+      // turn and discard the newer turn's answer. First ending wins
+      // in the bus, so a Stop already shown as Cancelled is never
+      // overwritten when the abandoned work returns.
+      if (turnGate.endThinking(asked)) kevoRunStatus.finish(kevoRunEnding(actionStatus, actionReason));
     }
     if (actionName === 'ai_conversation' && reply && reply.trim()) {
       recordTtfs();
@@ -712,8 +759,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       ms: elapsed,
     });
     renderActionList();
-    if (asked !== turn) {
-      // Stopped, or a new conversation was started, while Kevo was working: this answer is not wanted.
+    if (job !== turn || !turnGate.isCurrent(asked)) {
+      // Stopped, or a new conversation was started, while Kevo was
+      // working: this answer is not wanted, and this stale turn
+      // drains nothing — Stop cleared the queue, or the newer turn
+      // owns draining what queued behind it.
       record();
       return;
     }
@@ -733,18 +783,24 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     complete = true;
     const rest = unspokenRest(shown, reply);
     const live = stream as ReturnType<JarvisSpeaker['beginStream']> | null;
-    if (live) {
-      for (const sentence of [...sentences.push(rest), ...sentences.flush()]) {
-        voiceLoop.noteSpeaking(sentence);
-        live.push(sentence);
+    try {
+      if (live) {
+        for (const sentence of [...sentences.push(rest), ...sentences.flush()]) {
+          voiceLoop.noteSpeaking(sentence);
+          live.push(sentence);
+        }
+        await live.end();
+      } else {
+        if (reply.trim()) voiceLoop.noteSpeaking(reply);
+        await speaker.speak(reply);
       }
-      await live.end();
-    } else {
-      if (reply.trim()) voiceLoop.noteSpeaking(reply);
-      await speaker.speak(reply);
+    } catch {
+      // Speech failed (its error is shown by the speaker): the queue
+      // must still drain in the finally, never strand behind it.
     }
     record();
-    if (asked !== turn) return; // a typed request took over while this one was being spoken
+    completed = true;
+    if (job !== turn || !turnGate.isCurrent(asked)) return; // a typed request took over while this one was being spoken
     voiceLoop.latency.mark('done');
     const receipt = voiceLoop.latency.lines();
     if (receipt.length) {
@@ -756,16 +812,63 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     cancelAwakeRenewal?.(); cancelAwakeRenewal = null;
     listener.resetAwake(); // back to the normal follow-up window
     stopBtn.hidden = true;
-    if (pending.length) { sayPending(); return; } // its end gives the microphone back
     // Nothing to say means no speech ever ends: give the microphone back here.
     if (!reply.trim()) { micFence.autoUnmute(); refresh(); }
     // Nothing to say means no speech ever ends: give the microphone back
     // here (an explicit user mute still wins inside the policy).
     if (!reply.trim()) { setSystemMuted(false); listener.resetAwake(); refresh(); }
+    } finally {
+      // Drain-on-current-turn closes every path: a non-speech throw
+      // anywhere above — post-processing, or a claimed turn's
+      // synchronous prefix — cannot strand the queue (a non-empty
+      // queue counts as busy, so nothing else would ever drain it).
+      // A stale turn finishes false here: it clears nothing, drains
+      // nothing, and leaves the newer turn's thinking untouched.
+      if (turnGate.finish(asked)) {
+        stopBtn.hidden = true;
+        // A typed request queued while Kevo was busy runs next,
+        // claimed once; timer announcements wait until it empties.
+        // Never drain into a waiting clarification: queued text would
+        // be folded in as its answer. The answer turn drains instead.
+        if (clarifyGate.waiting) { /* queue waits for the answer turn */ }
+        else if (!drainPendingQueue()) {
+          if (pending.length) {
+            try { sayPending(); } catch (err) {
+              log('turn_error', { error: String(err).slice(0, 200) });
+              micFence.autoUnmute(); // explicit user mute still wins
+              setSystemMuted(false);
+              listener.resetAwake();
+              refresh();
+            }
+          } else if (!completed || !reply.trim()) {
+            // Nothing was spoken whose end gives the microphone back
+            // (empty reply, or a throw before speech): give it back.
+            micFence.autoUnmute(); // explicit user mute still wins
+            setSystemMuted(false);
+            listener.resetAwake();
+            refresh();
+          }
+        }
+      }
+    }
   }
 
   kevoLinkBus.setCommandHandler(async (request: string) => {
-    await handleCommand(request, true);
+    // Link-bus sends join the same queue as typed sends: while a turn
+    // runs (or requests already wait) a linked-device request queues
+    // behind them instead of being dropped by the busy guard, and the
+    // reply says so honestly instead of returning a stale answer.
+    const clean = request.trim();
+    if (!clean) return 'That request was empty; nothing was sent.';
+    const decision = decideBusySend({ running: thinking || isThinking() || pendingQueue.size() > 0, mode: 'queue' });
+    if (decision.action === 'queue') {
+      const queued = pendingQueue.enqueue(clean, { source: 'link' });
+      queuePanel.render();
+      return queued.ok
+        ? `Queued (${queued.position} waiting). It will run in order; edit or remove it under Waiting requests on the desk.`
+        : enqueueFailureMessage(queued.reason);
+    }
+    await handleCommand(clean, true);
     return lastReply;
   });
 
@@ -782,8 +885,9 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   });
 
   /** Stops whatever Kevo is doing: the answer being written and the one being spoken. */
-  function stopNow(explicitUserStop = true): void {
+  function stopNow(explicitUserStop = true, keepQueue = false): void {
     clearCaptureInbox();
+    turnGate.stop(); // the abandoned turn is stale: it clears nothing, drains nothing
     // Superseding the token cancels a correction acknowledgement still
     // being spoken and any amended job waiting to start.
     turn = jobs.supersede();
@@ -794,6 +898,9 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     voiceAgent.abandon();
     options?.voiceActionContext?.cancelAI?.();
     pending.length = 0; // Stop means quiet; a timer that went off is still listed under Activity
+    // Queued requests are dropped on a real Stop, never run after it;
+    // a correction/replace stop keeps them — they still run in order.
+    if (!keepQueue) { pendingQueue.clear(); queuePanel.render(); }
     speaker.stop();
     voiceLoop.speechStopped();
     if (voiceLoop.state !== 'stopped') voiceLoop.state = 'stopped';
@@ -811,6 +918,25 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     // stop reopens the system mute, explicit user mute still stands.
     if (!explicitUserStop) { setSystemMuted(false); listener.resetAwake(); }
     refresh();
+  }
+  /**
+   * Interrupt-mode send: abandon the running turn and its speech, but
+   * keep the queue — the interrupting request was enqueued at the
+   * front first (so a full queue refuses before anything is stopped)
+   * and drains next, ahead of what was already waiting.
+   */
+  function interruptCurrent(): void {
+    clearCaptureInbox();
+    turnGate.stop(); // the abandoned turn is stale: it clears nothing, drains nothing
+    turn = jobs.supersede();
+    activeJobToken = 0;
+    clarifyGate.cancel();
+    thinking = false;
+    cancelAwakeRenewal?.(); cancelAwakeRenewal = null;
+    kevoRunStatus.finish('cancelled');
+    voiceAgent.abandon();
+    options?.voiceActionContext?.cancelAI?.();
+    speaker.stop();
   }
   const stopBtn = makeBtn('Stop', '', () => { log('stop'); stopNow(); });
   // Live-settings panel controls (mute/stop/start) land here, on the
@@ -853,14 +979,88 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   typeInput.maxLength = 500;
   const typeSend = makeBtn('Ask', '', () => {});
   typeSend.type = 'submit';
-  typeBox.append(typeInput, typeSend);
+  // What a send means while Kevo is busy. Steer is labelled with its
+  // honest fallback in the control itself: the running turn accepts
+  // no injected steering yet, so a steer send queues — it never
+  // pretends to have reached the model.
+  const busyModeSelect = document.createElement('select');
+  busyModeSelect.className = 'jarvis-busy-mode';
+  busyModeSelect.setAttribute('aria-label', 'If Kevo is busy when you send');
+  for (const [value, label] of [
+    ['queue', 'Queue if busy'],
+    ['steer', 'Steer if busy (queues — not available yet)'],
+    ['interrupt', 'Interrupt & run if busy'],
+  ] as const) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    busyModeSelect.appendChild(opt);
+  }
+  busyModeSelect.value = 'queue'; // explicit default, never an unset mode
+  try {
+    const saved = localStorage.getItem('anf-busy-send-mode');
+    if (saved === 'queue' || saved === 'steer' || saved === 'interrupt') busyModeSelect.value = saved;
+  } catch { /* storage unavailable: the queue default stands */ }
+  busyModeSelect.addEventListener('change', () => {
+    try { localStorage.setItem('anf-busy-send-mode', busyModeSelect.value); } catch { /* choice still applies this session */ }
+    hud.pulseMessage(busyModeSelect.value === 'steer'
+      ? 'Steering the running answer is not available yet; a busy send will queue instead.'
+      : busyModeSelect.value === 'interrupt'
+        ? 'A busy send will stop the running answer and run next.'
+        : 'A busy send will queue and run in order.');
+  });
+  typeBox.append(typeInput, busyModeSelect, typeSend);
   typeBox.addEventListener('submit', (event) => {
     event.preventDefault();
     const request = typeInput.value.trim();
-    if (!request || thinking) return;
+    if (!request) return;
+    // Busy-send policy: while a turn runs, a typed request follows the
+    // chosen mode instead of being silently dropped. A non-empty queue
+    // counts as busy too: thinking is already false while the answer
+    // is still being spoken, and a send then must queue behind what
+    // is waiting, never jump it and starve it. steerAvailable stays
+    // false — there is no injection channel into the running turn —
+    // so steer honestly falls back to the queue.
+    const decision = decideBusySend({
+      running: thinking || isThinking() || pendingQueue.size() > 0,
+      mode: busyModeSelect.value as BusySendMode,
+      steerAvailable: false,
+    });
+    if (decision.action === 'queue') {
+      const queued = pendingQueue.enqueue(request, { mode: busyModeSelect.value as BusySendMode });
+      if (queued.ok) {
+        typeInput.value = '';
+        queuePanel.render();
+        hud.pulseMessage(`Queued (${queued.position} waiting): ${redactReadingFeedAddress(request)}`);
+      } else {
+        // Keep the text in the box so it can be resent; say the real reason.
+        hud.pulseMessage(enqueueFailureMessage(queued.reason));
+      }
+      return;
+    }
+    if (decision.action === 'interrupt-then-run') {
+      // Enqueue at the front first: a refused enqueue (full queue)
+      // must not stop the running answer for a request that never runs.
+      const queued = pendingQueue.enqueue(request, { mode: 'interrupt', front: true });
+      if (!queued.ok) {
+        hud.pulseMessage(enqueueFailureMessage(queued.reason));
+        return;
+      }
+      typeInput.value = '';
+      interruptCurrent();
+      hud.pulseMessage(`Interrupted — running next: ${redactReadingFeedAddress(request)}`);
+      if (!drainPendingQueue()) queuePanel.render();
+      return;
+    }
+    if (decision.action !== 'run-now') {
+      hud.pulseMessage(decision.reason);
+      return;
+    }
     typeInput.value = '';
     speaker.stop(); // a new request replaces what Kevo was saying
-    void handleCommand(request, true);
+    void handleCommand(request, true).catch((err) => {
+      log('turn_error', { error: String(err).slice(0, 200) });
+    });
   });
 
   // ── Voice controls
@@ -890,7 +1090,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     hud.pulseMessage(`Voice set to ${prof?.name || voiceSelect.value}`);
     // The whole recording, with the microphone resting: a 1-second cue sounded cut off (session 3).
     // Choosing another voice stops this one; Stop stops it too.
-    if (prof) { stopBtn.hidden = false; void speaker.playSample(prof.filename).finally(() => { if (!thinking) stopBtn.hidden = true; }); }
+    if (prof) { stopBtn.hidden = false; void speaker.playSample(prof.filename).finally(() => { if (!(thinking || isThinking())) stopBtn.hidden = true; }); }
   });
 
   // The built-in recording of the chosen voice, with graceful fallback (Phase 7 Step 7.3).
@@ -940,7 +1140,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       const gen = micFence.generation();
       setSystemMuted(true);
       void speaker.playWakeTone().finally(() => {
-        if (thinking || speaker.getIsSpeaking()) return; // a command came with the name; its reply gives the microphone back
+        if (thinking || isThinking() || speaker.getIsSpeaking()) return; // a command came with the name; its reply gives the microphone back
         micFence.autoUnmute(gen); // a user mute/stop during the tone wins
         if (speaker.getIsSpeaking()) return; // its end gives the microphone back
         setSystemMuted(false); // explicit user mute still wins
@@ -968,7 +1168,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         voiceLoop.noteSpeaking('Stopped.');
         void speaker.speak('Stopped.');
       } else if (decision.kind === 'correction' && decision.amended) {
-        stopNow();
+        stopNow(true, true); // correction replaces this job; queued requests survive
         voiceLoop.state = 'corrected';
         showLoop();
         // Spoken correction: say what changed, then work the amended
@@ -983,8 +1183,20 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
           voiceLoop.correctionApplied(); // marked when the amended job starts
           return amended;
         });
+      } else if (decision.kind === 'new-intent' && pendingQueue.size() > 0) {
+        // Spoken sends join the same queue as typed/link sends: with
+        // requests already waiting, this one queues behind them in
+        // order instead of jumping them. (Stop/correction above still
+        // act at once; with nothing waiting, a new intent replaces
+        // the running job as the voice loop intends.)
+        const request = finalTranscript.trim();
+        const queued = pendingQueue.enqueue(request, { source: 'voice' });
+        queuePanel.render();
+        hud.pulseMessage(queued.ok
+          ? `Queued (${queued.position} waiting): ${redactReadingFeedAddress(request)}`
+          : enqueueFailureMessage(queued.reason));
       } else if (decision.kind === 'new-intent') {
-        stopNow();
+        stopNow(true, true);
         void handleCommand(finalTranscript, true);
       }
       else {
@@ -1515,7 +1727,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   team.append(teamTitle, agentRow, briefingPanel, toolbar);
 
   // The page already shows "Kevo" as its title, so the desk does not repeat it.
-  root.append(hud.root, typeBox, voiceBar, captureInbox, actionSection, memorySection, scheduleSection, team);
+  root.append(hud.root, typeBox, queuePanel.root, voiceBar, captureInbox, actionSection, memorySection, scheduleSection, team);
 
   function destroy(): void {
     safeDiagnostic.dispose();
@@ -1556,6 +1768,19 @@ function injectDeskStyles(): void {
     }
     .jarvis-type { display: flex; gap: 8px; min-width: 0; }
     .jarvis-type input { flex: 1 1 auto; min-width: 0; }
+    .jarvis-busy-mode { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+    .jarvis-queue-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; background: var(--surface, #182a2d); border: 1px solid var(--line, #385052); border-radius: var(--radius, 16px); padding: 12px 14px; }
+    .jarvis-queue-panel[hidden] { display: none; }
+    .jarvis-queue-note { margin: 2px 0 0; font-size: 12px; color: var(--muted, #b0c4bd); overflow-wrap: anywhere; }
+    .jarvis-queue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .jarvis-queue-item { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; font-size: 13px; }
+    .jarvis-queue-position { flex: none; min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line, #385052); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--accent, #a3e5cd); }
+    .jarvis-queue-text { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+    .jarvis-queue-edit { flex: 1 1 160px; min-width: 0; }
+    .jarvis-queue-source { flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #b0c4bd); }
+    .jarvis-queue-controls { flex: none; display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+    .jarvis-queue-btn { font-size: 12px; padding: 4px 10px; }
+    @media (max-width: 600px) { .jarvis-type { flex-wrap: wrap; } .jarvis-busy-mode { flex: 1 1 100%; order: 3; } .jarvis-queue-controls { margin-left: 30px; } }
     .jarvis-voice-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
     .jarvis-voice-select { width: auto; flex: 0 1 auto; min-width: 0; max-width: 100%; }
     .jarvis-online-voices { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted, #b0c4bd); cursor: pointer; min-width: 0; }

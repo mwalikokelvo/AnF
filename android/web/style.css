@@ -61,3 +61,12 @@ input[type=checkbox]{width:20px;height:20px;min-height:20px;vertical-align:middl
 .wake-status{margin-top:10px}
 .wake-permission{display:block;width:100%;margin:8px 0;border-color:var(--accent);color:var(--accent);font-weight:700}
 @media(max-width:560px){.wake-grid{grid-template-columns:1fr}}
+.desk-driving-gate{width:100%;max-width:420px;margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--panel);text-align:left;box-sizing:border-box}
+.desk-driving-gate h3{margin:0 0 8px;font-size:15px}
+.desk-driving-honest{font-size:12px;color:var(--muted);line-height:1.45}
+.desk-driving-row{display:flex;gap:8px;margin:8px 0}
+.desk-driving-row input{flex:1;min-width:0;min-height:40px}
+.desk-driving-row button,.desk-driving-gate>button{min-height:40px}
+.desk-driving-status{font-size:13px}
+.desk-driving-queue{font-size:12px;color:var(--muted);margin:6px 0;padding-left:18px;word-break:break-word}
+.desk-companion-container{overflow-y:auto}
