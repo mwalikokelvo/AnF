@@ -470,7 +470,7 @@ export type CaptureInboxRequest =
   | {kind: 'list'}
   | {kind: 'done'; fragment: string};
 
-const CAPTURE_CHAIN_BOUNDARY = /(?:,\s*|\s+)(?:and(?:\s+then)?|then)\s+/gi;
+const CAPTURE_CHAIN_BOUNDARY = /(?:,\s*|\s+)(?:and(?:\s+then)?|then)\s+|[;\r\n]+[ \t]*(?:(?:and(?:[ \t]+then)?|then)[ \t]+)?/gi;
 
 /** Shared by dispatch, splitting and diagnostics; private fragments never become another command. */
 export function captureInboxRequest(text: string): CaptureInboxRequest | null {
@@ -482,8 +482,8 @@ export function captureInboxRequest(text: string): CaptureInboxRequest | null {
   const triage = /^(?:(?:mark|complete|finish|clear)\s+(?:the\s+)?capture(?:\s+([\s\S]*))?|done with\s+(?:the\s+)?capture(?:\s+([\s\S]*))?)$/i.exec(normalized);
   if (triage) return {kind: 'done', fragment: (triage[1]?.replace(/(?:^|\s+)done$/i, '') ?? triage[2] ?? '').trim()};
   // A list request is terminal too; any chain-looking remainder is inert.
-  const first = normalized.split(CAPTURE_CHAIN_BOUNDARY, 1)[0].replace(/[.!?,;:]+$/, '');
-  if (/^(?:what(?:['’]s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(first)) {
+  const first = normalized.split(CAPTURE_CHAIN_BOUNDARY, 1)[0].trim().replace(/[.!?,;:]+$/, '');
+  if (/^(?:what(?:['’\u02BC]s|\s+is)\s+in\s+(?:my\s+)?capture inbox|(?:list|read|show|check)\s+(?:my\s+)?capture inbox)$/i.test(first)) {
     return {kind: 'list'};
   }
   return null;
