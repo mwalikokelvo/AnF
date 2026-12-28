@@ -487,6 +487,16 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     getPlaybackModes: options?.voiceActionContext?.getPlaybackModes,
     getMusicVolume: options?.voiceActionContext?.getMusicVolume,
     getMusicMuted: options?.voiceActionContext?.getMusicMuted,
+    // Queue, Liked and shuffled queues reach the desk agent too: without
+    // these copies the desk voice can only refuse what the main voice does.
+    queueTrack: options?.voiceActionContext?.queueTrack,
+    getUpcoming: options?.voiceActionContext?.getUpcoming,
+    clearQueue: options?.voiceActionContext?.clearQueue,
+    playTracks: options?.voiceActionContext?.playTracks,
+    playLikedMix: options?.voiceActionContext?.playLikedMix,
+    setCurrentTrackLiked: options?.voiceActionContext?.setCurrentTrackLiked,
+    getLikedCount: options?.voiceActionContext?.getLikedCount,
+    getPreviousTrack: options?.voiceActionContext?.getPreviousTrack,
     getWeather: options?.voiceActionContext?.getWeather,
     getAirQuality: options?.voiceActionContext?.getAirQuality,
     weatherEnabled: options?.voiceActionContext?.weatherEnabled,
