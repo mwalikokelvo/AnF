@@ -24,6 +24,12 @@ public class AddonRulesCheck {
       String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(css.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
       ok(AddonRules.matchesHash(css,hash),"right hash rejected");ok(AddonRules.matchesHash(css,hash.toUpperCase()),"upper-case hash rejected");ok(!AddonRules.matchesHash(css+" ",hash),"changed content accepted");
     }catch(Exception e){throw new AssertionError(e);}
+    for(String kind:new String[]{"theme","variety","skill","connector","agent","plugin","companion-app"})ok(AddonRules.trusted("a",kind,good,"0".repeat(64),"T","d","1",""),"kind rejected: "+kind);
+    for(String bad:new String[]{"@/**/import 'x';","a{background:u\\72l(https://evil.example/p.png)}","@font-face{src:local(x)}","a{background:image-set('x.png' 1x)}","a{b:src('x')}","a{background:cross-fade(url(data:a),url(data:b),50%)}"})ok(AddonRules.checkCss(bad)!=null,"css parity accepted: "+bad);
+    ok(AddonRules.checkPack("skill-x","skill","{\"kind\":\"skill\",\"id\":\"skill-x\",\"instructions\":\"recall first\"}")==null,"good pack rejected");
+    ok(AddonRules.checkPack("skill-x","skill","{\"kind\":\"skill\",\"id\":\"other\",\"instructions\":\"x\"}")!=null,"pack id mismatch accepted");
+    ok(AddonRules.checkPack("skill-x","skill","{\"kind\":\"skill\",\"id\":\"skill-x\",\"instructions\":\"x\",\"api_key\":\"no\"}")!=null,"pack secret accepted");
+    ok(AddonRules.checkPack("conn-x","connector","{\"kind\":\"connector\",\"id\":\"conn-x\",\"endpointTemplate\":\"http://example.com/feed\"}")!=null,"http connector accepted");
     System.out.println("Marketplace rules passed: ids, trusted URLs, entry limits, CSS restrictions, checksum.");
   }
 }

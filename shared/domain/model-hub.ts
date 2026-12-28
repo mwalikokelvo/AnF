@@ -255,7 +255,8 @@ export function assessFit(model: HubModel, quantId: string, hw: Hardware, opts: 
  */
 export function pickBestQuant(model: HubModel, hw: Hardware, opts: EstimateOptions = {}): Fit | null {
   const fits = model.quants
-    .map((q) => ({ q, fit: assessFit(model, q.id, hw, opts) }))
+    // Offload only where an engram table exists; other models assess as-is.
+    .map((q) => ({ q, fit: assessFit(model, q.id, hw, { ...opts, ssdOffloadEngram: opts.ssdOffloadEngram && !!q.engramGb }) }))
     .filter(({ fit }) => fit.status !== 'blocked');
   for (const status of ['fits', 'tight'] as const) {
     const pool = fits.filter(({ fit }) => fit.status === status);

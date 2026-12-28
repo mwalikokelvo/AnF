@@ -12,7 +12,7 @@ import { onlineVoicesAllowed, setOnlineVoicesAllowed } from "../workspace/jarvis
 import { isRealWorkspaceDataOnly, setRealWorkspaceDataOnly } from "../workspace/jarvis/jarvis-executive";
 import { PROVIDERS, DEFAULT_TIER_CONFIG, endpointAllowed, type TierConfig } from "../../../shared/domain/ai-tiers";
 import { askTier } from "../core/ai-tiers-client";
-import { assessFit, hubModel } from "../../../shared/domain/model-hub";
+import { MODEL_CATALOG, assessFit, hubModel, pickBestQuant, planDownload, sortHub } from "../../../shared/domain/model-hub";
 import {
   ApprovalBook, StepLedger, assessCompletion, claimVerdict, preflight,
   type Approval, type Observation, type ProposedCall,
@@ -598,7 +598,7 @@ function tiersSection(hasKey: boolean): HTMLElement {
     cfg.endpoint = endpoint.value.trim(); cfg.acknowledged = { A: false, B: false }; persist(); refresh(); status.textContent = "Endpoint changed — privacy acknowledgement reset. Re-tick to use cloud.";
   });
   body.append(
-    h("p", { class: "hint", text: "Tier 1 local Kevo is the default and always works offline. Tier 2 is an optional bring-your-own-key local FreeLLMAPI endpoint. Tier 3, your real Claude profile, is untouched. Note: cloud routing is wired and testable here; using it for chat answers is the next slice." }),
+    h("p", { class: "hint", text: "Tier 1 local Kevo is the default and always works offline. Tier 2 is an optional bring-your-own-key local FreeLLMAPI endpoint. Tier 3, your real Claude profile, is untouched. Pin each provider in FreeLLMAPI: its Default/auto chain can fail over across providers, so never put Tier A and Tier B in one chain. AnF checks the server's X-Routed-Via header and discards any answer routed to a different provider than requested (private answers also need that proof). Note: cloud routing is wired and testable here; using it for chat answers is the next slice." }),
     h("div", { class: "row" }, h("label", { text: "Cloud tier" }), enable),
     h("div", { class: "row" }, h("label", { text: "Endpoint" }), endpoint),
     status,
@@ -778,6 +778,53 @@ function openAgentSection(): HTMLElement {
   return h("section", { class: "open-agent-section" }, h("h2", { text: "Open local brain + caged hands" }), body);
 }
 
+// ── Local model catalogue ─────────────────────────────────────────────────────
+// The catalogue's job is honest refusal: every model is assessed against the
+// RAM the user picks, blocked models say why in plain words, and the plan
+// check runs the real planDownload refusal. Nothing downloads from here.
+function modelHubSection(): HTMLElement {
+  const body = h("div", { style: "display:flex;flex-direction:column;gap:10px" });
+  const list = h("div", { style: "display:flex;flex-direction:column;gap:10px" });
+  const receipt = h("p", { class: "hint", "aria-live": "polite" });
+  const ram = h("select", { "aria-label": "Machine RAM in GB" }) as HTMLSelectElement;
+  for (const gb of [8, 16, 32, 64]) {
+    const opt = h("option", { value: String(gb), text: `${gb} GB RAM` }) as HTMLOptionElement;
+    if (gb === 8) opt.selected = true;
+    ram.append(opt);
+  }
+  const render = () => {
+    const hw = { ramGb: Number(ram.value), integratedGpu: true };
+    clear(list);
+    for (const model of sortHub(MODEL_CATALOG, hw, { ssdOffloadEngram: true })) {
+      const offload = { ssdOffloadEngram: model.quants.some((q) => q.engramGb) };
+      const best = pickBestQuant(model, hw, offload);
+      const smallest = model.quants.reduce((a, b) => (a.mainGb <= b.mainGb ? a : b));
+      const verdict = best
+        ? `${best.status === "fits" ? "Fits" : "Tight/marginal"} — ${best.reason}`
+        : `Blocked on this machine — ${assessFit(model, smallest.id, hw, offload).reason}`;
+      const check = h("button", { text: "Check download plan" });
+      check.addEventListener("click", () => {
+        const plan = planDownload(model, (best ? model.quants.find((q) => best.reason.includes(q.label)) ?? smallest : smallest).id,
+          hw, { ...offload, userConfirmed: true });
+        receipt.textContent = plan.ok
+          ? `${model.label}: plan allowed, ${plan.downloadGb} GB download (estimate). Planning only — nothing was downloaded.${plan.warning ? ` Warning: ${plan.warning}` : ""}`
+          : `${model.label}: refused. ${plan.reason} Nothing was downloaded.`;
+      });
+      list.append(h("div", { class: "row" },
+        h("span", {}, h("strong", { text: model.label }),
+          h("span", { class: "hint", text: ` — ${model.note} ${verdict}` })), check));
+    }
+  };
+  ram.addEventListener("change", render);
+  body.append(
+    h("p", { class: "hint", text: "Local models assessed against your RAM (estimates, engram on SSD where the model has one). A blocked model is refused in code, not just labelled — there is no override. This catalogue plans and refuses; it does not download." }),
+    h("div", { class: "row" }, h("label", { text: "Machine" }), ram),
+    list, receipt,
+  );
+  render();
+  return h("section", {}, h("h2", { text: "Local model catalogue" }), body);
+}
+
 // ── Feedback and tip jar ──────────────────────────────────────────────────────
 
 function feedbackSection(): HTMLElement {
@@ -836,7 +883,7 @@ async function main() {
     h("section", {}, createMorningRoutine()),
     h("details", location.hash === "#advanced" ? { open: true } : {},h("summary",{text:"Advanced · optional AI accounts, integrations, and coding hooks"}),
       h("p",{class:"hint",text:"These optional connections are independent of the key-free workspace. Cloud services keep their own charges and limits."}),
-      aiSection(),tiersSection(hasTierKey),openAgentSection(),apiSection(hasKey),apiSection(hasOpenAI,"openai"),apiSection(hasGemini,"gemini"),integrationsSection(present),claudeSection(status)),
+      aiSection(),tiersSection(hasTierKey),openAgentSection(),modelHubSection(),apiSection(hasKey),apiSection(hasOpenAI,"openai"),apiSection(hasGemini,"gemini"),integrationsSection(present),claudeSection(status)),
     feedbackSection(),
     h("div", {
       class: "hint",
