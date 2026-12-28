@@ -64,7 +64,8 @@ export function phoneMusicPanel(stopBrowser:()=>void|Promise<void>,notify:(s:str
  search.addEventListener('input',renderList);
  const scan=h('button',{text:'Scan phone music',onclick:()=>void (async()=>{try{let result=await call<{permission:boolean;items:PhoneTrack[];truncated?:boolean}>('library_list');if(!result.permission){await call('library_permission');report('Allow music access, then tap Scan again.');return;}items=result.items||[];renderList();report(items.length?'Found '+items.length+' song'+(items.length===1?'':'s')+' on this phone'+(result.truncated?' (first 1,000 listed; search narrows this list, not the whole phone)':'')+'. Tap one to play; the list becomes the queue.':'No songs found on this phone. Import audio files into the library above instead.');}catch(e){report(String(e).replace(/^Error: /,''));}})()});
  root.append(h('h3',{text:'Music on this phone'}),message,h('div',{class:'row'},scan,search),list,now,controls,seek);
- const timer=setInterval(()=>{if(!active||document.hidden||polling)return; // poll while active, not only while playing: lock-screen pause/resume must show herepolling=true;void call<State>('status').then(s=>{state=s;renderControls();}).catch(()=>{}).finally(()=>polling=false);},1000);
+ const timer=setInterval(()=>{if(!active||document.hidden||polling)return; // poll while active, not only while playing: lock-screen pause/resume must show here
+ polling=true;void call<State>('status').then(s=>{state=s;renderControls();}).catch(()=>{}).finally(()=>polling=false);},1000);
  window.addEventListener('pagehide',()=>clearInterval(timer));
  renderList();renderControls();
  return{root};

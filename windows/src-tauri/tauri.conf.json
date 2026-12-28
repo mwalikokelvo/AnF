@@ -64,7 +64,8 @@
       "../media/ffmpeg.exe": "media/ffmpeg.exe",
       "../THIRD-PARTY-AUDIO-LICENSES.txt": "THIRD-PARTY-AUDIO-LICENSES.txt",
       "../media/*LICENSE*": "media/",
-      "../media/SOURCES.txt": "media/SOURCES.txt"
+      "../media/SOURCES.txt": "media/SOURCES.txt",
+      "../src/assets/chant/SOURCES.txt": "chant/SOURCES.txt"
     },
     "copyright": "\u00a9 Louis Raille",
     "category": "DeveloperTool",
