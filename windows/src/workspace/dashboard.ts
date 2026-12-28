@@ -23,6 +23,7 @@ import {createScreenContextPanel} from './screen-context-panel';
 import {createComputerUsePanel} from './computer-use-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {createOfferConnectorPanel} from './offer-connector-panel';
+import {createDebloatDeskPanel} from './debloat-desk-panel';
 import {createVoiceStudioPanel} from './voice-studio-panel';
 import {createCaptureBoundary} from './boundary-nudge';
 import {createDriveSharingPanel} from './drive-sharing-panel';
@@ -745,6 +746,7 @@ export function createDashboard(a:Adapter){
     createComputerUsePanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
     createOfferConnectorPanel((md)=>a.capture(md),a.notify),
+    createDebloatDeskPanel((md)=>a.capture(md),a.notify),
     createVoiceStudioPanel(),
     createDriveSharingPanel(),
     createTrackerHardeningPanel((md)=>a.capture(md),a.notify),

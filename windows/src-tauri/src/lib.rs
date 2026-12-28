@@ -43,6 +43,7 @@ pub mod kevo_approval;
 mod kevo_float;
 mod kevo_hud;
 mod kevo_system;
+mod debloat;
 mod kevo_ears;
 pub mod kevo_autotest;
 pub mod kevo_memory;
@@ -619,6 +620,12 @@ pub fn run() {
             kevo_system::diagnostics,
             kevo_system::open_installed_app,
             kevo_system::kevo_hardware_profile,
+            debloat::debloat_read,
+            debloat::debloat_write,
+            debloat::debloat_apps,
+            debloat::debloat_remove_app,
+            debloat::debloat_restart_explorer,
+            debloat::debloat_restore_point,
             kevo_ears::kevo_ears_start,
             kevo_ears::kevo_ears_stop,
             kevo_ears::kevo_ears_mute,
