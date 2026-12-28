@@ -1776,6 +1776,11 @@ export class JarvisVoiceAgent {
       const level = this.context.getMusicVolume();
       const reply = level === 0 ? "Music is muted." : `Volume is ${level} percent.`;
       return { handled: true, actionName: 'volume_query', speechReply: reply, status: 'success', verified: true };
+    const capabilityQuery = /^(?:what can you do|what are your capabilities|list what you can do)/i.exec(shopText);
+    if (capabilityQuery) {
+      const reply = "I can play music, set timers and reminders, take notes, search your library, tell the time and date, and more. Ask me to play a song, set a timer, or take a note.";
+      return { handled: true, actionName: 'capability_list', speechReply: reply, status: 'success', verified: true };
+    }
     }
     }
     const completeTodoMatch = /^(?:complete|finish|done with)\s+(.+)$/i.exec(shopText)
