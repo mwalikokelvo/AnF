@@ -41,7 +41,7 @@ export function createAgentThreatPanel() {
             style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center',
           },
           h('span', {
-            text: `${p.requester} wants ${p.scope} on ${p.surface} via ${p.tool} · payload #${p.payloadHash.slice(0, 8)} · expires ${new Date(p.expiresAt).toLocaleTimeString()}`,
+            text: `${p.requester} wants ${p.summary} · payload #${p.payloadHash.slice(0, 8)} · expires ${new Date(p.expiresAt).toLocaleTimeString()}`,
           }), approve);
         })
         : [h('p', { class: 'hint', text: 'None. Send, delete, spend and publish acts land here first.' })]),
@@ -90,6 +90,7 @@ export function createAgentThreatPanel() {
     const res = guard.authorize({
       agent: 'background-agent', tool: 'send_email', surface: 'email', scope: 'send',
       payload: { body: 'panel test' }, destination: 'external',
+      knownTools: ['send_email', 'open_site'],
     });
     return res.ok ? 'Allowed — that would be a bug.' : `Refused (${res.code}): ${res.reason} Receipt #${res.receipt.seq}.`;
   }),
@@ -98,6 +99,7 @@ export function createAgentThreatPanel() {
       agent: 'computer-use', tool: 'open_site', surface: 'website-browser', scope: 'write',
       payload: { url: 'example.com' }, destination: 'external',
       task: { privateData: true, untrustedContent: true, externalCommunication: true },
+      knownTools: ['send_email', 'open_site'],
     });
     return res.ok ? 'Allowed — that would be a bug.'
       : `Blocked (${res.code}): private data + untrusted content + external communication needs approval of the exact payload, or strip a leg. Receipt #${res.receipt.seq}; proposal is listed below.`;
@@ -123,7 +125,7 @@ export function createAgentThreatPanel() {
         + 'cannot leave without that approval, and an independent monitor receipts every grant, denial and approval. '
         + 'Commands you speak yourself are you acting; this fences the agents.',
     }),
-    h('h4', { text: 'Connected-tools risk map (from the actual grants)' }),
+    h('h4', { text: 'Connected-tools risk map (from the grant ceilings; a surface is reachable only where its own gate also grants it)' }),
     ...surfaceRows,
     h('h4', { text: 'Blast-radius paths' }),
     ...(map.blastRadius.length

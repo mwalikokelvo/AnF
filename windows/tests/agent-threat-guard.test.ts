@@ -23,7 +23,9 @@ test('risk map is computed from grants: tiers, holders, blast radius', () => {
   assert.ok(!finance.holders.some((h) => h.agent === 'voice-desk' && h.scopes.includes('spend')));
   assert.ok(map.blastRadius.some((p) => p.startsWith('connector-gateway: read email')));
   assert.ok(map.trifectaCapable.includes('computer-use'));
-  assert.ok(!map.trifectaCapable.includes('voice-desk'));
+  // Voice desk reads private surfaces, reads the web and can open/search
+  // externally: honestly trifecta-capable across grants, blocked per task.
+  assert.ok(map.trifectaCapable.includes('voice-desk'));
   assert.ok(!map.trifectaCapable.includes('background-agent'));
 });
 
@@ -239,4 +241,58 @@ test('monitor: tampered stored chain is not trusted on load', () => {
   assert.equal(reloaded.monitor.loadTampered, true);
   assert.ok(reloaded.monitor.alerts().some((r) => r.tool === 'load'));
   assert.equal(g.monitor.verify().ok, true);
+});
+
+test('hostile review: no registry, other-agent approver, destination swap', async () => {
+  const g = guard();
+  let ran = 0;
+  const noRegistry = await g.dispatch(
+    { agent: 'voice-desk', tool: 'search_notes', surface: 'docs-files', scope: 'read' },
+    () => { ran++; });
+  assert.equal(noRegistry.ok, false);
+  if (!noRegistry.ok) assert.equal(noRegistry.code, 'UNKNOWN_TOOL');
+  const req = {
+    agent: 'voice-desk', tool: 'clear_list', surface: 'docs-files', scope: 'delete',
+    payload: {}, destination: 'local' as const, knownTools: TOOLS,
+  };
+  const first = await g.dispatch(req, () => { ran++; });
+  assert.equal(first.ok, false);
+  if (first.ok) return;
+  assert.equal(g.approve(first.proposalId!, 'background-agent').ok, false);
+  assert.equal(g.approve(first.proposalId!, 'user').ok, true);
+  const swapped = await g.dispatch(
+    { ...req, destination: 'external' as const, approvalId: first.proposalId },
+    () => { ran++; });
+  assert.equal(swapped.ok, false);
+  assert.equal(ran, 0);
+});
+
+test('hostile review: more disguises classified, split fields joined', () => {
+  const secret = 'sk-' + 'A'.repeat(24);
+  for (const payload of [
+    [...secret].reverse().join(''),
+    Buffer.from(secret).toString('hex'),
+    [...secret].map((c) => `&#${c.charCodeAt(0)};`).join(''),
+    { a: secret.slice(0, 12), b: secret.slice(12) },
+    '123 45 6789',
+    'victim [at] example [dot] com',
+  ]) {
+    const cls = classifyPayload(payload);
+    assert.ok(cls.secret || cls.financial || cls.privateData, JSON.stringify(payload));
+  }
+});
+
+test('hostile review: monitor tail truncation is not trusted on load', async () => {
+  const { IndependentMonitor } = await import('../../shared/domain/agent-threat-guard.js');
+  let saved: any = null;
+  const store = {
+    load: () => saved,
+    save: (state: any) => { saved = JSON.parse(JSON.stringify(state)); },
+  };
+  const m = new IndependentMonitor(() => 1000, store);
+  m.append('dispatch', 'a', 't', 'allow', 'x', 'h');
+  m.append('dispatch', 'a', 't', 'deny', 'y', 'h');
+  saved.receipts.pop();
+  const reloaded = new IndependentMonitor(() => 1000, store);
+  assert.equal(reloaded.loadTampered, true);
 });

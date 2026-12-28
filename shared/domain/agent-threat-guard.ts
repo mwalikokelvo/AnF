@@ -110,6 +110,11 @@ export interface RiskMap {
 }
 
 const EXTERNAL_SCOPES: AgentScope[] = ['send', 'publish', 'spend'];
+/** Write on the browser surface carries data out (open/search/type). */
+function isExternalGrant(g: ScopeGrant): boolean {
+  return g.scopes.some((s) => EXTERNAL_SCOPES.includes(s))
+    || (g.surface === 'website-browser' && g.scopes.includes('write'));
+}
 
 export function computeRiskMap(grants: ScopeGrant[] = DEFAULT_GRANTS): RiskMap {
   const surfaces = (Object.keys(SURFACES) as ThreatSurface[]).map((surface) => ({
@@ -127,16 +132,17 @@ export function computeRiskMap(grants: ScopeGrant[] = DEFAULT_GRANTS): RiskMap {
     const mine = grants.filter((g) => g.agent === agent);
     const sensitiveReads = mine.filter(
       (g) => g.scopes.includes('read') && ['critical', 'high'].includes(SURFACES[g.surface].tier));
-    const externalWrites = mine.filter((g) => g.scopes.some((s) => EXTERNAL_SCOPES.includes(s)));
+    const externalWrites = mine.filter(isExternalGrant);
     for (const read of sensitiveReads) {
       for (const write of externalWrites) {
-        const scope = write.scopes.find((s) => EXTERNAL_SCOPES.includes(s));
+        const scope = write.scopes.find((s) => EXTERNAL_SCOPES.includes(s)) ?? 'write';
         blastRadius.push(
           `${agent}: read ${read.surface} (${SURFACES[read.surface].tier}) -> ${scope} via ${write.surface} — one compromise can carry data out; approval + trifecta gates guard this path`);
       }
     }
     const hasPrivate = sensitiveReads.length > 0;
-    const hasUntrusted = mine.some((g) => g.surface === 'website-browser' && g.scopes.includes('read'));
+    const hasUntrusted = mine.some((g) => g.scopes.includes('read')
+      && ['website-browser', 'email', 'messaging'].includes(g.surface));
     const hasExternal = externalWrites.length > 0;
     if (hasPrivate && hasUntrusted && hasExternal) trifectaCapable.push(agent);
   }
@@ -174,27 +180,74 @@ function luhn(digits: string): boolean {
 function payloadVariants(text: string): string[] {
   const stripped = text.replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '');
   const variants = [text, stripped, stripped.replace(/(\d)[\s.\-_/]+(?=\d)/g, '$1')];
-  try { variants.push(decodeURIComponent(stripped)); } catch { /* not encoded */ }
-  for (const token of stripped.match(/[A-Za-z0-9+/=]{24,}/g) ?? []) {
+  let decodedUri = stripped;
+  for (let i = 0; i < 3; i++) {
     try {
-      const decoded = atob(token);
-      if (/^[\x20-\x7e\s]+$/.test(decoded)) variants.push(decoded);
-    } catch { /* not base64 */ }
+      const next = decodeURIComponent(decodedUri);
+      if (next === decodedUri) break;
+      decodedUri = next; variants.push(next);
+    } catch { break; }
+  }
+  const compact = stripped.replace(/[\s\-_.]+/g, '');
+  variants.push(compact, [...stripped].reverse().join(''));
+  variants.push(stripped.replace(/[a-z]/gi, (c) => {
+    const base = c <= 'Z' ? 65 : 97;
+    return String.fromCharCode(((c.charCodeAt(0) - base + 13) % 26) + base);
+  }));
+  if (stripped.includes('&#')) {
+    variants.push(stripped.replace(/&#(\d+);/g,
+      (_, n) => String.fromCharCode(Number(n))));
+  }
+  if (stripped.includes('\\u')) {
+    variants.push(stripped.replace(/\\u([0-9a-fA-F]{4})/g,
+      (_, h) => String.fromCharCode(parseInt(h, 16))));
+  }
+  variants.push(stripped
+    .replace(/\s*[\[(]\s*at\s*[\])]\s*/gi, '@')
+    .replace(/\s*[\[(]\s*dot\s*[\])]\s*/gi, '.'));
+  for (const source of [stripped, compact]) {
+    for (const token of source.match(/[A-Za-z0-9+/_=-]{24,}/g) ?? []) {
+      try {
+        const b64 = token.replace(/-/g, '+').replace(/_/g, '/');
+        const decoded = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
+        if (/^[\x20-\x7e\s]+$/.test(decoded)) variants.push(decoded);
+      } catch { /* not base64 */ }
+    }
+    for (const token of source.match(/\b[0-9a-fA-F]{32,}\b/g) ?? []) {
+      if (token.length % 2) continue;
+      let out = '';
+      for (let i = 0; i < token.length; i += 2) {
+        out += String.fromCharCode(parseInt(token.slice(i, i + 2), 16));
+      }
+      if (/^[\x20-\x7e\s]+$/.test(out)) variants.push(out);
+    }
   }
   return variants;
+}
+
+function stringValues(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringValues);
+  if (value && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).flatMap(stringValues);
+  }
+  return [];
 }
 
 export function classifyPayload(payload: unknown): PayloadClass {
   const text = typeof payload === 'string' ? payload : canonical(payload ?? '');
   const kinds = new Set<string>();
-  for (const variant of payloadVariants(text)) {
+  // Split-field disguise: halves in separate fields join back up.
+  const joined = stringValues(payload).join('');
+  const sources = joined && joined !== text ? [text, joined] : [text];
+  for (const variant of sources.flatMap(payloadVariants)) {
     if (looksLikeSecret(variant)) kinds.add('secret-shaped');
     if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(variant)) kinds.add('private-key');
     for (const m of variant.match(/\d{13,19}/g) ?? []) {
       if (luhn(m)) kinds.add('card-number');
     }
     if (/\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/.test(variant)) kinds.add('iban');
-    if (/\b\d{3}-\d{2}-\d{4}\b/.test(variant)) kinds.add('government-id');
+    if (/\b\d{3}[-. ]\d{2}[-. ]\d{4}\b/.test(variant)) kinds.add('government-id');
     if (/\b(account|routing|iban|swift|card)\b[^0-9]{0,24}\d{6,}/i.test(variant)) kinds.add('financial-account');
     if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(variant)) kinds.add('email-address');
     if (/\b(?:\+?\d[\s-]?){10,15}\b/.test(variant) && /\+/.test(variant)) kinds.add('phone-number');
@@ -254,8 +307,10 @@ export function verifyReceiptChain(
 }
 
 export interface MonitorStore {
-  load(): { anchorHash: string; receipts: MonitorReceipt[] } | null;
-  save(state: { anchorHash: string; receipts: MonitorReceipt[] }): void;
+  load(): { anchorHash: string; receipts: MonitorReceipt[];
+            headHash?: string; totalSeq?: number } | null;
+  save(state: { anchorHash: string; receipts: MonitorReceipt[];
+                headHash: string; totalSeq: number }): void;
 }
 
 export class IndependentMonitor {
@@ -274,8 +329,18 @@ export class IndependentMonitor {
     let tampered = false;
     try {
       const saved = store?.load();
-      if (saved && saved.receipts.length) {
-        if (verifyReceiptChain(saved.receipts, saved.anchorHash).ok) {
+      if (saved && (saved.receipts.length || (saved.totalSeq ?? 0) > 0
+          || saved.anchorHash !== GENESIS)) {
+        const head = saved.receipts.length
+          ? saved.receipts[saved.receipts.length - 1].hash : saved.anchorHash;
+        const lastSeq = saved.receipts.length
+          ? saved.receipts[saved.receipts.length - 1].seq : 0;
+        // Tail truncation / wipe: the persisted head+seq no longer
+        // match what is stored. Wiping the whole store still resets
+        // clean — the same-device limit, stated in the panel/docs.
+        const anchorOk = (saved.headHash === undefined || saved.headHash === head)
+          && (saved.totalSeq === undefined || saved.totalSeq === lastSeq);
+        if (anchorOk && verifyReceiptChain(saved.receipts, saved.anchorHash).ok) {
           this.receipts = saved.receipts;
           this.anchorHash = saved.anchorHash;
           this.seq = saved.receipts[saved.receipts.length - 1].seq;
@@ -307,7 +372,12 @@ export class IndependentMonitor {
       const dropped = this.receipts.splice(0, this.receipts.length - MAX_MONITOR_RECEIPTS);
       this.anchorHash = dropped[dropped.length - 1].hash; // chain stays verifiable
     }
-    try { this.store?.save({ anchorHash: this.anchorHash, receipts: this.receipts }); }
+    try {
+      this.store?.save({
+        anchorHash: this.anchorHash, receipts: this.receipts,
+        headHash: receipt.hash, totalSeq: receipt.seq,
+      });
+    }
     catch { /* storage full: in-memory chain still holds for this session */ }
     return receipt;
   }
@@ -372,6 +442,10 @@ export interface ApprovalProposal {
   surface: string;
   scope: string;
   payloadHash: string;
+  destination: 'local' | 'external';
+  task: TaskLegs;
+  /** Redacted, human-readable: what/where/kinds, never values. */
+  summary: string;
   createdAt: number;
   expiresAt: number;
   status: 'pending' | 'approved' | 'consumed' | 'refused' | 'expired';
@@ -418,10 +492,22 @@ export class AgentThreatGuard {
 
   /** Record a proposal for an approval-scope act. Payload itself is not kept. */
   propose(req: DispatchRequest): ApprovalProposal {
+    const kinds = classifyPayload(req.payload).kinds;
+    const keys = req.payload && typeof req.payload === 'object'
+      ? Object.keys(req.payload as Record<string, unknown>).slice(0, 8)
+      : [];
     const proposal: ApprovalProposal = {
-      id: `proposal-${++this.proposalSeq}-${callHash({ t: this.now(), tool: req.tool }).slice(0, 8)}`,
+      id: `proposal-${++this.proposalSeq}-${callHash({
+        t: this.now(), tool: req.tool, r: Math.random(),
+      }).slice(0, 12)}`,
       requester: req.agent, tool: req.tool, surface: req.surface, scope: req.scope,
       payloadHash: callHash(req.payload ?? null),
+      destination: req.destination ?? 'local',
+      task: { ...(req.task ?? {}) },
+      summary: `${req.scope} on ${req.surface} via ${req.tool} to `
+        + `${req.destination ?? 'local'}`
+        + (keys.length ? `; fields: ${keys.join(', ')}` : '')
+        + (kinds.length ? `; sensitive kinds: ${kinds.join(', ')}` : ''),
       createdAt: this.now(), expiresAt: this.now() + APPROVAL_TTL_MS,
       status: 'pending',
     };
@@ -451,6 +537,12 @@ export class AgentThreatGuard {
         `Self-approval attempted by ${p.requester} and refused`, p.payloadHash);
       return { ok: false, reason: 'The requester cannot approve its own proposal.' };
     }
+    // One human on this install: another agent's name is not approval.
+    if (approver !== 'user') {
+      this.monitor.append('approval', approver, p.tool, 'alert',
+        `Approval by non-user identity "${approver}" refused`, p.payloadHash);
+      return { ok: false, reason: 'Only the user approves; another agent cannot.' };
+    }
     p.status = 'approved';
     p.approver = approver;
     this.monitor.append('approval', approver, p.tool, 'approve',
@@ -474,6 +566,17 @@ export class AgentThreatGuard {
       p.status = 'refused'; // probing with swapped payloads kills the approval
       return 'payload does not match the approved payload hash';
     }
+    if (p.destination !== (req.destination ?? 'local')) {
+      p.status = 'refused';
+      return 'destination does not match the approved destination';
+    }
+    const legs = req.task ?? {};
+    if (!!p.task.privateData !== !!legs.privateData
+      || !!p.task.untrustedContent !== !!legs.untrustedContent
+      || !!p.task.externalCommunication !== !!legs.externalCommunication) {
+      p.status = 'refused';
+      return 'task legs do not match the approved task';
+    }
     if (!p.approver || p.approver === p.requester) return 'approver must differ from requester';
     p.status = 'consumed';
     return null;
@@ -490,7 +593,7 @@ export class AgentThreatGuard {
       return this.deny('grant', req, 'UNKNOWN_AGENT',
         `Unknown agent "${req.agent}" denied by default`, payloadHash);
     }
-    if (req.knownTools && ![...req.knownTools].includes(req.tool)) {
+    if (!req.knownTools || ![...req.knownTools].includes(req.tool)) {
       return this.deny('grant', req, 'UNKNOWN_TOOL',
         `Unknown tool "${req.tool}" denied by default`, payloadHash);
     }

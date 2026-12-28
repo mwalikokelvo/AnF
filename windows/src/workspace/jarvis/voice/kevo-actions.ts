@@ -3998,9 +3998,26 @@ const UNTRUSTED_TOOLS = new Set([
   'transcribe_video', 'define_word', 'today_in_history', 'random_advice',
   'recommend_similar', 'sports_scores',
 ]);
+// Every tool whose handler sends its arguments to an outside service
+// (the online-lookups gate in the handlers is the census) is an
+// external destination for the fence and the trifecta, not "local".
 const EXTERNAL_TOOLS = new Set([
   'open_site', 'web_search', 'youtube_search', 'spotify_search',
-  'reading_sources', 'transcribe_video',
+  'reading_sources', 'transcribe_video', 'get_public_ip',
+  'wikipedia_summary', 'define_word', 'convert_currency',
+  'today_in_history', 'news_headlines', 'hacker_news', 'crypto_price',
+  'stock_quote', 'sports_scores', 'lyrics', 'podcast_search',
+  'radio_search', 'discover_music', 'audius_search', 'tell_joke',
+  'ask_trivia', 'get_weather', 'random_advice',
+]);
+// Trifecta external leg: calls that carry a query/location/URL out.
+// Pure public fetches (headlines, scores) are untrusted content and
+// fenced destinations, but they do not communicate user data out.
+const TRIFECTA_EXTERNAL_TOOLS = new Set([
+  'open_site', 'web_search', 'youtube_search', 'spotify_search',
+  'reading_sources', 'transcribe_video', 'get_weather',
+  'wikipedia_summary', 'define_word', 'lyrics', 'podcast_search',
+  'radio_search', 'discover_music', 'audius_search',
 ]);
 const FINANCE_TOOLS = new Set(['crypto_price', 'stock_quote', 'convert_currency']);
 const CALENDAR_TOOLS = new Set([
@@ -4009,11 +4026,30 @@ const CALENDAR_TOOLS = new Set([
 ]);
 let knownToolNames: string[] | null = null;
 
+// Leg-splitting across sequences: private/untrusted legs the voice
+// desk picked up stay carried for two minutes, so read-private +
+// read-untrusted in one sequence and send-out in the next is still
+// one task. Cleared when an external call actually executes.
+const LEG_MEMORY_TTL_MS = 120_000;
+let legMemory: { legs: TaskLegs; at: number } = { legs: {}, at: 0 };
+function carriedLegMemory(): TaskLegs {
+  return Date.now() - legMemory.at < LEG_MEMORY_TTL_MS ? legMemory.legs : {};
+}
+function rememberLegs(legs: TaskLegs): void {
+  // Only the dangerous pair carries across sequences: a lone private
+  // read (briefing) must not park the next unrelated web search.
+  if (!(legs.privateData && legs.untrustedContent)) return;
+  legMemory = {
+    legs: { privateData: true, untrustedContent: true },
+    at: Date.now(),
+  };
+}
+
 function threatLegsFor(name: string, risk: string, carried: TaskLegs): TaskLegs {
   return {
     privateData: !!(carried.privateData || PRIVATE_TOOLS.has(name) || risk === 'sensitive'),
     untrustedContent: !!(carried.untrustedContent || UNTRUSTED_TOOLS.has(name)),
-    externalCommunication: !!(carried.externalCommunication || EXTERNAL_TOOLS.has(name)),
+    externalCommunication: !!(carried.externalCommunication || TRIFECTA_EXTERNAL_TOOLS.has(name)),
   };
 }
 
@@ -4043,7 +4079,7 @@ export async function executeKevoAction(
   args: any,
   context: JarvisActionContext
 ): Promise<KevoActionExecutionResult> {
-  return executeGuardedKevoAction(name, args, context, false, undefined, {});
+  return executeGuardedKevoAction(name, args, context, false, undefined, carriedLegMemory());
 }
 
 /**
@@ -4110,7 +4146,22 @@ async function executeGuardedKevoAction(
   // approval gate, receipted either way, before the handler runs.
   // `confirmed` alone no longer waives anything: a yes approves the
   // exact proposal, and re-dispatch must present it for the hash check.
-  const threat = authorizeThreat(name, args, guard.risk, carriedLegs, approvalId);
+  const effectiveLegs: TaskLegs = {
+    privateData: !!(carriedLegs.privateData || carriedLegMemory().privateData),
+    untrustedContent: !!(carriedLegs.untrustedContent || carriedLegMemory().untrustedContent),
+    externalCommunication: !!carriedLegs.externalCommunication,
+  };
+  const threat = authorizeThreat(name, args, guard.risk, effectiveLegs, approvalId);
+  if (!context.dryRun && threat.ok) {
+    // Only legs actually picked up carry: a blocked external attempt
+    // read no untrusted content and must not poison the next task.
+    // An external *read* (news/weather lookup) picks up the
+    // untrusted leg; an external action completes the task.
+    if (TRIFECTA_EXTERNAL_TOOLS.has(name) && guard.risk !== 'read') {
+      legMemory = { legs: {}, at: 0 };
+    }
+    else rememberLegs(threatLegsFor(name, guard.risk, effectiveLegs));
+  }
   if (!threat.ok) {
     const parkable = threat.proposalId
       && ['APPROVAL_REQUIRED', 'TRIFECTA', 'SENSITIVE_EXTERNAL'].includes(threat.code);
@@ -4141,7 +4192,7 @@ async function executeGuardedKevoAction(
           reason: 'APPROVAL_ALREADY_PENDING',
         };
       }
-      const proposalId = threat.proposalId;
+      const proposalId = threat.proposalId!;
       context.requestApproval({
         id: `kevo-${name}-${Date.now()}`,
         action: name,
@@ -4152,7 +4203,7 @@ async function executeGuardedKevoAction(
           // never the requester, and the approval binds this payload.
           const verdict = agentThreatGuard.approve(proposalId, 'user');
           if (verdict.ok) {
-            await executeGuardedKevoAction(name, args, context, true, proposalId, carriedLegs);
+            await executeGuardedKevoAction(name, args, context, true, proposalId, effectiveLegs);
           }
         },
       });
@@ -4252,6 +4303,9 @@ export async function executeKevoToolCalls(
     onSpan?.({ tool: call.name, risk: kevoActionRisk(call.name), status: res.status, verified: res.verified, ms: Date.now() - started });
     results.push(res);
     if (!res.handled) allHandled = false;
+    // A parked approval ends the sequence: later calls must not run
+    // ahead of the user's yes/no (leg-splitting around the gate).
+    if (res.actionName === 'approval_requested') break;
     actionNames.push(res.actionName || call.name);
     if (res.speechReply) {
       replies.push(res.speechReply);

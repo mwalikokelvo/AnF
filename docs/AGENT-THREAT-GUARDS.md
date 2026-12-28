@@ -17,19 +17,26 @@ Agent threat guards panel on the dashboard):
    code or spend scope; the background agent holds no send/delete/spend
    scope, which is why its risky steps stay proposals; the model loop
    is read-only. The panel's connected-tools risk map and blast-radius
-   paths are computed from these actual grants.
+   paths are computed from these grant ceilings; a surface is only
+   reachable where that surface's own gate also grants it (per-app
+   computer-use grants, per-connector ceilings), which the map does
+   not read live.
 3. **Approval for financial and other irreversible actions** —
    send/delete/spend/publish first become a proposal bound to the exact
-   payload hash, with expiry. The approver must differ from the
-   requester (self-approval is refused and receipted), the approval is
-   consumed once (replay refused), and a swapped payload is refused and
-   kills the approval. Whole-list voice clears park behind the same
+   payload hash, destination and task legs, with expiry. Only the
+   user approves (another agent's name is refused, as is
+   self-approval), the approval is consumed once (replay refused),
+   and a swapped payload/destination/task is refused and kills it.
+   The panel shows a redacted summary (what, where, sensitive kinds,
+   field names — never values) before approval. Whole-list voice clears park behind the same
    spoken yes/no as before; the yes now approves that exact proposal.
 4. **Independent monitoring** — every grant decision, denial, approval
    and trifecta block is appended to a hash-chained receipt log
    (persisted on this device). Agents cannot disable or clear it;
    attempts are refused and receipted as alerts. Tampering with stored
-   receipts breaks chain verification and is not trusted on load.
+   receipts breaks chain verification and is not trusted on load;
+   the persisted head/sequence anchor also catches tail truncation.
+   Wiping the whole store on the same device still resets clean.
 
 Plus:
 
@@ -39,8 +46,10 @@ Plus:
   approval. Receipts carry kinds and hashes, never values; values are
   never spoken.
 - **Lethal trifecta** — private data + untrusted content + external
-  communication in one task (including across a tool-call sequence) is
-  blocked at dispatch, or forced through approval of the exact payload.
+  communication in one task (including across a tool-call sequence, and across sequences
+  within two minutes for the voice desk) is blocked at dispatch,
+  or forced through approval of the exact payload. Other agent
+  modes do not share that leg memory yet.
   Any pair stays allowed within scope.
 
 ## Builds on, does not replace

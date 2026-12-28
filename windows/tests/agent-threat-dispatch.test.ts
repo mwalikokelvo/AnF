@@ -67,6 +67,16 @@ test('whole-list clear without an approval channel refuses and runs nothing', as
   assert.equal(res.reason, 'CONFIRMATION_UNAVAILABLE');
 });
 
+test('ordinary pair (private read, then external open) still works', async () => {
+  let opened = '';
+  const res = await executeKevoToolCalls([
+    { name: 'search_notes', arguments: { query: 'packing' } },
+    { name: 'open_site', arguments: { url: 'example.com' } },
+  ], ctx({ openUrl: async (url: string) => { opened = url; } }));
+  assert.equal(res.handled, true);
+  assert.ok(opened.includes('example.com'));
+});
+
 test('trifecta across a tool-call sequence blocks the external leg', async () => {
   let opened = '';
   const res = await executeKevoToolCalls([
@@ -80,12 +90,25 @@ test('trifecta across a tool-call sequence blocks the external leg', async () =>
     .some((r) => r.kind === 'trifecta' && r.tool === 'open_site'));
 });
 
-test('ordinary pair (private read, then external open) still works', async () => {
+test('leg-splitting across sequences is still one task', async () => {
   let opened = '';
-  const res = await executeKevoToolCalls([
+  await executeKevoToolCalls([
     { name: 'search_notes', arguments: { query: 'packing' } },
-    { name: 'open_site', arguments: { url: 'example.com' } },
-  ], ctx({ openUrl: async (url: string) => { opened = url; } }));
-  assert.equal(res.handled, true);
-  assert.ok(opened.includes('example.com'));
+    { name: 'news_headlines', arguments: {} },
+  ], ctx());
+  const res = await executeKevoAction(
+    'open_site', { url: 'example.com' },
+    ctx({ openUrl: async (url: string) => { opened = url; } }));
+  assert.equal(opened, '');
+  assert.equal(res.status, 'failure');
+});
+
+test('sensitive payload in a weather query is fenced as external', async () => {
+  const secret = 'sk-' + 'A'.repeat(24);
+  const res = await executeKevoAction(
+    'get_weather', { location: secret }, ctx());
+  assert.equal(res.status, 'failure');
+  assert.ok(['SENSITIVE_EXTERNAL', 'CONFIRMATION_UNAVAILABLE', 'TRIFECTA']
+    .includes(res.reason ?? ''), res.reason);
+  assert.ok(!res.speechReply.includes(secret));
 });

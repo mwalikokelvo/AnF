@@ -45,7 +45,7 @@ export function createSelfImprovePanel(notify: (msg: string) => void = () => {})
 
   function render(message?: string) {
     status.textContent = message ?? (state.enabled
-      ? 'Self-improvement is ON by default. Safe fixes to this loop's own on-device settings/content store apply automatically after review + proof; code fixes queue as a reviewed proposal, never auto-applied here. It cannot turn itself off — that needs your permission.'
+      ? 'Self-improvement is ON by default. Safe fixes to this loop\'s own on-device settings/content store apply automatically after review + proof; code fixes queue as a reviewed proposal, never auto-applied here. It cannot turn itself off — that needs your permission.'
       : 'Self-improvement is OFF, by your permission. Nothing is observed or proposed while off.');
     ledgerBox.replaceChildren(h('h4', {text: `Improvement ledger (${state.ledger.length} receipts, append-only)`}),
       ...state.ledger.slice(-8).reverse().map((r: any) => h('div', {class: 'row'},

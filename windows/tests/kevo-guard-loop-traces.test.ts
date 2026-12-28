@@ -137,7 +137,7 @@ describe('guardrail in the real execute path', () => {
   it('dry runs still simulate, so the self-test is unchanged', async () => {
     const res = await executeKevoAction('todo_clear_all', {}, { dryRun: true } as any);
     assert.equal(res.handled, true);
-    assert.match(res.speechReply, /Cleared your to-do list/);
+    assert.match(res.speechReply, /would clear your to-do list/i);
   });
 
   it('a secret a tool returns is never spoken', async () => {
