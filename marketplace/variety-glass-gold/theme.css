@@ -1,0 +1,9 @@
+:root,html,html[data-theme],#workspace-root,#workspace-root[data-theme]{
+  --bg:#0b3d2e;--side:#082e22;--surface:#114734;--panel:var(--surface);
+  --hover:#17573f;--line:#1f6b4d;--ink:#f5eeda;--muted:#c9bfa5;
+  --accent:#d4af37;--accent-ink:#1a1405;--paper:#0e4433;--input:#082e22;
+  --anf-bg:#0b3d2e;--anf-surface:#114734;--anf-surface-hover:#17573f;--anf-border:#1f6b4d;
+  --anf-text-primary:#f5eeda;--anf-text-secondary:#c9bfa5;--anf-accent:#d4af37;--anf-radius:16px;
+  color-scheme:dark;
+}
+html,html[data-theme]{background:var(--bg);color:var(--ink)}

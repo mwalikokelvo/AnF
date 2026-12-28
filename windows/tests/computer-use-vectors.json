@@ -1,0 +1,362 @@
+{
+ "comment": "Shared classifier test vectors. TS (computer-use.test.ts) and Rust (computer_use.rs tests) both run these; the Java mirror in DeskAccessibilityService keeps the same lists by hand. review=true means the action must pause for per-action approval when auto-approve-unknown is off (the default).",
+ "vectors": [
+  {
+   "kind": "click",
+   "label": "Save",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "kind": "click",
+   "label": "Save draft and close",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "kind": "click",
+   "label": "Cancel",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "kind": "click",
+   "label": "Back",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "kind": "click",
+   "label": "Sender name field",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "kind": "click",
+   "label": "OK",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "click",
+   "label": "Yes",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "click",
+   "label": "Continue",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "click",
+   "label": "Confirm",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "click",
+   "label": "Confirm order",
+   "review": true,
+   "risk": "purchase"
+  },
+  {
+   "kind": "click",
+   "label": "Place order",
+   "review": true,
+   "risk": "purchase"
+  },
+  {
+   "kind": "click",
+   "label": "Buy now",
+   "review": true,
+   "risk": "purchase"
+  },
+  {
+   "kind": "click",
+   "label": "Pay",
+   "review": true,
+   "risk": "purchase"
+  },
+  {
+   "kind": "click",
+   "label": "Checkout",
+   "review": true,
+   "risk": "purchase"
+  },
+  {
+   "kind": "click",
+   "label": "Deliver message",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "click",
+   "label": "Send",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "click",
+   "label": "Reply all",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "click",
+   "label": "Forward",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "click",
+   "label": "Remove",
+   "review": true,
+   "risk": "permanent-delete"
+  },
+  {
+   "kind": "click",
+   "label": "Delete",
+   "review": true,
+   "risk": "permanent-delete"
+  },
+  {
+   "kind": "click",
+   "label": "Delete permanently",
+   "review": true,
+   "risk": "permanent-delete"
+  },
+  {
+   "kind": "click",
+   "label": "Empty trash",
+   "review": true,
+   "risk": "permanent-delete"
+  },
+  {
+   "kind": "click",
+   "label": "Discard changes",
+   "review": true,
+   "risk": "permanent-delete"
+  },
+  {
+   "kind": "click",
+   "label": "Attach file",
+   "review": true,
+   "risk": "file"
+  },
+  {
+   "kind": "click",
+   "label": "Save as",
+   "review": true,
+   "risk": "file"
+  },
+  {
+   "kind": "click",
+   "label": "Download report",
+   "review": true,
+   "risk": "file"
+  },
+  {
+   "kind": "click",
+   "label": "Mystery button",
+   "review": true,
+   "risk": "normal"
+  },
+  {
+   "kind": "click",
+   "label": "Click target",
+   "review": true,
+   "risk": "normal"
+  },
+  {
+   "kind": "drag",
+   "label": "Drag clip to start",
+   "review": true,
+   "risk": "normal"
+  },
+  {
+   "kind": "move",
+   "label": "Anywhere",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "kind": "scroll",
+   "label": "Scroll",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "kind": "navigate",
+   "label": "Focus Mail",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "keys": [
+    "ctrl",
+    "z"
+   ],
+   "kind": "key",
+   "label": "Undo",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "keys": [
+    "ArrowLeft"
+   ],
+   "kind": "key",
+   "label": "Move",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "keys": [
+    "Enter"
+   ],
+   "kind": "key",
+   "label": "Enter key",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "keys": [
+    "ctrl",
+    "Enter"
+   ],
+   "kind": "key",
+   "label": "Send shortcut",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "keys": [
+    "Delete"
+   ],
+   "kind": "key",
+   "label": "Delete key",
+   "review": true,
+   "risk": "permanent-delete"
+  },
+  {
+   "keys": [
+    "shift",
+    "Delete"
+   ],
+   "kind": "key",
+   "label": "Permanent delete",
+   "review": true,
+   "risk": "permanent-delete"
+  },
+  {
+   "keys": [
+    "Backspace"
+   ],
+   "kind": "key",
+   "label": "Backspace",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "keys": [
+    "alt",
+    "F4"
+   ],
+   "kind": "key",
+   "label": "Close window",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "keys": [
+    "ctrl",
+    "q"
+   ],
+   "kind": "key",
+   "label": "Quit",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "keys": [
+    "ctrl",
+    "v"
+   ],
+   "kind": "key",
+   "label": "Paste",
+   "review": true,
+   "risk": "file"
+  },
+  {
+   "kind": "type",
+   "label": "Body field",
+   "review": false,
+   "risk": "normal",
+   "text": "hello there"
+  },
+  {
+   "kind": "type",
+   "label": "Body field",
+   "review": true,
+   "risk": "send",
+   "text": "line one\nline two"
+  },
+  {
+   "kind": "type",
+   "label": "Password field",
+   "review": true,
+   "risk": "send",
+   "text": "hunter2"
+  },
+  {
+   "kind": "type",
+   "label": "Search field",
+   "review": false,
+   "risk": "normal",
+   "text": "correct horse battery staple 9!"
+  },
+  {
+   "kind": "type",
+   "label": "Search field",
+   "text": "Xk9!mQ2z",
+   "risk": "send",
+   "review": true
+  },
+  {
+   "kind": "script",
+   "label": "Save",
+   "text": "echo hi",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "run",
+   "label": "Open",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "type",
+   "label": "Field",
+   "text": "powershell -enc AAA",
+   "review": true,
+   "risk": "send"
+  },
+  {
+   "kind": "type",
+   "label": "Field",
+   "text": "hello there friend",
+   "review": false,
+   "risk": "normal"
+  },
+  {
+   "kind": "key",
+   "label": "Shortcut",
+   "keys": ["win", "r"],
+   "review": true,
+   "risk": "send"
+  }
+ ]
+}

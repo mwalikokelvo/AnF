@@ -41,6 +41,9 @@ const reply=(request,playing,error='')=>window.coucouMediaResult(request.id,JSON
  assert.equal(searchPhoneTracks(songs,'wimbo').length,1);
  assert.equal(searchPhoneTracks(songs,'test artist')[0].id,1);
  assert.equal(searchPhoneTracks(songs,'').length,150);
+ assert.equal(searchPhoneTracks(songs,'artist wimbo')[0].id,1,'Search words match in any order across fields');
+ assert.equal(searchPhoneTracks([{id:9,title:'Café del Mar',artist:'X',album:'Y',duration:1}],'cafe')[0].id,9,'Search ignores accents');
+ assert.equal(searchPhoneTracks(songs,'wimbo someone').length,0,'Every search word must match');
  let phoneStopped=0;const phone=phoneMusicPanel(()=>phoneStopped++,()=>{});
  const scan=phone.root.children[2].children[0];scan.handlers.click();await flush();
  const listRequest=requests.shift();assert.equal(listRequest.op,'library_list');
