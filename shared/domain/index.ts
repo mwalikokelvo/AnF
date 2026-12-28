@@ -20,3 +20,4 @@ export * as drivingGate from './driving-gate';
 export * as phoneBrain from './phone-brain';
 export * as agentThreat from './agent-threat-guard';
 export * as driftGates from './drift-gates';
+export * as pavedPaths from './paved-paths';
