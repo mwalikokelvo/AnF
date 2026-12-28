@@ -15,7 +15,7 @@
  * Local only: parsing is deterministic, nothing is fetched or sent.
  */
 
-export interface Ingredient { raw: string; qty: number | null; unit: string; name: string }
+export interface Ingredient { raw: string; qty: number | null; qtyMax?: number | null; unit: string; name: string }
 export interface RecipeStep {
   text: string;
   timerSeconds: number | null;
@@ -52,6 +52,20 @@ export function parseQty(s: string): number | null {
 
 export function parseIngredient(line: string): Ingredient {
   const raw = line.replace(/^[-*•]\s*/, '').replace(/^\d+[.)]\s+/, '').trim();
+  const range = raw.match(/^(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z]+)?\s+(.*)$/);
+  if (range) {
+    const unit = (range[3] ?? '').toLowerCase();
+    const ok = UNITS.includes(unit);
+    return { raw, qty: parseQty(range[1]), qtyMax: parseQty(range[2]),
+      unit: ok ? unit : '', name: (ok ? range[4] : `${range[3] ?? ''} ${range[4]}`).trim() };
+  }
+  const uniMixed = raw.match(/^(\d+)\s*([½¼¾⅓⅔⅛])\s*([a-zA-Z]+)?\s+(.*)$/);
+  if (uniMixed) {
+    const unit = (uniMixed[3] ?? '').toLowerCase();
+    const ok = UNITS.includes(unit);
+    return { raw, qty: +uniMixed[1] + (FRACTIONS[uniMixed[2]] ?? 0),
+      unit: ok ? unit : '', name: (ok ? uniMixed[4] : `${uniMixed[3] ?? ''} ${uniMixed[4]}`).trim() };
+  }
   const m = raw.match(/^([\d]+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?|[½¼¾⅓⅔⅛])\s*([a-zA-Z]+)?\s+(.*)$/);
   if (m) {
     const unit = (m[2] ?? '').toLowerCase();
@@ -61,11 +75,17 @@ export function parseIngredient(line: string): Ingredient {
   return { raw, qty: null, unit: '', name: raw };
 }
 
+const SINGULAR: Record<string,string> = {cups:'cup', tablespoons:'tablespoon', teaspoons:'teaspoon', cloves:'clove', cans:'can'};
 export function scaleIngredient(ing: Ingredient, factor: number): string {
-  if (ing.qty == null || factor === 1) return ing.raw;
-  const q = Math.round(ing.qty * factor * 100) / 100;
-  const pretty = Number.isInteger(q) ? String(q) : String(q).replace(/0+$/, '').replace(/\.$/, '');
-  return `${pretty}${ing.unit ? ' ' + ing.unit : ''} ${ing.name}`.trim();
+  if (ing.qty == null || !(factor > 0)) return ing.raw;
+  if (factor === 1) return ing.raw;
+  const fmt = (n: number) => { const q = Math.round(n * factor * 100) / 100;
+    return Number.isInteger(q) ? String(q) : String(q).replace(/0+$/, '').replace(/\.$/, ''); };
+  const qty = ing.qtyMax != null ? `${fmt(ing.qty)}-${fmt(ing.qtyMax)}` : fmt(ing.qty);
+  let unit = ing.unit;
+  if (ing.qtyMax == null && ing.qty * factor <= 1 && SINGULAR[unit]) unit = SINGULAR[unit];
+  if (ing.qtyMax == null && ing.qty * factor > 1 && unit === 'cup') unit = 'cups';
+  return `${qty}${unit ? ' ' + unit : ''} ${ing.name}`.trim();
 }
 
 const TIMER_RE = /(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/gi;
@@ -194,7 +214,7 @@ export function parseRecipe(text: string, title = 'My recipe'): Recipe {
 export interface SafetyTemp { food: string; fahrenheit: number; celsius: number; note: string }
 export const SAFETY_TEMPS: (SafetyTemp & {match: RegExp})[] = [
   {food: 'Poultry (whole, pieces, ground)', fahrenheit: 165, celsius: 74, note: 'No rest needed; check the thickest part.', match: /\b(chicken|turkey|duck|poultry)\b/i},
-  {food: 'Ground meat', fahrenheit: 160, celsius: 71, note: 'Burgers and meatloaf included; colour is not proof.', match: /\b(ground (beef|pork|meat)|burger|meatloaf|meatballs?)\b/i},
+  {food: 'Ground meat', fahrenheit: 160, celsius: 71, note: 'Burgers and meatloaf included; colour is not proof.', match: /\b(ground (beef|pork|meat(?!\s*(chicken|turkey)))|burger|meatloaf|meatballs?)\b/i},
   {food: 'Whole cuts of beef/pork/lamb', fahrenheit: 145, celsius: 63, note: 'Then rest 3 minutes before cutting.', match: /\b(steak|roast|pork chop|lamb|beef|pork)\b/i},
   {food: 'Fish and shellfish', fahrenheit: 145, celsius: 63, note: 'Or until flesh is opaque and flakes.', match: /\b(fish|salmon|tuna|shrimp|prawns?)\b/i},
   {food: 'Egg dishes and custards', fahrenheit: 160, celsius: 71, note: 'Custard/ice-cream base included; chill fast after.', match: /\b(egg|custard|eggnog|quiche|frittata)\b/i},
@@ -294,4 +314,20 @@ export function formatTimer(seconds: number): string {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
     : `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+/** Deadline-based timer: remaining is computed from wall clock, so
+ *  background-tab throttling or navigating steps cannot stretch it. */
+export class KitchenTimer {
+  endAt: number | null = null;
+  pausedLeft: number | null = null;
+  constructor(public seconds: number) {}
+  start(now = Date.now()) { this.endAt = now + (this.pausedLeft ?? this.seconds) * 1000; this.pausedLeft = null; }
+  pause(now = Date.now()) { if (this.endAt != null) { this.pausedLeft = this.remaining(now); this.endAt = null; } }
+  get running() { return this.endAt != null; }
+  remaining(now = Date.now()): number {
+    if (this.endAt != null) return Math.max(0, Math.ceil((this.endAt - now) / 1000));
+    return this.pausedLeft ?? this.seconds;
+  }
+  get done() { return this.endAt != null && this.remaining() === 0; }
 }

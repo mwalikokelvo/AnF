@@ -42,7 +42,10 @@ public class MainActivity extends Activity {
   private boolean closing;
   private boolean quickReady;
   private Intent pendingCapture;
+  private boolean screenConsentPending;
+  private boolean screenStartAfterNotificationPermission;
   private final java.util.concurrent.atomic.AtomicBoolean linking=new java.util.concurrent.atomic.AtomicBoolean(false);
+  private final java.util.concurrent.atomic.AtomicBoolean checkingUpdate=new java.util.concurrent.atomic.AtomicBoolean(false);
   private final String origin="https://coucou.local/";
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -62,6 +65,7 @@ public class MainActivity extends Activity {
     });
     WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setMediaPlaybackRequiresUserGesture(false);
     s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    ScreenCaptureService.stateListener=()->runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfScreenCaptureEvent && window.anfScreenCaptureEvent("+JSONObject.quote(ScreenCaptureService.statusJson())+")",null);});
     web.addJavascriptInterface(new LocalActions(),"AnFAndroid");
     web.setWebViewClient(new WebViewClient(){
       @Override public void onPageFinished(WebView w,String url){if(url!=null&&url.startsWith(origin))w.evaluateJavascript("window.__anfBrainToken="+JSONObject.quote(brainToken),null);}
@@ -111,6 +115,7 @@ public class MainActivity extends Activity {
   @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
     super.onRequestPermissionsResult(requestCode,permissions,grantResults);
     if(requestCode==7108&&web!=null&&!closing)web.evaluateJavascript("window.dispatchEvent(new Event('anf-wake-refresh'))",null);
+    if(requestCode==8&&screenStartAfterNotificationPermission){screenStartAfterNotificationPermission=false;if(grantResults.length>0&&grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)launchScreenConsent();else{notice("Notifications are off, so the always-visible capture indicator and Stop cannot show. Screen context stays off; allow notifications for AnF to use it.");if(ScreenCaptureService.stateListener!=null)ScreenCaptureService.stateListener.run();}}
   }
   private void deliverCapture(){
     if(!quickReady||pendingCapture==null||closing)return;
@@ -150,6 +155,67 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public String deskSnapshot(){return DeskAccessibilityService.snapshotJson();}
     @JavascriptInterface public String deskInvoke(String id,boolean approve,String name,String role,String windowId,double x,double y,double w,double h){return DeskAccessibilityService.invoke(id,approve,name,role,windowId,x,y,w,h);}
+    @JavascriptInterface public void screenCaptureStart(String token){if(!brainTokenOk(token)){notice("Screen context is still starting. Try again in a moment.");return;}runOnUiThread(()->{if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){screenStartAfterNotificationPermission=true;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},8);return;}launchScreenConsent();});}
+    @JavascriptInterface public void screenCaptureStop(String token){if(brainTokenOk(token)){screenConsentPending=false;screenStartAfterNotificationPermission=false;ScreenCaptureService.requestStop(MainActivity.this);}}
+    @JavascriptInterface public String screenCaptureStatus(){return ScreenCaptureService.statusJson();}
+    @JavascriptInterface public String screenCaptureFrame(String token){return brainTokenOk(token)?ScreenCaptureService.frameBase64():"";}
+    // Computer-use hands lane: grants/approvals stored natively in the
+    // Desk service. The brain token alone is NOT authority: every
+    // authority change (grant, auto-approve on, one-shot approval)
+    // additionally needs a native human confirmation dialog that web
+    // content cannot draw or tap. Token-only calls may only revoke,
+    // disable auto-approve, or act under an existing grant. Any
+    // uncertainty (timeout, dismiss, activity gone) denies.
+    private boolean confirmNative(String title,String message){
+      if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())return false;
+      if(isFinishing()||isDestroyed())return false;
+      java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+      java.util.concurrent.atomic.AtomicBoolean allowed=new java.util.concurrent.atomic.AtomicBoolean(false);
+      java.util.concurrent.atomic.AtomicReference<android.app.AlertDialog> ref=new java.util.concurrent.atomic.AtomicReference<>();
+      runOnUiThread(()->{
+        try{
+          android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(MainActivity.this)
+            .setTitle(title).setMessage(message).setCancelable(true)
+            .setPositiveButton("Allow",(d,w)->{allowed.set(true);done.countDown();})
+            .setNegativeButton("Deny",(d,w)->done.countDown())
+            .setOnCancelListener(d->done.countDown())
+            .create();
+          ref.set(dialog);dialog.show();
+        }catch(Exception e){done.countDown();}
+      });
+      boolean answered;
+      try{answered=done.await(60,java.util.concurrent.TimeUnit.SECONDS);}
+      catch(InterruptedException e){Thread.currentThread().interrupt();answered=false;}
+      if(!answered){android.app.AlertDialog dialog=ref.get();if(dialog!=null)runOnUiThread(dialog::dismiss);return false;}
+      return allowed.get();
+    }
+    @JavascriptInterface public String computerUseGrant(String token,String pkg){
+      if(!brainTokenOk(token))return "not authorised; nothing happened";
+      if(!confirmNative("Grant computer use?","Allow AnF to click, type, scroll and navigate in "+pkg+" while it is in the foreground? Send/delete/purchase and unrecognised clicks still ask each time. You can revoke any time."))
+        return "denied in native confirmation; nothing happened";
+      return DeskAccessibilityService.computerUseGrant(pkg);
+    }
+    @JavascriptInterface public String computerUseRevoke(String token,String pkg){return brainTokenOk(token)?DeskAccessibilityService.computerUseRevoke(pkg):"not authorised; nothing happened";}
+    @JavascriptInterface public String computerUseSetAutoApprove(String token,boolean enabled){
+      if(!brainTokenOk(token))return "not authorised; nothing happened";
+      if(enabled&&!confirmNative("Auto-approve unknown clicks?","Allow unrecognised clicks in granted apps this session without asking each time? Send/delete/purchase/file steps and risky keys/typing still ask every time."))
+        return "denied in native confirmation; auto-approve stays off, nothing happened";
+      return DeskAccessibilityService.computerUseSetAutoApprove(enabled);
+    }
+    @JavascriptInterface public String computerUseApprove(String token,String pkg,String kind,String label,double x,double y,double toX,double toY,int dx,int dy,String text,String keysCsv,String target){
+      if(!brainTokenOk(token))return "not authorised; nothing happened";
+      String shownText=text==null?"":text;
+      String preview=shownText.length()>120?shownText.substring(0,120)+"...":shownText;
+      String detail="Allow this one exact action in "+pkg+"?\n"+kind+" \""+label+"\""
+        +"\nAt "+(int)x+","+(int)y+" to "+(int)toX+","+(int)toY+" scroll dx="+dx+" dy="+dy
+        +(shownText.isEmpty()?"":"\nTypes "+shownText.length()+" chars: \""+preview+"\"")
+        +(keysCsv==null||keysCsv.isEmpty()?"":"\nKeys: "+keysCsv)
+        +(target==null||target.isEmpty()?"":"\nTarget: "+target);
+      if(!confirmNative("Approve computer-use step?",detail))
+        return "denied in native confirmation; nothing happened";
+      return DeskAccessibilityService.computerUseApprove(pkg,kind,label,x,y,toX,toY,dx,dy,text,keysCsv,target);
+    }
+    @JavascriptInterface public String computerUse(String token,String pkg,String kind,String label,double x,double y,double toX,double toY,int dx,int dy,String text,String keysCsv,String target){return brainTokenOk(token)?DeskAccessibilityService.computerUse(pkg,kind,label,x,y,toX,toY,dx,dy,text,keysCsv,target):"not authorised; nothing happened";}
     @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
     // Wake alarm bridge. wakeSet takes JSON {wakeAt, firstCommitmentAt?,
     // prepMinutes?, travelMinutes?, bufferMinutes?, briefing?} (epoch ms)
@@ -201,6 +267,17 @@ public class MainActivity extends Activity {
       switch(id){case "chatgpt":url="https://chatgpt.com/";break;case "gemini":url="https://gemini.google.com/";break;case "claude":url="https://claude.ai/";break;case "notebooklm":url="https://notebooklm.google.com/";break;default:return;}
       try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to open this service.");}
     });}
+    // The WebView stays local-only. Only this native metadata request contacts GitHub.
+    @JavascriptInterface public void checkUpdate(String id){
+      if(id==null||!id.matches("[0-9]{1,12}")||!checkingUpdate.compareAndSet(false,true))return;
+      new Thread(()->{
+        String reply;
+        try{reply=AndroidReleaseCheck.fetch();}
+        finally{checkingUpdate.set(false);}
+        String result=reply;
+        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateResult && window.anfUpdateResult("+JSONObject.quote(id)+","+JSONObject.quote(result)+")",null);});
+      },"anf-update-check").start();
+    }
     @JavascriptInterface public void openUpdate(String url){
       // Auto-update popup: only this project's exact contract APK address may
       // be opened, and the version in the path must be the version in the name.
@@ -320,6 +397,7 @@ public class MainActivity extends Activity {
   }
   private void speechError(String id){notice("Read-aloud could not continue. Check installed voice data.");runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSpeechError && window.coucouSpeechError("+JSONObject.quote(id)+")",null);});}
   private void linkResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.linkResult && window.linkResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
+  private void launchScreenConsent(){try{android.media.projection.MediaProjectionManager m=(android.media.projection.MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);screenConsentPending=true;startActivityForResult(m.createScreenCaptureIntent(),7);}catch(Exception e){screenConsentPending=false;notice("Screen capture consent could not open on this device.");}}
   @Override protected void onActivityResult(int request,int result,Intent data){
     super.onActivityResult(request,result,data);
     if(request==1&&picker!=null){
@@ -327,8 +405,9 @@ public class MainActivity extends Activity {
       if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){for(int n=0;n<Math.min(100,data.getClipData().getItemCount());n++)selected.add(data.getClipData().getItemAt(n).getUri());}else if(data.getData()!=null)selected.add(data.getData());}
       picker.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));picker=null;
     }
+    if(request==7){boolean pending=screenConsentPending;screenConsentPending=false;if(!pending){notice("Screen capture was stopped before consent finished, so it stays off.");}else if(result==RESULT_OK&&data!=null){Intent svc=new Intent(this,ScreenCaptureService.class);svc.setAction(ScreenCaptureService.ACTION_START);svc.putExtra("resultCode",result);svc.putExtra("data",data);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(svc);else startService(svc);notice("Screen context live. The notification is your indicator; Stop is one tap.");}else{notice("Screen-capture consent declined. Screen context stays off.");if(ScreenCaptureService.stateListener!=null)ScreenCaptureService.stateListener.run();}}
     if(request==2){byte[] bytes=exportBytes;exportBytes=null;if(result==RESULT_OK&&data!=null&&bytes!=null){new Thread(()->{try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException();out.write(bytes);notice("Export saved.");}catch(Exception e){notice("Could not save this export.");}}).start();}else notice("Export cancelled.");}
   }
   @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(brain!=null&&level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)brain.trimMemory();}
-  @Override protected void onDestroy(){closing=true;if(brain!=null)brain.close();if(media!=null)media.close();if(addons!=null)addons.close();vaultWorker.shutdown();if(picker!=null)picker.onReceiveValue(null);if(speech!=null){speech.stop();speech.shutdown();}if(web!=null)web.destroy();super.onDestroy();}
+  @Override protected void onDestroy(){closing=true;ScreenCaptureService.requestStop(this);if(brain!=null)brain.close();if(media!=null)media.close();if(addons!=null)addons.close();vaultWorker.shutdown();if(picker!=null)picker.onReceiveValue(null);if(speech!=null){speech.stop();speech.shutdown();}if(web!=null)web.destroy();super.onDestroy();}
 }
