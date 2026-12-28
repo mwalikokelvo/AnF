@@ -33,8 +33,18 @@ export function createWorkflowStudioPanel() {
   const evidence = h('input', {'aria-label': 'Step evidence', placeholder: 'Evidence — what proves this step?', maxlength: 1000, style: 'width:100%'});
   const approve = h('input', {type: 'checkbox', 'aria-label': 'Approve this gate step'});
 
-  const persistRun = () => { try { saveRun(localStorage, run); } catch { /* storage blocked: run lives in memory */ } };
-  const persistSettings = () => { try { saveSettings(localStorage, settings); } catch { /* as above */ } };
+  const persistRun = (): boolean => {
+    try { saveRun(localStorage, run); return true; }
+    catch { return false; } // caller warns; the in-memory run/receipt is kept
+  };
+  const persistSettings = (): boolean => {
+    try { saveSettings(localStorage, settings); return true; }
+    catch { return false; }
+  };
+  const warnUnsaved = () => {
+    status.textContent = 'Could not save on this device (storage full or blocked) — ' +
+      'the run and its receipt are kept here in memory only; preview/export the receipt before closing.';
+  };
 
   function renderRun() {
     runBox.replaceChildren();
@@ -60,9 +70,10 @@ export function createWorkflowStudioPanel() {
   const act = (result: {run: WorkflowRun; error?: string}, okText: string): boolean => {
     if (result.error) { status.textContent = result.error; return false; }
     run = result.run;
-    persistRun();
+    const saved = persistRun();
     renderRun();
     status.textContent = okText;
+    if (!saved) warnUnsaved();
     return true;
   };
 
@@ -80,9 +91,10 @@ export function createWorkflowStudioPanel() {
     const made = createRun(chosen, goal.value, new Date().toISOString());
     if (made.error || !made.run) { status.textContent = made.error ?? 'Could not start.'; return; }
     run = made.run;
-    persistRun();
+    const saved = persistRun();
     renderRun();
     status.textContent = `Run started (${templateById(chosen).label}). First step is waiting below.`;
+    if (!saved) warnUnsaved();
   }});
   const doneBtn = h('button', {type: 'button', text: 'Mark step done', onclick: () => {
     if (!run) { status.textContent = 'Start a run first.'; return; }
@@ -100,9 +112,10 @@ export function createWorkflowStudioPanel() {
   const unblockBtn = h('button', {type: 'button', text: 'Unblock', onclick: () => {
     if (!run) return;
     run = unblockStep(run);
-    persistRun();
+    const saved = persistRun();
     renderRun();
     status.textContent = 'Unblocked.';
+    if (!saved) warnUnsaved();
   }});
   const skipBtn = h('button', {type: 'button', text: 'Skip step', onclick: () => {
     if (!run) { status.textContent = 'Start a run first.'; return; }
@@ -114,8 +127,20 @@ export function createWorkflowStudioPanel() {
     receipt.hidden = false;
   }});
   const clearBtn = h('button', {type: 'button', text: 'Clear run', onclick: () => {
+    if (!run) { status.textContent = 'No run to clear.'; return; }
+    // Clear on disk first: if that fails, keep the run and receipt
+    // visible instead of silently losing them (or resurrecting later).
+    const kept = run;
     run = null;
-    persistRun();
+    if (!persistRun()) {
+      run = kept;
+      renderRun();
+      receipt.textContent = receiptText(kept);
+      receipt.hidden = false;
+      status.textContent = 'Could not clear the saved run (storage full or blocked) — ' +
+        'nothing was cleared; the run and receipt above are still here.';
+      return;
+    }
     renderRun();
     receipt.hidden = true;
     status.textContent = 'Run cleared from this device.';
@@ -130,28 +155,36 @@ export function createWorkflowStudioPanel() {
     overlayPreview.setAttribute('style',
       `padding:8px;border-radius:8px;background:${settings.overlayBg};color:${settings.overlayText}`);
     overlayPreview.textContent =
-      `Overlay preview — mode: ${settings.mode === 'guide' ? 'guide me' : 'do it for me'} · ` +
-      `cursor: ${settings.cursorSpeed} (${CURSOR_PX_PER_SEC[settings.cursorSpeed]} px/s) · session: ${session}`;
+      `Overlay preview only — mode: ${settings.mode === 'guide' ? 'guide me' : 'do it for me'} · ` +
+      `cursor: ${settings.cursorSpeed} (${CURSOR_PX_PER_SEC[settings.cursorSpeed]} px/s) · session: ${session}. ` +
+      'No overlay, cursor or mode consumer is wired yet; these values are saved on this device and previewed here only.';
   }
 
   const applyBtn = h('button', {type: 'button', text: 'Apply command', onclick: () => {
     const r = applySettingsCommand(settings, command.value);
     if (r.error) { settingsStatus.textContent = r.error; return; }
     settings = r.settings;
-    persistSettings();
+    const saved = persistSettings();
     renderSettings();
-    settingsStatus.textContent = r.changes.join(' ');
+    settingsStatus.textContent = r.changes.join(' ') +
+      ' Preview only — no overlay/cursor/mode consumer is wired yet.' +
+      (saved ? '' : ' Could not save on this device; kept in memory only.');
     command.value = '';
   }});
 
   // Mute/unmute/start/stop go to the real voice desk; minimize and
   // restore are panel-view only and say so. If the desk is not open,
   // the panel says nothing was muted/stopped instead of claiming it.
-  const dispatchSession = (action: SessionAction): boolean => {
+  const dispatchSession = (action: SessionAction): LiveSessionEventDetail => {
     const detail: LiveSessionEventDetail = {action, handled: false};
     window.dispatchEvent(new CustomEvent(LIVE_SESSION_EVENT, {detail}));
-    return detail.handled;
+    return detail;
   };
+  const sessionFromMic = (detail: LiveSessionEventDetail, fallback: SessionState): SessionState =>
+    detail.micState === 'muted' ? 'muted'
+      : detail.micState === 'listening' ? 'live'
+        : detail.micState === 'stopped' || detail.micState === 'off' ? 'idle'
+          : fallback;
   const sessionBtn = (label: string, action: SessionAction) =>
     h('button', {type: 'button', text: label, onclick: () => {
       const r = sessionTransition(session, action);
@@ -161,31 +194,45 @@ export function createWorkflowStudioPanel() {
         settingsStatus.textContent = `${r.note} (Panel view only — the voice session itself is unchanged.)`;
         return;
       }
-      if (!dispatchSession(action)) {
+      const detail = dispatchSession(action);
+      if (!detail.handled) {
         settingsStatus.textContent = 'Voice desk is not open yet — open Talk to Kevo first. Nothing was muted or stopped.';
         return;
       }
-      session = r.state;
+      session = sessionFromMic(detail, r.state);
       renderSettings();
-      settingsStatus.textContent = r.note;
+      settingsStatus.textContent = detail.note ??
+        `${r.note} Microphone now: ${detail.micState ?? 'unknown'}.`;
     }});
 
-  const escBtn = h('button', {type: 'button', text: 'Test Esc twice (press twice fast)', onclick: () => {
+  const onEscPress = () => {
     const r = escPress(esc, Date.now());
     esc = r.state;
     if (r.triggered) {
-      if (!dispatchSession('stop')) {
+      const detail = dispatchSession('stop');
+      if (!detail.handled) {
         settingsStatus.textContent = 'Esc twice: voice desk is not open, so nothing was stopped.';
         return;
       }
       const stopped = sessionTransition(session, 'stop');
-      session = stopped.state;
+      session = sessionFromMic(detail, stopped.state);
       renderSettings();
-      settingsStatus.textContent = `Esc twice: ${stopped.note}`;
+      settingsStatus.textContent =
+        `Esc twice: ${stopped.note} Microphone now: ${detail.micState ?? 'unknown'}.`;
     } else {
-      settingsStatus.textContent = 'Esc once — press again within 600 ms to stop.';
+      settingsStatus.textContent = 'Esc once — press Escape again within 600 ms to stop.';
     }
-  }});
+  };
+  const escBtn = h('button', {
+    type: 'button', text: 'Esc twice stop (or press Escape twice)',
+    onclick: onEscPress,
+  });
+  // The real Escape key, not only the button.
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('keydown', (event) => {
+      if ((event as KeyboardEvent).key === 'Escape') onEscPress();
+    });
+  }
 
   renderRun();
   renderSettings();

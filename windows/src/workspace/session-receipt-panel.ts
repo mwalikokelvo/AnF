@@ -32,9 +32,13 @@ export function createSessionReceiptPanel() {
   const preview = h('pre', {class: 'session-receipt-preview', hidden: true,
     style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
 
-  const persist = () => {
-    try { saveSession(localStorage, session); }
-    catch { status.textContent = 'Could not save on this device (storage full or blocked).'; }
+  const persist = (): boolean => {
+    try { saveSession(localStorage, session); return true; }
+    catch { return false; } // caller warns after refresh; session kept in memory
+  };
+  const warnUnsaved = () => {
+    status.textContent = 'Could not save on this device (storage full or blocked) — ' +
+      'the session and receipt are kept here in memory only; export the receipt before closing.';
   };
 
   const liveListeningSec = () => session.listeningSec +
@@ -77,7 +81,8 @@ export function createSessionReceiptPanel() {
       if (r.error) { status.textContent = r.error; return; }
       session = r.session;
       input.value = '';
-      persist(); refresh();
+      const saved = persist(); refresh();
+      if (!saved) warnUnsaved();
     }});
 
   const listenBtn = h('button', {type: 'button', text: 'Start listening meter',
@@ -96,7 +101,10 @@ export function createSessionReceiptPanel() {
         listenBtn.textContent = 'Start listening meter';
         if (tick) clearInterval(tick);
         tick = undefined;
-        persist();
+        const saved = persist();
+        refresh();
+        if (!saved) warnUnsaved();
+        return;
       }
       refresh();
     }});
@@ -107,7 +115,8 @@ export function createSessionReceiptPanel() {
   budget.addEventListener('change', () => {
     session = setBudget(session, Number(budget.value));
     budget.value = String(session.budgetMinWeek);
-    persist(); refresh();
+    const saved = persist(); refresh();
+    if (!saved) warnUnsaved();
   });
 
   const showPreview = () => {
@@ -132,12 +141,28 @@ export function createSessionReceiptPanel() {
   const finishBtn = h('button', {type: 'button', text: 'Finish session',
     onclick: () => {
       if (listening) listenBtn.click();
+      const keptSession = session;
+      const keptWeek = week;
       week = foldWeek(week, session, new Date());
-      try { saveWeek(localStorage, week); } catch { /* meter stays in memory */ }
+      try { saveWeek(localStorage, week); } catch {
+        week = keptWeek;
+        showPreview();
+        status.textContent = 'Could not save the week meter (storage full or blocked) — ' +
+          'the session was not finished and its receipt above is still here. Export it first.';
+        return;
+      }
       const budgetMin = session.budgetMinWeek;
       session = {...emptySession(new Date().toISOString()), budgetMinWeek: budgetMin};
+      if (!persist()) {
+        session = keptSession;
+        week = keptWeek;
+        showPreview();
+        refresh();
+        warnUnsaved();
+        return;
+      }
       preview.hidden = true;
-      persist(); refresh();
+      refresh();
       status.textContent = 'Session finished and folded into the week meter. ' +
         'Export before finishing next time if you want the receipt file.';
     }});
@@ -151,7 +176,12 @@ export function createSessionReceiptPanel() {
       }
       deleteArmed = false;
       deleteBtn.textContent = 'Delete session';
-      try { deleteSession(localStorage); } catch { /* already gone/blocked */ }
+      try { deleteSession(localStorage); } catch {
+        showPreview();
+        status.textContent = 'Could not delete the saved session (storage blocked) — ' +
+          'nothing was deleted; the session and receipt above are still here.';
+        return;
+      }
       session = emptySession(new Date().toISOString());
       input.value = '';
       preview.hidden = true;

@@ -65,6 +65,7 @@ export class JarvisVoiceListener {
   /** An unconfirmed phrase already acted on: its late confirmation must not run it twice. */
   private promoted = '';
   private networkRetryAt = 0;
+  private startedWaiters: (() => void)[] = [];
 
   constructor(options?: VoiceListenerOptions) {
     // Recognisers often hear "Kevo" as one of these.
@@ -106,6 +107,8 @@ export class JarvisVoiceListener {
         if (this.tapPending) { this.tapPending = false; this.keepAwake(); }
         this.isListening = true;
         this.reportRunning(true);
+        const waiters = this.startedWaiters; this.startedWaiters = [];
+        for (const w of waiters) w();
       };
 
       this.recognition.onresult = (event: any) => {
@@ -210,7 +213,28 @@ export class JarvisVoiceListener {
   /** Accept speech without the wake word for `ms` (default: the follow-up window).
    *  The voice live loop passes a long window while Kevo works, then resets it. */
   keepAwake(ms: number = this.followUpMs): void {
-    this.setAwakeUntil(Date.now() + ms);
+    // Never shrink an open window: interim speech renewing the short
+    // follow-up must not cut a long live-loop window mid-job.
+    this.setAwakeUntil(Math.max(this.awakeUntil, Date.now() + ms));
+  }
+
+  /** Force the window back to the normal follow-up length (job ended). */
+  resetAwake(): void {
+    this.setAwakeUntil(Date.now() + this.followUpMs);
+  }
+
+  getMuted(): boolean { return this.muted; }
+
+  /** Send whatever phrase is buffered right now (hold-to-talk release). */
+  flushHeard(): void {
+    if (this.muted || !this.isRunning) return;
+    clearTimeout(this.settleTimer);
+    clearTimeout(this.interimTimer);
+    const parts = [...this.heard];
+    this.heard = [];
+    if (this.interim) { parts.push(this.interim); this.promoted = squashWords(this.interim); this.interim = ''; }
+    const text = parts.join(' ').trim();
+    if (text) this.handleFinalTranscript(text);
   }
 
   /** True while a command needs no wake word. */
@@ -308,6 +332,20 @@ export class JarvisVoiceListener {
   /** True while the owner has the microphone turned on. */
   getListeningState(): boolean {
     return this.isRunning;
+  }
+
+  /** Actual mute state, for honest session reporting. */
+  getMuted(): boolean {
+    return this.muted;
+  }
+
+  /** True only while the recogniser session is actually open. */
+  isMicOpen(): boolean { return this.isListening && !this.muted; }
+
+  /** Resolves when the recogniser session actually opens. */
+  whenStarted(): Promise<void> {
+    if (this.isListening) return Promise.resolve();
+    return new Promise((resolve) => this.startedWaiters.push(resolve));
   }
 }
 

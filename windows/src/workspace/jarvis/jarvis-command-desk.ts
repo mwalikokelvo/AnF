@@ -24,8 +24,12 @@ import { ScoutGrowthAgent } from './agents/scout-growth';
 import { SupportOperationsAgent } from './agents/support-agent';
 import { fetchSystemTelemetry } from './connectors/system-connector';
 import { JarvisVoiceListener, type VoiceListenerOptions } from './voice/jarvis-voice-listener';
-import { SentenceStreamer, VoiceLoopSession } from './voice/voice-live-loop';
+import {
+  ClarificationGate, HoldToTalk, JobGate, MutePolicy, SentenceStreamer,
+  VoiceLoopSession, echoOverlap, renewWhileActive,
+} from './voice/voice-live-loop';
 import { KevoEarsListener } from './voice/kevo-ears-listener';
+import { PushToTalkGuard, isTypingTarget, PTT_KEY, PTT_MAX_HOLD_MS, PTT_RELEASE_GRACE_MS } from './voice/kevo-push-to-talk';
 import { JarvisSpeaker, onlineVoicesAllowed, setOnlineVoicesAllowed } from './voice/jarvis-speaker';
 import { captureInboxTurn, JarvisVoiceAgent, type JarvisActionContext } from './voice/jarvis-voice-agent';
 import { clearJarvisHistory, listFacts, deleteFact, clearFacts, type KevoFact } from './voice/jarvis-memory';
@@ -40,7 +44,9 @@ import { redactReadingFeedAddress } from './voice/kevo-reading-sources';
 import { describeCaptureInbox } from './voice/kevo-capture-inbox';
 import { Bridge } from '../../core/bridge';
 import { runKevoSelfTest } from './kevo-selftest';
+import { createSafeDiagnosticExport } from './safe-diagnostic-export';
 import { loadReadingQueue } from '../article-publishing';
+import { createUserMicFence, type LiveSessionEventDetail } from '../../../../shared/domain/live-settings';
 
 export interface JarvisCommandDeskOptions {
   onNotify?: (msg: string) => void;
@@ -349,19 +355,43 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   const actionHistory: ActionHistoryEntry[] = [];
   let renderActionList: () => void = () => {};
   let unmuteTimer: ReturnType<typeof setTimeout> | undefined;
+  // Explicit user mute/stop fence: deferred auto-unmute callbacks
+  // (speech-end 400 ms, wake tone, empty reply) must never undo it.
+  const micFence = createUserMicFence({
+    setMuted: (m) => listener.setMuted(m),
+    keepAwake: () => listener.keepAwake(),
+    getMuted: () => listener.getMuted(),
+    getListeningState: () => listener.getListeningState(),
+  });
   let thinking = false;
   let lastReply = '';
   // Voice live loop: talk while Kevo works, correct mid-flight, barge in.
-  // On-PC ears (Tauri) hear locally with echo cancellation, so the mic can
-  // stay open while Kevo speaks; the browser recogniser cannot, so there
-  // the mic rests while speaking and hold-to-talk is the interrupt.
-  const localEars = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-  const voiceLoop = new VoiceLoopSession(localEars ? 'local-ears' : 'browser');
+  // On-PC ears hear locally, so the mic can stay open while Kevo speaks;
+  // the browser recogniser cannot, so there the mic rests while speaking
+  // (open while thinking) and hold-to-talk is the interrupt. Tauri
+  // presence alone is not ears: the path is 'local-pending' until the
+  // ears actually open the microphone and report ready.
+  const tauriShell = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  const voiceLoop = new VoiceLoopSession(tauriShell ? 'local-pending' : 'browser');
+  const earsReady = () => voiceLoop.earsReady;
+  // Mute ownership: an explicit user mute is never undone by typed
+  // commands, Stop, speech ending or a wake tone (see MutePolicy).
+  const mutePolicy = new MutePolicy();
+  const syncMute = () => listener.setMuted(mutePolicy.effective());
+  const setSystemMuted = (muted: boolean) => { mutePolicy.setSystemMuted(muted); syncMute(); };
+  const jobs = new JobGate();
+  const clarifyGate = new ClarificationGate();
+  let cancelAwakeRenewal: (() => void) | null = null;
+  /** Token of the job currently working/speaking (first-sound receipt). */
+  let activeJobToken = 0;
   const loopStatus = document.createElement('p');
   loopStatus.className = 'jarvis-speech-status voice-loop-status';
   loopStatus.setAttribute('role', 'status');
   loopStatus.textContent = voiceLoop.sttLabel();
-  const showLoop = () => { loopStatus.textContent = `${voiceLoop.label()} ${voiceLoop.sttLabel()}`; };
+  const showLoop = () => {
+    loopStatus.textContent = `${voiceLoop.label()} ${voiceLoop.sttLabel()}` +
+      (mutePolicy.userMuted ? ' Microphone muted by you — Kevo will not unmute it.' : '');
+  };
   const transcriptEl = document.createElement('p');
   transcriptEl.className = 'jarvis-speech-status voice-transcript';
   transcriptEl.setAttribute('aria-label', 'Live transcription');
@@ -376,6 +406,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const text = pending.splice(0).join(' ');
     if (!text) return;
     lastReply = text;
+    voiceLoop.noteSpeaking(text);
     hud.setReply(text);
     // A timer that went off while this was being said is said next.
     void speaker.speak(text).then(() => { if (pending.length && !thinking && !speaker.getIsSpeaking()) sayPending(); });
@@ -401,19 +432,32 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       markSpoken?.();
       refresh();
       clearTimeout(unmuteTimer);
+      micFence.autoMute();
       voiceLoop.beginSpeaking();
-      voiceLoop.latency.mark('first-sentence');
       showLoop();
-      if (!localEars) listener.setMuted(true);
+      // Browser path: mic rests while Kevo speaks. On-PC ears stay open.
+      if (!earsReady()) setSystemMuted(true);
+    },
+    onSoundStart: () => {
+      // First sound is when audio actually plays, during a job — not
+      // the correction ack, a timer announcement, or a voice preview.
+      if (activeJobToken && activeJobToken === turn) voiceLoop.latency.mark('first-sound');
     },
     onEnd: () => {
       refresh();
       // A short pause lets the room echo die down; then a follow-up needs no wake word.
+      // The generation fence means a user Mute/Stop during the pause wins.
+      const gen = micFence.generation();
       clearTimeout(unmuteTimer);
       unmuteTimer = setTimeout(() => {
         if (speaker.getIsSpeaking() || thinking) return; // a newer request took over
-        listener.setMuted(false);
-        listener.keepAwake();
+        micFence.autoUnmute(gen);
+        if (speaker.getIsSpeaking()) return; // a newer reply took over
+        // Speech ended: the mic reopens (browser path included) even
+        // while Kevo is still thinking, so corrections can land. An
+        // explicit user mute still wins inside the policy.
+        setSystemMuted(false);
+        if (!thinking) listener.resetAwake();
       }, 400);
     },
     onError: (message) => {
@@ -509,9 +553,16 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     if (thinking) return;
     const privateCapture = captureInboxTurn(request) !== null;
     const requestLabel = privateCapture ? 'Capture inbox request' : redactReadingFeedAddress(request);
-    if (!typed && isEchoOf(request, lastReply)) { log('ignored', { text: requestLabel, reason: 'own_voice' }); return; }
+    // Kevo's own voice coming back is never a command: checked against
+    // the actual sentences spoken this job, not only the last reply.
+    if (!typed && (isEchoOf(request, lastReply) ||
+        (voiceLoop.speakingReference() && echoOverlap(request, voiceLoop.speakingReference()) >= 0.8))) {
+      log('ignored', { text: requestLabel, reason: 'own_voice' });
+      return;
+    }
     clearCaptureInbox();
-    const asked = ++turn;
+    const asked = jobs.begin();
+    turn = asked;
     const heardAt = Date.now();
     let spokenAt = 0;
     markSpoken = () => { spokenAt ||= Date.now(); };
@@ -541,26 +592,53 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     });
     hud.setHeard(requestLabel);
     hud.pulseMessage(`You: ${requestLabel}`);
-    // "this/it" resolves against session mentions, or is named as a guess
-    // Kevo will not make; the resolved label rides along for the agent.
+    // "this/it" resolves against session mentions, or Kevo asks and
+    // actually waits: the job does not run on a guess. The next short
+    // answer folds into the held request; a full new request replaces it.
     // Private capture turns never enter mention memory or the loop log.
     if (!privateCapture) {
-      const mention = voiceLoop.mentions.resolve(request);
-      if (mention && 'label' in mention) request = `${request} ("this" = ${mention.label})`;
-      else if (mention) loopStatus.textContent = mention.clarify;
+      if (clarifyGate.waiting) {
+        const answer = clarifyGate.answer(request);
+        if (answer && 'combined' in answer) request = answer.combined;
+        else if (/^(stop|halt|cancel|never ?mind|forget it)[.!]?$/i.test(request.trim())) {
+          loopStatus.textContent = 'Clarification cancelled — nothing ran.';
+          return;
+        }
+      } else {
+        const mention = voiceLoop.mentions.resolve(request);
+        if (mention && 'label' in mention) request = `${request} ("this" = ${mention.label})`;
+        else if (mention) {
+          clarifyGate.ask(request);
+          hud.setReply(mention.clarify);
+          loopStatus.textContent = mention.clarify;
+          voiceLoop.noteSpeaking(mention.clarify);
+          void speaker.speak(mention.clarify);
+          return; // waiting for the answer; nothing runs yet
+        }
+      }
     }
     voiceLoop.beginWork(requestLabel);
     showLoop();
     thinking = true;
+    jobs.noteThinking(asked);
+    activeJobToken = asked;
     kevoRunStatus.start(heardAt); // the HUD clock; the model path adds model/round/tool facts
     stopBtn.hidden = false;
     // Talk while Kevo works: the microphone stays open so "stop", a
     // correction, or a new request can land mid-flight (routed in
     // onFinalSpeech). Without on-PC ears it rests only while speaking.
     clearTimeout(unmuteTimer);
-    if (!localEars && speaker.getIsSpeaking()) listener.setMuted(true);
-    else listener.setMuted(false);
-    listener.keepAwake(180_000); // corrections need no wake word while this job runs
+    micFence.autoMute();
+    // Mic open while thinking on both paths; on the browser path it
+    // rests only while Kevo speaks. Explicit user mute always wins.
+    setSystemMuted(!earsReady() && speaker.getIsSpeaking());
+    // No wake word needed while this job runs: the window renews for
+    // as long as the job is actually active, never expiring mid-job.
+    cancelAwakeRenewal?.();
+    cancelAwakeRenewal = renewWhileActive(
+      () => jobs.isCurrent(asked) && (thinking || speaker.getIsSpeaking()),
+      () => listener.keepAwake(45_000),
+    );
     refresh();
     // An AI answer is shown and spoken sentence by sentence while the rest is still being written.
     let stream: ReturnType<JarvisSpeaker['beginStream']> | null = null;
@@ -574,6 +652,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       hud.setReply(shown);
       // Speak each finished sentence while the rest is still being written.
       for (const sentence of sentences.push(part.endsWith(' ') ? part : `${part} `)) {
+        // Registered as the echo reference before it is spoken.
+        voiceLoop.noteSpeaking(sentence);
         (stream ??= speaker.beginStream()).push(sentence);
       }
     };
@@ -582,7 +662,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     let actionReason: string | undefined = undefined;
     let showCaptureInbox = false;
     try {
-      const res = await voiceAgent.processVoiceInput(request, onPart);
+      // One job at a time: an amended job waits for the abandoned run
+      // to settle; superseded while waiting, it never starts.
+      const res = await jobs.run(asked, () => voiceAgent.processVoiceInput(request, onPart), () => {
+        loopStatus.textContent = 'Waiting for the stopped job to actually end before starting the amended one…';
+      });
+      if (!res) { record(); return; }
       actionName = res.actionName;
       reply = res.speechReply;
       actionStatus = res.status ?? (res.handled ? 'success' : 'failure');
@@ -596,7 +681,9 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       actionVerified = false;
       actionReason = 'EXECUTION_FAILED';
     } finally {
-      thinking = false;
+      // Only the job that owns the thinking state may clear it: an
+      // abandoned job returning late must not clobber its replacement.
+      if (jobs.finishThinking(asked)) thinking = false;
       // First ending wins in the bus, so a Stop already shown as
       // Cancelled is never overwritten when the abandoned work returns.
       if (asked === turn) kevoRunStatus.finish(kevoRunEnding(actionStatus, actionReason));
@@ -636,8 +723,16 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     complete = true;
     const rest = unspokenRest(shown, reply);
     const live = stream as ReturnType<JarvisSpeaker['beginStream']> | null;
-    if (live) for (const sentence of [...sentences.push(rest), ...sentences.flush()]) live.push(sentence);
-    await (live ? live.end() : speaker.speak(reply));
+    if (live) {
+      for (const sentence of [...sentences.push(rest), ...sentences.flush()]) {
+        voiceLoop.noteSpeaking(sentence);
+        live.push(sentence);
+      }
+      await live.end();
+    } else {
+      if (reply.trim()) voiceLoop.noteSpeaking(reply);
+      await speaker.speak(reply);
+    }
     record();
     if (asked !== turn) return; // a typed request took over while this one was being spoken
     voiceLoop.latency.mark('done');
@@ -647,11 +742,16 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       loopStatus.textContent = `Voice loop — ${receipt.join(' · ')}. ${voiceLoop.sttLabel()}`;
     }
     voiceLoop.finish();
-    listener.keepAwake(); // back to the normal follow-up window
+    activeJobToken = 0;
+    cancelAwakeRenewal?.(); cancelAwakeRenewal = null;
+    listener.resetAwake(); // back to the normal follow-up window
     stopBtn.hidden = true;
     if (pending.length) { sayPending(); return; } // its end gives the microphone back
     // Nothing to say means no speech ever ends: give the microphone back here.
-    if (!reply.trim()) { listener.setMuted(false); listener.keepAwake(); refresh(); }
+    if (!reply.trim()) { micFence.autoUnmute(); refresh(); }
+    // Nothing to say means no speech ever ends: give the microphone back
+    // here (an explicit user mute still wins inside the policy).
+    if (!reply.trim()) { setSystemMuted(false); listener.resetAwake(); refresh(); }
   }
 
   kevoLinkBus.setCommandHandler(async (request: string) => {
@@ -672,9 +772,13 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   });
 
   /** Stops whatever Kevo is doing: the answer being written and the one being spoken. */
-  function stopNow(): void {
+  function stopNow(explicitUserStop = true): void {
     clearCaptureInbox();
-    turn++;
+    // Superseding the token cancels a correction acknowledgement still
+    // being spoken and any amended job waiting to start.
+    turn = jobs.supersede();
+    activeJobToken = 0;
+    clarifyGate.cancel();
     thinking = false;
     kevoRunStatus.finish('cancelled');
     voiceAgent.abandon();
@@ -686,8 +790,16 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     showLoop();
     stopBtn.hidden = true;
     clearTimeout(unmuteTimer);
-    listener.setMuted(false);
-    listener.keepAwake(); // long live-loop window ends with the job
+    // Stop means ended: the microphone stays muted until the user
+    // explicitly starts/unmutes. Never unmute here. An internal stop
+    // (self-test) only reopens through the fence, so a prior explicit
+    // user mute still stands.
+    if (explicitUserStop) micFence.stopByUser();
+    else micFence.autoUnmute();
+    cancelAwakeRenewal?.(); cancelAwakeRenewal = null;
+    // Explicit stop stays muted (micFence above); only an internal
+    // stop reopens the system mute, explicit user mute still stands.
+    if (!explicitUserStop) { setSystemMuted(false); listener.resetAwake(); }
     refresh();
   }
   const stopBtn = makeBtn('Stop', '', () => { log('stop'); stopNow(); });
@@ -695,12 +807,29 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   // real listener/speaker. `handled` tells the panel the truth about
   // whether a desk was open to receive the action.
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('anf-live-session', (event) => {
-    const detail = (event as CustomEvent<{action: string; handled: boolean}>).detail;
+    const detail = (event as CustomEvent<LiveSessionEventDetail>).detail;
     if (!detail) return;
-    if (detail.action === 'mute') { listener.setMuted(true); detail.handled = true; refresh(); }
-    else if (detail.action === 'unmute' || detail.action === 'start') {
-      listener.setMuted(false); listener.keepAwake(); detail.handled = true; refresh();
-    } else if (detail.action === 'stop') { stopNow(); detail.handled = true; }
+    if (detail.action === 'mute') {
+      // Explicit user mute: nothing but the user (or holding talk,
+      // which restores it) unmutes from here. Both fences record it.
+      detail.micState = micFence.muteByUser();
+      mutePolicy.setUserMuted(true); syncMute(); showLoop();
+      detail.handled = true; refresh();
+    } else if (detail.action === 'unmute' || detail.action === 'start') {
+      if (!listener.getListeningState() && !listener.start()) {
+        detail.micState = 'off';
+        detail.note = 'Microphone or speech recognition is not available in this window, so nothing is listening.';
+        detail.handled = true; refresh();
+        return;
+      }
+      detail.micState = micFence.resumeByUser();
+      mutePolicy.setUserMuted(false); syncMute(); listener.resetAwake(); showLoop();
+      detail.handled = true; refresh();
+    } else if (detail.action === 'stop') {
+      stopNow();
+      detail.micState = micFence.state();
+      detail.handled = true;
+    }
   });
   stopBtn.hidden = true;
 
@@ -779,6 +908,9 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     onAwakeChange: () => refresh(),
     onListeningStateChange: (listening) => {
       log('mic', { on: listening });
+      // Ears are ready only when they actually opened the microphone.
+      if (tauriShell) voiceLoop.setSttPath(listening ? 'local-ears' : 'local-pending');
+      showLoop();
       micBtn.classList.toggle('active', listening);
       micBtn.setAttribute('aria-pressed', String(listening));
       micBtn.textContent = listening ? 'Turn microphone off' : 'Turn microphone on';
@@ -794,39 +926,68 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       log('wake', { word });
       hud.setWakeActive(true);
       // The microphone rests while the tone plays, so the tone is not heard as speech.
-      listener.setMuted(true);
+      micFence.autoMute();
+      const gen = micFence.generation();
+      setSystemMuted(true);
       void speaker.playWakeTone().finally(() => {
         if (thinking || speaker.getIsSpeaking()) return; // a command came with the name; its reply gives the microphone back
-        listener.setMuted(false);
-        listener.keepAwake();
+        micFence.autoUnmute(gen); // a user mute/stop during the tone wins
+        if (speaker.getIsSpeaking()) return; // its end gives the microphone back
+        setSystemMuted(false); // explicit user mute still wins
+        if (!thinking) listener.resetAwake();
       });
     },
     onFinalSpeech: (finalTranscript) => {
       voiceLoop.noteFinal(diagnosticRequest(finalTranscript));
       showTranscript();
+      // A clarification answer lands even while the question is still
+      // being spoken; echo of the question is filtered in handleCommand.
+      if (clarifyGate.waiting && !thinking) { speaker.stop(); void handleCommand(finalTranscript); return; }
       if (!thinking && !speaker.getIsSpeaking()) { void handleCommand(finalTranscript); return; }
       // Heard while Kevo works or speaks: stop / correct / replace / echo.
+      // Redact before record/log/summary: capture-inbox turns never
+      // reach the loop recorder, the log, or the session summary raw.
       const decision = voiceLoop.midFlight(finalTranscript, {
         working: thinking, speaking: speaker.getIsSpeaking(), lastReply,
-      });
-      log('voice_loop_midflight', { kind: decision.kind, text: redactReadingFeedAddress(finalTranscript) });
+      }, diagnosticRequest);
+      log('voice_loop_midflight', { kind: decision.kind, text: decision.recordedText ?? diagnosticRequest(finalTranscript) });
       loopStatus.textContent = decision.reason;
       if (decision.kind === 'stop') {
         stopNow();
         voiceLoop.speechStopped();
+        voiceLoop.noteSpeaking('Stopped.');
         void speaker.speak('Stopped.');
       } else if (decision.kind === 'correction' && decision.amended) {
         stopNow();
         voiceLoop.state = 'corrected';
         showLoop();
-        // Spoken correction: say what changed, then work the amended job.
-        void speaker.speak(voiceLoop.correctionAck(decision))
-          .then(() => handleCommand(decision.amended!, true));
+        // Spoken correction: say what changed, then work the amended
+        // job — unless a stop (or anything newer) lands during the
+        // acknowledgement, which supersedes this token and cancels it.
+        const ackToken = turn;
+        const ack = voiceLoop.correctionAck({...decision, amended: decision.amendedLabel});
+        voiceLoop.noteSpeaking(ack);
+        void speaker.speak(ack).then(() => {
+          if (!jobs.isCurrent(ackToken)) return;
+          const amended = handleCommand(decision.amended!, true);
+          voiceLoop.correctionApplied(); // marked when the amended job starts
+          return amended;
+        });
       } else if (decision.kind === 'new-intent') {
         stopNow();
         void handleCommand(finalTranscript, true);
       }
-      // echo / ignore: work continues untouched.
+      else {
+        // echo / ignore: work continues, and listening reopens so the
+        // next words land without a wake word. While Kevo is still
+        // speaking on the browser path the mic stays resting (its
+        // speech-end reopens it); an explicit user mute always wins
+        // inside the policy.
+        if (!speaker.getIsSpeaking() || earsReady()) setSystemMuted(false);
+        listener.keepAwake();
+        showLoop();
+        refresh();
+      }
     },
     onBargeIn: () => {
       // Talking over Kevo stops playback; the words that follow are routed
@@ -839,8 +1000,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         const ms = voiceLoop.latency.delta('barge-in', 'speech-stopped');
         if (ms != null) log('voice_loop', { receipt: [`barge-in → speech stopped: ${ms} ms`], stt: voiceLoop.sttPath });
       }
-      listener.setMuted(false);
-      listener.keepAwake();
+      setSystemMuted(false); // explicit user mute still wins
+      listener.resetAwake();
       showLoop();
       refresh();
     },
@@ -852,9 +1013,11 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   };
 
   // In the desktop app on PC, Kevo Ears (sherpa-onnx) is the sole hearing pipeline.
-  const listener: JarvisVoiceListener | KevoEarsListener = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  const listener: JarvisVoiceListener | KevoEarsListener = tauriShell
     ? new KevoEarsListener({ ...listenerOptions, onStatus: (text) => { speechStatusEl.textContent = text; } })
     : new JarvisVoiceListener(listenerOptions);
+  if (!tauriShell && !listener.isSupported()) voiceLoop.setSttPath('unavailable');
+  showLoop();
 
   // Hold-to-talk: press and speak, release to send. Pressing while Kevo
   // speaks barges in honestly — Kevo stops talking first, then listens.
@@ -864,34 +1027,65 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   holdBtn.textContent = 'Hold to talk';
   holdBtn.setAttribute('aria-pressed', 'false');
   holdBtn.title = 'Press and hold while you speak; release to send. Works while Kevo is working or speaking.';
-  let holding = false;
-  const holdStart = () => {
-    if (holding) return;
-    holding = true;
-    holdBtn.setAttribute('aria-pressed', 'true');
-    holdBtn.textContent = 'Listening — release to send';
-    if (!listener.getListeningState() && !listener.start()) {
-      speechStatusEl.textContent = 'The microphone or speech recognition is not available in this window. Check the microphone permission in Windows settings.';
-      holding = false;
+  // Release restores the exact prior microphone state: off again if it
+  // was off, explicit user mute back on if it was on. The label says
+  // Listening only once the microphone is actually open.
+  let holdSeq = 0;
+  const hold = new HoldToTalk({
+    onFlush: () => listener.flushHeard(),
+    onRestore: (prior) => {
+      mutePolicy.setHolding(false);
       holdBtn.setAttribute('aria-pressed', 'false');
       holdBtn.textContent = 'Hold to talk';
+      if (!prior.listening) {
+        listener.stop(); // it was off before the hold; it goes off again
+      } else {
+        syncMute(); // prior user/system mute applies again
+        if (!thinking) listener.resetAwake();
+      }
+      voiceLoop.holdEnd(thinking ? 'working' : 'idle');
+      showLoop();
+      refresh();
+    },
+  });
+  const holdStart = () => {
+    const prior = { listening: listener.getListeningState(), userMuted: mutePolicy.userMuted };
+    if (!hold.start(prior)) return;
+    const seq = ++holdSeq;
+    holdBtn.setAttribute('aria-pressed', 'true');
+    holdBtn.textContent = 'Opening microphone…';
+    voiceLoop.holdStarting();
+    showLoop();
+    if (!prior.listening && !listener.start()) {
+      speechStatusEl.textContent = 'The microphone or speech recognition is not available in this window. Check the microphone permission in Windows settings.';
+      hold.restoreNow();
       return;
     }
     if (speaker.getIsSpeaking()) { voiceLoop.bargeIn(); speaker.stop(); voiceLoop.speechStopped(); }
-    voiceLoop.holdStart();
-    listener.setMuted(false);
-    listener.keepAwake();
-    showLoop();
+    // Holding talk is the user's explicit act: it unmutes for the hold
+    // even against their own mute, and release restores that mute.
+    mutePolicy.setHolding(true);
+    syncMute();
+    listener.resetAwake(); // no wake word needed for the held phrase
+    void listener.whenStarted().then(() => {
+      if (seq !== holdSeq || !hold.holding) return; // released meanwhile
+      voiceLoop.holdStart(); // microphone open: now it may say Listening
+      holdBtn.textContent = 'Listening — release to send';
+      showLoop();
+      refresh();
+    }).catch(() => {
+      if (seq === holdSeq) hold.restoreNow();
+    });
     refresh();
   };
   const holdEnd = () => {
-    if (!holding) return;
-    holding = false;
+    if (!hold.holding) return;
+    holdSeq++;
     holdBtn.setAttribute('aria-pressed', 'false');
-    holdBtn.textContent = 'Hold to talk';
-    voiceLoop.holdEnd();
-    listener.keepAwake(); // the settle window finishes the phrase just spoken
+    holdBtn.textContent = 'Finishing phrase…';
+    voiceLoop.holdSettling();
     showLoop();
+    hold.release(); // settle grace, flush, restore prior state
   };
   holdBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); holdStart(); });
   holdBtn.addEventListener('pointerup', holdEnd);
@@ -902,12 +1096,56 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
 
   micBtn.addEventListener('click', () => {
     if (listener.getListeningState()) {
+      micFence.stopByUser();
+      hold.restoreNow();
       listener.stop();
       speaker.stop(); // turning the microphone off also stops Kevo talking
     } else if (!listener.start()) {
       speechStatusEl.textContent = 'The microphone or speech recognition is not available in this window. Check the microphone permission in Windows settings.';
+    } else {
+      micFence.resumeByUser(); // explicit mic-on clears a user mute/stop fence
     }
   });
+
+  // Hold-to-talk: hold F9, speak, let go. The guard makes sure the
+  // microphone can never stick on (missed key-up, focus loss, a
+  // forgotten press) and never stops a mic the user already had on.
+  const ptt = new PushToTalkGuard();
+  let pttTimer: ReturnType<typeof setTimeout> | undefined;
+  let pttMaxTimer: ReturnType<typeof setTimeout> | undefined;
+  const pttEnd = (verdict: { action: string; receipt: { reason: string; heldMs: number } | null }) => {
+    if (verdict.receipt) { clearTimeout(pttMaxTimer); log('push_to_talk', { reason: verdict.receipt.reason, heldMs: verdict.receipt.heldMs }); }
+    if (verdict.action === 'stop') listener.stop();
+  };
+  const pttTarget: Pick<Window, 'addEventListener'> | null =
+    typeof window !== 'undefined' && typeof window.addEventListener === 'function' ? window : null;
+  pttTarget?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && ptt.isHolding) { clearTimeout(pttTimer); pttEnd(ptt.cancel(Date.now())); return; }
+    if (event.key !== PTT_KEY) return;
+    const action = ptt.press(Date.now(), {
+      repeat: event.repeat,
+      typing: isTypingTarget(event.target),
+      alreadyListening: listener.getListeningState(),
+    });
+    if (action === 'ignore') return;
+    event.preventDefault();
+    if (action === 'start' && !listener.start()) {
+      speechStatusEl.textContent = 'The microphone or speech recognition is not available in this window. Check the microphone permission in Windows settings.';
+      pttEnd(ptt.cancel(Date.now()));
+      return;
+    }
+    listener.keepAwake();
+    clearTimeout(pttMaxTimer);
+    pttMaxTimer = setTimeout(() => pttEnd(ptt.check(Date.now(), true)), PTT_MAX_HOLD_MS + 20);
+    speechStatusEl.textContent = `Listening while ${PTT_KEY} is held…`;
+  });
+  pttTarget?.addEventListener('keyup', (event) => {
+    if (event.key !== PTT_KEY) return;
+    if (ptt.release(Date.now()) !== 'stop-after-grace') return;
+    clearTimeout(pttTimer);
+    pttTimer = setTimeout(() => pttEnd(ptt.settle(Date.now())), PTT_RELEASE_GRACE_MS + 20);
+  });
+  pttTarget?.addEventListener('blur', () => { clearTimeout(pttTimer); pttEnd(ptt.focusLost(Date.now())); });
 
   // Microsoft's natural voices are online: replies are sent to Microsoft to be spoken. On by default; this box turns them off.
   const onlineToggle = document.createElement('label');
@@ -956,8 +1194,13 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     stopNow(); // also abandons an answer being written, so it is never saved into the fresh conversation
     clearJarvisHistory();
     voiceAgent.resetConversation();
+    voiceLoop.resetConversation(); // mentions/transcript/events die with the old conversation
+    clarifyGate.cancel();
+    showTranscript();
+    showLoop();
     lastReply = '';
     hud.setHeard('');
+    micFence.resumeByUser(); // this click is the explicit restart after stopNow's fence
     hud.setReply('Starting fresh. Say “Kevo” and what you need.');
     hud.pulseMessage('New conversation started');
   });
@@ -987,7 +1230,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   };
 
   // "Run self-test" button on the Kevo screen (Phase 0 step 0.4b)
+  const safeDiagnostic = createSafeDiagnosticExport();
   const btnRunSelfTest = makeBtn('Run self-test', '', async () => {
+    if (btnRunSelfTest.disabled) return;
+    const diagnosticRun = safeDiagnostic.begin();
     btnRunSelfTest.disabled = true;
     speechStatusEl.textContent = 'Running self-test...';
     try {
@@ -995,17 +1241,20 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       const report = await runKevoSelfTest({
         agent: voiceAgent,
         speaker,
-        stop: stopNow,
+        stop: () => stopNow(false),
         listener,
         appVersion: await resolveAppVersion(),
         onProgress: (step) => { speechStatusEl.textContent = step; },
       });
+      safeDiagnostic.complete(diagnosticRun, report);
       if (options?.voiceActionContext) options.voiceActionContext.dryRun = false;
       speechStatusEl.textContent = `Self-test complete: ${report.result}`;
       hud.pulseMessage(`Self-test complete: ${report.result}`);
     } catch (err) {
+      safeDiagnostic.fail(diagnosticRun);
       speechStatusEl.textContent = `Self-test error: ${String(err)}`;
     } finally {
+      if (options?.voiceActionContext) options.voiceActionContext.dryRun = false;
       btnRunSelfTest.disabled = false;
     }
   });
@@ -1016,7 +1265,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     loopStatus.textContent = summary.split('\n').slice(1, 4).join(' ');
     log('voice_loop_summary', { summary });
   });
-  voiceBar.append(btnRunSelfTest, summaryBtn, onlineToggle, voiceEngineIndicator, speechStatusEl, loopStatus, transcriptEl);
+  voiceBar.append(btnRunSelfTest, summaryBtn, onlineToggle, voiceEngineIndicator, speechStatusEl, loopStatus, transcriptEl, safeDiagnostic.root);
 
   // When launched with --kevo-selftest, start listening in dry-run, execute the self-test, and quit
   void Bridge.isKevoSelftest().then(async (selftestActive) => {
@@ -1027,7 +1276,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
         await runKevoSelfTest({
           agent: voiceAgent,
           speaker,
-          stop: stopNow,
+          stop: () => stopNow(false),
           listener,
           appVersion: await resolveAppVersion(),
           onProgress: (step) => { speechStatusEl.textContent = step; },
@@ -1259,6 +1508,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   root.append(hud.root, typeBox, voiceBar, captureInbox, actionSection, memorySection, scheduleSection, team);
 
   function destroy(): void {
+    safeDiagnostic.dispose();
     kevoLinkBus.setCommandHandler(async () => {});
     kevoLinkBus.setApprovalHandler(() => {});
     listener.stop();

@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
   private boolean screenConsentPending;
   private boolean screenStartAfterNotificationPermission;
   private final java.util.concurrent.atomic.AtomicBoolean linking=new java.util.concurrent.atomic.AtomicBoolean(false);
+  private final java.util.concurrent.atomic.AtomicBoolean checkingUpdate=new java.util.concurrent.atomic.AtomicBoolean(false);
   private final String origin="https://coucou.local/";
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -150,7 +151,63 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void screenCaptureStop(String token){if(brainTokenOk(token)){screenConsentPending=false;screenStartAfterNotificationPermission=false;ScreenCaptureService.requestStop(MainActivity.this);}}
     @JavascriptInterface public String screenCaptureStatus(){return ScreenCaptureService.statusJson();}
     @JavascriptInterface public String screenCaptureFrame(String token){return brainTokenOk(token)?ScreenCaptureService.frameBase64():"";}
-    @JavascriptInterface public String computerUse(String kind,String label,double x,double y,String text,String target,boolean granted,boolean approved){return DeskAccessibilityService.computerUse(kind,label,x,y,text,target,granted,approved);}
+    // Computer-use hands lane: grants/approvals stored natively in the
+    // Desk service. The brain token alone is NOT authority: every
+    // authority change (grant, auto-approve on, one-shot approval)
+    // additionally needs a native human confirmation dialog that web
+    // content cannot draw or tap. Token-only calls may only revoke,
+    // disable auto-approve, or act under an existing grant. Any
+    // uncertainty (timeout, dismiss, activity gone) denies.
+    private boolean confirmNative(String title,String message){
+      if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())return false;
+      if(isFinishing()||isDestroyed())return false;
+      java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+      java.util.concurrent.atomic.AtomicBoolean allowed=new java.util.concurrent.atomic.AtomicBoolean(false);
+      java.util.concurrent.atomic.AtomicReference<android.app.AlertDialog> ref=new java.util.concurrent.atomic.AtomicReference<>();
+      runOnUiThread(()->{
+        try{
+          android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(MainActivity.this)
+            .setTitle(title).setMessage(message).setCancelable(true)
+            .setPositiveButton("Allow",(d,w)->{allowed.set(true);done.countDown();})
+            .setNegativeButton("Deny",(d,w)->done.countDown())
+            .setOnCancelListener(d->done.countDown())
+            .create();
+          ref.set(dialog);dialog.show();
+        }catch(Exception e){done.countDown();}
+      });
+      boolean answered;
+      try{answered=done.await(60,java.util.concurrent.TimeUnit.SECONDS);}
+      catch(InterruptedException e){Thread.currentThread().interrupt();answered=false;}
+      if(!answered){android.app.AlertDialog dialog=ref.get();if(dialog!=null)runOnUiThread(dialog::dismiss);return false;}
+      return allowed.get();
+    }
+    @JavascriptInterface public String computerUseGrant(String token,String pkg){
+      if(!brainTokenOk(token))return "not authorised; nothing happened";
+      if(!confirmNative("Grant computer use?","Allow AnF to click, type, scroll and navigate in "+pkg+" while it is in the foreground? Send/delete/purchase and unrecognised clicks still ask each time. You can revoke any time."))
+        return "denied in native confirmation; nothing happened";
+      return DeskAccessibilityService.computerUseGrant(pkg);
+    }
+    @JavascriptInterface public String computerUseRevoke(String token,String pkg){return brainTokenOk(token)?DeskAccessibilityService.computerUseRevoke(pkg):"not authorised; nothing happened";}
+    @JavascriptInterface public String computerUseSetAutoApprove(String token,boolean enabled){
+      if(!brainTokenOk(token))return "not authorised; nothing happened";
+      if(enabled&&!confirmNative("Auto-approve unknown clicks?","Allow unrecognised clicks in granted apps this session without asking each time? Send/delete/purchase/file steps and risky keys/typing still ask every time."))
+        return "denied in native confirmation; auto-approve stays off, nothing happened";
+      return DeskAccessibilityService.computerUseSetAutoApprove(enabled);
+    }
+    @JavascriptInterface public String computerUseApprove(String token,String pkg,String kind,String label,double x,double y,double toX,double toY,int dx,int dy,String text,String keysCsv,String target){
+      if(!brainTokenOk(token))return "not authorised; nothing happened";
+      String shownText=text==null?"":text;
+      String preview=shownText.length()>120?shownText.substring(0,120)+"...":shownText;
+      String detail="Allow this one exact action in "+pkg+"?\n"+kind+" \""+label+"\""
+        +"\nAt "+(int)x+","+(int)y+" to "+(int)toX+","+(int)toY+" scroll dx="+dx+" dy="+dy
+        +(shownText.isEmpty()?"":"\nTypes "+shownText.length()+" chars: \""+preview+"\"")
+        +(keysCsv==null||keysCsv.isEmpty()?"":"\nKeys: "+keysCsv)
+        +(target==null||target.isEmpty()?"":"\nTarget: "+target);
+      if(!confirmNative("Approve computer-use step?",detail))
+        return "denied in native confirmation; nothing happened";
+      return DeskAccessibilityService.computerUseApprove(pkg,kind,label,x,y,toX,toY,dx,dy,text,keysCsv,target);
+    }
+    @JavascriptInterface public String computerUse(String token,String pkg,String kind,String label,double x,double y,double toX,double toY,int dx,int dy,String text,String keysCsv,String target){return brainTokenOk(token)?DeskAccessibilityService.computerUse(pkg,kind,label,x,y,toX,toY,dx,dy,text,keysCsv,target):"not authorised; nothing happened";}
     @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
     // Wake alarm bridge. wakeSet takes JSON {wakeAt, firstCommitmentAt?,
     // prepMinutes?, travelMinutes?, bufferMinutes?, briefing?} (epoch ms)
@@ -202,6 +259,17 @@ public class MainActivity extends Activity {
       switch(id){case "chatgpt":url="https://chatgpt.com/";break;case "gemini":url="https://gemini.google.com/";break;case "claude":url="https://claude.ai/";break;case "notebooklm":url="https://notebooklm.google.com/";break;default:return;}
       try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to open this service.");}
     });}
+    // The WebView stays local-only. Only this native metadata request contacts GitHub.
+    @JavascriptInterface public void checkUpdate(String id){
+      if(id==null||!id.matches("[0-9]{1,12}")||!checkingUpdate.compareAndSet(false,true))return;
+      new Thread(()->{
+        String reply;
+        try{reply=AndroidReleaseCheck.fetch();}
+        finally{checkingUpdate.set(false);}
+        String result=reply;
+        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateResult && window.anfUpdateResult("+JSONObject.quote(id)+","+JSONObject.quote(result)+")",null);});
+      },"anf-update-check").start();
+    }
     @JavascriptInterface public void openUpdate(String url){
       // Auto-update popup: only this project's exact contract APK address may
       // be opened, and the version in the path must be the version in the name.

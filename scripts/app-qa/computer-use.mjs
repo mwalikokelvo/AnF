@@ -22,8 +22,13 @@ try {
     await panel.getByRole('button', { name: 'Click there' }).click();
     let text = await panel.innerText();
     assert.match(text, /not on your grant list/);
-    // Grant, then a risky label pauses for review.
+    // Grant (IPC stub stands in for the HUD-approved native grant),
+    // then an unrecognised click and a risky label both pause.
     await panel.getByLabel('Grant this app').check();
+    await panel.getByLabel('Target label').fill('Mystery button');
+    await panel.getByRole('button', { name: 'Click there' }).click();
+    text = await panel.innerText();
+    assert.match(text, /unrecognised click target/);
     await panel.getByLabel('Target label').fill('Send');
     await panel.getByRole('button', { name: 'Click there' }).click();
     text = await panel.innerText();

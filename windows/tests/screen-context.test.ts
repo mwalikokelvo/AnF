@@ -75,6 +75,17 @@ describe('vision routing walls', () => {
       cloudGrant: false, providerTier: 'A'}).route, 'local-ocr');
     assert.equal(decideVisionRoute({...base, sensitivity: 'public-image',
       cloudGrant: true, providerTier: 'B'}).route, 'tier-b-cloud-public');
+    // Route labels are decisions, never claims that anything was sent:
+    // the panel may still honestly report NOT sent afterwards.
+    for (const verdict of [
+      decideVisionRoute({...base, sensitivity: 'private-screen', cloudGrant: true, providerTier: 'A'}),
+      decideVisionRoute({...base, sensitivity: 'public-image', cloudGrant: true, providerTier: 'B'}),
+      decideVisionRoute({...base, sensitivity: 'private-screen', localVisionCapable: true}),
+    ]) {
+      assert.match(verdict.label, /^Route chosen:/);
+      assert.doesNotMatch(verdict.label, /^(Sent|Public image sent|Looked at)/);
+      assert.match(verdict.label, /sent nothing|looked at nothing/);
+    }
   });
   it('nothing stored by default; keep needs its own tap', () => {
     assert.equal(FRAME_POLICY.storeByDefault, false);
