@@ -17,6 +17,13 @@ import {
 // There is no internet multiplayer and none is claimed: the panel only
 // connects to private/LAN addresses on the game port (checked before
 // connecting; CSP scopes the port, this check scopes the address).
+// CSP note: connect-src carries ws://*:8787 because LAN join needs a
+// user-entered private IP and CSP host-sources cannot express private
+// CIDR ranges (10/8, 172.16/12, 192.168/16, fc00::/7, fe80::/10) —
+// the wildcard is narrowed as far as the platform allows (ws scheme,
+// game port only, connect-src only), and the strict parsed-private-IP
+// check in isPrivateLanGameUrl gates every connect before the socket
+// is created. No other code path opens a WebSocket.
 // The host (or the LAN server) runs the authoritative tick; guests send
 // inputs and render the host's snapshots, so the winner receipt is the
 // same everywhere. Server/peer state is validated before it renders.
@@ -43,6 +50,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   let channel: BroadcastChannel | null = null; // same-device transport
   let socket: WebSocket | null = null;         // LAN transport
   let timer: ReturnType<typeof setInterval> | undefined;
+  let hostTickWanted = false; // host tick runs only while visible
   let frames: GameState[] = [];
   let lastReceipt: MatchReceipt | null = null;
   let countedReceiptKey = '';
@@ -90,19 +98,21 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
         : [h('p', {class: 'hint', text: 'No finished matches yet on this device.'})]));
   }
 
-  function draw(state: GameState | null) {
+  // cfg defaults to the player's built level; replay passes the
+  // replay's own config so watching/importing never overwrites it.
+  function draw(state: GameState | null, cfg: GameConfig = config) {
     const ctx = canvas.getContext('2d'); if (!ctx) return;
-    if (canvas.width !== config.width) { canvas.width = config.width; canvas.height = config.height; }
-    const theme = THEMES[config.theme];
-    ctx.fillStyle = theme.bg; ctx.fillRect(0, 0, config.width, config.height);
+    if (canvas.width !== cfg.width) { canvas.width = cfg.width; canvas.height = cfg.height; }
+    const theme = THEMES[cfg.theme];
+    ctx.fillStyle = theme.bg; ctx.fillRect(0, 0, cfg.width, cfg.height);
     ctx.fillStyle = theme.floor;
-    for (let x = 0; x < config.width; x += 40) for (let y = 0; y < config.height; y += 40)
+    for (let x = 0; x < cfg.width; x += 40) for (let y = 0; y < cfg.height; y += 40)
       if ((x + y) / 40 % 2 === 0) ctx.fillRect(x, y, 40, 40);
     ctx.fillStyle = theme.accent;
-    for (const w of config.walls) ctx.fillRect(w.x, w.y, w.w, w.h);
+    for (const w of cfg.walls) ctx.fillRect(w.x, w.y, w.w, w.h);
     if (!state) {
       ctx.fillStyle = '#ffffff'; ctx.font = '600 20px system-ui';
-      ctx.fillText(`${theme.label} ${config.template} — host or join to play`, 24, 44);
+      ctx.fillText(`${theme.label} ${cfg.template} — host or join to play`, 24, 44);
       return;
     }
     for (const orb of state.orbs) {
@@ -123,9 +133,9 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     }
     if (state.phase === 'finished') {
       const w = state.players.find(p => p.id === state.winnerId);
-      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, config.height / 2 - 44, config.width, 88);
+      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, cfg.height / 2 - 44, cfg.width, 88);
       ctx.fillStyle = '#ffffff'; ctx.font = '700 30px system-ui'; ctx.textAlign = 'center';
-      ctx.fillText(`${w?.name ?? '—'} wins!`, config.width / 2, config.height / 2 + 10); ctx.textAlign = 'left';
+      ctx.fillText(`${w?.name ?? '—'} wins!`, cfg.width / 2, cfg.height / 2 + 10); ctx.textAlign = 'left';
     }
   }
   function renderScores(state: GameState) {
@@ -136,7 +146,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   }
   let seenEventSeq = 0;
   function acceptState(state: GameState) {
-    view = state; draw(state); renderScores(state);
+    view = state; draw(state); renderScores(state); syncInputTimer();
     for (const e of state.events) if (e.seq > seenEventSeq) bleep(eventFreq(e.kind));
     seenEventSeq = Math.max(seenEventSeq, ...state.events.map(e => e.seq), 0);
     if (state.phase === 'finished' && match && !lastReceipt) finishAsHost();
@@ -149,14 +159,32 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     return true;
   }
   function showReceipt(receipt: MatchReceipt, countOnBoard = true) {
-    // The same receipt arriving twice (host + server, replay import)
-    // is shown once and counted once.
-    if (countOnBoard && receiptKey(receipt) === countedReceiptKey) return;
-    if (countOnBoard) countedReceiptKey = receiptKey(receipt);
+    // The same receipt arriving twice (host + server, replay import,
+    // or another AnF window on this device sharing localStorage) is
+    // counted once on this device's leaderboard: counted keys persist
+    // in localStorage, checked and recorded in the same synchronous
+    // step as the board update, so a second window sees the key.
+    let count = countOnBoard;
+    if (count && receiptKey(receipt) === countedReceiptKey) count = false;
+    if (count) {
+      countedReceiptKey = receiptKey(receipt);
+      try {
+        const counted: string[] = JSON.parse(
+          localStorage.getItem('anf-game-counted-receipts') || '[]');
+        if (Array.isArray(counted) && counted.includes(countedReceiptKey)) {
+          count = false;
+        } else {
+          const next = [...(Array.isArray(counted) ? counted : []),
+            countedReceiptKey].slice(-50);
+          localStorage.setItem('anf-game-counted-receipts', JSON.stringify(next));
+          localStorage.setItem('anf-game-leaderboard',
+            JSON.stringify(applyReceiptToLeaderboard(loadBoard(), receipt)));
+        }
+      } catch { /* storage full/blocked: shown, not counted */ }
+    }
     lastReceipt = receipt;
     receiptOut.hidden = false;
     receiptOut.textContent = receiptMarkdown(receipt);
-    try { if (countOnBoard) localStorage.setItem('anf-game-leaderboard', JSON.stringify(applyReceiptToLeaderboard(loadBoard(), receipt))); } catch { /* storage full */ }
     renderBoard();
     status.textContent = `Match finished — ${receipt.winner} wins. Receipt below; replay and clip export are ready.`;
   }
@@ -165,6 +193,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   }
   function finishAsHost() {
     if (!match) return;
+    hostTickWanted = false;
     stopTimer();
     if (frames[frames.length - 1]?.tick !== match.state.tick) pushFrame(frames, match.snapshot());
     const receipt = match.receipt();
@@ -173,6 +202,21 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     showReceipt(receipt);
   }
   function stopTimer() { if (timer) { clearInterval(timer); timer = undefined; } }
+  // Host tick (50 ms): runs only while the panel is visible. Hiding the
+  // window pauses the match clock instead of ticking unseen; showing it
+  // resumes the same match (no catch-up burst).
+  function startHostTimer() {
+    stopTimer();
+    if (!hostTickWanted || document.hidden || !panel.open) return;
+    timer = setInterval(() => {
+      if (!match) return;
+      sendInput();
+      match.tick();
+      if (match.state.tick % 2 === 0) pushFrame(frames, match.snapshot());
+      acceptState(match.snapshot());
+      channel?.postMessage({type: 'state', state: match.snapshot()});
+    }, 50);
+  }
 
   function myDirection() {
     let dx = touchDir.dx, dy = touchDir.dy;
@@ -190,7 +234,9 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   }
 
   function resetMatch() {
+    hostTickWanted = false;
     stopTimer(); match = null; view = null; frames = []; lastReceipt = null; seenEventSeq = 0;
+    keys.clear(); syncInputTimer();
     receiptOut.hidden = true;
     channel?.close(); channel = null; socket?.close(); socket = null;
   }
@@ -232,6 +278,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
       if (msg.type === 'joined' && msg.to === myId && msg.state) {
         config = defaultConfig(msg.config);
         if (acceptWireState(msg.state)) {
+          canvas.focus();
           status.textContent = `Joined lobby ${code}. Waiting for the host to start — move with arrow keys / WASD or the touch pad.`;
         }
       } else if (msg.type === 'state') acceptWireState(msg.state);
@@ -260,6 +307,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
         code = String(msg.code ?? code).slice(0, 12); myId = String(msg.playerId ?? myId).slice(0, 64);
         config = defaultConfig(msg.config);
         if (msg.state) acceptWireState(msg.state);
+        canvas.focus();
         status.textContent = msg.type === 'created'
           ? `LAN lobby ${code} created on ${url}. Friends on the same Wi-Fi join with that server address + code. Tap Start match when ready (bots fill empty seats).`
           : `Joined LAN lobby ${code}. Waiting for the host to start.`;
@@ -287,15 +335,8 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     channel?.postMessage({type: 'state', state: match.snapshot()});
     status.textContent = 'Match running — move with arrow keys / WASD or the touch pad. First to the target, or highest when time ends.';
     canvas.focus();
-    stopTimer();
-    timer = setInterval(() => {
-      if (!match) return;
-      sendInput();
-      match.tick();
-      if (match.state.tick % 2 === 0) pushFrame(frames, match.snapshot());
-      acceptState(match.snapshot());
-      channel?.postMessage({type: 'state', state: match.snapshot()});
-    }, 50);
+    hostTickWanted = true;
+    startHostTimer();
   }
 
   function rematch() {
@@ -321,7 +362,8 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
   // --- Replay + clip export (clip always carries a sound track) ---
   function playReplay(onFrame?: (s: GameState) => void, done?: () => void) {
     if (!lastReplay) { status.textContent = 'Finish a match first — then its replay can play and export.'; return; }
-    config = lastReplay.config;
+    // Draw with the replay's config; the built level stays untouched.
+    const replayConfig = lastReplay.config;
     if (!replayHasEvents(lastReplay)) {
       status.textContent = 'Eventless replay (no events were recorded) — frames play without event sounds.';
     }
@@ -329,7 +371,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     const step = () => {
       if (!lastReplay || i >= lastReplay.frames.length) { done?.(); return; }
       const frame = lastReplay.frames[i++];
-      draw(frame); renderScores(frame); onFrame?.(frame);
+      draw(frame, replayConfig); renderScores(frame); onFrame?.(frame);
       for (const e of frame.events) if (e.seq > seen) bleep(eventFreq(e.kind));
       seen = Math.max(seen, ...frame.events.map(e => e.seq), 0);
       setTimeout(step, 100);
@@ -391,19 +433,44 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
     status.textContent = `Wall added (${config.walls.length} total). Host a new lobby to play this level.`;
   });
   const keyAbort = new AbortController();
+  // Movement keys are intercepted only while this panel is open and
+  // on screen and focus is inside it — a collapsed/hidden panel or
+  // typing elsewhere in the app must never lose WASD/arrows to a game.
+  const panelActive = () => panel.isConnected && panel.open && !document.hidden
+    && panel.contains(document.activeElement);
   document.addEventListener('keydown', e => {
     const target = e.target as HTMLElement | null;
     if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
         || target.isContentEditable)) return;
     const key = e.key.toLowerCase();
-    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(key) && view?.phase === 'playing') {
+    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(key)
+        && view?.phase === 'playing' && panelActive()) {
       keys.add(key); sendInput(); e.preventDefault();
     }
   }, {signal: keyAbort.signal});
-  document.addEventListener('keyup', e => { keys.delete(e.key.toLowerCase()); sendInput(); },
-    {signal: keyAbort.signal});
-  // Guests on either transport push input steadily so held keys keep moving.
-  const inputTimer = setInterval(() => { if (!match && view?.phase === 'playing') sendInput(); }, 100);
+  document.addEventListener('keyup', e => {
+    if (keys.delete(e.key.toLowerCase())) sendInput();
+  }, {signal: keyAbort.signal});
+  // Guests on either transport push input steadily so held keys keep
+  // moving — but the timer exists only while a guest match is actually
+  // playing in a visible, open panel; it is created/stopped by
+  // syncInputTimer on every state change, never left running in the
+  // lobby, after leave/finish, or while hidden/collapsed.
+  let inputTimer: ReturnType<typeof setInterval> | undefined;
+  function syncInputTimer() {
+    const wanted = !match && view?.phase === 'playing' && !document.hidden
+      && panel.isConnected && panel.open;
+    if (!wanted) {
+      if (inputTimer) { clearInterval(inputTimer); inputTimer = undefined; }
+      return;
+    }
+    if (!inputTimer) inputTimer = setInterval(sendInput, 100);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { stopTimer(); keys.clear(); }
+    else startHostTimer();
+    syncInputTimer();
+  }, {signal: keyAbort.signal});
 
   const panel = h('details', {class: 'game-arena-panel'},
     h('summary', {text: 'Game Arena — make a multiplayer game by command'}),
@@ -432,7 +499,7 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
       btn('Export clip with sound', exportClip, 'game-clip'),
       btn('Export replay JSON', () => { if (lastReplay) download(`game-arena-replay-${code || 'match'}.json`, replayToJson(lastReplay)); else status.textContent = 'Finish a match first.'; }),
       btn('Import replay', () => {
-        try { lastReplay = replayFromJson(levelBox.value); config = lastReplay.config; showReceipt(lastReplay.receipt, false); draw(lastReplay.frames[lastReplay.frames.length - 1]); status.textContent = 'Replay imported — Watch replay or Export clip.'; }
+        try { lastReplay = replayFromJson(levelBox.value); showReceipt(lastReplay.receipt, false); draw(lastReplay.frames[lastReplay.frames.length - 1], lastReplay.config); status.textContent = 'Replay imported — Watch replay or Export clip. Your built level is unchanged.'; }
         catch (e) { status.textContent = `Replay import failed: ${String(e)} (paste replay JSON in the box below).`; }
       })),
     leaderOut,
@@ -452,12 +519,17 @@ export function createGameArenaPanel(capture: (md: string) => Promise<void>, not
         try { config = levelFromJson(levelBox.value); resetMatch(); draw(null); status.textContent = 'Level imported. Host a lobby to play it.'; }
         catch (e) { status.textContent = `Level import failed: ${String(e)}`; }
       })));
+  panel.addEventListener('toggle', () => {
+    if (!panel.open) { keys.clear(); stopTimer(); }
+    else startHostTimer();
+    syncInputTimer();
+  });
   draw(null); renderBoard();
   // Remove global listeners/timers when the panel leaves the page.
   new MutationObserver((_, observer) => {
     if (!panel.isConnected) {
       keyAbort.abort();
-      clearInterval(inputTimer);
+      clearInterval(inputTimer); inputTimer = undefined; keys.clear();
       stopTimer();
       channel?.close(); socket?.close();
       observer.disconnect();

@@ -175,6 +175,45 @@ test('rematch resets, Infinity input ignored, LAN url check', () => {
   assert.ok(!isPrivateLanGameUrl('ws://192.168.1.20:9999'));
   assert.ok(!isPrivateLanGameUrl('wss://192.168.1.20:8787'));
   assert.ok(!isPrivateLanGameUrl('ws://evil.example.com:8787'));
+  // Strict parsed-IP check: DNS names never pass, even prefix
+  // lookalikes of fc00::/7 / fe80::/10 or '.local' mDNS names.
+  for (const bad of ['ws://fc-example.invalid:8787', 'ws://fe8-example.invalid:8787',
+      'ws://fd-example.invalid:8787', 'ws://my-pc.local:8787',
+      'ws://172.32.0.1:8787', 'ws://172.15.0.1:8787', 'ws://192.169.1.1:8787',
+      'ws://[2606:4700:4700::1111]:8787', 'ws://[::ffff:8.8.8.8]:8787',
+      'ws://[fe80::1%25eth0]:8787', 'ws://[fd00::g]:8787']) {
+    assert.ok(!isPrivateLanGameUrl(bad), bad);
+  }
+  // Private/loopback/link-local literals pass, bracketed IPv6 included.
+  for (const good of ['ws://172.16.0.1:8787', 'ws://172.31.255.254:8787',
+      'ws://127.0.0.1:8787', 'ws://169.254.1.1:8787',
+      'ws://[fd00::1]:8787', 'ws://[fc12:3456::1]:8787', 'ws://[::1]:8787',
+      'ws://[fe80::1]:8787', 'ws://[febf::1]:8787',
+      'ws://[::ffff:192.168.1.1]:8787']) {
+    assert.ok(isPrivateLanGameUrl(good), good);
+  }
   const r = match.receipt();
   assert.equal(receiptKey(r), receiptKey({...r}));
+  // Same broadcast receipt dedupes; an identical rematch result at a
+  // later finish time is a different match and counts again.
+  assert.notEqual(receiptKey(r),
+    receiptKey({...r, finishedAt: '2999-01-01T00:00:00.000Z'}));
+});
+
+test('spawns and respawns never land inside a wall', () => {
+  // Walls over every ring spawn point, centre, and most of the arena.
+  const walls = [];
+  for (let x = 0; x < 640; x += 80) walls.push({x, y: 180, w: 70, h: 40});
+  walls.push({x: 280, y: 160, w: 80, h: 80});
+  const config = {...parseGameCommand('4 player collect').config, walls};
+  const inWall = (x: number, y: number) => walls.some(w =>
+    x > w.x - 12 && x < w.x + w.w + 12 && y > w.y - 12 && y < w.y + w.h + 12);
+  const match = new GameMatch(config, 'WALL1');
+  match.addPlayer('a', 'Ada');
+  match.start(true);
+  for (const p of match.state.players) assert.ok(!inWall(p.x, p.y), `player ${p.id} in wall`);
+  for (const o of match.state.orbs) assert.ok(!inWall(o.x, o.y), 'orb in wall');
+  for (const hz of match.state.hazards) assert.ok(!inWall(hz.x, hz.y), 'hazard in wall');
+  match.resetForRematch();
+  for (const p of match.state.players) assert.ok(!inWall(p.x, p.y), `rematch ${p.id} in wall`);
 });

@@ -211,10 +211,12 @@ export class GameMatch {
     if (this.state.players.length >= this.config.seats) throw new Error('Lobby is full.');
     const i = this.state.players.length;
     const angle = (i / this.config.seats) * Math.PI * 2;
+    const spot = this.freeSpot(
+      this.config.width / 2 + Math.cos(angle) * this.config.width * 0.32,
+      this.config.height / 2 + Math.sin(angle) * this.config.height * 0.32);
     const p: PlayerState = {
       id, name: sanitizeName(name, `Player ${i + 1}`), bot,
-      x: this.config.width / 2 + Math.cos(angle) * this.config.width * 0.32,
-      y: this.config.height / 2 + Math.sin(angle) * this.config.height * 0.32,
+      x: spot.x, y: spot.y,
       score: 0, alive: true, color: PLAYER_COLORS[i % PLAYER_COLORS.length],
     };
     this.state.players.push(p);
@@ -229,10 +231,12 @@ export class GameMatch {
     if (this.state.players.length < 2) throw new Error('Need at least 2 seats filled.');
     this.state.phase = 'playing';
     this.state.orbs = Array.from({ length: this.config.template === 'dodge' ? Math.min(3, this.config.orbCount) : this.config.orbCount }, (_, i) => this.spawnOrb(i));
-    this.state.hazards = Array.from({ length: this.config.hazardCount }, (_, i) => ({
-      id: i, x: this.rand(40, this.config.width - 40), y: this.rand(40, this.config.height - 40),
-      vx: this.rand(-2.4, 2.4) || 1.4, vy: this.rand(-2.4, 2.4) || -1.2,
-    }));
+    this.state.hazards = Array.from({ length: this.config.hazardCount }, (_, i) => {
+      const spot = this.freeSpot(this.rand(40, this.config.width - 40),
+        this.rand(40, this.config.height - 40));
+      return { id: i, x: spot.x, y: spot.y,
+        vx: this.rand(-2.4, 2.4) || 1.4, vy: this.rand(-2.4, 2.4) || -1.2 };
+    });
     this.emit([], { tick: 0, kind: 'start', detail: `${this.config.template} match started in ${THEMES[this.config.theme].label}` });
   }
   /** Rematch: same seats/config, scores/tick/events reset to lobby. */
@@ -248,8 +252,10 @@ export class GameMatch {
     this.rng = mulberry(this.config.seed + ++this.eventSeq);
     this.state.players.forEach((p, i) => {
       const angle = (i / this.config.seats) * Math.PI * 2;
-      p.x = this.config.width / 2 + Math.cos(angle) * this.config.width * 0.32;
-      p.y = this.config.height / 2 + Math.sin(angle) * this.config.height * 0.32;
+      const spot = this.freeSpot(
+        this.config.width / 2 + Math.cos(angle) * this.config.width * 0.32,
+        this.config.height / 2 + Math.sin(angle) * this.config.height * 0.32);
+      p.x = spot.x; p.y = spot.y;
       p.score = 0; p.alive = true;
     });
   }
@@ -260,7 +266,31 @@ export class GameMatch {
     this.inputs.set(id, { dx: clamp(dx / len, -1, 1), dy: clamp(dy / len, -1, 1) });
   }
   private rand(lo: number, hi: number) { return lo + this.rng() * (hi - lo); }
-  private spawnOrb(id: number): Orb { return { id, x: this.rand(28, this.config.width - 28), y: this.rand(28, this.config.height - 28) }; }
+  private spawnOrb(id: number): Orb {
+    const spot = this.freeSpot(this.rand(28, this.config.width - 28),
+      this.rand(28, this.config.height - 28));
+    return { id, x: spot.x, y: spot.y };
+  }
+  /** Nearest unblocked spot to (x, y): deterministic ring search, then
+   *  a grid scan, so spawns/respawns never land inside a wall (where
+   *  the movement check would trap the player). If walls cover the
+   *  whole arena the clamped point is returned as-is. */
+  private freeSpot(x: number, y: number): { x: number; y: number } {
+    const cx = clamp(x, 14, this.config.width - 14);
+    const cy = clamp(y, 14, this.config.height - 14);
+    if (!this.blocked(cx, cy)) return { x: cx, y: cy };
+    for (let r = 16; r <= Math.max(this.config.width, this.config.height); r += 16) {
+      for (let a = 0; a < 16; a++) {
+        const nx = clamp(cx + Math.cos(a / 16 * Math.PI * 2) * r, 14, this.config.width - 14);
+        const ny = clamp(cy + Math.sin(a / 16 * Math.PI * 2) * r, 14, this.config.height - 14);
+        if (!this.blocked(nx, ny)) return { x: nx, y: ny };
+      }
+    }
+    for (let gy = 14; gy <= this.config.height - 14; gy += 14)
+      for (let gx = 14; gx <= this.config.width - 14; gx += 14)
+        if (!this.blocked(gx, gy)) return { x: gx, y: gy };
+    return { x: cx, y: cy };
+  }
   private blocked(x: number, y: number) {
     return this.config.walls.some(w => x > w.x - 12 && x < w.x + w.w + 12 && y > w.y - 12 && y < w.y + w.h + 12);
   }
@@ -327,7 +357,10 @@ export class GameMatch {
           const speedOf = (p: PlayerState) => p.bot ? 1
             : Math.hypot(this.inputs.get(p.id)?.dx ?? 0, this.inputs.get(p.id)?.dy ?? 0);
           const [winner, loser] = speedOf(a) >= speedOf(b) ? [a, b] : [b, a];
-          winner.score++; loser.x = this.rand(40, this.config.width - 40); loser.y = this.rand(40, this.config.height - 40);
+          winner.score++;
+          const spot = this.freeSpot(this.rand(40, this.config.width - 40),
+            this.rand(40, this.config.height - 40));
+          loser.x = spot.x; loser.y = spot.y;
           this.emit(fresh, { tick: s.tick, kind: 'tag', playerId: winner.id, detail: `${winner.name} tagged ${loser.name} (${winner.score})` });
         }
       }
@@ -381,23 +414,78 @@ export function makeJoinCode(rng?: () => number): string {
 /** LAN-only address check for the panel: ws:// on the game port to a
  *  private/loopback/link-local host. CSP can only scope the port, so
  *  this runtime check is what keeps the panel off the public internet. */
+function privateV4(octets: number[]): boolean {
+  if (octets.length !== 4 || octets.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = octets;
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
+/** Parse an IPv6 literal into its 8 hextets, or null if it is not one.
+ *  Handles '::' compression and an embedded dotted-quad tail; rejects
+ *  zone ids and anything non-hex, so a DNS name can never slip through
+ *  a prefix test (fc-example.invalid is a name, not fc00::/7). */
+function parseV6(host: string): number[] | null {
+  if (!host.includes(':') || host.includes('%')) return null;
+  let rest = host;
+  let tail: number[] = [];
+  if (rest.includes('.')) {
+    const at = rest.lastIndexOf(':');
+    const quad = rest.slice(at + 1).split('.');
+    if (quad.length !== 4 || quad.some(p => !/^(0|[1-9]\d*)$/.test(p))) return null;
+    const octets = quad.map(Number);
+    if (octets.some(n => n > 255)) return null;
+    tail = [(octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]];
+    rest = rest.slice(0, at);
+    if (rest.endsWith(':')) rest += ':'; // '::ffff:1.2.3.4' keeps its '::'
+  }
+  const halves = rest.split('::');
+  if (halves.length > 2) return null;
+  const parseSide = (side: string): number[] | null => {
+    if (side === '') return [];
+    const parts = side.split(':');
+    if (parts.some(p => !/^[0-9a-f]{1,4}$/.test(p))) return null;
+    return parts.map(p => parseInt(p, 16));
+  };
+  const head = parseSide(halves[0]);
+  const last = halves.length === 2 ? parseSide(halves[1]) : [];
+  if (head === null || last === null) return null;
+  const known = head.length + last.length + tail.length;
+  if (halves.length === 1) return known === 8 ? [...head, ...tail] : null;
+  if (known > 7) return null; // '::' must stand for at least one zero group
+  return [...head, ...Array(8 - known).fill(0), ...last, ...tail];
+}
+
+/** Strict private/LAN host check shared by the panel URL gate and the
+ *  LAN server's Origin gate. Only a parsed private/loopback/link-local
+ *  IP literal passes, plus the exact name 'localhost'. Every other DNS
+ *  name is denied — including '.local' mDNS names and lookalikes such
+ *  as fc-example.invalid / fe8-example.invalid — because a name can
+ *  resolve anywhere. Bracketed IPv6 literals ([fd00::1], [::1]) are
+ *  unwrapped and parsed, not prefix-matched. */
+export function isPrivateLanHost(hostname: string): boolean {
+  let host = hostname.toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  if (host === 'localhost') return true;
+  const v4 = host.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+  if (v4) return privateV4(v4.slice(1).map(Number));
+  const v6 = parseV6(host);
+  if (!v6) return false;
+  if (v6.every((g, i) => g === (i === 7 ? 1 : 0))) return true; // ::1
+  if ((v6[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+  if ((v6[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  // IPv4-mapped ::ffff:a.b.c.d inherits the embedded address's verdict.
+  if (v6.slice(0, 5).every(g => g === 0) && v6[5] === 0xffff) {
+    return privateV4([v6[6] >> 8, v6[6] & 255, v6[7] >> 8, v6[7] & 255]);
+  }
+  return false;
+}
+
 export function isPrivateLanGameUrl(url: string): boolean {
   let u: URL;
   try { u = new URL(url); } catch { return false; }
   if (u.protocol !== 'ws:' || u.port !== '8787' || u.username || u.password) return false;
-  const host = u.hostname.toLowerCase();
-  if (host === 'localhost' || host.endsWith('.local')) return true;
-  const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if ([a, b, Number(v4[3]), Number(v4[4])].some(n => n > 255)) return false;
-    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 169 && b === 254);
-  }
-  const v6 = host.replace(/^\[|\]$/g, '');
-  return v6 === '::1' || v6.startsWith('fe8') || v6.startsWith('fe9')
-    || v6.startsWith('fea') || v6.startsWith('feb')
-    || v6.startsWith('fc') || v6.startsWith('fd');
+  return isPrivateLanHost(u.hostname);
 }
 
 // --- Leaderboard (local, persistent via the panel's storage) ---
@@ -491,7 +579,8 @@ export function validateReceipt(raw: unknown): MatchReceipt | null {
     finishedAt: typeof r.finishedAt === 'string' ? r.finishedAt.slice(0, 40) : '',
   };
 }
-export const receiptKey = (r: MatchReceipt) => `${r.code}|${r.stateHash}|${r.ticks}|${r.winner}`;
+export const receiptKey = (r: MatchReceipt) =>
+  `${r.code}|${r.stateHash}|${r.ticks}|${r.winner}|${r.finishedAt}`;
 
 /** Bounded replay recording: thin frames instead of growing forever. */
 export function pushFrame(frames: GameState[], frame: GameState): void {

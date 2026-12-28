@@ -19,7 +19,9 @@ import {createScreenContextPanel} from './screen-context-panel';
 import {createComputerUsePanel} from './computer-use-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {createOfferConnectorPanel} from './offer-connector-panel';
+import {createDesignReviewPanel} from './design-review-panel';
 import {createSelfHostPanel} from './self-host-panel';
+import {createMeetingCopilotPanel} from './meeting-copilot-panel';
 import {createBackgroundAgentPanel} from './background-agent-panel';
 import {createModel3dPanel} from './model3d-panel';
 import {createGameArenaPanel} from './game-arena-panel';
@@ -729,7 +731,9 @@ export function createDashboard(a:Adapter){
     createComputerUsePanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
     createOfferConnectorPanel((md)=>a.capture(md),a.notify),
+    createDesignReviewPanel((md)=>a.capture(md),a.notify),
     createSelfHostPanel((md)=>a.capture(md),a.notify),
+    createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
     createBackgroundAgentPanel(a.notify),
     createModel3dPanel(),
     createGameArenaPanel((md)=>a.capture(md),a.notify),
