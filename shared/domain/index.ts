@@ -16,3 +16,4 @@ export * as syllabusDeadlines from './syllabus-deadlines';
 export * as screenGuide from './screen-guide';
 export * as portableKit from './portable-ai-kit';
 export * as drivingGate from './driving-gate';
+export * as phoneBrain from './phone-brain';
