@@ -137,11 +137,12 @@ export async function cancelReminder(idOrQuery: string): Promise<boolean> {
   try {
     if (hasTauri() && typeof Bridge.kevoScheduleCancelReminder === 'function') {
       const res = await Bridge.kevoScheduleCancelReminder(idOrQuery);
+      if (!res) return false; // native store refused: cache stays, nothing deleted
       localReminders = localReminders.filter(
         (r) => r.id !== idOrQuery && !r.message.toLowerCase().includes(target)
       );
       persistLocalStore();
-      return Boolean(res);
+      return true;
     }
   } catch {
     /* fallback to localReminders */
@@ -209,9 +210,10 @@ export async function clearReminders(): Promise<boolean> {
   try {
     if (hasTauri() && typeof Bridge.kevoScheduleClearReminders === 'function') {
       const res = await Bridge.kevoScheduleClearReminders();
+      if (!res) return false;
       localReminders = [];
       persistLocalStore();
-      return Boolean(res);
+      return true;
     }
   } catch {
     /* fallback to localReminders */

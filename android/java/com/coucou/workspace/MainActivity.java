@@ -116,7 +116,81 @@ public class MainActivity extends Activity {
     if(!quickReady||pendingCapture==null||closing)return;
     Intent intent=pendingCapture;pendingCapture=null;String action=intent.getAction();
     if("com.coucou.QUICK_NOTE".equals(action))web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture()",null);
-    else if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(intent.getType())){String shared=intent.getStringExtra(Intent.EXTRA_TEXT);if(shared!=null)web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture("+JSONObject.quote(shared.substring(0,Math.min(shared.length(),10000)))+")",null);}
+    else if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(intent.getType())&&intent.getParcelableExtra(Intent.EXTRA_STREAM)==null){String shared=intent.getStringExtra(Intent.EXTRA_TEXT);if(shared!=null)web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture("+JSONObject.quote(shared.substring(0,Math.min(shared.length(),10000)))+")",null);}
+    else if(Intent.ACTION_SEND_MULTIPLE.equals(action)){
+      java.util.ArrayList<Uri> uris=intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+      if(uris!=null)for(Uri uri:uris)if(uri!=null)deliverSharedDocument(uri,intent.getType());
+    }
+    else if(Intent.ACTION_SEND.equals(action)||Intent.ACTION_VIEW.equals(action)){
+      Uri uri=Intent.ACTION_VIEW.equals(action)?intent.getData():(Uri)intent.getParcelableExtra(Intent.EXTRA_STREAM);
+      if(uri!=null)deliverSharedDocument(uri,intent.getType());
+    }
+  }
+  // Shared/opened document: read it here (20 MB cap for the base64 bridge),
+  // hand name + bytes to the page, which parses it locally. The content
+  // URI grant is used only for this read.
+  // Extension for a shared file whose display name has none, from the
+  // intent/resolver MIME type (file managers often serve books as
+  // octet-stream or text/xml with extensionless names).
+  private String extensionForMime(String mime){
+    if(mime==null)return "";
+    switch(mime.toLowerCase(Locale.ROOT)){
+      case "application/pdf":return ".pdf";
+      case "application/epub+zip":return ".epub";
+      case "application/x-mobipocket-ebook":return ".mobi";
+      case "application/vnd.amazon.ebook":return ".azw3";
+      case "application/rtf":case "text/rtf":return ".rtf";
+      case "application/x-fictionbook+xml":case "text/xml":case "application/xml":return ".fb2";
+      case "text/plain":return ".txt";
+      case "text/markdown":return ".md";
+      case "text/html":return ".html";
+      case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":return ".docx";
+      case "application/vnd.oasis.opendocument.text":return ".odt";
+      case "application/vnd.comicbook+zip":return ".cbz";
+      case "image/vnd.djvu":return ".djvu";
+      case "application/zip":return ".zip";
+      case "audio/mp4":return ".m4a";
+      case "audio/mpeg":return ".mp3";
+      case "audio/ogg":return ".ogg";
+      case "audio/opus":return ".opus";
+      case "audio/wav":case "audio/x-wav":return ".wav";
+      case "audio/flac":return ".flac";
+      case "image/jpeg":return ".jpg";
+      case "image/png":return ".png";
+      case "image/webp":return ".webp";
+      default:return "";
+    }
+  }
+  private void deliverSharedDocument(Uri uri,String intentMime){
+    vaultWorker.execute(()->{
+      try{
+        String name="document";
+        try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+          if(cursor!=null&&cursor.moveToFirst()){String found=cursor.getString(0);if(found!=null&&!found.isEmpty())name=found;}
+        }catch(Exception ignored){}
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(InputStream in=getContentResolver().openInputStream(uri)){
+          if(in==null)throw new IOException("unreadable");
+          byte[] buffer=new byte[65536];int read;
+          while((read=in.read(buffer))!=-1){out.write(buffer,0,read);if(out.size()>20*1024*1024)throw new IOException("too large");}
+        }
+        String base64=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+        String safeName=name;
+        if(!safeName.contains(".")){
+          String mime=intentMime;
+          try{String resolved=getContentResolver().getType(uri);if(resolved!=null)mime=resolved;}catch(Exception ignored){}
+          safeName=safeName+extensionForMime(mime);
+        }
+        final String deliverName=safeName;
+        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSharedDocument && window.coucouSharedDocument("+JSONObject.quote(deliverName)+","+JSONObject.quote(base64)+")",null);});
+      }catch(Exception e){
+        if(e instanceof IOException&&"too large".equals(e.getMessage())){
+          notice("That shared file is over the 20 MB share limit. Open AnF and choose it from Documents instead (up to 50 MB, 200 MB for audio).");
+        }else{
+          notice("That shared document could not be read here. Open AnF and choose it from Documents instead.");
+        }
+      }
+    });
   }
   private static boolean allowedMusicHost(String host){
     if(host==null)return false;host=host.toLowerCase(Locale.ROOT);

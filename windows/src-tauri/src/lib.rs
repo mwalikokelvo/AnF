@@ -24,10 +24,12 @@ mod local_link;
 mod reader;
 mod workspace;
 mod book;
+mod document_formats;
 mod web_search;
 mod ocr_endpoint;
 mod safe_fetch;
 mod reading_feeds;
+mod browser_privacy;
 mod koreader_sync;
 mod subsonic;
 mod workspace_commands;
@@ -41,6 +43,7 @@ pub mod kevo_approval;
 mod kevo_float;
 mod kevo_hud;
 mod kevo_system;
+mod debloat;
 mod kevo_ears;
 pub mod kevo_autotest;
 pub mod kevo_memory;
@@ -523,6 +526,7 @@ pub fn run() {
             music_native::music_available,music_native::music_open,music_native::music_hide,music_native::music_pause,music_native::music_control,
             safe_fetch::command::safe_fetch_text,safe_fetch::command::safe_fetch_audio,safe_fetch::command::safe_fetch_image,safe_fetch::command::safe_fetch_document,safe_fetch::command::radio_stream,safe_fetch::command::radio_stream_stop,
             reading_feeds::reading_feed_add,reading_feeds::reading_feed_list,reading_feeds::reading_feed_remove,reading_feeds::reading_feed_fetch,
+            browser_privacy::browser_privacy_scan,browser_privacy::browser_privacy_apply,browser_privacy::browser_privacy_undo,browser_privacy::browser_privacy_open,
             koreader_sync::koreader_sync_request,
             subsonic::subsonic_search,subsonic::subsonic_stream,subsonic::subsonic_test,
             boot,
@@ -616,6 +620,12 @@ pub fn run() {
             kevo_system::diagnostics,
             kevo_system::open_installed_app,
             kevo_system::kevo_hardware_profile,
+            debloat::debloat_read,
+            debloat::debloat_write,
+            debloat::debloat_apps,
+            debloat::debloat_remove_app,
+            debloat::debloat_restart_explorer,
+            debloat::debloat_restore_point,
             kevo_ears::kevo_ears_start,
             kevo_ears::kevo_ears_stop,
             kevo_ears::kevo_ears_mute,
