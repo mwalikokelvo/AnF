@@ -24,6 +24,7 @@ mod local_link;
 mod reader;
 mod workspace;
 mod book;
+mod document_formats;
 mod web_search;
 mod ocr_endpoint;
 mod safe_fetch;

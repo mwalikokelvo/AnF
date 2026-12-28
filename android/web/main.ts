@@ -31,7 +31,8 @@ import '../../windows/src/workspace/anf-glass.css';
 import {sectionIcon,wordmark} from '../../windows/src/workspace/anf-brand';
 import {h} from '../../windows/src/views/dom';
 import {createWritingEditor,renderWriting} from '../../windows/src/workspace/writing';
-import {readDocument} from './documents';
+import {readDocumentReceipt} from './documents';
+import {receiptLine} from '../../shared/domain/document-intake';
 import {paginatedResponse} from '../../windows/src/workspace/response-pages';
 import {followups,needsClarification,documentQuestion} from '../../windows/src/workspace/followups';
 import {restoreInPlace,mergeReply,type Project} from './project-data';
@@ -88,8 +89,55 @@ function paintModes(){for(const b of modeRail.querySelectorAll('button'))b.setAt
 function show(id:string){const leavingHome=active==='home'&&id!=='home';if(active==='audio'&&id!=='audio')audioStudio.clearLectureCard();const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
 function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';nav.append(b);paintModes();}
 for(const id of ['read','ask','listen'] as const){const tab=h('button',{type:'button',role:'tab',text:modeLabels[id],'data-mode':id,'aria-selected':id==='read'?'true':'false'});tab.addEventListener('click',()=>show(id==='read'?'documents':id==='ask'?'chat':'music'));modeRail.append(tab);}
-const file=h('input',{type:'file',accept:'.pdf,.epub,.docx,.txt,.md,.csv,.json,.log','aria-label':'Choose a document'});
-file.addEventListener('change',()=>void run(async()=>{try{const selected=file.files?.[0];if(!selected)return;if(project.sources.length>=4)throw Error('Keep up to four documents per conversation.');notify('Reading '+selected.name+'…');const text=await readDocument(selected,notify);if(!text.trim())throw Error('No readable text found.');project.sources.push({name:selected.name,text});renderSources();await save();show('documents');notify('Document added. Read it here or use its text in Writing.');}finally{file.value='';}}));
+const documentMedia=h('div',{'aria-label':'Document preview or audio player'});
+let documentMediaUrl='';
+const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.azw3,.azw,.prc,.txt,.epub,.rtf,.fb2,.docx,.odt,.html,.htm,.md,.markdown,.cbz,.djvu,.zip,.m4b,.mp3,.m4a,.ogg,.opus,.wav,.flac,.jpg,.jpeg,.png,.webp,.csv,.json,.log','aria-label':'Choose books, documents, archives, audio or images'});
+async function addDocumentFiles(chosen:File[]){
+  // Queue with per-file receipts: one bad file or the four-source cap
+  // never blocks the rest, and every file reports its own outcome.
+  const outcomes:string[]=[];
+  for(const selected of chosen){
+    try{
+      if(project.sources.length>=4)throw Error('Keep up to four documents per conversation. Remove one, then choose it again.');
+      notify('Reading '+selected.name+' locally…');
+      const doc=await readDocumentReceipt(selected,notify);
+      if(project.sources.some(s=>s.hash===doc.contentHash)){
+        outcomes.push(selected.name+': already in your library — not added twice.');
+        continue;
+      }
+      project.sources.push({name:selected.name,title:doc.title,authors:doc.authors,chapters:doc.chapters.map(c=>c.title),hash:doc.contentHash,text:doc.text});
+      // Wire the parsed preview/player instead of discarding them:
+      // image/CBZ first page, or an audio player for the picked file.
+      if(documentMediaUrl)URL.revokeObjectURL(documentMediaUrl);
+      documentMediaUrl='';
+      if(doc.preview){
+        documentMediaUrl=URL.createObjectURL(new Blob([doc.preview.bytes as BlobPart],{type:doc.preview.mime}));
+        const img=h('img',{alt:'Preview of '+doc.title,src:documentMediaUrl}) as HTMLImageElement;
+        img.style.maxWidth='100%';
+        documentMedia.replaceChildren(h('p',{class:'muted',text:receiptLine(doc)}),img);
+      }else if(doc.kind==='audio'){
+        documentMediaUrl=URL.createObjectURL(selected);
+        const player=h('audio',{controls:'true',preload:'metadata','aria-label':'Play '+doc.title,src:documentMediaUrl});
+        documentMedia.replaceChildren(h('p',{class:'muted',text:receiptLine(doc)}),player);
+      }
+      renderSources();await save();show('documents');
+      outcomes.push(receiptLine(doc));
+    }catch(err){
+      outcomes.push(selected.name+': '+String(err).replace(/^Error: /,''));
+    }
+  }
+  if(outcomes.length)notify(outcomes.join('\n'));
+}
+file.addEventListener('change',()=>void run(async()=>{try{await addDocumentFiles(Array.from(file.files??[]));}finally{file.value='';}}));
+// Share / open-with: the native side hands over name + base64 (size-capped
+// there); parsing still happens here, on-device.
+(window as unknown as {coucouSharedDocument:(name:string,base64:string)=>void}).coucouSharedDocument=(name,base64)=>{
+  void run(async()=>{
+    const binary=atob(base64);const bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    await addDocumentFiles([new File([bytes],name)]);
+  });
+};
 function exportText(name:string,text:string,mime:string){if(new TextEncoder().encode(text).length>16_000_000){notify('This export exceeds 16 MB. Export smaller conversations separately.');return;}if(native){native.export(name,text,mime);return;}const url=URL.createObjectURL(new Blob([text],{type:mime}));const a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 const contextScope=h('select',{'aria-label':'AI context'},...[["loaded","Loaded documents"],["document","First document"],["draft","Active draft"],["none","General - no saved context"]].map(([value,text])=>h('option',{value,text})));
 const responseLength=h('select',{'aria-label':'Requested response length'},h('option',{value:'standard',text:'Standard response'}),h('option',{value:'long',text:'Aim for 1,700 words per part'}));
@@ -207,7 +255,7 @@ const startHereBtn=(label:string,view:string,cls='')=>{const b=button(label,()=>
 const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to Kevo, chat offline with the phone brain, or connect your PC. The phone brain answers on this device once its model is downloaded in Chat; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to Kevo','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat answers offline with the downloaded phone model, or through your paired PC. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
 section('home','Home',coreJourney,homeWake.root,dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
 section('companion','Desk',deskCompanion.root,deskWake.root);
-section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'PDF · EPUB · Word · Text. Up to four documents, 50 MB each; 600 PDF pages and 2 MB of extracted text. Protected books and scanned PDFs are not supported in this edition.'}),file,libraryControls(sourceList),sourceList,webResearch);
+section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'Books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives, audio and images. Up to four sources, 50 MB each (200 MB audio); 600 PDF pages and 2 MB of extracted text. DRM-protected books and scanned PDFs are refused honestly in this edition; image receipts show a preview with metadata (no OCR here), audio receipts are metadata/chapters with a player (no transcript yet), and DjVu reads only a plain text layer — compressed-text DjVu gets a metadata-only receipt.'}),file,documentMedia,libraryControls(sourceList),sourceList,webResearch);
 let nativeMedia:ReturnType<typeof nativeMediaPanel>|undefined;
 let nativeMusic:ReturnType<typeof createNativeMusicPlayer>|undefined;
 const musicHub=createMusicHub({notify,beforePlay:async()=>{audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();}});
