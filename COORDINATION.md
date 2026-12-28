@@ -3482,3 +3482,11 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only.
 - Real example/taste: short reply "It is December, sir."
 
+
+### Spoken whether the music queue is empty
+- Outcome: Replies yes or no based on the existing upcoming tracks count.
+- Pass/fail: Zero upcoming reports empty; one or more reports not empty; missing context mentions Music Hub; no write.
+- Research: Existing getUpcoming; common queue status. Local only. Spotify/Alexa patterns.
+- Interview: none — read-only.
+- Real example/taste: short reply "The queue is empty, sir."
+
