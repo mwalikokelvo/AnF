@@ -28,6 +28,7 @@ mod web_search;
 mod ocr_endpoint;
 mod safe_fetch;
 mod reading_feeds;
+mod browser_privacy;
 mod koreader_sync;
 mod subsonic;
 mod workspace_commands;
@@ -523,6 +524,7 @@ pub fn run() {
             music_native::music_available,music_native::music_open,music_native::music_hide,music_native::music_pause,music_native::music_control,
             safe_fetch::command::safe_fetch_text,safe_fetch::command::safe_fetch_audio,safe_fetch::command::safe_fetch_image,safe_fetch::command::safe_fetch_document,safe_fetch::command::radio_stream,safe_fetch::command::radio_stream_stop,
             reading_feeds::reading_feed_add,reading_feeds::reading_feed_list,reading_feeds::reading_feed_remove,reading_feeds::reading_feed_fetch,
+            browser_privacy::browser_privacy_scan,browser_privacy::browser_privacy_apply,browser_privacy::browser_privacy_undo,browser_privacy::browser_privacy_open,
             koreader_sync::koreader_sync_request,
             subsonic::subsonic_search,subsonic::subsonic_stream,subsonic::subsonic_test,
             boot,
