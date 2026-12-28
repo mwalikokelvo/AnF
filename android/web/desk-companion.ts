@@ -10,6 +10,7 @@
  */
 
 import { h } from '../../windows/src/views/dom';
+import { pickLocalWebVoice, speakSentence } from './phone-brain';
 
 function getNativeAndroid(): any {
   if (typeof window !== 'undefined' && (window as any).AnFAndroid) return (window as any).AnFAndroid;
@@ -40,7 +41,7 @@ export interface DeskCompanionOptions {
 
 const STATE_MESSAGES: Record<DeskCompanionState, string> = {
   off: 'Kevo is offline',
-  idle: 'Say “Kevo” or hold to talk',
+  idle: 'Hold to talk',
   listening: 'Listening…',
   thinking: 'Thinking…',
   speaking: 'Speaking…',
@@ -55,6 +56,7 @@ export class DeskCompanionView {
   private activeApproval: DeskCompanionApprovalRequest | null = null;
   private approvalTimeoutTimer?: ReturnType<typeof setTimeout>;
   private speakLocalTimer?: ReturnType<typeof setTimeout>;
+  private cancelHold?: () => void;
 
   private readonly orbEl: HTMLElement;
   private readonly coreEl: HTMLElement;
@@ -104,7 +106,7 @@ export class DeskCompanionView {
       type: 'button',
       class: 'desk-exit-btn',
       text: '✕ Workspace',
-      onclick: () => this.options.onExit?.(),
+      onclick: () => { this.cancelHold?.(); this.options.onExit?.(); },
     });
 
     // ── Hold-to-Talk Button
@@ -162,31 +164,59 @@ export class DeskCompanionView {
 
   private attachHoldListeners(): void {
     let pressed = false;
-    // Real speech recognition when the WebView provides it; otherwise the
-    // honest unavailable notice below. A command is never invented.
     let recognition: any = null;
     let transcript = '';
     let settled = true;
     let ended = true;
-    // Each press is a generation: a late result/timer from a previous
-    // press must never settle or speak for the current one.
     let generation = 0;
+    let contact: number | 'mouse' | null = null;
     let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+    let holdTimer: ReturnType<typeof setTimeout> | undefined;
 
+    const clearTimers = () => {
+      if (releaseTimer !== undefined) clearTimeout(releaseTimer);
+      if (holdTimer !== undefined) clearTimeout(holdTimer);
+      releaseTimer = holdTimer = undefined;
+    };
+    const resetButton = () => {
+      this.holdBtn.classList.remove('active');
+      this.holdBtn.textContent = '🎙 Hold to talk';
+    };
+    const abortRecognition = () => {
+      const active = recognition;
+      recognition = null;
+      try { active?.abort(); } catch {}
+    };
     const unavailable = () => {
       const msg = 'Voice input is not available in this build yet — type in Chat instead.';
       this.setState('idle');
       this.statusLineEl.textContent = msg;
       this.options.notify?.(msg);
     };
+    const cancel = () => {
+      if (settled) return;
+      // Fence callbacks before abort: some recognizers report end immediately.
+      generation++;
+      settled = true;
+      pressed = false;
+      ended = true;
+      contact = null;
+      transcript = '';
+      clearTimers();
+      abortRecognition();
+      resetButton();
+      this.setState('idle');
+    };
+    this.cancelHold = cancel;
 
     const finish = (gen: number) => {
-      if (gen !== generation || settled) return;
+      if (gen !== generation || settled || !ended) return;
       settled = true;
-      if (releaseTimer !== undefined) { clearTimeout(releaseTimer); releaseTimer = undefined; }
-      recognition = null;
+      clearTimers();
       const heard = transcript.trim();
       transcript = '';
+      // Even a recognizer that never reports onend must not stay armed.
+      abortRecognition();
       if (heard) {
         this.options.onHoldToTalkEnd?.(heard);
       } else {
@@ -195,80 +225,105 @@ export class DeskCompanionView {
       }
     };
 
-    const start = (e: Event) => {
-      e.preventDefault();
-      if (pressed) return;
+    const start = (id: number | 'mouse') => {
+      if (document.hidden || pressed) return;
+      cancel(); // invalidate any still-settling previous hold
       pressed = true;
+      contact = id;
       ended = false;
       generation++;
       const gen = generation;
-      if (releaseTimer !== undefined) { clearTimeout(releaseTimer); releaseTimer = undefined; }
-      if (recognition) { try { recognition.abort?.(); } catch {} recognition = null; }
       transcript = '';
       settled = false;
       this.holdBtn.classList.add('active');
       this.holdBtn.textContent = 'Listening… (Release to send)';
+      // Maximum hold is a cancellation, never an implicit release.
+      holdTimer = setTimeout(() => { if (gen === generation) cancel(); }, 30000);
       try { getNativeAndroid()?.haptic?.(); } catch {}
       this.options.onHoldToTalkStart?.();
       const Recognition = typeof window !== 'undefined'
         ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
         : undefined;
-      if (!Recognition) {
-        recognition = null;
-        return;
-      }
+      if (!Recognition) return;
       try {
         recognition = new Recognition();
-        // Local recognition only: microphone audio must never go to a
-        // recognition service the owner did not configure. Builds without
-        // on-device recognition get the honest unavailable notice instead.
         if (!('processLocally' in recognition)) { recognition = null; return; }
         recognition.processLocally = true;
+        if (recognition.processLocally !== true) { recognition = null; return; }
         recognition.interimResults = false;
         recognition.continuous = false;
         recognition.lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
         recognition.onresult = (event: any) => {
+          if (gen !== generation || settled) return;
           const results = event?.results;
           const last = results?.[results.length - 1];
           const text = last?.[0]?.transcript;
-          if (gen !== generation) return;
-          if (typeof text === 'string' && text.trim()) transcript = text.trim();
+          if (last?.isFinal !== false && typeof text === 'string' && text.trim()) transcript = text.trim();
           if (ended) finish(gen);
         };
-        recognition.onerror = () => { if (ended) finish(gen); };
-        recognition.onend = () => { if (ended) finish(gen); };
+        recognition.onerror = () => {
+          if (gen !== generation || settled) return;
+          cancel();
+          unavailable();
+        };
+        recognition.onend = () => {
+          if (gen !== generation || settled) return;
+          recognition = null;
+          if (ended) finish(gen);
+        };
         recognition.start();
       } catch {
-        recognition = null;
+        abortRecognition();
       }
     };
 
-    const end = (e: Event) => {
-      e.preventDefault();
+    const release = () => {
       if (!pressed) return;
       pressed = false;
+      contact = null;
       ended = true;
       const gen = generation;
-      this.holdBtn.classList.remove('active');
-      this.holdBtn.textContent = '🎙 Hold to talk';
+      if (holdTimer !== undefined) { clearTimeout(holdTimer); holdTimer = undefined; }
+      resetButton();
       try { getNativeAndroid()?.haptic?.(); } catch {}
-      if (!recognition) {
-        finish(gen);
-        return;
-      }
-      try { recognition.stop(); } catch { finish(gen); return; }
-      // Recognition that never reports back must not hang the button or
-      // invent a command: after a short wait, finish with what was heard
-      // (possibly nothing, which reads as the honest unavailable notice).
+      if (!recognition) { finish(gen); return; }
+      // Install the timer before stop(), which can synchronously report a result.
       releaseTimer = setTimeout(() => finish(gen), 1500);
+      try { recognition.stop(); } catch { finish(gen); }
+    };
+    const inside = (x: number, y: number) => {
+      const rect = this.holdBtn.getBoundingClientRect();
+      return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
     };
 
-    this.holdBtn.addEventListener('touchstart', start, { passive: false });
-    this.holdBtn.addEventListener('touchend', end, { passive: false });
-    this.holdBtn.addEventListener('touchcancel', end, { passive: false });
-    this.holdBtn.addEventListener('mousedown', start);
-    this.holdBtn.addEventListener('mouseup', end);
-    this.holdBtn.addEventListener('mouseleave', end);
+    this.holdBtn.addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (e.touches.length !== 1) { cancel(); return; }
+      start(e.changedTouches[0].identifier);
+    }, { passive: false });
+    const touchContact = (e: TouchEvent) => Array.from(e.changedTouches).find(t => t.identifier === contact);
+    this.holdBtn.addEventListener('touchmove', e => {
+      const t = touchContact(e);
+      if (pressed && (e.touches.length !== 1 || (t && !inside(t.clientX, t.clientY)))) cancel();
+    });
+    this.holdBtn.addEventListener('touchend', e => {
+      e.preventDefault();
+      const t = touchContact(e);
+      if (!t) return;
+      if (e.touches.length === 0 && inside(t.clientX, t.clientY)) release(); else cancel();
+    }, { passive: false });
+    this.holdBtn.addEventListener('touchcancel', cancel);
+    // A second touch may target another element; observe it before bubbling.
+    // Do not prevent scrolling or other browser gestures outside an active hold.
+    document.addEventListener('touchstart', e => {
+      if (pressed && e.touches.length !== 1) cancel();
+    }, { capture: true, passive: true });
+    this.holdBtn.addEventListener('mousedown', e => { if (e.button === 0) { e.preventDefault(); start('mouse'); } });
+    this.holdBtn.addEventListener('mouseup', e => { if (contact === 'mouse' && e.button === 0) release(); });
+    this.holdBtn.addEventListener('mouseleave', () => { if (contact === 'mouse') cancel(); });
+    window.addEventListener('blur', cancel);
+    window.addEventListener('pagehide', cancel);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
   }
 
   /** Update Kevo state (idle, listening, thinking, speaking, alert, off) */
@@ -371,61 +426,59 @@ export class DeskCompanionView {
     try { getNativeAndroid()?.haptic?.(); } catch {}
   }
 
-  /** Speak using Android native speech or Web Speech API in standalone mode */
+  /**
+   * Speak a fast-path reply only on a verified local voice, and show
+   * Speaking only when speech was actually queued. Native: speakSentence
+   * (installed non-network voice or refusal). Preview: a Web Speech voice
+   * reported as a local service. Otherwise the reply stays text-only —
+   * never the default/network voice, never a fake Speaking state.
+   */
   speakLocal(text: string): void {
-    // A new utterance replaces the old one: drop its safety timer so it cannot fire mid-speech later.
     if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
-    this.setState('speaking', text);
-    this.setLevel(0.75);
-    const native = getNativeAndroid();
-    if (native?.speak) {
-      native.speak(text);
+    const refused = () => {
+      this.setState('idle', text + ' (Not read aloud: no verified offline voice is available.)');
+      this.setLevel(0);
+    };
+    const armIdleTimer = () => {
       this.speakLocalTimer = setTimeout(() => {
-        if (this.state === 'speaking') {
-          this.setState('idle');
-          this.setLevel(0);
-        }
+        if (this.state === 'speaking') { this.setState('idle'); this.setLevel(0); }
       }, Math.max(1200, text.length * 60));
-    } else if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis) {
+    };
+    if (getNativeAndroid()) {
+      const outcome = speakSentence(text);
+      if (!outcome.spoken) { refused(); return; }
+      this.setState('speaking', text);
+      this.setLevel(0.75);
+      armIdleTimer();
+      return;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis) {
+      let chosen = '';
+      try { chosen = localStorage.getItem('anf-reader-voice') || ''; } catch { /* preview */ }
+      const voice = pickLocalWebVoice(
+        window.speechSynthesis.getVoices?.(), chosen,
+        (typeof navigator !== 'undefined' && navigator.language) || '');
+      if (!voice) { refused(); return; }
       try {
         const u = new SpeechSynthesisUtterance(text);
-        u.onend = () => {
+        u.voice = voice as SpeechSynthesisVoice;
+        u.lang = voice.lang;
+        const done = () => {
           if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
-          if (this.state === 'speaking') {
-            this.setState('idle');
-            this.setLevel(0);
-          }
+          if (this.state === 'speaking') { this.setState('idle'); this.setLevel(0); }
         };
-        // Without this, an utterance that errors or wedges leaves the companion on "Speaking…" forever.
-        u.onerror = () => {
-          if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
-          if (this.state === 'speaking') {
-            this.setState('idle');
-            this.setLevel(0);
-          }
-        };
+        u.onend = done;
+        u.onerror = done;
+        this.setState('speaking', text);
+        this.setLevel(0.75);
         window.speechSynthesis.speak(u);
-        // Same safety reset as the native branch: a voice that never reports back still returns to idle.
-        // (Assigned after speak: an utterance that ends synchronously still arms it, and the callback
-        // only acts while still speaking, so it is a harmless no-op in that case.)
-        this.speakLocalTimer = setTimeout(() => {
-          if (this.state === 'speaking') {
-            this.setState('idle');
-            this.setLevel(0);
-          }
-        }, Math.max(1200, text.length * 60));
-      } catch {
-        this.setState('idle');
-        this.setLevel(0);
-      }
-    } else {
-      this.speakLocalTimer = setTimeout(() => {
-        if (this.state === 'speaking') {
-          this.setState('idle');
-          this.setLevel(0);
-        }
-      }, 1200);
+        // Safety reset if the voice never reports back; a synchronous end
+        // above already returned to idle, so this then no-ops.
+        if (this.state === 'speaking') armIdleTimer();
+      } catch { refused(); }
+      return;
     }
+    refused();
   }
 
   /** Stop speaking on local phone */
@@ -489,7 +542,7 @@ export function processLocalPhoneVoiceCommand(
   if (capture) {
     const text = capture[1].trim();
     actions?.captureNote?.(text);
-    return say(`Note captured: ${text}`, 'capture_note');
+    return say(`Capturing note: ${text}`, 'capture_note');
   }
 
   // Time and date only when actually asked — never as a fallback.

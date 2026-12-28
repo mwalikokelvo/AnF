@@ -88,13 +88,22 @@ class FakeEl {
 
 const g = globalThis as any;
 const origDocument = g.document;
+const origWindow = g.window;
 
-if (typeof g.document === 'undefined') {
-  g.document = {
+// Each test gets a fresh event target, matching the browser lifecycle
+// hooks registered by the real companion without retaining old listeners.
+beforeEach(() => {
+  g.document = Object.assign(new EventTarget(), {
+    hidden: false,
     createElement: (tag: string) => new FakeEl(tag),
     createTextNode: (text: string) => new FakeNode(text),
-  };
-}
+  });
+  g.window = new EventTarget();
+});
+afterEach(() => {
+  g.document = origDocument;
+  g.window = origWindow;
+});
 
 import { createDeskCompanionView, type DeskCompanionState, processLocalPhoneVoiceCommand } from '../../android/web/desk-companion';
 
@@ -361,7 +370,7 @@ describe('Kevo Phase 8 Step 8.5: Automated Verification & Desk Companion Test Su
 
     // Simulate mousedown
     const mousedownListeners = btn.listeners['mousedown'] ?? [];
-    for (const fn of mousedownListeners) fn({ preventDefault() {} });
+    for (const fn of mousedownListeners) fn({ button: 0, preventDefault() {} });
 
     assert.strictEqual(talkStarted, true);
     assert.strictEqual(btn.classList.contains('active'), true);
@@ -369,7 +378,7 @@ describe('Kevo Phase 8 Step 8.5: Automated Verification & Desk Companion Test Su
 
     // Simulate mouseup
     const mouseupListeners = btn.listeners['mouseup'] ?? [];
-    for (const fn of mouseupListeners) fn({ preventDefault() {} });
+    for (const fn of mouseupListeners) fn({ button: 0, preventDefault() {} });
 
     assert.strictEqual(talkEnded, true);
     assert.strictEqual(btn.classList.contains('active'), false);
@@ -403,17 +412,27 @@ describe('Kevo Phase 8: desk companion local speech recovers from a failed voice
       onerror: (() => void) | null = null;
       constructor(public text: string) {}
     };
-    g.window = {
+    g.window = Object.assign(new EventTarget(), {
       speechSynthesis: {
-        getVoices: () => [],
+        getVoices: () => (g as any).__deskVoices ?? [{ name: 'Local EN', voiceURI: 'local-en', lang: 'en-US', localService: true }],
         cancel: () => {},
         speak: (u: any) => { spoken.push(u); fire?.(u); },
       },
-    };
+    });
   });
   afterEach(() => {
     g.window = savedWindow;
     g.SpeechSynthesisUtterance = savedUtterance;
+    delete (g as any).__deskVoices;
+  });
+
+  it('no verified local voice: reply stays text-only, never fake Speaking', () => {
+    (g as any).__deskVoices = [{ name: 'Remote EN', voiceURI: 'remote-en', lang: 'en-US', localService: false }];
+    const companion = createDeskCompanionView();
+    companion.speakLocal('It is currently 7:00 AM.');
+    assert.strictEqual(companion.getState(), 'idle');
+    assert.strictEqual(companion.getLevel(), 0);
+    assert.equal(spoken.length, 0, 'remote/default voice must not speak private text');
   });
 
   it('an utterance error returns the companion to idle instead of sticking on Speaking…', async () => {

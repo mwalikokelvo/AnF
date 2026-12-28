@@ -1,6 +1,8 @@
 import {h} from '../views/dom';
+import {createOfflineJourneysPanel} from './offline-journeys-panel';
 import {
-  PILLARS, loadReadiness, planKit, renderKitText, saveReadiness, summarize,
+  PILLARS, loadReadiness, planHouseLibrary, planKit, renderHouseLibraryText,
+  renderKitText, saveReadiness, summarize,
   type PillarStatus, type ReadinessState,
 } from '../../../shared/domain/offline-readiness';
 import {WORKLOAD_PRESETS, renderWorkloadText} from '../../../shared/domain/free-host-fit';
@@ -67,18 +69,43 @@ export function createOfflineReadinessPanel() {
 
   const presetSelect = h('select', {'aria-label': 'Free-host workload'},
     ...Object.entries(WORKLOAD_PRESETS).map(([id,w])=>h('option',{value:id,text:w.label})));
-  const ramInput=h('input',{type:'number',min:'0',step:'0.25',value:'4','aria-label':'RAM needed GB'});
+  const hostRamInput=h('input',{type:'number',min:'0',step:'0.25',value:'4','aria-label':'RAM needed GB'});
   const diskInput=h('input',{type:'number',min:'0',step:'1',value:'20','aria-label':'Disk needed GB'});
   const cardInput=h('input',{type:'checkbox','aria-label':'Card acceptable'});cardInput.checked=true;
   const hostOut = h('pre', {class: 'free-host-fit-preview',style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
   const refreshHost = () => {
     const base=WORKLOAD_PRESETS[presetSelect.value]??WORKLOAD_PRESETS['mausbot-host'];
-    hostOut.textContent = renderWorkloadText({...base,ramGb:Number(ramInput.value)||0,diskGb:Number(diskInput.value)||0,cardOk:cardInput.checked});
+    hostOut.textContent = renderWorkloadText({...base,ramGb:Number(hostRamInput.value)||0,diskGb:Number(diskInput.value)||0,cardOk:cardInput.checked});
   };
-  const syncPreset=()=>{const w=WORKLOAD_PRESETS[presetSelect.value];if(w){ramInput.value=String(w.ramGb);diskInput.value=String(w.diskGb);cardInput.checked=w.cardOk;}refreshHost();};
+  const syncPreset=()=>{const w=WORKLOAD_PRESETS[presetSelect.value];if(w){hostRamInput.value=String(w.ramGb);diskInput.value=String(w.diskGb);cardInput.checked=w.cardOk;}refreshHost();};
   presetSelect.addEventListener('change',syncPreset);
-  for(const el of [ramInput,diskInput,cardInput])el.addEventListener('change',refreshHost);
+  for(const el of [hostRamInput,diskInput,cardInput])el.addEventListener('change',refreshHost);
   syncPreset();
+  // House library: size a separate home Wi-Fi serving Wikipedia, books,
+  // movies and a local AI against the drive and RAM actually owned.
+  const driveInput = h('input', {type: 'number', min: '0', step: '1', value: '465',
+    'aria-label': 'Library drive size in gigabytes'});
+  const ramInput = h('input', {type: 'number', min: '0', step: '0.1', value: '8',
+    'aria-label': 'Always-on computer RAM in gigabytes'});
+  const routerInput = h('input', {type: 'checkbox',
+    'aria-label': 'Spare router for a separate house-library Wi-Fi'});
+  const houseOut = h('p', {class: 'hint offline-house-library-plan', role: 'status'});
+  const houseInput = () => ({driveGb: Number(driveInput.value),
+    ramGb: Number(ramInput.value), separateRouter: routerInput.checked});
+  const refreshHouse = () => {
+    houseOut.textContent = planHouseLibrary(houseInput()).headline;
+  };
+  for (const el of [driveInput, ramInput, routerInput]) {
+    el.addEventListener('input', refreshHouse);
+  }
+  const housePreview = h('pre', {class: 'offline-house-library-preview', hidden: true,
+    style: 'white-space:pre-wrap;overflow-wrap:anywhere'});
+  const houseBtn = h('button', {type: 'button', text: 'Show house library plan',
+    onclick: () => {
+      housePreview.textContent = renderHouseLibraryText(houseInput());
+      housePreview.hidden = false;
+    }});
+  refreshHouse();
 
   refresh();
   return h('details', {class: 'offline-readiness-panel'},
@@ -93,11 +120,25 @@ export function createOfflineReadinessPanel() {
     status,
     rows,
     h('div', {class: 'row'}, exportBtn),
+    h('p', {class: 'hint', text:
+      'House library: a separate home Wi-Fi serving Wikipedia, books, ' +
+      'movies and a local AI from one always-on computer — a local ' +
+      'library, not an internet. Size it against your drive and RAM; ' +
+      'the plan names the traps (default passwords, power, one drive) ' +
+      'and ends with an unplug test. Prefilled numbers are an example — ' +
+      'enter your own drive and RAM.'}),
+    h('label', {}, 'Library drive (GB) ', driveInput),
+    h('label', {}, 'Computer RAM (GB) ', ramInput),
+    h('label', {}, 'Spare router for its own Wi-Fi ', routerInput),
+    houseOut,
+    h('div', {class: 'row'}, houseBtn),
+    housePreview,
+    createOfflineJourneysPanel(),
     preview,
     h('p', {class: 'hint', text:
       'Free-host fit: "free VPS" offers quote RAM and CPUs; the card gate, ' +
       'run cap, idle pause and CPU throttling decide if one can host ' +
       'anything always-on. Checked figures, re-check before signing up.'}),
-    h('label', {}, 'Workload ', presetSelect),h('label',{},'RAM GB ',ramInput),h('label',{},'Disk GB ',diskInput),h('label',{},'Card acceptable ',cardInput),
+    h('label', {}, 'Workload ', presetSelect),h('label',{},'RAM GB ',hostRamInput),h('label',{},'Disk GB ',diskInput),h('label',{},'Card acceptable ',cardInput),
     hostOut);
 }

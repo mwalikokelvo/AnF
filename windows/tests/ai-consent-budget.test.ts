@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  budgetReceipt, eligibleText, grantConsent, healthCheck, initialBudget,
+  budgetReceipt, cancelReservation, eligibleText, grantConsent, healthCheck, initialBudget,
   remainingCents, reserve, resume, revokeConsent, settle,
 } from '../src/workspace/ai-consent-budget.js';
 
@@ -85,14 +85,58 @@ describe('AI consent / budget / health', () => {
     assert.doesNotMatch(JSON.stringify(ok), /sk-|api[_-]?key/i, 'no key material in health rows');
   });
 
-  test('receipt names scope, cap maths, and the synthetic boundary', () => {
+  test('receipt names scope, cap maths, and the not-connected boundary', () => {
     const r = reserve(on(100), 40);
     assert.equal(r.ok, true);
     if (!r.ok) return;
     const receipt = budgetReceipt(r.state, healthCheck({}), '2026-12-23');
     assert.match(receipt, /before my place/);
     assert.match(receipt, /cap: 100c · spent 0c · reserved 40c · remaining 60c/);
-    assert.match(receipt, /no provider was called/);
+    assert.match(receipt, /no provider is connected, none was called/);
+    assert.match(receipt, /unknown stays unknown/);
     assert.match(receipt, /Off by default/);
   });
 });
+
+ test('exact active handle, valid integer cents and cancel/revoke', () => {
+  const a = on(100);
+  for (const n of [0, -1, NaN, Infinity, 0.1]) { const bad=reserve(a,n); assert.equal(bad.ok,false); assert.equal(bad.state,a); }
+  const r=reserve(a,100); assert.ok(r.ok); if(!r.ok)return;
+  assert.equal(r.state.paused,'cap-reached'); assert.equal(resume(r.state).ok,false);
+  assert.equal(reserve(r.state,1).state,r.state);
+  for(const n of [-1,NaN,Infinity,0.1]) assert.equal(settle(r.state,r.reservation,n).state,r.state);
+  assert.equal(settle(r.state,{...r.reservation},50).state,r.state);
+  assert.equal(settle(r.state,{id:'forged',estimateCents:-5},30).state,r.state);
+  const cancelled=cancelReservation(r.state,r.reservation); assert.equal(cancelled.ok,true); assert.equal(cancelled.state.reservedCents,0);
+  assert.equal(cancelReservation(cancelled.state,r.reservation).ok,false); assert.equal(settle(cancelled.state,r.reservation,20).state,cancelled.state);
+  const next=reserve(cancelled.state,40); assert.ok(next.ok); if(!next.ok)return;
+  assert.equal(settle(next.state,r.reservation,30).state,next.state);
+  const paid=settle(next.state,next.reservation,30); assert.equal(paid.state.spentCents,30); assert.equal(settle(paid.state,next.reservation,30).state,paid.state);
+  const free=reserve(paid.state,5); assert.ok(free.ok); if(!free.ok)return;
+  assert.equal(settle(free.state,free.reservation,0).state.spentCents,30);
+  const off=revokeConsent(free.state); assert.equal(settle(off,free.reservation,1).state,off); assert.equal(off.outstanding.length,0);
+ });
+ test('atomic consent and truthful safe scope and cap',()=>{
+   const a=on(100),r=reserve(a,40); assert.ok(r.ok); if(!r.ok)return;
+   assert.equal(grantConsent(r.state,'whole-document','2026-12-23',false,1).state,r.state);
+   assert.equal(grantConsent(a,'unknown' as never,'2026-12-23',true).state,a);
+   assert.equal(grantConsent(a,'whole-document','2026-12-23',true,100001).state,a);
+   assert.equal(grantConsent(r.state,'local-only','2026-12-23',false,100).state,r.state);
+   assert.equal(eligibleText('unknown' as never,'SECRET',3),''); assert.equal(eligibleText('before-my-place','SECRET',Infinity),'');
+   const over=settle(r.state,r.reservation,150).state; assert.equal(over.spentCents,150); assert.equal(over.paused,'overrun-needs-decision'); assert.equal(resume(over).ok,false);
+   const bigger=grantConsent(over,'local-only','2026-12-23',false,200); assert.equal(bigger.state.paused,'overrun-needs-decision'); assert.equal(resume(bigger.state).ok,true);
+   assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/session-only/); assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/Only explicitly saving the receipt writes a synthetic summary to your local log/); assert.match(budgetReceipt(a,healthCheck({}),'synthetic'),/none was called/);
+ });
+
+ test('multiple reachable FIFO reservations retain exact identity, release and charges',()=>{
+ const a=reserve(on(100),40); assert.ok(a.ok); if(!a.ok)return;
+ const b=reserve(a.state,40); assert.ok(b.ok); if(!b.ok)return;
+ assert.deepEqual(b.state.outstanding,[a.reservation,b.reservation]);
+ const first=settle(b.state,b.state.outstanding[0]!,30); assert.deepEqual(first.state.outstanding,[b.reservation]); assert.equal(first.state.reservedCents,40);
+ const second=cancelReservation(first.state,first.state.outstanding[0]!); assert.equal(second.state.reservedCents,0); assert.equal(second.state.spentCents,30);
+ const c=reserve(on(200),40); assert.ok(c.ok); if(!c.ok)return;
+ const d=reserve(c.state,40); assert.ok(d.ok); if(!d.ok)return;
+ const over=settle(d.state,c.reservation,150); assert.equal(over.state.paused,'overrun-needs-decision');
+ const remaining=settle(over.state,d.reservation,1); assert.equal(remaining.state.paused,'overrun-needs-decision'); assert.equal(remaining.state.reservedCents,0);
+ });
+

@@ -117,6 +117,7 @@ jobs:
     timeout-minutes: 90
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      ANF_BUILD_IDENTITY: ${{ needs.check.outputs.full }}
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
@@ -216,6 +217,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:
+      ANF_BUILD_IDENTITY: ${{ needs.check.outputs.full }}
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
@@ -320,6 +322,7 @@ jobs:
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      ANF_BUILD_IDENTITY: ${{ needs.check.outputs.full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -342,7 +345,7 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: 9.4.1
 

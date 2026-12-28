@@ -4,12 +4,14 @@ mod actions;
 mod companion;
 mod screen_help;
 mod desk;
+mod computer_use;
 mod addons;
 mod updates;
 mod ai;
 mod ai_tiers;
 mod anf_vault_bridge;
 mod audio_native;
+mod video_native;
 mod music_native;
 mod claude;
 mod local_ai;
@@ -513,10 +515,11 @@ pub fn run() {
         .manage(model_download::Downloads::default())
         .manage(safe_fetch::command::RadioStreams::default())
         .invoke_handler(tauri::generate_handler![
-            companion::companion_open,companion::companion_close,companion::companion_compact,companion::companion_key,companion::companion_expand,screen_help::screen_help_capture,screen_help::screen_help_ask,desk::desk_snapshot,desk::desk_invoke,
+            companion::companion_open,companion::companion_close,companion::companion_compact,companion::companion_key,companion::companion_expand,screen_help::screen_help_capture,screen_help::screen_help_ask,desk::desk_snapshot,desk::desk_invoke,computer_use::computer_use_perform,computer_use::computer_use_grant,computer_use::computer_use_revoke,computer_use::computer_use_stop,computer_use::computer_use_resume,computer_use::computer_use_reset,computer_use::computer_use_set_auto_approve,
             addons::addons_registry,addons::addons_install,addons::addons_list,addons::addons_read,addons::addons_remove,updates::update_check,updates::update_download,updates::update_open_installer,
             model_download::local_ai_models,model_download::local_ai_download,model_download::local_ai_download_cancel,
             audio_native::audio_convert,audio_native::audio_conversion_cancel,audio_native::audio_detect_silence,audio_native::audio_analyze_loudness,audio_native::audio_crossfade_curve,audio_native::audio_region_apply,audio_native::audio_region_undo,audio_native::audio_region_redo,audio_native::audio_queue_push,audio_native::audio_queue_next,audio_native::audio_queue_prev,audio_native::audio_set_item_speed,audio_native::audio_get_item_speed,audio_native::audio_media_session_update,audio_native::audio_media_session_state,audio_native::audio_media_key_dispatch,audio_native::audio_list_presets,audio_native::audio_validate_batch_job,audio_native::audio_plan_gapless,audio_native::audio_audit_clipping,audio_native::audio_waveform_envelope,audio_native::audio_estimate_bpm,audio_native::audio_analyze_dc_offset,audio_native::audio_analyze_stereo_balance,audio_native::audio_preview_fade_envelope,audio_native::audio_pitch_to_rate,
+            video_native::video_ffmpeg_status,video_native::video_export,video_native::video_export_cancel,
             music_native::music_available,music_native::music_open,music_native::music_hide,music_native::music_pause,music_native::music_control,
             safe_fetch::command::safe_fetch_text,safe_fetch::command::safe_fetch_audio,safe_fetch::command::safe_fetch_image,safe_fetch::command::safe_fetch_document,safe_fetch::command::radio_stream,safe_fetch::command::radio_stream_stop,
             reading_feeds::reading_feed_add,reading_feeds::reading_feed_list,reading_feeds::reading_feed_remove,reading_feeds::reading_feed_fetch,
@@ -609,6 +612,7 @@ pub fn run() {
             // shell_exec and app_control stay unregistered: any script in an AnF window could call them to run
             // arbitrary commands without a prompt. Re-add only behind an explicit per-command confirmation.
             kevo_system::system_stats,
+            kevo_system::battery_status_snapshot,
             kevo_system::diagnostics,
             kevo_system::open_installed_app,
             kevo_system::kevo_hardware_profile,

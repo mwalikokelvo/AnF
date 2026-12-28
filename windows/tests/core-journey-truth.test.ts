@@ -56,6 +56,12 @@ test('home opens with an honest Start here card before the dashboard', () => {
   assert.equal(main.includes('phone brain is not in this build yet'), false);
   assert.equal(main.includes('phone AI brain is not in this build yet'), false);
   assert.ok(main.indexOf('coreJourney') < main.indexOf("section('home','Home',coreJourney,homeWake.root,dashboard.root"));
+  // Start-here card is defined before Home is assembled and comes
+  // before the dashboard in that section (the wake card sits between).
+  const homeSection = main.slice(main.indexOf("section('home','Home',"));
+  assert.ok(main.indexOf('const coreJourney=') < main.indexOf("section('home','Home',"));
+  assert.ok(homeSection.indexOf('coreJourney') < homeSection.indexOf('homeWake.root'));
+  assert.ok(homeSection.indexOf('homeWake.root') < homeSection.indexOf('dashboard.root'));
   assert.ok(main.includes("section('companion','Desk',deskCompanion.root,deskWake.root)"));
 });
 
@@ -91,7 +97,9 @@ test('standalone parser: help, date, views, capture, unknown never repeats time'
   assert.equal(processLocalPhoneVoiceCommand('what day is it', actions).action, 'tell_date');
   assert.equal(processLocalPhoneVoiceCommand('open music', actions).action, 'open_music');
   assert.equal(processLocalPhoneVoiceCommand('open reader', actions).action, 'open_documents');
-  assert.equal(processLocalPhoneVoiceCommand('capture note buy milk', actions).action, 'capture_note');
+  const capture = processLocalPhoneVoiceCommand('capture note buy milk', actions);
+  assert.equal(capture.action, 'capture_note');
+  assert.ok(capture.reply.startsWith('Capturing note:'), 'async save must not be claimed done: ' + capture.reply);
   assert.deepEqual(notes, ['buy milk']);
   const unknown = processLocalPhoneVoiceCommand('explain music theory to me', actions);
   assert.equal(unknown.action, 'offline_notice');
@@ -113,7 +121,11 @@ test('phone-proof fixes are present in source', () => {
   assert.ok(player.includes('pack samples are preview-only'));
   assert.ok(player.includes('anf-reader-voice'));
   assert.ok(main.includes("linkCall<{text:string;notice:string}>('/v1/ask'"));
-  assert.ok(main.includes('No phone model is downloaded yet, so there is no offline reply to give'));
+  assert.ok(main.includes('No phone model is downloaded yet. Download the phone brain model in Chat'));
+  assert.ok(main.includes('The phone brain cannot answer in its current state. Check its status in Chat. Your question stayed on this phone.'));
+  assert.ok(main.includes('Awaiting verification: '));
+  assert.ok(main.includes('is size-complete. Ask phone brain checks SHA-256 locally before answering'));
+  assert.ok(main.includes('if(brainCanUsePcFallback(status)&&pairing.value.trim())'));
   assert.ok(main.includes('Phone brain (offline AI)'));
   // The Stop button must survive run() disabling every other control,
   // or a generation could not be cancelled from Chat.
