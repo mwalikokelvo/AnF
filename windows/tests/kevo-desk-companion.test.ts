@@ -40,6 +40,10 @@ class FakeEl {
     this.children.push(...items);
   }
 
+  replaceChildren(...items: (FakeEl | FakeNode)[]) {
+    this.children = [...items];
+  }
+
   setAttribute(k: string, v: string) {
     this.attributes[k] = v;
     if (k === 'class') {

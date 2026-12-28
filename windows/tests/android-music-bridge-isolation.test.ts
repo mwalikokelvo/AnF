@@ -83,6 +83,7 @@ test('Android autoplay and explicit play leave unsupported candidates out of pla
    current:seed,prefs:{autoplay:true,repeat:'off',shuffle:false,originalQueue:['current']},queue:['current'],tracks:items,
    stopFade:noop,abortCrossfade:noop,fadeOutArmed:false,sleepTracksRemaining:null,repeatRemaining:0,
    nextPlayableId:()=>undefined,previousTrack:()=>undefined,skipTrackIds:()=>undefined,isClipOnlyTrack:()=>false,
+   localStorage:{},loadHiddenSongs:()=>[],isHidden:()=>false,
    onlineLookupsEnabled:()=>false,shuffled:(ids:string[])=>ids,
    run:(fn:()=>Promise<unknown>)=>{pending=fn();},save:noop,renderQueue:noop,maybePrefetchNext:noop,
    report:(msg:string)=>reports.push(msg),sample:noop,audio:{pause:noop,currentTime:0},navigator:{},
@@ -157,6 +158,6 @@ test('phone brain methods remain on the one locally fenced token-gated Android b
    const next=java.indexOf('@JavascriptInterface public',start+1);
    assert.match(java.slice(start,next<0?undefined:next),/brainTokenOk\(token\)/);
  }
- assert.match(java,/if\(!speechReady\|\|!isLocalInstalled\(voice\)\)return;/);
+ assert.match(java,/if\(!speechReady\|\|!isLocalInstalled\(voice\)\)return false;/);
  assert.match(java,/PhoneBrainRules\.isLocalInstalledVoice\(v\.isNetworkConnectionRequired\(\),v\.getFeatures\(\)\)/);
 });
