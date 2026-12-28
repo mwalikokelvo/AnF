@@ -22,6 +22,7 @@ import {createScreenContextPanel} from './screen-context-panel';
 import {createComputerUsePanel} from './computer-use-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {createOfferConnectorPanel} from './offer-connector-panel';
+import {createCaptureBoundary} from './boundary-nudge';
 import {createDriveSharingPanel} from './drive-sharing-panel';
 import {createDesignReviewPanel} from './design-review-panel';
 import {createSelfHostPanel} from './self-host-panel';
@@ -693,6 +694,8 @@ export function createDashboard(a:Adapter){
     }
     try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}
   });
+  let nudgeStorage:Storage|null=null;try{nudgeStorage=localStorage;}catch{}
+  const captureCard=createCaptureBoundary({scratch,state,storage:nudgeStorage,allowed:a.allowed,capture:a.capture,list:a.list,open:a.open,notify:a.notify,dayName,refresh});
   const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
   // Real local notes for the watch desk / piles: the user's own drafts,
   // attached sources and daily-log history, exactly as stored here.
@@ -718,12 +721,7 @@ export function createDashboard(a:Adapter){
     ),
     jump,
     companionStudioCard,
-    h('article',{class:'capture-card'},
-      h('h3',{text:'Quick capture'}),
-      scratch,
-      h('div',{class:'row'},capture,button('Open today’s log',()=>{if(!a.allowed())return;void a.list().then(entries=>{const today=entries.find(e=>e.name===dayName());if(today)return a.open(today.id);state.textContent='Save your first thought to create today’s log.';}).catch(e=>a.notify(String(e)));})),
-      state
-    ),
+    captureCard,
     h('h3',{text:'Daily habits · last seven days'}),
     habits,
     createReviewPanel((md)=>a.capture(md),a.notify),
