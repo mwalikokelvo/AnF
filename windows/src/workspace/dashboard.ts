@@ -11,6 +11,7 @@ import {createTrackerHardeningPanel} from './tracker-hardening-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
+import {createLegalWatchPanel} from './legal-watch-panel';
 import {createEverydayToolsPanel} from './everyday-tools-panel';
 import {createStudySprintPanel} from './study-sprint-panel';
 import {createJarvisHomePanel} from './jarvis-home-panel';
@@ -732,6 +733,7 @@ export function createDashboard(a:Adapter){
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createStudySprintPanel((md)=>a.capture(md),a.notify),
     createJustInCasePanel(),
+    createLegalWatchPanel(),
     createEverydayToolsPanel(),
     createJarvisHomePanel(),
     createKitchenPanel((md)=>a.capture(md),a.notify),
