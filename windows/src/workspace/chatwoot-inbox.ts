@@ -172,10 +172,15 @@ export class ChatwootInboxManager {
     }
     if (raw === this.lastSeenRaw) return true;
     const read = this.readStored();
-    this.adopt(read);
-    if (read.state !== 'unreadable') {
-      this.error = 'Your inbox changed elsewhere (another tab or window), so this change was not kept and the saved threads are shown instead. Try again.';
+    if (read.state !== 'ready') {
+      // A failed adoption read is not an authoritative empty snapshot.
+      // Keep the last known visible records and block further writes.
+      this.state = 'unreadable';
+      this.error = read.error;
+      return false;
     }
+    this.adopt(read);
+    this.error = 'Your inbox changed elsewhere (another tab or window), so this change was not kept and the saved threads are shown instead. Try again.';
     return false;
   }
 
@@ -184,7 +189,7 @@ export class ChatwootInboxManager {
   retryLoad(): boolean {
     if (this.state !== 'unreadable') return true;
     const read = this.readStored();
-    if (read.state === 'unreadable') { this.error = read.error; return false; }
+    if (read.state !== 'ready') { this.error = read.error; return false; }
     this.adopt(read);
     return true;
   }
@@ -195,13 +200,17 @@ export class ChatwootInboxManager {
    * (storageError says they are not saved). */
   private commit(snapshot: ChatwootConversation[]): boolean {
     if (this.state === 'session-only') return true;
+    // Hide the tentative mutation until the freshness check and write
+    // succeed. A healthy conflicting read may adopt a newer snapshot.
+    const candidate = this.conversations;
+    this.conversations = snapshot;
     if (!this.storageUnchanged()) return false;
-    const raw = JSON.stringify(this.conversations);
+    const raw = JSON.stringify(candidate);
     try {
       localStorage.setItem(STORAGE_KEY, raw);
       this.lastSeenRaw = raw;
+      this.conversations = candidate;
     } catch {
-      this.conversations = snapshot;
       this.error = 'The inbox could not be saved on this device, so the change was not kept. Your previous threads are unchanged.';
       return false;
     }
