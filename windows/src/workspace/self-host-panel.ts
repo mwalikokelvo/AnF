@@ -12,9 +12,10 @@ import {
   memoriesOnThisDay, migrationPlan, parseBaseHashes, parseFileManifest,
   parsePhotoManifest, photoStoragePlan, photoTimeline, powerCost,
   queryLogStats, resolveConflict, sanitizeDnsLists, sanitizeHostState,
+  homeServerKitPlan, installerKit, isPrivateLanIp,
   searchPhotos, setHostStatus, shareDraft, syncPlanChecked, tierFit,
   versionTrashPlan,
-  type DnsLists, type HostState, type HostStatus,
+  type DnsLists, type HostState, type HostStatus, type KitServiceId,
 } from './self-host-journeys';
 
 const STORAGE_KEY = 'anf-self-host-journeys-v1';
@@ -136,7 +137,7 @@ export function createSelfHostPanel(
     ...HARDWARE_TIERS.map((t) => h('option', { value: t.id, text: `${t.name} — ${t.ramGb}GB RAM, ~${t.idleWatts}W idle` }))) as HTMLSelectElement;
   const rateIn = num('Electricity rate per kWh', '0.20', '0.01');
   const hardwareIn = num('Hardware cost you would pay', '150');
-  const subIn = num('Current cloud subscription per month', '10', '0.01');
+  const subIn = num('Current cloud subscription per month', '9.99', '0.01');
   const planOut = h('p', { class: 'hint self-host-plan' });
   const runPlan = () => {
     const tier = HARDWARE_TIERS.find((t) => t.id === tierSel.value) ?? HARDWARE_TIERS[0];
@@ -152,6 +153,121 @@ export function createSelfHostPanel(
       'Drive, backup copy and your time are extra — software is the only free part.';
     noteExtra('plan', `Install plan: ${planOut.textContent}`);
     render('Install plan updated in the receipt below.');
+  };
+
+
+  /* --- home-server kit planner + installer generator --- */
+  const kitBoxes = new Map<KitServiceId, HTMLInputElement>();
+  const kitBoxRow = h('div', { class: 'row' },
+    ...HOST_SERVICES.map((service) => {
+      const box = h('input', { type: 'checkbox', checked: true,
+        'aria-label': `Include ${service.name} in kit` }) as HTMLInputElement;
+      kitBoxes.set(service.id as KitServiceId, box);
+      return h('label', {}, box, ` ${service.name.split(' — ')[0]}`);
+    }));
+  const kitServices = (): KitServiceId[] =>
+    [...kitBoxes.entries()].filter(([, box]) => box.checked).map(([id]) => id);
+  const driveTbIn = num('Drive size TB', '2', '0.5');
+  const driveCostIn = num('Drive cost', '80');
+  const backupDriveIn = num('Backup drive cost', '80');
+  const extrasIn = num('Extras cost cables case UPS', '20');
+  const libraryIn = num('Library size GB today', '500');
+  const kitGrowthIn = num('Library growth GB per year', '100');
+  const kitYearsIn = num('Years to plan', '3');
+  const reserveIn = num('Replacement reserve per year', '30');
+  const kitOut = h('pre', { class: 'review-output self-host-kit', hidden: true });
+  const money = (v: number) => `$${v.toFixed(2)}`;
+  const runKit = () => {
+    try {
+      const plan = homeServerKitPlan({
+        services: kitServices(), tierId: tierSel.value,
+        hardwareCost: Number(hardwareIn.value) || 0,
+        driveTb: Number(driveTbIn.value) || 0,
+        driveCost: Number(driveCostIn.value) || 0,
+        backupDriveCost: Number(backupDriveIn.value) || 0,
+        extrasCost: Number(extrasIn.value) || 0,
+        electricityRatePerKwh: Number(rateIn.value) || 0,
+        cloudMonthly: Number(subIn.value) || 0,
+        libraryGb: Number(libraryIn.value) || 0,
+        growthGbPerYear: Number(kitGrowthIn.value) || 0,
+        years: Number(kitYearsIn.value) || 0,
+        replacementReservePerYear: Number(reserveIn.value) || 0,
+      });
+      kitOut.hidden = false;
+      kitOut.textContent = [
+        `Kit planner (labelled planner — nothing bought or installed): ${plan.services.join(' + ')} on ${plan.tier}.`,
+        `RAM: needs about ${plan.ramNeededGb} GB together incl. OS headroom; tier has ${plan.tierRamGb} GB — ${plan.ramFits ? 'fits' : 'DOES NOT FIT together'}.`,
+        `Drive: about ${plan.usableGb} GB usable vs about ${plan.neededGb} GB needed over ${plan.years} years — ${plan.driveFits ? 'fits' : 'TOO SMALL'}${plan.yearsUntilFull !== null ? `; full in about ${plan.yearsUntilFull.toFixed(1)} years at this growth` : ''}.`,
+        `Upfront ${money(plan.upfront)} (hardware + drive + backup drive + extras); running ${money(plan.runningPerMonth)}/month (power at ${plan.idleWatts}W idle + replacement reserve).`,
+        ...plan.horizons.map((hz) => `${hz.years}-year total: home ${money(hz.home)} vs cloud ${money(hz.cloud)} at ${money(plan.cloudMonthly)}/month.`),
+        `Break-even vs the $9.99/month 2 TB baseline (or your override): ${plan.breakEvenVerdict}`,
+        ...plan.warnings.map((w) => `Warning: ${w}`),
+      ].join('\n');
+      noteExtra('kit', `Home-server kit plan: ${plan.services.join('+')} on ${plan.tier}, upfront ${money(plan.upfront)}, running ${money(plan.runningPerMonth)}/month, RAM ${plan.ramFits ? 'fits' : 'does not fit'}, drive ${plan.driveFits ? 'fits' : 'too small'}, break-even ${plan.breakEvenMonths === null ? 'never on money alone' : `about ${plan.breakEvenMonths} months`}. Planner only.`);
+      render('Kit plan updated — planner only, nothing bought or installed.');
+    } catch (e) {
+      kitOut.hidden = false;
+      kitOut.textContent = `Kit plan refused: ${e instanceof Error ? e.message : String(e)}`;
+      render('Kit plan refused — fix the inputs named above.');
+    }
+  };
+
+  const exposureSel = h('select', { 'aria-label': 'Installer exposure' },
+    h('option', { value: 'loopback', text: 'Loopback only (127.0.0.1, this machine)' }),
+    h('option', { value: 'lan', text: 'LAN (one private address you name)' })) as HTMLSelectElement;
+  const lanIpIn = h('input', { type: 'text', placeholder: '192.168.1.50',
+    'aria-label': 'Server private LAN address' }) as HTMLInputElement;
+  const dataRootIn = h('input', { type: 'text', value: '/srv/anf-home',
+    'aria-label': 'Data root folder on the server' }) as HTMLInputElement;
+  const timezoneIn = h('input', { type: 'text', value: 'UTC',
+    'aria-label': 'Server timezone' }) as HTMLInputElement;
+  const backupConfirmIn = h('input', { type: 'checkbox',
+    'aria-label': 'Separate backup copy exists or fresh empty machine' }) as HTMLInputElement;
+  const installerOut = h('pre', { class: 'review-output self-host-installer', hidden: true });
+  let lastKitFiles: Record<string, string> | null = null;
+  const downloadButtons = new Map<string, HTMLButtonElement>();
+  const downloadRow = h('div', { class: 'row' },
+    ...['docker-compose.yml', '.env.example', 'install.sh', 'RECEIPT.md'].map((name) => {
+      const btn = h('button', { text: `Download ${name}`, type: 'button', disabled: true,
+        onclick: () => {
+          const content = lastKitFiles?.[name];
+          if (!content) return;
+          const url = URL.createObjectURL(new Blob([content], { type: 'text/plain' }));
+          const a = document.createElement('a');
+          a.href = url; a.download = name; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } }) as HTMLButtonElement;
+      downloadButtons.set(name, btn);
+      return btn;
+    }));
+  const runInstaller = () => {
+    try {
+      if (exposureSel.value === 'lan' && !isPrivateLanIp(lanIpIn.value)) {
+        throw new Error('LAN exposure needs a private LAN address (10.x, 172.16-31.x or 192.168.x)');
+      }
+      const kit = installerKit({
+        services: kitServices(),
+        exposure: exposureSel.value as 'loopback' | 'lan',
+        lanIp: lanIpIn.value, dataRoot: dataRootIn.value,
+        timezone: timezoneIn.value, backupConfirmed: backupConfirmIn.checked,
+        date: localDate(),
+      });
+      lastKitFiles = kit.files;
+      for (const btn of downloadButtons.values()) btn.disabled = false;
+      installerOut.hidden = false;
+      installerOut.textContent = kit.receipt + '\n\n--- docker-compose.yml ---\n'
+        + kit.files['docker-compose.yml'] + '\n--- install.sh ---\n' + kit.files['install.sh'];
+      noteExtra('installer', `Installer kit generated (${kitServices().join('+')}, ${exposureSel.value}, bind ${kit.bindHost}): structural validation ${kit.validation.ok ? 'PASS' : 'FAIL'}; files downloaded by hand only; AnF ran nothing; real-server proof UNVERIFIED.`);
+      render(kit.validation.ok
+        ? 'Installer kit generated and structurally validated — download the files; AnF ran nothing.'
+        : 'Installer kit generated but validation FAILED — do not use it.');
+    } catch (e) {
+      lastKitFiles = null;
+      for (const btn of downloadButtons.values()) btn.disabled = true;
+      installerOut.hidden = false;
+      installerOut.textContent = `Installer refused: ${e instanceof Error ? e.message : String(e)}`;
+      render('Installer refused — fix the inputs named above.');
+    }
   };
 
   /* --- photo journey --- */
@@ -345,6 +461,20 @@ export function createSelfHostPanel(
     h('div', { class: 'row' }, tierSel, rateIn, hardwareIn, subIn,
       h('button', { text: 'Plan install', type: 'button', onclick: runPlan })),
     planOut,
+    h('h3', { text: 'Home-server kit planner — Immich + Pi-hole + Nextcloud trio vs $9.99/month 2 TB' }),
+    h('p', { class: 'hint', text: 'Planner only: whole-kit RAM summed, drive sized with growth, upfront + power + replacement reserve vs the cloud baseline. Tick the services, reuse the tier/rate/hardware/subscription above, then plan the kit.' }),
+    kitBoxRow,
+    h('div', { class: 'row' }, driveTbIn, driveCostIn, backupDriveIn, extrasIn,
+      libraryIn, kitGrowthIn, kitYearsIn, reserveIn,
+      h('button', { text: 'Plan kit', type: 'button', onclick: runKit })),
+    kitOut,
+    h('h3', { text: 'Installer kit generator — compose + backup-before script + receipt' }),
+    h('p', { class: 'hint', text: 'Generator only: AnF writes text files for your hand on your machine — it installs, pulls and connects nothing. Loopback binds 127.0.0.1; LAN binds one private address you name, never every interface. Secrets stay placeholders in .env.example.' }),
+    h('div', { class: 'row' }, exposureSel, lanIpIn, dataRootIn, timezoneIn,
+      h('label', {}, backupConfirmIn, ' separate backup copy exists (or fresh empty machine)'),
+      h('button', { text: 'Generate installer kit', type: 'button', onclick: runInstaller })),
+    downloadRow,
+    installerOut,
     h('h3', { text: 'Photo library journey (Immich pattern, local catalog)' }),
     h('p', { class: 'hint', text: 'One line per photo: name,sizeMB,YYYY-MM-DD,album,hash. Dedupe, timeline, search, memories, backup queue, drive sizing, 3-2-1 check — with your numbers, not defaults dressed as yours.' }),
     photoIn,
