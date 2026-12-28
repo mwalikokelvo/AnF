@@ -20,6 +20,7 @@ import {createScreenContextPanel} from './screen-context-panel';
 import {createComputerUsePanel} from './computer-use-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {createOfferConnectorPanel} from './offer-connector-panel';
+import {createDriveSharingPanel} from './drive-sharing-panel';
 import {createDesignReviewPanel} from './design-review-panel';
 import {createSelfHostPanel} from './self-host-panel';
 import {createBrowserPrivacyPanel} from './browser-privacy-panel';
@@ -735,6 +736,7 @@ export function createDashboard(a:Adapter){
     createComputerUsePanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
     createOfferConnectorPanel((md)=>a.capture(md),a.notify),
+    createDriveSharingPanel(),
     createDesignReviewPanel((md)=>a.capture(md),a.notify),
     createSelfHostPanel((md)=>a.capture(md),a.notify),
     createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
