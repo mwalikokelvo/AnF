@@ -14,9 +14,18 @@ import {createJarvisHomePanel} from './jarvis-home-panel';
 import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
 import {createConnectorGatewayPanel} from './connector-gateway-panel';
+import {createSessionReceiptPanel} from './session-receipt-panel';
+import {createScreenContextPanel} from './screen-context-panel';
+import {createComputerUsePanel} from './computer-use-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {createOfferConnectorPanel} from './offer-connector-panel';
+import {createDesignReviewPanel} from './design-review-panel';
 import {createSelfHostPanel} from './self-host-panel';
+import {createMeetingCopilotPanel} from './meeting-copilot-panel';
+import {createBackgroundAgentPanel} from './background-agent-panel';
+import {createModel3dPanel} from './model3d-panel';
+import {createGameArenaPanel} from './game-arena-panel';
+import {createWorkflowStudioPanel} from './workflow-studio-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -718,9 +727,18 @@ export function createDashboard(a:Adapter){
     createKitchenPanel((md)=>a.capture(md),a.notify),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
     createConnectorGatewayPanel(),
+    createSessionReceiptPanel(),
+    createScreenContextPanel(),
+    createComputerUsePanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
     createOfferConnectorPanel((md)=>a.capture(md),a.notify),
+    createDesignReviewPanel((md)=>a.capture(md),a.notify),
     createSelfHostPanel((md)=>a.capture(md),a.notify),
+    createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
+    createBackgroundAgentPanel(a.notify),
+    createModel3dPanel(),
+    createGameArenaPanel((md)=>a.capture(md),a.notify),
+    createWorkflowStudioPanel(),
     taskDrawer
   );
 

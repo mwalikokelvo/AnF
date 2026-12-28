@@ -32,7 +32,7 @@ try {
     assert.match(text, /does not add up/);
     assert.match(text, /treat, not health food/);
     assert.match(text, /160°F/);
-    assert.match(text, /Timer: 6:00:00|STEP 1 OF 3/);
+    assert.match(text, /Timer 1: 6:00:00|STEP 1 OF 3/);
     await panel.scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, name + '-kitchen-runner.png') });
     await fx.closeContext(context);

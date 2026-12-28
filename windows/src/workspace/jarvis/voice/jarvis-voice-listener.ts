@@ -307,6 +307,11 @@ export class JarvisVoiceListener {
   getListeningState(): boolean {
     return this.isRunning;
   }
+
+  /** Actual mute state, for honest session reporting. */
+  getMuted(): boolean {
+    return this.muted;
+  }
 }
 
 function squashWords(text: string): string {
