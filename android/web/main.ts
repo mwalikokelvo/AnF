@@ -45,7 +45,7 @@ import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,brainAskModel
 import {createWakeCard} from './wake';
 import {accountSyncPanel} from './account-sync';
 import {studyCommand,loadSprint,saveSprint,emptySprint,completeDayWithProof,currentDay,todayLine} from '../../shared/domain/study-sprint';
-declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;checkUpdate?(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};anfUpdateResult?:(id:string,value:string)=>void;linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
+declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;checkUpdate?(id:string):void;downloadUpdate?(id:string,url:string,size:string,digest:string):void;cancelUpdateDownload?():void;installUpdate?():string;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};anfUpdateResult?:(id:string,value:string)=>void;anfUpdateDownloadResult?:(id:string,error:string)=>void;anfUpdateProgress?:(phase:string,done:number,total:number)=>void;linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
 const status=h('p',{role:'status',class:'status',text:'Opening your workspace…'});
@@ -278,6 +278,8 @@ section('writing','Writing',h('h1',{text:'Writing'}),h('p',{class:'muted',text:'
 
 const brainStatusText=h('p',{role:'status',text:'Checking the phone brain…'});
 const brainProgressText=h('p',{class:'muted',role:'status',text:''});
+const brainBar=h('progress',{'aria-label':'Phone model download progress',max:100,value:0,hidden:true,style:'width:100%;height:10px;margin:6px 0'});
+const brainLicenceText=h('p',{class:'muted',text:''});
 const brainBenchmarkText=h('p',{class:'muted',text:''});
 const brainStream=h('pre',{class:'muted','aria-label':'Phone brain reply as it streams',text:''});
 const brainModelSelect=h('select',{'aria-label':'Phone brain model'});
@@ -308,6 +310,12 @@ function refreshBrainPanel(){
   if(!candidate&&lowRam&&!brainModelChosen){const pick=lowRamPreselect(status.totalMemMb,status.models.map(m=>m.id));if(pick)brainModelSelect.value=pick;}
   const selected=status.models.find(m=>m.id===brainModelSelect.value);
   if(!selected||!modelFitsPhone(status,selected))brainDownloadBtn.disabled=true;
+  if(selected&&!brainBusy){
+   brainDownloadBtn.textContent=selected.downloaded&&selected.verified?'Model ready'
+    :selected.partialBytes>0||selected.damaged?'Resume download ('+selected.sizeLabel+')'
+    :'Download model ('+selected.sizeLabel+')';
+   brainLicenceText.textContent='Licence: '+(selected.licence||'see model terms')+'. One tap downloads inside AnF — you are never sent to Hugging Face or a browser. Pause keeps what arrived; Resume continues it. If the phone cannot hold the model, AnF says so before downloading.';
+  }
   const availableSelection=brainModelChosen
     ? (selected?.downloaded&&!selected.damaged&&modelFitsPhone(status,selected)?selected:null)
     : candidate;
@@ -335,19 +343,19 @@ const brainDownloadBtn=button('Download model',()=>{
   const status=brainStatus();const selected=status?.models.find(m=>m.id===modelId);
   if(!status?.available||status.state!=='none'||!selected||!modelFitsPhone(status,selected)){notify('Check the selected model and phone status before downloading.');refreshBrainPanel();return;}
   brainBusy=true;brainDownloadBtn.disabled=true;brainProgressText.textContent='Starting download…';
-  brainDownload(modelId,(percent,done,total,phase)=>{brainProgressText.textContent=phase==='verifying'?'Download complete. Verifying the model SHA-256 before it can be used…':'Downloading phone model: '+percent+'% ('+(done/1e6).toFixed(0)+' of '+(total/1e6).toFixed(0)+' MB). You can leave this screen; cancelling keeps the partial file for resume.';})
+  brainDownload(modelId,(percent,done,total,phase)=>{brainBar.hidden=false;brainBar.value=percent;brainProgressText.textContent=phase==='verifying'?'Download complete. Verifying the model SHA-256 before it can be used…':'Downloading in AnF: '+percent+'% ('+(done/1e6).toFixed(0)+' of '+(total/1e6).toFixed(0)+' MB). You can leave this screen; Pause keeps what arrived and Resume continues it.';})
     .then((receipt)=>{const verified=receipt?.models?.find(m=>m.id===modelId&&m.downloaded===true&&m.verified===true&&m.damaged===false);
       if(!receipt?.available||!verified||!modelFitsPhone(receipt,verified))throw Error('The selected model is not confirmed ready. Check its status before asking.');
       brainProgressText.textContent='Model downloaded and SHA-256 verified. The phone brain can now answer offline.';notify('Phone model ready. Ask the phone brain below.');})
     .catch((e)=>{brainProgressText.textContent=String(e).replace(/^Error: /,'');notify(brainProgressText.textContent);})
     .finally(()=>{brainBusy=false;refreshBrainPanel();});
 },'primary');
-const brainStopBtn=button('Stop / cancel',()=>{if(busy)stopLocalBrainAnswer();else{stopLocalBrainAnswer();brainCancel('download');}notify('Stop requested. A partial download is kept for resume.');});
+const brainStopBtn=button('Pause / stop',()=>{if(busy)stopLocalBrainAnswer();else{stopLocalBrainAnswer();brainCancel('download');}notify('Pause requested. What arrived is kept — tap Resume download to continue.');});
 brainStopBtn.dataset.keepEnabled='1';
 const brainDeleteBtn=button('Delete model',()=>{if(brainBusy)return;const modelId=brainModelSelect.value;if(!modelId)return;const state=brainStatus()?.state;if(state&&state!=='none'){notify('Phone brain busy: '+state+' in progress. Stop it first.');refreshBrainPanel();return;}brainBusy=true;brainDeleteBtn.disabled=true;brainDelete(modelId).then(()=>{brainModelChosen=false;notify('Model deleted from this phone.');}).catch((e)=>notify(String(e).replace(/^Error: /,''))).finally(()=>{brainBusy=false;refreshBrainPanel();});});
 const brainPanel=h('article',{class:'callout'},h('h2',{text:'Phone brain (offline AI)'}),brainStatusText,brainModelSelect,
   h('div',{class:'row'},brainDownloadBtn,brainStopBtn,brainDeleteBtn),
-  brainProgressText,brainBenchmarkText,
+  brainBar,brainProgressText,brainLicenceText,brainBenchmarkText,
   h('p',{class:'muted',text:'Models run on this phone through llama.cpp. Gemma 3 4B (2.49 GB) is the recommended default; Qwen3 1.7B (1.28 GB) is about half the size and may be faster; speed and Spanish quality on this phone are not verified; Gemma 3 1B is the smallest fallback. Tapping Download fetches the selected model from Hugging Face (the bartowski GGUF mirror, pinned revision) — Hugging Face sees that connection. Downloading a Gemma model means accepting the Gemma Terms of Use (ai.google.dev/gemma/terms); Qwen3 is Apache-2.0 licensed. The file is checked against a pinned SHA-256 when it arrives and again before first load; an unchanged verified file is not re-hashed on every answer. A damaged file is refused and Download repairs it. After the download, answers need no internet and nothing is sent anywhere.'}));
 const askPhone=button('Ask phone brain (offline)',()=>void run(async()=>{
   const query=prompt.value.trim();if(!query||needsClarification(query))throw Error('Describe the task, audience or purpose first.');
@@ -523,19 +531,16 @@ function readAndroidReleaseMetadata():Promise<string>{
  });
 }
 
-// Auto-update popup (user, Dec 22, 2026): check on launch and every 6 hours,
-// pop the screen up by itself, silent offline. The releases list is read
-// because AnF publishes plain vX.Y.Z prereleases, which GitHub's
-// /releases/latest excludes. Update now opens the exact contract APK in the
-// browser; installing over this app is the user's tap in Android's installer.
+// Auto-update popup (user, Dec 22, 2026; in-app download Dec 28, 2026):
+// check on launch and every 6 hours, pop the screen up by itself, silent
+// offline. Update now downloads the exact contract APK inside AnF with
+// progress, Pause/Resume and SHA-256 verification; installing over this app
+// is then the user's tap in Android's installer (the OS step).
 startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
- if(!native?.openUpdate||!native.checkUpdate)return null;
+ if(!native?.downloadUpdate||!native.checkUpdate)return null;
  const metadata=await readAndroidReleaseMetadata();
  if(!metadata)return null;
  try{
-  // Installed build identity (stamped at release build, persisted here):
-  // a preview install is offered plain of its base; a plain install is
-  // never loop-nagged. Unknown (pre-stamp) gets plain once, marker below.
   let persistedIdentity:string|null=null,offeredOnce:string|null=null;
   try{persistedIdentity=localStorage.getItem('anf-build-identity');offeredOnce=localStorage.getItem('anf-update-offered');}catch{}
   const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
@@ -546,11 +551,26 @@ startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
   if(!identity&&pick.offer.latest===androidVersion){try{localStorage.setItem('anf-update-offered',androidVersion);}catch{}}
   return {
    offer:{...pick.offer,actionLabel:`Update now (${pick.offer.sizeLabel})`,
-    progressLabel:'Opening the download in your browser…'},
-   update:async()=>{
-    native.openUpdate!(pick.assetUrl);
-    return {message:'Download opened in your browser. When it finishes, tap the APK to install it over this app.',
-     guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android only allows the update if it is signed with the same key as the installed app. AnF does not verify the APK bytes on Android yet; this is the exact file from the release, and the release page carries its SHA-256 sums.'};
+    progressLabel:'Downloading the update inside AnF… Pause keeps what arrived; Resume continues it.'},
+   pause:async()=>{native.cancelUpdateDownload?.();},
+   update:async(onProgress)=>{
+    const id=String(++updateCheckSequence);
+    const error=await new Promise<string>(resolve=>{
+     const timer=setTimeout(()=>{delete window.anfUpdateDownloadResult;delete window.anfUpdateProgress;resolve('The update download timed out. What arrived is kept — tap Resume update.');},6*60*60*1000);
+     window.anfUpdateProgress=(phase,done,total)=>onProgress?.({phase,done,total});
+     window.anfUpdateDownloadResult=(replyId,err)=>{if(replyId!==id)return;clearTimeout(timer);delete window.anfUpdateDownloadResult;delete window.anfUpdateProgress;resolve(err);};
+     try{native.downloadUpdate!(id,pick.assetUrl,String(pick.sizeBytes),pick.digest);}
+     catch{clearTimeout(timer);resolve('The update download could not start. Tap Resume update to try again.');}
+    });
+    if(error)throw Error(error);
+    return {message:'Update downloaded in AnF and verified against the release SHA-256. Nothing has been installed yet.',
+     guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android only allows the update if it is signed with the same key as the installed app, and may ask you to allow AnF to install updates (an Android setting, once).',
+     next:{label:'Install update (Android installer)',run:async()=>{
+      const outcome=native.installUpdate?.()??'missing';
+      if(outcome==='settings')return 'Android Settings opened: allow AnF to install updates, come back, and tap Install update again. The verified file is kept.';
+      if(outcome==='missing')return 'The verified update file is no longer in AnF. Tap Update now to download it again.';
+      return 'Android installer opened. Confirm there to finish; your data is kept.';
+     }}};
    },
   };
  }catch{return null;}
