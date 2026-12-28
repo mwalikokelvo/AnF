@@ -19,7 +19,7 @@
  *   need. Planning approves nothing: send and spend steps are never
  *   marked runnable from a plan alone. Credential-shaped text and
  *   private recipients in the chain are redacted before preview and
- *   before the receipt is saved — no raw secret is echoed or stored.
+ *   before the receipt is saved — recognized credential-shaped text is not echoed or stored.
  *   No account is connected, no token is stored, nothing is called.
  */
 
@@ -144,16 +144,18 @@ export interface ChainStep {
  *  tokens, JWTs, private keys, key=value pairs, credential-bearing
  *  URLs), plus token-like URL query/fragment values and email
  *  recipients. Applied in planChain (before preview) and again in
- *  offerReceipt (before Save), so no raw secret is echoed or stored
+ *  offerReceipt (before Save), so recognized credential-shaped text is not echoed or stored
  *  even if a caller hands the receipt unplanned steps. */
 const CREDENTIAL_SHAPES: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gi,
   /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g,
   /\bBearer(?:\s+|[:=]\s*)\S+/gi,
   /\bey[A-Za-z0-9_-]+\.ey[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+\b/g,
-  /\b(?:password|passwd|(?:api|private|access|secret)[\s_-]?key|(?:(?:access|auth|refresh|api|id|session|bearer|client)[\s_-]?)?token|(?:(?:client|app)[\s_-]?)?secret|authorization)["']?\s*[:=]/gi,
+  /\b(?:password|passwd|pwd|passphrase|cookie|session|credential|auth|(?:api|private|access|secret)[\s_-]?key|(?:(?:access|auth|refresh|api|id|session|bearer|client)[\s_-]?)?token|(?:(?:client|app)[\s_-]?)?secret|authorization)["']?\s*[:=]/gi,
+  /\b(?:password|passwd|pwd|passphrase)\s+is\s+\S+/gi,
+  /\bauthorization\s+(?:basic|bearer)\s+\S+/gi,
   /https?:\/\/[^\s/@]+:[^\s/@]+@[^\s]*/gi,
-  /https?:\/\/[^\s]*[?#][^\s]*(?:token|key|secret|auth|password)[^\s]*/gi,
+  /https?:\/\/[^\s]*[?#][^\s]*(?:token|key|secret|auth|password|pwd|passphrase|cookie|session|credential|sig|signature)[^\s]*/gi,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
 ];
 
@@ -161,8 +163,9 @@ export function credentialSafeText(text: string): { text: string; redacted: bool
   // Detect percent-encoded ASCII delimiters, labels and recipients too.
   // Never retain fragments of a detected secret: quotes, spaces and
   // separators do not reliably tell us where arbitrary credentials end.
-  const decoded = text.replace(/%[0-9a-f]{2}/gi,
+  const decodeOnce = (value: string): string => value.replace(/%[0-9a-f]{2}/gi,
     (part) => String.fromCharCode(Number.parseInt(part.slice(1), 16)));
+  const decoded = decodeOnce(decodeOnce(text));
   const redacted = CREDENTIAL_SHAPES.some((shape) =>
     text.search(shape) >= 0 || decoded.search(shape) >= 0);
   return { text: redacted ? '[redacted]' : text, redacted };
@@ -239,8 +242,8 @@ export function checkConnectorUrl(raw: string): ConnectorCheck {
     return { ok: false, problems: [shaped ? CONNECTOR_PROBLEMS.sensitive : CONNECTOR_PROBLEMS.invalid], host: null };
   }
   const userinfo = !!(url.username || url.password);
-  const query = [...url.searchParams.keys()].some((key) => /token|key|secret|auth|password/i.test(key));
-  const fragment = /token|key|secret|auth|password/i.test(url.hash);
+  const query = [...url.searchParams.keys()].some((key) => /token|key|secret|auth|password|pwd|passphrase|cookie|session|credential|sig|signature/i.test(key));
+  const fragment = /token|key|secret|auth|password|pwd|passphrase|cookie|session|credential|sig|signature/i.test(url.hash);
   if (url.protocol !== 'https:') problems.push(CONNECTOR_PROBLEMS.protocol);
   if (userinfo) problems.push(CONNECTOR_PROBLEMS.userinfo);
   if (query) problems.push(CONNECTOR_PROBLEMS.query);

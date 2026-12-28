@@ -54,6 +54,11 @@ jobs:
           cache: npm
           cache-dependency-path: windows/package-lock.json
 
+      - name: Thumb-test gate (48px hit areas, 44 labelled floor)
+        run: |
+          node scripts/check-thumb-targets.mjs
+          node --test scripts/check-thumb-targets.test.mjs
+
       - name: npm ci + Vite build (Tauri app)
         run: |
           npm ci --no-audit --no-fund

@@ -322,3 +322,29 @@ test('common token and client-secret assignment names refuse delimiter-bearing c
   assert.deepEqual(clean.map((s) => s.text), ['find token usage', 'check private key documentation']);
   assert.ok(clean.every((s) => !s.credentialRedacted));
 });
+
+test('follow-up credential labels refuse chains and connector signature parameters', () => {
+  for (const label of ['pwd', 'passphrase', 'cookie', 'session', 'credential', 'auth']) {
+    const steps = planChain(`send draft, ${label}="synthetic-first, synthetic-tail"`);
+    assert.equal(steps.length, 1, label);
+    assert.equal(steps[0].credentialRedacted, true, label);
+    assert.ok(!JSON.stringify(steps).includes('synthetic'), label);
+  }
+  for (const raw of [
+    'send draft, password is synthetic-value',
+    'send draft, Authorization Basic synthetic-value',
+    'send draft, %2574oken%253Dsynthetic-value',
+  ]) {
+    const steps = planChain(raw);
+    assert.equal(steps[0].credentialRedacted, true, raw);
+    assert.ok(!JSON.stringify(steps).includes('synthetic'), raw);
+  }
+  for (const param of ['sig', 'signature', 'session', 'cookie']) {
+    const check = checkConnectorUrl(`https://connect.example.dev/mcp?${param}=synthetic-value`);
+    assert.equal(check.ok, false, param);
+    assert.equal(check.host, null, param);
+    assert.ok(!check.problems.join(' ').includes('synthetic'), param);
+  }
+  const clean = planChain('check session notes and cookie recipes');
+  assert.ok(clean.every((s) => !s.credentialRedacted));
+});

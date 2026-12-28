@@ -28,6 +28,8 @@ public class MainActivity extends Activity {
   private void brainResult(String id,String json,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainResult && window.anfBrainResult("+JSONObject.quote(id)+","+JSONObject.quote(json)+","+JSONObject.quote(error)+")",null);});}
   private void brainProgress(String id,String json){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainProgress && window.anfBrainProgress("+JSONObject.quote(id)+","+JSONObject.quote(json)+")",null);});}
   private void brainToken(String id,String text){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainToken && window.anfBrainToken("+JSONObject.quote(id)+","+JSONObject.quote(text)+")",null);});}
+  private void updateDownloadResult(String id,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateDownloadResult && window.anfUpdateDownloadResult("+JSONObject.quote(id)+","+JSONObject.quote(error)+")",null);});}
+  private void updateProgress(String phase,long done,long total){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateProgress && window.anfUpdateProgress("+JSONObject.quote(phase)+","+done+","+total+")",null);});}
   private void addonResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfAddonResult && window.anfAddonResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
   private void mediaResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouMediaResult && window.coucouMediaResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
   private final java.util.concurrent.ExecutorService vaultWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -42,7 +44,10 @@ public class MainActivity extends Activity {
   private boolean closing;
   private boolean quickReady;
   private Intent pendingCapture;
+  private boolean screenConsentPending;
+  private boolean screenStartAfterNotificationPermission;
   private final java.util.concurrent.atomic.AtomicBoolean linking=new java.util.concurrent.atomic.AtomicBoolean(false);
+  private final java.util.concurrent.atomic.AtomicBoolean checkingUpdate=new java.util.concurrent.atomic.AtomicBoolean(false);
   private final String origin="https://coucou.local/";
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -62,6 +67,7 @@ public class MainActivity extends Activity {
     });
     WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setMediaPlaybackRequiresUserGesture(false);
     s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    ScreenCaptureService.stateListener=()->runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfScreenCaptureEvent && window.anfScreenCaptureEvent("+JSONObject.quote(ScreenCaptureService.statusJson())+")",null);});
     web.addJavascriptInterface(new LocalActions(),"AnFAndroid");
     web.setWebViewClient(new WebViewClient(){
       @Override public void onPageFinished(WebView w,String url){if(url!=null&&url.startsWith(origin))w.evaluateJavascript("window.__anfBrainToken="+JSONObject.quote(brainToken),null);}
@@ -75,7 +81,7 @@ public class MainActivity extends Activity {
         String path=u.getPath();if(path==null||path.contains("..")||path.contains("\\"))return blocked();
         if(path.startsWith("/podcast-file/")){String name=path.substring("/podcast-file/".length());if(!name.matches("[0-9]{1,16}\\.mp3"))return blocked();java.io.File file=new java.io.File(new java.io.File(getCacheDir(),"podcasts"),name);if(!file.isFile())return blocked();try{return new WebResourceResponse("audio/mpeg","",new java.io.FileInputStream(file));}catch(IOException e){return blocked();}}
         if(path.equals("/"))path="/index.html";
-        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".html")?"text/html":"application/octet-stream";
+        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".woff2")?"font/woff2":path.endsWith(".html")?"text/html":"application/octet-stream";
         try{return new WebResourceResponse(mime,"UTF-8",getAssets().open("web"+path));}catch(IOException e){return blocked();}
       }
     });
@@ -106,12 +112,87 @@ public class MainActivity extends Activity {
   @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
     super.onRequestPermissionsResult(requestCode,permissions,grantResults);
     if(requestCode==7108&&web!=null&&!closing)web.evaluateJavascript("window.dispatchEvent(new Event('anf-wake-refresh'))",null);
+    if(requestCode==8&&screenStartAfterNotificationPermission){screenStartAfterNotificationPermission=false;if(grantResults.length>0&&grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)launchScreenConsent();else{notice("Notifications are off, so the always-visible capture indicator and Stop cannot show. Screen context stays off; allow notifications for AnF to use it.");if(ScreenCaptureService.stateListener!=null)ScreenCaptureService.stateListener.run();}}
   }
   private void deliverCapture(){
     if(!quickReady||pendingCapture==null||closing)return;
     Intent intent=pendingCapture;pendingCapture=null;String action=intent.getAction();
     if("com.coucou.QUICK_NOTE".equals(action))web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture()",null);
-    else if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(intent.getType())){String shared=intent.getStringExtra(Intent.EXTRA_TEXT);if(shared!=null)web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture("+JSONObject.quote(shared.substring(0,Math.min(shared.length(),10000)))+")",null);}
+    else if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(intent.getType())&&intent.getParcelableExtra(Intent.EXTRA_STREAM)==null){String shared=intent.getStringExtra(Intent.EXTRA_TEXT);if(shared!=null)web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture("+JSONObject.quote(shared.substring(0,Math.min(shared.length(),10000)))+")",null);}
+    else if(Intent.ACTION_SEND_MULTIPLE.equals(action)){
+      java.util.ArrayList<Uri> uris=intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+      if(uris!=null)for(Uri uri:uris)if(uri!=null)deliverSharedDocument(uri,intent.getType());
+    }
+    else if(Intent.ACTION_SEND.equals(action)||Intent.ACTION_VIEW.equals(action)){
+      Uri uri=Intent.ACTION_VIEW.equals(action)?intent.getData():(Uri)intent.getParcelableExtra(Intent.EXTRA_STREAM);
+      if(uri!=null)deliverSharedDocument(uri,intent.getType());
+    }
+  }
+  // Shared/opened document: read it here (20 MB cap for the base64 bridge),
+  // hand name + bytes to the page, which parses it locally. The content
+  // URI grant is used only for this read.
+  // Extension for a shared file whose display name has none, from the
+  // intent/resolver MIME type (file managers often serve books as
+  // octet-stream or text/xml with extensionless names).
+  private String extensionForMime(String mime){
+    if(mime==null)return "";
+    switch(mime.toLowerCase(Locale.ROOT)){
+      case "application/pdf":return ".pdf";
+      case "application/epub+zip":return ".epub";
+      case "application/x-mobipocket-ebook":return ".mobi";
+      case "application/vnd.amazon.ebook":return ".azw3";
+      case "application/rtf":case "text/rtf":return ".rtf";
+      case "application/x-fictionbook+xml":case "text/xml":case "application/xml":return ".fb2";
+      case "text/plain":return ".txt";
+      case "text/markdown":return ".md";
+      case "text/html":return ".html";
+      case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":return ".docx";
+      case "application/vnd.oasis.opendocument.text":return ".odt";
+      case "application/vnd.comicbook+zip":return ".cbz";
+      case "image/vnd.djvu":return ".djvu";
+      case "application/zip":return ".zip";
+      case "audio/mp4":return ".m4a";
+      case "audio/mpeg":return ".mp3";
+      case "audio/ogg":return ".ogg";
+      case "audio/opus":return ".opus";
+      case "audio/wav":case "audio/x-wav":return ".wav";
+      case "audio/flac":return ".flac";
+      case "image/jpeg":return ".jpg";
+      case "image/png":return ".png";
+      case "image/webp":return ".webp";
+      default:return "";
+    }
+  }
+  private void deliverSharedDocument(Uri uri,String intentMime){
+    vaultWorker.execute(()->{
+      try{
+        String name="document";
+        try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+          if(cursor!=null&&cursor.moveToFirst()){String found=cursor.getString(0);if(found!=null&&!found.isEmpty())name=found;}
+        }catch(Exception ignored){}
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(InputStream in=getContentResolver().openInputStream(uri)){
+          if(in==null)throw new IOException("unreadable");
+          byte[] buffer=new byte[65536];int read;
+          while((read=in.read(buffer))!=-1){out.write(buffer,0,read);if(out.size()>20*1024*1024)throw new IOException("too large");}
+        }
+        String base64=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+        String safeName=name;
+        if(!safeName.contains(".")){
+          String mime=intentMime;
+          try{String resolved=getContentResolver().getType(uri);if(resolved!=null)mime=resolved;}catch(Exception ignored){}
+          safeName=safeName+extensionForMime(mime);
+        }
+        final String deliverName=safeName;
+        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSharedDocument && window.coucouSharedDocument("+JSONObject.quote(deliverName)+","+JSONObject.quote(base64)+")",null);});
+      }catch(Exception e){
+        if(e instanceof IOException&&"too large".equals(e.getMessage())){
+          notice("That shared file is over the 20 MB share limit. Open AnF and choose it from Documents instead (up to 50 MB, 200 MB for audio).");
+        }else{
+          notice("That shared document could not be read here. Open AnF and choose it from Documents instead.");
+        }
+      }
+    });
   }
   private static boolean allowedMusicHost(String host){
     if(host==null)return false;host=host.toLowerCase(Locale.ROOT);
@@ -142,6 +223,67 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public String deskSnapshot(){return DeskAccessibilityService.snapshotJson();}
     @JavascriptInterface public String deskInvoke(String id,boolean approve,String name,String role,String windowId,double x,double y,double w,double h){return DeskAccessibilityService.invoke(id,approve,name,role,windowId,x,y,w,h);}
+    @JavascriptInterface public void screenCaptureStart(String token){if(!brainTokenOk(token)){notice("Screen context is still starting. Try again in a moment.");return;}runOnUiThread(()->{if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){screenStartAfterNotificationPermission=true;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},8);return;}launchScreenConsent();});}
+    @JavascriptInterface public void screenCaptureStop(String token){if(brainTokenOk(token)){screenConsentPending=false;screenStartAfterNotificationPermission=false;ScreenCaptureService.requestStop(MainActivity.this);}}
+    @JavascriptInterface public String screenCaptureStatus(){return ScreenCaptureService.statusJson();}
+    @JavascriptInterface public String screenCaptureFrame(String token){return brainTokenOk(token)?ScreenCaptureService.frameBase64():"";}
+    // Computer-use hands lane: grants/approvals stored natively in the
+    // Desk service. The brain token alone is NOT authority: every
+    // authority change (grant, auto-approve on, one-shot approval)
+    // additionally needs a native human confirmation dialog that web
+    // content cannot draw or tap. Token-only calls may only revoke,
+    // disable auto-approve, or act under an existing grant. Any
+    // uncertainty (timeout, dismiss, activity gone) denies.
+    private boolean confirmNative(String title,String message){
+      if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())return false;
+      if(isFinishing()||isDestroyed())return false;
+      java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+      java.util.concurrent.atomic.AtomicBoolean allowed=new java.util.concurrent.atomic.AtomicBoolean(false);
+      java.util.concurrent.atomic.AtomicReference<android.app.AlertDialog> ref=new java.util.concurrent.atomic.AtomicReference<>();
+      runOnUiThread(()->{
+        try{
+          android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(MainActivity.this)
+            .setTitle(title).setMessage(message).setCancelable(true)
+            .setPositiveButton("Allow",(d,w)->{allowed.set(true);done.countDown();})
+            .setNegativeButton("Deny",(d,w)->done.countDown())
+            .setOnCancelListener(d->done.countDown())
+            .create();
+          ref.set(dialog);dialog.show();
+        }catch(Exception e){done.countDown();}
+      });
+      boolean answered;
+      try{answered=done.await(60,java.util.concurrent.TimeUnit.SECONDS);}
+      catch(InterruptedException e){Thread.currentThread().interrupt();answered=false;}
+      if(!answered){android.app.AlertDialog dialog=ref.get();if(dialog!=null)runOnUiThread(dialog::dismiss);return false;}
+      return allowed.get();
+    }
+    @JavascriptInterface public String computerUseGrant(String token,String pkg){
+      if(!brainTokenOk(token))return "not authorised; nothing happened";
+      if(!confirmNative("Grant computer use?","Allow AnF to click, type, scroll and navigate in "+pkg+" while it is in the foreground? Send/delete/purchase and unrecognised clicks still ask each time. You can revoke any time."))
+        return "denied in native confirmation; nothing happened";
+      return DeskAccessibilityService.computerUseGrant(pkg);
+    }
+    @JavascriptInterface public String computerUseRevoke(String token,String pkg){return brainTokenOk(token)?DeskAccessibilityService.computerUseRevoke(pkg):"not authorised; nothing happened";}
+    @JavascriptInterface public String computerUseSetAutoApprove(String token,boolean enabled){
+      if(!brainTokenOk(token))return "not authorised; nothing happened";
+      if(enabled&&!confirmNative("Auto-approve unknown clicks?","Allow unrecognised clicks in granted apps this session without asking each time? Send/delete/purchase/file steps and risky keys/typing still ask every time."))
+        return "denied in native confirmation; auto-approve stays off, nothing happened";
+      return DeskAccessibilityService.computerUseSetAutoApprove(enabled);
+    }
+    @JavascriptInterface public String computerUseApprove(String token,String pkg,String kind,String label,double x,double y,double toX,double toY,int dx,int dy,String text,String keysCsv,String target){
+      if(!brainTokenOk(token))return "not authorised; nothing happened";
+      String shownText=text==null?"":text;
+      String preview=shownText.length()>120?shownText.substring(0,120)+"...":shownText;
+      String detail="Allow this one exact action in "+pkg+"?\n"+kind+" \""+label+"\""
+        +"\nAt "+(int)x+","+(int)y+" to "+(int)toX+","+(int)toY+" scroll dx="+dx+" dy="+dy
+        +(shownText.isEmpty()?"":"\nTypes "+shownText.length()+" chars: \""+preview+"\"")
+        +(keysCsv==null||keysCsv.isEmpty()?"":"\nKeys: "+keysCsv)
+        +(target==null||target.isEmpty()?"":"\nTarget: "+target);
+      if(!confirmNative("Approve computer-use step?",detail))
+        return "denied in native confirmation; nothing happened";
+      return DeskAccessibilityService.computerUseApprove(pkg,kind,label,x,y,toX,toY,dx,dy,text,keysCsv,target);
+    }
+    @JavascriptInterface public String computerUse(String token,String pkg,String kind,String label,double x,double y,double toX,double toY,int dx,int dy,String text,String keysCsv,String target){return brainTokenOk(token)?DeskAccessibilityService.computerUse(pkg,kind,label,x,y,toX,toY,dx,dy,text,keysCsv,target):"not authorised; nothing happened";}
     @JavascriptInterface public void deskOpenSettings(){runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(Exception e){notice("Open Android Settings > Accessibility > AnF Desk.");}});}
     // Wake alarm bridge. wakeSet takes JSON {wakeAt, firstCommitmentAt?,
     // prepMinutes?, travelMinutes?, bufferMinutes?, briefing?} (epoch ms)
@@ -193,11 +335,60 @@ public class MainActivity extends Activity {
       switch(id){case "chatgpt":url="https://chatgpt.com/";break;case "gemini":url="https://gemini.google.com/";break;case "claude":url="https://claude.ai/";break;case "notebooklm":url="https://notebooklm.google.com/";break;default:return;}
       try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to open this service.");}
     });}
-    @JavascriptInterface public void openUpdate(String url){
-      // Auto-update popup: only this project's exact contract APK address may
-      // be opened, and the version in the path must be the version in the name.
-      if(url==null||!url.matches("https://github\\.com/mwalikokelvo/AnF/releases/download/v([0-9]+\\.[0-9]+\\.[0-9]+)/AnF-Android-\\1\\.apk"))return;
-      runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to download the update.");}});
+    // The WebView stays local-only. Only this native metadata request contacts GitHub.
+    @JavascriptInterface public void checkUpdate(String id){
+      if(id==null||!id.matches("[0-9]{1,12}")||!checkingUpdate.compareAndSet(false,true))return;
+      new Thread(()->{
+        String reply;
+        try{reply=AndroidReleaseCheck.fetch();}
+        finally{checkingUpdate.set(false);}
+        String result=reply;
+        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateResult && window.anfUpdateResult("+JSONObject.quote(id)+","+JSONObject.quote(result)+")",null);});
+      },"anf-update-check").start();
+    }
+    // In-app update download (Dec 28, 2026): one tap downloads the exact
+    // contract APK inside AnF with progress/Pause/Resume and SHA-256
+    // verification; Android's installer is the operating system's step.
+    private final java.util.concurrent.atomic.AtomicBoolean updateDownloading=new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicBoolean updateCancel=new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile java.io.File verifiedUpdate;
+    @JavascriptInterface public void downloadUpdate(String id,String url,String size,String digest){
+      if(id==null||!id.matches("[0-9]{1,12}"))return;
+      long bytes;try{bytes=Long.parseLong(size);}catch(Exception e){bytes=0;}
+      if(!UpdateDownloader.validRequest(url,bytes,digest)){updateDownloadResult(id,"That update file is not on the release contract, so nothing was downloaded.");return;}
+      if(!updateDownloading.compareAndSet(false,true)){updateDownloadResult(id,"An update download is already running.");return;}
+      updateCancel.set(false);
+      long total=bytes;
+      new Thread(()->{
+        String error="";
+        try{
+          java.io.File dir=new java.io.File(getCacheDir(),"updates");
+          verifiedUpdate=UpdateDownloader.download(dir,url,total,digest,updateCancel,
+            (phase,done,all)->updateProgress(phase,done,all));
+        }catch(Exception e){error=e.getMessage()==null?"The update download failed. Tap Resume to try again.":e.getMessage();}
+        finally{updateDownloading.set(false);}
+        updateDownloadResult(id,error);
+      },"anf-update-download").start();
+    }
+    @JavascriptInterface public void cancelUpdateDownload(){updateCancel.set(true);}
+    /** Hand the verified APK to Android's installer. Returns installer|settings|missing. */
+    @JavascriptInterface public String installUpdate(){
+      // Only the file verified in this session may be handed to the
+      // installer; after a restart, Update now re-verifies instantly.
+      java.io.File file=verifiedUpdate;
+      if(file==null||!file.isFile())return "missing";
+      final java.io.File apk=file;
+      if(!getPackageManager().canRequestPackageInstalls()){
+        runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){notice("Allow AnF to install updates in Android Settings, then tap Install update again.");}});
+        return "settings";
+      }
+      runOnUiThread(()->{try{
+        Uri uri=Uri.parse("content://"+ApkProvider.AUTHORITY+"/updates/"+apk.getName());
+        Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+      }catch(Exception e){notice("Android's installer could not open. The verified update is kept in AnF.");}});
+      return "installer";
     }
     @JavascriptInterface public void openSpotify(){runOnUiThread(()->{
       try{
@@ -255,7 +446,7 @@ public class MainActivity extends Activity {
       });
     }
     private void feedResult(String id,String text,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouFeedResult && window.coucouFeedResult("+JSONObject.quote(id)+","+JSONObject.quote(text)+","+JSONObject.quote(error)+")",null);});}
-    @JavascriptInterface public void speak(String text){runOnUiThread(()->{if(!speechReady){notice("Android read-aloud is not ready. Check installed voice data.");return;}speech.stop();int max=TextToSpeech.getMaxSpeechInputLength()-100;for(int start=0;start<text.length();){int end=Math.min(text.length(),start+max);if(end<text.length()){int stop=text.lastIndexOf('.',end);if(stop>start+max/2)end=stop+1;}speech.speak(text.substring(start,end),TextToSpeech.QUEUE_ADD,null,"coucou-"+start);start=end;}notice("Reading with your Android voice.");});}
+    @JavascriptInterface public void speak(String text){runOnUiThread(()->{if(!speechReady){notice("Android read-aloud is not ready. Check installed voice data.");return;}speech.stop();int max=TextToSpeech.getMaxSpeechInputLength()-100;boolean queued=false;for(int start=0;start<text.length();){int end=Math.min(text.length(),start+max);if(end<text.length()){int stop=text.lastIndexOf('.',end);if(stop>start+max/2)end=stop+1;}if(speech.speak(text.substring(start,end),TextToSpeech.QUEUE_ADD,null,"coucou-"+start)!=TextToSpeech.ERROR)queued=true;start=end;}notice(queued?"Reading with your Android voice.":"Android read-aloud could not start. Check installed voice data.");});}
     @JavascriptInterface public void speakPart(String text,float rate,String id){if(text.length()>2000||id.length()>30)return;runOnUiThread(()->{if(!speechReady){speechError(id);return;}speech.stop();speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));speech.setPitch(Math.max(.5f,Math.min(2f,speechPitch)));if(speech.speak(text,TextToSpeech.QUEUE_FLUSH,null,id)==TextToSpeech.ERROR)speechError(id);});}
     @JavascriptInterface public String voicesJson(){if(!speechReady||speech.getVoices()==null)return "[]";org.json.JSONArray out=new org.json.JSONArray();for(android.speech.tts.Voice v:speech.getVoices()){try{org.json.JSONObject o=new org.json.JSONObject();o.put("name",v.getName());o.put("locale",v.getLocale()==null?"":v.getLocale().toLanguageTag());o.put("network",v.isNetworkConnectionRequired());o.put("installed",v.getFeatures()!=null&&!v.getFeatures().contains(PhoneBrainRules.VOICE_NOT_INSTALLED));o.put("local",isLocalInstalled(v));out.put(o);}catch(Exception ignored){}}return out.toString();}
     @JavascriptInterface public void setVoice(String name,float pitch){speechPitch=Math.max(.5f,Math.min(2f,pitch));runOnUiThread(()->{if(!speechReady)return;speech.setPitch(speechPitch);if(name!=null&&!name.isEmpty()&&speech.getVoices()!=null){for(android.speech.tts.Voice v:speech.getVoices()){if(name.equals(v.getName())){speech.setVoice(v);break;}}}});}
@@ -295,23 +486,23 @@ public class MainActivity extends Activity {
       if(text==null||text.isEmpty()||text.length()>2000||!brainTokenOk(token)||!speechReady||speech==null)return false;
       final android.speech.tts.Voice voice=resolveLocalVoice(voiceName);
       if(voice==null)return false;
-      runOnUiThread(()->{
-        // Re-verify at speak time and re-apply the verified voice, so a
-        // voice change queued in between cannot route this text to a
-        // network voice.
-        if(!speechReady||!isLocalInstalled(voice))return;
-        if(speech.setVoice(voice)==TextToSpeech.ERROR)return;
-        speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));
-        speech.setPitch(Math.max(.5f,Math.min(2f,pitch)));
-        speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime());
-      });
-      return true;
+      // Synchronous, so the boolean is a receipt: true only when the
+      // verified local voice actually accepted the utterance. (Previously
+      // this returned true before the UI thread ran, so a failed setVoice
+      // still reported "spoken".) Re-verify and re-apply the voice here so
+      // a voice change in between cannot route this text to a network voice.
+      if(!speechReady||!isLocalInstalled(voice))return false;
+      if(speech.setVoice(voice)==TextToSpeech.ERROR)return false;
+      speech.setSpeechRate(Math.max(.75f,Math.min(2.5f,rate)));
+      speech.setPitch(Math.max(.5f,Math.min(2f,pitch)));
+      return speech.speak(text,TextToSpeech.QUEUE_ADD,null,"brain-"+System.nanoTime())!=TextToSpeech.ERROR;
     }
     @JavascriptInterface public void haptic(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));}
     @JavascriptInterface public void stopSpeaking(){runOnUiThread(()->speech.stop());}
   }
   private void speechError(String id){notice("Read-aloud could not continue. Check installed voice data.");runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSpeechError && window.coucouSpeechError("+JSONObject.quote(id)+")",null);});}
   private void linkResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.linkResult && window.linkResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
+  private void launchScreenConsent(){try{android.media.projection.MediaProjectionManager m=(android.media.projection.MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);screenConsentPending=true;startActivityForResult(m.createScreenCaptureIntent(),7);}catch(Exception e){screenConsentPending=false;notice("Screen capture consent could not open on this device.");}}
   @Override protected void onActivityResult(int request,int result,Intent data){
     super.onActivityResult(request,result,data);
     if(request==1&&picker!=null){
@@ -319,8 +510,9 @@ public class MainActivity extends Activity {
       if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){for(int n=0;n<Math.min(100,data.getClipData().getItemCount());n++)selected.add(data.getClipData().getItemAt(n).getUri());}else if(data.getData()!=null)selected.add(data.getData());}
       picker.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));picker=null;
     }
+    if(request==7){boolean pending=screenConsentPending;screenConsentPending=false;if(!pending){notice("Screen capture was stopped before consent finished, so it stays off.");}else if(result==RESULT_OK&&data!=null){Intent svc=new Intent(this,ScreenCaptureService.class);svc.setAction(ScreenCaptureService.ACTION_START);svc.putExtra("resultCode",result);svc.putExtra("data",data);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(svc);else startService(svc);notice("Screen context live. The notification is your indicator; Stop is one tap.");}else{notice("Screen-capture consent declined. Screen context stays off.");if(ScreenCaptureService.stateListener!=null)ScreenCaptureService.stateListener.run();}}
     if(request==2){byte[] bytes=exportBytes;exportBytes=null;if(result==RESULT_OK&&data!=null&&bytes!=null){new Thread(()->{try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException();out.write(bytes);notice("Export saved.");}catch(Exception e){notice("Could not save this export.");}}).start();}else notice("Export cancelled.");}
   }
   @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(brain!=null&&level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)brain.trimMemory();}
-  @Override protected void onDestroy(){closing=true;if(brain!=null)brain.close();if(media!=null)media.close();if(addons!=null)addons.close();vaultWorker.shutdown();if(picker!=null)picker.onReceiveValue(null);if(speech!=null){speech.stop();speech.shutdown();}if(web!=null)web.destroy();super.onDestroy();}
+  @Override protected void onDestroy(){closing=true;ScreenCaptureService.requestStop(this);if(brain!=null)brain.close();if(media!=null)media.close();if(addons!=null)addons.close();vaultWorker.shutdown();if(picker!=null)picker.onReceiveValue(null);if(speech!=null){speech.stop();speech.shutdown();}if(web!=null)web.destroy();super.onDestroy();}
 }

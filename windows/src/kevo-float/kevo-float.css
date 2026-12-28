@@ -2,7 +2,7 @@ html, body {
   margin: 0;
   padding: 0;
   background: transparent;
-  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Always Forever Sans',system-ui,'Segoe UI Variable','Segoe UI',sans-serif;
   user-select: none;
   overflow: hidden;
   width: 100%;
@@ -30,15 +30,26 @@ html, body {
   cursor: grabbing;
 }
 
-/* State 1: Micro-pill (48 × 28 px) */
+/* State 1: Micro-pill. Thumb test: the hit/drag area is 48 × 48 px (the
+   window is 48 × 48, transparent); the visual pill stays 48 × 28 centred. */
 .pill[data-expanded="false"] {
   width: 48px;
-  height: 28px;
-  border-radius: 14px;
+  height: 48px;
+  border: 0;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+}
+.pill[data-expanded="false"] .micro {
+  box-sizing: border-box;
+  width: 48px;
+  height: 28px;
   padding: 0 8px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
 }
 
 .pill[data-expanded="false"] .telemetry-body {
