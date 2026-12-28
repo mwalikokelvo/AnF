@@ -12,6 +12,7 @@ import {marketplacePanel,restoreTheme,restoreFont} from './addons';
 import {updatesPanel,startDesktopUpdatePopup} from './updates';
 import {startStuckSignal} from './stuck-signal';
 import {offlineModelsPanel} from './offline-models';
+import {offlineLibraryPanel} from './offline-library-panel';
 import {createFirstRunSetup, engineResidencyNote, type EngineResidency} from './first-run-setup';
 import {createTalkSetup} from './talk-setup';
 import {chooseBrainProfileId,engineProfileId,ESCALATION_PROFILE_ID} from './local-ai-manager';
@@ -950,6 +951,7 @@ lazySection('settings','Settings',panel=>{
       model,
       h('p',{class:'hint',text:'Answers come from the offline model files installed on this computer. Two local brains: Qwen3.5 4B always-on for routine work on machines up to 12 GB RAM, DeepSeek V4 Pro Qwen3.5 9B as escalation where the machine can carry it. Setup chooses for this machine and proves Ready with a self-test.' }),
       offlineModelsPanel(),
+      offlineLibraryPanel(),
       h('details',{},
         h('summary',{text:'Conversation memory'}),
         memory,
