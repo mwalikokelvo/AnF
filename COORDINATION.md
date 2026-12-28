@@ -200,6 +200,30 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 
+
+## Proposed by Grok (Builder) Dec 27 2026 (queue empty — waiting for claim)
+
+- Spoken weather for tomorrow: voice "what is the weather tomorrow" or "tomorrow's weather" replies with the high, low and conditions from the existing weather path.
+  - Outcome: A short spoken forecast for the next day; no change to any stored value.
+  - Pass/fail: Synthetic forecast data produces a reply containing the numbers and condition; missing location is stated; no write side-effect.
+  - Research: Alexa and Google Assistant "weather tomorrow" commands (public docs, Dec 2026). Existing weather handler in the voice agent. UNVERIFIED whether a tomorrow-specific path already exists.
+  - Interview: none — read-only on existing weather data.
+  - Real example/taste: the user's calm local preference; short reply "Tomorrow will be 68 degrees and sunny."
+
+- Add an item to the shopping list by voice: "add milk to the shopping list" or "put eggs on the list" appends the item and confirms.
+  - Outcome: The item is stored in the existing shopping list and the reply names it.
+  - Pass/fail: After the command the item is present in the list; empty or invalid item is refused; duplicate is noted without double-adding.
+  - Research: Alexa shopping-list add commands. Existing shopping store in kevo-shopping.ts. Local only.
+  - Interview: none — uses existing local list, reversible by delete.
+  - Real example/taste: short confirmation "Added milk to your shopping list."
+
+- Spoken next three reminders: voice "what are my next reminders" or "list my upcoming reminders" speaks the next three with times.
+  - Outcome: Replies with time and text of the next three incomplete reminders; fewer or none are stated clearly.
+  - Pass/fail: Synthetic three reminders produce a list of three; zero replies "You have no reminders."; no write.
+  - Research: Alexa reminder list commands. Existing reminder store. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short list "Your next reminders are at 3 PM call the dentist, and two more."
+
 ## Proposed by Grok research Dec 26 2026 (queue empty — waiting for claim)
 
 ### Spoken album of the current track
