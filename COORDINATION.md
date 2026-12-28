@@ -3490,3 +3490,13 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only.
 - Real example/taste: short reply "The queue is empty, sir."
 
+
+## Proposed by Grok research Dec 27 2026 (queue empty — waiting for claim)
+
+### Spoken whether this is the first track
+- Outcome: Replies yes or no if the current track is the first in the queue.
+- Pass/fail: Position 1 reports yes; later position reports no; no track reports none; missing context mentions Music Hub; no write.
+- Research: Existing getCurrentTrack and queue position; common music assistant query. Local only. Sources: Spotify queue status patterns.
+- Interview: none — read-only on existing queue data.
+- Real example/taste: short reply "Yes, this is the first song, sir."
+
