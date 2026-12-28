@@ -20,6 +20,7 @@ import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
 import {createSelfImprovePanel} from './self-improve-panel';
 import {createConnectorGatewayPanel} from './connector-gateway-panel';
+import {createAgentThreatPanel} from './agent-threat-panel';
 import {createSessionReceiptPanel} from './session-receipt-panel';
 import {createScreenContextPanel} from './screen-context-panel';
 import {createComputerUsePanel} from './computer-use-panel';
@@ -745,6 +746,7 @@ export function createDashboard(a:Adapter){
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
     createSelfImprovePanel(a.notify),
     createConnectorGatewayPanel(),
+    createAgentThreatPanel(),
     createSessionReceiptPanel(),
     createScreenContextPanel(),
     createComputerUsePanel((md)=>a.capture(md),a.notify),
