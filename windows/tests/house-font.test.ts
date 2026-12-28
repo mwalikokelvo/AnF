@@ -51,6 +51,10 @@ describe('Always Forever Sans house type', () => {
   it('every entry imports the house font css', () => {
     for (const p of ENTRIES) assert.match(read(p), /always-forever-sans\.css/, p);
   });
+  it('android bundler emits the woff2 faces (esbuild needs a loader)', () => {
+    assert.match(read('scripts/build-android.mjs'), /loader:\s*\{ '\.woff2': 'file' \}/);
+    assert.match(read('android/java/com/coucou/workspace/MainActivity.java'), /font\/woff2/);
+  });
   it('no external font request on any surface', () => {
     for (const p of SURFACES) {
       assert.doesNotMatch(read(p), /fonts\.googleapis|fonts\.gstatic|@import\s+url\(https?:/, p);
