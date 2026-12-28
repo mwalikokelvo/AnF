@@ -41,8 +41,8 @@ const SECRET_PATTERNS: Array<{
     severity: 'critical',
   },
   {
-    type: 'Private RSA/EC/OPENSSH Key',
-    regex: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/g,
+    type: 'Private RSA/EC/OPENSSH/PGP Key',
+    regex: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY(?: BLOCK)?-----/g,
     severity: 'critical',
   },
   {
