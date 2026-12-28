@@ -20,8 +20,8 @@ import {createReader} from '../../windows/src/workspace/reader';
 import {clipText} from '../../windows/src/workspace/reader-data';
 import {summaries,readProject,backupProjects,summary,signature,type Summary} from './storage';
 import {newSyncId,toWire,fromWire,syncFailureKind,utf8Prefix,restoreEitherHost,type Snapshot} from './sync';
-import {androidVersion,androidVersionLabel} from './app-version';
-import {pickAndroidRelease,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
+import {androidBuildStamp,androidVersion,androidVersionLabel} from './app-version';
+import {pickAndroidRelease,resolveBuildIdentity,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
 import {decryptPack,encryptPack} from '../../windows/src/workspace/encrypted-pack';
 import './style.css';
 import '../../windows/src/workspace/anf-design.css';
@@ -38,6 +38,7 @@ import {restoreInPlace,mergeReply,type Project} from './project-data';
 import {createDeskCompanionView} from './desk-companion';
 import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,brainAskModel,brainCanUsePcFallback,modelFitsPhone,BrainStoppedError,benchmarkLine,speakSentence,lowRamPreselect,lowRamAdvice} from './phone-brain';
 import {createWakeCard} from './wake';
+import {studyCommand,loadSprint,saveSprint,emptySprint,completeDayWithProof,currentDay,todayLine} from '../../shared/domain/study-sprint';
 declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;checkUpdate?(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};anfUpdateResult?:(id:string,value:string)=>void;linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
@@ -128,10 +129,17 @@ const deskCompanion = createDeskCompanionView({
   },
   onStop: () => stopLocalBrainAnswer(),
   onApprove: (id, approved) => {
-    if (pairing.value.trim()) {
-      linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved }).catch(() => {});
+    // Only claim the decision landed when the paired PC confirms it.
+    if (!pairing.value.trim()) {
+      notify('Not sent: no PC is paired, so the action was neither approved nor denied on your PC.');
+      return;
     }
-    notify(`Action ${approved ? 'approved' : 'denied'}.`);
+    notify('Sending your decision to your PC…');
+    linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved })
+      .then((res) => notify(res?.ok
+        ? `Action ${approved ? 'approved' : 'denied'} on your PC.`
+        : 'Your PC did not confirm the decision. Check the PC before relying on it.'))
+      .catch((e) => notify('Decision not delivered (' + String(e).replace(/^Error: /, '') + '). The action was neither approved nor denied on your PC.'));
   },
   notify,
 });
@@ -161,6 +169,17 @@ function deskReplyState(text:string,spoken:boolean,refused:boolean){
   else notify(text);
 }
 function routeVoiceQuestion(query:string){
+  const study=studyCommand(query);
+  if(study){
+    let sprint=loadSprint(localStorage);
+    if(study==='start10'){sprint=emptySprint(10);saveSprint(localStorage,sprint);}
+    if(study==='start15'){sprint=emptySprint(15);saveSprint(localStorage,sprint);}
+    if(study==='done'){const d=currentDay(sprint);if(d){void completeDayWithProof(sprint,d,'Marked done by voice from Desk.',captureDaily,(next)=>saveSprint(localStorage,next)).then((result)=>{deskReplyState(result.ok?todayLine(result.state)+' Open Home for the lesson, practice, and journal question.':result.error!,false,false);});return;}}
+    const line=study==='reset90'
+      ? '90-day reset: life audit, vision, three tiny habits, one growth skill, an honest income goal, monthly focus, a daily page, and weekly proof. Open Home to fill it in and save it to today’s log.'
+      : todayLine(sprint)+' Open Home for the lesson, practice, and journal question.';
+    deskReplyState(line,false,false);return;
+  }
   const status=brainStatus();const ready=brainAskModel(status);
   if(ready&&status?.state==='none'){
     deskCompanion.setState('thinking',ready.verified?'Thinking on this phone (offline)…':'Checking model SHA-256 on this phone before answering…');
@@ -408,8 +427,17 @@ startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
  const metadata=await readAndroidReleaseMetadata();
  if(!metadata)return null;
  try{
-  const pick=pickAndroidRelease(JSON.parse(metadata),androidVersion);
+  // Installed build identity (stamped at release build, persisted here):
+  // a preview install is offered plain of its base; a plain install is
+  // never loop-nagged. Unknown (pre-stamp) gets plain once, marker below.
+  let persistedIdentity:string|null=null,offeredOnce:string|null=null;
+  try{persistedIdentity=localStorage.getItem('anf-build-identity');offeredOnce=localStorage.getItem('anf-update-offered');}catch{}
+  const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
+  if(identity&&identity!==persistedIdentity){try{localStorage.setItem('anf-build-identity',identity);}catch{}}
+  const pick=pickAndroidRelease(JSON.parse(metadata),identity??androidVersion,
+   {sameBasePlainOnce:!identity&&offeredOnce!==androidVersion});
   if(!pick)return null;
+  if(!identity&&pick.offer.latest===androidVersion){try{localStorage.setItem('anf-update-offered',androidVersion);}catch{}}
   return {
    offer:{...pick.offer,actionLabel:`Update now (${pick.offer.sizeLabel})`,
     progressLabel:'Opening the download in your browser…'},

@@ -61,14 +61,16 @@ function setup() {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe("Kevo's log", () => {
-  it('an answered request writes one line with its text, action, reply and timing', async () => {
+  it('an answered request writes its line plus the voice-loop latency receipt', async () => {
     const { desk, lines, root } = setup();
     const form = root.find((el) => el.className === 'jarvis-type')!;
     form.children[0].value = 'what can you do';
     form.fire('submit');
     await settle(); await settle();
-    assert.equal(lines.length, 1);
-    const [line] = lines;
+    assert.equal(lines.length, 2);
+    const [line, receipt] = lines;
+    assert.equal(receipt.event, 'voice_loop');
+    assert.match(JSON.stringify(receipt.receipt), /heard → done: \d+ ms/);
     assert.equal(line.event, 'request');
     assert.equal(line.text, 'what can you do');
     assert.equal(line.actionName, 'help');

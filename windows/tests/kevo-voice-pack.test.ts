@@ -75,7 +75,17 @@ describe('Kevo Phase 7.3: Voice Pack Pipeline & Local Audio Previews', () => {
     const res = await playVoicePreview('burt-deep-smooth', mockSpeaker);
     assert.strictEqual(res.success, true);
     assert.strictEqual(res.fallbackUsed, false);
-    assert.strictEqual(res.profile.id, 'burt-deep-smooth');
+    assert.strictEqual(res.profile?.id, 'burt-deep-smooth');
+  });
+
+  it('playVoicePreview without a speaker plays nothing and says so', async () => {
+    const res = await playVoicePreview('burt-deep-smooth');
+    assert.strictEqual(res.success, false);
+    assert.strictEqual(res.fallbackUsed, false);
+    assert.strictEqual(res.profile?.id, 'burt-deep-smooth');
+    const unknown = await playVoicePreview('non-existent-voice-id');
+    assert.strictEqual(unknown.success, false);
+    assert.strictEqual(unknown.profile, undefined);
   });
 
   it('playVoicePreview falls back gracefully when audio snippet cannot be played', async () => {
@@ -83,10 +93,11 @@ describe('Kevo Phase 7.3: Voice Pack Pipeline & Local Audio Previews', () => {
     const speaker = new JarvisSpeaker();
     const res = await speaker.playVoicePreview('kelvin-mwamburi');
     assert.ok(res);
-    assert.strictEqual(res.profile.id, 'kelvin-mwamburi');
-    // Without browser DOM audio, fallback path was exercised cleanly without throwing
+    assert.strictEqual(res.profile?.id, 'kelvin-mwamburi');
+    // Without browser DOM audio nothing sounded: fallback was attempted and
+    // the result must say it did not succeed, never a fake preview success.
     assert.strictEqual(res.fallbackUsed, true);
-    assert.strictEqual(res.success, true);
+    assert.strictEqual(res.success, false);
   });
 
   describe('Phase 7.5: Voice Pack Integrity & Error Recovery', () => {
@@ -97,13 +108,13 @@ describe('Kevo Phase 7.3: Voice Pack Pipeline & Local Audio Previews', () => {
       assert.strictEqual(res.profile, undefined);
     });
 
-    it('all 13 voice profiles execute fallback previews safely in headless test environment', async () => {
+    it('all 13 voice profiles report an honest failure when nothing can sound', async () => {
       const speaker = new JarvisSpeaker();
       for (const profile of JARVIS_VOICE_PACK) {
         const res = await speaker.playVoicePreview(profile.id);
         assert.ok(res);
-        assert.strictEqual(res.profile.id, profile.id);
-        assert.strictEqual(res.success, true);
+        assert.strictEqual(res.profile?.id, profile.id);
+        assert.strictEqual(res.success, false);
         assert.strictEqual(res.fallbackUsed, true);
       }
     });
