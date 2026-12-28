@@ -5,6 +5,8 @@
  * and shipped features into structured Markdown brag documents for engineering reviews.
  */
 
+import { scanTextForSecrets } from './security/secret-scanner';
+
 export interface BragItem {
   text: string;
   source?: string;
@@ -26,20 +28,26 @@ export interface BragDocumentInput {
     bundleBuildTime?: string;
   };
   keyLearnings?: string[];
+  /** Coverage limit of the scan these tasks came from, if any. */
+  coverageNote?: string;
 }
 
 /**
  * Categorize a task or accomplishment text into an engineering area.
  */
+const oneLine = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+
 export function categorizeBragText(text: string): 'Feature' | 'Architecture' | 'Quality' | 'Standard' {
   const lower = text.toLowerCase();
-  if (['rfc', 'standard', 'podcasting', 'ics', 'icalendar', 'spec', 'format', 'yaml'].some(k => lower.includes(k))) {
+  const has = (words: string[]) => words.some((k) =>
+    new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(lower));
+  if (has(['rfc', 'standard', 'podcasting', 'ics', 'icalendar', 'spec', 'format', 'yaml'])) {
     return 'Standard';
   }
-  if (['test', 'gate', 'ci', 'verify', 'regression', 'mock', 'assert', 'coverage', 'audit'].some(k => lower.includes(k))) {
+  if (has(['test', 'tests', 'gate', 'gates', 'ci', 'verify', 'verification', 'regression', 'mock', 'assert', 'coverage', 'audit'])) {
     return 'Quality';
   }
-  if (['engine', 'dsp', 'gain', 'crypto', 'cache', 'pipeline', 'adapter', 'refactor', 'decouple', 'architecture', 'graph'].some(k => lower.includes(k))) {
+  if (has(['engine', 'dsp', 'gain', 'crypto', 'cache', 'pipeline', 'adapter', 'refactor', 'decouple', 'architecture', 'graph'])) {
     return 'Architecture';
   }
   return 'Feature';
@@ -50,7 +58,7 @@ export function categorizeBragText(text: string): 'Feature' | 'Architecture' | '
  */
 export function buildBragDocument(input: BragDocumentInput): string {
   const dateStr = new Date().toISOString().slice(0, 10);
-  const docTitle = input.title || `Engineering Accomplishments · ${input.period || dateStr}`;
+  const docTitle = oneLine(input.title) || `Engineering Accomplishments · ${oneLine(input.period) || dateStr}`;
   const totalCompleted = input.completedTasks.length;
 
   // Group tasks by category
@@ -67,10 +75,10 @@ export function buildBragDocument(input: BragDocumentInput): string {
   }
 
   const frontmatter = `---
-title: "${docTitle}"
+title: ${JSON.stringify(docTitle)}
 type: brag-document
 date: ${dateStr}
-period: "${input.period || dateStr}"
+period: ${JSON.stringify(oneLine(input.period) || dateStr)}
 completed_items: ${totalCompleted}
 tags:
   - brag
@@ -81,46 +89,51 @@ tags:
 
 # ${docTitle}
 
-> **Impact Summary:** Shipped **${totalCompleted}** completed deliverables across features, architecture, and standards.  
-> **Author:** ${input.author || 'Senior Software Engineer'}  
-> **Generated:** ${dateStr} (via AnF / Latent-Spaces Brag Engine)
-
-## Executive Summary
-This document synthesizes key engineering outcomes, shipped user-facing capabilities, architectural hardenings, and quality metrics achieved during this delivery window.
+> **Summary:** **${totalCompleted}** completed item(s) listed below, from the tasks passed in — nothing here claims they shipped.${input.coverageNote ? ` Coverage: ${oneLine(input.coverageNote)}` : ''}${input.author ? `  
+> **Author:** ${oneLine(input.author)}` : ''}  
+> **Generated:** ${dateStr} locally in AnF from your own task lists.
 `;
 
   const sections: string[] = [frontmatter];
 
   // Shipped features
   if (categories.Feature.length > 0) {
-    sections.push(`## Shipped Features & User Capabilities (${categories.Feature.length})\n` +
-      categories.Feature.map(t => `- [x] **${t.text}**${t.source ? ` *(Source: ${t.source})*` : ''}`).join('\n')
+    sections.push(`## Features & User Capabilities (${categories.Feature.length})\n` +
+      categories.Feature.map(t => `- [x] **${oneLine(t.text)}**${t.source ? ` *(Source: ${oneLine(t.source)})*` : ''}`).join('\n')
     );
   }
 
   // Architecture & DSP
   if (categories.Architecture.length > 0) {
     sections.push(`## Architectural & Core Engine Improvements (${categories.Architecture.length})\n` +
-      categories.Architecture.map(t => `- [x] **${t.text}**${t.source ? ` *(Source: ${t.source})*` : ''}`).join('\n')
+      categories.Architecture.map(t => `- [x] **${oneLine(t.text)}**${t.source ? ` *(Source: ${oneLine(t.source)})*` : ''}`).join('\n')
     );
   }
 
   // Standards & Interoperability
   if (categories.Standard.length > 0) {
     sections.push(`## Open Standards & Data Portability (${categories.Standard.length})\n` +
-      categories.Standard.map(t => `- [x] **${t.text}**${t.source ? ` *(Source: ${t.source})*` : ''}`).join('\n')
+      categories.Standard.map(t => `- [x] **${oneLine(t.text)}**${t.source ? ` *(Source: ${oneLine(t.source)})*` : ''}`).join('\n')
     );
   }
 
   // Quality & Testing
-  if (categories.Quality.length > 0 || input.qualityMetrics) {
+  const qm = input.qualityMetrics;
+  const count = (n?: number) => (n !== undefined && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined);
+  const metricParts = qm ? [
+    ...(count(qm.unitTestsPassing) !== undefined ? [`${count(qm.unitTestsPassing)} unit tests passing${count(qm.testSuites) !== undefined ? ` (${count(qm.testSuites)} suites)` : ''}`] : []),
+    ...(count(qm.e2eTestsPassing) !== undefined ? [`${count(qm.e2eTestsPassing)} E2E tests passing`] : []),
+    ...(count(qm.regressionGatesPassing) !== undefined ? [`${count(qm.regressionGatesPassing)} release checks passing`] : []),
+    ...(qm.bundleBuildTime ? [`Build: ${oneLine(qm.bundleBuildTime)}`] : []),
+  ] : [];
+  if (categories.Quality.length > 0 || metricParts.length > 0) {
     let qualStr = `## Quality, Testing & Reliability (${categories.Quality.length})\n`;
-    if (input.qualityMetrics) {
-      const qm = input.qualityMetrics;
-      qualStr += `> **Automated Gates:** ${qm.unitTestsPassing || '100%'} unit tests passing (${qm.testSuites || 'all'} suites) · ${qm.e2eTestsPassing || '100%'} E2E tests · ${qm.regressionGatesPassing || 11}/11 release checks · Build: ${qm.bundleBuildTime || 'clean'}\n\n`;
+    // Only metrics actually passed in are printed; none are defaulted.
+    if (metricParts.length > 0) {
+      qualStr += `> **Automated Gates (as recorded by you):** ${metricParts.join(' · ')}\n\n`;
     }
     if (categories.Quality.length > 0) {
-      qualStr += categories.Quality.map(t => `- [x] ${t.text}${t.source ? ` *(Source: ${t.source})*` : ''}`).join('\n');
+      qualStr += categories.Quality.map(t => `- [x] ${oneLine(t.text)}${t.source ? ` *(Source: ${oneLine(t.source)})*` : ''}`).join('\n');
     }
     sections.push(qualStr);
   }
@@ -128,21 +141,21 @@ This document synthesizes key engineering outcomes, shipped user-facing capabili
   // Custom architectural milestones if provided
   if (input.architecturalMilestones && input.architecturalMilestones.length > 0) {
     sections.push(`## Major Architectural Milestones\n` +
-      input.architecturalMilestones.map(m => `- ✨ ${m}`).join('\n')
+      input.architecturalMilestones.map(m => `- ✨ ${oneLine(m)}`).join('\n')
     );
   }
 
   // Active in-progress tasks
   if (input.inProgressTasks && input.inProgressTasks.length > 0) {
     sections.push(`## In-Flight / Next Focus Items (${input.inProgressTasks.length})\n` +
-      input.inProgressTasks.map(t => `- [ ] ⏳ **${t.text}**${t.source ? ` *(Source: ${t.source})*` : ''}`).join('\n')
+      input.inProgressTasks.map(t => `- [ ] ⏳ **${oneLine(t.text)}**${t.source ? ` *(Source: ${oneLine(t.source)})*` : ''}`).join('\n')
     );
   }
 
   // Key learnings
   if (input.keyLearnings && input.keyLearnings.length > 0) {
     sections.push(`## Key Engineering Insights & Ponytail Senior Dev Lessons\n` +
-      input.keyLearnings.map(l => `- 💡 ${l}`).join('\n')
+      input.keyLearnings.map(l => `- 💡 ${oneLine(l)}`).join('\n')
     );
   }
 
@@ -154,7 +167,7 @@ This document synthesizes key engineering outcomes, shipped user-facing capabili
 // of read-only local commands, e.g.
 //   git log --since="4 weeks ago" --format="%ad %h %s" --date=short
 //   gh pr list --state merged --json number,title,mergedAt   (their own gh login)
-// Anything that looks like a credential in the paste is dropped, not kept.
+// Recognized credential shapes are dropped; this is not a guarantee of detection.
 
 export interface WorkLogEntry {
   date: string;            // YYYY-MM-DD or ''
@@ -164,33 +177,108 @@ export interface WorkLogEntry {
   repo?: string;
 }
 
-const SECRET_RE = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{16,})/;
+const KEY_BEGIN_RE = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/gi;
+const KEY_END_RE = /-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/gi;
+const SECRET_RE = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|Bearer\s+[A-Za-z0-9._-]{16,}|ey[A-Za-z0-9_-]+\.ey[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret|authorization)\s*[:=]\s*\S+|https?:\/\/[^\s/@]+:[^\s/@]+@)/i;
 
-export function parseLocalWorkLog(paste: string, repo?: string): { entries: WorkLogEntry[]; droppedSecrets: number } {
+// Keep the shared scanner's known shapes plus shorter/provider-specific
+// formats and credentialed URLs. Heuristics cannot certify arbitrary text safe.
+const EXTRA_SECRET_RE = /(?:sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|glpat-[A-Za-z0-9_-]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|Bearer\s+[A-Za-z0-9._-]{16,}|[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@)/i;
+function looksLikeSecret(text: string): boolean {
+  // Hashes and normal subjects are expected in a git log. Use known shapes,
+  // not generic entropy scores, to avoid treating them as credentials.
+  return SECRET_RE.test(text) || EXTRA_SECRET_RE.test(text) || scanTextForSecrets(text, Infinity).length > 0;
+}
+
+// JSON.parse has already validated syntax. Split only the top-level array
+// elements so even a duplicate, overwritten JSON property cannot hide a
+// credential from the raw-row check. String tokens are decoded individually.
+function rawJsonRows(text: string): string[] {
+  const rows: string[] = [];
+  let depth = 0, inString = false, escaped = false, start = 1;
+  for (let i = 1; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === '{' || c === '[') depth++;
+    else if (depth === 0 && (c === ',' || c === ']')) {
+      if (text.slice(start, i).trim()) rows.push(text.slice(start, i));
+      start = i + 1;
+    } else if (c === '}' || c === ']') depth--;
+  }
+  return rows;
+}
+
+function rawRowContainsSecret(row: string): boolean {
+  return looksLikeSecret(row) ||
+    [...row.matchAll(/"(?:\\.|[^"\\])*"/g)].some(match => looksLikeSecret(JSON.parse(match[0])));
+}
+
+interface WorkLogParseResult {
+  entries: WorkLogEntry[];
+  droppedSecrets: number;
+  repoRejected?: boolean;
+  invalidExport?: boolean;
+  skippedUnmerged?: number;
+}
+
+export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseResult {
   const entries: WorkLogEntry[] = [];
   let droppedSecrets = 0;
+  if (repo && looksLikeSecret(repo)) return { entries, droppedSecrets: 0, repoRejected: true };
   const text = paste.trim();
   // PR JSON export (gh pr list --json ...) — parsed locally, never fetched.
+  if (text.startsWith('{')) return { entries, droppedSecrets, invalidExport: true };
   if (text.startsWith('[')) {
-    try {
-      for (const pr of JSON.parse(text) as Array<Record<string, unknown>>) {
-        const title = String(pr.title ?? '').trim();
-        if (!title) continue;
-        if (SECRET_RE.test(title)) { droppedSecrets++; continue; }
-        entries.push({
-          date: String(pr.mergedAt ?? pr.closedAt ?? pr.createdAt ?? '').slice(0, 10),
-          text: title,
-          pr: typeof pr.number === 'number' ? pr.number : undefined,
-          repo,
-        });
+    let rows: unknown;
+    try { rows = JSON.parse(text); } catch {
+      return { entries, droppedSecrets, invalidExport: true };
+    }
+    if (!Array.isArray(rows)) return { entries, droppedSecrets, invalidExport: true };
+    let skippedUnmerged = 0;
+    const rawRows = rawJsonRows(text);
+    if (rawRows.length !== rows.length) return { entries, droppedSecrets, invalidExport: true };
+    for (const [index, row] of rows.entries()) {
+      if (rawRowContainsSecret(rawRows[index] ?? '')) { droppedSecrets++; continue; }
+      if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const pr = row as Record<string, unknown>;
+      const title = typeof pr.title === 'string' ? pr.title.trim() : '';
+      if (!title) continue;
+      const mergedAt = typeof pr.mergedAt === 'string' ? pr.mergedAt : '';
+      if (!/^\d{4}-\d{2}-\d{2}T/.test(mergedAt) ||
+          !Number.isFinite(Date.parse(mergedAt)) ||
+          (pr.state !== undefined && pr.state !== 'MERGED')) {
+        skippedUnmerged++;
+        continue;
       }
-      return { entries: dedupeWorkLog(entries), droppedSecrets };
-    } catch { /* fall through to line parsing */ }
+      entries.push({
+        date: mergedAt.slice(0, 10),
+        text: title,
+        pr: typeof pr.number === 'number' ? pr.number : undefined,
+        repo,
+      });
+    }
+    return { entries: dedupeWorkLog(entries), droppedSecrets, skippedUnmerged };
   }
+  // Never retain any line of a pasted multiline key (BEGIN through END, or
+  // to the end of the paste if unterminated), but keep parsing the rest.
+  let keyDepth = 0;
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
-    if (SECRET_RE.test(line)) { droppedSecrets++; continue; }
+    const begins = line.match(KEY_BEGIN_RE)?.length ?? 0;
+    const ends = line.match(KEY_END_RE)?.length ?? 0;
+    if (keyDepth > 0 || begins > 0 || ends > 0) {
+      droppedSecrets++;
+      keyDepth = Math.max(0, keyDepth + begins - ends);
+      continue;
+    }
+    if (looksLikeSecret(line)) { droppedSecrets++; continue; }
     // "2026-12-23 abc1234 feat: thing (#485)" | "abc1234 feat: thing" | plain subject
     const m = line.match(/^(?:(\d{4}-\d{2}-\d{2})\s+)?(?:([0-9a-f]{7,40})\s+)?(.+)$/);
     if (!m) continue;
@@ -220,10 +308,10 @@ export function workLogToMarkdown(entries: WorkLogEntry[], periodLabel: string):
   const byRepo = new Map<string, WorkLogEntry[]>();
   for (const e of entries) byRepo.set(e.repo ?? 'Work', [...(byRepo.get(e.repo ?? 'Work') ?? []), e]);
   const parts = [`# Work log · ${periodLabel.trim() || 'recent work'}`,
-    `Built locally from your own git/PR export — no token, nothing uploaded. ${entries.length} item(s).`];
+    `Built locally from your own git/PR export — no token, nothing uploaded by this parser. ${entries.length} item(s).`];
   for (const [repo, items] of byRepo) {
-    parts.push(`## ${repo} (${items.length})\n` + items.map((e) =>
-      `- ${e.date ? e.date + ' — ' : ''}${e.text}${e.pr ? ` (#${e.pr})` : ''}`).join('\n'));
+    parts.push(`## ${oneLine(repo)} (${items.length})\n` + items.map((e) =>
+      `- ${/^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date + ' — ' : ''}${oneLine(e.text)}${e.pr ? ` (#${e.pr})` : ''}`).join('\n'));
   }
   if (!entries.length) parts.push('Nothing parsed yet — paste `git log --format="%ad %h %s" --date=short` output.');
   return parts.join('\n\n') + '\n';

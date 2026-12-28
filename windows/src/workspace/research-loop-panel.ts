@@ -18,15 +18,16 @@ export function createResearchLoopPanel(
   notify: (t: string) => void,
 ) {
   let state: LoopState = initialLoop();
+  let savingReceipt = false;
   const status = h('p', { role: 'status', class: 'hint' });
   const out = h('pre', { class: 'review-output research-loop-output', hidden: true });
 
   const maxIter = h('input', {
-    type: 'number', min: 1, max: 20, value: 5, class: 'review-input',
+    type: 'number', min: 1, max: 20, class: 'review-input', placeholder: 'you set it',
     'aria-label': 'Iteration cap (1 to 20)',
   });
   const budget = h('input', {
-    type: 'number', min: 1, max: 100000, value: 50, class: 'review-input',
+    type: 'number', min: 1, max: 100000, class: 'review-input', placeholder: 'you set it',
     'aria-label': 'Budget cap in units',
   });
   const hypothesis = h('input', {
@@ -38,11 +39,11 @@ export function createResearchLoopPanel(
     placeholder: 'Experiment plan — you run it yourself, outside AnF',
   });
   const score = h('input', {
-    type: 'number', min: 0, max: 100, step: 'any', class: 'review-input',
+    type: 'number', min: 0, max: 100, step: 'any', class: 'review-input', placeholder: 'measured by you',
     'aria-label': 'Score you measured (0 to 100)',
   });
   const cost = h('input', {
-    type: 'number', min: 1, max: 100000, class: 'review-input',
+    type: 'number', min: 1, max: 100000, class: 'review-input', placeholder: 'what it cost you',
     'aria-label': 'Reported cost in budget units',
   });
 
@@ -62,6 +63,10 @@ export function createResearchLoopPanel(
     render('Stopped by you. Trace kept; nothing was running.');
   } });
   const record = h('button', { text: 'Record iteration (I ran it myself)', type: 'button', onclick: () => {
+    if (score.value.trim() === '' || cost.value.trim() === '') {
+      render('Type the score you measured and the cost yourself — neither is prefilled, so no invented result is recorded.');
+      return;
+    }
     const r = recordIteration(state, {
       hypothesis: hypothesis.value, experiment: experiment.value,
       score: score.valueAsNumber, costUnits: cost.valueAsNumber,
@@ -78,14 +83,20 @@ export function createResearchLoopPanel(
     render(`Evolve next (${s.kind}): ${s.why}${s.draft ? ' Draft placed in the hypothesis box — edit it before recording.' : ''}`);
   } });
   const saveBtn = h('button', { text: 'Save trace receipt to today’s log', type: 'button', onclick: () => {
+    if (savingReceipt) { status.textContent = 'Receipt is already saving — wait for it to settle.'; return; }
     if (out.hidden || !out.textContent) { render('Turn it on or record an iteration first — receipt shown above.'); return; }
-    void save('\n\n' + out.textContent).then(() => notify('Research loop trace saved to today’s log.'))
-      .catch((e) => { status.textContent = String(e); });
+    savingReceipt = true;
+    const receipt = out.textContent;
+    void save('\n\n' + receipt).then(() => notify('Research loop trace saved to today’s log.'))
+      .catch((e) => { status.textContent = String(e); })
+      .finally(() => { savingReceipt = false; });
   } });
 
+  status.textContent = 'Not connected and empty: no iterations are recorded until you record one you ran yourself. Caps below are limits you set, not counts of anything done.';
   return h('details', { class: 'dashboard-task-drawer review-panel research-loop-panel' },
     h('summary', { text: 'Research loop — hypothesis → experiment → score → evolve, off by default' }),
     h('p', { class: 'hint research-loop-limits', text: RESEARCH_LOOP_LIMITS }),
+    h('p', { class: 'hint', text: 'Real local data only: every iteration, score and cost here is one you typed after running it yourself. No example iterations are shown.' }),
     h('h3', { text: 'Caps (required before anything records)' }),
     h('label', { class: 'hint' }, 'Iteration cap', maxIter),
     h('label', { class: 'hint' }, 'Budget cap (units)', budget),
