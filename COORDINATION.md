@@ -3440,3 +3440,26 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only, mechanical.
 - Real example/taste: short reply "The moon is full."
 
+
+## Proposed by Grok research Dec 27 2026 (queue empty — waiting for claim)
+
+### Spoken remaining time on a named timer
+- Outcome: Replies with the remaining duration for a timer identified by name or the most recent one.
+- Pass/fail: After setting a 5-minute "pasta" timer, "how much time left on the pasta timer" reports about 5 minutes or less; no matching timer is refused clearly; no write side-effect.
+- Research: Existing timer primitives in the voice agent; Alexa named timers (Dec 2026 command lists). Local only.
+- Interview: none — read-only on existing timers, reversible.
+- Real example/taste: short reply "About 4 minutes left on the pasta timer."
+
+### Increase or decrease volume by a spoken amount
+- Outcome: Voice "turn it up by 10" or "volume down 5" adjusts the Music Hub volume by that percentage and confirms.
+- Pass/fail: Starting at 40, "up by 10" results in 50; clamped at 0-100; invalid number refused; no crash.
+- Research: Existing setMusicVolume and relative volume commands; Alexa volume up/down. Local only.
+- Interview: none — uses existing volume control, reversible.
+- Real example/taste: the user's calm local preference; short confirmation "Volume is now 50 percent."
+
+### Spoken list of active timers
+- Outcome: Replies with the names and remaining times of all running timers, or "no timers" if none.
+- Pass/fail: With two running timers, names both; with none, states clearly; no write.
+- Research: Existing timer list; Alexa "what timers are running". Local only.
+- Interview: none — read-only.
+- Real example/taste: short reply "Pasta timer has 4 minutes left. Tea timer has 2 minutes left."
