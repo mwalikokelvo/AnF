@@ -67,6 +67,30 @@ needs the user's explicit go-ahead, releases/spending/public listing stay
 user-only, Prompt Pyramid gate on every task/PR.
 
 
+## Proposed by Grok (Builder) Dec 28 2026 (queue empty — waiting for claim)
+
+- Spoken current temperature: voice "what is the temperature" or "how hot is it" replies with the current temperature from the existing weather path.
+  - Outcome: A short spoken current temperature; no change to any stored value.
+  - Pass/fail: Synthetic current weather data produces a reply containing the number and unit; missing location is stated; no write side-effect.
+  - Research: Alexa and Google Assistant "what is the temperature" commands (public docs). Existing weather handler in the voice agent. UNVERIFIED whether a current-temp-only path already exists.
+  - Interview: none — read-only on existing weather data.
+  - Real example/taste: the user's calm local preference; short reply "It is 72 degrees."
+
+- Spoken artist of the current track: voice "who is the artist" or "who sings this" replies with the artist name from the current track.
+  - Outcome: Replies with the artist from the existing track metadata.
+  - Pass/fail: Synthetic artist "Test Artist" reports it; no track or no artist reports unknown; missing context mentions Music Hub; no write.
+  - Research: Existing getCurrentTrack artist field; no current artist-only voice path. Common music query. Local only.
+  - Interview: none — read-only on existing metadata.
+  - Real example/taste: short reply "This is by Test Artist."
+
+- Spoken next three to-dos: voice "what are my next to-dos" or "list my to-dos" speaks the next three incomplete items.
+  - Outcome: Replies with the text of the next three incomplete to-dos; fewer or none are stated clearly.
+  - Pass/fail: Synthetic three open to-dos produce a list of three; zero replies "You have no to-dos."; no write.
+  - Research: Existing todo store; no current list voice path beyond count. Alexa list commands. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short list "Your next to-dos are call Mum, buy milk, and one more."
+
+
 ## Queued
 
 ### Spoken whether music is currently playing or paused
