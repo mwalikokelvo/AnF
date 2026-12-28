@@ -4,6 +4,7 @@
  * and extracts moments from recorded videos and podcasts.
  */
 import { h } from '../views/dom';
+import { createVideoTimelinePanel } from './video-timeline-panel';
 
 export type AspectRatio = '16:9' | '9:16' | '1:1';
 
@@ -270,7 +271,8 @@ export function createSupoclipPanel(options: {
     h('div', { class: 'supoclip-highlights-section' },
       h('span', { class: 'eyebrow', text: 'HIGHLIGHT MOMENTS' }),
       highlightsList
-    )
+    ),
+    createVideoTimelinePanel({ notify: options.notify })
   );
 
   return container;
