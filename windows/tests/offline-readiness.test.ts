@@ -141,6 +141,7 @@ class TestElement {
   readonly tag: string;
   constructor(tag: string) { this.tag = tag; }
   append(child: TestElement) { this.children.push(child); }
+  replaceChildren(...children: TestElement[]) { this.children = [...children]; }
   setAttribute(k: string, v: string) {
     this.attributes.set(k, v);
     if (k === 'value') this.value = v;
