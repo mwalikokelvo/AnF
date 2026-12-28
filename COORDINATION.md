@@ -3588,3 +3588,26 @@ deleting deployments, storage, or data; messages to other people.
 - Interview: none — read-only.
 - Real example/taste: short reply "Two days until the weekend, sir."
 
+
+## Proposed by Grok (Builder) Dec 28 2026 (queue empty — waiting for claim)
+
+- Spoken current battery level: voice "what is the battery" or "how much battery" reports the percentage.
+  - Outcome: Replies with the battery percent from the existing status path; charging stated if known.
+  - Pass/fail: Synthetic 75% reports "Battery is 75 percent."; unknown is stated; no write.
+  - Research: Existing kevo-battery.ts; no current level-only voice path. Common assistant query (Siri, Alexa). Local only.
+  - Interview: none — read-only on existing battery status.
+  - Real example/taste: short reply "Battery is 75 percent, sir."
+
+- Spoken number of notes: voice "how many notes do I have" reports the count.
+  - Outcome: Replies with the number of notes from the existing store; zero clear.
+  - Pass/fail: Synthetic 4 notes reports 4; empty reports none; no write.
+  - Research: Existing notes store; no current count-only voice path. Common list query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 4 notes, sir."
+
+- Spoken whether shuffle is on: voice "is shuffle on" reports the shuffle state.
+  - Outcome: Replies yes or no based on the existing Music Hub shuffle flag.
+  - Pass/fail: On reports yes; off reports no; missing context mentions Music Hub; no write.
+  - Research: Existing shuffle commands; no current state query. Common music control query.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Yes, shuffle is on, sir."
