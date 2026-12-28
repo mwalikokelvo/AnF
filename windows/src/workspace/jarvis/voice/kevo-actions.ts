@@ -2485,27 +2485,31 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           reason: 'INVALID_ARGUMENT',
         };
       }
+      if (ctx.dryRun) {
+        return { handled: true, actionName: 'remember_fact', speechReply: 'I would remember that; nothing was changed in this test.', status: 'unverified', verified: false };
+      }
       try {
         if (ctx.rememberFact) {
           await ctx.rememberFact(clean, args?.category);
         } else {
           await rememberFact(clean, args?.category);
         }
-        // Verify fact was persisted
-        let verified = true;
+        // Verified only when a readback returns this exact fact; a
+        // substring neighbour or a failed readback is not confirmation.
+        let verified = false;
         try {
           const check = ctx.listFacts ? await ctx.listFacts(clean) : await listFacts(clean);
-          verified = Boolean(check && check.length > 0);
+          verified = Boolean(check?.some((f: any) => String(f?.fact ?? '').trim().toLowerCase() === clean.toLowerCase()));
         } catch {
-          verified = true;
+          verified = false;
         }
         return {
           handled: true,
           actionName: 'remember_fact',
-          speechReply: `I will remember that: ${clean}`,
+          speechReply: verified ? `I will remember that: ${clean}` : 'Remember save acknowledged; stored fact has not been independently verified.',
           status: 'success',
           verified,
-          verificationDetails: `Confirmed fact saved in memory: ${clean}`,
+          verificationDetails: verified ? `Readback returned the exact fact: ${clean}` : 'Write acknowledged without an exact stored-fact readback.',
         };
       } catch (err: any) {
         const errMsg = err?.message || String(err);
@@ -2579,6 +2583,9 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       },
     },
     execute: async (args: { query?: string; id?: string }, ctx: JarvisActionContext) => {
+      if (ctx.dryRun) {
+        return { handled: true, actionName: 'forget_fact', speechReply: 'I would forget that; nothing was changed in this test.', status: 'unverified', verified: false };
+      }
       try {
         if (args?.id) {
           const ok = ctx.deleteFact ? await ctx.deleteFact(args.id) : await deleteFact(args.id);
@@ -2676,6 +2683,9 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
           verified: false,
           reason: 'INVALID_ARGUMENT',
         };
+      }
+      if (ctx.dryRun) {
+        return { handled: true, actionName: 'create_reminder', speechReply: 'I would set that reminder; nothing was changed in this test.', status: 'unverified', verified: false };
       }
       try {
         const delay = typeof args?.delay_seconds === 'number' && args.delay_seconds > 0 ? args.delay_seconds * 1000 : 60000;
@@ -2775,6 +2785,9 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
             verified: false,
             reason: 'INVALID_ARGUMENT',
           };
+        }
+        if (ctx.dryRun) {
+          return { handled: true, actionName: 'cancel_reminder', speechReply: 'I would cancel that reminder; nothing was changed in this test.', status: 'unverified', verified: false };
         }
         const ok = ctx.cancelReminder ? await ctx.cancelReminder(target) : await cancelReminder(target);
         if (!ok) {
@@ -3179,13 +3192,10 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     },
     execute: async (args: { task: string }, ctx: JarvisActionContext) => {
       if (ctx?.dryRun) {
-        return {
-          handled: true,
-          actionName: 'todo_add',
-          speechReply: `Added ${String(args?.task || '').trim()} to your to-do list.`,
-          status: 'success',
-          verified: true,
-        };
+        return { handled: true, actionName: 'todo_add', speechReply: 'I would add that task; nothing was changed in this test.', status: 'unverified', verified: false };
+      }
+      if (!String(args?.task || '').trim()) {
+        return { handled: false, actionName: 'todo_add', speechReply: 'What task should I add, sir?', status: 'failure', verified: false, reason: 'INVALID_ARGUMENT' };
       }
       return {
         handled: true,
@@ -3218,7 +3228,10 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
       },
       required: ['task'],
     },
-    execute: async (args: { task: string }) => {
+    execute: async (args: { task: string }, ctx: JarvisActionContext) => {
+      if (ctx?.dryRun) {
+        return { handled: true, actionName: 'todo_complete', speechReply: 'I would mark that task complete; nothing was changed in this test.', status: 'unverified', verified: false };
+      }
       const reply = completeTodo(args?.task || '');
       const missing = /could not find that open task/i.test(reply);
       return {
@@ -3235,13 +3248,15 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     name: 'todo_clear_completed',
     description: 'Clears completed tasks from the to-do list.',
     parameters: { type: 'object', properties: {} },
-    execute: async () => ({
-      handled: true,
-      actionName: 'todo_clear_completed',
-      speechReply: clearCompletedTodos(),
-      status: 'success',
-      verified: true,
-    }),
+    execute: async (_args: Record<string, never>, ctx: JarvisActionContext) => ctx?.dryRun
+      ? { handled: true, actionName: 'todo_clear_completed', speechReply: 'I would clear completed tasks; nothing was changed in this test.', status: 'unverified', verified: false }
+      : {
+        handled: true,
+        actionName: 'todo_clear_completed',
+        speechReply: clearCompletedTodos(),
+        status: 'success',
+        verified: true,
+      },
   },
   {
     name: 'todo_clear_all',
@@ -3249,13 +3264,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     parameters: { type: 'object', properties: {} },
     execute: async (_args: Record<string, never>, ctx: JarvisActionContext) => {
       if (ctx?.dryRun) {
-        return {
-          handled: true,
-          actionName: 'todo_clear_all',
-          speechReply: 'Cleared your to-do list, sir.',
-          status: 'success',
-          verified: true,
-        };
+        return { handled: true, actionName: 'todo_clear_all', speechReply: 'I would clear your to-do list; nothing was changed in this test.', status: 'unverified', verified: false };
       }
       return {
         handled: true,
