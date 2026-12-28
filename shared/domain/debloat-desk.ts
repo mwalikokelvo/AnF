@@ -282,8 +282,9 @@ export interface Profile {
   name: string;
   /** Entry ids a scan should tick by itself. */
   tweaks: string[];
-  /** Store app package families a scan should tick. Never pre-ticked
-   *  without a profile, and removal still asks again. */
+  /** Store app package families recorded from another PC. Apps are
+   *  never pre-ticked — not by default, not by profile — because
+   *  removal has no undo; the user ticks each one on this PC. */
   apps: string[];
 }
 
@@ -313,7 +314,9 @@ export function toggleSelection(
 ): Set<string> {
   const next = new Set(ticked);
   const row = rows.find((r) => r.entry.id === id);
-  if (!row || row.state === 'ignored') return next;
+  // Ignored rows and unreadable rows are never tickable: you cannot
+  // review a change whose current value could not be read.
+  if (!row || row.state === 'ignored' || row.state === 'unknown') return next;
   if (next.has(id)) { next.delete(id); return next; }
   if (row.entry.group) {
     for (const other of rows) {
@@ -351,7 +354,7 @@ export function planSteps(
   for (const row of rows) {
     if (!ticked.has(row.entry.id) || row.state === 'ignored') continue;
     if (action === 'apply') {
-      if (row.state === 'applied') continue;
+      if (row.state === 'applied' || row.state === 'unknown') continue;
       steps.push({ entry: row.entry, action, write: row.entry.recommended });
     } else {
       if (row.state !== 'applied') continue;
@@ -370,19 +373,28 @@ export interface StepResult {
   /** What readback actually found; the verdict is based on this, never
    *  on the write merely not throwing. */
   readback: RegValue | undefined | null;
+  /** Value before the write; undefined = was absent, null = not read.
+   *  This is the undo receipt: what to put back, per item. */
+  before?: RegValue | undefined | null;
+  path?: string;
+  valueName?: string;
   error?: string;
   restart: RestartNeed;
   admin: boolean;
 }
 
 export function verdictFor(step: ApplyStep, readback: RegValue | undefined | null,
-  error?: string): StepResult {
+  error?: string, before?: RegValue | undefined | null): StepResult {
   const ok = !error && readback === (step.write === null ? undefined : step.write);
   return {
     id: step.entry.id, title: step.entry.title, action: step.action,
-    ok, readback, error, restart: step.entry.restart, admin: step.entry.admin,
+    ok, readback, before, path: step.entry.path, valueName: step.entry.valueName,
+    error, restart: step.entry.restart, admin: step.entry.admin,
   };
 }
+
+const fmtValue = (v: RegValue | undefined | null): string =>
+  v === undefined ? 'absent' : v === null ? 'not read' : JSON.stringify(v);
 
 export interface RunReport {
   results: StepResult[];
@@ -412,8 +424,13 @@ export function reportToText(report: RunReport): string {
   ];
   for (const r of report.results) {
     lines.push(r.ok
-      ? `[ok] ${r.action} ${r.title} (readback verified)`
+      ? `[ok] ${r.action} ${r.title} (was ${fmtValue(r.before)}, now ${fmtValue(r.readback)}; readback verified)`
       : `[failed] ${r.action} ${r.title}${r.error ? ` — ${r.error}` : ' — readback did not match'}`);
+  }
+  if (report.results.some((r) => r.ok)) {
+    lines.push('Undo receipt: each [ok] line names the value before the change. ' +
+      'To undo, tick the row in "Already applied" and choose "Restore ticked defaults", ' +
+      'or open the row and tap "Undo now". App removals have no undo.');
   }
   if (report.adminFailures.length) {
     lines.push(`Needs administrator (run AnF as administrator, then retry): ${report.adminFailures.join('; ')}`);
@@ -443,13 +460,18 @@ export const PROTECTED_PACKAGE_PREFIXES = [
   'Microsoft.AccountsControl', 'Microsoft.Windows.CredDialogHost',
   'Microsoft.Windows.OOBENetworkCaptivePortal', 'Microsoft.VCLibs',
   'Microsoft.NET.', 'Microsoft.UI.Xaml', 'Microsoft.WindowsAppRuntime',
+  'Microsoft.LockApp', 'Microsoft.Windows.ContentDeliveryManager',
+  'Microsoft.Windows.Client.CBS', 'MicrosoftWindows.Client.WebExperience',
+  'Microsoft.Windows.PeopleExperienceHost',
+  'Microsoft.Windows.NarratorQuickStart', 'Microsoft.MicrosoftEdge.Stable',
 ];
 
 export function appRemovalRefusal(app: InstalledApp): string | null {
   if (app.nonRemovable) return 'Windows marks this package non-removable.';
   if (app.isFramework) return 'Framework package other apps depend on.';
   if (app.isResourcePackage) return 'Resource package other apps depend on.';
-  if (PROTECTED_PACKAGE_PREFIXES.some((p) => app.packageFamily.startsWith(p))) {
+  const family = app.packageFamily.toLowerCase();
+  if (PROTECTED_PACKAGE_PREFIXES.some((p) => family.startsWith(p.toLowerCase()))) {
     return 'Protected: Windows or the Store needs this package.';
   }
   return null;
@@ -467,7 +489,8 @@ export const BLOATWARE_CANDIDATES = [
 ];
 
 export function isBloatwareCandidate(app: InstalledApp): boolean {
-  return BLOATWARE_CANDIDATES.some((c) => app.packageFamily.startsWith(c));
+  const family = app.packageFamily.toLowerCase();
+  return BLOATWARE_CANDIDATES.some((c) => family.startsWith(c.toLowerCase()));
 }
 
 // -------------------------------------------------------- profiles/files
@@ -529,11 +552,28 @@ export function validatePluginEntry(item: unknown, knownPaths?: ReadonlySet<stri
     if (typeof o?.[k] !== 'string' || !(o[k] as string).trim()) {
       throw new Error(`Plugin entry missing "${k}".`);
     }
-    return o[k] as string;
+    const v = o[k] as string;
+    // No control characters anywhere: a newline in a title would
+    // inject lines into the exported .reg file.
+    if (/[\u0000-\u001f\u007f]/.test(v) || v.length > 512) {
+      throw new Error(`Plugin entry "${k}" has control characters or is too long.`);
+    }
+    return v;
   };
-  const recommended = o.recommended;
-  if (typeof recommended !== 'number' && typeof recommended !== 'string') {
-    throw new Error('Plugin entry "recommended" must be a number or string.');
+  const regValue = (v: unknown, k: string): RegValue => {
+    if (typeof v === 'number') {
+      if (!Number.isInteger(v) || v < 0 || v > 0xffffffff) {
+        throw new Error(`Plugin entry "${k}" must be a DWORD (0..4294967295).`);
+      }
+      return v;
+    }
+    if (typeof v === 'string' && v.length <= 512 &&
+        !/[\u0000-\u001f\u007f]/.test(v)) return v;
+    throw new Error(`Plugin entry "${k}" must be a DWORD or short string.`);
+  };
+  const recommended = regValue(o.recommended, 'recommended');
+  if (!/^[A-Za-z0-9._-]+$/.test(str('id'))) {
+    throw new Error('Plugin entry "id" may use letters, numbers, dot, dash, underscore.');
   }
   const path = str('path');
   if (!/^(HKCU|HKLM)\\[A-Za-z0-9 _\\.\-{}()]+$/.test(path) ||
@@ -551,11 +591,12 @@ export function validatePluginEntry(item: unknown, knownPaths?: ReadonlySet<stri
     path, valueName: str('valueName'),
     valueType: typeof recommended === 'string' ? 'String' : 'DWORD',
     recommended,
-    restore: (typeof o.restore === 'number' || typeof o.restore === 'string' || o.restore === null)
-      ? (o.restore as RegValue | null) : undefined,
+    restore: o.restore === null ? null
+      : o.restore === undefined ? undefined : regValue(o.restore, 'restore'),
     restart: o.restart === 'explorer' || o.restart === 'system' ? o.restart : 'none',
     admin: path.startsWith('HKLM'),
-    defaultSelected: o.defaultSelected === true,
+    // A plugin never pre-ticks itself; the user ticks it after review.
+    defaultSelected: false,
     group: typeof o.group === 'string' ? o.group : undefined,
     source: 'plugin',
   };
@@ -591,13 +632,16 @@ export function selectionToRegFile(steps: ApplyStep[]): string {
     .replace(/^HKCU\\/, 'HKEY_CURRENT_USER\\')
     .replace(/^HKLM\\/, 'HKEY_LOCAL_MACHINE\\');
   for (const step of steps) {
-    lines.push(`; ${step.entry.title}`);
+    lines.push(`; ${step.entry.title.replace(/[\r\n]+/g, ' ')}`);
     lines.push(`[${hive(step.entry.path)}]`);
     const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const name = step.entry.valueName === '(Default)'
       ? '@' : `"${esc(step.entry.valueName)}"`;
     if (step.write === null) lines.push(`${name}=-`);
     else if (typeof step.write === 'number') {
+      if (!Number.isInteger(step.write) || step.write < 0 || step.write > 0xffffffff) {
+        throw new Error(`Cannot export ${step.entry.id}: not a DWORD value.`);
+      }
       lines.push(`${name}=dword:${step.write.toString(16).padStart(8, '0')}`);
     } else {
       lines.push(`${name}="${esc(step.write)}"`);

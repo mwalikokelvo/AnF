@@ -15,13 +15,13 @@ import {appendDraft} from '../../windows/src/workspace/knowledge-data';
 import {createSaveAlert} from '../../windows/src/workspace/save-alert';
 import {libraryCard,refreshLibrary,libraryControls} from '../../windows/src/workspace/library';
 import {createDashboard,foldGuidance} from '../../windows/src/workspace/dashboard';
-import {captureText,dayName} from '../../windows/src/workspace/dashboard-data';
+import {assertCaptureReadback,captureText,dayName} from '../../windows/src/workspace/dashboard-data';
 import {createReader} from '../../windows/src/workspace/reader';
 import {clipText} from '../../windows/src/workspace/reader-data';
 import {summaries,readProject,backupProjects,summary,signature,type Summary} from './storage';
 import {newSyncId,toWire,fromWire,syncFailureKind,utf8Prefix,restoreEitherHost,type Snapshot} from './sync';
-import {androidVersion,androidVersionLabel} from './app-version';
-import {pickAndroidRelease,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
+import {androidBuildStamp,androidVersion,androidVersionLabel} from './app-version';
+import {pickAndroidRelease,resolveBuildIdentity,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
 import {decryptPack,encryptPack} from '../../windows/src/workspace/encrypted-pack';
 import './style.css';
 import '../../windows/src/workspace/anf-design.css';
@@ -31,13 +31,16 @@ import '../../windows/src/workspace/anf-glass.css';
 import {sectionIcon,wordmark} from '../../windows/src/workspace/anf-brand';
 import {h} from '../../windows/src/views/dom';
 import {createWritingEditor,renderWriting} from '../../windows/src/workspace/writing';
-import {readDocument} from './documents';
+import {readDocumentReceipt} from './documents';
+import {receiptLine} from '../../shared/domain/document-intake';
 import {paginatedResponse} from '../../windows/src/workspace/response-pages';
 import {followups,needsClarification,documentQuestion} from '../../windows/src/workspace/followups';
 import {restoreInPlace,mergeReply,type Project} from './project-data';
 import {createDeskCompanionView} from './desk-companion';
 import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,brainAskModel,brainCanUsePcFallback,modelFitsPhone,BrainStoppedError,benchmarkLine,speakSentence,lowRamPreselect,lowRamAdvice} from './phone-brain';
 import {createWakeCard} from './wake';
+import {accountSyncPanel} from './account-sync';
+import {studyCommand,loadSprint,saveSprint,emptySprint,completeDayWithProof,currentDay,todayLine} from '../../shared/domain/study-sprint';
 declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;checkUpdate?(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};anfUpdateResult?:(id:string,value:string)=>void;linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
@@ -86,8 +89,55 @@ function paintModes(){for(const b of modeRail.querySelectorAll('button'))b.setAt
 function show(id:string){const leavingHome=active==='home'&&id!=='home';if(active==='audio'&&id!=='audio')audioStudio.clearLectureCard();const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
 function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';nav.append(b);paintModes();}
 for(const id of ['read','ask','listen'] as const){const tab=h('button',{type:'button',role:'tab',text:modeLabels[id],'data-mode':id,'aria-selected':id==='read'?'true':'false'});tab.addEventListener('click',()=>show(id==='read'?'documents':id==='ask'?'chat':'music'));modeRail.append(tab);}
-const file=h('input',{type:'file',accept:'.pdf,.epub,.docx,.txt,.md,.csv,.json,.log','aria-label':'Choose a document'});
-file.addEventListener('change',()=>void run(async()=>{try{const selected=file.files?.[0];if(!selected)return;if(project.sources.length>=4)throw Error('Keep up to four documents per conversation.');notify('Reading '+selected.name+'…');const text=await readDocument(selected,notify);if(!text.trim())throw Error('No readable text found.');project.sources.push({name:selected.name,text});renderSources();await save();show('documents');notify('Document added. Read it here or use its text in Writing.');}finally{file.value='';}}));
+const documentMedia=h('div',{'aria-label':'Document preview or audio player'});
+let documentMediaUrl='';
+const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.azw3,.azw,.prc,.txt,.epub,.rtf,.fb2,.docx,.odt,.html,.htm,.md,.markdown,.cbz,.djvu,.zip,.m4b,.mp3,.m4a,.ogg,.opus,.wav,.flac,.jpg,.jpeg,.png,.webp,.csv,.json,.log','aria-label':'Choose books, documents, archives, audio or images'});
+async function addDocumentFiles(chosen:File[]){
+  // Queue with per-file receipts: one bad file or the four-source cap
+  // never blocks the rest, and every file reports its own outcome.
+  const outcomes:string[]=[];
+  for(const selected of chosen){
+    try{
+      if(project.sources.length>=4)throw Error('Keep up to four documents per conversation. Remove one, then choose it again.');
+      notify('Reading '+selected.name+' locally…');
+      const doc=await readDocumentReceipt(selected,notify);
+      if(project.sources.some(s=>s.hash===doc.contentHash)){
+        outcomes.push(selected.name+': already in your library — not added twice.');
+        continue;
+      }
+      project.sources.push({name:selected.name,title:doc.title,authors:doc.authors,chapters:doc.chapters.map(c=>c.title),hash:doc.contentHash,text:doc.text});
+      // Wire the parsed preview/player instead of discarding them:
+      // image/CBZ first page, or an audio player for the picked file.
+      if(documentMediaUrl)URL.revokeObjectURL(documentMediaUrl);
+      documentMediaUrl='';
+      if(doc.preview){
+        documentMediaUrl=URL.createObjectURL(new Blob([doc.preview.bytes as BlobPart],{type:doc.preview.mime}));
+        const img=h('img',{alt:'Preview of '+doc.title,src:documentMediaUrl}) as HTMLImageElement;
+        img.style.maxWidth='100%';
+        documentMedia.replaceChildren(h('p',{class:'muted',text:receiptLine(doc)}),img);
+      }else if(doc.kind==='audio'){
+        documentMediaUrl=URL.createObjectURL(selected);
+        const player=h('audio',{controls:'true',preload:'metadata','aria-label':'Play '+doc.title,src:documentMediaUrl});
+        documentMedia.replaceChildren(h('p',{class:'muted',text:receiptLine(doc)}),player);
+      }
+      renderSources();await save();show('documents');
+      outcomes.push(receiptLine(doc));
+    }catch(err){
+      outcomes.push(selected.name+': '+String(err).replace(/^Error: /,''));
+    }
+  }
+  if(outcomes.length)notify(outcomes.join('\n'));
+}
+file.addEventListener('change',()=>void run(async()=>{try{await addDocumentFiles(Array.from(file.files??[]));}finally{file.value='';}}));
+// Share / open-with: the native side hands over name + base64 (size-capped
+// there); parsing still happens here, on-device.
+(window as unknown as {coucouSharedDocument:(name:string,base64:string)=>void}).coucouSharedDocument=(name,base64)=>{
+  void run(async()=>{
+    const binary=atob(base64);const bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    await addDocumentFiles([new File([bytes],name)]);
+  });
+};
 function exportText(name:string,text:string,mime:string){if(new TextEncoder().encode(text).length>16_000_000){notify('This export exceeds 16 MB. Export smaller conversations separately.');return;}if(native){native.export(name,text,mime);return;}const url=URL.createObjectURL(new Blob([text],{type:mime}));const a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 const contextScope=h('select',{'aria-label':'AI context'},...[["loaded","Loaded documents"],["document","First document"],["draft","Active draft"],["none","General - no saved context"]].map(([value,text])=>h('option',{value,text})));
 const responseLength=h('select',{'aria-label':'Requested response length'},h('option',{value:'standard',text:'Standard response'}),h('option',{value:'long',text:'Aim for 1,700 words per part'}));
@@ -103,7 +153,7 @@ const reviewQuestion=button('Review document question',()=>{if(!project.sources.
 prompt.addEventListener('input',()=>documentReview.replaceChildren());chosenProvider.addEventListener('change',()=>documentReview.replaceChildren());
 const format=h('select',{'aria-label':'Export format'},h('option',{value:'txt',text:'Plain text'}),h('option',{value:'md',text:'Markdown'}),h('option',{value:'html',text:'Formatted HTML'}));
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const captureDaily=async (text:string)=>{if(busy)throw Error('Busy with another task — nothing was saved. Try again when it finishes.');let failure:unknown;await run(async()=>{try{await save();const entries=await projectSummaries(),entry=entries.find(p=>p.name===dayName());const daily=entry?await getProject(entry.id):{...fresh(),name:dayName()};if(!daily)throw Error('Daily log could not open.');daily.draft=captureText(daily.draft,text);daily.updated=Date.now();await putProjects([daily]);if(project.id===daily.id){project=daily;load();}}catch(e){failure=e;throw e;}});if(failure)throw failure;};
+const captureDaily=async (text:string)=>{if(busy)throw Error('Busy with another task — nothing was saved. Try again when it finishes.');let failure:unknown;await run(async()=>{try{await save();const entries=await projectSummaries(),entry=entries.find(p=>p.name===dayName());const daily=entry?await getProject(entry.id):{...fresh(),name:dayName()};if(!daily)throw Error('Daily log could not open.');daily.draft=captureText(daily.draft,text);daily.updated=Date.now();await putProjects([daily]);const readBack=await getProject(daily.id);assertCaptureReadback(daily.draft,readBack?.draft);if(project.id===daily.id){project=daily;load();}}catch(e){failure=e;throw e;}});if(failure)throw failure;};
 const quickNote=quickCapture(captureDaily,()=>!busy);
 (window as unknown as {coucouQuickCapture:(value?:string)=>void}).coucouQuickCapture=value=>{if(!quickNote.open(value))notify('Finish the current operation, then use Quick note again.');};
 const dashboard=createDashboard({current:()=>({...project,draft:draft.value,name:title.value}),allowed:()=>!busy,notify,list:()=>projectSummaries(),load:async id=>{const p=await getProject(id);if(!p)throw Error('Draft no longer exists.');return p;},read:s=>reader.open(s),write:()=>show('writing'),
@@ -113,7 +163,7 @@ const dashboard=createDashboard({current:()=>({...project,draft:draft.value,name
 const deskCompanion = createDeskCompanionView({
   onExit: () => show('home'),
   onSwitchView: (view) => show(view),
-  onCaptureNote: (text) => { void captureDaily(text).then(() => notify('Note captured: ' + text)).catch((e) => notify(String(e).replace(/^Error: /, ''))); },
+  onCaptureNote: (text) => { void captureDaily(text).then(() => notify('Note saved to today’s log.')).catch((e) => notify(String(e).replace(/^Error: /, ''))); },
   onUnknownCommand: (query) => routeVoiceQuestion(query),
   onHoldToTalkStart: () => {
     notify('Listening… Speak to Kevo');
@@ -128,10 +178,17 @@ const deskCompanion = createDeskCompanionView({
   },
   onStop: () => stopLocalBrainAnswer(),
   onApprove: (id, approved) => {
-    if (pairing.value.trim()) {
-      linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved }).catch(() => {});
+    // Only claim the decision landed when the paired PC confirms it.
+    if (!pairing.value.trim()) {
+      notify('Not sent: no PC is paired, so the action was neither approved nor denied on your PC.');
+      return;
     }
-    notify(`Action ${approved ? 'approved' : 'denied'}.`);
+    notify('Sending your decision to your PC…');
+    linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved })
+      .then((res) => notify(res?.ok
+        ? `Action ${approved ? 'approved' : 'denied'} on your PC.`
+        : 'Your PC did not confirm the decision. Check the PC before relying on it.'))
+      .catch((e) => notify('Decision not delivered (' + String(e).replace(/^Error: /, '') + '). The action was neither approved nor denied on your PC.'));
   },
   notify,
 });
@@ -161,6 +218,17 @@ function deskReplyState(text:string,spoken:boolean,refused:boolean){
   else notify(text);
 }
 function routeVoiceQuestion(query:string){
+  const study=studyCommand(query);
+  if(study){
+    let sprint=loadSprint(localStorage);
+    if(study==='start10'){sprint=emptySprint(10);saveSprint(localStorage,sprint);}
+    if(study==='start15'){sprint=emptySprint(15);saveSprint(localStorage,sprint);}
+    if(study==='done'){const d=currentDay(sprint);if(d){void completeDayWithProof(sprint,d,'Marked done by voice from Desk.',captureDaily,(next)=>saveSprint(localStorage,next)).then((result)=>{deskReplyState(result.ok?todayLine(result.state)+' Open Home for the lesson, practice, and journal question.':result.error!,false,false);});return;}}
+    const line=study==='reset90'
+      ? '90-day reset: life audit, vision, three tiny habits, one growth skill, an honest income goal, monthly focus, a daily page, and weekly proof. Open Home to fill it in and save it to today’s log.'
+      : todayLine(sprint)+' Open Home for the lesson, practice, and journal question.';
+    deskReplyState(line,false,false);return;
+  }
   const status=brainStatus();const ready=brainAskModel(status);
   if(ready&&status?.state==='none'){
     deskCompanion.setState('thinking',ready.verified?'Thinking on this phone (offline)…':'Checking model SHA-256 on this phone before answering…');
@@ -187,7 +255,7 @@ const startHereBtn=(label:string,view:string,cls='')=>{const b=button(label,()=>
 const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to Kevo, chat offline with the phone brain, or connect your PC. The phone brain answers on this device once its model is downloaded in Chat; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to Kevo','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat answers offline with the downloaded phone model, or through your paired PC. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
 section('home','Home',coreJourney,homeWake.root,dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
 section('companion','Desk',deskCompanion.root,deskWake.root);
-section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'PDF · EPUB · Word · Text. Up to four documents, 50 MB each; 600 PDF pages and 2 MB of extracted text. Protected books and scanned PDFs are not supported in this edition.'}),file,libraryControls(sourceList),sourceList,webResearch);
+section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'Books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives, audio and images. Up to four sources, 50 MB each (200 MB audio); 600 PDF pages and 2 MB of extracted text. DRM-protected books and scanned PDFs are refused honestly in this edition; image receipts show a preview with metadata (no OCR here), audio receipts are metadata/chapters with a player (no transcript yet), and DjVu reads only a plain text layer — compressed-text DjVu gets a metadata-only receipt.'}),file,documentMedia,libraryControls(sourceList),sourceList,webResearch);
 let nativeMedia:ReturnType<typeof nativeMediaPanel>|undefined;
 let nativeMusic:ReturnType<typeof createNativeMusicPlayer>|undefined;
 const musicHub=createMusicHub({notify,beforePlay:async()=>{audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();}});
@@ -364,7 +432,60 @@ const backups=backupTools({allowed:()=>!busy,collect:async every=>{await save();
 const vault=vaultPanel({platform:'android',allowed:()=>!busy,status:repository.status,enable:async()=>{let result:Awaited<ReturnType<typeof repository.enable>>|undefined;await run(async()=>{await save();result=await repository.enable();});if(!result)throw Error('Migration did not complete. See the workspace status.');return result;},key:()=>vaultCall<string>('recovery'),recover:key=>vaultCall<void>('recover',{key}),export:async text=>exportText('AnF-recovery.anfpack',text,'application/octet-stream')});
 let snapshotOwner='';
 const versions=snapshotPanel({allowed:()=>!busy,list:async()=>{snapshotOwner=project.id;return{title:project.name,versions:await vaultCall<SavedVersion[]>('versions',{id:snapshotOwner})};},restore:async seq=>{const old=await vaultCall<Project>('version',{id:snapshotOwner,seq});const valid=restoreInPlace(old);await repository.put([valid]);if(project.id===valid.id){project=valid;load();}}});
-section('settings','Settings',connection,vault,versions,backups,h('h1',{text:'Settings'}),h('h2',{text:'Appearance'}),appearance,marketplacePanel(),h('h2',{text:'Your data'}),h('p',{text:'Conversations are saved only on this device. Export a backup before changing devices or uninstalling. Use Sync now above to exchange saved conversations with Windows.'}),button('Export this conversation',()=>void run(async()=>{await save();const password=prompt('Passphrase for this export (at least 12 characters). AnF cannot recover it.');if(!password)return;exportText('AnF-backup.anfpack',await encryptPack({kind:'coucou-mobile-backup',version:1,projects:[collect()]},password),'application/octet-stream');})),button('Export all conversations',()=>void run(async()=>{await save();const password=prompt('Passphrase for this export (at least 12 characters). AnF cannot recover it.');if(!password)return;exportText('AnF-backup.anfpack',await encryptPack({kind:'coucou-mobile-backup',version:1,projects:await all()},password),'application/octet-stream');})),h('label',{text:'Restore a backup as new copies'},restore),h('h2',{text:androidVersionLabel()}),h('p',{class:'muted',text:'No advertising or analytics. Device read-aloud voices may need installed language data. Browser AI services have their own accounts and terms.'}));
+// Account sync (same account, many devices): notes, settings, tasks and
+// model catalogue choices, end-to-end encrypted. Model files never sync.
+const accountSettingsKeys=['appearance','anf-reader-style','anf-reader-bionic','anf-reader-zen','anf-reader-voice','anf-reader-rate','anf-reader-pitch','anf-vis-mode','anf-music-theme','anf-keep-island-open'];
+const accountPanel=accountSyncPanel({
+  namespace:'anf',appLabel:'AnF',notify,
+  scopeNote:'Syncs your notes (conversation names and writing), settings, tasks (the quick-capture scratchpad) and model catalogue choices.',
+  extraNote:(el:any)=>el('p',{text:'Model files are never synced — only which catalogue model you chose. Each device downloads its own copy.'}),
+  collect:async(engine:any)=>{
+    await save();
+    const records:Record<string,unknown>={};
+    const settings:Record<string,string>={};
+    for(const key of accountSettingsKeys){const value=localStorage.getItem(key);if(value!==null)settings[key]=value;}
+    records['settings']=settings;
+    records['model-choices']={phoneBrainModel:brainModelSelect.value||null};
+    records['tasks']={scratchpad:localStorage.getItem('coucou-quick-capture')||''};
+    const projects=await all();
+    for(const item of projects)records['note:'+item.id]={name:item.name,draft:item.draft,updated:item.updated};
+    const known=engine.records.filter((r:any)=>!r.tombstone).map((r:any)=>r.id);
+    return{records,remove:known.filter((id:string)=>!(id in records))};
+  },
+  apply:async(decrypted:Record<string,any>)=>{
+    let notes=0;
+    const settings=decrypted['settings'];
+    if(settings&&typeof settings==='object'){
+      for(const key of accountSettingsKeys){
+        if(typeof settings[key]==='string')localStorage.setItem(key,settings[key]);
+      }
+      if(typeof settings['appearance']==='string'){appearance.value=settings['appearance'];document.documentElement.dataset.theme=settings['appearance'];}
+    }
+    const modelChoice=decrypted['model-choices']?.phoneBrainModel;
+    if(typeof modelChoice==='string'&&[...brainModelSelect.options].some(option=>option.value===modelChoice)){
+      brainModelSelect.value=modelChoice;brainModelChosen=true;
+    }
+    if(typeof decrypted['tasks']?.scratchpad==='string')localStorage.setItem('coucou-quick-capture',decrypted['tasks'].scratchpad);
+    const incoming:Project[]=[];
+    for(const[id,value]of Object.entries(decrypted)){
+      if(!id.startsWith('note:')||!value||typeof value!=='object')continue;
+      const projectId=id.slice('note:'.length);
+      const existing=await getProject(projectId);
+      incoming.push(existing
+        ?{...existing,name:String(value.name||existing.name),draft:String(value.draft??existing.draft),updated:Number(value.updated)||existing.updated}
+        :{id:projectId,name:String(value.name||'Synced note'),prompt:'',draft:String(value.draft||''),notes:[],sources:[],updated:Number(value.updated)||Date.now()});
+      notes++;
+    }
+    if(incoming.length){
+      await putProjects(incoming);
+      const current=incoming.find(item=>item.id===project.id);
+      if(current){project=current;load();}
+      void refreshHistory();
+    }
+    return 'Applied '+notes+' synced note(s), settings, tasks and model choice on this device.';
+  },
+});
+section('settings','Settings',connection,accountPanel.root,vault,versions,backups,h('h1',{text:'Settings'}),h('h2',{text:'Appearance'}),appearance,marketplacePanel(),h('h2',{text:'Your data'}),h('p',{text:'Conversations are saved only on this device. Export a backup before changing devices or uninstalling. Use Sync now above to exchange saved conversations with Windows.'}),button('Export this conversation',()=>void run(async()=>{await save();const password=prompt('Passphrase for this export (at least 12 characters). AnF cannot recover it.');if(!password)return;exportText('AnF-backup.anfpack',await encryptPack({kind:'coucou-mobile-backup',version:1,projects:[collect()]},password),'application/octet-stream');})),button('Export all conversations',()=>void run(async()=>{await save();const password=prompt('Passphrase for this export (at least 12 characters). AnF cannot recover it.');if(!password)return;exportText('AnF-backup.anfpack',await encryptPack({kind:'coucou-mobile-backup',version:1,projects:await all()},password),'application/octet-stream');})),h('label',{text:'Restore a backup as new copies'},restore),h('h2',{text:androidVersionLabel()}),h('p',{class:'muted',text:'No advertising or analytics. Device read-aloud voices may need installed language data. Browser AI services have their own accounts and terms.'}));
 drawer.append(h('div',{class:'row'},h('h2',{text:'Your conversations'}),button('Close',()=>drawer.hidden=true)),search,button('＋ New conversation',()=>void run(async()=>{await save();project=fresh();load(false);await save();drawer.hidden=true;show('home');}),'primary'),historyList);
 const studio=createStudio({list:()=>projectSummaries(),load:async id=>{const p=await getProject(id);if(!p)throw Error('Note not found.');return p;},current:()=>collect(),allowed:()=>!busy,view:show,
  open:async id=>{await run(async()=>{await save();const p=await getProject(id);if(!p)throw Error('Note not found.');project=p;load();show('writing');});},append:text=>{draft.value=appendDraft(draft.value,text);editor.refresh(project.id);autosave();},health:()=>connectionStatus.textContent+'\n'+lastSync.textContent+'\nCheck encrypted conversation storage in Settings for the current protection status. Audio and original files remain outside this protection.'});
@@ -408,8 +529,17 @@ startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
  const metadata=await readAndroidReleaseMetadata();
  if(!metadata)return null;
  try{
-  const pick=pickAndroidRelease(JSON.parse(metadata),androidVersion);
+  // Installed build identity (stamped at release build, persisted here):
+  // a preview install is offered plain of its base; a plain install is
+  // never loop-nagged. Unknown (pre-stamp) gets plain once, marker below.
+  let persistedIdentity:string|null=null,offeredOnce:string|null=null;
+  try{persistedIdentity=localStorage.getItem('anf-build-identity');offeredOnce=localStorage.getItem('anf-update-offered');}catch{}
+  const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
+  if(identity&&identity!==persistedIdentity){try{localStorage.setItem('anf-build-identity',identity);}catch{}}
+  const pick=pickAndroidRelease(JSON.parse(metadata),identity??androidVersion,
+   {sameBasePlainOnce:!identity&&offeredOnce!==androidVersion});
   if(!pick)return null;
+  if(!identity&&pick.offer.latest===androidVersion){try{localStorage.setItem('anf-update-offered',androidVersion);}catch{}}
   return {
    offer:{...pick.offer,actionLabel:`Update now (${pick.offer.sizeLabel})`,
     progressLabel:'Opening the download in your browser…'},

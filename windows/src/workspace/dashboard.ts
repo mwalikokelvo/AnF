@@ -7,18 +7,39 @@ import {createWikiPreviewPanel} from './wiki-preview-panel';
 import {createWritingIntegrityPanel} from './writing-integrity-panel';
 import {createAiConsentPanel} from './ai-consent-panel';
 import {createResearchLoopPanel} from './research-loop-panel';
+import {createTrackerHardeningPanel} from './tracker-hardening-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
+import {createLegalWatchPanel} from './legal-watch-panel';
+import {createEverydayToolsPanel} from './everyday-tools-panel';
+import {createStudySprintPanel} from './study-sprint-panel';
 import {createJarvisHomePanel} from './jarvis-home-panel';
 import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
 import {createConnectorGatewayPanel} from './connector-gateway-panel';
+import {createSessionReceiptPanel} from './session-receipt-panel';
+import {createScreenContextPanel} from './screen-context-panel';
+import {createComputerUsePanel} from './computer-use-panel';
 import {createOfflineReadinessPanel} from './offline-readiness-panel';
 import {createOfferConnectorPanel} from './offer-connector-panel';
 import {createDebloatDeskPanel} from './debloat-desk-panel';
+import {createVoiceStudioPanel} from './voice-studio-panel';
+import {createCaptureBoundary} from './boundary-nudge';
+import {createDriveSharingPanel} from './drive-sharing-panel';
 import {createDesignReviewPanel} from './design-review-panel';
 import {createSelfHostPanel} from './self-host-panel';
+import {createBrowserPrivacyPanel} from './browser-privacy-panel';
+import {createMeshPresencePanel} from './mesh-presence-panel';
+import {createPhoneBrainPanel} from './phone-brain-panel';
+import {createFleetHealthPanel} from './fleet-health-panel';
+import {createWindowsQuietPanel} from './windows-quiet-panel';
+import {createGatekeptShelfPanel} from './gatekept-shelf-panel';
+import {createMeetingCopilotPanel} from './meeting-copilot-panel';
+import {createBackgroundAgentPanel} from './background-agent-panel';
+import {createModel3dPanel} from './model3d-panel';
+import {createGameArenaPanel} from './game-arena-panel';
+import {createWorkflowStudioPanel} from './workflow-studio-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -676,6 +697,8 @@ export function createDashboard(a:Adapter){
     }
     try{localStorage.setItem('coucou-quick-capture',scratch.value);}catch{state.textContent='Scratchpad cannot be saved automatically here; use Save to today’s log.';}
   });
+  let nudgeStorage:Storage|null=null;try{nudgeStorage=localStorage;}catch{}
+  const captureCard=createCaptureBoundary({scratch,state,storage:nudgeStorage,allowed:a.allowed,capture:a.capture,list:a.list,open:a.open,notify:a.notify,dayName,refresh});
   const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
   // Real local notes for the watch desk / piles: the user's own drafts,
   // attached sources and daily-log history, exactly as stored here.
@@ -701,12 +724,7 @@ export function createDashboard(a:Adapter){
     ),
     jump,
     companionStudioCard,
-    h('article',{class:'capture-card'},
-      h('h3',{text:'Quick capture'}),
-      scratch,
-      h('div',{class:'row'},capture,button('Open today’s log',()=>{if(!a.allowed())return;void a.list().then(entries=>{const today=entries.find(e=>e.name===dayName());if(today)return a.open(today.id);state.textContent='Save your first thought to create today’s log.';}).catch(e=>a.notify(String(e)));})),
-      state
-    ),
+    captureCard,
     h('h3',{text:'Daily habits · last seven days'}),
     habits,
     createReviewPanel((md)=>a.capture(md),a.notify),
@@ -715,16 +733,38 @@ export function createDashboard(a:Adapter){
     createResearchLoopPanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
+    createStudySprintPanel((md)=>a.capture(md),a.notify),
     createJustInCasePanel(),
+    createLegalWatchPanel(),
+    createEverydayToolsPanel(),
     createJarvisHomePanel(),
     createKitchenPanel((md)=>a.capture(md),a.notify),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),
     createConnectorGatewayPanel(),
+    createSessionReceiptPanel(),
+    createScreenContextPanel(),
+    createComputerUsePanel((md)=>a.capture(md),a.notify),
     createOfflineReadinessPanel(),
     createOfferConnectorPanel((md)=>a.capture(md),a.notify),
     createDebloatDeskPanel((md)=>a.capture(md),a.notify),
+    createVoiceStudioPanel(),
+    createDriveSharingPanel(),
+    createTrackerHardeningPanel((md)=>a.capture(md),a.notify),
     createDesignReviewPanel((md)=>a.capture(md),a.notify),
     createSelfHostPanel((md)=>a.capture(md),a.notify),
+    createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
+    createMeshPresencePanel((md)=>a.capture(md),a.notify),
+    createPileTriagePanel((md)=>a.capture(md),a.notify),
+    createWatchDeskPanel((md)=>a.capture(md),a.notify),
+    createPhoneBrainPanel(),
+    createFleetHealthPanel((md)=>a.capture(md),a.notify),
+    createWindowsQuietPanel((md)=>a.capture(md),a.notify),
+    createGatekeptShelfPanel(),
+    createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
+    createBackgroundAgentPanel(a.notify),
+    createModel3dPanel(),
+    createGameArenaPanel((md)=>a.capture(md),a.notify),
+    createWorkflowStudioPanel(),
     taskDrawer
   );
 

@@ -129,6 +129,12 @@ test('protected apps are refused; bloatware candidates are only marked', () => {
   assert.ok(appRemovalRefusal({...base, packageFamily: 'Microsoft.VCLibs.140.00_x', isFramework: true}));
   assert.ok(appRemovalRefusal({...base, packageFamily: 'Foo.Bar_x', nonRemovable: true}));
   assert.equal(appRemovalRefusal({...base, packageFamily: 'Microsoft.BingNews_8wekyb3d8bbwe'}), null);
+  // Case cannot bypass protection, and shell-critical packages added
+  // in hostile review are refused in the panel as well as natively.
+  assert.ok(appRemovalRefusal({...base, packageFamily: 'microsoft.windowsstore_x'}));
+  assert.ok(appRemovalRefusal({...base, packageFamily: 'Microsoft.LockApp_x'}));
+  assert.ok(appRemovalRefusal({...base, packageFamily: 'MicrosoftWindows.Client.WebExperience_x'}));
+  assert.ok(appRemovalRefusal({...base, packageFamily: 'Microsoft.MicrosoftEdge.Stable_x'}));
 });
 
 test('profile round-trip: state reached, not one run; junk is rejected', () => {
@@ -183,4 +189,41 @@ test('.reg export is portable, labelled, and escapes strings', () => {
   const tricky = selectionToRegFile([{...steps[0],
     entry: {...steps[0].entry, valueName: 'A\\B"C'}, write: 'x\\y"z'}]);
   assert.match(tricky, /"A\\\\B\\"C"="x\\\\y\\"z"/);
+});
+
+test('hostile review: unknown rows untickable, undo receipt, plugin cannot inject', () => {
+  // Unreadable row: cannot tick, cannot plan.
+  const rows = scanRows(DEBLOAT_CATALOGUE,
+    new Map([['ads-tips-suggestions', null]]), noIgnore);
+  const unknown = rows.find((r) => r.entry.id === 'ads-tips-suggestions')!;
+  assert.equal(unknown.state, 'unknown');
+  assert.ok(!toggleSelection(rows, new Set(), unknown.entry.id).has(unknown.entry.id));
+  assert.equal(planSteps(rows, new Set([unknown.entry.id]), 'apply').length, 0);
+  // Undo receipt names the before value.
+  const avail = scanned({'privacy-advertising-id': 1});
+  const [step] = planSteps(avail, new Set(['privacy-advertising-id']), 'apply');
+  const text = reportToText(buildReport([verdictFor(step, 0, undefined, 1)]));
+  assert.match(text, /was 1, now 0/);
+  assert.match(text, /Undo receipt/);
+  // Missing native result shape: readback null + error is a failure,
+  // and a delete step with unreadable readback never passes.
+  const del = planSteps(scanned({'ads-tips-suggestions': 0}),
+    new Set(['ads-tips-suggestions']), 'restore')[0];
+  assert.equal(verdictFor(del, null, 'no result', null).ok, false);
+  assert.equal(verdictFor(del, null).ok, false);
+  // Plugin: newline title (.reg injection), non-DWORD, self-ticking.
+  const base = {id: 'custom-x', title: 'X', plain: 'Mine.',
+    path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced',
+    valueName: 'TaskbarAl', recommended: 0};
+  assert.throws(() => mergePluginEntries(DEBLOAT_CATALOGUE,
+    JSON.stringify([{...base, title: 'x\n[HKEY_LOCAL_MACHINE\\evil]'}])));
+  assert.throws(() => mergePluginEntries(DEBLOAT_CATALOGUE,
+    JSON.stringify([{...base, recommended: -1}])));
+  assert.throws(() => mergePluginEntries(DEBLOAT_CATALOGUE,
+    JSON.stringify([{...base, recommended: 1.5}])));
+  const merged = mergePluginEntries(DEBLOAT_CATALOGUE,
+    JSON.stringify([{...base, defaultSelected: true}]));
+  assert.equal(merged.entries.find((e) => e.id === 'custom-x')!.defaultSelected, false);
+  // .reg export refuses a non-DWORD instead of writing garbage.
+  assert.throws(() => selectionToRegFile([{...step, write: -1}]));
 });

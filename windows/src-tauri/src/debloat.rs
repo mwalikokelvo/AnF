@@ -11,10 +11,14 @@
 // .reg file but never read or written natively.
 //
 // Renderer confirmation is not a native boundary, so every mutation
-// (registry batch, app removal, Explorer restart, restore point) first
-// shows a native Windows confirmation naming the exact targets; the
-// grant is that one dialog answer, bound to that one validated batch,
-// and is never stored or reusable. Declining changes nothing.
+// first shows a native Windows confirmation naming that one exact
+// target: registry writes are confirmed per item (a 47-row batch
+// dialog could overflow and hide targets), as are app removal,
+// Explorer restart and restore point. The grant is that one dialog
+// answer, bound to that one validated item, never stored or reused.
+// Declining skips that item and changes nothing for it. A write or
+// readback failure halts the rest of the batch: later items are
+// reported not attempted, never silently applied after an unknown.
 //
 // Fail closed on the unknown: a registry query failure is "absent"
 // only when reg.exe says the key/value was not found; access-denied
@@ -110,6 +114,10 @@ const PROTECTED_PACKAGE_PREFIXES: &[&str] = &[
     "Microsoft.AccountsControl", "Microsoft.Windows.CredDialogHost",
     "Microsoft.Windows.OOBENetworkCaptivePortal", "Microsoft.VCLibs",
     "Microsoft.NET.", "Microsoft.UI.Xaml", "Microsoft.WindowsAppRuntime",
+    "Microsoft.LockApp", "Microsoft.Windows.ContentDeliveryManager",
+    "Microsoft.Windows.Client.CBS", "MicrosoftWindows.Client.WebExperience",
+    "Microsoft.Windows.PeopleExperienceHost",
+    "Microsoft.Windows.NarratorQuickStart", "Microsoft.MicrosoftEdge.Stable",
 ];
 
 fn is_protected_package(package_family: &str) -> bool {
@@ -152,6 +160,11 @@ pub struct DebloatWriteResult {
     pub id: String,
     pub ok: bool,
     pub readback: Option<serde_json::Value>,
+    /// Value before the write (null = was absent), for the undo
+    /// receipt. `before_known` false means it was never read, so the
+    /// receipt must say so instead of claiming "was absent".
+    pub before: Option<serde_json::Value>,
+    pub before_known: bool,
     pub error: Option<String>,
 }
 
@@ -365,9 +378,14 @@ fn powershell(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
 fn native_confirm(action: &str) -> Result<bool, String> {
     #[cfg(windows)]
     return {
+        // TopMost owner form: the dialog must not hide behind the app
+        // window while the panel waits on the answer.
         let script = "Add-Type -AssemblyName System.Windows.Forms; \
-            $r = [System.Windows.Forms.MessageBox]::Show($env:ANF_DEBLOAT_CONFIRM, \
-            'AnF Debloat Desk', 'YesNo', 'Warning', 'Button2'); \
+            $owner = New-Object System.Windows.Forms.Form; \
+            $owner.TopMost = $true; $owner.ShowInTaskbar = $false; \
+            $r = [System.Windows.Forms.MessageBox]::Show($owner, \
+            $env:ANF_DEBLOAT_CONFIRM, 'AnF Debloat Desk', 'YesNo', \
+            'Warning', 'Button2'); $owner.Dispose(); \
             if ($r -eq 'Yes') { 'yes' } else { 'no' }";
         let answer = powershell(script, &[("ANF_DEBLOAT_CONFIRM", action)])?;
         Ok(answer.trim() == "yes")
@@ -379,80 +397,131 @@ fn native_confirm(action: &str) -> Result<bool, String> {
     }
 }
 
-fn describe_write(req: &DebloatWriteRequest) -> String {
+fn describe_write(entry: &CatalogueEntry, req: &DebloatWriteRequest) -> String {
+    // Canonical catalogue spelling, not the caller's.
     match &req.write {
-        None => format!("{}: delete {} \\ {}", req.id, req.path, req.value_name),
-        Some(v) => format!("{}: set {} \\ {} = {}", req.id, req.path, req.value_name, v),
+        None => format!("{}: delete {} \\ {}", entry.0, entry.1, entry.2),
+        Some(v) => format!("{}: set {} \\ {} = {}", entry.0, entry.1, entry.2, v),
     }
 }
 
-/// Validate every request against the exact catalogue, ask once in a
-/// native dialog naming the exact batch, then write each value and
-/// read it back. `ok` is true only when the checked readback matches
-/// the requested value (or confirmed absence). An unreadable current
-/// value stops that write before it starts.
+/// Batch shape refusals, checked before any dialog: an oversized
+/// batch, a repeated id, or two entries writing the same value
+/// (group variants like search hide/icon) would make per-item
+/// readbacks lie about the final state, so later duplicates are
+/// refused outright. Pure, unit-tested off Windows.
+fn batch_refusals(requests: &[DebloatWriteRequest]) -> Vec<Option<String>> {
+    if requests.len() > CATALOGUE.len() {
+        return requests.iter().map(|_| Some(format!(
+            "Batch of {} exceeds the {}-entry catalogue; refused whole.",
+            requests.len(), CATALOGUE.len()))).collect();
+    }
+    let mut seen_ids: Vec<String> = Vec::new();
+    let mut seen_targets: Vec<String> = Vec::new();
+    requests.iter().map(|req| {
+        let id = req.id.to_ascii_lowercase();
+        let target = format!("{}\\{}", req.path, req.value_name).to_ascii_lowercase();
+        if seen_ids.contains(&id) {
+            return Some(format!("Duplicate request for {}; refused.", req.id));
+        }
+        if seen_targets.contains(&target) {
+            return Some(format!(
+                "Another request in this batch already writes {}; refused so readbacks cannot lie about the final state.",
+                target));
+        }
+        seen_ids.push(id);
+        seen_targets.push(target);
+        None
+    }).collect()
+}
+
+fn write_result(id: &str, ok: bool, readback: Option<serde_json::Value>,
+                before: Option<serde_json::Value>, before_known: bool,
+                error: Option<String>) -> DebloatWriteResult {
+    DebloatWriteResult { id: id.to_string(), ok, readback, before, before_known, error }
+}
+
+/// Validate every request against the exact catalogue, then confirm
+/// and apply one item at a time: native dialog naming that item,
+/// read the current value (unreadable = stop, nothing written),
+/// write, read back. `ok` only when the checked readback matches.
+/// Declining skips only that item; any failure halts the batch and
+/// the rest are reported not attempted. Every result carries the
+/// before value for the undo receipt.
 #[tauri::command]
 pub fn debloat_write(requests: Vec<DebloatWriteRequest>) -> Vec<DebloatWriteResult> {
+    let refusals = batch_refusals(&requests);
     let mut results: Vec<Option<DebloatWriteResult>> = Vec::with_capacity(requests.len());
     let mut valid: Vec<(usize, CatalogueEntry)> = Vec::new();
     for (i, req) in requests.iter().enumerate() {
+        if let Some(error) = &refusals[i] {
+            results.push(Some(write_result(&req.id, false, None, None, false,
+                                           Some(error.clone()))));
+            continue;
+        }
         match validate_write_request(req) {
-            Ok(entry) => {
-                valid.push((i, entry));
-                results.push(None);
-            }
-            Err(error) => results.push(Some(DebloatWriteResult {
-                id: req.id.clone(), ok: false, readback: None, error: Some(error),
-            })),
+            Ok(entry) => { valid.push((i, entry)); results.push(None); }
+            Err(error) => results.push(Some(write_result(
+                &req.id, false, None, None, false, Some(error)))),
         }
     }
-    if !valid.is_empty() {
-        let listing = valid.iter()
-            .map(|(i, _)| describe_write(&requests[*i]))
-            .collect::<Vec<_>>().join("\n");
+    let total = valid.len();
+    let mut halted: Option<String> = None;
+    for (position, (i, entry)) in valid.iter().enumerate() {
+        let req = &requests[*i];
+        if let Some(why) = &halted {
+            results[*i] = Some(write_result(&req.id, false, None, None, false,
+                Some(format!("Not attempted: an earlier item failed ({why}). Nothing was changed for this item."))));
+            continue;
+        }
         let grant = native_confirm(&format!(
-            "Apply exactly these Debloat Desk changes?\n\n{listing}\n\n\
-             Nothing else will be changed. Choose No to cancel."
-        ));
-        match grant {
+            "Debloat Desk change {} of {}:\n\n{}\n\n\
+             Yes applies only this one change. No skips it.              Undo is in the report and the Already applied group.",
+            position + 1, total, describe_write(entry, req)));
+        let outcome: Result<DebloatWriteResult, String> = match grant {
+            Ok(false) => Ok(write_result(&req.id, false, None, None, false,
+                Some("Skipped at the Windows confirmation. Nothing was changed for this item.".into()))),
             Ok(true) => {
-                for (i, entry) in &valid {
-                    let req = &requests[*i];
-                    let outcome = reg_query(entry.1, entry.2)
-                        .map_err(|e| format!("Current value unreadable, not changed: {e}"))
-                        .and_then(|_| reg_write(entry, req))
-                        .and_then(|_| reg_query(entry.1, entry.2));
-                    results[*i] = Some(match outcome {
-                        Ok(readback) => {
-                            let ok = readback == req.write;
-                            DebloatWriteResult {
-                                id: req.id.clone(), ok, readback,
-                                error: if ok { None } else {
-                                    Some("Readback did not match the requested value.".into())
-                                },
+                match reg_query(entry.1, entry.2) {
+                    Err(e) => Err(format!("Current value unreadable, not changed: {e}")),
+                    Ok(before) => {
+                        let step = reg_write(entry, req)
+                            .and_then(|_| reg_query(entry.1, entry.2));
+                        match step {
+                            Ok(readback) => {
+                                let ok = readback == req.write;
+                                if ok {
+                                    Ok(write_result(&req.id, true, readback,
+                                                    before, true, None))
+                                } else {
+                                    Err("Readback did not match the requested value.".into())
+                                }
                             }
+                            Err(e) => Ok(write_result(&req.id, false, None,
+                                                      before, true, Some(e))),
                         }
-                        Err(error) => DebloatWriteResult {
-                            id: req.id.clone(), ok: false, readback: None, error: Some(error),
-                        },
-                    });
+                    }
                 }
             }
-            Ok(false) => {
-                for (i, _) in &valid {
-                    results[*i] = Some(DebloatWriteResult {
-                        id: requests[*i].id.clone(), ok: false, readback: None,
-                        error: Some("Cancelled at the Windows confirmation. Nothing was changed.".into()),
-                    });
+            Err(e) => Err(format!("Native confirmation unavailable, nothing changed: {e}")),
+        };
+        match outcome {
+            Ok(result) => {
+                // A real failure (not a user skip) halts the batch.
+                if !result.ok {
+                    let skipped = result.error.as_deref()
+                        .map(|e| e.starts_with("Skipped at")).unwrap_or(false);
+                    if !skipped {
+                        halted = Some(result.error.clone()
+                            .unwrap_or_else(|| "unknown failure".into()));
+                    }
                 }
+                results[*i] = Some(result);
             }
             Err(error) => {
-                for (i, _) in &valid {
-                    results[*i] = Some(DebloatWriteResult {
-                        id: requests[*i].id.clone(), ok: false, readback: None,
-                        error: Some(format!("Native confirmation unavailable, nothing changed: {error}")),
-                    });
-                }
+                halted = Some(error.clone());
+                results[*i] = Some(write_result(&req.id, false, None, None, false,
+                                                Some(error)));
             }
         }
     }
@@ -495,6 +564,18 @@ pub fn debloat_remove_app(package_family: String) -> Result<String, String> {
     if is_protected_package(&package_family) {
         return Err("Protected: Windows or the Store needs this package.".into());
     }
+    // Read-only pre-check before asking: never confirm removal of a
+    // package that is absent or protected by its flags. The removal
+    // script re-checks, so a change between dialog and removal still
+    // fails closed.
+    #[cfg(windows)]
+    {
+        let check = "$p = @(Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $env:ANF_DEBLOAT_PKG }); \
+            if ($p.Count -eq 0) { Write-Error 'Package not found for this user.'; exit 1 }; \
+            if (@($p | Where-Object { $_.NonRemovable -or $_.IsFramework -or $_.IsResourcePackage }).Count -gt 0) { \
+              Write-Error 'Protected package refused.'; exit 2 }; 'ok'";
+        powershell(check, &[("ANF_DEBLOAT_PKG", &package_family)])?;
+    }
     if !native_confirm(&format!(
         "Remove this app for your account?\n\n{package_family}\n\n\
          There is no undo inside AnF. Choose No to cancel."
@@ -504,11 +585,13 @@ pub fn debloat_remove_app(package_family: String) -> Result<String, String> {
     #[cfg(windows)]
     return {
         // Package name travels by environment variable, never interpolated.
-        let script = "$p = Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $env:ANF_DEBLOAT_PKG }; \
-            if (-not $p) { Write-Error 'Package not found for this user.'; exit 1 }; \
-            if ($p.NonRemovable -or $p.IsFramework -or $p.IsResourcePackage) { \
+        let script = "$p = @(Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $env:ANF_DEBLOAT_PKG }); \
+            if ($p.Count -eq 0) { Write-Error 'Package not found for this user.'; exit 1 }; \
+            if (@($p | Where-Object { $_.NonRemovable -or $_.IsFramework -or $_.IsResourcePackage }).Count -gt 0) { \
               Write-Error 'Protected package refused.'; exit 2 }; \
-            $p | Remove-AppxPackage -ErrorAction Stop; 'removed'";
+            $p | Remove-AppxPackage -ErrorAction Stop; \
+            $left = @(Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $env:ANF_DEBLOAT_PKG }); \
+            if ($left.Count -gt 0) { Write-Error 'Package still present after removal.'; exit 3 }; 'removed'";
         powershell(script, &[("ANF_DEBLOAT_PKG", &package_family)])
     };
     #[cfg(not(windows))]
@@ -520,26 +603,34 @@ pub fn debloat_remove_app(package_family: String) -> Result<String, String> {
 #[tauri::command]
 pub fn debloat_restart_explorer() -> Result<String, String> {
     if !native_confirm(
-        "Restart Windows Explorer now?\n\nOpen Explorer windows will close and reopen. \
-         Choose No to cancel.",
+        "Restart Windows Explorer now?\n\nOpen Explorer windows will close; \
+         the taskbar and desktop icons disappear briefly, then Explorer \
+         starts again. Choose No to cancel.",
     )? {
         return Err("Cancelled at the Windows confirmation. Explorer was not restarted.".into());
     }
     #[cfg(windows)]
     return {
-        let _ = StdCommand::new("taskkill").args(["/f", "/im", "explorer.exe"]).output();
-        StdCommand::new("explorer.exe").spawn()
-            .map_err(|e| format!("Could not restart Explorer: {e}"))?;
-        Ok("Explorer restarted.".into())
+        let killed = StdCommand::new("taskkill")
+            .args(["/f", "/im", "explorer.exe"]).output()
+            .map(|o| o.status.success()).unwrap_or(false);
+        StdCommand::new("explorer.exe").spawn().map_err(|e| format!(
+            "Explorer was stopped but could not be started again: {e}. \
+             Press Ctrl+Shift+Esc, choose Run new task, type explorer.exe."))?;
+        if killed {
+            Ok("Explorer restarted.".into())
+        } else {
+            Ok("Could not confirm Explorer stopped; started Explorer.                 If the taskbar looks unchanged, sign out and back in.".into())
+        }
     };
     #[cfg(not(windows))]
     Err("unsupported: Explorer restart needs Windows".into())
 }
 
 /// Create a system restore point before a big run, after native
-/// confirmation. Needs administrator; failure is reported plainly and
-/// blocks nothing by itself — the user decides whether to proceed
-/// without one.
+/// confirmation, and verify it exists. Needs administrator; failure
+/// is reported plainly and the panel asks before proceeding without
+/// one — never silently.
 #[tauri::command]
 pub fn debloat_restore_point() -> Result<String, String> {
     if !native_confirm(
@@ -550,8 +641,18 @@ pub fn debloat_restore_point() -> Result<String, String> {
     }
     #[cfg(windows)]
     return {
+        // Checkpoint-Computer can report success while Windows
+        // throttles creation (one point per 24h by default), so
+        // verify a fresh point with our description actually exists
+        // before claiming one. Failure is an error, never a receipt.
         let script = "Checkpoint-Computer -Description 'AnF Debloat Desk' \
-            -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; 'Restore point created.'";
+            -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; \
+            $latest = Get-ComputerRestorePoint | Sort-Object CreationTime -Descending | Select-Object -First 1; \
+            $when = if ($latest) { [Management.ManagementDateTimeConverter]::ToDateTime($latest.CreationTime) } else { $null }; \
+            if (-not $latest -or $latest.Description -ne 'AnF Debloat Desk' -or \
+                ((Get-Date) - $when).TotalMinutes -gt 15) { \
+              Write-Error 'Windows did not create a new restore point (it may throttle to one per day). No fresh restore point verified.'; exit 3 }; \
+            'Restore point created and verified at ' + $when.ToString('yyyy-MM-dd HH:mm') + '.'";
         powershell(script, &[])
     };
     #[cfg(not(windows))]
@@ -638,5 +739,32 @@ mod tests {
         assert!(is_protected_package("microsoft.windowsstore_8wekyb3d8bbwe"));
         assert!(is_protected_package("MICROSOFT.VCLIBS.140.00_x"));
         assert!(!is_protected_package("Microsoft.BingNews_8wekyb3d8bbwe"));
+        assert!(is_protected_package("microsoft.lockapp_x"));
+        assert!(is_protected_package("MicrosoftWindows.Client.WebExperience_x"));
+        assert!(is_protected_package("Microsoft.MicrosoftEdge.Stable_x"));
+    }
+
+    #[test]
+    fn batch_duplicates_and_conflicts_refused() {
+        let adv = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+        let search = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Search";
+        // Same id twice: second refused.
+        let dup = vec![
+            req("ads-start-recommendations", adv, "Start_IrisRecommendations", Some(serde_json::json!(0))),
+            req("ads-start-recommendations", adv, "Start_IrisRecommendations", None),
+        ];
+        let r = batch_refusals(&dup);
+        assert!(r[0].is_none() && r[1].is_some());
+        // Group variants writing one value: second refused, any case.
+        let variants = vec![
+            req("taskbar-search-hide", search, "SearchboxTaskbarMode", Some(serde_json::json!(0))),
+            req("taskbar-search-icon", search, "searchboxtaskbarmode", Some(serde_json::json!(1))),
+        ];
+        let r = batch_refusals(&variants);
+        assert!(r[0].is_none() && r[1].is_some());
+        // Oversized batch refused whole.
+        let big: Vec<_> = (0..=CATALOGUE.len()).map(|i| req(
+            &format!("x{i}"), adv, &format!("V{i}"), Some(serde_json::json!(0)))).collect();
+        assert!(batch_refusals(&big).iter().all(|r| r.is_some()));
     }
 }
