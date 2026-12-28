@@ -38,6 +38,7 @@ import {restoreInPlace,mergeReply,type Project} from './project-data';
 import {createDeskCompanionView} from './desk-companion';
 import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,brainAskModel,brainCanUsePcFallback,modelFitsPhone,BrainStoppedError,benchmarkLine,speakSentence,lowRamPreselect,lowRamAdvice} from './phone-brain';
 import {createWakeCard} from './wake';
+import {accountSyncPanel} from './account-sync';
 import {studyCommand,loadSprint,saveSprint,emptySprint,completeDayWithProof,currentDay,todayLine} from '../../shared/domain/study-sprint';
 declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;checkUpdate?(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};anfUpdateResult?:(id:string,value:string)=>void;linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
@@ -383,7 +384,60 @@ const backups=backupTools({allowed:()=>!busy,collect:async every=>{await save();
 const vault=vaultPanel({platform:'android',allowed:()=>!busy,status:repository.status,enable:async()=>{let result:Awaited<ReturnType<typeof repository.enable>>|undefined;await run(async()=>{await save();result=await repository.enable();});if(!result)throw Error('Migration did not complete. See the workspace status.');return result;},key:()=>vaultCall<string>('recovery'),recover:key=>vaultCall<void>('recover',{key}),export:async text=>exportText('AnF-recovery.anfpack',text,'application/octet-stream')});
 let snapshotOwner='';
 const versions=snapshotPanel({allowed:()=>!busy,list:async()=>{snapshotOwner=project.id;return{title:project.name,versions:await vaultCall<SavedVersion[]>('versions',{id:snapshotOwner})};},restore:async seq=>{const old=await vaultCall<Project>('version',{id:snapshotOwner,seq});const valid=restoreInPlace(old);await repository.put([valid]);if(project.id===valid.id){project=valid;load();}}});
-section('settings','Settings',connection,vault,versions,backups,h('h1',{text:'Settings'}),h('h2',{text:'Appearance'}),appearance,marketplacePanel(),h('h2',{text:'Your data'}),h('p',{text:'Conversations are saved only on this device. Export a backup before changing devices or uninstalling. Use Sync now above to exchange saved conversations with Windows.'}),button('Export this conversation',()=>void run(async()=>{await save();const password=prompt('Passphrase for this export (at least 12 characters). AnF cannot recover it.');if(!password)return;exportText('AnF-backup.anfpack',await encryptPack({kind:'coucou-mobile-backup',version:1,projects:[collect()]},password),'application/octet-stream');})),button('Export all conversations',()=>void run(async()=>{await save();const password=prompt('Passphrase for this export (at least 12 characters). AnF cannot recover it.');if(!password)return;exportText('AnF-backup.anfpack',await encryptPack({kind:'coucou-mobile-backup',version:1,projects:await all()},password),'application/octet-stream');})),h('label',{text:'Restore a backup as new copies'},restore),h('h2',{text:androidVersionLabel()}),h('p',{class:'muted',text:'No advertising or analytics. Device read-aloud voices may need installed language data. Browser AI services have their own accounts and terms.'}));
+// Account sync (same account, many devices): notes, settings, tasks and
+// model catalogue choices, end-to-end encrypted. Model files never sync.
+const accountSettingsKeys=['appearance','anf-reader-style','anf-reader-bionic','anf-reader-zen','anf-reader-voice','anf-reader-rate','anf-reader-pitch','anf-vis-mode','anf-music-theme','anf-keep-island-open'];
+const accountPanel=accountSyncPanel({
+  namespace:'anf',appLabel:'AnF',notify,
+  scopeNote:'Syncs your notes (conversation names and writing), settings, tasks (the quick-capture scratchpad) and model catalogue choices.',
+  extraNote:(el:any)=>el('p',{text:'Model files are never synced — only which catalogue model you chose. Each device downloads its own copy.'}),
+  collect:async(engine:any)=>{
+    await save();
+    const records:Record<string,unknown>={};
+    const settings:Record<string,string>={};
+    for(const key of accountSettingsKeys){const value=localStorage.getItem(key);if(value!==null)settings[key]=value;}
+    records['settings']=settings;
+    records['model-choices']={phoneBrainModel:brainModelSelect.value||null};
+    records['tasks']={scratchpad:localStorage.getItem('coucou-quick-capture')||''};
+    const projects=await all();
+    for(const item of projects)records['note:'+item.id]={name:item.name,draft:item.draft,updated:item.updated};
+    const known=engine.records.filter((r:any)=>!r.tombstone).map((r:any)=>r.id);
+    return{records,remove:known.filter((id:string)=>!(id in records))};
+  },
+  apply:async(decrypted:Record<string,any>)=>{
+    let notes=0;
+    const settings=decrypted['settings'];
+    if(settings&&typeof settings==='object'){
+      for(const key of accountSettingsKeys){
+        if(typeof settings[key]==='string')localStorage.setItem(key,settings[key]);
+      }
+      if(typeof settings['appearance']==='string'){appearance.value=settings['appearance'];document.documentElement.dataset.theme=settings['appearance'];}
+    }
+    const modelChoice=decrypted['model-choices']?.phoneBrainModel;
+    if(typeof modelChoice==='string'&&[...brainModelSelect.options].some(option=>option.value===modelChoice)){
+      brainModelSelect.value=modelChoice;brainModelChosen=true;
+    }
+    if(typeof decrypted['tasks']?.scratchpad==='string')localStorage.setItem('coucou-quick-capture',decrypted['tasks'].scratchpad);
+    const incoming:Project[]=[];
+    for(const[id,value]of Object.entries(decrypted)){
+      if(!id.startsWith('note:')||!value||typeof value!=='object')continue;
+      const projectId=id.slice('note:'.length);
+      const existing=await getProject(projectId);
+      incoming.push(existing
+        ?{...existing,name:String(value.name||existing.name),draft:String(value.draft??existing.draft),updated:Number(value.updated)||existing.updated}
+        :{id:projectId,name:String(value.name||'Synced note'),prompt:'',draft:String(value.draft||''),notes:[],sources:[],updated:Number(value.updated)||Date.now()});
+      notes++;
+    }
+    if(incoming.length){
+      await putProjects(incoming);
+      const current=incoming.find(item=>item.id===project.id);
+      if(current){project=current;load();}
+      void refreshHistory();
+    }
+    return 'Applied '+notes+' synced note(s), settings, tasks and model choice on this device.';
+  },
+});
+section('settings','Settings',connection,accountPanel.root,vault,versions,backups,h('h1',{text:'Settings'}),h('h2',{text:'Appearance'}),appearance,marketplacePanel(),h('h2',{text:'Your data'}),h('p',{text:'Conversations are saved only on this device. Export a backup before changing devices or uninstalling. Use Sync now above to exchange saved conversations with Windows.'}),button('Export this conversation',()=>void run(async()=>{await save();const password=prompt('Passphrase for this export (at least 12 characters). AnF cannot recover it.');if(!password)return;exportText('AnF-backup.anfpack',await encryptPack({kind:'coucou-mobile-backup',version:1,projects:[collect()]},password),'application/octet-stream');})),button('Export all conversations',()=>void run(async()=>{await save();const password=prompt('Passphrase for this export (at least 12 characters). AnF cannot recover it.');if(!password)return;exportText('AnF-backup.anfpack',await encryptPack({kind:'coucou-mobile-backup',version:1,projects:await all()},password),'application/octet-stream');})),h('label',{text:'Restore a backup as new copies'},restore),h('h2',{text:androidVersionLabel()}),h('p',{class:'muted',text:'No advertising or analytics. Device read-aloud voices may need installed language data. Browser AI services have their own accounts and terms.'}));
 drawer.append(h('div',{class:'row'},h('h2',{text:'Your conversations'}),button('Close',()=>drawer.hidden=true)),search,button('＋ New conversation',()=>void run(async()=>{await save();project=fresh();load(false);await save();drawer.hidden=true;show('home');}),'primary'),historyList);
 const studio=createStudio({list:()=>projectSummaries(),load:async id=>{const p=await getProject(id);if(!p)throw Error('Note not found.');return p;},current:()=>collect(),allowed:()=>!busy,view:show,
  open:async id=>{await run(async()=>{await save();const p=await getProject(id);if(!p)throw Error('Note not found.');project=p;load();show('writing');});},append:text=>{draft.value=appendDraft(draft.value,text);editor.refresh(project.id);autosave();},health:()=>connectionStatus.textContent+'\n'+lastSync.textContent+'\nCheck encrypted conversation storage in Settings for the current protection status. Audio and original files remain outside this protection.'});
