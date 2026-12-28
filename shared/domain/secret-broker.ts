@@ -45,7 +45,7 @@ export class SecretBroker {
       const entry = this.entries.get(name); const secret = this.secrets.get(name);
       if (!entry || !secret) return { ok: false, error: `No secret registered as "${name}".` };
       const host = parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
-      if (host.toLowerCase() !== entry.host && parsed.hostname.toLowerCase() !== entry.host) {
+      if (host.toLowerCase() !== entry.host) { // exact host:port; a bare-host entry approves only the default port
         this.audit.push({ at: Date.now(), name, host, ok: false, note: 'host mismatch refused' });
         return { ok: false, error: `Refused: "${name}" is approved for ${entry.host}, not ${host}.` };
       }
@@ -59,7 +59,7 @@ export class SecretBroker {
     if (!built.ok) return { ok: false, text: built.error };
     const name = [...headerValue.matchAll(PLACEHOLDER)][0]?.[1].toLowerCase() ?? '';
     try {
-      const res = await fetchFn(built.url, { headers: built.headers });
+      const res = await fetchFn(built.url, { headers: built.headers, redirect: 'error' }); // never follow a redirect carrying the secret header
       const text = this.redact((await res.text()).slice(0, 4000));
       this.audit.push({ at: Date.now(), name, host: new URL(url).hostname, ok: res.ok, note: `HTTP ${res.status}` });
       return { ok: res.ok, status: res.status, text };

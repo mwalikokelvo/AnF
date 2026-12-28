@@ -4,7 +4,7 @@
 // nothing until the user copies/applies them elsewhere (Apply gate).
 export interface MinerProposal { kind: 'repeat' | 'correction'; text: string; count: number; proposal: string; }
 export interface MinerResult { lines: number; proposals: MinerProposal[]; redacted: number; truncated: boolean; }
-const SECRET = /\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|gho_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{12,}|Bearer\s+[A-Za-z0-9._-]{8,}|(?:api[_-]?key|token|password|secret)\s*[:=]\s*\S+)/gi;
+const SECRET = /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}|\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|gho_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{12,}|Bearer\s+[A-Za-z0-9._-]{8,}|(?:api[_-]?key|token|password|secret)\s*[:=]\s*\S+))/gi;
 export function redactSecrets(text: string): { text: string; count: number } {
   let count = 0;
   const out = text.replace(SECRET, () => { count++; return '[redacted]'; });

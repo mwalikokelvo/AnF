@@ -92,3 +92,15 @@ test('call ledger parses JSONL+CSV, skips hostile rows, p95', () => {
   assert.equal(s.tokens, 300); assert.equal(s.avgLatencyMs, 15);
   assert.equal(summarizeCalls([]).rows, 0);
 });
+test('hostile fixes: broker exact port + redirect error, miner JWT/PEM redaction', async () => {
+  const b = new SecretBroker();
+  assert.equal(b.register('weather', 'api.example.com', 'X-Api-Key', 's3cr3t-value'), '');
+  assert.equal(b.build('https://api.example.com:8443/v1', '{{secret:weather}}').ok, false);
+  let seen: RequestInit | undefined;
+  await b.send('https://api.example.com/v1', '{{secret:weather}}',
+    async (_u: unknown, init?: RequestInit) => { seen = init; return new Response('ok', {status: 200}); });
+  assert.equal(seen?.redirect, 'error');
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart';
+  assert.equal(redactSecrets('token ' + jwt).text.includes('eyJ'), false);
+  assert.equal(redactSecrets('-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----').count, 1);
+});

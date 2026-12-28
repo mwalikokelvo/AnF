@@ -134,7 +134,7 @@ function brokerSection() {
     renderAudit();
   }});
   return h('section', {},
-    h('h3', {text: 'Secret-placeholder broker — agent never holds the secret'}),
+    h('h3', {text: 'Secret-placeholder broker — placeholder in prompts, secret only in the approved header'}),
     h('p', {class: 'hint', text: 'Register a placeholder for one approved host + header. Substitution happens only there, over https/loopback; placeholder in URL/body is refused; replies and audit are redacted. Same-device limit: this keeps secrets out of prompts and logs, it is not a vault against local malware.'}),
     h('div', {class: 'row'}, name, host, header, secret, register),
     url, headerValue, h('div', {class: 'row'}, preview, send), status, auditEl);
