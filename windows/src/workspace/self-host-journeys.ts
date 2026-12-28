@@ -630,3 +630,468 @@ export function journeysReceipt(state: HostState, date: string, extra: string[] 
   lines.push('Nothing was installed or connected by AnF; each tick records a step the user did themselves.');
   return lines.join('\n');
 }
+
+/* -------- home-server kit planner + installer receipts -------- */
+
+/**
+ * The comparison the kit is priced against. A label, not a live
+ * price check: the user can override the monthly figure with what
+ * they actually pay, and the 2 TB cap is part of the honesty — a
+ * library that outgrows 2 TB is not comparable to this tier.
+ */
+export const KIT_CLOUD_BASELINE = {
+  monthly: 9.99, capacityTb: 2,
+  label: '$9.99/month for 2 TB cloud storage (baseline you can override)',
+} as const;
+
+export type KitServiceId = 'photos' | 'dns' | 'files';
+
+export interface HomeServerKitInput {
+  services: KitServiceId[];
+  tierId: string;
+  hardwareCost: number;
+  driveTb: number;
+  driveCost: number;
+  backupDriveCost: number;
+  extrasCost: number;
+  electricityRatePerKwh: number;
+  cloudMonthly?: number;
+  libraryGb: number;
+  growthGbPerYear: number;
+  years: number;
+  replacementReservePerYear?: number;
+}
+
+function finiteNonNegative(name: string, value: number): number {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`${name} must be a finite non-negative number`);
+  }
+  return value;
+}
+
+function kitServices(ids: KitServiceId[]) {
+  const wanted = [...new Set(ids)];
+  if (!wanted.length) throw new Error('pick at least one service for the kit');
+  return wanted.map((id) => {
+    const service = HOST_SERVICES.find((s) => s.id === id);
+    if (!service) throw new Error(`Unknown kit service: ${String(id)}`);
+    return service;
+  });
+}
+
+/**
+ * Whole-kit plan: the trio together, not one service at a time.
+ * RAM is summed (plus OS headroom), the drive is sized against the
+ * library with growth and reserve, and money is total cost of
+ * ownership versus the cloud baseline — upfront hardware, drive,
+ * backup drive and extras, plus power and a replacement reserve.
+ * Planner only: nothing is bought, installed or connected.
+ */
+export function homeServerKitPlan(input: HomeServerKitInput) {
+  const services = kitServices(input.services);
+  const tier = HARDWARE_TIERS.find((t) => t.id === input.tierId);
+  if (!tier) throw new Error(`Unknown hardware tier: ${input.tierId}`);
+  const hardwareCost = finiteNonNegative('hardwareCost', input.hardwareCost);
+  const driveCost = finiteNonNegative('driveCost', input.driveCost);
+  const backupDriveCost = finiteNonNegative('backupDriveCost', input.backupDriveCost);
+  const extrasCost = finiteNonNegative('extrasCost', input.extrasCost);
+  const rate = finiteNonNegative('electricityRatePerKwh', input.electricityRatePerKwh);
+  const cloudMonthly = finiteNonNegative('cloudMonthly',
+    input.cloudMonthly ?? KIT_CLOUD_BASELINE.monthly);
+  const libraryGb = finiteNonNegative('libraryGb', input.libraryGb);
+  const growthGbPerYear = finiteNonNegative('growthGbPerYear', input.growthGbPerYear);
+  const reservePerYear = finiteNonNegative('replacementReservePerYear',
+    input.replacementReservePerYear ?? 0);
+  if (!Number.isFinite(input.driveTb) || input.driveTb <= 0) {
+    throw new Error('driveTb must be a finite positive number');
+  }
+  if (!Number.isFinite(input.years) || input.years < 1 || input.years > 10) {
+    throw new Error('years must be between 1 and 10');
+  }
+  const years = Math.round(input.years);
+
+  const ramNeededGb = services.reduce((sum, s) => sum + s.minRamGb, 0) + 2;
+  const ramFits = tier.ramGb >= ramNeededGb;
+  const power = powerCost(tier.idleWatts, rate);
+  const upfront = hardwareCost + driveCost + backupDriveCost + extrasCost;
+  const runningPerMonth = power.costPerMonth + reservePerYear / 12;
+
+  // Decimal TB as sold, 10% kept free so the filesystem and the
+  // services do not choke on a brim-full drive.
+  const usableGb = Math.floor(input.driveTb * 1000 * 0.9);
+  const neededGb = Math.ceil((libraryGb + growthGbPerYear * years) * 1.1 - 1e-9);
+  const driveFits = usableGb >= neededGb;
+  const yearsUntilFull = growthGbPerYear > 0
+    ? Math.max(0, (usableGb / 1.1 - libraryGb) / growthGbPerYear)
+    : null;
+
+  const horizons = [1, 3, 5].map((horizonYears) => ({
+    years: horizonYears,
+    home: upfront + runningPerMonth * 12 * horizonYears,
+    cloud: cloudMonthly * 12 * horizonYears,
+  }));
+  const even = breakEvenPlan(upfront, cloudMonthly, runningPerMonth);
+  const cloudCapGb = KIT_CLOUD_BASELINE.capacityTb * 1000;
+  const outgrowsCloud = neededGb > cloudCapGb;
+
+  const warnings: string[] = [];
+  if (!ramFits) {
+    warnings.push(`${tier.name} has ${tier.ramGb} GB RAM; ${services.map((s) => s.id).join(' + ')} together need about ${ramNeededGb} GB including OS headroom. One-at-a-time fit is not trio fit — pick a bigger tier or drop a service.`);
+  }
+  if (!driveFits) {
+    warnings.push(`Drive too small: ${input.driveTb} TB gives about ${usableGb} GB usable, the library needs about ${neededGb} GB over ${years} years. Shortfall about ${neededGb - usableGb} GB.`);
+  }
+  if (backupDriveCost === 0) {
+    warnings.push('No backup drive in this budget: the kit would hold the only copy. That is not 3-2-1 and not a backup — price a second copy before cancelling any cloud tier.');
+  }
+  if (outgrowsCloud) {
+    warnings.push(`The library needs about ${neededGb} GB, past the ${KIT_CLOUD_BASELINE.capacityTb} TB cloud baseline — the money comparison understates the cloud side, which would need a bigger tier.`);
+  }
+  if (even.months === null) {
+    warnings.push('On money alone this kit never beats the subscription at these inputs. Privacy and control may still justify it; savings do not.');
+  }
+  warnings.push('Planner only — AnF bought, installed and connected nothing. Prices are the numbers you entered, not a live shop check; your time for updates and restore drills is not in the money math.');
+
+  return {
+    services: services.map((s) => s.id),
+    tier: tier.name, tierRamGb: tier.ramGb, ramNeededGb, ramFits,
+    idleWatts: tier.idleWatts, power,
+    upfront, runningPerMonth, cloudMonthly,
+    usableGb, neededGb, driveFits, yearsUntilFull, years,
+    horizons, breakEvenMonths: even.months, breakEvenVerdict: even.verdict,
+    outgrowsCloud, warnings,
+  };
+}
+
+export type InstallerExposure = 'loopback' | 'lan';
+
+export interface InstallerKitInput {
+  services: KitServiceId[];
+  exposure: InstallerExposure;
+  lanIp?: string;
+  dataRoot: string;
+  timezone: string;
+  backupConfirmed: boolean;
+  date: string;
+}
+
+/** Private IPv4 only: a LAN bind must never be a public address. */
+export function isPrivateLanIp(raw: string): boolean {
+  const parts = raw.trim().split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : NaN));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = nums;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+const KIT_PORTS: Record<KitServiceId, { web: number; label: string }> = {
+  photos: { web: 2283, label: 'Immich' },
+  dns: { web: 8081, label: 'Pi-hole admin' },
+  files: { web: 8080, label: 'Nextcloud' },
+};
+
+/**
+ * Original Docker Compose + install script generator. AnF writes
+ * text only: it runs nothing, pulls no image and touches no other
+ * machine. Secrets are required ${VAR:?} interpolation from a .env
+ * the user fills in; the script refuses placeholder secrets, backs
+ * up existing config/database folders before starting anything,
+ * validates the compose file, and never deletes volumes.
+ * Exposure is explicit: loopback binds 127.0.0.1 (this machine
+ * only); LAN binds one private address the user names — never
+ * 0.0.0.0, never a public IP, and nothing here opens the router.
+ */
+export function installerKit(input: InstallerKitInput) {
+  const services = kitServices(input.services);
+  const ids = services.map((s) => s.id) as KitServiceId[];
+  if (input.exposure !== 'loopback' && input.exposure !== 'lan') {
+    throw new Error('exposure must be loopback or lan');
+  }
+  if (!input.backupConfirmed) {
+    throw new Error('confirm a separate backup copy (or a fresh empty machine) before generating an installer — backup-before is not optional');
+  }
+  const dataRoot = input.dataRoot.trim().replace(/\/+$/, '');
+  if (!/^\/[A-Za-z0-9._/-]+$/.test(dataRoot) || dataRoot.includes('..')
+    || ['/', '/etc', '/usr', '/var', '/bin', '/sbin', '/root'].includes(dataRoot)
+    || /^\/(etc|usr|bin|sbin|proc|sys|dev)(\/|$)/.test(dataRoot)) {
+    throw new Error('dataRoot must be an absolute folder path you own (letters, numbers, dot, dash, underscore, slash), not a system folder');
+  }
+  const timezone = input.timezone.trim();
+  if (!/^[A-Za-z_]+(\/[A-Za-z_+-]+)+$/.test(timezone) && timezone !== 'UTC') {
+    throw new Error('timezone must look like Europe/London or UTC');
+  }
+  let bindHost = '127.0.0.1';
+  if (input.exposure === 'lan') {
+    const lanIp = (input.lanIp ?? '').trim();
+    if (!isPrivateLanIp(lanIp)) {
+      throw new Error('LAN exposure needs the server private LAN address (10.x, 172.16-31.x or 192.168.x) — refusing to bind every interface or a public address');
+    }
+    bindHost = lanIp;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error('date must be YYYY-MM-DD');
+
+  const warnings: string[] = [];
+  if (ids.includes('dns') && input.exposure === 'loopback') {
+    warnings.push('Pi-hole on loopback filters only this machine — the house gets nothing until it binds the LAN address and the router DHCP DNS points at it. Test-only as generated.');
+  }
+  if (input.exposure === 'lan') {
+    warnings.push(`LAN exposure binds ${bindHost} only. Every device on that network can reach the sign-in pages: strong unique passwords, updates monthly, and no router port-forwarding — remote access belongs behind a VPN you control.`);
+  }
+  warnings.push('Generated starter, structurally validated by AnF — images were not pulled or run, and upstream image tags, database requirements and volume paths must be checked against each project current install guide before first start. Device and real-server proof: UNVERIFIED.');
+
+  const blocks: string[] = [];
+  const envLines: string[] = [
+    '# Copy to .env, replace every CHANGE_ME, keep .env private (chmod 600).',
+    '# AnF generated placeholders only; it never saw or stored a secret.',
+  ];
+  const dataDirs: string[] = [];
+  const endpoints: { service: string; url: string }[] = [];
+  const log = [
+    '    logging:',
+    '      driver: json-file',
+    '      options: { max-size: "10m", max-file: "3" }',
+  ].join('\n');
+
+  if (ids.includes('photos')) {
+    dataDirs.push(`${dataRoot}/immich/upload`, `${dataRoot}/immich/db`,
+      `${dataRoot}/immich/model-cache`);
+    envLines.push('IMMICH_DB_PASSWORD=CHANGE_ME_long_random_password');
+    endpoints.push({ service: 'Immich', url: `http://${bindHost}:${KIT_PORTS.photos.web}` });
+    blocks.push([
+      '  immich-server:',
+      '    image: ghcr.io/immich-app/immich-server:release',
+      '    restart: unless-stopped',
+      '    depends_on: [immich-db, immich-redis]',
+      '    environment:',
+      `      TZ: ${timezone}`,
+      '      DB_HOSTNAME: immich-db',
+      '      DB_USERNAME: immich',
+      '      DB_PASSWORD: ${IMMICH_DB_PASSWORD:?set IMMICH_DB_PASSWORD in .env}',
+      '      DB_DATABASE_NAME: immich',
+      '      REDIS_HOSTNAME: immich-redis',
+      '      IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning:3003',
+      '    volumes:',
+      `      - ${dataRoot}/immich/upload:/usr/src/app/upload`,
+      '    ports:',
+      `      - "${bindHost}:${KIT_PORTS.photos.web}:2283"`,
+      log,
+      '  immich-machine-learning:',
+      '    image: ghcr.io/immich-app/immich-machine-learning:release',
+      '    restart: unless-stopped',
+      '    environment:',
+      `      TZ: ${timezone}`,
+      '    volumes:',
+      `      - ${dataRoot}/immich/model-cache:/cache`,
+      log,
+      '  immich-redis:',
+      '    image: redis:7-alpine',
+      '    restart: unless-stopped',
+      log,
+      '  immich-db:',
+      '    image: tensorchord/pgvecto-rs:pg16-v0.3.0',
+      '    restart: unless-stopped',
+      '    environment:',
+      '      POSTGRES_USER: immich',
+      '      POSTGRES_PASSWORD: ${IMMICH_DB_PASSWORD:?set IMMICH_DB_PASSWORD in .env}',
+      '      POSTGRES_DB: immich',
+      '    volumes:',
+      `      - ${dataRoot}/immich/db:/var/lib/postgresql/data`,
+      log,
+    ].join('\n'));
+  }
+  if (ids.includes('files')) {
+    dataDirs.push(`${dataRoot}/nextcloud/html`, `${dataRoot}/nextcloud/db`);
+    envLines.push('NEXTCLOUD_DB_PASSWORD=CHANGE_ME_long_random_password',
+      'NEXTCLOUD_DB_ROOT_PASSWORD=CHANGE_ME_different_long_random_password',
+      `NEXTCLOUD_TRUSTED_DOMAINS=${bindHost}`);
+    endpoints.push({ service: 'Nextcloud', url: `http://${bindHost}:${KIT_PORTS.files.web}` });
+    blocks.push([
+      '  nextcloud:',
+      '    image: nextcloud:stable',
+      '    restart: unless-stopped',
+      '    depends_on: [nextcloud-db]',
+      '    environment:',
+      `      TZ: ${timezone}`,
+      '      MYSQL_HOST: nextcloud-db',
+      '      MYSQL_DATABASE: nextcloud',
+      '      MYSQL_USER: nextcloud',
+      '      MYSQL_PASSWORD: ${NEXTCLOUD_DB_PASSWORD:?set NEXTCLOUD_DB_PASSWORD in .env}',
+      '      NEXTCLOUD_TRUSTED_DOMAINS: ${NEXTCLOUD_TRUSTED_DOMAINS:?set NEXTCLOUD_TRUSTED_DOMAINS in .env}',
+      '    volumes:',
+      `      - ${dataRoot}/nextcloud/html:/var/www/html`,
+      '    ports:',
+      `      - "${bindHost}:${KIT_PORTS.files.web}:80"`,
+      log,
+      '  nextcloud-db:',
+      '    image: mariadb:11',
+      '    restart: unless-stopped',
+      '    command: --transaction-isolation=READ-COMMITTED --binlog-format=ROW',
+      '    environment:',
+      '      MARIADB_DATABASE: nextcloud',
+      '      MARIADB_USER: nextcloud',
+      '      MARIADB_PASSWORD: ${NEXTCLOUD_DB_PASSWORD:?set NEXTCLOUD_DB_PASSWORD in .env}',
+      '      MARIADB_ROOT_PASSWORD: ${NEXTCLOUD_DB_ROOT_PASSWORD:?set NEXTCLOUD_DB_ROOT_PASSWORD in .env}',
+      '    volumes:',
+      `      - ${dataRoot}/nextcloud/db:/var/lib/mysql`,
+      log,
+    ].join('\n'));
+  }
+  if (ids.includes('dns')) {
+    dataDirs.push(`${dataRoot}/pihole/etc-pihole`, `${dataRoot}/pihole/etc-dnsmasq.d`);
+    envLines.push('PIHOLE_ADMIN_PASSWORD=CHANGE_ME_long_random_password');
+    endpoints.push({ service: 'Pi-hole admin', url: `http://${bindHost}:${KIT_PORTS.dns.web}/admin` },
+      { service: 'Pi-hole DNS', url: `${bindHost}:53 (TCP and UDP)` });
+    blocks.push([
+      '  pihole:',
+      '    image: pihole/pihole:latest',
+      '    restart: unless-stopped',
+      '    environment:',
+      `      TZ: ${timezone}`,
+      '      FTLCONF_webserver_api_password: ${PIHOLE_ADMIN_PASSWORD:?set PIHOLE_ADMIN_PASSWORD in .env}',
+      '    volumes:',
+      `      - ${dataRoot}/pihole/etc-pihole:/etc/pihole`,
+      `      - ${dataRoot}/pihole/etc-dnsmasq.d:/etc/dnsmasq.d`,
+      '    ports:',
+      `      - "${bindHost}:53:53/tcp"`,
+      `      - "${bindHost}:53:53/udp"`,
+      `      - "${bindHost}:${KIT_PORTS.dns.web}:80"`,
+      log,
+    ].join('\n'));
+  }
+
+  const compose = [
+    '# Home-server kit generated by AnF — original starter compose.',
+    `# Exposure: ${input.exposure} (bind ${bindHost}). AnF ran nothing.`,
+    '# Check image tags and requirements against each project guide before first start.',
+    'services:',
+    ...blocks,
+    '',
+  ].join('\n');
+  const envExample = [...envLines, ''].join('\n');
+
+  const webPorts = ids.map((id) => KIT_PORTS[id].web);
+  const healthChecks = endpoints
+    .filter((e) => e.url.startsWith('http'))
+    .map((e) => `curl -fsS --max-time 5 "${e.url}" >/dev/null && echo "reachable: ${e.service} ${e.url}" || echo "not answering yet: ${e.service} ${e.url} (check docker compose logs)"`);
+  const installScript = [
+    '#!/usr/bin/env bash',
+    '# Home-server kit installer — generated by AnF, run only by your hand',
+    '# on your own machine. Backs up before starting; never deletes data.',
+    'set -euo pipefail',
+    'cd "$(dirname "$0")"',
+    `DATA_ROOT='${dataRoot}'`,
+    'command -v docker >/dev/null || { echo "Docker is not installed; install it first, then re-run."; exit 1; }',
+    'docker compose version >/dev/null || { echo "Docker Compose v2 is required."; exit 1; }',
+    '[ -f docker-compose.yml ] || { echo "docker-compose.yml missing beside this script."; exit 1; }',
+    '[ -f .env ] || { echo "Copy .env.example to .env, replace every CHANGE_ME, chmod 600 .env, then re-run."; exit 1; }',
+    'if grep -q CHANGE_ME .env; then echo "Refusing: .env still contains CHANGE_ME placeholders."; exit 1; fi',
+    `mkdir -p ${dataDirs.map((d) => `'${d}'`).join(' ')}`,
+    '# --- backup-before: stop cleanly, snapshot config + databases ---',
+    'if docker compose ps -q | grep -q .; then docker compose stop; fi',
+    'BACKUP_DIR="$DATA_ROOT/backups/$(date +%Y%m%d-%H%M%S)"',
+    'mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR"',
+    'cp docker-compose.yml .env "$BACKUP_DIR/"',
+    `tar -czf "$BACKUP_DIR/config-and-databases.tgz" ${dataDirs.filter((d) => /db|etc-/.test(d)).map((d) => `'${d}'`).join(' ') || '"$DATA_ROOT"'} 2>/dev/null || { echo "Backup failed; refusing to start anything."; exit 1; }`,
+    'echo "Backup written to $BACKUP_DIR (config + databases; photo/file libraries still need their own 3-2-1 copy)."',
+    '# --- validate, then start ---',
+    'docker compose config -q',
+    'echo "Compose file validated."',
+    ...(ids.includes('dns') ? ['echo "Note: DNS port 53 must be free on the bind address; a local stub resolver commonly holds it."'] : []),
+    `for port in ${webPorts.join(' ')}${ids.includes('dns') ? ' 53' : ''}; do`,
+    '  if command -v ss >/dev/null && ss -ltn | grep -q ":$port "; then echo "Port $port already listening; resolve the clash before starting."; exit 1; fi',
+    'done',
+    'docker compose pull',
+    'docker compose up -d',
+    'docker compose ps',
+    ...healthChecks,
+    'echo "Undo: docker compose down  (keeps all data folders)."',
+    'echo "Never use docker compose down -v on this kit: it deletes volumes."',
+    '',
+  ].join('\n');
+
+  const files: Record<string, string> = {
+    'docker-compose.yml': compose,
+    '.env.example': envExample,
+    'install.sh': installScript,
+  };
+  const validation = validateInstallerKit(files, bindHost);
+  const receipt = [
+    `## Home-server installer kit — ${input.date}`,
+    '',
+    `Services: ${ids.join(', ')} · exposure: ${input.exposure} (bind ${bindHost}) · data root: ${dataRoot} · timezone: ${timezone}`,
+    'Planner/generator only: AnF installed, pulled, started and connected nothing. Run install.sh only by your own hand on your own machine.',
+    '',
+    'Files generated:',
+    ...Object.keys(files).map((name) => `- ${name} (${files[name].length} chars)`),
+    '',
+    'Endpoints after a successful start:',
+    ...endpoints.map((e) => `- ${e.service}: ${e.url}`),
+    '',
+    `Structural validation: ${validation.ok ? 'PASS' : 'FAIL'}`,
+    ...validation.checks.map((c) => `- [${c.ok ? 'x' : ' '}] ${c.name}`),
+    '',
+    'Manual steps the script cannot do for you:',
+    '1. Copy .env.example to .env, replace every CHANGE_ME with a long unique password, chmod 600 .env.',
+    '2. Check image tags, database requirements and volume paths against each project current install guide.',
+    ...(ids.includes('dns') ? ['3. Give the server a fixed LAN address; point router DHCP DNS at it as the only DNS server; know the undo (router DNS back to automatic).'] : []),
+    `${ids.includes('dns') ? '4' : '3'}. Create admin accounts with strong passwords; keep sign-in pages off the public internet (no port-forwarding).`,
+    `${ids.includes('dns') ? '5' : '4'}. Restore drill before cancelling any cloud tier: restore a month of photos/files to a different device and open them.`,
+    '',
+    ...warnings.map((w) => `Warning: ${w}`),
+    'Undo: docker compose down (data folders remain). Real-server and device proof: UNVERIFIED.',
+  ].join('\n');
+  files['RECEIPT.md'] = receipt + '\n';
+  return { files, endpoints, warnings, validation, receipt, bindHost };
+}
+
+/**
+ * Structural validation of a generated (or tampered) kit. Checks
+ * the fences that matter: explicit bind on every published port,
+ * no privileged containers, secrets only by required interpolation,
+ * placeholder refusal, backup strictly before start, no volume
+ * deletion, unique host ports.
+ */
+export function validateInstallerKit(
+  files: Record<string, string>, bindHost: string,
+) {
+  const compose = files['docker-compose.yml'] ?? '';
+  const script = files['install.sh'] ?? '';
+  const envExample = files['.env.example'] ?? '';
+  const portLines = compose.split('\n').filter((l) => /-\s+"/.test(l));
+  const hostPorts = portLines.map((l) => {
+    const match = l.match(/:(\d+):\d+(?:\/(?:tcp|udp))?"/);
+    return match ? Number(match[1]) : NaN;
+  });
+  const backupAt = script.indexOf('backup-before');
+  const configAt = script.indexOf('docker compose config -q');
+  const upAt = script.indexOf('docker compose up -d');
+  const checks = [
+    { name: 'compose and install script present',
+      ok: compose.includes('services:') && script.startsWith('#!/usr/bin/env bash') },
+    { name: 'every published port binds the named host only',
+      ok: portLines.length > 0 && portLines.every((l) => l.includes(`"${bindHost}:`)) },
+    { name: 'no 0.0.0.0 bind anywhere',
+      ok: !compose.includes('0.0.0.0') && !script.includes('0.0.0.0') },
+    { name: 'no privileged containers',
+      ok: !/privileged:\s*true/.test(compose) },
+    { name: 'secrets only by required ${VAR:?} interpolation',
+      ok: !/^\s*[A-Za-z_]*password:(?!\s*\$\{)/im.test(compose)
+        && !compose.includes('CHANGE_ME') },
+    { name: 'placeholder secrets refused by the script',
+      ok: script.includes('grep -q CHANGE_ME') && envExample.includes('CHANGE_ME') },
+    { name: 'script fails fast (set -euo pipefail)',
+      ok: script.includes('set -euo pipefail') },
+    { name: 'backup-before runs before compose validation and start',
+      ok: backupAt >= 0 && configAt > backupAt && upAt > configAt },
+    { name: 'compose validated before start',
+      ok: configAt >= 0 && upAt > configAt },
+    { name: 'no volume deletion or recursive delete in script',
+      ok: !/down\s+-v|rm\s+-rf/.test(script.replace(/echo "[^"]*"/g, '')) },
+    { name: 'host ports unique (DNS tcp/udp pair excepted)',
+      ok: hostPorts.every((p) => Number.isInteger(p))
+        && new Set(hostPorts.filter((p) => p !== 53)).size
+          === hostPorts.filter((p) => p !== 53).length },
+  ];
+  return { ok: checks.every((c) => c.ok), checks };
+}
