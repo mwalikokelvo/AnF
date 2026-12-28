@@ -96,7 +96,9 @@ export function createStudyOpeningPanel(
 
   const select = (chant: Chant, autoplay: boolean) => {
     const gen = ++generation;
-    if (chant.id !== current.id) {
+    if (chant.id !== current.id || (autoplay && (audio.ended || audio.currentTime === 0))) {
+      // New chant, or replaying the same chant from the start: fresh
+      // session, so silence/listened never carry across plays.
       resetSilence(`Silence: ${formatClock(SILENCE_SECONDS)} ready. Keep the app open for the minute.`);
       listened = 0;
       lastTick = 0;

@@ -89,15 +89,33 @@ public class MainActivity extends Activity {
             byte[] data;try(InputStream in=getAssets().open("web"+path)){ByteArrayOutputStream buf=new ByteArrayOutputStream();byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))>=0)buf.write(chunk,0,n);data=buf.toByteArray();}
             Map<String,String> headers=new HashMap<>();headers.put("Accept-Ranges","bytes");
             String range=r.getRequestHeaders().get("Range");
-            if(range!=null&&range.startsWith("bytes=")){
-              String[] parts=range.substring(6).split("-",2);
-              int start=Integer.parseInt(parts[0]);
-              int end=parts.length>1&&!parts[1].isEmpty()?Integer.parseInt(parts[1]):data.length-1;
-              if(start<0||start>=data.length||end<start)return blocked();
-              end=Math.min(end,data.length-1);
-              headers.put("Content-Range","bytes "+start+"-"+end+"/"+data.length);
-              headers.put("Content-Length",String.valueOf(end-start+1));
-              return new WebResourceResponse(mime,"",206,"Partial Content",headers,new ByteArrayInputStream(data,start,end-start+1));
+            if(range==null)range=r.getRequestHeaders().get("range");
+            if(range!=null&&range.startsWith("bytes=")&&!range.contains(",")){
+              // Single range only; suffix (bytes=-500), open-ended and
+              // oversized ends clamp. Anything unparsable falls through
+              // to a full 200 instead of blocking playback.
+              try{
+                String[] parts=range.substring(6).split("-",2);
+                long start,end;
+                if(parts[0].isEmpty()){
+                  long suffix=Long.parseLong(parts[1]);
+                  start=Math.max(0,data.length-suffix);end=data.length-1;
+                }else{
+                  start=Long.parseLong(parts[0]);
+                  end=parts.length>1&&!parts[1].isEmpty()?Long.parseLong(parts[1]):data.length-1;
+                }
+                if(start>=data.length){
+                  headers.put("Content-Range","bytes */"+data.length);
+                  return new WebResourceResponse(mime,"",416,"Range Not Satisfiable",headers,new ByteArrayInputStream(new byte[0]));
+                }
+                if(start<0)start=0;
+                end=Math.min(end,data.length-1);
+                if(end>=start){
+                  headers.put("Content-Range","bytes "+start+"-"+end+"/"+data.length);
+                  headers.put("Content-Length",String.valueOf(end-start+1));
+                  return new WebResourceResponse(mime,"",206,"Partial Content",headers,new ByteArrayInputStream(data,(int)start,(int)(end-start+1)));
+                }
+              }catch(NumberFormatException ignored){/* full 200 below */}
             }
             headers.put("Content-Length",String.valueOf(data.length));
             return new WebResourceResponse(mime,"",200,"OK",headers,new ByteArrayInputStream(data));
