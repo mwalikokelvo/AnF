@@ -6,6 +6,10 @@ Every assistant (Claude, Gemini/Antigravity, Codex, others) MUST read this file 
 
 Last updated: 2026-12-03 by Antigravity (Harness² pattern extraction on `agy/harness2-patterns`).
 
+## 2026-12-27 - Overnight lane 2 stranded + registry
+
+- Hide-song-for-a-month voice + hub filter/queue/advance, desk capability list, soft pairing guide, transcript miner, secret-placeholder broker, setPositionState, BYOM honesty, call ledger. Tests 8/8, tsc clean, synthetic QA desktop+mobile. Device/ears UNVERIFIED; no release.
+
 ## 2026-12-27 - Voice Studio (free-TTS reel lane 8 replacement)
 
 - Dashboard Voice Studio panel + `shared/domain/voice-studio.ts`: chunk/pause/dialogue script queue over device voices, claim-truth table, clone gate, design/job packets, receipt+SRT export. Tests 16 pass locally; synthetic click-path 6/6 desktop+mobile screenshots. Device/ears UNVERIFIED; no release.

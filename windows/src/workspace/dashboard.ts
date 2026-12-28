@@ -13,6 +13,7 @@ import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
 import {createLegalWatchPanel} from './legal-watch-panel';
 import {createEverydayToolsPanel} from './everyday-tools-panel';
+import {createStrandedToolsPanel} from './stranded-tools-panel';
 import {createStudySprintPanel} from './study-sprint-panel';
 import {createJarvisHomePanel} from './jarvis-home-panel';
 import {createKitchenPanel} from './kitchen-panel';
@@ -737,6 +738,7 @@ export function createDashboard(a:Adapter){
     createJustInCasePanel(),
     createLegalWatchPanel(),
     createEverydayToolsPanel(),
+    createStrandedToolsPanel(),
     createJarvisHomePanel(),
     createKitchenPanel((md)=>a.capture(md),a.notify),
     createLiveLoopPanel((md)=>a.capture(md),a.notify),

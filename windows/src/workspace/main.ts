@@ -532,6 +532,8 @@ const jarvisActionContext: JarvisActionContext = {
     playLikedMix: () => musicHub.playLikedMix(),
     setCurrentTrackLiked:(liked)=>musicHub.setCurrentTrackLiked(liked),
     getLikedCount:()=>musicHub.getLikedCount(),
+    setCurrentTrackHidden:(hidden,days)=>musicHub.setCurrentTrackHidden(hidden,days),
+    getHiddenCount:()=>musicHub.getHiddenCount(),
     getPreviousTrack: () => musicHub.getPreviousTrack(),
 
 
