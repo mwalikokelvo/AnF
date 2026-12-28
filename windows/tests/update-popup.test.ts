@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  compareVersions, loadPrefs, parsePrefs, pickAndroidRelease, runUpdateCheck,
+  compareVersions, loadPrefs, parsePrefs, pickAndroidRelease, resolveBuildIdentity, runUpdateCheck,
   savePrefs, shouldShowUpdate, truncateNotes, UPDATE_SNOOZE_MS,
   type PrefsStorage, type UpdateOffer,
 } from '../src/workspace/update-popup';
@@ -90,6 +90,87 @@ test('Android pick: exact contract APK from the prerelease channel', () => {
     androidRelease('0.1.68', { assets: [{ name: 'AnF-Android-0.1.68-debug.apk', size: 1, state: 'uploaded', digest, browser_download_url: 'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.68/AnF-Android-0.1.68-debug.apk' }] }),
     androidRelease('0.1.68', { assets: [{ name: 'AnF-Android-0.1.68.apk', size: 1, state: 'uploaded', browser_download_url: 'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.68/AnF-Android-0.1.68.apk' }] }),
   ]) assert.equal(pickAndroidRelease([bad], '0.1.67'), null, JSON.stringify(bad.tag_name));
+});
+
+test('Android pick: preview channel seen, labelled, never loops', () => {
+  // Live shape Dec 25 2026: previews of 0.1.67 (base-version APK name, full
+  // preview tag in the address) over plain v0.1.66.
+  const preview = (full: string) => ({
+    tag_name: `v${full}`, draft: false, prerelease: true,
+    html_url: `https://github.com/mwalikokelvo/AnF/releases/tag/v${full}`,
+    published_at: '2026-12-25T08:49:34Z', body: 'Preview.',
+    assets: [{
+      name: 'AnF-Android-0.1.67.apk', size: 14_365_717, state: 'uploaded', digest,
+      browser_download_url: `https://github.com/mwalikokelvo/AnF/releases/download/v${full}/AnF-Android-0.1.67.apk`,
+    }],
+  });
+  const list = [preview('0.1.67-christmas-preview'), preview('0.1.67-christmas-preview.2'), androidRelease('0.1.66')];
+  const pick = pickAndroidRelease(list, '0.1.66');
+  assert.equal(pick?.offer.latest, '0.1.67-christmas-preview.2', 'newest preview wins');
+  assert.equal(pick?.assetUrl,
+    'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.67-christmas-preview.2/AnF-Android-0.1.67.apk');
+  assert.equal(pickAndroidRelease(list, '0.1.67'), null, 'known plain install: silent, no loop');
+  assert.equal(pickAndroidRelease(list, '0.1.68'), null, 'newer local is never offered an older preview');
+  // Plain release of the same base beats its previews.
+  assert.equal(pickAndroidRelease([androidRelease('0.1.67'), ...list], '0.1.66')?.offer.latest, '0.1.67');
+  // Non-preview suffixes stay off contract.
+  assert.equal(pickAndroidRelease([preview('0.1.68-beta')], '0.1.67'), null);
+  assert.equal(pickAndroidRelease([preview('0.1.68-notpreview')], '0.1.67'), null);
+  assert.equal(pickAndroidRelease([preview('0.1.68-christmas-preview-')], '0.1.67'), null, 'trailing hyphen');
+  assert.equal(pickAndroidRelease([preview('0.1.68-christmas-preview..2')], '0.1.67'), null, 'empty identifier');
+});
+
+test('skipping a preview does not skip the plain release of its base', () => {
+  const storage = memory();
+  savePrefs({ skipped: '0.1.67-christmas-preview.2' }, storage);
+  const prefs = loadPrefs(storage);
+  assert.equal(shouldShowUpdate(offer('0.1.67-christmas-preview.2', '0.1.66'), prefs, 0), false);
+  assert.equal(shouldShowUpdate(offer('0.1.67', '0.1.66'), prefs, 0), true, 'plain release still pops');
+  assert.equal(shouldShowUpdate(offer('0.1.67-christmas-preview.2', '0.1.67'), {}, 0), false,
+    'same-base preview never pops over the base install');
+});
+
+test('build identity: preview offered plain, plain never loop-nagged, unknown once', () => {
+  const preview = (full: string) => ({
+    tag_name: `v${full}`, draft: false, prerelease: true,
+    html_url: `https://github.com/mwalikokelvo/AnF/releases/tag/v${full}`,
+    published_at: '2026-12-25T08:49:34Z', body: 'Preview.',
+    assets: [{
+      name: 'AnF-Android-0.1.67.apk', size: 14_365_717, state: 'uploaded', digest,
+      browser_download_url: `https://github.com/mwalikokelvo/AnF/releases/download/v${full}/AnF-Android-0.1.67.apk`,
+    }],
+  });
+  // Review P2: preview.2 reporting plain 0.1.67 was never offered stable.
+  const plain = [androidRelease('0.1.67')];
+  const offered = pickAndroidRelease(plain, '0.1.67-christmas-preview.2');
+  assert.equal(offered?.offer.latest, '0.1.67');
+  assert.equal(offered?.assetUrl,
+    'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.67/AnF-Android-0.1.67.apk');
+  assert.equal(shouldShowUpdate(offered!.offer, {}, 0), true, 'plain over preview pops');
+  // Later same-base preview offered to a preview install, never to plain.
+  const later = [preview('0.1.67-christmas-preview.3')];
+  assert.equal(pickAndroidRelease(later, '0.1.67-christmas-preview.2')?.offer.latest,
+    '0.1.67-christmas-preview.3');
+  assert.equal(pickAndroidRelease(later, '0.1.67'), null, 'plain never offered its base preview');
+  assert.equal(pickAndroidRelease(plain, '0.1.67'), null, 'plain never re-offered its base');
+  // Unknown identity (pre-stamp): plain same-base only with the once flag,
+  // and the popup trusts the picker where base comparison would suppress.
+  assert.equal(pickAndroidRelease(plain, '0.1.67', {sameBasePlainOnce: false}), null);
+  const once = pickAndroidRelease(plain, '0.1.67', {sameBasePlainOnce: true});
+  assert.equal(once?.offer.latest, '0.1.67');
+  assert.equal(shouldShowUpdate(once!.offer, {}, 0), true);
+  assert.equal(shouldShowUpdate({...once!.offer, newer: undefined}, {}, 0), false,
+    'without picker proof, equal versions still never pop');
+  assert.equal(pickAndroidRelease(later, '0.1.67', {sameBasePlainOnce: true}), null,
+    'unknown identity is never offered a same-base preview');
+  // Identity resolution: stamp beats persisted, only this base counts.
+  assert.equal(resolveBuildIdentity('0.1.67-christmas-preview.2', '0.1.67', '0.1.67'),
+    '0.1.67-christmas-preview.2');
+  assert.equal(resolveBuildIdentity('', '0.1.67-christmas-preview.2', '0.1.67'),
+    '0.1.67-christmas-preview.2');
+  assert.equal(resolveBuildIdentity('0.1.68', '0.1.67', '0.1.67'), '0.1.67');
+  assert.equal(resolveBuildIdentity('garbage', '0.1.67-beta', '0.1.67'), null);
+  assert.equal(resolveBuildIdentity(null, null, '0.1.67'), null);
 });
 
 test('release notes are truncated plain text, never HTML', () => {

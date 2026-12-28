@@ -22,8 +22,8 @@ export const AI_SCOPE_LABELS: Record<AiScope, string> = {
 
 export const AI_CONSENT_LIMITS =
   'Off by default. Nothing is sent anywhere by this panel: it records ' +
-  'consent scope, reserves against a monthly cap, and checks health ' +
-  'signals you supply (none supplied means unknown, never a pass). No provider is connected here; a real provider call would still need its own ' +
+  'consent scope against a session-only cap you set, and checks health ' +
+  'signals you supply (none supplied means unknown, never a pass). Reloading resets consent and budget state; no provider is connected here and nothing is spent. Only explicitly saving the receipt writes a synthetic summary to your local log. A real provider call would still need its own ' +
   'connection, and whole-document scope means the full text would leave ' +
   'this device — that warning must be acknowledged before consent counts.';
 
@@ -38,13 +38,12 @@ export type PauseReason = 'cap-reached' | 'overrun-needs-decision' | 'turned-off
 export interface BudgetState {
   enabled: boolean;
   consent: ConsentRecord | null;
-  monthlyCapCents: number;
+  monthlyCapCents: number; // session-only cap the user sets; not a billing-period ledger
+  outstanding: readonly Reservation[];
   spentCents: number;
   reservedCents: number;
   requests: number;
   paused: PauseReason | null;
-  /** Outstanding reservations; settle only accepts these, once. */
-  outstanding?: Reservation[];
   settledIds?: string[];
 }
 
@@ -52,6 +51,7 @@ export function initialBudget(monthlyCapCents = 0): BudgetState {
   return {
     enabled: false, // off by default, always
     consent: null,
+    outstanding: [],
     monthlyCapCents: clampCap(monthlyCapCents),
     spentCents: 0,
     reservedCents: 0,
@@ -71,6 +71,7 @@ export function grantConsent(
   scope: AiScope,
   grantedAt: string,
   wholeTextWarningAck = false,
+  proposedCapCents = state.monthlyCapCents,
 ): { state: BudgetState; ok: boolean; reason: string } {
   if (!['local-only', 'before-my-place', 'whole-document'].includes(scope)
     || !/^\d{4}-\d{2}-\d{2}/.test(grantedAt)) {
@@ -79,18 +80,23 @@ export function grantConsent(
   if (scope === 'whole-document' && !wholeTextWarningAck) {
     return { state, ok: false, reason: 'Whole-document scope needs the full-text warning acknowledged first.' };
   }
+  if (!Number.isSafeInteger(proposedCapCents) || proposedCapCents < 0 || proposedCapCents > 100_000 || proposedCapCents < state.spentCents + state.reservedCents) {
+    return { state, ok: false, reason: 'Choose a valid cap covering committed cents; nothing changed.' };
+  }
+  if (state.outstanding.length) return { state, ok: false, reason: 'Settle or cancel all active reservations first.' };
   const next: BudgetState = {
     ...state,
+    monthlyCapCents: proposedCapCents,
     enabled: true,
     consent: { scope, grantedAt, wholeTextWarningAck },
-    paused: state.paused === 'turned-off' ? null : state.paused,
+    paused: state.paused === 'overrun-needs-decision' ? state.paused : proposedCapCents === state.spentCents ? 'cap-reached' : null,
   };
   return { state: next, ok: true, reason: `Consent recorded: ${AI_SCOPE_LABELS[scope]}.` };
 }
 
 /** Turning off drops consent, releases outstanding reservations, and pauses; spend history is kept, not erased. */
 export function revokeConsent(state: BudgetState): BudgetState {
-  return { ...state, enabled: false, consent: null, reservedCents: 0, outstanding: [], paused: 'turned-off' };
+  return { ...state, enabled: false, consent: null, outstanding: [], reservedCents: 0, paused: 'turned-off' };
 }
 
 export function remainingCents(state: BudgetState): number {
@@ -104,8 +110,8 @@ export function committedFraction(state: BudgetState): number {
 }
 
 export interface Reservation {
-  id: string;
-  estimateCents: number;
+  readonly id: string;
+  readonly estimateCents: number;
 }
 
 export type ReserveOutcome =
@@ -120,10 +126,8 @@ let reservationSeq = 0;
  * crossing the cap pauses the budget until a person resumes it.
  */
 export function reserve(state: BudgetState, estimateCents: number): ReserveOutcome {
-  const estimate = Math.floor(Number.isFinite(estimateCents) ? estimateCents : 0);
-  if (estimate <= 0) {
-    return { ok: false, reason: 'Estimate must be at least 1c — a zero estimate would bypass the cap, so nothing was reserved.', state };
-  }
+  const estimate = estimateCents;
+  if (!Number.isSafeInteger(estimate) || estimate <= 0) return { state, ok: false, reason: 'Estimate must be a positive whole number of cents.' };
   if (!state.enabled || !state.consent) {
     return { ok: false, reason: 'AI help is off — no consent recorded, nothing reserved.', state };
   }
@@ -138,16 +142,16 @@ export function reserve(state: BudgetState, estimateCents: number): ReserveOutco
       state: paused,
     };
   }
-  reservationSeq += 1;
-  const reservation = { id: `rsv-${reservationSeq}-${Math.random().toString(36).slice(2, 8)}`, estimateCents: estimate };
+  const reservation: Reservation = Object.freeze({ id: `rsv-${++reservationSeq}-${Math.random().toString(36).slice(2, 8)}`, estimateCents: estimate });
   const next: BudgetState = {
     ...state,
+    outstanding: [...state.outstanding, reservation],
     reservedCents: state.reservedCents + estimate,
+    paused: estimate === remainingCents(state) ? 'cap-reached' : null,
     requests: state.requests + 1,
-    outstanding: [...(state.outstanding ?? []), reservation],
   };
   const warning = committedFraction(next) >= 0.8
-    ? 'At or past 80% of the monthly cap.'
+    ? 'At or past 80% of the session cap.'
     : null;
   return { ok: true, reservation, warning, state: next };
 }
@@ -162,42 +166,44 @@ export function settle(
   reservation: Reservation,
   actualCents: number,
 ): { state: BudgetState; pausedForDecision: boolean; reason: string } {
-  const actual = Math.max(0, Math.floor(Number.isFinite(actualCents) ? actualCents : 0));
-  const outstanding = state.outstanding ?? [];
-  const held = outstanding.find((r) => r.id === reservation.id);
-  if (!held || held.estimateCents !== reservation.estimateCents
-    || (state.settledIds ?? []).includes(reservation.id)) {
-    // Double-settle / foreign reservation must never double-count spend.
-    return { state, pausedForDecision: false, reason: 'That reservation is not outstanding (already settled or never reserved here); spend was not counted again.' };
-  }
+  if (!state.enabled || !state.consent || !state.outstanding.includes(reservation)) return { state, pausedForDecision: false, reason: 'That reservation is not outstanding (no matching active reservation) — nothing settled.' };
+  const actual = actualCents;
+  if (!Number.isSafeInteger(actual) || actual < 0 || !Number.isSafeInteger(state.spentCents + actual)) return { state, pausedForDecision: false, reason: 'Actual cost must be a non-negative whole number of cents; reservation kept.' };
   const next: BudgetState = {
     ...state,
-    reservedCents: Math.max(0, state.reservedCents - held.estimateCents),
+    outstanding: state.outstanding.filter((r) => r !== reservation),
+    reservedCents: state.reservedCents - reservation.estimateCents,
+    paused: state.paused === 'overrun-needs-decision' ? state.paused : null,
     spentCents: state.spentCents + actual,
-    outstanding: outstanding.filter((r) => r.id !== reservation.id),
     settledIds: [...(state.settledIds ?? []), reservation.id],
   };
-  if (actual > 3 * Math.max(1, reservation.estimateCents)) {
+  if (actual > 3 * reservation.estimateCents) {
     return {
       state: { ...next, paused: 'overrun-needs-decision' },
       pausedForDecision: true,
       reason: `Actual ${actual}c is over 3x the ${reservation.estimateCents}c estimate — paused for your continue/cancel.`,
     };
   }
-  if (next.spentCents >= next.monthlyCapCents && next.monthlyCapCents > 0) {
-    return { state: { ...next, paused: 'cap-reached' }, pausedForDecision: false, reason: 'Monthly cap reached — paused.' };
+  if (next.paused === 'overrun-needs-decision') return { state: next, pausedForDecision: true, reason: 'Settled; previous overrun still needs your decision.' };
+  if (remainingCents(next) <= 0) {
+    return { state: { ...next, paused: 'cap-reached' }, pausedForDecision: false, reason: 'Session cap reached — paused.' };
   }
   return { state: next, pausedForDecision: false, reason: `Settled at ${actual}c.` };
 }
 
-/** Explicit human resume. Never resumes a turned-off budget. */
+/** Explicit cancel releases only the matching active reservation, never a charge. */
+export function cancelReservation(state: BudgetState, reservation: Reservation): { state: BudgetState; ok: boolean; reason: string } {
+  if (!state.enabled || !state.consent || !state.outstanding.includes(reservation)) return { state, ok: false, reason: 'No matching active reservation — nothing cancelled.' };
+  const next = { ...state, outstanding: state.outstanding.filter((r) => r !== reservation), reservedCents: state.reservedCents - reservation.estimateCents };
+  return { state: { ...next, paused: state.paused === 'overrun-needs-decision' ? state.paused : remainingCents(next) <= 0 ? 'cap-reached' : null }, ok: true, reason: 'Reservation cancelled; no charge recorded.' };
+}
+
+/** Explicit human resume. Never resumes a turned-off or exhausted budget. */
 export function resume(state: BudgetState): { state: BudgetState; ok: boolean; reason: string } {
   if (!state.enabled || !state.consent) {
     return { state, ok: false, reason: 'Still off — consent is required before resuming.' };
   }
-  if (state.paused === 'cap-reached' && remainingCents(state) <= 0) {
-    return { state, ok: false, reason: 'Cap is still reached — raise the cap yourself before resuming; resume alone does not create budget.' };
-  }
+  if (remainingCents(state) <= 0) return { state, ok: false, reason: 'Leave room under the cap before resuming — resume alone does not create budget.' };
   return { state: { ...state, paused: null }, ok: true, reason: 'Resumed by you. The cap itself is unchanged.' };
 }
 
@@ -210,8 +216,8 @@ export function resume(state: BudgetState): { state: BudgetState; ok: boolean; r
 export function eligibleText(scope: AiScope, text: string, placeOffset: number): string {
   if (scope === 'local-only') return '';
   if (scope === 'whole-document') return text;
-  if (!Number.isFinite(placeOffset)) return ''; // unknown place: nothing is eligible
-  const at = Math.min(text.length, Math.max(0, Math.floor(placeOffset)));
+  if (scope !== 'before-my-place' || !Number.isFinite(placeOffset)) return '';
+  const at = Math.min(text.length, Math.max(0, Math.floor(placeOffset) || 0));
   return text.slice(0, at);
 }
 
@@ -281,7 +287,7 @@ export function budgetReceipt(state: BudgetState, health: HealthRow[], dateIso: 
     '',
     `- State: ${state.enabled ? 'on' : 'off (default)'}${state.paused ? `, paused: ${state.paused}` : ''}`,
     `- Consent scope: ${state.consent ? AI_SCOPE_LABELS[state.consent.scope] : 'none recorded'}`,
-    `- Monthly cap: ${state.monthlyCapCents}c · spent ${state.spentCents}c · reserved ${state.reservedCents}c · remaining ${remainingCents(state)}c`,
+    `- Session cap: ${state.monthlyCapCents}c · spent ${state.spentCents}c · reserved ${state.reservedCents}c · remaining ${remainingCents(state)}c`,
     `- Requests reserved: ${state.requests}`,
     '',
     'Health (supplied signals, unknown stays unknown):',
