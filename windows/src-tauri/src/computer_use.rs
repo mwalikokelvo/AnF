@@ -27,6 +27,7 @@
 //! - The user's own input wins globally (Windows): a watcher polls
 //!   GetAsyncKeyState/cursor while grants exist; real input pauses,
 //!   Esc twice stops and revokes every native grant.
+//!
 //! Non-Windows says so plainly and performs nothing.
 
 use std::collections::HashMap;
@@ -36,6 +37,10 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
+
+/// (receipt prefix, newly bound identity, granted window rect) from
+/// verifying the foreground window against a grant before acting.
+type GuardedForeground = (String, Option<(String, String)>, Option<(i32, i32, i32, i32)>);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Grant {
@@ -300,18 +305,16 @@ pub fn classify_risk(kind: &str, label: &str, keys: &[String], text: Option<&str
         let has = |ks: &[&str]| ks.iter().any(|k| keys.iter().any(|v| v == k));
         if has(&["delete", "del"]) {
             raise("permanent-delete");
-        } else if has(&["enter", "return"]) {
-            raise("send");
-        } else if has(&["alt"]) && has(&["f4"]) {
-            raise("send");
-        } else if has(&["ctrl", "control"]) && has(&["q", "w"]) {
+        } else if has(&["enter", "return"])
+            || (has(&["alt"]) && has(&["f4"]))
+            || (has(&["ctrl", "control"]) && has(&["q", "w"]))
+            || (has(&["win", "meta", "super"]) && has(&["r"])) // Run dialog
+            || (has(&["ctrl", "control"]) && has(&["alt"]) && has(&["t"]))
+        // terminal
+        {
             raise("send");
         } else if has(&["ctrl", "control"]) && has(&["v"]) {
             raise("file");
-        } else if has(&["win", "meta", "super"]) && has(&["r"]) {
-            raise("send"); // Run dialog
-        } else if has(&["ctrl", "control"]) && has(&["alt"]) && has(&["t"]) {
-            raise("send"); // terminal
         }
     }
     if kind == "type" {
@@ -667,7 +670,7 @@ mod native {
     /// the caller before any SendInput.
     pub fn guard_foreground(
         grant: &Grant,
-    ) -> Result<(String, Option<(String, String)>, Option<(i32, i32, i32, i32)>), String> {
+    ) -> Result<GuardedForeground, String> {
         let fg = foreground();
         let bind = foreground_matches(grant, &fg.process, &fg.title, &own_process())?;
         let prefix = format!(
@@ -928,10 +931,10 @@ mod native {
                     .is_some_and(|m| !m.is_empty());
                 let synthetic = now_ms() < SYNTHETIC_UNTIL_MS.load(Ordering::SeqCst);
                 let mut user_input = false;
-                for vk in 0x01..=0xFEusize {
+                for (vk, prev) in prev_down.iter_mut().enumerate().take(0xFF).skip(1) {
                     let down = unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0;
-                    let edge = down && !prev_down[vk];
-                    prev_down[vk] = down;
+                    let edge = down && !*prev;
+                    *prev = down;
                     if !edge || !has_grants {
                         continue;
                     }
@@ -994,7 +997,7 @@ mod native {
     }
     pub fn guard_foreground(
         _grant: &Grant,
-    ) -> Result<(String, Option<(String, String)>, Option<(i32, i32, i32, i32)>), String> {
+    ) -> Result<GuardedForeground, String> {
         unavailable()
     }
     pub fn click(_x: f64, _y: f64, _b: &str, _d: bool) -> Result<String, String> {
@@ -1425,7 +1428,6 @@ mod tests {
         assert!(!generation_matches(Some(&g), 0)); // legacy/uncertain
     }
 
-    #[test]
     #[test]
     fn granted_window_rect_bounds_verified() {
         let rect = (100, 50, 900, 650);

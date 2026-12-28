@@ -31,6 +31,7 @@ fn strip_css_comments(css:&str)->String{
 /// Fonts are the one exception, and only as kind "font": @font-face blocks whose every
 /// url() is an embedded data:font/woff2;base64 payload (self-hosted, no CDN, no tracking),
 /// at most 4 faces, under a larger cap. A theme/variety still cannot use @font-face at all.
+#[cfg(test)]
 pub fn check_css(css:&str)->Result<(),String>{check_css_kind(css,"theme")}
 pub fn css_cap(kind:&str)->usize{if kind=="font"{700_000}else{200_000}}
 pub fn check_css_kind(css:&str,kind:&str)->Result<(),String>{
