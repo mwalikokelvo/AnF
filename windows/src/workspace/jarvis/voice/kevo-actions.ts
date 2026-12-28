@@ -1287,7 +1287,7 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
   },
   {
     name: 'define_word',
-    description: 'Says what an English word means, from a free dictionary (online, when online lookups are on).',
+    description: 'Only for explicit requests for a word meaning; never for general questions — answer those directly.',
     parameters: {
       type: 'object',
       properties: {
