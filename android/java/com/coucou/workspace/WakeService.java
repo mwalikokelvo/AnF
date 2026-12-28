@@ -537,7 +537,7 @@ public final class WakeService extends Service {
     }
     SharedPreferences store = WakeScheduler.prefs(this);
     StringBuilder text = new StringBuilder("Good morning. Time to wake up. ");
-    String briefing = WakeScheduler.briefingText(this);
+    String briefing = WakeScheduler.briefingText(this, sessionId);
     if (!briefing.trim().isEmpty()) text.append(briefing.trim()).append(' ');
     long wakeAt = store.getLong("wakeAt", 0);
     long commitmentAt = store.getLong("firstCommitmentAt", 0);
