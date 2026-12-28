@@ -1,7 +1,7 @@
 import {h} from '../views/dom';
 // Plain ESM core, shared with node tests; typed in self-improve.d.ts.
 import {
-  createLoopState, exportLedger, requestDisable, requestEnable, rollback, runCycle,
+  createLoopState, exportLedger, redactSecrets, requestDisable, requestEnable, rollback, runCycle,
 } from '../../../shared/domain/self-improve-loop.mjs';
 // Existing eval gate, reused not duplicated.
 import {digestCases, evaluatePromotion} from '../../../shared/domain/self-improvement.mjs';
@@ -58,7 +58,7 @@ export function createSelfImprovePanel(notify: (msg: string) => void = () => {})
              h('span', {text: `${q.kind}: ${q.status}`}),
              h('span', {class: 'hint', text: String(q.label ?? q.risk ?? '').slice(0, 140)})))]
         : []));
-    settingsBox.textContent = `On-device settings store: ${JSON.stringify(settings)}`;
+    settingsBox.textContent = `On-device settings store: ${redactSecrets(JSON.stringify(settings))}`;
     toggleBtn.textContent = state.enabled
       ? (confirmingOff ? 'Confirm: I give permission to turn it off' : 'Turn off — needs your permission')
       : 'Turn self-improvement back on';
@@ -100,7 +100,9 @@ export function createSelfImprovePanel(notify: (msg: string) => void = () => {})
   const rollbackBtn = h('button', {text: 'Roll back last applied fix', onclick: () => {
     const last = [...state.ledger].reverse().find((r: any) => r.outcome === 'applied' && r.snapshot);
     if (!last) { render('No applied fix with a rollback snapshot yet.'); return; }
-    const r = rollback(state, last.seq, {at: new Date().toISOString()});
+    // Owner tap: rollback is owner-only in the core (a snapshot could
+    // re-weaken a setting), so this call names the owner explicitly.
+    const r = rollback(state, last.seq, {at: new Date().toISOString(), by: 'owner'});
     if (r.ok) settings = r.settings;
     persist(); render(r.ok ? `Rolled back ledger #${last.seq} from its snapshot.` : r.message);
   }});
@@ -115,12 +117,15 @@ export function createSelfImprovePanel(notify: (msg: string) => void = () => {})
   }});
 
   // Observe real app errors as signals (redacted in the core, on-device).
-  window.addEventListener('error', (e) => {
+  // The listener is removed when the panel leaves the document, so a
+  // recreated dashboard never stacks duplicate error listeners.
+  const onError = (e: ErrorEvent) => {
     const detail = String(e.message ?? 'unknown error').slice(0, 200);
     if (!state.enabled || seenErrors.has(detail)) return; // once per distinct error, no spam loop
     seenErrors.add(detail);
     cycle({kind: 'app-error', detail});
-  });
+  };
+  window.addEventListener('error', onError);
 
   const panel = h('article', {class: 'workspace-panel self-improve-panel', 'aria-label': 'Self-improvement'},
     h('h3', {text: 'Self-improvement — on by default'}),
@@ -128,6 +133,18 @@ export function createSelfImprovePanel(notify: (msg: string) => void = () => {})
     h('div', {class: 'row'}, runBtn, toggleBtn),
     h('div', {class: 'row'}, rollbackBtn, exportBtn),
     settingsBox, queueBox, ledgerBox);
+
+  if (typeof MutationObserver !== 'undefined' && document.body) {
+    let wasConnected = false;
+    const observer = new MutationObserver(() => {
+      if (panel.isConnected) { wasConnected = true; return; }
+      if (wasConnected) {
+        window.removeEventListener('error', onError);
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, {childList: true, subtree: true});
+  }
 
   // Default-on in the buildup: a cycle runs when the dashboard opens,
   // unless the owner has explicitly turned it off.
