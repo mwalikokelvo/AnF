@@ -15,11 +15,21 @@ describe('timer remaining: phrasing and wording', () => {
       'how much longer on the timer',
       "kevo, what's the time left on my timer",
       'timer status',
+      'is a timer running?',
+      'do i have any timers running?',
+      'are any timers running?',
+      'is there a timer running now?',
+      'are timers currently running?',
+      'kevo, is my timer running?',
+      'do i have a timer running?',
     ]) assert.equal(isTimerLeftRequest(q), true, q);
   });
 
   it('leaves the Pomodoro, the sleep timer, setting a timer and bare questions alone', () => {
-    for (const q of ['how much time is left', 'how much time is left on the pomodoro', 'how long is left on the sleep timer', 'set a timer for five minutes', 'how does a timer work']) {
+    for (const q of ['how much time is left', 'how much time is left on the pomodoro', 'how long is left on the sleep timer', 'set a timer for five minutes', 'how does a timer work',
+      'cancel the timer', 'do not set a timer', 'what if i say is a timer running?', '"is a timer running?"',
+      'is a sleep timer running?', 'is a focus timer running?', 'is a pomodoro timer running?',
+      'is a timer running in the oven?', "don't tell me if a timer is running"]) {
       assert.equal(isTimerLeftRequest(q), false, q);
     }
   });
@@ -32,6 +42,40 @@ describe('timer remaining: phrasing and wording', () => {
       formatTimersLeft([{ endsAt: 3_600_000 + 120_000, label: '2 hours' }, { endsAt: 45_000, label: '1 minute', }, { endsAt: 600_000, label: '10 minutes', about: 'call Sam' }], now),
       '3 timers: 45 seconds left on your 1 minute timer; 10 minutes until your reminder to call Sam; 1 hour and 2 minutes left on your 2 hours timer.',
     );
+  });
+
+  it('answers running-status questions from local timer records without changing them or asking AI', async () => {
+    let modelCalls = 0;
+    const agent = new JarvisVoiceAgent({
+      switchView: () => {},
+      now: () => 0,
+      askAI: async () => { modelCalls++; throw new Error('unexpected model dispatch'); },
+    });
+    // Synthetic timer records only: no scheduled callbacks or announcements.
+    const timers = (agent as unknown as { timers: Map<number, { endsAt: number; label: string }> }).timers;
+    const first = { endsAt: 300_000, label: '5 minutes' };
+    const second = { endsAt: 600_000, label: '10 minutes' };
+    const expired = { endsAt: 0, label: 'old' };
+    const check = async (question: string, speechReply: string) => {
+      const before = [...timers];
+      const result = await agent.processVoiceInput(question);
+      assert.equal(result.actionName, 'timer_remaining');
+      assert.equal(result.speechReply, speechReply);
+      assert.deepEqual([...timers], before);
+      assert.equal(modelCalls, 0);
+    };
+    try {
+      await check('Is a timer running?', 'There is no timer running.');
+      timers.set(1, expired);
+      await check('Do I have any timers running?', 'There is no timer running.');
+      timers.set(2, first);
+      await check('Kevo, is my timer running?', '5 minutes left on your 5 minutes timer.');
+      timers.set(3, second);
+      await check('Are any timers running?', '2 timers: 5 minutes left on your 5 minutes timer; 10 minutes left on your 10 minutes timer.');
+    } finally {
+      timers.clear();
+      agent.dispose();
+    }
   });
 
   it('a finished or cancelled timer is no longer reported', async () => {
