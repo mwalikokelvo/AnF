@@ -15,7 +15,7 @@ import {appendDraft} from '../../windows/src/workspace/knowledge-data';
 import {createSaveAlert} from '../../windows/src/workspace/save-alert';
 import {libraryCard,refreshLibrary,libraryControls} from '../../windows/src/workspace/library';
 import {createDashboard,foldGuidance} from '../../windows/src/workspace/dashboard';
-import {captureText,dayName} from '../../windows/src/workspace/dashboard-data';
+import {assertCaptureReadback,captureText,dayName} from '../../windows/src/workspace/dashboard-data';
 import {createReader} from '../../windows/src/workspace/reader';
 import {clipText} from '../../windows/src/workspace/reader-data';
 import {summaries,readProject,backupProjects,summary,signature,type Summary} from './storage';
@@ -105,7 +105,7 @@ const reviewQuestion=button('Review document question',()=>{if(!project.sources.
 prompt.addEventListener('input',()=>documentReview.replaceChildren());chosenProvider.addEventListener('change',()=>documentReview.replaceChildren());
 const format=h('select',{'aria-label':'Export format'},h('option',{value:'txt',text:'Plain text'}),h('option',{value:'md',text:'Markdown'}),h('option',{value:'html',text:'Formatted HTML'}));
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const captureDaily=async (text:string)=>{if(busy)throw Error('Busy with another task — nothing was saved. Try again when it finishes.');let failure:unknown;await run(async()=>{try{await save();const entries=await projectSummaries(),entry=entries.find(p=>p.name===dayName());const daily=entry?await getProject(entry.id):{...fresh(),name:dayName()};if(!daily)throw Error('Daily log could not open.');daily.draft=captureText(daily.draft,text);daily.updated=Date.now();await putProjects([daily]);if(project.id===daily.id){project=daily;load();}}catch(e){failure=e;throw e;}});if(failure)throw failure;};
+const captureDaily=async (text:string)=>{if(busy)throw Error('Busy with another task — nothing was saved. Try again when it finishes.');let failure:unknown;await run(async()=>{try{await save();const entries=await projectSummaries(),entry=entries.find(p=>p.name===dayName());const daily=entry?await getProject(entry.id):{...fresh(),name:dayName()};if(!daily)throw Error('Daily log could not open.');daily.draft=captureText(daily.draft,text);daily.updated=Date.now();await putProjects([daily]);const readBack=await getProject(daily.id);assertCaptureReadback(daily.draft,readBack?.draft);if(project.id===daily.id){project=daily;load();}}catch(e){failure=e;throw e;}});if(failure)throw failure;};
 const quickNote=quickCapture(captureDaily,()=>!busy);
 (window as unknown as {coucouQuickCapture:(value?:string)=>void}).coucouQuickCapture=value=>{if(!quickNote.open(value))notify('Finish the current operation, then use Quick note again.');};
 const dashboard=createDashboard({current:()=>({...project,draft:draft.value,name:title.value}),allowed:()=>!busy,notify,list:()=>projectSummaries(),load:async id=>{const p=await getProject(id);if(!p)throw Error('Draft no longer exists.');return p;},read:s=>reader.open(s),write:()=>show('writing'),
@@ -115,7 +115,7 @@ const dashboard=createDashboard({current:()=>({...project,draft:draft.value,name
 const deskCompanion = createDeskCompanionView({
   onExit: () => show('home'),
   onSwitchView: (view) => show(view),
-  onCaptureNote: (text) => { void captureDaily(text).then(() => notify('Note captured: ' + text)).catch((e) => notify(String(e).replace(/^Error: /, ''))); },
+  onCaptureNote: (text) => { void captureDaily(text).then(() => notify('Note saved to today’s log.')).catch((e) => notify(String(e).replace(/^Error: /, ''))); },
   onUnknownCommand: (query) => routeVoiceQuestion(query),
   onHoldToTalkStart: () => {
     notify('Listening… Speak to Kevo');
