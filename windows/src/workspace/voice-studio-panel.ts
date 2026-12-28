@@ -8,6 +8,12 @@ import {
   validateCloneSample, voiceLanguages,
   type JobKind, type ScriptChunk, type UtteranceOutcome,
 } from '../../../shared/domain/voice-studio';
+import {
+  CATALOGUE_CHECKED, OPENROUTER_HOST, OPENROUTER_SPEECH_URL, SPEECH_CATALOGUE,
+  catalogueStale, demoToneWav, estimateCosts, formatUsd, pickerVoices,
+  pwaPackFiles, speechRequestBody, waveformPeaks, zipStore,
+} from '../../../shared/domain/voice-studio-generate';
+import {SecretBroker} from '../../../shared/domain/secret-broker';
 
 // Voice Studio: the honest local version of the free cloud TTS tools.
 // Paste a long script, it chunks itself (pause tags + dialogue honoured),
@@ -321,6 +327,160 @@ export function createVoiceStudioPanel() {
     status.textContent = `${kind} packet downloaded. ${JOB_LIMITS[kind]} No engine ran here.`;
   }});
 
+
+  // ------------------------------------------- generate / waveform / BYOK
+  // Type -> voice picker -> generate -> waveform -> download. Local and
+  // pack routes never produce a file here (pack preview-only, ears
+  // FAILED); DEMO is a labelled synthetic tone; BYOK sends text to
+  // openrouter.ai only on the explicit Generate tap, key memory-only
+  // through Key Shield, cost shown before the tap.
+  const broker = new SecretBroker();
+  const genText = h('textarea', {'aria-label': 'Text to generate as audio', rows: 4,
+    placeholder: 'Text to turn into a downloadable audio file…', style: 'width:100%'});
+  const genPicker = h('select', {'aria-label': 'Generate voice picker', style: 'flex:1;min-width:240px'});
+  const genModelId = h('input', {'aria-label': 'Exact OpenRouter model id', placeholder: 'Exact OpenRouter model id (only when catalogue says UNVERIFIED)', style: 'flex:1;min-width:220px'});
+  const genVoiceId = h('input', {'aria-label': 'Catalogue voice id', placeholder: 'Voice id from your catalogue (if needed)', style: 'min-width:180px'});
+  const genKey = h('input', {type: 'password', autocomplete: 'off',
+    'aria-label': 'Your OpenRouter key, memory only',
+    placeholder: 'Your OpenRouter key — memory only, never stored/logged', style: 'flex:1;min-width:220px'});
+  const genCost = h('p', {class: 'hint', role: 'status'});
+  const genStatus = h('p', {class: 'hint', role: 'status',
+    text: 'Pick DEMO to prove waveform + download with no key and no spend. BYOK spends your OpenRouter credits; the cost is shown before you tap Generate.'});
+  const waveCanvas = h('canvas', {width: 720, height: 90, 'aria-label': 'Audio waveform',
+    style: 'width:100%;height:90px;background:rgba(0,0,0,.25);border-radius:10px'});
+  const genAudio = h('audio', {preload: 'metadata', 'aria-label': 'Generated audio player'});
+  const seekInput = h('input', {type: 'range', min: '0', max: '1000', value: '0', 'aria-label': 'Seek generated audio', style: 'flex:1;min-width:140px'});
+  let genBlob: Blob | null = null;
+  let genExt = 'wav';
+  let genLabel = '';
+
+  function renderGenPicker() {
+    const s = synth();
+    const voices = pickerVoices(s ? s.getVoices() : []);
+    const current = genPicker.value;
+    const groups = [...new Set(voices.map((v) => v.group))];
+    genPicker.replaceChildren(...groups.map((g) => {
+      const group = h('optgroup', {label: g});
+      group.append(...voices.filter((v) => v.group === g)
+        .map((v) => h('option', {value: v.id, text: v.label, title: v.note})));
+      return group;
+    }));
+    genPicker.value = voices.some((v) => v.id === current) ? current : 'demo:tone';
+  }
+  function selectedModel() {
+    const id = genPicker.value;
+    if (!id.startsWith('byok:')) return null;
+    const modelId = id.split(':')[1];
+    return SPEECH_CATALOGUE.find((m) => m.id === modelId) ?? null;
+  }
+  function renderGenCost() {
+    const report = estimateCosts(genText.value);
+    const stale = catalogueStale() ? ' STALE: catalogue checked ' + CATALOGUE_CHECKED + ', over 45 days old — re-check prices before spending.' : '';
+    genCost.textContent = report.characters
+      ? `${report.characters} characters · ${report.bytes} UTF-8 bytes · ${report.words} words · about ${report.estMinutes.toFixed(2)} min (${report.estHours.toFixed(3)} h). ` +
+        report.lines.map((l) => `${l.label}: ${formatUsd(l.costUsd)} (${formatUsd(l.costWithCreditFeeUsd)} incl. fee)`).join(' · ') +
+        `. Creator comparison: $${report.creator.monthlyUsd}/mo = 121,000 credits; this text needs ${report.creator.creditsNeeded} credits (${report.creator.monthsOfAllowance.toFixed(3)} months of allowance). ${report.feeNote}${stale}`
+      : `Cost calculator: write text and per-model cost appears here before anything is sent. Prices checked ${CATALOGUE_CHECKED}.${stale}`;
+    const model = selectedModel();
+    if (model) genStatus.textContent = model.truth;
+  }
+  genText.addEventListener('input', renderGenCost);
+  genPicker.addEventListener('change', renderGenCost);
+  synth()?.addEventListener?.('voiceschanged', renderGenPicker);
+
+  async function showGenerated(blob: Blob, ext: string, label: string) {
+    genBlob = blob; genExt = ext; genLabel = label;
+    genAudio.src = URL.createObjectURL(blob);
+    try {
+      const ctx = new OfflineAudioContext(1, 1, 44100);
+      const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+      const peaks = waveformPeaks(decoded.getChannelData(0), 96);
+      const g = waveCanvas.getContext('2d');
+      if (g) {
+        g.clearRect(0, 0, waveCanvas.width, waveCanvas.height);
+        g.fillStyle = '#d4af37';
+        peaks.forEach((peak, i) => {
+          const height = Math.max(2, peak * waveCanvas.height);
+          g.fillRect(i * waveCanvas.width / 96, (waveCanvas.height - height) / 2, waveCanvas.width / 96 - 1, height);
+        });
+      }
+      genStatus.textContent = `${label} ready — ${decoded.duration.toFixed(1)}s, waveform from the real decoded audio. Download starts in-app, one click.`;
+    } catch {
+      genStatus.textContent = `${label} ready (waveform decode failed in this WebView; play/seek/download still work).`;
+    }
+  }
+
+  const genBtn = h('button', {type: 'button', text: 'Generate audio file', onclick: async () => {
+    const pick = genPicker.value;
+    if (pick === 'pack:preview') {
+      genStatus.textContent = 'Voice pack is preview-only (ears FAILED; 18 samples byte-identical; Burt is the standard). Nothing was generated and no substitute was used.';
+      return;
+    }
+    if (pick.startsWith('device:')) {
+      genStatus.textContent = 'Local Piper/device voices speak in section 3 and produce no file here — nothing was uploaded. Pick DEMO or a BYOK catalogue voice for a downloadable file.';
+      return;
+    }
+    if (!genText.value.trim()) { genStatus.textContent = 'Write the text first.'; return; }
+    if (pick === 'demo:tone') {
+      await showGenerated(new Blob([demoToneWav(2)], {type: 'audio/wav'}), 'wav', 'DEMO tone (synthetic, not speech)');
+      return;
+    }
+    const model = selectedModel();
+    if (!model) { genStatus.textContent = 'Pick a voice first.'; return; }
+    const modelId = genModelId.value.trim() || model.openRouterId || '';
+    const voice = genVoiceId.value.trim() || pick.split(':').slice(2).join(':');
+    const key = genKey.value.trim();
+    if (!key) { genStatus.textContent = 'Paste your OpenRouter key first — memory only, never stored or logged. Or pick DEMO.'; return; }
+    let body: string;
+    try { body = speechRequestBody({modelId, voice, text: genText.value}); }
+    catch (e) { genStatus.textContent = String(e instanceof Error ? e.message : e); return; }
+    const line = estimateCosts(genText.value).lines.find((l) => l.modelId === model.id);
+    const err = broker.register('openrouter', OPENROUTER_HOST, 'Authorization', key, 15);
+    genKey.value = '';
+    if (err) { genStatus.textContent = err; return; }
+    genStatus.textContent = `Generating with ${model.label} — text leaves this device to openrouter.ai, estimated ${line ? formatUsd(line.costWithCreditFeeUsd) : '?'} incl. credit fee. Key held memory-only by Key Shield (15 min), exact host openrouter.ai.`;
+    const result = await broker.sendBytes(OPENROUTER_SPEECH_URL, 'Bearer {{secret:openrouter}}', body);
+    if (!result.ok || !result.bytes) {
+      genStatus.textContent = `Generate failed: ${broker.redact(result.text)} Nothing was downloaded; check model/voice id and credits, then tap again.`;
+      return;
+    }
+    await showGenerated(new Blob([result.bytes], {type: result.contentType || 'audio/mpeg'}), 'mp3',
+      `${model.label} audio (synthetic stock voice, not the pack)`);
+  }});
+  const genPlayBtn = h('button', {type: 'button', text: 'Play / pause', onclick: () => {
+    if (!genBlob) { genStatus.textContent = 'Generate first.'; return; }
+    if (genAudio.paused) void genAudio.play(); else genAudio.pause();
+  }});
+  seekInput.addEventListener('input', () => {
+    if (genAudio.duration) genAudio.currentTime = genAudio.duration * Number(seekInput.value) / 1000;
+  });
+  genAudio.addEventListener('timeupdate', () => {
+    if (genAudio.duration) seekInput.value = String(Math.round(genAudio.currentTime / genAudio.duration * 1000));
+  });
+  const genDownloadBtn = h('button', {type: 'button', text: 'Download audio', onclick: () => {
+    if (!genBlob) { genStatus.textContent = 'Generate first — then one click downloads in-app.'; return; }
+    const url = URL.createObjectURL(genBlob);
+    const a = h('a', {href: url, download: `voice-studio.${genExt}`});
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    genStatus.textContent = `Downloading ${genLabel} as voice-studio.${genExt} — started in-app, no other site.`;
+  }});
+  const forgetKeyBtn = h('button', {type: 'button', text: 'Forget key now', onclick: () => {
+    genKey.value = '';
+    genStatus.textContent = broker.forget('openrouter')
+      ? 'Key forgotten — deleted from memory now.'
+      : 'No key held in memory.';
+  }});
+  const pwaBtn = h('button', {type: 'button', text: 'Export Cloudflare Pages PWA pack (.zip)', onclick: () => {
+    const zip = zipStore(pwaPackFiles());
+    const url = URL.createObjectURL(new Blob([zip], {type: 'application/zip'}));
+    const a = h('a', {href: url, download: 'voice-studio-pwa-pack.zip'});
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    genStatus.textContent = 'PWA pack exported (index + manifest + service worker + icon + deploy README). Nothing was deployed and no account was created — hosting it is your tap, steps are in README-DEPLOY.md.';
+  }});
+  renderGenPicker(); renderGenCost();
+
   refresh(); renderVoices(); renderHistory();
   return h('details', {class: 'voice-studio-panel', open: true},
     h('summary', {text: 'VOICE STUDIO — long scripts, device voices, honest free-TTS truth'}),
@@ -344,7 +504,18 @@ export function createVoiceStudioPanel() {
     cloneBox,
     row(designInput, designBtn),
     row(jobSelect, jobNotes, jobBtn),
-    h('h4', {text: '5 · “Free unlimited” truth check (studied reel vs primary pages)'}),
+    h('h4', {text: '6 · Generate a downloadable file (type → voice → generate → waveform → download)'}),
+    genText,
+    row(genPicker),
+    row(genModelId, genVoiceId),
+    genCost,
+    row(genKey, forgetKeyBtn),
+    h('p', {class: 'hint', text: 'BYOK disclosure: only the Generate tap sends text, to openrouter.ai exactly, with your key from Key Shield memory (15 min, never stored/logged/chat). Local/Piper and pack routes send nothing; pack is preview-only. Free Fish s3-pro-free still needs an account + key, fair-use testing only, free output non-commercial per Fish terms.'}),
+    row(genBtn, genPlayBtn, seekInput, genDownloadBtn, pwaBtn),
+    waveCanvas,
+    genAudio,
+    genStatus,
+    h('h4', {text: '7 · “Free unlimited” truth check (studied reel vs primary pages)'}),
     ...SERVICE_TRUTH.map((s) => h('p', {class: 'hint',
       text: `${s.name} [${s.verdict}] — reel: ${s.videoClaim}. Checked: ${s.checked} Limits: ${s.limits}`})),
     h('p', {class: 'hint', text: 'Spanish listening: filter voices to “es”, paste your own sentences, play slow. Books: stock voices stay labelled stock, never your pack. No comment-for-links, no sign-up, no captcha-solving, no spending in this panel.'}));
