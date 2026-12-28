@@ -108,14 +108,17 @@ test('a non-empty queue counts as busy: a send queues behind it, never jumps it'
 test('wiring: desk counts the queue as busy, drains after failed speech, keeps text on failure', () => {
   // Source scan, the pattern other desk wiring tests use.
   const desk = readFileSync(new URL('../src/workspace/jarvis/jarvis-command-desk.ts', import.meta.url), 'utf8');
-  assert.match(desk, /running: thinking\(\) \|\| pendingQueue\.size\(\) > 0/);
+  // Merged with the voice loop: either gate (JobGate flag or turn gate) counts as busy.
+  assert.match(desk, /running: thinking \|\| isThinking\(\) \|\| pendingQueue\.size\(\) > 0/);
   // Speech rejection is caught; the drain lives in the turn's finally,
   // gated on that turn still being current.
-  assert.match(desk, /try \{\s*await \(live \? live\.end\(\) : speaker\.speak\(reply\)\);\s*\} catch \{/);
+  assert.match(desk, /await live\.end\(\);[\s\S]*?await speaker\.speak\(reply\);[\s\S]*?\} catch \{/);
   assert.match(desk, /if \(turnGate\.finish\(asked\)\) \{/);
   assert.match(desk, /if \(turnGate\.endThinking\(asked\)\) kevoRunStatus\.finish/);
-  // No unconditional thinking clear and no stale-turn drain remain.
-  assert.doesNotMatch(desk, /thinking = false/);
+  // Thinking clears only through its owning gate; stale turns are
+  // checked against both tokens before speaking or draining.
+  assert.match(desk, /if \(jobs\.finishThinking\(job\)\) thinking = false;/);
+  assert.match(desk, /job !== turn \|\| !turnGate\.isCurrent\(asked\)/);
   assert.doesNotMatch(desk, /asked !== turn/);
   // The input is cleared only on a successful enqueue.
   assert.match(desk, /if \(queued\.ok\) \{\s*typeInput\.value = '';/);

@@ -172,7 +172,7 @@ export function voicePackUrl(filename: string): string {
 export interface VoicePreviewResult {
   success: boolean;
   fallbackUsed: boolean;
-  profile: VoiceProfile;
+  profile?: VoiceProfile;
 }
 
 /**
@@ -191,6 +191,8 @@ export async function playVoicePreview(voiceId: string, speaker?: { playVoicePre
   if (speaker && typeof speaker.playVoicePreview === 'function') {
     return speaker.playVoicePreview(voiceId);
   }
-  const prof = JARVIS_VOICE_PACK.find(v => v.id === voiceId) ?? getSelectedVoiceProfile();
-  return { success: true, fallbackUsed: false, profile: prof };
+  // No speaker means nothing was played: report that, never a fake success,
+  // and never substitute another profile for an unknown id.
+  const prof = JARVIS_VOICE_PACK.find(v => v.id === voiceId);
+  return { success: false, fallbackUsed: false, profile: prof };
 }
