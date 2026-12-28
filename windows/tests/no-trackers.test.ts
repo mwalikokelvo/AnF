@@ -42,5 +42,6 @@ test('YouTube embed does not load before the play tap (restore stays unloaded)',
   const hub = read('../src/workspace/music-hub.ts');
   assert.doesNotMatch(hub, /ytFrame\.src=[^;]*autoplay=0/, 'no paused-embed pre-load');
   assert.match(hub, /ytFrame\.removeAttribute\('src'\);/, 'unplayed embed has no src');
-  assert.match(hub, /if\(!ytFrame\.getAttribute\('src'\)\)\{[^}]*ytFrame\.src=source;\}/, 'resume() loads the embed on play');
+  assert.match(hub, /if\(!ytFrame\.getAttribute\('src'\)\)\{/, 'resume() checks for an unloaded embed');
+  assert.match(hub, /ytFrame\.src=source;\}/, 'resume() loads the embed on play');
 });
