@@ -146,7 +146,7 @@ function enhanceDob(field: HTMLInputElement): void {
   }
   field.type = "text";
   field.inputMode = "numeric";
-  field.autocomplete = "bday";
+  field.setAttribute("autocomplete", "bday");
   field.placeholder = "MM/DD/YYYY";
   field.maxLength = 10;
   const echo = document.createElement("span");

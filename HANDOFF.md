@@ -6,6 +6,10 @@ Every assistant (Claude, Gemini/Antigravity, Codex, others) MUST read this file 
 
 Last updated: 2026-12-03 by Antigravity (Harness² pattern extraction on `agy/harness2-patterns`).
 
+## 2026-12-28 - Key Shield (broker upgrade)
+
+- TTL auto-expire (default 15 min) + countdown + delete receipts, private substitution (no public value), redacted audit export, fake-key DEMO with scramble animation on isolated registry, honest memory-only/keychain-not-wired label. Tests key-shield 11/11 + overnight-lane2 9/9; synthetic QA desktop+mobile. Device UNVERIFIED; no release.
+
 ## 2026-12-27 - Overnight lane 2 stranded + registry
 
 - Hide-song-for-a-month voice + hub filter/queue/advance, desk capability list, soft pairing guide, transcript miner, secret-placeholder broker, setPositionState, BYOM honesty, call ledger. Tests 8/8, tsc clean, synthetic QA desktop+mobile. Device/ears UNVERIFIED; no release.
