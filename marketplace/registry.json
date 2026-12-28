@@ -97,5 +97,49 @@
         "author": "KRTirtho",
         "downloadUrl": "https://raw.githubusercontent.com/mwalikokelvo/AnF/main/marketplace/spotube-companion/manifest.json",
         "sha256": "de909b536836880ca567716978f9a35d2371bc42aadabd068f3319b7c35092e5"
+    },
+    {
+        "id": "skill-study-coach",
+        "name": "Study Coach Skill",
+        "version": "1.0.0",
+        "type": "skill",
+        "entry": "pack.json",
+        "description": "Original study skill: recall-first sessions with receipts.",
+        "author": "Always&Forever",
+        "downloadUrl": "https://raw.githubusercontent.com/mwalikokelvo/AnF/main/marketplace/skill-study-coach/pack.json",
+        "sha256": "e6edd10a9c83787401d87917450876feecadc0423103e6630c853f7c6737cb66"
+    },
+    {
+        "id": "connector-rss-template",
+        "name": "RSS / Atom Connector Template",
+        "version": "1.0.0",
+        "type": "connector",
+        "entry": "pack.json",
+        "description": "Declarative connector template for a public feed you choose. No credentials stored.",
+        "author": "Always&Forever",
+        "downloadUrl": "https://raw.githubusercontent.com/mwalikokelvo/AnF/main/marketplace/connector-rss-template/pack.json",
+        "sha256": "0bc3de890b13146e396299c54982464f3b929d7e5a3b5b13bd06d0682cf1be5b"
+    },
+    {
+        "id": "agent-receipt-auditor",
+        "name": "Receipt Auditor Agent",
+        "version": "1.0.0",
+        "type": "agent",
+        "entry": "pack.json",
+        "description": "Declarative agent pack: audits claims against receipts before reporting done.",
+        "author": "Always&Forever",
+        "downloadUrl": "https://raw.githubusercontent.com/mwalikokelvo/AnF/main/marketplace/agent-receipt-auditor/pack.json",
+        "sha256": "11a935488ec1d68413699d2c25325d29142871dbf0f8a8066160c97058ba2914"
+    },
+    {
+        "id": "variety-glass-gold",
+        "name": "Glass Gold Variety",
+        "version": "1.0.0",
+        "type": "variety",
+        "entry": "theme.css",
+        "description": "Design variety: deep green glass with gold accent, installable and removable.",
+        "author": "Always&Forever",
+        "downloadUrl": "https://raw.githubusercontent.com/mwalikokelvo/AnF/main/marketplace/variety-glass-gold/theme.css",
+        "sha256": "11f38b1f0f67e6092efa5ab623cc54fafa65b80c36b5680aef63b9d85829345e"
     }
 ]
