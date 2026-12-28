@@ -2,6 +2,7 @@
 // Stage 2 covers the Claude Code hooks and the general preferences; API keys and
 // integrations land here too in a later stage.
 
+import "../always-forever-sans.css";
 import "./settings.css";
 import "../workspace/form-ux.css";
 import { installFormUx } from "../workspace/form-ux";

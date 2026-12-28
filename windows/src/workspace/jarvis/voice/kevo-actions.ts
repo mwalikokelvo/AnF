@@ -150,6 +150,8 @@ import { startStepByStep, currentStep, nextStep, previousStep, explainMath, expl
 import { getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { CONFIRM_ACTIONS, guardKevoActionCall, guardKevoSpeech, kevoActionRisk } from './kevo-action-guard';
+import { agentThreatGuard } from '../../agent-threat-runtime';
+import type { TaskLegs } from '../../../../../shared/domain/agent-threat-guard';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -3974,13 +3976,110 @@ export function getKevoSystemPrompt(facts?: KevoFact[], options?: { compact?: bo
   return getCapabilitySheet(facts);
 }
 
+/**
+ * Agent-threat dispatch mapping (Dec 28, 2026): every model-chosen
+ * action is also authorized by the shared agent-threat guard before its
+ * handler runs — least-privilege scope for the voice desk, sensitive
+ * payloads fenced from external destinations, send/delete/spend/publish
+ * behind approval of the exact payload, the lethal trifecta blocked
+ * across a tool-call sequence, and every verdict receipted to the
+ * independent monitor. The risk classes above stay the source of truth
+ * for what an action is; this maps them onto surfaces and scopes.
+ */
+const PRIVATE_TOOLS = new Set([
+  'search_notes', 'recall_facts', 'briefing', 'clipboard_read',
+  'list_reminders', 'todo_list', 'list_shopping_list', 'list_habits',
+  'conversation_recap', 'get_public_ip',
+]);
+const UNTRUSTED_TOOLS = new Set([
+  'news_headlines', 'hacker_news', 'wikipedia_summary', 'web_search',
+  'youtube_search', 'lyrics', 'podcast_search', 'radio_search',
+  'discover_music', 'audius_search', 'spotify_search', 'reading_sources',
+  'transcribe_video', 'define_word', 'today_in_history', 'random_advice',
+  'recommend_similar', 'sports_scores',
+]);
+// Every tool whose handler sends its arguments to an outside service
+// (the online-lookups gate in the handlers is the census) is an
+// external destination for the fence and the trifecta, not "local".
+const EXTERNAL_TOOLS = new Set([
+  'open_site', 'web_search', 'youtube_search', 'spotify_search',
+  'reading_sources', 'transcribe_video', 'get_public_ip',
+  'wikipedia_summary', 'define_word', 'convert_currency',
+  'today_in_history', 'news_headlines', 'hacker_news', 'crypto_price',
+  'stock_quote', 'sports_scores', 'lyrics', 'podcast_search',
+  'radio_search', 'discover_music', 'audius_search', 'tell_joke',
+  'ask_trivia', 'get_weather', 'random_advice',
+]);
+// Trifecta external leg: calls that carry a query/location/URL out.
+// Pure public fetches (headlines, scores) are untrusted content and
+// fenced destinations, but they do not communicate user data out.
+const TRIFECTA_EXTERNAL_TOOLS = new Set([
+  'open_site', 'web_search', 'youtube_search', 'spotify_search',
+  'reading_sources', 'transcribe_video', 'get_weather',
+  'wikipedia_summary', 'define_word', 'lyrics', 'podcast_search',
+  'radio_search', 'discover_music', 'audius_search',
+]);
+const FINANCE_TOOLS = new Set(['crypto_price', 'stock_quote', 'convert_currency']);
+const CALENDAR_TOOLS = new Set([
+  'create_reminder', 'list_reminders', 'cancel_reminder',
+  'schedule_briefing', 'set_alarm', 'list_alarms', 'cancel_alarm', 'briefing',
+]);
+let knownToolNames: string[] | null = null;
+
+// Leg-splitting across sequences: private/untrusted legs the voice
+// desk picked up stay carried for two minutes, so read-private +
+// read-untrusted in one sequence and send-out in the next is still
+// one task. Cleared when an external call actually executes.
+const LEG_MEMORY_TTL_MS = 120_000;
+let legMemory: { legs: TaskLegs; at: number } = { legs: {}, at: 0 };
+function carriedLegMemory(): TaskLegs {
+  return Date.now() - legMemory.at < LEG_MEMORY_TTL_MS ? legMemory.legs : {};
+}
+function rememberLegs(legs: TaskLegs): void {
+  // Only the dangerous pair carries across sequences: a lone private
+  // read (briefing) must not park the next unrelated web search.
+  if (!(legs.privateData && legs.untrustedContent)) return;
+  legMemory = {
+    legs: { privateData: true, untrustedContent: true },
+    at: Date.now(),
+  };
+}
+
+function threatLegsFor(name: string, risk: string, carried: TaskLegs): TaskLegs {
+  return {
+    privateData: !!(carried.privateData || PRIVATE_TOOLS.has(name) || risk === 'sensitive'),
+    untrustedContent: !!(carried.untrustedContent || UNTRUSTED_TOOLS.has(name)),
+    externalCommunication: !!(carried.externalCommunication || TRIFECTA_EXTERNAL_TOOLS.has(name)),
+  };
+}
+
+function authorizeThreat(
+  name: string, args: any, risk: string, carried: TaskLegs, approvalId?: string,
+) {
+  knownToolNames ??= KEVO_ACTIONS.map((a) => a.name);
+  return agentThreatGuard.authorize({
+    agent: 'voice-desk',
+    tool: name,
+    surface: FINANCE_TOOLS.has(name) ? 'finance'
+      : EXTERNAL_TOOLS.has(name) || UNTRUSTED_TOOLS.has(name) || name === 'get_public_ip'
+        ? 'website-browser'
+        : CALENDAR_TOOLS.has(name) ? 'calendar' : 'docs-files',
+    scope: risk === 'confirm' ? 'delete' : risk === 'action' ? 'write' : 'read',
+    payload: args ?? {},
+    destination: EXTERNAL_TOOLS.has(name) ? 'external' : 'local',
+    task: threatLegsFor(name, risk, carried),
+    approvalId,
+    knownTools: knownToolNames,
+  });
+}
+
 /** Dispatches an action by name with arguments against a JarvisActionContext. */
 export async function executeKevoAction(
   name: string,
   args: any,
   context: JarvisActionContext
 ): Promise<KevoActionExecutionResult> {
-  return executeGuardedKevoAction(name, args, context, false);
+  return executeGuardedKevoAction(name, args, context, false, undefined, carriedLegMemory());
 }
 
 /**
@@ -3995,7 +4094,9 @@ async function executeGuardedKevoAction(
   name: string,
   args: any,
   context: JarvisActionContext,
-  confirmed: boolean
+  confirmed: boolean,
+  approvalId: string | undefined,
+  carriedLegs: TaskLegs
 ): Promise<KevoActionExecutionResult> {
   const action = getActionByName(name);
   if (!action) {
@@ -4041,45 +4142,92 @@ async function executeGuardedKevoAction(
     }
   }
 
-  if (guard.risk === 'confirm' && !confirmed && !context.dryRun) {
-    const summary = CONFIRM_ACTIONS[name] ?? name;
-    if (!context.requestApproval) {
+  // Agent-threat gate: scope, sensitive fence, trifecta and the
+  // approval gate, receipted either way, before the handler runs.
+  // `confirmed` alone no longer waives anything: a yes approves the
+  // exact proposal, and re-dispatch must present it for the hash check.
+  const effectiveLegs: TaskLegs = {
+    privateData: !!(carriedLegs.privateData || carriedLegMemory().privateData),
+    untrustedContent: !!(carriedLegs.untrustedContent || carriedLegMemory().untrustedContent),
+    externalCommunication: !!carriedLegs.externalCommunication,
+  };
+  const threat = authorizeThreat(name, args, guard.risk, effectiveLegs, approvalId);
+  if (!context.dryRun && threat.ok) {
+    // Only legs actually picked up carry: a blocked external attempt
+    // read no untrusted content and must not poison the next task.
+    // An external *read* (news/weather lookup) picks up the
+    // untrusted leg; an external action completes the task.
+    if (TRIFECTA_EXTERNAL_TOOLS.has(name) && guard.risk !== 'read') {
+      legMemory = { legs: {}, at: 0 };
+    }
+    else rememberLegs(threatLegsFor(name, guard.risk, effectiveLegs));
+  }
+  if (!threat.ok) {
+    const parkable = threat.proposalId
+      && ['APPROVAL_REQUIRED', 'TRIFECTA', 'SENSITIVE_EXTERNAL'].includes(threat.code);
+    if (parkable && !confirmed && !context.dryRun) {
+      const summary = CONFIRM_ACTIONS[name]
+        ?? (threat.code === 'TRIFECTA'
+          ? 'That mixes your private data, outside content and sending something out'
+          : 'That carries sensitive data to an outside destination');
+      if (!context.requestApproval) {
+        return {
+          handled: false,
+          actionName: name,
+          speechReply: `I will not do that without asking you first, sir, and I have no way to ask here. Say "${summary.toLowerCase()}" and I will confirm it with you.`,
+          status: 'failure',
+          verified: false,
+          error: 'Confirmation channel unavailable',
+          reason: 'CONFIRMATION_UNAVAILABLE',
+        };
+      }
+      if (context.pendingApproval?.()) {
+        return {
+          handled: false,
+          actionName: name,
+          speechReply: 'I am already waiting on a yes or no from you, sir. Answer that one first.',
+          status: 'failure',
+          verified: false,
+          error: 'Another approval is already pending',
+          reason: 'APPROVAL_ALREADY_PENDING',
+        };
+      }
+      const proposalId = threat.proposalId!;
+      context.requestApproval({
+        id: `kevo-${name}-${Date.now()}`,
+        action: name,
+        summary,
+        answer: async (approved) => {
+          if (!approved) return;
+          // The user approves; the voice desk requested. Approver is
+          // never the requester, and the approval binds this payload.
+          const verdict = agentThreatGuard.approve(proposalId, 'user');
+          if (verdict.ok) {
+            await executeGuardedKevoAction(name, args, context, true, proposalId, effectiveLegs);
+          }
+        },
+      });
+      return {
+        handled: true,
+        actionName: 'approval_requested',
+        speechReply: `${summary}? Say yes to confirm or no to cancel.`,
+        status: 'success',
+        verified: true,
+      };
+    }
+    if (!(context.dryRun && threat.code === 'APPROVAL_REQUIRED')) {
       return {
         handled: false,
         actionName: name,
-        speechReply: `I will not do that without asking you first, sir, and I have no way to ask here. Say "${summary.toLowerCase()}" and I will confirm it with you.`,
+        speechReply: guardKevoSpeech(name, `I will not do that, sir. ${threat.reason}`),
         status: 'failure',
         verified: false,
-        error: 'Confirmation channel unavailable',
-        reason: 'CONFIRMATION_UNAVAILABLE',
+        error: threat.reason,
+        reason: threat.code,
       };
     }
-    if (context.pendingApproval?.()) {
-      return {
-        handled: false,
-        actionName: name,
-        speechReply: 'I am already waiting on a yes or no from you, sir. Answer that one first.',
-        status: 'failure',
-        verified: false,
-        error: 'Another approval is already pending',
-        reason: 'APPROVAL_ALREADY_PENDING',
-      };
-    }
-    context.requestApproval({
-      id: `kevo-${name}-${Date.now()}`,
-      action: name,
-      summary,
-      answer: async (approved) => {
-        if (approved) await executeGuardedKevoAction(name, args, context, true);
-      },
-    });
-    return {
-      handled: true,
-      actionName: 'approval_requested',
-      speechReply: `${summary}? Say yes to confirm or no to cancel.`,
-      status: 'success',
-      verified: true,
-    };
+    // Dry run of an approval-class action: simulated, never executed
+    // for real, matching the confirm behaviour this gate replaces.
   }
 
   try {
@@ -4143,12 +4291,21 @@ export async function executeKevoToolCalls(
   const results: KevoActionExecutionResult[] = [];
   let allHandled = true;
 
+  // One sequence is one task for the trifecta check: legs accumulate,
+  // so read-private + read-untrusted + send-out across three calls is
+  // blocked at the third, exactly as in a single call.
+  let carriedLegs: TaskLegs = {};
   for (const call of toolCalls) {
     const started = Date.now();
-    const res = await executeKevoAction(call.name, call.arguments, context);
+    const res = await executeGuardedKevoAction(
+      call.name, call.arguments, context, false, undefined, carriedLegs);
+    carriedLegs = threatLegsFor(call.name, kevoActionRisk(call.name) ?? 'read', carriedLegs);
     onSpan?.({ tool: call.name, risk: kevoActionRisk(call.name), status: res.status, verified: res.verified, ms: Date.now() - started });
     results.push(res);
     if (!res.handled) allHandled = false;
+    // A parked approval ends the sequence: later calls must not run
+    // ahead of the user's yes/no (leg-splitting around the gate).
+    if (res.actionName === 'approval_requested') break;
     actionNames.push(res.actionName || call.name);
     if (res.speechReply) {
       replies.push(res.speechReply);

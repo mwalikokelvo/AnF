@@ -8,10 +8,11 @@ import {createMusicHub} from './music-hub';
 import {fetchOnlineLyrics} from './lyrics-provider';
 import {attachDesktopSpotube} from './spotube-desktop';
 import {backupTools} from './backup-tools';
-import {marketplacePanel,restoreTheme} from './addons';
+import {marketplacePanel,restoreTheme,restoreFont} from './addons';
 import {updatesPanel,startDesktopUpdatePopup} from './updates';
 import {startStuckSignal} from './stuck-signal';
 import {offlineModelsPanel} from './offline-models';
+import {offlineLibraryPanel} from './offline-library-panel';
 import {createFirstRunSetup, engineResidencyNote, type EngineResidency} from './first-run-setup';
 import {createTalkSetup} from './talk-setup';
 import {chooseBrainProfileId,engineProfileId,ESCALATION_PROFILE_ID} from './local-ai-manager';
@@ -31,6 +32,7 @@ import {createVirtualList,debounce} from './virtual-list';
 import {createLazyViewRegistry} from './lazy-views';
 import {neuralSpeechEnabled,neuralSpeechToggleAvailable,setNeuralSpeechEnabled} from './neural-speech';
 import {clipText,type ReadingState} from './reader-data';
+import '../always-forever-sans.css';
 import './workspace.css';
 import './anf-design.css';
 import './anf-color.css';
@@ -954,6 +956,7 @@ lazySection('settings','Settings',panel=>{
       model,
       h('p',{class:'hint',text:'Answers come from the offline model files installed on this computer. Two local brains: Qwen3.5 4B always-on for routine work on machines up to 12 GB RAM, DeepSeek V4 Pro Qwen3.5 9B as escalation where the machine can carry it. Setup chooses for this machine and proves Ready with a self-test.' }),
       offlineModels.panel,
+      offlineLibraryPanel(),
       h('details',{},
         h('summary',{text:'Conversation memory'}),
         memory,
@@ -1123,6 +1126,7 @@ window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.c
   }});
 
 foldGuidance(panelHost);showView('home');
+void restoreTheme().then(()=>restoreFont()); // marketplace theme + font compose; font last
 startDesktopUpdatePopup(root); // launch + 6-hourly check; silent offline, never blocks use
 startStuckSignal(root); // on-device stuck counters; asks once, never sends anything
 renderSources();setBusy(true);cancel.disabled=true;

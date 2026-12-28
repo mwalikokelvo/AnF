@@ -2,7 +2,7 @@ import {h} from '../views/dom';
 import {loadHiddenSongs, saveHiddenSongs, unhideSong} from '../../../shared/domain/hidden-songs';
 import {advancePairing, pairingProgress, pairingSummary, type PairingState} from '../../../shared/domain/soft-pairing';
 import {mineTranscript} from '../../../shared/domain/transcript-miner';
-import {SecretBroker} from '../../../shared/domain/secret-broker';
+import {SecretBroker, runKeyShieldDemo, scrambleFrames} from '../../../shared/domain/secret-broker';
 import {classifyEndpoint, contextChip} from '../../../shared/domain/byom-honesty';
 import {parseCallRows, summarizeCalls} from '../../../shared/domain/call-ledger';
 
@@ -10,7 +10,7 @@ import {parseCallRows, summarizeCalls} from '../../../shared/domain/call-ledger'
 // hidden-song list (real, same store the hub filters by), soft pairing
 // guide (validates one field at a time; does not connect or store the
 // code), transcript miner (local, suggest-only, Apply = copy), secret
-// placeholder broker (memory-only secrets, approved host/header only),
+// Key Shield (memory-only secrets, approved host/header only, auto-expire),
 // BYOM endpoint honesty (classifies, sends nothing), per-call ledger
 // (local arithmetic, no energy claim).
 
@@ -111,33 +111,92 @@ function brokerSection() {
   const host = h('input', {'aria-label': 'Approved host', placeholder: 'api.example.com'});
   const header = h('input', {'aria-label': 'Header name', placeholder: 'Authorization'});
   const secret = h('input', {type: 'password', 'aria-label': 'Secret value (memory only)', placeholder: 'secret — memory only'});
+  const ttl = h('input', {type: 'number', min: 1, max: 60, value: 15, 'aria-label': 'Lifetime in minutes (1 to 60, default 15)'});
   const url = h('input', {'aria-label': 'Request URL', placeholder: 'https://api.example.com/…', style: 'width:100%'});
   const headerValue = h('input', {'aria-label': 'Header value with placeholder', placeholder: 'Bearer {{secret:weather}}', style: 'width:100%'});
   const status = h('p', {class: 'hint', role: 'status'});
   const auditEl = h('ul', {});
+  const liveEl = h('ul', {'aria-label': 'Live Key Shield placeholders with countdown'});
+  const transfer = h('p', {class: 'hint', role: 'status', 'aria-label': 'Key Shield transfer animation'});
+  const demoOut = h('ul', {'aria-label': 'Key Shield demo receipts'});
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   const renderAudit = () => auditEl.replaceChildren(...broker.audit.slice(-8).map((a) =>
-    h('li', {text: `${new Date(a.at).toLocaleTimeString()} ${a.name} → ${a.host}: ${a.ok ? 'ok' : 'refused/failed'} (${a.note})`})));
+    h('li', {text: `${new Date(a.at).toLocaleTimeString()} ${a.event} {{secret:${a.name}}} → ${a.host}: ${a.ok ? 'ok' : 'refused/failed'} (${a.note})`})));
+  const renderLive = () => {
+    const live = broker.list(); // sweeps expired entries, leaving delete receipts
+    liveEl.replaceChildren(...live.map((e) => h('li', {},
+      `${e.placeholder} → ${e.host} (${e.header}) · auto-deletes in ${mmss(e.remainingMs)} `,
+      h('button', {type: 'button', text: 'Copy placeholder', onclick: async () => {
+        try { await navigator.clipboard.writeText(e.placeholder); status.textContent = `Copied ${e.placeholder} — give the agent only this, never the key.`; }
+        catch { status.textContent = `Copy blocked — the placeholder is ${e.placeholder}.`; }
+      }}),
+      h('button', {type: 'button', text: 'Delete now', onclick: () => {
+        status.textContent = broker.forget(e.name)
+          ? `Deleted ${e.placeholder} now. Receipt is in the audit below.` : `${e.placeholder} was already gone.`;
+        renderLive(); renderAudit();
+      }}))));
+    if (!live.length) liveEl.replaceChildren(h('li', {text: 'No live placeholders. Register one above; it auto-deletes at its lifetime.'}));
+    // Countdown is display-only; expiry itself is enforced by the broker timer + lazy sweep.
+    if (live.length && !ticker) ticker = setInterval(() => { renderLive(); renderAudit(); }, 1000);
+    if (!live.length && ticker) { clearInterval(ticker); ticker = undefined; }
+  };
   const register = h('button', {type: 'button', text: 'Register placeholder', onclick: () => {
-    const err = broker.register(name.value, host.value, header.value, secret.value);
+    const err = broker.register(name.value, host.value, header.value, secret.value, Number(ttl.value));
     secret.value = '';
-    status.textContent = err || `Registered {{secret:${name.value.trim().toLowerCase()}}} for ${host.value.trim()} (${header.value.trim()} header). Secret kept in memory only — gone when this view reloads.`;
+    status.textContent = err || `Registered {{secret:${name.value.trim().toLowerCase()}}} for ${host.value.trim()} (${header.value.trim()} header), auto-deletes in ${ttl.value} min. Give the agent only the placeholder — it never sees the key.`;
+    renderLive(); renderAudit();
   }});
   const preview = h('button', {type: 'button', text: 'Preview (redacted)', onclick: () => {
-    const built = broker.build(url.value, headerValue.value);
+    const built = broker.preview(url.value, headerValue.value);
     status.textContent = built.ok ? `Would send: GET ${built.preview}` : built.error;
-    renderAudit();
+    renderLive(); renderAudit();
   }});
-  const send = h('button', {type: 'button', text: 'Send via broker', onclick: async () => {
+  const send = h('button', {type: 'button', text: 'Send via Key Shield', onclick: async () => {
     status.textContent = 'Sending…';
     const r = await broker.send(url.value, headerValue.value);
     status.textContent = (r.status ? `HTTP ${r.status}. ` : '') + r.text.slice(0, 600);
-    renderAudit();
+    renderLive(); renderAudit();
   }});
+  const copyAudit = h('button', {type: 'button', text: 'Copy redacted audit', onclick: async () => {
+    try { await navigator.clipboard.writeText(broker.exportAudit()); status.textContent = 'Redacted audit copied — receipts only, zero key values.'; }
+    catch { status.textContent = 'Copy blocked — use Download redacted audit instead.'; }
+    renderLive(); renderAudit();
+  }});
+  const downloadAudit = h('button', {type: 'button', text: 'Download redacted audit', onclick: () => {
+    const blob = new Blob([broker.exportAudit()], {type: 'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'key-shield-audit.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    status.textContent = 'Downloaded key-shield-audit.json — receipts only, zero key values.';
+    renderLive(); renderAudit();
+  }});
+  const demo = h('button', {type: 'button', text: 'Run DEMO (fake key)', onclick: async () => {
+    demo.disabled = true;
+    // Transfer animation: scramble glyphs resolving into the placeholder.
+    // It never shows a real-looking key — only {{secret:demo}} at the end.
+    const frames = scrambleFrames('{{secret:demo}}');
+    for (const frame of frames) {
+      transfer.textContent = `DEMO transfer (fake key, nothing real moves): ${frame}`;
+      await new Promise((r) => setTimeout(r, 45));
+    }
+    try {
+      const result = await runKeyShieldDemo();
+      demoOut.replaceChildren(...result.steps.map((step) => h('li', {text: step})));
+      status.textContent = 'DEMO finished: fake key registered, sent to a mock loopback, reply redacted, then auto-deleted with a receipt. Your real placeholders were not touched.';
+    } catch (e) {
+      status.textContent = `DEMO failed honestly: ${String(e).slice(0, 200)}`;
+    } finally { demo.disabled = false; renderLive(); renderAudit(); }
+  }});
+  renderLive();
   return h('section', {},
-    h('h3', {text: 'Secret-placeholder broker — placeholder in prompts, secret only in the approved header'}),
-    h('p', {class: 'hint', text: 'Register a placeholder for one approved host + header. Substitution happens only there, over https/loopback; placeholder in URL/body is refused; replies and audit are redacted. Same-device limit: this keeps secrets out of prompts and logs, it is not a vault against local malware.'}),
-    h('div', {class: 'row'}, name, host, header, secret, register),
-    url, headerValue, h('div', {class: 'row'}, preview, send), status, auditEl);
+    h('h3', {text: 'Key Shield — the agent moves a key it never sees'}),
+    h('p', {class: 'hint', text: 'Register a placeholder for one approved host + header with a lifetime (default 15 min, 1–60). The agent works with {{secret:name}} only; substitution happens inside Key Shield, over https/loopback; placeholder in URL/body is refused; replies and audit are redacted; at expiry the entry auto-deletes and leaves a delete receipt. Memory only in this build — clears on close/reload or at expiry, whichever first; OS keychain is not wired for Key Shield placeholders in this build (a crash would strand a keychain copy past its timer). Same-device limit: this keeps secrets out of prompts and logs, it is not a vault against local malware.'}),
+    h('div', {class: 'row'}, name, host, header, secret, ttl, register),
+    h('p', {class: 'hint', text: 'Lifetime in minutes (1–60, default 15) is the number box beside Register.'}),
+    liveEl,
+    url, headerValue, h('div', {class: 'row'}, preview, send, copyAudit, downloadAudit, demo),
+    transfer, demoOut, status, auditEl);
 }
 
 function byomSection() {
@@ -174,6 +233,6 @@ function ledgerSection() {
 
 export function createStrandedToolsPanel() {
   return h('details', {class: 'stranded-tools-panel'},
-    h('summary', {text: 'STRANDED TOOLS — hidden songs, pairing, miner, broker, endpoint, calls'}),
+    h('summary', {text: 'STRANDED TOOLS — hidden songs, pairing, miner, Key Shield, endpoint, calls'}),
     hiddenSection(), pairingSection(), minerSection(), brokerSection(), byomSection(), ledgerSection());
 }

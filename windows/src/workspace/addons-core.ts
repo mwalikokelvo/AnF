@@ -3,8 +3,8 @@
 import {h} from '../views/dom';
 import './addons.css';
 
-export type AddonKind = 'theme'|'variety'|'skill'|'connector'|'agent'|'plugin'|'companion-app';
-export const INSTALLABLE: AddonKind[] = ['theme','variety','skill','connector','agent'];
+export type AddonKind = 'theme'|'variety'|'font'|'skill'|'connector'|'agent'|'plugin'|'companion-app';
+export const INSTALLABLE: AddonKind[] = ['theme','variety','font','skill','connector','agent'];
 export interface InstallReceipt { id:string; name:string; version:string; type:AddonKind; sha256:string; bytes:number; installedAtUnix:number }
 export interface MarketplaceReceipt { action:'install'|'enable'|'disable'|'remove'|'apply'|'clear'; id:string; name:string; version?:string; sha256?:string; at:string; detail:string }
 /** Append a receipt, newest first, capped; pure so tests can prove it. */
@@ -28,11 +28,25 @@ export function describePack(kind:AddonKind,body:string):string{
   return '';
 }
 /** Theme CSS must never fetch: strip @import and every url(...) before it is applied. Pure. */
-export function sanitizeThemeCss(css:string):string{
-  return css
-    .replace(/@import[^;}]*(;|(?=\})|$)/gi,'')
-    .replace(/url\(\s*(?:'[^']*'|"[^"]*"|[^)]*)\)/gi,'none')
+/** Theme CSS must never fetch: strip @import and every url(...) before it is applied. Pure.
+ *  Fonts are the one exception: a font entry may keep @font-face blocks whose only
+ *  source is an embedded data:font/woff2;base64 URI (self-hosted, no CDN, no tracking);
+ *  every other url(...) is still stripped. Native re-checks the same rule before storing. */
+export function sanitizeThemeCss(css:string,allowFont=false):string{
+  let out=css.replace(/\u0001/g,'').replace(/@import[^;}]*(;|(?=\})|$)/gi,'');
+  if(!allowFont)out=out.replace(/@font-face\s*\{[^}]*\}/gi,'');
+  const keep:string[]=[];
+  if(allowFont)out=out.replace(/url\(\s*(data:font\/woff2;base64,[A-Za-z0-9+/=]+)\s*\)/gi,
+    (_m,u:string)=>`\u0001${keep.push(u)-1}\u0001`);
+  out=out.replace(/url\(\s*(?:'[^']*'|"[^"]*"|[^)]*)\)/gi,'none')
     .replace(/expression\([^)]*\)/gi,'none');
+  return out.replace(/\u0001(\d+)\u0001/g,(_m,i:string)=>`url(${keep[Number(i)]})`);
+}
+export const sanitizeFontCss=(css:string):string=>sanitizeThemeCss(css,true);
+/** Only the @font-face blocks of an installed font, for a preview sample that does
+ *  not apply the font to the whole app. Pure. */
+export function fontFaceCss(css:string):string{
+  return (sanitizeFontCss(css).match(/@font-face\s*\{[^}]*\}/gi)||[]).join('\n');
 }
 /** Saved enabled-ids, tolerant of corrupt storage: only strings survive. Pure. */
 export function parseEnabled(raw:string|null):string[]{
@@ -56,6 +70,9 @@ export interface AddonManifest {
   offlineReady: boolean;
   sourceSig?: string;
   downloadUrl?: string;
+  licence?: string;
+  licenceUrl?: string;
+  fontFamily?: string;
 }
 
 export interface AddonHost {
@@ -76,6 +93,9 @@ export interface ThemeEntry {
   css?: string;
   sourceSig?: string;
   downloadUrl?: string;
+  licence?: string;
+  licenceUrl?: string;
+  fontFamily?: string;
 }
 
 export interface BundledThemeEntry extends ThemeEntry {
@@ -202,6 +222,9 @@ export function createAddonHost(call: Call): AddonHost {
           offlineReady: false, // registry rows are online until installed and read back
           sourceSig: item.sourceSig,
           downloadUrl: item.downloadUrl,
+          licence: item.licence,
+          licenceUrl: item.licenceUrl,
+          fontFamily: item.fontFamily,
         }));
       } catch {
         return [];
@@ -237,6 +260,9 @@ export function createMarketplace(call: Call) {
     author: string;
       downloadUrl?: string;
     sha256?: string;
+    licence?: string;
+    licenceUrl?: string;
+    fontFamily?: string;
   };
 
   const KEY = 'anf_active_theme';
@@ -288,6 +314,38 @@ export function createMarketplace(call: Call) {
     if (id) await applyTheme(id).catch(clearTheme);
   }
 
+  // Fonts get their own active slot, so a font composes with whatever theme is on:
+  // the font style element is appended after the theme's, and only sets font-family/--font.
+  const FONT_KEY = 'anf_active_font';
+  const fontTag = () => {
+    let s = document.getElementById('anf-active-font');
+    if (!s) { s = document.createElement('style'); s.id = 'anf-active-font'; }
+    document.head.append(s); // re-append so it always follows the theme element
+    return s;
+  };
+  const rememberFont = (id: string | null) => {
+    try { if (id) localStorage.setItem(FONT_KEY, id); else localStorage.removeItem(FONT_KEY); }
+    catch { /* storage can be unavailable */ }
+  };
+  const activeFont = () => { try { return localStorage.getItem(FONT_KEY); } catch { return null; } };
+
+  async function applyFont(id: string) {
+    const cssText = await call<string>('addons_read', { id }).catch(() => '');
+    if (!cssText) throw new Error(`Font ${id} could not be loaded. Install it first.`);
+    fontTag().textContent = sanitizeFontCss(cssText);
+    rememberFont(id);
+  }
+
+  function clearFont() {
+    document.getElementById('anf-active-font')?.remove();
+    rememberFont(null);
+  }
+
+  async function restoreFont() {
+    const id = activeFont();
+    if (id) await applyFont(id).catch(clearFont);
+  }
+
   // Four colours read from the theme's own CSS, so a card shows what it will look like.
   const swatches = (css: string) => {
     const items = ['--bg', '--surface', '--accent', '--ink'].map(v => {
@@ -333,7 +391,7 @@ export function createMarketplace(call: Call) {
           installedIds.add(e.id);
           const known = store.find(s => s.id === e.id);
           if (!known) store.unshift(e); else Object.assign(known, e);
-          if (!css.has(e.id) && (e.type==='theme'||e.type==='variety')) {
+          if (!css.has(e.id) && (e.type==='theme'||e.type==='variety'||e.type==='font')) {
             const raw = await call<string>('addons_read', { id:e.id }).catch(()=>'');
             if (raw) css.set(e.id, raw);
           }
@@ -341,6 +399,7 @@ export function createMarketplace(call: Call) {
       } catch { /* bundled catalog remains; install state unknown, not claimed */ }
 
       const now = active();
+      const nowFont = activeFont();
       const on = enabled();
       const btn = (label:string, onclick:()=>void, primary=false) =>
         h('button', { type:'button', class: primary?'primary':undefined, text:label, onclick });
@@ -353,7 +412,8 @@ export function createMarketplace(call: Call) {
         const bundled = BUNDLED_SPICETIFY_THEMES.some(t=>t.id===e.id);
         const isInstalled = bundled || installedIds.has(e.id);
         const isCss = e.type==='theme' || e.type==='variety';
-        const isActive = isCss ? now===e.id : on.has(e.id);
+        const isFont = e.type==='font';
+        const isActive = isFont ? nowFont===e.id : isCss ? now===e.id : on.has(e.id);
         const themeCss = css.get(e.id) || '';
         const actions: ReturnType<typeof h>[] = [];
         if (!INSTALLABLE.includes(e.type)) {
@@ -361,7 +421,7 @@ export function createMarketplace(call: Call) {
             ? 'Listed only — plugins need a reviewed sandbox; AnF does not install or run them.'
             : 'Listed only — companion apps are not downloaded or installed by AnF.' }));
         } else if (!isInstalled) {
-          actions.push(btn('Install', () => void run(`Installed ${e.name}.`, async () => {
+          actions.push(btn('Install in AnF', () => void run(`Installed ${e.name} (downloaded in AnF, checksum verified).`, async () => {
             const r = await call<InstallReceipt>('addons_install', { id:e.id });
             const proven = !!r?.sha256 && typeof r.bytes==='number';
             const mismatch = proven && !!e.sha256 && r.sha256.toLowerCase()!==e.sha256.toLowerCase();
@@ -371,7 +431,11 @@ export function createMarketplace(call: Call) {
                 : 'native receipt incomplete — checksum not shown, not claimed verified'});
           }), true));
         } else {
-          if (isCss) {
+          if (isFont) {
+            actions.push(isActive
+              ? btn('Disable (default font)', () => { if(busy)return; clearFont(); record({action:'disable',id:e.id,name:e.name,detail:'default font restored'}); notice.textContent='Default font restored.'; void draw(); })
+              : btn('Enable', () => void run(`Enabled ${e.name}.`, async () => { await applyFont(e.id); record({action:'enable',id:e.id,name:e.name,detail:'font applied'}); }), true));
+          } else if (isCss) {
             actions.push(isActive
               ? btn('Disable (default theme)', () => { if(busy)return; clearTheme(); record({action:'disable',id:e.id,name:e.name,detail:'default theme restored'}); notice.textContent='Default theme restored.'; void draw(); })
               : btn('Enable', () => void run(`Enabled ${e.name}.`, async () => { await applyTheme(e.id); record({action:'enable',id:e.id,name:e.name,detail:'theme applied'}); }), true));
@@ -400,6 +464,7 @@ export function createMarketplace(call: Call) {
             await call('addons_remove', { id:e.id });
             const s=enabled(); s.delete(e.id); saveJson('anf_marketplace_enabled',[...s]);
             if (now===e.id) clearTheme();
+            if (nowFont===e.id) clearFont();
             css.delete(e.id); packText.delete(e.id);
             record({action:'remove',id:e.id,name:e.name,detail:'files deleted from this device'});
           })));
@@ -412,9 +477,15 @@ export function createMarketplace(call: Call) {
               h('span',{class:'badge',text:e.type}),
               h('span',{class:'badge',text:bundled?'Bundled':isInstalled?'Installed':'Registry'}),
               h('span',{class:'badge',text:`v${e.version}`}),
+              e.licence?h('span',{class:'badge',text:e.licence}):null,
               isActive?h('span',{class:'badge',text:'Enabled'}):null)),
           h('p',{class:'hint',text:e.description}),
-          themeCss?swatches(themeCss):null,
+          isFont&&isInstalled&&themeCss?h('style',{text:fontFaceCss(themeCss)}):null,
+          isFont?(isInstalled&&themeCss
+            ? h('p',{class:'hint',style:`font-family:"${(e.fontFamily||'').replace(/[^A-Za-z0-9 -]/g,'')}",sans-serif;font-size:1.15em`,
+                text:'The quick brown fox jumps over the lazy dog. \u00a1Hola! \u00e1\u00e9\u00ed\u00f3\u00fa \u00f1 0123456789'})
+            : h('p',{class:'hint',text:'Install to preview this font on this device.'})):null,
+          !isFont&&themeCss?swatches(themeCss):null,
           packText.has(e.id)?h('p',{class:'hint',text:packText.get(e.id)}):null,
           h('div',{class:'actions'},...actions));
       }) : [h('p',{class:'hint',text:'Nothing matches. Press Browse marketplace or clear the search.'})]));
@@ -437,7 +508,7 @@ export function createMarketplace(call: Call) {
       const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='anf-marketplace-receipts.json'; a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),1000); notice.textContent='Receipts exported.';
     }});
-    const kinds = ['all','theme','variety','skill','connector','agent','plugin','companion-app'];
+    const kinds = ['all','theme','variety','font','skill','connector','agent','plugin','companion-app'];
     const filterRow = h('div',{class:'row'},...kinds.map(k=>h('button',{type:'button',text:k,'aria-pressed':k===filter?'true':'false',
       onclick:(ev:Event)=>{filter=k;const row=(ev.currentTarget as HTMLElement).parentElement;
         row?.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===k)));void draw();}})));
@@ -446,10 +517,10 @@ export function createMarketplace(call: Call) {
 
     void draw();
     return h('details', { class:'addons', open:true },
-      h('summary',{text:'Marketplace — themes, varieties, skills, connectors, agents'}),
-      h('p',{class:'hint',text:'Themes/varieties are CSS only. Skills, connectors and agents are declarative data packs — no code runs, no credentials are stored. Plugins and companion apps are listed only and are not installed. Install verifies the checksum and reads the files back; every action leaves a receipt below.'}),
+      h('summary',{text:'Marketplace — themes, varieties, fonts, skills, connectors, agents'}),
+      h('p',{class:'hint',text:'Themes/varieties are CSS only. Fonts embed their WOFF2 in the CSS (self-hosted, no font CDN, no tracking) and compose with the active theme. Skills, connectors and agents are declarative data packs — no code runs, no credentials are stored. Plugins and companion apps are listed only and are not installed. Install verifies the checksum and reads the files back; every action leaves a receipt below.'}),
       h('div',{class:'row'},browse,exportBtn), filterRow, search, notice, list, receiptBox);
   }
 
-  return { applyTheme, clearTheme, restoreTheme, marketplacePanel };
+  return { applyTheme, clearTheme, restoreTheme, applyFont, clearFont, restoreFont, marketplacePanel };
 }
