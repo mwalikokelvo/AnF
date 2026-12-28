@@ -781,8 +781,14 @@ export class JarvisVoiceAgent {
       // An unknown name cancels nothing: it must never clear every timer.
       const named = /^(?:cancel|stop|clear) (?:the |my )?(.+?) timers?$/.exec(lower)?.[1]?.trim();
       if (named && !/^(?:all|every|my|the|that|this)$/.test(named)) {
+        // "cancel the 5 minute timer" names a timer by its length: match the
+        // label after singular/plural normalisation, or by equal duration.
+        const norm = (v: string) => v.toLowerCase().replace(/\b(seconds?|minutes?|hours?)\b/g, (u) => u.replace(/s$/, ''));
+        const namedMs = parseDuration(named)?.ms;
         const matches = [...this.timers.entries()].filter(([, t]) =>
-          (t.name ?? '').toLowerCase() === named || t.label.toLowerCase() === named || (t.about ?? '').toLowerCase().includes(named));
+          (t.name ?? '').toLowerCase() === named || norm(t.label) === norm(named) ||
+          (namedMs !== undefined && parseDuration(t.label)?.ms === namedMs) ||
+          (t.about ?? '').toLowerCase().includes(named));
         if (!matches.length) {
           const running = [...this.timers.values()].map((t) => t.name ?? t.about ?? t.label);
           return done('timer_cancel', running.length
@@ -790,7 +796,7 @@ export class JarvisVoiceAgent {
             : 'There is no timer running.', { status: 'failure', verified: false });
         }
         matches.forEach(([handle]) => { clearTimeout(handle); this.timers.delete(handle); });
-        return done('timer_cancel', `Cancelled the ${named} timer.`);
+        return done('timer_cancel', namedMs !== undefined && !matches.some(([, t]) => (t.name ?? '').toLowerCase() === named) ? 'Cancelled the timer.' : `Cancelled the ${named} timer.`);
       }
       const count = this.timers.size;
       this.timers.forEach((_, t) => clearTimeout(t));
