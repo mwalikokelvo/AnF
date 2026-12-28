@@ -80,9 +80,10 @@ function freshAgent(): JarvisVoiceAgent {
           tools,
           tool_choice: 'auto',
           // Deterministic gate: sampling at 0.3 made pass/fail a coin
-          // flip near the 95% threshold (94.7% one run, green on
-          // sibling PRs the same hour). Greedy + fixed seed measures
-          // the routing, not the dice. Thresholds unchanged.
+          // flip near the 95% threshold (94.7% / owner session 10/11
+          // one run, green on sibling PRs the same hour). Greedy +
+          // fixed seed measures the routing, not the dice.
+          // Thresholds unchanged.
           temperature: 0,
           seed: 42,
           chat_template_kwargs: { enable_thinking: false },
