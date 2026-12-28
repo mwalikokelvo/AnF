@@ -106,7 +106,11 @@ test('wired on launch on both surfaces; download stays a tap', () => {
   assert.match(main, /startDesktopUpdatePopup\(root\)/);
   const android = readFileSync(new URL('../../android/web/main.ts', import.meta.url), 'utf8');
   assert.match(android, /startUpdatePopup\(root/);
-  assert.match(android, /api\.github\.com\/repos\/mwalikokelvo\/AnF\/releases/);
+  // Android now reads release metadata through its native bridge (#475).
+  assert.match(android, /native!\.checkUpdate!\(id\)/);
+  assert.match(android, /const metadata=await readAndroidReleaseMetadata\(\)/);
+  assert.match(android, /pickAndroidRelease\(JSON\.parse\(metadata\),/);
+  assert.match(android, /update:\s*async\(\)\s*=>\s*\{\s*native\.openUpdate!\(pick\.assetUrl\)/);
   const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
   assert.match(popup, /UPDATE_CHECK_INTERVAL_MS = 6 \* 60 \* 60 \* 1000/);
   assert.match(popup, /'Later'/);
