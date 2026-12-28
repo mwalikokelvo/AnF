@@ -1,17 +1,19 @@
 import {snapshotPanel,type SavedVersion} from './snapshot-panel';
 import {vaultPanel,type VaultStatus} from './vault-panel';
 import {workflowButtons} from './workflows';
+import {createWorkflowPathPanel} from './workflow-path';
 import {quickCapture} from './quick-capture';
 import {createAudioStudio} from './audio-studio';
 import {createMusicHub} from './music-hub';
 import {fetchOnlineLyrics} from './lyrics-provider';
 import {attachDesktopSpotube} from './spotube-desktop';
 import {backupTools} from './backup-tools';
-import {marketplacePanel,restoreTheme} from './addons';
+import {marketplacePanel,restoreTheme,restoreFont} from './addons';
 import {updatesPanel,startDesktopUpdatePopup} from './updates';
 import {startStuckSignal} from './stuck-signal';
 import {offlineModelsPanel} from './offline-models';
 import {createFirstRunSetup, engineResidencyNote, type EngineResidency} from './first-run-setup';
+import {createTalkSetup} from './talk-setup';
 import {chooseBrainProfileId,engineProfileId,ESCALATION_PROFILE_ID} from './local-ai-manager';
 import {createStudio} from './studio';
 import {appendDraft} from './knowledge-data';
@@ -20,18 +22,25 @@ import {createReplyToDraft} from './reply-to-draft';
 import {createSaveAlert} from './save-alert';
 import {libraryCard,refreshLibrary,libraryControls} from './library';
 import {createDashboard,foldGuidance} from './dashboard';
-import {captureText,dayName} from './dashboard-data';
+import {assertCaptureReadback,captureText,dayName} from './dashboard-data';
 import {createReader} from './reader';
+import {mountDocumentIntake,installWindowDropGuard} from './document-drop';
+import {parseDocument,parsedHash,pdfMetadata,documentExt,type ParsedDocument} from '../../../shared/domain/document-intake';
 import {readAloudDraft} from './read-aloud';
 import {createVirtualList,debounce} from './virtual-list';
 import {createLazyViewRegistry} from './lazy-views';
 import {neuralSpeechEnabled,neuralSpeechToggleAvailable,setNeuralSpeechEnabled} from './neural-speech';
 import {clipText,type ReadingState} from './reader-data';
+import '../always-forever-sans.css';
 import './workspace.css';
 import './anf-design.css';
 import './anf-color.css';
 import './anf-tonal.css';
 import './anf-glass.css';
+import './form-ux.css';
+import { installFormUx } from './form-ux';
+
+installFormUx();
 import {attachNavRail} from './nav-rail';
 import {openIntegrationsDrawer} from './apps-catalog';
 import {loadKoreaderSettings,saveKoreaderSettings} from './koreader-bridge';
@@ -77,7 +86,7 @@ const workspaceStartTime = typeof performance !== 'undefined' ? performance.now(
 const kevoTraceLog=createKevoLog(entry=>invoke('kevo_log_append',{entry}));
 
 type Turn={role:'user'|'assistant';content:{text:string}[]};
-type Source={reading?:ReadingState|null;name:string;text:string;pages:{number:number;text:string;ocr:boolean}[];path:string|null};
+type Source={reading?:ReadingState|null;name:string;title?:string|null;authors?:string[];chapters?:string[];hash?:string|null;text:string;pages:{number:number;text:string;ocr:boolean}[];path:string|null};
 type Evidence={id:number;sourceName:string;page:number|null;text:string;ocr:boolean};
 type Project={revision?:string;id:string;name:string;title:string;question:string;draft:string;history:Turn[];sources:Source[];memory:string;model:string};
 type Entry={id:string;name:string;updated:number;snippet?:string;draft_bytes?:number};
@@ -156,7 +165,7 @@ const memory=h('textarea',{rows:3,placeholder:'Preferences, goals, or conversati
 const followupHost=h('div',{class:'row','aria-label':'Suggested follow-up questions'});
 function renderFollowups(){followupHost.replaceChildren(...(history.length||sources.length?followups(sources.length>0):[]).map(item=>{const b=h('button',{text:item.label});b.addEventListener('click',()=>{if(busy)return;question.value=item.question;updateQuestionCount();autosave();showView('chat');status.textContent='Follow-up prepared. Edit it if you like, then choose Ask local AI.';});return b;}));}
 const sourceList=h('div',{class:'document-shelf'}),evidenceList=h('div',{}),conversation=h('div',{class:'conversation'});
-const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.epub,.docx,.txt,.md,.csv,.json,.log,.png,.jpg,.jpeg,.zim','aria-label':'Choose up to four documents'}) as HTMLInputElement;
+const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.azw3,.azw,.prc,.txt,.epub,.rtf,.fb2,.docx,.odt,.html,.htm,.md,.markdown,.cbz,.djvu,.zip,.m4b,.mp3,.m4a,.ogg,.opus,.wav,.flac,.png,.jpg,.jpeg,.webp,.csv,.json,.log,.zim','aria-label':'Choose up to four documents, books, archives, audio or images'}) as HTMLInputElement;
 const url=h('input',{type:'url',placeholder:'https://example.com/article','aria-label':'Webpage address'}) as HTMLInputElement;
 let webActive=false;
 const webSwitch=h('input',{type:'checkbox','aria-label':'Search the web','data-keep-enabled':true});
@@ -168,7 +177,7 @@ async function addWebSource(address:string,active:number){if(!webSwitch.checked)
 const folder=h('input',{'aria-label':'Destination folder',placeholder:'Full folder path, such as C:\\Users\\you\\Documents'}) as HTMLInputElement;
 const folderName=h('input',{'aria-label':'New folder name',value:'My letters',maxlength:160}) as HTMLInputElement;
 const openPath=h('input',{'aria-label':'Document to open',placeholder:'Full path of a document to open'}) as HTMLInputElement;
-const actionFiles=h('input',{type:'file',multiple:'true',accept:'.pdf,.epub,.txt,.md,.csv,.json,.log,.docx,.png,.jpg,.jpeg,.zim','aria-label':'Choose documents to organize'}) as HTMLInputElement;
+const actionFiles=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.azw3,.azw,.prc,.epub,.rtf,.fb2,.txt,.md,.markdown,.html,.htm,.csv,.json,.log,.docx,.odt,.cbz,.djvu,.zip,.m4b,.mp3,.m4a,.ogg,.opus,.wav,.flac,.png,.jpg,.jpeg,.webp,.zim','aria-label':'Choose documents to organize'}) as HTMLInputElement;
 let organizedPaths:string[]=[];
 const actionDescription=h('pre',{class:'preview',text:'Choose an action to see its exact changes.'});
 const cancel=h('button',{text:'Cancel',disabled:true}) as HTMLButtonElement;
@@ -254,7 +263,7 @@ function renderHistory(){renderFollowups();
 }
 const reader=createReader(()=>{autosave();refreshLibrary(sourceList);},(text,source)=>{draft.value=clipText(draft.value,text,source);writing?.refresh(projectId);autosave();},message=>{status.textContent=message;},(text,source)=>{question.value='Explain this excerpt from '+source+':\n\n'+text;showView('chat');updateQuestionCount();autosave();status.textContent='Question prepared. Choose Ask local AI when ready.';});root.append(reader.root);
 const opds=createOpdsPanel({notify:t=>{status.textContent=t;},allowed:()=>!busy,openUrl:url=>invoke('open_url',{url}),addSource:async address=>{if(!webSwitch.checked)throw Error('Turn on Search the web before reading a new webpage.');if(sources.length>=4)throw Error('Remove a source first (four maximum).');const source=await invoke<Source>('workspace_read_web',{url:address,job,webEnabled:true});sources.push(source);renderSources();await saveProject();},importBytes:async(fileName,bytes)=>{if(sources.length>=4)throw Error('Remove a source first (four maximum).');if(bytes.byteLength>50*1024*1024)throw Error('Choose files under 50 MB.');const ingested=await invoke<{path:string}>('ingest_bytes',bytes,{headers:{'x-file-name':encodeURIComponent(fileName)}});const source=await invoke<Source>('workspace_read_file',{path:ingested.path,job});sources.push(source);renderSources();await saveProject();}});
-function renderSources(){reader.close();renderFollowups();sourceList.replaceChildren(...sources.map((s,index)=>{const remove=h('button',{text:'Remove'});remove.addEventListener('click',()=>{if(busy)return;sources.splice(index,1);renderSources();evidenceList.replaceChildren();autosave();});const preview=h('details',{},h('summary',{text:`${s.name} · ${s.pages.length?s.pages.length+' pages · ':''}${s.text.length.toLocaleString()} characters${s.pages.some(p=>p.ocr)?' · includes OCR':''}`}),h('pre',{text:s.text.slice(0,1200)+(s.text.length>1200?'\n... Open reader for the full text.':'')}));const read=h('button',{text:'Open reader'});read.addEventListener('click',()=>{if(!busy)reader.open(s);});return libraryCard(s,read,preview,remove);}));if(!sources.length)sourceList.append(h('p',{class:'hint',text:'No source loaded.'}));refreshLibrary(sourceList);}
+function renderSources(){reader.close();renderFollowups();sourceList.replaceChildren(...sources.map((s,index)=>{const remove=h('button',{text:'Remove'});remove.addEventListener('click',()=>{if(busy)return;sources.splice(index,1);renderSources();evidenceList.replaceChildren();autosave();});const preview=h('details',{},h('summary',{text:`${s.title||s.name}${s.authors?.length?' · by '+s.authors.join(', '):''} · ${s.pages.length?s.pages.length+' pages · ':''}${s.chapters?.length&&s.chapters.length>1?s.chapters.length+' chapters · ':''}${s.text.length.toLocaleString()} characters${s.pages.some(p=>p.ocr)?' · includes OCR':''} · read locally`}),h('pre',{text:s.text.slice(0,1200)+(s.text.length>1200?'\n... Open reader for the full text.':'')}));const read=h('button',{text:'Open reader'});read.addEventListener('click',()=>{if(!busy)reader.open(s);});return libraryCard(s,read,preview,remove);}));if(!sources.length)sourceList.append(h('p',{class:'hint',text:'No source loaded.'}));refreshLibrary(sourceList);}
 function renderEvidence(items:Evidence[]){evidenceList.replaceChildren();if(!items.length)return;evidenceList.append(h('h3',{text:'Check the evidence used for this answer'}),h('p',{class:'hint',text:'These excerpts were sent to the local model. Citations in its reply can still be wrong. Open each excerpt to check the words and page.'}),...items.map(e=>h('details',{},h('summary',{text:`[${e.id}] ${e.sourceName}${e.page?' · page '+e.page:''}${e.ocr?' · OCR':''}`}),h('pre',{text:e.text}),...(e.sourceName.startsWith('https://')?[h('button',{text:'Open source website',onclick:()=>void invoke('open_url',{url:e.sourceName})})]:[]))));}
 function refreshSpeechVoices(){const synth=window.speechSynthesis;if(!synth)return;speechVoice.replaceChildren(h('option',{value:'',text:'System default voice'}),...synth.getVoices().map((v,i)=>h('option',{value:String(i),text:`${v.name}${v.lang?` · ${v.lang}`:''}`})));}
 if('speechSynthesis'in window){refreshSpeechVoices();window.speechSynthesis.addEventListener('voiceschanged',refreshSpeechVoices);}
@@ -341,7 +350,7 @@ const apply=button('Apply previewed action',async()=>{if(!previewId)return;const
 for(const el of [folder,folderName,openPath,draft])el.addEventListener('input',()=>{previewId='';apply.disabled=true;});
 for(const el of [name,title,question,draft,memory])el.addEventListener('input',autosave);model.addEventListener('change',autosave);
 selector.addEventListener('change',()=>{const id=selector.value;if(!id)return;void run(async(active)=>{await saveProject();const p=await invoke<Project>('workspace_load_project',{id});if(active!==operation)return;projectGeneration++;replyDraft.reset();projectId=p.id;projectRevision=p.revision;name.value=p.name;title.value=p.title;question.value=p.question;draft.value=p.draft;history=p.history;sources=p.sources;memory.value=p.memory;model.value=p.model;lastSavedSignature=JSON.stringify(snapshot());previewId='';renderSources();renderHistory();evidenceList.replaceChildren();selector.value=p.id;saved.textContent='Reopened saved project.';status.textContent='Project ready.';},'Opening project');});
-file.addEventListener('change',()=>void run(async(active)=>{const files=Array.from(file.files??[]);if(files.length+sources.length>4)throw Error('Keep at most four sources in one project.');for(const f of files){if(active!==operation)return;if(f.size>50*1024*1024)throw Error('Choose files under 50 MB.');if(f.name.toLowerCase().endsWith('.zim')){const bytes=new Uint8Array(await f.arrayBuffer());const zim=createZimReader();const meta=await zim.openArchive(bytes);let articleText='';let articleTitle=f.name;if(meta.mainPageUrl){try{const art=await zim.readArticle(meta.mainPageUrl);articleText=extractZimArticleText(art);articleTitle=art.title||f.name;}catch{}}if(!articleText){const titles=await zim.searchTitles('',5);if(titles.length>0){try{const art=await zim.readArticle(titles[0].url);articleText=extractZimArticleText(art);articleTitle=art.title||titles[0].title;}catch{}}}if(!articleText){const titles=await zim.searchTitles('',15);articleText=`OpenZIM Knowledge Archive: ${f.name}\nTotal Articles: ${meta.articleCount}\n\nIndex:\n`+titles.map(t=>`- ${t.title} (${t.url})`).join('\n');}const source:Source={name:articleTitle,text:articleText,pages:[{number:1,text:articleText,ocr:false}],path:null};sources.push(source);renderSources();await saveProject();continue;}const ingested=await invoke<{path:string}>('ingest_bytes',await f.arrayBuffer(),{headers:{'x-file-name':encodeURIComponent(f.name)}});if(active!==operation)return;const source=await invoke<Source>('workspace_read_file',{path:ingested.path,job});if(active!==operation)return;sources.push(source);renderSources();await saveProject();}file.value='';status.textContent='Sources loaded. Ask a question or use a task button.';},'Reading documents and scanned pages'));
+file.addEventListener('change',()=>{if(file.files)documentIntake.addFiles(file.files);file.value='';});
 actionFiles.addEventListener('change',()=>void run(async(active)=>{organizedPaths=[];previewId='';const files=Array.from(actionFiles.files??[]);if(files.length>30)throw Error('Select at most 30 documents.');for(const f of files){if(f.size>50*1024*1024)throw Error('Select files under 50 MB.');const ingested=await invoke<{path:string}>('ingest_bytes',await f.arrayBuffer(),{headers:{'x-file-name':encodeURIComponent(f.name)}});if(active!==operation)return;organizedPaths.push(ingested.path);}status.textContent=`${organizedPaths.length} files selected. Choose Preview organization.`;}));
 
 writing=createWritingEditor(draft,autosave,text=>{status.textContent=text;});
@@ -353,7 +362,7 @@ function showView(id:string){ensureViewBuilt(id);document.body.classList.toggle(
 document.addEventListener('anf-switch-view',(e:Event)=>{const target=(e as CustomEvent<string>).detail;if(typeof target==='string'&&panels.has(target))showView(target);});
 function section(id:string,label:string,...children:Node[]){const panel=h('section',{class:'workspace-panel',id:'panel-'+id,'aria-label':label},...children);panel.hidden=id!=='chat';panels.set(id,panel);panelHost.append(panel);const nav=h('button',{text:label,'data-view':id,'data-keep-enabled':true,'aria-current':id==='chat'?'page':'false'});nav.replaceChildren(sectionIcon(id),h('span',{text:label}));nav.addEventListener('click',()=>showView(id));navigation.append(nav);}
 function lazySection(id:string,label:string,builder:(panel:HTMLElement)=>void){const panel=h('section',{class:'workspace-panel',id:'panel-'+id,'aria-label':label});panel.hidden=id!=='chat';panels.set(id,panel);panelHost.append(panel);lazyRegistry.register(id,p=>{builder(p);foldGuidance(p);});const nav=h('button',{text:label,'data-view':id,'data-keep-enabled':true,'aria-current':id==='chat'?'page':'false'});nav.replaceChildren(sectionIcon(id),h('span',{text:label}));nav.addEventListener('click',()=>showView(id));navigation.append(nav);}
-const captureDaily=async (text:string)=>{if(busy)throw Error('Busy with another task — nothing was saved. Try again when it finishes.');let failure:unknown;await run(async()=>{try{await saveProject();const entries=await invoke<Entry[]>('workspace_list_projects',{query:''}),entry=entries.find(p=>p.name===dayName());const p=entry?await invoke<Project>('workspace_load_project',{id:entry.id}):{id:'',name:dayName(),title:dayName(),draft:'',question:'',history:[],sources:[],memory:'',model:'deepseek-v4-pro-qwen3.5-9b'} as Project;p.draft=captureText(p.draft,text);const savedDaily=await invoke<Project>('workspace_save_project',{project:p,expectedRevision:p.revision});if(savedDaily.id===projectId){draft.value=savedDaily.draft;projectRevision=savedDaily.revision;lastSavedSignature=JSON.stringify(snapshot());writing?.refresh(projectId);}await refreshProjects();}catch(e){failure=e;throw e;}},'Saving quick capture');if(failure)throw failure;};
+const captureDaily=async (text:string)=>{if(busy)throw Error('Busy with another task — nothing was saved. Try again when it finishes.');let failure:unknown;await run(async()=>{try{await saveProject();const entries=await invoke<Entry[]>('workspace_list_projects',{query:''}),entry=entries.find(p=>p.name===dayName());const p=entry?await invoke<Project>('workspace_load_project',{id:entry.id}):{id:'',name:dayName(),title:dayName(),draft:'',question:'',history:[],sources:[],memory:'',model:'deepseek-v4-pro-qwen3.5-9b'} as Project;p.draft=captureText(p.draft,text);const savedDaily=await invoke<Project>('workspace_save_project',{project:p,expectedRevision:p.revision});const readBack=await invoke<Project>('workspace_load_project',{id:savedDaily.id});assertCaptureReadback(p.draft,readBack.draft);if(savedDaily.id===projectId){draft.value=savedDaily.draft;projectRevision=savedDaily.revision;lastSavedSignature=JSON.stringify(snapshot());writing?.refresh(projectId);}await refreshProjects();}catch(e){failure=e;throw e;}},'Saving quick capture');if(failure)throw failure;};
 const quickNote=quickCapture(captureDaily,()=>!busy);
 const dashboard=createDashboard({current:()=>({id:projectId,name:name.value,draft:draft.value,sources}),allowed:()=>!busy,notify:t=>status.textContent=t,
  list:()=>invoke<Entry[]>('workspace_list_projects',{query:''}),load:id=>invoke<Project>('workspace_load_project',{id}),read:source=>reader.open(source),write:()=>showView('writing'),
@@ -365,6 +374,95 @@ const newProject=button('New conversation',async()=>{await saveProject();project
 sidebar.replaceChildren(wordmark(),h('p',{class:'offline-badge',text:'● Stored on this computer'}),navigation,newProject,h('h2',{class:'history-heading',text:'Conversations'}),searchHistory,button('Refresh history',async()=>{await refreshProjects();status.textContent='History refreshed. Open a conversation to see its latest saved version.';}),historyItems,relatedSection);
 attachNavRail(sidebar,shell);
 const attach=h('button',{text:'Attach documents',type:'button'});attach.addEventListener('click',()=>file.click());
+// Drag-and-drop / picker intake: PDF and PNG/JPG keep the native reader
+// (OCR for scanned pages/images); every other approved format parses
+// locally in the page with a truthful receipt. Either way the text stays
+// on this device until a question is sent to a provider the user chose.
+const documentIntake=mountDocumentIntake({
+  captureFence:()=>{const generation=projectGeneration;return()=>generation===projectGeneration;},
+  parseFile:async(f,progress)=>{
+    const ext=documentExt(f.name);
+    const cap=['m4b','mp3','m4a','ogg','opus','wav','flac'].includes(ext)?200*1024*1024:50*1024*1024;
+    if(f.size>cap)throw Error('Choose files under '+(cap/1024/1024)+' MB.');
+    const bytes=new Uint8Array(await f.arrayBuffer());
+    if(ext==='zim'){
+      progress('Reading archive locally…');
+      const zim=createZimReader();const meta=await zim.openArchive(bytes);
+      let articleText='',articleTitle=f.name;
+      if(meta.mainPageUrl){try{const art=await zim.readArticle(meta.mainPageUrl);articleText=extractZimArticleText(art);articleTitle=art.title||f.name;}catch{}}
+      if(!articleText){const titles=await zim.searchTitles('',5);if(titles.length){try{const art=await zim.readArticle(titles[0].url);articleText=extractZimArticleText(art);articleTitle=art.title||titles[0].title;}catch{}}}
+      if(!articleText){
+        // Index fallback (restored): an archive with no readable main
+        // article still yields its title index as a source.
+        const titles=await zim.searchTitles('',15);
+        articleText='OpenZIM Knowledge Archive: '+f.name+'\nTotal Articles: '+meta.articleCount+'\n\nIndex:\n'+titles.map(t=>'- '+t.title+' ('+t.url+')').join('\n');
+      }
+      return{format:'ZIM',fileName:f.name,byteSize:f.size,contentHash:parsedHash(bytes,articleText),title:articleTitle,authors:[],chapters:[{title:articleTitle,text:articleText}],text:articleText,chars:articleText.length} as ParsedDocument;
+    }
+    if(['pdf','png','jpg','jpeg'].includes(ext)){
+      progress(ext==='pdf'?'Reading PDF locally (OCR for scanned pages)…':'Reading image locally (OCR)…');
+      const nativeJob=await invoke<number>('workspace_begin');
+      const ingested=await invoke<{path:string}>('ingest_bytes',bytes.buffer as ArrayBuffer,{headers:{'x-file-name':encodeURIComponent(f.name)}});
+      const source=await invoke<Source>('workspace_read_file',{path:ingested.path,job:nativeJob});
+      const meta=ext==='pdf'?pdfMetadata(bytes):{title:'',authors:[] as string[],pageCount:0};
+      const doc:ParsedDocument={format:ext.toUpperCase() as ParsedDocument['format'],fileName:f.name,byteSize:f.size,contentHash:parsedHash(bytes,source.text),
+        title:source.title||meta.title||f.name.replace(/\.[^.]+$/,''),authors:source.authors?.length?source.authors:meta.authors,
+        pageCount:source.pages.length||meta.pageCount||undefined,
+        chapters:source.pages.length?source.pages.map(pg=>({title:'Page '+pg.number,text:pg.text})):[{title:'Main',text:source.text}],
+        text:source.text,chars:source.text.length,
+        ...(ext==='pdf'?{}:{kind:'image' as const,note:'OCR text read locally'})};
+      (doc as ParsedDocument&{nativeSource?:Source}).nativeSource={...source,hash:doc.contentHash,title:doc.title,authors:doc.authors};
+      return doc;
+    }
+    return parseDocument(f.name,bytes,progress);
+  },
+  acceptDocument:async(doc,_file,fenceOk)=>{
+    if(!fenceOk())throw Error('The project changed while reading. Press Retry to add it to the current project.');
+    if(sources.length>=4)throw Error('Keep at most four sources in one project. Remove one, then Retry.');
+    const native=(doc as ParsedDocument&{nativeSource?:Source}).nativeSource;
+    const source=native??{name:doc.fileName,title:doc.title,authors:doc.authors,chapters:doc.chapters.map(c=>c.title),hash:doc.contentHash,
+      text:doc.text,pages:doc.format==='PDF'?doc.chapters.map((c,i)=>({number:i+1,text:c.text,ocr:false})):[],path:null};
+    sources.push(source);
+    try{
+      renderSources();await saveProject();
+    }catch(err){
+      // Roll back so Retry re-accepts instead of reporting a duplicate.
+      const at=sources.indexOf(source);if(at>=0)sources.splice(at,1);
+      renderSources();throw err;
+    }
+    status.textContent='Added to your library. Ask a question, summarize, read aloud, or open the reader.';
+    return async()=>{
+      const at=sources.indexOf(source);if(at>=0)sources.splice(at,1);
+      renderSources();await saveProject();
+    };
+  },
+  knownHashes:()=>new Set(sources.map(s=>s.hash).filter((x):x is string=>!!x)),
+  actionsFor:(doc,file)=>[
+    {label:'Ask about this',run:()=>{question.value='About “'+doc.title+'”: ';contextScope.value='loaded';updateQuestionCount();showView('chat');question.focus();status.textContent='Question prepared. It stays local until you choose Ask.';}},
+    {label:'Summarize',run:()=>{question.value='Summarize “'+doc.title+'”. List main points and cite sources. Say that this covers selected excerpts.';contextScope.value='loaded';updateQuestionCount();showView('chat');status.textContent='Summary prepared. Choose Ask local AI when ready — nothing has been sent.';}},
+    ...(doc.kind==='audio'&&file?[{label:'Transcribe locally',run:()=>{
+      status.textContent='Transcribing with the local engine on this device…';
+      void (async()=>{
+        try{
+          const {transcribeAudio,transcriptionToMarkdownNote}=await import('./transcription');
+          const result=await transcribeAudio({audio:file,filename:file.name});
+          if(!result.text)throw Error('No speech detected in this audio.');
+          await captureDaily('\n\n'+transcriptionToMarkdownNote(result,doc.title));
+          status.textContent='Transcript saved as a note in today’s project.';
+        }catch(err){
+          status.textContent='Local transcription did not run ('+String(err).replace(/^Error:\s*/,'')
+            +'). The receipt above is metadata and chapters only; nothing was uploaded.';
+        }
+      })();
+    }}]:[]),
+    {label:'Read aloud',run:()=>{readAloudDraft({text:doc.text.slice(0,200000),voiceIndex:speechVoice.value,synth:('speechSynthesis'in window)?window.speechSynthesis:null,onStatus:m=>{status.textContent=m;}});}},
+    {label:'Save as note',run:()=>{void captureDaily('\n\n# '+doc.title+(doc.authors.length?' — '+doc.authors.join(', '):'')+'\n\n'+doc.text.slice(0,60000)).then(()=>{status.textContent='Saved as a note in today’s project.';}).catch(e=>{status.textContent=String(e).replace(/^Error:\s*/,'');});}},
+    {label:'Open reader',run:()=>{const source=sources.find(s=>s.hash===doc.contentHash);if(source)reader.open(source);else status.textContent='Open it from the library list below.';}},
+  ],
+  notify:message=>{status.textContent=message;},
+});
+installWindowDropGuard(files=>{showView('documents');documentIntake.addFiles(files);});
+
 section('chat','Chat',workflowButtons(()=>({sources,draft:draft.value}),(text,scope)=>{question.value=text;contextScope.value=scope;updateQuestionCount();autosave();},text=>status.textContent=text,()=>!busy),h('div',{class:'section-heading'},h('h2',{text:'Chat'}),h('p',{class:'hint',text:'Ask, explore your documents, or start a draft. This workspace runs on your computer.'})),conversation,h('div',{class:'quick-tasks'},button('Summarize PDF',a=>task(a,'Summarize the loaded document excerpts. List main points and cite sources. Say that this covers selected excerpts.',1)),button('Write a letter',a=>task(a,`Write a clear letter about: ${question.value.trim()||'my request'}. Use placeholders for unknown names or dates.`)),button('Compare documents',a=>task(a,'Compare the loaded documents. Cite evidence from each and identify gaps.',2))),followupHost,h('div',{class:'composer'},contextScope,question,questionCount,replyLength,h('p',{class:'hint',text:'Questions: up to 10,000 UTF-8 bytes. Long responses aim for 1,700 words; actual length varies. Long mode uses more memory and can take several minutes. Continue appends the next part to your draft.'}),h('div',{class:'row'},attach,button('Ask local AI',ask,'Thinking locally'),button('Continue to next part',async a=>{if(!history.length)throw Error('Start a conversation first.');question.value='Continue the previous answer with the next part. Pick up from its ending without repeating earlier material.';await ask(a,true);},'Continuing locally'),button('Export chat',async()=>{if(!history.length)throw Error('Start a conversation first.');const {serializeChatToMarkdown}=await import('./chat-export');const md=serializeChatToMarkdown(name.value||'Conversation',history,sources);const blob=new Blob([md],{type:'text/markdown;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`${(name.value.trim()||'Conversation').replace(/[\\/:*?"<>|]/g,'_')}-notes.md`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);status.textContent='Exported conversation as Markdown note.';}))),h('p',{class:'hint',text:'Ctrl+Enter to send · Sources and citations appear below each answer.'}),evidenceList);
 let nativeMusic:Awaited<ReturnType<typeof attachDesktopSpotube>>;
 let audioStudio:ReturnType<typeof createAudioStudio>;
@@ -437,6 +535,10 @@ const jarvisActionContext: JarvisActionContext = {
     clearQueue:()=>musicHub.clearQueue(),
     setPlaybackSpeed:(change)=>musicHub.setPlaybackSpeed(change),
     playLikedMix: () => musicHub.playLikedMix(),
+    setCurrentTrackLiked:(liked)=>musicHub.setCurrentTrackLiked(liked),
+    getLikedCount:()=>musicHub.getLikedCount(),
+    setCurrentTrackHidden:(hidden,days)=>musicHub.setCurrentTrackHidden(hidden,days),
+    getHiddenCount:()=>musicHub.getHiddenCount(),
     getPreviousTrack: () => musicHub.getPreviousTrack(),
 
 
@@ -721,7 +823,7 @@ void listen<{ title: string; message: string }>('kevo://reminder-alert', (event)
   }
 });
 lazySection('jarvis','Kevo',panel=>{panel.append(getJarvisCommandDesk().root);});
-section('documents','Documents',h('h2',{text:'Your source material'}),h('p',{class:'hint',text:'Add PDFs, EPUB books, Word documents, text, or images. Up to four sources. PDFs support 600 pages, 50 MB per file, and 2 MB of extracted text. Saved web pages keep the article and leave out menus, banners, and footers. Answers use selected excerpts; scanned text may contain OCR errors.'}),file,webResearch,h('div',{class:'row'},url,button('Read webpage',async active=>{await addWebSource(url.value,active);})),opds.root,libraryControls(sourceList),sourceList);
+section('documents','Documents',h('h2',{text:'Your source material'}),h('p',{class:'hint',text:'Drop or add books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives of documents, audio (M4B, MP3, M4A, OGG, OPUS, WAV, FLAC) and images (JPG, PNG, WebP). Up to four sources, read locally — nothing is uploaded. DRM-protected books are refused honestly. PDFs support 600 pages, 50 MB per file (200 MB audio), and 2 MB of extracted text. Answers use selected excerpts; scanned text may contain OCR errors. DjVu reads only a plain text layer — compressed-text DjVu gets a metadata-only receipt.'}),documentIntake.root,file,webResearch,h('div',{class:'row'},url,button('Read webpage',async active=>{await addWebSource(url.value,active);})),opds.root,libraryControls(sourceList),sourceList);
 section('writing','Writing',h('h2',{text:'Writing'}),title,writing.root,h('div',{class:'row'},button('Improve clarity and flow',a=>task(a,'Edit the current draft for clarity and natural flow. Preserve facts, meaning, and the writer’s voice.')),button('Review writing style',a=>task(a,'Review the current draft. Identify vague, repetitive, impersonal, or unsupported language. Suggest specific improvements.'))),h('p',{class:'hint',text:'For long drafts, select a section of up to about 500 words. Suggestions never replace your draft until you accept them.'}),h('div',{class:'export-tools'},exportFormat,button('Export writing',async()=>{if(!draft.value.trim()){status.textContent='Write or generate text first.';return;}if(exportFormat.value==='pdf'){printDraftPdf();return;}if(exportFormat.value==='article-html'){const {parseFrontmatter,exportArticleHtml}=await import('./article-publishing');const {metadata,body}=parseFrontmatter(draft.value);if(!metadata.title||metadata.title==='Untitled Draft')metadata.title=title.value||'Untitled Draft';const html=exportArticleHtml({id:projectId||'draft',metadata,markdown:body,updatedAt:Date.now()});status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:(metadata.title||title.value)+'-article',text:html,format:'html'})}`;return;}if(exportFormat.value==='article-rss'){const {parseFrontmatter,exportArticleRss}=await import('./article-publishing');const {metadata,body}=parseFrontmatter(draft.value);if(!metadata.title||metadata.title==='Untitled Draft')metadata.title=title.value||'Untitled Draft';const rss=exportArticleRss({title:name.value||'My Publication',link:'https://localhost/publications',description:'Published from AnF Workspace',author:metadata.author},[{id:projectId||'draft',metadata,markdown:body,updatedAt:Date.now()}]);status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:(name.value||'publication')+'-feed',text:rss,format:'xml'})}`;return;}status.textContent=`Saved: ${await invoke<string>('workspace_save',{title:title.value,text:draft.value,format:exportFormat.value})}`;}),button('Open saved documents',async()=>{await invoke('workspace_launch',{app:'documents'});})),h('details',{},h('summary',{text:'Read this draft aloud'}),speechVoice,button('Read aloud',async()=>readAloud()),button('Stop reading',async()=>stopReading())));
 function getAudioStudio():ReturnType<typeof createAudioStudio>{
   if(!audioStudio){
@@ -730,6 +832,7 @@ function getAudioStudio():ReturnType<typeof createAudioStudio>{
   return audioStudio;
 }
 void attachDesktopSpotube(musicHub.root,()=>{musicHub.suspend();audioStudio?.stop();audioStudio?.hideDock();},text=>{status.textContent=text;},()=>showView('music')).then(player=>{nativeMusic=player;}).catch(e=>{status.textContent=String(e);});
+lazySection('workflow','Workflow Path',panel=>{panel.append(createWorkflowPathPanel(text=>{status.textContent=text;}).root);});
 section('music','Music Hub',musicHub.root);
 lazySection('audio','Audio Studio',panel=>{panel.append(getAudioStudio().root);});
 
@@ -999,6 +1102,15 @@ navigation.querySelector('[data-view=home]')?.before(navSection('Workspace'));
 navigation.querySelector('[data-view=music]')?.before(navSection('Studio'));
 navigation.querySelector('[data-view=settings]')?.before(navSection('System'));
 const firstRunSetup=createFirstRunSetup({onReady:()=>{readyConfirmed=true;void diagnostics();}});
+const talkSetup=createTalkSetup({checkBrain:async()=>{const d=await invoke<{runtime:boolean;model:boolean}>('workspace_diagnostics');return d.runtime&&d.model?{ok:true,detail:'Offline brain and runtime are present on this machine. No account or key needed.'}:{ok:false,detail:!d.model?'The offline brain is not downloaded yet — use the setup card above, then check again.':'The offline runtime is missing — open Settings \u2192 Check installation, then check again.'};},listProjects:async()=>(await invoke<Entry[]>('workspace_list_projects')).map(e=>e.name)});
+// Talk setup lives on Home, not in the shell flow: an always-visible card
+// above every view stole height from Music and pushed its native bounds
+// over the activity bar (spotube-bounds gate). It prepends before the
+// dashboard so it is not buried below it; a missing home panel fails
+// loud instead of silently dropping the card.
+const homePanel=panels.get('home');
+if(!homePanel)throw new Error('Talk setup: home panel missing — card not placed');
+homePanel.prepend(talkSetup.root);
 main.replaceChildren(h('header',{class:'workspace-header anf-topbar'},viewTitle,h('div',{class:'project-title'},name,saved),h('div',{class:'topbar-center'},searchPill,kevoPill),quickNoteButton),firstRunSetup.root,panelHost,h('footer',{class:'activity-bar'},h('div',{},status,progress,saveAlert.root,replyDraft.bar),cancel));
 window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){const active=document.activeElement as HTMLElement|null;if(!active?.closest('input,textarea,select')&&!active?.isContentEditable){event.preventDefault();void studio.open();return;}}if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();if(!busy)void run(ask,'Thinking locally');}if(event.ctrlKey&&event.key.toLowerCase()==='s'){event.preventDefault();if(!busy)void saveProject().catch(()=>{});}if(event.ctrlKey&&event.key.toLowerCase()==='f'){event.preventDefault();searchHistory.focus();}
   if((event.key==='?'&&!((event.target as HTMLElement)?.closest('input,textarea,select')||(event.target as HTMLElement)?.isContentEditable))||(event.ctrlKey&&event.key==='/')){
@@ -1007,6 +1119,7 @@ window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.c
   }});
 
 foldGuidance(panelHost);showView('home');
+void restoreTheme().then(()=>restoreFont()); // marketplace theme + font compose; font last
 startDesktopUpdatePopup(root); // launch + 6-hourly check; silent offline, never blocks use
 startStuckSignal(root); // on-device stuck counters; asks once, never sends anything
 renderSources();setBusy(true);cancel.disabled=true;

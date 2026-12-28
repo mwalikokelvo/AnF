@@ -28,6 +28,8 @@ public class MainActivity extends Activity {
   private void brainResult(String id,String json,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainResult && window.anfBrainResult("+JSONObject.quote(id)+","+JSONObject.quote(json)+","+JSONObject.quote(error)+")",null);});}
   private void brainProgress(String id,String json){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainProgress && window.anfBrainProgress("+JSONObject.quote(id)+","+JSONObject.quote(json)+")",null);});}
   private void brainToken(String id,String text){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainToken && window.anfBrainToken("+JSONObject.quote(id)+","+JSONObject.quote(text)+")",null);});}
+  private void updateDownloadResult(String id,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateDownloadResult && window.anfUpdateDownloadResult("+JSONObject.quote(id)+","+JSONObject.quote(error)+")",null);});}
+  private void updateProgress(String phase,long done,long total){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateProgress && window.anfUpdateProgress("+JSONObject.quote(phase)+","+done+","+total+")",null);});}
   private void addonResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfAddonResult && window.anfAddonResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
   private void mediaResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouMediaResult && window.coucouMediaResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
   private final java.util.concurrent.ExecutorService vaultWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -84,7 +86,7 @@ public class MainActivity extends Activity {
         String path=u.getPath();if(path==null||path.contains("..")||path.contains("\\"))return blocked();
         if(path.startsWith("/podcast-file/")){String name=path.substring("/podcast-file/".length());if(!name.matches("[0-9]{1,16}\\.mp3"))return blocked();java.io.File file=new java.io.File(new java.io.File(getCacheDir(),"podcasts"),name);if(!file.isFile())return blocked();try{return new WebResourceResponse("audio/mpeg","",new java.io.FileInputStream(file));}catch(IOException e){return blocked();}}
         if(path.equals("/"))path="/index.html";
-        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".html")?"text/html":"application/octet-stream";
+        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".woff2")?"font/woff2":path.endsWith(".html")?"text/html":"application/octet-stream";
         try{return new WebResourceResponse(mime,"UTF-8",getAssets().open("web"+path));}catch(IOException e){return blocked();}
       }
     });
@@ -121,7 +123,81 @@ public class MainActivity extends Activity {
     if(!quickReady||pendingCapture==null||closing)return;
     Intent intent=pendingCapture;pendingCapture=null;String action=intent.getAction();
     if("com.coucou.QUICK_NOTE".equals(action))web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture()",null);
-    else if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(intent.getType())){String shared=intent.getStringExtra(Intent.EXTRA_TEXT);if(shared!=null)web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture("+JSONObject.quote(shared.substring(0,Math.min(shared.length(),10000)))+")",null);}
+    else if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(intent.getType())&&intent.getParcelableExtra(Intent.EXTRA_STREAM)==null){String shared=intent.getStringExtra(Intent.EXTRA_TEXT);if(shared!=null)web.evaluateJavascript("window.coucouQuickCapture && window.coucouQuickCapture("+JSONObject.quote(shared.substring(0,Math.min(shared.length(),10000)))+")",null);}
+    else if(Intent.ACTION_SEND_MULTIPLE.equals(action)){
+      java.util.ArrayList<Uri> uris=intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+      if(uris!=null)for(Uri uri:uris)if(uri!=null)deliverSharedDocument(uri,intent.getType());
+    }
+    else if(Intent.ACTION_SEND.equals(action)||Intent.ACTION_VIEW.equals(action)){
+      Uri uri=Intent.ACTION_VIEW.equals(action)?intent.getData():(Uri)intent.getParcelableExtra(Intent.EXTRA_STREAM);
+      if(uri!=null)deliverSharedDocument(uri,intent.getType());
+    }
+  }
+  // Shared/opened document: read it here (20 MB cap for the base64 bridge),
+  // hand name + bytes to the page, which parses it locally. The content
+  // URI grant is used only for this read.
+  // Extension for a shared file whose display name has none, from the
+  // intent/resolver MIME type (file managers often serve books as
+  // octet-stream or text/xml with extensionless names).
+  private String extensionForMime(String mime){
+    if(mime==null)return "";
+    switch(mime.toLowerCase(Locale.ROOT)){
+      case "application/pdf":return ".pdf";
+      case "application/epub+zip":return ".epub";
+      case "application/x-mobipocket-ebook":return ".mobi";
+      case "application/vnd.amazon.ebook":return ".azw3";
+      case "application/rtf":case "text/rtf":return ".rtf";
+      case "application/x-fictionbook+xml":case "text/xml":case "application/xml":return ".fb2";
+      case "text/plain":return ".txt";
+      case "text/markdown":return ".md";
+      case "text/html":return ".html";
+      case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":return ".docx";
+      case "application/vnd.oasis.opendocument.text":return ".odt";
+      case "application/vnd.comicbook+zip":return ".cbz";
+      case "image/vnd.djvu":return ".djvu";
+      case "application/zip":return ".zip";
+      case "audio/mp4":return ".m4a";
+      case "audio/mpeg":return ".mp3";
+      case "audio/ogg":return ".ogg";
+      case "audio/opus":return ".opus";
+      case "audio/wav":case "audio/x-wav":return ".wav";
+      case "audio/flac":return ".flac";
+      case "image/jpeg":return ".jpg";
+      case "image/png":return ".png";
+      case "image/webp":return ".webp";
+      default:return "";
+    }
+  }
+  private void deliverSharedDocument(Uri uri,String intentMime){
+    vaultWorker.execute(()->{
+      try{
+        String name="document";
+        try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+          if(cursor!=null&&cursor.moveToFirst()){String found=cursor.getString(0);if(found!=null&&!found.isEmpty())name=found;}
+        }catch(Exception ignored){}
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(InputStream in=getContentResolver().openInputStream(uri)){
+          if(in==null)throw new IOException("unreadable");
+          byte[] buffer=new byte[65536];int read;
+          while((read=in.read(buffer))!=-1){out.write(buffer,0,read);if(out.size()>20*1024*1024)throw new IOException("too large");}
+        }
+        String base64=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+        String safeName=name;
+        if(!safeName.contains(".")){
+          String mime=intentMime;
+          try{String resolved=getContentResolver().getType(uri);if(resolved!=null)mime=resolved;}catch(Exception ignored){}
+          safeName=safeName+extensionForMime(mime);
+        }
+        final String deliverName=safeName;
+        runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouSharedDocument && window.coucouSharedDocument("+JSONObject.quote(deliverName)+","+JSONObject.quote(base64)+")",null);});
+      }catch(Exception e){
+        if(e instanceof IOException&&"too large".equals(e.getMessage())){
+          notice("That shared file is over the 20 MB share limit. Open AnF and choose it from Documents instead (up to 50 MB, 200 MB for audio).");
+        }else{
+          notice("That shared document could not be read here. Open AnF and choose it from Documents instead.");
+        }
+      }
+    });
   }
   private static boolean isLocalOrigin(Uri u){
     return "https".equals(u.getScheme())&&("coucou.local".equals(u.getEncodedAuthority())||"coucou.local:443".equals(u.getEncodedAuthority()));
@@ -278,11 +354,49 @@ public class MainActivity extends Activity {
         runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateResult && window.anfUpdateResult("+JSONObject.quote(id)+","+JSONObject.quote(result)+")",null);});
       },"anf-update-check").start();
     }
-    @JavascriptInterface public void openUpdate(String url){
-      // Auto-update popup: only this project's exact contract APK address may
-      // be opened, and the version in the path must be the version in the name.
-      if(url==null||!url.matches("https://github\\.com/mwalikokelvo/AnF/releases/download/v([0-9]+\\.[0-9]+\\.[0-9]+)/AnF-Android-\\1\\.apk"))return;
-      runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to download the update.");}});
+    // In-app update download (Dec 28, 2026): one tap downloads the exact
+    // contract APK inside AnF with progress/Pause/Resume and SHA-256
+    // verification; Android's installer is the operating system's step.
+    private final java.util.concurrent.atomic.AtomicBoolean updateDownloading=new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicBoolean updateCancel=new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile java.io.File verifiedUpdate;
+    @JavascriptInterface public void downloadUpdate(String id,String url,String size,String digest){
+      if(id==null||!id.matches("[0-9]{1,12}"))return;
+      long bytes;try{bytes=Long.parseLong(size);}catch(Exception e){bytes=0;}
+      if(!UpdateDownloader.validRequest(url,bytes,digest)){updateDownloadResult(id,"That update file is not on the release contract, so nothing was downloaded.");return;}
+      if(!updateDownloading.compareAndSet(false,true)){updateDownloadResult(id,"An update download is already running.");return;}
+      updateCancel.set(false);
+      long total=bytes;
+      new Thread(()->{
+        String error="";
+        try{
+          java.io.File dir=new java.io.File(getCacheDir(),"updates");
+          verifiedUpdate=UpdateDownloader.download(dir,url,total,digest,updateCancel,
+            (phase,done,all)->updateProgress(phase,done,all));
+        }catch(Exception e){error=e.getMessage()==null?"The update download failed. Tap Resume to try again.":e.getMessage();}
+        finally{updateDownloading.set(false);}
+        updateDownloadResult(id,error);
+      },"anf-update-download").start();
+    }
+    @JavascriptInterface public void cancelUpdateDownload(){updateCancel.set(true);}
+    /** Hand the verified APK to Android's installer. Returns installer|settings|missing. */
+    @JavascriptInterface public String installUpdate(){
+      // Only the file verified in this session may be handed to the
+      // installer; after a restart, Update now re-verifies instantly.
+      java.io.File file=verifiedUpdate;
+      if(file==null||!file.isFile())return "missing";
+      final java.io.File apk=file;
+      if(!getPackageManager().canRequestPackageInstalls()){
+        runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){notice("Allow AnF to install updates in Android Settings, then tap Install update again.");}});
+        return "settings";
+      }
+      runOnUiThread(()->{try{
+        Uri uri=Uri.parse("content://"+ApkProvider.AUTHORITY+"/updates/"+apk.getName());
+        Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+      }catch(Exception e){notice("Android's installer could not open. The verified update is kept in AnF.");}});
+      return "installer";
     }
     @JavascriptInterface public void openSpotify(){runOnUiThread(()->{
       try{
