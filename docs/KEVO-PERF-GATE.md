@@ -1,8 +1,8 @@
-# Kevo perf/TTFS gate — report-only split and prompt-cache debt
+# Kevo perf/TTFS gate — blocking again, and the prompt-cache debt
 
-Dec 29, 2026 decision. This page is the record for why the Linux perf
-suite no longer blocks the Linux build, what target it still measures
-against, and what has to happen before it blocks again.
+Dec 29, 2026. This page is the record for why the Linux perf suite
+spent part of Dec 29 report-only, what target it measures against, and
+the streak that restored it to blocking the same day.
 
 ## The target (unchanged)
 
@@ -25,7 +25,7 @@ against, and what has to happen before it blocks again.
   does not warm each case's tool set before measuring it — that would
   exclude the production cost being measured.
 
-## Why it is report-only
+## Why it was report-only (Dec 29, restored same day)
 
 The gate had never passed against the production prompt shape: per-query
 tool pruning changed the tool set almost every turn, the chat template
@@ -35,19 +35,19 @@ ended inside the tool list and hundreds of schema tokens re-prefilled at
 red for a main-carried architecture debt unrelated to the change under
 test, which hid real build signals behind a known failure.
 
-The split (`.github/workflows/linux.yml`):
+The split (`.github/workflows/linux.yml`, since restored -- see the
+streak record below):
 
-- `build` keeps the phrase-routing gate **blocking**, plus tests and
-  pack, so Linux build/pack can go green on its own merits.
-- `perf-report-only` ("Linux perf TTFS (REPORT-ONLY - 10s CI target,
-  does not block)") runs the perf suite on the same pinned model and
-  publishes every number: a `TTFS case=... ttfs_ms=... limit_ms=...
+- `build` kept the phrase-routing gate **blocking**, plus tests and
+  pack, so Linux build/pack could go green on its own merits.
+- `perf-report-only` ran the perf suite on the same pinned model and
+  published every number: a `TTFS case=... ttfs_ms=... limit_ms=...
   PASS/FAIL` line per case in the log, the job summary, and the
-  `Linux-perf-TTFS-report-only` artifact, plus a warning annotation on a
-  miss. A miss is a visible FAIL against the target, never a hidden pass;
-  the job simply does not block build/pack/publish.
-- `windows/scripts/kevo-ci-gate.mjs` takes `phrase|perf|all`; it still
-  exits non-zero on any failure in every mode. Report-only is a
+  artifact, plus a warning annotation on a miss. A miss was a visible
+  FAIL against the target, never a hidden pass; the job simply did not
+  block build/pack/publish.
+- `windows/scripts/kevo-ci-gate.mjs` takes `phrase|perf|all`; it exits
+  non-zero on any failure in every mode. Report-only was a
   workflow-level decision, not a silent pass in the script.
 
 ## Prompt-cache fix slice landed with the split
@@ -135,10 +135,9 @@ capital/Alice/ice passed at ~3–6 s once their set was cached).
   with it, and the gate additions are pinned as described. The
   exported core tool names are frozen against stray mutation.
 - The 5 s product / 10 s CI limits, the score floor, and the recall
-  benchmark were not weakened. This job stays report-only: the
-  restore-to-blocking criterion below (three consecutive passes) is
-  **not** met, and the numbers this slice produces are whatever the
-  report-only runs publish — improvement is measured, not claimed here.
+  benchmark were not weakened. The streak this slice produced met the
+  restore-to-blocking criterion below the same day; the numbers are in
+  the streak record, measured, not claimed.
 
 ## Remaining debt (honest)
 
@@ -151,7 +150,7 @@ capital/Alice/ice passed at ~3–6 s once their set was cached).
   costs an extra generation; a hallucinated answer accepts with no
   retry. Model behaviour on the core-only block (does it say the
   canonical refusal instead of answering?) is proven only by the
-  report-only runs and device use, both still owed. Remaining
+  perf runs and device use, both still owed. Remaining
   gate-class debt, honestly: general-knowledge questions that could
   use a lookup tool ("who was Marie Curie"), bare statements that
   could be facts to remember ("my gate code is 1234"), and non-English
@@ -163,18 +162,43 @@ capital/Alice/ice passed at ~3–6 s once their set was cached).
 - Device TTFS (routine 4B, Vulkan where available) is UNVERIFIED; CI
   measures the 9B escalation model on CPU.
 
-## Restore-to-blocking criterion
+## Restore-to-blocking: criterion and streak record
 
-Move the perf suite back into the Linux `build` job as a blocking gate
-(and delete the report-only label) when the report-only job passes the
-unchanged target — every case within its CI limit — on **three
-consecutive completed perf jobs**. Counting ruling (Dec 29): a pass is
-a completed `perf-report-only` job with every case PASS; a cancelled
-workflow run (e.g. concurrency cancellation) counts neither way -- it
-is not a pass and it does not reset the streak; a completed job with
-any case FAIL resets it. The Linux workflow does not run on main push
-(tags/dispatch/PR paths only), so further passes come from PR runs or
-a manual dispatch, not from an automatic next-main run. Restoring is
-a separate reviewed change; it is not done in the fix-forward PR.
-Until then, every run's numbers stay published and the FAIL stays
-visible.
+Criterion (Dec 29): move the perf suite back into the Linux `build`
+job as a blocking gate (and delete the report-only label) when the
+report-only job passes the unchanged target -- every case within its
+CI limit -- on **three consecutive completed perf jobs**. Counting
+ruling: a pass is a completed perf job with every case PASS; a
+cancelled workflow run (e.g. concurrency cancellation) counts neither
+way; a completed job with any case FAIL resets the streak. The Linux
+workflow does not run on main push (tags/dispatch/PR paths only).
+
+Streak as extracted from job logs/artifacts, Dec 29, 2026 (all 14
+cases PASS in each; conversational cases capital/renewable/Alice/
+sheep/ice/turn-2 ms vs the 10,000 ms CI limit):
+
+1. PR #657 head afd02c69, run 52606114309: 5668/6529/4423/4344/6388/4522
+2. PR #658 head 7274a610, run 52616219117: 5090/6014/3331/3897/7093/2965
+   (the run failed on a typecheck in another job; the perf job itself
+   completed all-PASS, which is what the criterion counts)
+3. PR #658 head 97ddf540, run 52619181045: 3812/5974/4786/5023/6492/5276
+4. PR #658 head 964675ee, run 52624853211: 3711/5727/4154/4805/4734/5145
+5. PR #658 head 57d83487, run 52630579767: 5252/4426/3121/3638/5433/2724
+6. Main f548014a manual dispatch, run 52638821791:
+   4394/4014/3475/3407/5420/3703
+
+Six consecutive completed all-PASS perf jobs -- criterion met with
+margin. Cancelled runs before the streak (f67bf990, 26cca751) counted
+neither way; the last completed job with FAIL cases was #590 head
+ee53fa99 (renewable/sheep/turn-2 at 26-55 s) before the two-tier gate.
+
+Restored in this change: the perf suite runs as its own **blocking**
+step in the Linux `build` job (own gate invocation, fresh
+llama-server, so measurement semantics match the report-only job --
+phrase+perf in one `all` invocation would warm the prompt cache and
+flatter TTFS), numbers still published in summary/log/artifact, and
+the report-only job and label are deleted. A pin test
+(`windows/tests/perf-gate-blocking.test.ts`) fails if the report-only
+label or an exit-0 swallow returns to the workflow. If the gate goes
+red again it blocks and gets root-caused; the limit is not weakened
+to restore green. Device TTFS remains UNVERIFIED.

@@ -370,7 +370,7 @@ struct LaunchPlan {
 /// shared tool schemas to new prompt positions every turn, so prefix
 /// matching alone re-prefills them; 32 tokens is about one compact schema.
 /// A hybrid/recurrent model may be unable to shift and ignore the flag --
-/// efficacy is measured by the report-only perf job, not assumed. The CI
+/// efficacy is measured by the blocking perf gate, not assumed. The CI
 /// gate passes the same flag (kevo-ci-gate.mjs). If an older bundled
 /// runtime rejects it, the legacy-args launch attempt still starts.
 const CACHE_REUSE_MIN_CHUNK: &str = "32";

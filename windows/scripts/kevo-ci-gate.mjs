@@ -4,11 +4,11 @@
 // Fails below 95%.
 //
 // Usage: node scripts/kevo-ci-gate.mjs [phrase|perf|all]  (default: all)
-// The Linux workflow runs `phrase` BLOCKING in its build job and `perf` in a
-// clearly labelled REPORT-ONLY job (Dec 29, 2026; 5 s product / 10 s CI TTFS
-// target unchanged, numbers published every run). This script itself still
-// exits non-zero on any suite failure in every mode; report-only is a
-// workflow-level decision, never a silent pass here. See
+// The Linux workflow runs `phrase` and `perf` BLOCKING in its build job,
+// each as its own invocation so perf measures against a fresh llama-server
+// (restored Dec 29, 2026 after the report-only streak passed; 5 s product /
+// 10 s CI TTFS target unchanged, numbers published every run). This script
+// exits non-zero on any suite failure in every mode. See
 // docs/KEVO-PERF-GATE.md.
 
 import { spawn } from 'node:child_process';
@@ -162,7 +162,7 @@ async function main() {
     console.error(`::error::unknown gate mode "${mode}" (expected phrase, perf or all)`);
     process.exit(2);
   }
-  console.log(`gate mode: ${mode}${mode === 'perf' ? ' (REPORT-ONLY in CI; target unchanged, exit code still reports the miss)' : ''}`);
+  console.log(`gate mode: ${mode}`);
   const allGateTests = [
     { id: 'phrase', name: 'phrase list gate', entry: path.join(testsDir, 'kevo-phrases.test.ts'), out: path.join(testsDir, '.kevo-phrases-gate.mjs') },
     { id: 'perf', name: 'performance & reasoning evaluation suite', entry: path.join(testsDir, 'kevo-performance.test.ts'), out: path.join(testsDir, '.kevo-perf-gate.mjs') },
