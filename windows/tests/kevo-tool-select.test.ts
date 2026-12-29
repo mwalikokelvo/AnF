@@ -1091,9 +1091,12 @@ describe('Kevo tool-schema pruning', () => {
   });
 
   it('general why/explain questions do not select define_word', () => {
-    const sel = selectKevoTools('Why does ice float on water? Explain it simply.');
-    assert.ok(!sel.names.includes('define_word'),
-      `ice query must not select define_word (got ${sel.names.join(',')})`);
+    for (const q of ['Why does ice float on water? Explain it simply.',
+      'Why does ice float on water? Explain the molecular structure difference.']) {
+      const sel = selectKevoTools(q);
+      assert.ok(!sel.names.includes('define_word'),
+        `ice query must not select define_word (got ${sel.names.join(',')})`);
+    }
     assert.ok(selectKevoTools('what does serendipity mean').names.includes('define_word'));
   });
 
