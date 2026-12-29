@@ -1256,6 +1256,7 @@ describe('Kevo tool-schema pruning', () => {
       { role: 'assistant', text: 'Sunny.' },
     ]), 'action');
     assert.equal(kevoIntentTier('What did I ask you to remind me about?'), 'action');
+    assert.equal(kevoIntentTier('What is 37 + 48?'), 'action');
   });
 
   it('intent gate: conversational perf cases send the identical core-only block', () => {

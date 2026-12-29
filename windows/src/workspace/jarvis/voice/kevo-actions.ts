@@ -4022,6 +4022,7 @@ function kevoHasActionSignal(query: string, history: { role: string; text: strin
   // Numbers with calculation intent want the calc/convert tools; numbers
   // inside a reasoning story (17 sheep) do not.
   if (/\d/.test(text) && /\b(?:tip|percent|percentage|calculate|compute|convert|plus|minus|times|divided|multiply|square root|how much is|total)\b|%/.test(text)) return true;
+  if (/\d\s*[-+*/x×]\s*\d/.test(text)) return true;
   // Elliptical follow-ups lean on the prior action ("and in Nashville?",
   // "actually make it 20", "that one"): never guess conversation there.
   if (history.length > 0 && /^(?:and|actually|also|or|but)\b/.test(text)) return true;
