@@ -16,6 +16,9 @@ import {
   selectKevoTools,
   createKevoToolSession,
   stabilizeKevoTools,
+  kevoIntentTier,
+  kevoTieredTools,
+  KEVO_CORE_TOOL_NAMES,
   needsBroaderTools,
 } from '../src/workspace/jarvis/voice/kevo-actions';
 
@@ -981,6 +984,42 @@ const CASES: { id: string; turns: { role: string; text: string }[]; expected: st
  }
 ];
 
+/** Held-out paraphrases the ranking was not tuned on, shared by the
+ * selection-recall and intent-gate-recall tests. */
+const HELD_OUT_PARAPHRASES: [string, string][] = [
+    ['wake me at six tomorrow', 'set_alarm'],
+    ['put milk and eggs on the grocery list', 'add_to_shopping_list'],
+    ['how much charge is left', 'battery_status'],
+    ['skip this song', 'next_track'],
+    ['jot down that the meeting moved', 'take_note'],
+    ['count down twenty minutes for the pasta', 'timer_set'],
+    ['what is playing right now', 'whats_playing'],
+    ['remind me to stretch soon', 'create_reminder'],
+    ['turn the music off for now', 'music_pause'],
+    ['play that last song again', 'previous_track'],
+    ['open my browser', 'open_app'],
+    ['look up the news for today', 'news_headlines'],
+    ['how many days till my birthday', 'days_until'],
+    ['toss a coin for me', 'flip_coin'],
+    ['what does serendipity mean', 'define_word'],
+    ['set a focus session for half an hour', 'pomodoro_start'],
+    ['add call the dentist to my tasks', 'todo_add'],
+    ['show me my reminders', 'list_reminders'],
+    ['cancel my morning alarm', 'cancel_alarm'],
+    ['find a radio station with gospel', 'radio_search'],
+    ['search for a podcast about saints', 'podcast_search'],
+    ['convert ten kilometres to miles', 'convert_units'],
+    ['what is the price of bitcoin', 'crypto_price'],
+    ['remember my gate code is in the drawer', 'remember_fact'],
+    ['what do you remember about me', 'recall_facts'],
+    ['read my clipboard', 'clipboard_read'],
+    ['start the stopwatch', 'start_stopwatch'],
+    ['give me a joke', 'tell_joke'],
+    ['weather tomorrow in Evansville', 'get_weather'],
+    ['play some Amapiano', 'music_play'],
+    ['begin playback', 'music_play'],
+  ];
+
 describe('Kevo tool-schema pruning', () => {
   it('keeps every expected tool in the pruned set for all benchmark traces', () => {
     const misses: string[] = [];
@@ -1173,39 +1212,7 @@ describe('Kevo tool-schema pruning', () => {
   });
 
   it('held-out paraphrases keep their tools', () => {
-    const heldOut: [string, string][] = [
-      ['wake me at six tomorrow', 'set_alarm'],
-      ['put milk and eggs on the grocery list', 'add_to_shopping_list'],
-      ['how much charge is left', 'battery_status'],
-      ['skip this song', 'next_track'],
-      ['jot down that the meeting moved', 'take_note'],
-      ['count down twenty minutes for the pasta', 'timer_set'],
-      ['what is playing right now', 'whats_playing'],
-      ['remind me to stretch soon', 'create_reminder'],
-      ['turn the music off for now', 'music_pause'],
-      ['play that last song again', 'previous_track'],
-      ['open my browser', 'open_app'],
-      ['look up the news for today', 'news_headlines'],
-      ['how many days till my birthday', 'days_until'],
-      ['toss a coin for me', 'flip_coin'],
-      ['what does serendipity mean', 'define_word'],
-      ['set a focus session for half an hour', 'pomodoro_start'],
-      ['add call the dentist to my tasks', 'todo_add'],
-      ['show me my reminders', 'list_reminders'],
-      ['cancel my morning alarm', 'cancel_alarm'],
-      ['find a radio station with gospel', 'radio_search'],
-      ['search for a podcast about saints', 'podcast_search'],
-      ['convert ten kilometres to miles', 'convert_units'],
-      ['what is the price of bitcoin', 'crypto_price'],
-      ['remember my gate code is in the drawer', 'remember_fact'],
-      ['what do you remember about me', 'recall_facts'],
-      ['read my clipboard', 'clipboard_read'],
-      ['start the stopwatch', 'start_stopwatch'],
-      ['give me a joke', 'tell_joke'],
-      ['weather tomorrow in Evansville', 'get_weather'],
-      ['play some Amapiano', 'music_play'],
-      ['begin playback', 'music_play'],
-    ];
+    const heldOut = HELD_OUT_PARAPHRASES;
     // Tool-choice accuracy, the part we control: the expected tool must be
     // in the narrow set (31/31 measured Dec 13, 2026) and usually near the
     // top of the ranking (25/31 in the top 3). Whether the 4B model then
@@ -1218,4 +1225,119 @@ describe('Kevo tool-schema pruning', () => {
     }
     assert.ok(top3 >= 24, `expected tool in top 3 for ${top3}/${heldOut.length}`);
   });
+  it('intent gate: every benchmark trace and held-out paraphrase stays action tier', () => {
+    // Gate recall 100%: a turn that wants a tool must never be sent the
+    // core-only conversation block as its only disclosure. (Escalation
+    // would recover it, but the gate is not allowed to rely on that for
+    // anything the benchmark can see.)
+    const misses: string[] = [];
+    for (const c of CASES) {
+      const query = c.turns.filter((t) => t.role === 'user').pop()?.text ?? '';
+      const history = c.turns.slice(0, -1);
+      if (kevoIntentTier(query, history) !== 'action') misses.push(`${c.id} (${query})`);
+      const sent = kevoTieredTools(createKevoToolSession(), query, history);
+      assert.equal(sent.tier, 'action', c.id);
+      for (const name of c.expected) {
+        assert.ok(sent.names.includes(name), `${c.id} lost ${name} (got ${sent.names.join(',')})`);
+      }
+    }
+    assert.deepEqual(misses, []);
+    for (const [q, name] of HELD_OUT_PARAPHRASES) {
+      assert.equal(kevoIntentTier(q), 'action', q);
+      assert.ok(kevoTieredTools(createKevoToolSession(), q).names.includes(name), q);
+    }
+    // Action signals the score alone might miss stay action tier:
+    // numbers with calculation intent, capability questions, elliptical
+    // follow-ups referencing the prior action, tool-domain questions.
+    assert.equal(kevoIntentTier('Calculate a 15 percent tip on a 60 dollar restaurant bill step by step.'), 'action');
+    assert.equal(kevoIntentTier('What can you do?'), 'action');
+    assert.equal(kevoIntentTier('And tomorrow?', [
+      { role: 'user', text: 'What is the weather in Haubstadt?' },
+      { role: 'assistant', text: 'Sunny.' },
+    ]), 'action');
+    assert.equal(kevoIntentTier('What did I ask you to remind me about?'), 'action');
+  });
+
+  it('intent gate: conversational perf cases send the identical core-only block', () => {
+    // The report-only perf cases that paid first-disclosure/broad-start
+    // prefill for questions needing no tool. Every one must classify
+    // conversation tier and send byte-identical tools, turn after turn,
+    // without touching the session block.
+    const session = createKevoToolSession();
+    // Seed the session with an action turn first: conversation turns must
+    // neither disclose into it nor be widened by it.
+    kevoTieredTools(session, 'set a timer for ten minutes');
+    const sessionBefore = [...session.names];
+    assert.ok(sessionBefore.length > KEVO_CORE_TOOL_NAMES.length);
+    const conversational: [string, { role: string; text: string }[]][] = [
+      ['What is the capital of France and what is it famous for?', []],
+      ['Explain the difference between renewable and non-renewable energy in simple terms.', []],
+      ['If Alice is older than Bob, and Charlie is younger than Bob, who is the oldest of the three?', []],
+      ['A farmer has 17 sheep, and all but 9 run away. How many sheep does the farmer have left?', []],
+      ['Why does ice float on water? Explain the molecular structure difference.', []],
+      // Multi-turn turn 2: asks what was stated earlier; history plus
+      // core recall_facts answer it, no music schema disclosure needed.
+      ['What kind of music was preferred?', [
+        { role: 'user', text: 'Remember that the user preferences are dark theme and jazz music' },
+        { role: 'assistant', text: 'Remembered.' },
+      ]],
+      ['', []], // warm-up warms exactly this block
+    ];
+    let firstBlock = '';
+    for (const [q, history] of conversational) {
+      const sent = kevoTieredTools(session, q, history);
+      assert.equal(sent.tier, 'conversation', q);
+      assert.deepEqual(sent.names, [...KEVO_CORE_TOOL_NAMES], q);
+      const block = JSON.stringify(sent.tools);
+      if (!firstBlock) firstBlock = block;
+      assert.equal(block, firstBlock, `${q}: conversation block not identical across turns`);
+      assert.deepEqual(session.names, sessionBefore, `${q}: conversation turn touched the session`);
+    }
+  });
+
+  it('intent gate: action tier session superset construction is unchanged', () => {
+    // Same queries through the old path (select + stabilize) and the
+    // tiered path must produce the same sent block and session state.
+    const queries = [
+      'play some Rhumba',
+      'set a timer for ten minutes',
+      'what is the weather in Haubstadt and my battery level',
+      'add milk to the shopping list',
+      'pause the music',
+    ];
+    const oldSession = createKevoToolSession();
+    const newSession = createKevoToolSession();
+    for (const q of queries) {
+      const oldSent = stabilizeKevoTools(oldSession, selectKevoTools(q));
+      const newSent = kevoTieredTools(newSession, q);
+      assert.equal(newSent.tier, 'action', q);
+      assert.deepEqual(newSent.names, oldSent.names, q);
+      assert.deepEqual(newSession.names, oldSession.names, q);
+      // Superset of the per-query selection, as before.
+      for (const name of selectKevoTools(q).names) assert.ok(newSent.names.includes(name), `${q} lost ${name}`);
+    }
+  });
+
+  it('intent gate: escalation from conversation tier reaches every tool', () => {
+    // A conversation-tier reply that cannot act, stays silent, or names
+    // an undisclosed tool must trigger the retry ladder, and the ladder
+    // rungs (narrow session superset, broad, full) must between them
+    // disclose the whole registry -- nothing becomes unreachable.
+    assert.equal(needsBroaderTools({ text: "I can't do that." }), true);
+    assert.equal(needsBroaderTools({ text: '' }), true);
+    assert.equal(needsBroaderTools({ text: '', tool_calls: [{ name: 'timer_set' }] }), false);
+    assert.equal(needsBroaderTools({ text: '', tool_calls: [{ name: 'launch_rocket' }] }), true);
+    const q = 'What is the capital of France and what is it famous for?';
+    const session = createKevoToolSession();
+    const core = kevoTieredTools(session, q);
+    assert.equal(core.tier, 'conversation');
+    const narrow = stabilizeKevoTools(session, selectKevoTools(q));
+    const broad = selectKevoTools(q, [], KEVO_TOOL_LIMIT_BROAD);
+    const full = getOpenAITools();
+    assert.ok(narrow.names.length >= core.names.length);
+    assert.equal(broad.names.length, KEVO_TOOL_LIMIT_BROAD);
+    assert.equal(full.length, KEVO_ACTIONS.length);
+    for (const name of core.names) assert.ok(full.some((t) => t.function.name === name), name);
+  });
+
 });

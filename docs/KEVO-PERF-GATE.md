@@ -11,10 +11,12 @@ against, and what has to happen before it blocks again.
   turn 2 also 10 s. Per-case nominal limits live in
   `windows/tests/kevo-performance.test.ts` and were not weakened.
 - The suite measures the production-shaped prompt: compact system prompt
-  plus the per-query pruned tool selection folded into the session tool
-  block, exactly as `main.ts` sends it. It does not warm each case's tool
-  set before measuring it — that would exclude the production cost being
-  measured.
+  plus the two-tier tool disclosure exactly as `main.ts` sends it
+  (conversation turns on the identical core-only block, action turns on
+  the per-query pruned selection folded into the session tool block,
+  `needsBroaderTools` escalation core -> narrow -> broad -> full). It
+  does not warm each case's tool set before measuring it — that would
+  exclude the production cost being measured.
 
 ## Why it is report-only
 
@@ -59,17 +61,57 @@ The split (`.github/workflows/linux.yml`):
   launch users run. A hybrid/recurrent model may be unable to shift and
   ignore the flag; the published TTFS numbers are the measurement.
 
+## Two-tier disclosure / intent gate (Dec 29, 2026)
+
+Measured root of the remaining misses: a conversational or reasoning
+turn matching almost no tool started BROAD (32 schemas) in `main.ts`,
+and every other first disclosure paid its schema prefill — the turns
+needing no tool were the slowest (renewable/sheep/multi-turn turn 2 at
+25–91 s across report-only runs vs the unchanged 10 s CI target, while
+capital/Alice/ice passed at ~3–6 s once their set was cached).
+
+- **Conversation tier** (`kevoTieredTools`/`kevoIntentTier` in
+  `kevo-actions.ts`, wired in `main.ts`, mirrored in the perf harness):
+  clearly conversational/reasoning turns send one identical core-only
+  block (`help`, `whats_playing`, `recall_facts`, fixed order). No new
+  schema is disclosed, the session block is untouched, and the
+  system+core prefix stays in the prompt cache across turns. Warm-up
+  warms exactly this block.
+- **Action tier is unchanged**: narrow selection folded into the
+  append-only session superset.
+- **The gate is conservative.** Any action signal stays action tier: an
+  imperative/tool verb, a tool-domain noun, numbers with calculation
+  intent (tip/percent/convert), a capability question, an elliptical
+  follow-up referencing the prior action, or a tool-match score >= 12
+  (the existing broad-start threshold; measured Dec 29, every benchmark
+  trace with an expected tool scores >= 12.55 and every held-out
+  paraphrase >= 17.07, the conversational perf cases <= 7.34). The one
+  exception above the threshold is a question asking what was stated
+  earlier ("what kind of music was preferred?"), which history plus
+  core `recall_facts` answer without disclosing music schemas.
+- **Escalation preserved**: a conversation-tier reply that cannot act,
+  stays silent, or names an unknown tool retries narrow -> broad ->
+  full exactly as action turns climb, so every tool stays reachable.
+  Tests pin gate recall at 100% on the 73 benchmark traces plus the 31
+  held-out paraphrases, the identical core block across the
+  conversational perf cases, unchanged action-tier session
+  construction, and the escalation rungs reaching the full registry.
+- The 5 s product / 10 s CI limits, the score floor, and the recall
+  benchmark were not weakened. This job stays report-only: the
+  restore-to-blocking criterion below (three consecutive passes) is
+  **not** met, and the numbers this slice produces are whatever the
+  report-only runs publish — improvement is measured, not claimed here.
+
 ## Remaining debt (honest)
 
-- The first turn that discloses a tool still pays its schema prefill;
-  a session-cap reset re-prefills the new block. This slice removes the
-  *repeated* re-prefill of already-disclosed tools, it does not by
-  itself prove 5 s on CPU hardware.
-- Two-tier disclosure (conversation turns on an identical core-only
-  block, tools disclosed in a second pass only when the model asks to
-  act) and intent gating remain unlanded: both risk tool recall in ways
-  the selection benchmark cannot see, and need model-behaviour proof
-  before they can ship.
+- The first action turn that discloses a tool still pays its schema
+  prefill; a session-cap reset re-prefills the new block. Two-tier
+  disclosure removes that cost from conversation turns only; it does
+  not by itself prove 5 s on CPU hardware.
+- A conversation-tier misclassification is recovered by escalation, but
+  the retry costs an extra generation; model behaviour on the
+  core-only block (does it answer instead of asking for tools?) is
+  proven only by the report-only runs and device use, both still owed.
 - Device TTFS (routine 4B, Vulkan where available) is UNVERIFIED; CI
   measures the 9B escalation model on CPU.
 

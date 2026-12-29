@@ -3950,6 +3950,154 @@ export function stabilizeKevoTools(
   };
 }
 
+/**
+ * Two-tier tool disclosure / intent gate (Dec 29, 2026). Measured root of
+ * the report-only TTFS debt: a clearly conversational or reasoning turn
+ * that matches almost no tool used to start BROAD (32 schemas) in main.ts,
+ * and every other first disclosure paid its schema prefill, so the turns
+ * that need no tool at all were the slowest (renewable/sheep/turn-2
+ * 25-91 s vs the unchanged 10 s CI target; docs/KEVO-PERF-GATE.md).
+ *
+ * Conversation tier sends one identical core-only block (CORE_TOOLS, fixed
+ * order) for every such turn: no new schema is disclosed, the tool block
+ * never reshuffles, and the system+core prompt prefix stays in
+ * llama-server's cache across turns. The session block is not touched, so
+ * a later action turn still appends to exactly where it left off.
+ * Action tier is the unchanged path: narrow selection folded into the
+ * append-only session superset.
+ *
+ * The gate is conservative -- it only has to be sure about conversation,
+ * because the cost asymmetry runs one way: an action turn sent to the
+ * conversation tier is recovered by the existing needsBroaderTools retry
+ * ladder (core -> narrow -> broad -> full in main.ts, so every tool stays
+ * reachable), while a conversation turn sent to the action tier merely
+ * pays today's prefill. Any action signal therefore stays action tier:
+ * an imperative/tool verb, a tool-domain noun (time, weather, battery,
+ * lyrics, ...), numbers with calculation intent (tip/percent/convert),
+ * a capability question, an elliptical follow-up referencing the prior
+ * action ("and in Nashville?", "make it 20"), or a tool-match score at
+ * or above the existing broad-start threshold (12). Measured Dec 29:
+ * every benchmark trace with an expected tool scores >= 12.55 and every
+ * held-out paraphrase >= 17.07, while the conversational perf cases
+ * score <= 7.34 -- the threshold sits in empty space, it was not tuned
+ * down to fit. The one exception above the threshold is a question
+ * asking what was stated earlier ("what kind of music was preferred?"):
+ * no non-core tool answers that better than the history already in the
+ * prompt plus core recall_facts, and its score is inflated by the
+ * history tokens themselves.
+ */
+export type KevoIntentTier = 'conversation' | 'action';
+
+/** The identical conversation-tier block, in fixed order. */
+export const KEVO_CORE_TOOL_NAMES: readonly string[] = CORE_TOOLS;
+
+/** Same threshold main.ts already used to start broad: a request matching
+ * at least this much tool vocabulary is treated as wanting a tool. */
+export const KEVO_INTENT_SCORE_THRESHOLD = 12;
+
+const KEVO_ACTION_VERBS = new Set(
+  ('open launch play pause stop skip search find discover set cancel add remove delete clear empty create make ' +
+    'remind remember forget convert calculate compute flip roll pick choose start begin turn switch change show list ' +
+    'check read mark complete finish extend resume continue repeat wake jot write save send call spell look ' +
+    'give tell take put keep hold increase decrease raise lower mute unmute shuffle download upload print ' +
+    'translate summarize summarise transcribe record dial text email message book order buy pay').split(' '),
+);
+const KEVO_TOOL_DOMAIN = new Set(
+  ('timer alarm reminder reminders todo todos task tasks shopping playlist playlists note notes clipboard battery ' +
+    'weather forecast rain temperature headlines news lyrics voice voices song track playing time date clock calendar ' +
+    'price prices bitcoin ethereum stock stocks sports scores radio podcast podcasts youtube video videos website ' +
+    'browser app apps volume brightness screenshot password ip address habit habits pomodoro stopwatch briefing ' +
+    'joke trivia definition dictionary wikipedia currency dollars euros shillings miles kilometres kilometers').split(' '),
+);
+
+/** True when the words carry any signal that a tool may be wanted. */
+function kevoHasActionSignal(query: string, history: { role: string; text: string }[]): boolean {
+  const text = query.trim().toLowerCase();
+  if (!text) return false; // warm-up: core block only
+  // Raw and stemmed tokens both: stemming turns lyrics->lyric and
+  // voices->voic, which would slip past the domain set.
+  const toks = [...toolTokens(text), ...(text.match(/[a-z]+/g) ?? [])];
+  // Capability questions want the help tool even though they match nothing.
+  if (/\bwhat (?:can|could) you do\b|\byour (?:capabilities|abilities|features)\b|\bhelp me\b/.test(text)) return true;
+  // Numbers with calculation intent want the calc/convert tools; numbers
+  // inside a reasoning story (17 sheep) do not.
+  if (/\d/.test(text) && /\b(?:tip|percent|percentage|calculate|compute|convert|plus|minus|times|divided|multiply|square root|how much is|total)\b|%/.test(text)) return true;
+  // Elliptical follow-ups lean on the prior action ("and in Nashville?",
+  // "actually make it 20", "that one"): never guess conversation there.
+  if (history.length > 0 && /^(?:and|actually|also|or|but)\b/.test(text)) return true;
+  if (/\b(?:that one|this one|on it|make it|do it|it again)\b/.test(text)) return true;
+  for (const t of toks) {
+    if (KEVO_ACTION_VERBS.has(t) || KEVO_TOOL_DOMAIN.has(t)) return true;
+  }
+  // Multi-word tool phrases the token sets miss.
+  if (/\blook up\b|\bwhat(?:'s| is) playing\b|\bhow many days (?:until|till|to)\b|\bwhat does .* mean\b/.test(text)) return true;
+  return false;
+}
+
+/** A question asking what was stated earlier in the conversation. The
+ * history is already in the prompt and recall_facts is core, so no
+ * non-core schema can improve the answer; an action-domain noun in the
+ * same breath ("what did I ask you to remind me about?") disqualifies. */
+function kevoIsConversationRecall(query: string): boolean {
+  const text = query.trim().toLowerCase();
+  if (!/^(?:what|which|who|where|when|how)\b/.test(text)) return false;
+  const recall =
+    /\b(?:was|were)\s+(?:\w+\s+)?(?:preferred|said|mentioned|chosen|picked|named|called)\b/.test(text) ||
+    /\bwhat did (?:i|we) (?:say|mention|tell you)\b/.test(text) ||
+    /\bwhat was (?:my|the) \w+ (?:preference|choice|favourite|favorite)\b/.test(text);
+  if (!recall) return false;
+  return !(text.match(/[a-z]+/g) ?? []).some((t) => KEVO_TOOL_DOMAIN.has(t) && t !== 'song' && t !== 'track');
+}
+
+/** Classifies one turn. `selection` is the narrow selection already made
+ * for the turn (its topScore is the tool-match signal); pass it to avoid
+ * ranking twice. */
+export function kevoIntentTier(
+  query: string,
+  history: { role: string; text: string }[] = [],
+  selection?: KevoToolSelection,
+): KevoIntentTier {
+  const text = query.trim().toLowerCase();
+  if (!text) return 'conversation'; // warm-up warms the core block
+  // A bare greeting needs no schema disclosure.
+  if (/^(?:hi|hello|hey|good (?:morning|afternoon|evening)|how are you(?: doing)?(?: today)?|thanks|thank you)[!. ]*$/.test(text)) {
+    return 'conversation';
+  }
+  if (kevoIsConversationRecall(query)) return 'conversation';
+  if (kevoHasActionSignal(query, history)) return 'action';
+  const topScore = selection?.topScore ?? selectKevoTools(query, history).topScore;
+  return topScore >= KEVO_INTENT_SCORE_THRESHOLD ? 'action' : 'conversation';
+}
+
+export interface KevoTieredTools extends KevoToolSelection {
+  tier: KevoIntentTier;
+}
+
+/** The first-attempt tool block for one turn, exactly as production sends
+ * it (main.ts kevoPrompt) and as the perf harness measures it.
+ * Conversation tier: identical core-only block, session untouched.
+ * Action tier: narrow selection folded into the append-only session
+ * superset, unchanged. Broad/full retries bypass this, as before. */
+export function kevoTieredTools(
+  session: KevoToolSession,
+  query: string,
+  history: { role: string; text: string }[] = [],
+): KevoTieredTools {
+  const picked = selectKevoTools(query, history, KEVO_TOOL_LIMIT);
+  const tier = kevoIntentTier(query, history, picked);
+  if (tier === 'conversation') {
+    const names = CORE_TOOLS.filter((n) => ACTION_MAP.has(n));
+    return {
+      ...picked,
+      tier,
+      names,
+      tools: getOpenAITools(names),
+      pruned: names.length < KEVO_ACTIONS.length,
+    };
+  }
+  return { ...stabilizeKevoTools(session, picked), tier };
+}
+
 /** True when a pruned attempt should retry with more tools: the model named
  * a tool that does not exist, or said it cannot act. Plain answers to open
  * questions do not retry — that would burn minutes for nothing. */
