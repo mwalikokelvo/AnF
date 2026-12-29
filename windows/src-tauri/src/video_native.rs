@@ -86,11 +86,11 @@ fn base64_decode(text: &str) -> Result<Vec<u8>, String> {
         }
     }
     let bytes = text.as_bytes();
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err("Clip data was not valid base64.".into());
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.chunks_exact(4) {
+    for chunk in bytes.as_chunks::<4>().0 {
         let pad = chunk.iter().filter(|b| **b == b'=').count();
         if pad > 2 || (pad > 0 && chunk[..4 - pad].contains(&b'=')) {
             return Err("Clip data was not valid base64.".into());
@@ -279,7 +279,7 @@ fn parse_probe(stderr: &str) -> Probe {
         if line.contains(" Video:") {
             probe.has_video = true;
             // First WxH token after the codec list.
-            for token in line.split(|c: char| c == ' ' || c == ',') {
+            for token in line.split([' ', ',']) {
                 if let Some((w, h)) = token.split_once('x') {
                     if let (Ok(w), Ok(h)) = (w.parse::<u32>(), h.parse::<u32>()) {
                         if w >= 16 && h >= 16 {
@@ -546,6 +546,7 @@ fn drawtext_filter(video_label: &str, font: &Path, width: u32) -> String {
     )
 }
 
+#[cfg(test)]
 fn execute(
     exe: &Path,
     req: &VideoExportRequest,
