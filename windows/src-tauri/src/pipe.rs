@@ -145,8 +145,13 @@ pub fn start(app: AppHandle) {
                 use std::os::unix::io::AsRawFd;
                 let mut peer_uid: libc::uid_t = 0;
                 let mut peer_gid: libc::gid_t = 0;
-                unsafe { libc::getpeereid(stream.as_raw_fd(), &mut peer_uid, &mut peer_gid) == 0 }
-                    && peer_uid == uid
+                // Bind first: a bare unsafe block in statement position
+                // would swallow the && (this cfg never compiled while
+                // the macos-14 runner label was retired).
+                let ok = unsafe {
+                    libc::getpeereid(stream.as_raw_fd(), &mut peer_uid, &mut peer_gid) == 0
+                };
+                ok && peer_uid == uid
             };
             if !same_user {
                 log::line("refused a relay connection from another user");

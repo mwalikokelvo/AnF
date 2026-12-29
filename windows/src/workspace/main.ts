@@ -59,7 +59,7 @@ import {createZimReader,extractZimArticleText} from './zim-reader';
 import {createJarvisCommandDesk} from './jarvis/jarvis-command-desk';
 import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
 import {useFahrenheit as kevoUseFahrenheit} from './jarvis/voice/kevo-temperature-unit';
-import {getOpenAITools,selectKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
+import {getOpenAITools,selectKevoTools,createKevoToolSession,stabilizeKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
 import {createKevoLog} from './jarvis/kevo-log';
 import {guardKevoSpeech,isKevoPriceAction,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
@@ -846,10 +846,16 @@ void listen<{state:string}>('kevo://state',event=>{const state=event.payload?.st
 
 // Kevo's fixed instructions come first and never change, so llama-server keeps them in its prompt
 // cache; remembered facts follow in their own message. Tools are pruned per request: the full list
-// measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop.
+// measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop. The narrow set is
+// folded into an append-only session block (stabilizeKevoTools), so already-disclosed schemas keep
+// their prompt positions and stay in the prefix cache across turns instead of re-prefilling whenever
+// the per-query set changes; the warm-up below therefore warms the real session block. Broad/full
+// retries bypass the session, so nothing becomes unreachable.
+const kevoToolSession=createKevoToolSession();
 async function kevoPrompt(query='',history:{role:string;text:string}[]=[],limit=KEVO_TOOL_LIMIT){
  const facts=await listFacts().catch(()=>[]);
- const selection=Number.isFinite(limit)?selectKevoTools(query,history,limit):null;
+ const picked=Number.isFinite(limit)?selectKevoTools(query,history,limit):null;
+ const selection=picked&&limit===KEVO_TOOL_LIMIT?stabilizeKevoTools(kevoToolSession,picked):picked;
  return {tools:selection?selection.tools:getOpenAITools(),topScore:selection?selection.topScore:Number.POSITIVE_INFINITY,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
 }
 
@@ -888,9 +894,11 @@ const linkNotice=h('p',{class:'hint',text:'Same Wi-Fi only. Find your IPv4 addre
 let linkPanelEl:HTMLDetailsElement|undefined;
 const settingsCatBtns=new Map<string,HTMLButtonElement>();
 const settingsPanels=new Map<string,HTMLElement>();
+let clearModelSnapshot:(()=>void)|undefined;
 function selectSettingsCategory(catId:string){
   ensureViewBuilt('settings');
   for(const [id,btn] of settingsCatBtns)btn.setAttribute('aria-selected',id===catId?'true':'false');
+  if(catId!=='ai')clearModelSnapshot?.();
   for(const [id,p] of settingsPanels)p.hidden=id!==catId;
 }
 
@@ -943,6 +951,9 @@ lazySection('settings','Settings',panel=>{
   );
   settingsPanels.set('general',generalPanel);
 
+  const offlineModels=offlineModelsPanel();
+  clearModelSnapshot=offlineModels.clearChecker;
+  document.addEventListener('anf-view-changed',()=>{if(panel.hidden)offlineModels.clearChecker();});
   const aiPanel=h('div',{class:'settings-panel-view',hidden:true},
     h('div',{class:'settings-card'},
       h('h3',{text:'Conversations and AI'}),
@@ -950,7 +961,7 @@ lazySection('settings','Settings',panel=>{
       button('Save project',async()=>{await saveProject();status.textContent='Conversation saved.';}),
       model,
       h('p',{class:'hint',text:'Answers come from the offline model files installed on this computer. Two local brains: Qwen3.5 4B always-on for routine work on machines up to 12 GB RAM, DeepSeek V4 Pro Qwen3.5 9B as escalation where the machine can carry it. Setup chooses for this machine and proves Ready with a self-test.' }),
-      offlineModelsPanel(),
+      offlineModels.panel,
       offlineLibraryPanel(),
       h('details',{},
         h('summary',{text:'Conversation memory'}),

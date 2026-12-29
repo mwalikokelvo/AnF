@@ -404,7 +404,7 @@ mod tests {
         let get = |id: &str| scan.items.iter().find(|i| i.id == id).unwrap();
         assert_eq!(get("brave-p3a").status, "hardened");
         assert_eq!(get("brave-daily-ping").status, "needs-change");
-        assert_eq!(get("brave-daily-ping").applyable, true);
+        assert!(get("brave-daily-ping").applyable);
         assert_eq!(get("brave-session-restore").status, "needs-change");
         assert_eq!(get("brave-webrtc").status, "unknown");
         assert!(get("brave-p3a").evidence.contains("brave.p3a.enabled = false"));

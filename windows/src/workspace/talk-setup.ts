@@ -351,9 +351,16 @@ export function createHoldController(opts: {
     releasedAt = null;
     holdStart = now();
     opts.onListening?.(true);
-    capTimer = setTimeout(() => {
-      if (holdDecision({heldMs: now() - holdStart, releasedAgoMs: null, maxHoldMs}) === 'stop-max') void finish('stop-max');
-    }, maxHoldMs);
+    const armCap = (delay: number) => {
+      capTimer = setTimeout(() => {
+        const heldMs = now() - holdStart;
+        if (holdDecision({heldMs, releasedAgoMs: null, maxHoldMs}) === 'stop-max') void finish('stop-max');
+        // A timer can fire a tick early; re-arm for the remainder instead of
+        // dropping the cap (the recorder must still stop itself).
+        else if (active && !settled) armCap(Math.max(1, maxHoldMs - heldMs));
+      }, delay);
+    };
+    armCap(maxHoldMs);
     startPromise = (async () => {
       try {
         recorder = await opts.startRecorder();
@@ -366,11 +373,19 @@ export function createHoldController(opts: {
   const release = () => {
     if (!active || finishing || releasedAt !== null) return;
     releasedAt = now();
-    releaseTimer = setTimeout(() => {
-      if (holdDecision({heldMs: now() - holdStart, releasedAgoMs: now() - (releasedAt ?? now()), maxHoldMs, releaseConfirmMs: releaseDelayMs}) === 'stop-released') {
-        void finish('stop-released');
-      }
-    }, releaseDelayMs);
+    const armRelease = (delay: number) => {
+      releaseTimer = setTimeout(() => {
+        const releasedAgoMs = now() - (releasedAt ?? now());
+        if (holdDecision({heldMs: now() - holdStart, releasedAgoMs, maxHoldMs, releaseConfirmMs: releaseDelayMs}) === 'stop-released') {
+          void finish('stop-released');
+        } else if (active && !settled && releasedAt !== null) {
+          // Timer fired a tick early (clock granularity): re-arm for the
+          // remainder, never drop the stop.
+          armRelease(Math.max(1, releaseDelayMs - releasedAgoMs));
+        }
+      }, delay);
+    };
+    armRelease(releaseDelayMs);
   };
   return {begin, release, isActive: () => active};
 }

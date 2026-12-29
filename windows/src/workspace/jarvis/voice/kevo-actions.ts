@@ -3649,6 +3649,10 @@ export function getOpenAITools(names?: string[]): OpenAITool[] {
  */
 export const KEVO_TOOL_LIMIT = 12;
 export const KEVO_TOOL_LIMIT_BROAD = 32;
+/** Cap on the sticky session tool block (stabilizeKevoTools). 16 compact
+ * schemas stay well inside the routine context and byte budget, so growing
+ * the block never forces a context-size restart of the model server. */
+export const KEVO_TOOL_SESSION_LIMIT = 16;
 /** Round 2 (Dec 13, 2026): padding every narrow set to the limit with
  * near-zero-score tools cost ~230 mean prompt tokens and put look-alike
  * bait in front of a 4B model. Tools under this effective score stay out
@@ -3887,6 +3891,61 @@ export function selectKevoTools(
     names,
     rankedNames: ranked,
     topScore: Math.max(0, ...scores.values()),
+    pruned: names.length < KEVO_ACTIONS.length,
+  };
+}
+
+/**
+ * Prefix-stable session tool block (Dec 29, 2026). Per-query pruning picks a
+ * different tool set almost every turn, and the chat template renders tools
+ * before history/query, so llama-server's prompt-prefix cache ended inside
+ * the tool list and hundreds of schema tokens were re-prefilled per turn
+ * (measured 32-82 s TTFS on the CPU CI runner vs the 5 s product target).
+ *
+ * A session keeps the tool block append-only: tools already disclosed stay
+ * in their exact positions, newly selected tools append at the end, so the
+ * shared prompt prefix covers system + every previously disclosed schema and
+ * only genuinely new schemas plus the query are prefilled. Recall cannot
+ * regress by construction: the block is always a superset of the per-query
+ * selection, or -- when the union would exceed KEVO_TOOL_SESSION_LIMIT --
+ * exactly that selection again (a documented reset point; later turns are
+ * append-only from there). Broad/full retries bypass the session untouched,
+ * so every tool stays reachable exactly as before.
+ *
+ * Honest remaining debt: the first turn that discloses a tool still pays
+ * its schema prefill, and a cap reset re-prefills the new block. This slice
+ * removes the repeated re-prefill of already-disclosed tools; it does not
+ * by itself prove the 5 s target on CPU hardware. The report-only perf job
+ * publishes the measured numbers (docs/KEVO-PERF-GATE.md).
+ */
+export interface KevoToolSession {
+  /** Tool names in disclosure order; the rendered block is this order. */
+  names: string[];
+}
+
+export function createKevoToolSession(): KevoToolSession {
+  return { names: [] };
+}
+
+/** Folds one narrow selection into the session block and returns the
+ * selection to actually send. Mutates the session. Selections wider than
+ * the session cap (broad/full retries) pass through unchanged and do not
+ * disturb the block. */
+export function stabilizeKevoTools(
+  session: KevoToolSession,
+  selection: KevoToolSelection,
+): KevoToolSelection {
+  if (selection.names.length > KEVO_TOOL_SESSION_LIMIT) return selection;
+  const union = [...session.names];
+  for (const name of selection.names) {
+    if (!union.includes(name)) union.push(name);
+  }
+  const names = union.length <= KEVO_TOOL_SESSION_LIMIT ? union : [...selection.names];
+  session.names = names;
+  return {
+    ...selection,
+    names,
+    tools: getOpenAITools(names),
     pruned: names.length < KEVO_ACTIONS.length,
   };
 }
