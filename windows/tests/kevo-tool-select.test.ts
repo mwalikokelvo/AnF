@@ -11,8 +11,11 @@ import {
   KEVO_ACTIONS,
   KEVO_TOOL_LIMIT,
   KEVO_TOOL_LIMIT_BROAD,
+  KEVO_TOOL_SESSION_LIMIT,
   getOpenAITools,
   selectKevoTools,
+  createKevoToolSession,
+  stabilizeKevoTools,
   needsBroaderTools,
 } from '../src/workspace/jarvis/voice/kevo-actions';
 
@@ -1095,6 +1098,78 @@ describe('Kevo tool-schema pruning', () => {
         `ice query must not select define_word (got ${sel.names.join(',')})`);
     }
     assert.ok(selectKevoTools('what does serendipity mean').names.includes('define_word'));
+  });
+
+  it('session tool block is append-only, so disclosed schemas keep their prompt positions', () => {
+    // Prefix stability proof: across conversation turns the rendered tool
+    // block only ever grows at the end (or resets at the cap, next test),
+    // so llama-server's prompt-prefix cache covers every schema disclosed
+    // on earlier turns instead of re-prefilling a reshuffled set.
+    const session = createKevoToolSession();
+    const queries = [
+      'What is the capital of France and what is it famous for?',
+      'Explain the difference between renewable and non-renewable energy in simple terms.',
+      'If Alice is older than Bob, and Charlie is younger than Bob, who is the oldest of the three?',
+      'Why does ice float on water? Explain the molecular structure difference.',
+    ];
+    let previous: string[] = [];
+    for (const q of queries) {
+      const picked = selectKevoTools(q);
+      const sent = stabilizeKevoTools(session, picked);
+      // Recall: the sent block is a superset of the per-query selection.
+      for (const name of picked.names) assert.ok(sent.names.includes(name), `${q} lost ${name}`);
+      // Append-only: previous block is an exact prefix of the new block,
+      // unless the cap forced a reset to exactly the current selection.
+      const isPrefix = previous.every((name, i) => sent.names[i] === name);
+      assert.ok(isPrefix || sent.names.join() === picked.names.join(),
+        `${q}: block reshuffled (${previous.join(',')} -> ${sent.names.join(',')})`);
+      assert.ok(sent.names.length <= KEVO_TOOL_SESSION_LIMIT, `${q}: ${sent.names.length} tools`);
+      assert.deepEqual(sent.tools.map((t) => t.function.name), sent.names, q);
+      previous = sent.names;
+    }
+    // The warm-up (empty query) returns the session block itself, so
+    // production warmKevoModel warms the block the next question sends.
+    const warm = stabilizeKevoTools(session, selectKevoTools(''));
+    assert.deepEqual(warm.names, previous);
+  });
+
+  it('session block resets at the cap instead of dropping a selected tool', () => {
+    const session = createKevoToolSession();
+    // Fill the block near the cap with one broad-but-narrow-enough set,
+    // then ask something disjoint: the union would exceed the cap, so the
+    // block resets to exactly the new selection (never a truncated union
+    // that could drop the tool the request needs).
+    const first = stabilizeKevoTools(session, selectKevoTools('play some music and set a sleep timer and a pomodoro'));
+    const picked = selectKevoTools('what is the weather and my battery and the bitcoin price and the news');
+    const sent = stabilizeKevoTools(session, picked);
+    for (const name of picked.names) assert.ok(sent.names.includes(name), `lost ${name}`);
+    assert.ok(sent.names.length <= KEVO_TOOL_SESSION_LIMIT);
+    if (first.names.length + picked.names.filter((n) => !first.names.includes(n)).length > KEVO_TOOL_SESSION_LIMIT) {
+      assert.deepEqual(sent.names, picked.names);
+    }
+    // Broad retries bypass the session and leave it untouched.
+    const before = [...session.names];
+    const broad = selectKevoTools('play some music', [], KEVO_TOOL_LIMIT_BROAD);
+    assert.equal(stabilizeKevoTools(session, broad), broad);
+    assert.deepEqual(session.names, before);
+  });
+
+  it('recall holds for one long session across every benchmark trace', () => {
+    // Same 73 traces, but folded through a single session like a real
+    // listening session: every expected tool must still be in the sent
+    // block on its turn (superset, or exact selection after a cap reset).
+    const session = createKevoToolSession();
+    const misses: string[] = [];
+    for (const c of CASES) {
+      const query = c.turns.filter((t) => t.role === 'user').pop()?.text ?? '';
+      const history = c.turns.slice(0, -1);
+      const sent = stabilizeKevoTools(session, selectKevoTools(query, history));
+      assert.ok(sent.names.length <= KEVO_TOOL_SESSION_LIMIT, `${c.id}: ${sent.names.length} tools`);
+      for (const name of c.expected) {
+        if (!sent.names.includes(name)) misses.push(`${c.id} missing ${name} (got ${sent.names.join(',')})`);
+      }
+    }
+    assert.deepEqual(misses, []);
   });
 
   it('held-out paraphrases keep their tools', () => {
