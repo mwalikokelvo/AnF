@@ -901,3 +901,26 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none.
   - Real example/taste: short reply "It is 3:45 PM."
 
+
+## Proposed by Grok (Builder) Dec 29 2026 (queue empty — waiting for claim)
+
+- Spoken current date: voice "what is the date" or "what's today's date" reports the local date.
+  - Outcome: Replies with the formatted date; no change.
+  - Pass/fail: The reply matches the system date; no write.
+  - Research: Existing time paths; common voice assistant query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Today is Monday, December 29, 2026."
+
+- Spoken next reminder or alarm: voice "what is my next reminder" lists the soonest one.
+  - Outcome: Replies with the next pending reminder text and time if any; none stated.
+  - Pass/fail: Synthetic reminder in 10 minutes reports it; empty reports none; no write.
+  - Research: Existing reminder/timer store; common query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Your next reminder is call Mum in 10 minutes."
+
+- Flip a coin by voice: voice "flip a coin" or "heads or tails" returns a random result.
+  - Outcome: Replies with Heads or Tails equally likely; no persistence.
+  - Pass/fail: Multiple calls return both over time; no write.
+  - Research: Common fun voice assistant command. Local only, no network.
+  - Interview: none — pure local random.
+  - Real example/taste: short reply "Heads."
