@@ -59,6 +59,11 @@ jobs:
           node scripts/check-thumb-targets.mjs
           node --test scripts/check-thumb-targets.test.mjs
 
+      - name: Correction-to-check banned patterns
+        run: |
+          node scripts/check-correction-bans.mjs
+          node --test scripts/check-correction-bans.test.mjs
+
       - name: npm ci + Vite build (Tauri app)
         run: |
           npm ci --no-audit --no-fund

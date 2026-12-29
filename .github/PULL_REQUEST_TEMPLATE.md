@@ -24,6 +24,15 @@
 - [ ] Android
 - [ ] Core Engine / Crates (`_core`, `anf-vault`, `contracts`)
 
+## Proof pack (review reads this first, not only the diff)
+
+<!-- Token-lean: core journey only. Paste the actual output, not a claim. -->
+
+- **Test output** (command + result lines):
+- **Core journey** (what was run end-to-end, or `none — no user surface, reason`):
+- **Screenshot** (UI changes: before/after; else `none — no UI change`):
+- **UNVERIFIED** (anything not proven here, named plainly):
+
 ## Verification Steps
 
 <!-- How did you test your changes? Include commands, tests run, or visual confirmation. -->
@@ -42,3 +51,5 @@
 - [ ] I haven't added telemetry, trackers, or plain-text secrets
 - [ ] Documentation / comments updated if necessary
 - [ ] Prompt Pyramid lines above are filled (no blanks, no pressure-as-evidence)
+- [ ] Proof pack above is filled with real output; corrections in this PR became a lint rule/type/test, not only prose
+- [ ] Ban config / escape hatch / baseline changes (if any) have independent non-author review

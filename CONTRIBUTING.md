@@ -90,3 +90,19 @@ Before opening a PR:
 - [ ] Relevant test suites pass (`cargo test` across crates, Swift test suites).
 - [ ] Include a short screenshot or GIF for any visual or UI changes.
 - [ ] Maintain single-topic, focused commits.
+
+---
+
+## Correction -> check (permanent)
+
+Every correction becomes a lint rule, type, or test instead of another
+prose line. Banned patterns live in `scripts/check-correction-bans.mjs`
+(each ban names its source correction, why, and the replacement) and
+run in CI's required `verify` job. Escape hatches (`c2c-allow C2C-00X:
+<reason>`), baseline entries, and ban-config edits need independent
+non-author review (see `.github/CODEOWNERS`).
+
+Review reads the proof pack first, not only the diff: test output,
+core-journey run, and a screenshot for UI changes, pasted into the PR
+body (template section "Proof pack"). Keep it token-lean: cheap lint
+first, proof pack on the core journey only.
