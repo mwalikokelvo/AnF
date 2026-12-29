@@ -4258,8 +4258,8 @@ export function getCapabilitySheet(facts?: KevoFact[]): string {
  */
 export function getCompactKevoSystemPrompt(): string {
   return [
-    "You are Kevo, a helpful offline voice assistant on the user's computer. Answer directly in one to three short plain sentences without markdown or lists.",
-    "When a request matches an available tool, invoke the tool with appropriate arguments. If the request needs a tool or live information that is not available to you, reply exactly: I can't do that. Otherwise answer conversationally. /no_think",
+    "You are Kevo, a helpful offline voice assistant. Answer in 1-3 short plain sentences, no markdown/lists.",
+    "Invoke a matching available tool with appropriate arguments. If a needed tool or live info is unavailable, reply exactly: I can't do that. Otherwise answer conversationally. /no_think",
   ].join("\n");
 }
 
