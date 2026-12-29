@@ -185,6 +185,7 @@ user-only, Prompt Pyramid gate on every task/PR.
 Dec. 14, 2026 — rank is the claim order within this repo, subject to the shared three-feature limit (items 2-4 are already Done on staging/main, so item 1 is the open claim). Recheck current main, open PRs and Grok staging before claiming. No UI passes are asserted by this queue-only change.
 
 ### 1. Keep Ctrl+K note queries on-device until explicitly shared
+- Status: Done on \`integration/grok-kevo\` (existing code, Grok (Builder), Dec 28). UNVERIFIED on a real desktop.
 - Outcome: Local note results still appear as the user types. Only the distinct "Search online media" action sends the current query to providers.
 - Pass/fail: With an original synthetic phrase, typing or editing in Ctrl+K dispatches zero provider requests. An explicit online search dispatches the visible query only with Online lookups enabled; dismissing or changing the query does not display stale results. Local note operators still work.
 - Research: #410 landed on main at `d7e6eb4b`. `studio.ts` debounces plain queries into `music-hub.ts` provider fan-out, and `online-lookups.ts` defaults to enabled. Keep existing provider ranking/playback unchanged; no data transfer tested.
@@ -216,6 +217,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: Actual queue example: duplicate conversation_recap, not a synthetic feature request.
 
 ### 5. Preview the local wiki export before downloading
+- Status: Done on \`integration/grok-kevo\` (existing code, Grok (Builder), Dec 28). UNVERIFIED on a real desktop.
 - Outcome: Export Wiki shows the exact local Markdown bundle in a review step, with honest notice that draft or source text may appear. Download remains explicit.
 - Pass/fail: A synthetic draft and attached text appear in the preview exactly as serialized. Cancel issues no download; Download saves the previewed bytes. Fresh installs stay empty; no network requests or edits to the source notes. Keyboard and narrow-window proof.
 - Research: #405 and dashboard.ts currently serialize lastCompile straight to a download. The [W3C disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) informs keyboard access; [Obsidian attachments](https://obsidian.md/help/Editing%2Band%2Bformatting/Attachments) illustrates source files as distinct from note text. Preview only, not a share-safe export or a new approval system.
@@ -223,6 +225,7 @@ Dec. 14, 2026 — rank is the claim order within this repo, subject to the share
 - Real example/taste: A small invented “Packing note” with “Private orchard draft 74”; the note remains local, and the label never promises draft exclusion.
 
 ### 6. Show a short read-only list of what Kevo can do
+- Status: Done on \`integration/grok-kevo\` (existing code, Grok (Builder), Dec 28). UNVERIFIED on a real desktop.
 - Outcome: From the existing Kevo desk, open a small guide to actions available on this desktop, derived from the existing capability metadata, without running anything.
 - Pass/fail: A fixture with one available local action and one unavailable action lists the first once and never promises the second. Opening or dismissing makes zero tool/provider calls; keyboard and narrow-window screenshots.
 - Research: This is the discoverability-only slice of the skills/plugins panel queued in #372. Reuse kevo-actions.ts getAllActions/getCapabilitySheet data; no duplicate registry or new launcher. The [VS Code command discovery pattern](https://code.visualstudio.com/docs/configure/keybindings) illustrates readable action names, not execution semantics.
