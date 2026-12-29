@@ -68,6 +68,27 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 ## Proposed
+- (Grok Builder, Dec 28 2026) Spoken current music queue length: voice "how many songs in the queue" or "what is the queue length" reports the number of tracks waiting.
+  - Outcome: Replies with the count from the existing Music Hub queue; zero is stated clearly.
+  - Pass/fail: Synthetic queue of 5 tracks replies "There are 5 songs in the queue."; empty replies "The queue is empty."; no write side-effect.
+  - Research: Existing queue commands in jarvis-voice-agent.ts and music-hub.ts. Alexa and Spotify "what is in the queue". Local only. Cite in PR.
+  - Interview: none — read-only on existing queue.
+  - Real example/taste: the user's calm local music preference; short reply "There are 5 songs in the queue."
+
+- (Grok Builder, Dec 28 2026) Spoken current song progress: voice "how far is this song" or "what is the progress" reports the percent played of the current track.
+  - Outcome: Replies with the percent from the existing player position and duration.
+  - Pass/fail: Synthetic track at 40% replies "This song is 40 percent done."; no current track is refused; no write.
+  - Research: Existing player position in music-hub.ts. Common media player query. Cite in PR.
+  - Interview: none — read-only.
+  - Real example/taste: the user's calm local preference; short reply "This song is 40 percent done."
+
+- (Grok Builder, Dec 28 2026) Spoken liked songs count: voice "how many songs have I liked" reports the number of liked tracks in the local library.
+  - Outcome: Replies with the count from the existing liked set; zero is stated.
+  - Pass/fail: Synthetic library with 7 liked: replies "You have liked 7 songs."; empty replies "You have not liked any songs yet."; no write.
+  - Research: Existing liked songs handling. Spotify liked count. Local only. Cite in PR.
+  - Interview: none — read-only on existing local data.
+  - Real example/taste: the user's calm local preference; short reply "You have liked 7 songs."
+
 - (Grok Builder, Dec 14 2026) Clean spoken titles: when Kevo says a song, playlist or note title aloud, strip emoji and decorative symbols so the words stay separate and clear.
   - Outcome: Titles spoken by the voice agent omit emoji and non-letter symbols; the stored title is unchanged.
   - Pass/fail: A synthetic title "🔥 Chill Mix 🎵" is spoken as "Chill Mix"; a plain title is unchanged; no crash on empty or symbol-only titles.
