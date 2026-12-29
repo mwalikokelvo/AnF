@@ -376,7 +376,7 @@ struct LaunchPlan {
 const CACHE_REUSE_MIN_CHUNK: &str = "32";
 
 /// The residency argument set for one launch, as strings for the command.
-fn residency_args(plan: &LaunchPlan) -> Vec<String> {
+fn residency_launch_args(plan: &LaunchPlan) -> Vec<String> {
     vec![
         "--load-mode".into(),
         plan.load_mode.into(),
@@ -725,7 +725,7 @@ impl Engine {
         };
         let load_mode = match &plan {
             Some(plan) => {
-                command.args(residency_args(plan));
+                command.args(residency_launch_args(plan));
                 plan.load_mode
             }
             // Legacy argument set, exactly as before residency tuning.
@@ -1583,7 +1583,7 @@ mod tests {
         // Production and the CI gate must agree on chunk cache-reuse, or
         // the gate would measure a launch users never run.
         let plan = launch_plan("balanced", false, 16 << 30, 1 << 30, Some(4));
-        let args = residency_args(&plan);
+        let args = residency_launch_args(&plan);
         let pair = args
             .windows(2)
             .find(|w| w[0] == "--cache-reuse")
