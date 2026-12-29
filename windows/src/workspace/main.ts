@@ -871,7 +871,7 @@ async function kevoPrompt(query='',history:{role:string;text:string}[]=[]){
  // kevoLadderAttemptTools in askAI. System/memory are identical on
  // every rung, so they are built once here.
  const selection=kevoTieredTools(kevoToolSession,query,history);
- return {tools:selection.tools,names:selection.names,topScore:selection.topScore,tier:selection.tier,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
+ return {tools:selection.tools,names:selection.names,rankedNames:selection.rankedNames,pruned:selection.pruned,topScore:selection.topScore,tier:selection.tier,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
 }
 
 // Loads the model and reads the prompt once, so the first question only reads itself (48 s less in CI).
