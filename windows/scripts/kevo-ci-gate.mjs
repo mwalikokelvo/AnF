@@ -197,13 +197,19 @@ async function main() {
         env: runnerEnv,
       });
 
-      const exitCode = await new Promise((resolve) => {
-        testChild.on('close', resolve);
+      const [exitCode, signal] = await new Promise((resolve) => {
+        testChild.on('close', (code, sig) => resolve([code, sig]));
       });
 
       if (exitCode !== 0) {
-        console.error(`::error::${gate.name} failed with exit code ${exitCode}.`);
-        process.exitCode = exitCode;
+        // A signal-killed child (e.g. OOM) closes with code=null;
+        // process.exitCode = null would reset it and silently pass.
+        console.error(
+          `::error::${gate.name} failed with exit code ${exitCode}` +
+            (signal ? ` (killed by signal ${signal})` : '') +
+            '.',
+        );
+        process.exitCode = exitCode ?? 1;
         return;
       }
       console.log(`${gate.name} passed successfully!`);
@@ -216,7 +222,11 @@ async function main() {
       console.log('Shutting down llama-server...');
       serverProc.kill('SIGTERM');
       await new Promise((r) => setTimeout(r, 1000));
-      if (!serverProc.killed) serverProc.kill('SIGKILL');
+      // .killed is true as soon as SIGTERM is sent; check whether the
+      // process actually exited before escalating.
+      if (serverProc.exitCode === null && serverProc.signalCode === null) {
+        serverProc.kill('SIGKILL');
+      }
     }
   }
 }
