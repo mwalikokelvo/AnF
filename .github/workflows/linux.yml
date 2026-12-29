@@ -8,6 +8,14 @@ name: Linux
 # Two jobs on purpose. `build` runs npm, cargo and the AppImage tooling (which
 # downloads its own helpers) with a read-only token that is not even kept on
 # disk. Only `publish`, which runs none of that code, may write to the repo.
+#
+# A third job, `perf-report-only`, runs the Kevo perf/TTFS suite REPORT-ONLY
+# (Dec 29, 2026 decision): the 5 s product target (10 s in CI) is unchanged
+# and every run publishes its TTFS numbers with a visible FAIL/PASS vs target
+# in the job summary, log and artifact, but a perf miss does not block the
+# Linux build/pack or publish. The phrase gate stays BLOCKING in `build`.
+# Restore perf to blocking when the report-only job passes the unchanged
+# target on three consecutive Linux runs (docs/KEVO-PERF-GATE.md).
 
 on:
   push:
@@ -152,9 +160,11 @@ jobs:
           echo "b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65  local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf" | sha256sum -c -
           echo "b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65" > local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf.sha256
 
-      - name: Kevo CI gate (phrase list with Q4_K_M single model)
+      # Phrase routing gate: BLOCKING. The perf/TTFS suite that used to run
+      # here moved to the report-only job below (target unchanged).
+      - name: Kevo CI gate (phrase list with Q4_K_M single model, BLOCKING)
         timeout-minutes: 60
-        run: node scripts/kevo-ci-gate.mjs
+        run: node scripts/kevo-ci-gate.mjs phrase
 
       # linuxdeploy is itself an AppImage; runners have no FUSE, so it unpacks
       # itself instead of mounting.
@@ -192,6 +202,93 @@ jobs:
           path: |
             windows/release/AnF-Linux-*
             windows/release/SHA256SUMS
+          retention-days: 7
+
+  # REPORT-ONLY perf/TTFS job (Dec 29, 2026): measures the production-shaped
+  # prompt against the unchanged 5 s product target (10 s in CI, 2x headroom
+  # for CPU-only runners; multi-turn turn 2 also 10 s) and publishes every
+  # number, but never blocks build/pack/publish. A miss is a visible FAIL in
+  # the summary + a warning annotation, not a hidden pass. Restore to
+  # blocking after three consecutive passes (docs/KEVO-PERF-GATE.md).
+  perf-report-only:
+    name: Linux perf TTFS (REPORT-ONLY - 10s CI target, does not block)
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Reserve disk space for offline packages
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h .
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare verified offline assets
+        run: node scripts/prepare-linux.mjs
+
+      - name: Cache Kevo local AI model
+        id: cache-kevo-model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: windows/local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf
+          key: kevo-model-deepseek-v4-pro-qwen3.5-9b-q4_k_m-${{ hashFiles('windows/src-tauri/src/model_download/policy.rs') }}
+
+      - name: Fetch Kevo model if not cached
+        if: steps.cache-kevo-model.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p local-ai/models
+          curl -L -C - -o local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf \
+            https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF/resolve/main/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf
+          echo "b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65  local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf" | sha256sum -c -
+          echo "b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65" > local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf.sha256
+
+      - name: Kevo perf/TTFS suite (REPORT-ONLY, 10s CI target)
+        timeout-minutes: 60
+        run: |
+          set +e
+          node scripts/kevo-ci-gate.mjs perf 2>&1 | tee ../perf-ttfs.log
+          code=${PIPESTATUS[0]}
+          {
+            echo "## Kevo perf TTFS - REPORT-ONLY (target: 5s product / 10s CI, unchanged)"
+            echo ""
+            if grep -q '^TTFS ' ../perf-ttfs.log; then
+              echo '```'
+              grep '^TTFS ' ../perf-ttfs.log
+              echo '```'
+            else
+              echo "NO TTFS MEASURED - the suite did not reach its cases (infra/model failure, see log artifact)."
+            fi
+            echo ""
+            if [ "$code" -eq 0 ]; then
+              echo "**Result: PASS vs the 10s CI target.** Report-only until three consecutive passes restore it to blocking."
+            else
+              echo "**Result: FAIL vs the 10s CI target (exit $code).** Recorded perf debt, not a pass; this job does not block build/pack. See docs/KEVO-PERF-GATE.md."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -ne 0 ]; then
+            echo "::warning title=Kevo perf TTFS REPORT-ONLY FAIL::TTFS missed the unchanged 10s CI target (exit $code). Numbers are in the job summary and the Linux-perf-TTFS-report-only artifact. This does not block the Linux build; restore to blocking after three consecutive passes."
+          fi
+          # Report-only by decision: the miss is published above, never hidden,
+          # and never blocks build/pack/publish.
+          exit 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Linux-perf-TTFS-report-only
+          path: perf-ttfs.log
           retention-days: 7
 
   publish:

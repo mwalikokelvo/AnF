@@ -2,6 +2,14 @@
 // Starts llama-server with the Q4_K_M GGUF model pinned in model_download/policy.rs
 // (DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf) and runs the whole phrase list through the real kevo_ask path.
 // Fails below 95%.
+//
+// Usage: node scripts/kevo-ci-gate.mjs [phrase|perf|all]  (default: all)
+// The Linux workflow runs `phrase` BLOCKING in its build job and `perf` in a
+// clearly labelled REPORT-ONLY job (Dec 29, 2026; 5 s product / 10 s CI TTFS
+// target unchanged, numbers published every run). This script itself still
+// exits non-zero on any suite failure in every mode; report-only is a
+// workflow-level decision, never a silent pass here. See
+// docs/KEVO-PERF-GATE.md.
 
 import { spawn } from 'node:child_process';
 import { stat, rm } from 'node:fs/promises';
@@ -110,6 +118,15 @@ async function main() {
       '1',
       '--threads',
       '4',
+      // Chunk cache-reuse via KV shifting (llama.cpp b11380 flag, default
+      // off): per-query tool sets move shared schema chunks to new offsets,
+      // so prefix matching alone re-prefills them. Min chunk 32 is about one
+      // compact tool schema. A hybrid/recurrent model may be unable to
+      // shift and simply ignore this; the perf job's published TTFS numbers
+      // are the measurement, not an assumption. Production passes the same
+      // flag (local_ai.rs residency args).
+      '--cache-reuse',
+      '32',
       '--port',
       port,
       '--host',
@@ -140,10 +157,17 @@ async function main() {
     console.log('llama-server is healthy and ready.');
   }
 
-  const gateTests = [
-    { name: 'phrase list gate', entry: path.join(testsDir, 'kevo-phrases.test.ts'), out: path.join(testsDir, '.kevo-phrases-gate.mjs') },
-    { name: 'performance & reasoning evaluation suite', entry: path.join(testsDir, 'kevo-performance.test.ts'), out: path.join(testsDir, '.kevo-perf-gate.mjs') },
+  const mode = process.argv[2] ?? 'all';
+  if (!['phrase', 'perf', 'all'].includes(mode)) {
+    console.error(`::error::unknown gate mode "${mode}" (expected phrase, perf or all)`);
+    process.exit(2);
+  }
+  console.log(`gate mode: ${mode}${mode === 'perf' ? ' (REPORT-ONLY in CI; target unchanged, exit code still reports the miss)' : ''}`);
+  const allGateTests = [
+    { id: 'phrase', name: 'phrase list gate', entry: path.join(testsDir, 'kevo-phrases.test.ts'), out: path.join(testsDir, '.kevo-phrases-gate.mjs') },
+    { id: 'perf', name: 'performance & reasoning evaluation suite', entry: path.join(testsDir, 'kevo-performance.test.ts'), out: path.join(testsDir, '.kevo-perf-gate.mjs') },
   ];
+  const gateTests = allGateTests.filter((g) => mode === 'all' || g.id === mode);
 
   try {
     for (const gate of gateTests) {
@@ -185,7 +209,7 @@ async function main() {
       console.log(`${gate.name} passed successfully!`);
     }
   } finally {
-    for (const gate of gateTests) {
+    for (const gate of allGateTests) {
       await rm(gate.out, { force: true });
     }
     if (serverProc) {

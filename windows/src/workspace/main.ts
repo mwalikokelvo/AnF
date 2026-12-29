@@ -59,7 +59,7 @@ import {createZimReader,extractZimArticleText} from './zim-reader';
 import {createJarvisCommandDesk} from './jarvis/jarvis-command-desk';
 import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
 import {useFahrenheit as kevoUseFahrenheit} from './jarvis/voice/kevo-temperature-unit';
-import {getOpenAITools,selectKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
+import {getOpenAITools,selectKevoTools,createKevoToolSession,stabilizeKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
 import {createKevoLog} from './jarvis/kevo-log';
 import {guardKevoSpeech,isKevoPriceAction,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
@@ -846,10 +846,16 @@ void listen<{state:string}>('kevo://state',event=>{const state=event.payload?.st
 
 // Kevo's fixed instructions come first and never change, so llama-server keeps them in its prompt
 // cache; remembered facts follow in their own message. Tools are pruned per request: the full list
-// measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop.
+// measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop. The narrow set is
+// folded into an append-only session block (stabilizeKevoTools), so already-disclosed schemas keep
+// their prompt positions and stay in the prefix cache across turns instead of re-prefilling whenever
+// the per-query set changes; the warm-up below therefore warms the real session block. Broad/full
+// retries bypass the session, so nothing becomes unreachable.
+const kevoToolSession=createKevoToolSession();
 async function kevoPrompt(query='',history:{role:string;text:string}[]=[],limit=KEVO_TOOL_LIMIT){
  const facts=await listFacts().catch(()=>[]);
- const selection=Number.isFinite(limit)?selectKevoTools(query,history,limit):null;
+ const picked=Number.isFinite(limit)?selectKevoTools(query,history,limit):null;
+ const selection=picked&&limit===KEVO_TOOL_LIMIT?stabilizeKevoTools(kevoToolSession,picked):picked;
  return {tools:selection?selection.tools:getOpenAITools(),topScore:selection?selection.topScore:Number.POSITIVE_INFINITY,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
 }
 
