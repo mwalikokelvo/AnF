@@ -54,12 +54,18 @@ jobs:
           cache: npm
           cache-dependency-path: windows/package-lock.json
 
+      # shell: bash on both gate steps: under the Windows default
+      # (PowerShell) a scanner exit 1 is masked by the following
+      # successful `node --test`, so the step would pass despite
+      # violations. Bash fails the step on the first non-zero exit.
       - name: Thumb-test gate (48px hit areas, 44 labelled floor)
+        shell: bash
         run: |
           node scripts/check-thumb-targets.mjs
           node --test scripts/check-thumb-targets.test.mjs
 
       - name: Correction-to-check banned patterns
+        shell: bash
         run: |
           node scripts/check-correction-bans.mjs
           node --test scripts/check-correction-bans.test.mjs

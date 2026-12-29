@@ -8,8 +8,9 @@
  * A ban without a named replacement just teaches agents to route
  * around it, so the failure message prints both.
  *
- * Escape hatch: put `c2c-allow C2C-00X: <reason>` on the same line or
- * the line above. The reason is mandatory (>= 10 chars) and the hit is
+ * Escape hatch: put `c2c-allow C2C-00X: <reason>` on the line above the
+ * hit, or anywhere inside the offending call/tag. The reason is
+ * mandatory (>= 10 chars) and the hit is
  * still reported. Adding an escape hatch, a BASELINE entry, or editing
  * this file / the rule list needs independent (non-author) review:
  * see .github/CODEOWNERS. A check the violating change can quietly
@@ -36,8 +37,10 @@ const SOURCE_RE = /\.(ts|tsx|js|jsx|mjs|html|rs|java|kt|swift|py)$/;
 const SKIP_DIR = /(^|\/)(node_modules|target|build|dist|\.git)(\/|$)/;
 
 // Ways shipped code can hand the user off to an external browser page.
+// \s* around the dot: `window` and `.open(...)` split across lines is
+// the same call, and formatting must not defeat the ban.
 const OPEN_EXTERNAL =
-  /(window\.open|openExternal|openUrl|shell\.open|ACTION_VIEW|target\s*=\s*["']_blank["']|href\s*=)/;
+  /(window\s*\.\s*open|openExternal|openUrl|shell\s*\.\s*open|ACTION_VIEW|target\s*=\s*["']_blank["']|href\s*=)/g;
 
 export const RULES = [
   {
@@ -49,8 +52,10 @@ export const RULES = [
     why: "Sending the user to an external site to fetch a model/voice/pack breaks the one-click download promise.",
     replacement:
       "Download in-app: click starts the download with progress, resume, SHA check and install. The CDN may sit under the hood; the user stays in the app.",
-    test: (line) =>
-      OPEN_EXTERNAL.test(line) && /(huggingface\.co|hf\.co)\b/.test(line),
+    // Statement rule: tested against the whole call/tag chunk around
+    // an OPEN_EXTERNAL match, not one physical line (see scanText).
+    statement: true,
+    domain: /(huggingface\.co|hf\.co)\b/,
   },
   {
     id: "C2C-002",
@@ -61,9 +66,8 @@ export const RULES = [
     why: "Opening a third-party chat site for the user to paste into is not an in-app assistant.",
     replacement:
       "Answer in-app through the local model or a configured cloud tier; if no tier is available, say so honestly in the UI instead of rerouting.",
-    test: (line) =>
-      OPEN_EXTERNAL.test(line) &&
-      /(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com)\b/.test(line),
+    statement: true,
+    domain: /(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com)\b/,
   },
   {
     id: "C2C-003",
@@ -101,26 +105,142 @@ export const BASELINE = [];
 
 const ALLOW_RE = /c2c-allow\s+(C2C-\d{3})\s*:\s*(.+)/;
 
+// A banned reroute is a statement, not a line: `window.open(` with the
+// URL on the next line is the same behaviour the correction banned.
+// Statement rules therefore test the whole call / HTML tag around each
+// external-open match, so line breaks inside the call, split string
+// concatenation, and attribute order in a tag cannot hide it. The chunk
+// stops at the call's closing paren (or the tag's `>` / statement `;`),
+// so a bare CDN URL in a neighbouring statement still passes.
+const MAX_CHUNK = 8000;
+
+function lineOf(text, index) {
+  let line = 1;
+  for (let i = 0; i < index; i++) if (text[i] === "\n") line++;
+  return line;
+}
+
+// End of the call at/after `from`: the matching close paren, ignoring
+// parens inside strings and comments. A `;` before any `(` means there
+// is no call here (e.g. an alias), so the chunk ends there and cannot
+// swallow the next statement.
+function callEnd(text, from) {
+  let depth = 0, opened = false;
+  const limit = Math.min(text.length, from + MAX_CHUNK);
+  for (let i = from; i < limit; i++) {
+    const c = text[i], next = text[i + 1] || "";
+    if (c === "/" && next === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      continue;
+    }
+    if (c === "/" && next === "*") {
+      const e = text.indexOf("*/", i + 2);
+      i = e === -1 ? text.length : e + 1;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      i++;
+      while (i < text.length && text[i] !== c) {
+        if (text[i] === "\\") i++;
+        i++;
+      }
+      continue;
+    }
+    if (c === "(") { depth++; opened = true; }
+    else if (c === ")") { depth--; if (opened && depth === 0) return i + 1; }
+    else if (c === ";" && !opened) return i;
+  }
+  return limit;
+}
+
+function statementChunk(text, match) {
+  const start = match.index, opener = match[0];
+  if (/^(href|target)/.test(opener)) {
+    // Whole tag, either attribute order: <a target=... href=...> and
+    // <a href=... target=...> are the same reroute. A `;` before any
+    // `>` means a JS assignment (link.href = ...), not a tag.
+    const tagStart = text.lastIndexOf("<", start);
+    const gt = text.indexOf(">", start);
+    const semi = text.indexOf(";", start);
+    const from = tagStart !== -1 && start - tagStart <= MAX_CHUNK ? tagStart : start;
+    let to = Math.min(text.length, start + MAX_CHUNK);
+    if (gt !== -1 && gt - start <= MAX_CHUNK) to = gt + 1;
+    if (semi !== -1 && semi < to) to = semi;
+    return { from, to };
+  }
+  let from = start;
+  if (opener === "ACTION_VIEW") {
+    // Uri.parse("...") may precede ACTION_VIEW in the same statement.
+    const boundary = Math.max(
+      text.lastIndexOf(";", start),
+      text.lastIndexOf("{", start),
+      text.lastIndexOf("}", start));
+    if (start - boundary <= MAX_CHUNK) from = boundary + 1;
+  }
+  return { from, to: callEnd(text, start + opener.length) };
+}
+
+// "https://huggingface" + ".co/..." split across lines is one URL.
+function normalizeChunk(chunk) {
+  return chunk.replace(/["'`]\s*\+\s*["'`]/g, "");
+}
+
 export function scanText(file, text) {
   const violations = [];
   const allowed = [];
   const lines = text.split(/\r?\n/);
-  lines.forEach((line, i) => {
-    for (const rule of RULES) {
-      if (!rule.test(line)) continue;
-      const hit = { file, line: i + 1, rule: rule.id, name: rule.name,
-        source: rule.source, why: rule.why, replacement: rule.replacement,
-        text: line.trim().slice(0, 160) };
-      const m = line.match(ALLOW_RE) || (lines[i - 1] || "").match(ALLOW_RE);
+  const record = (rule, line, snippet, allowLines) => {
+    const hit = { file, line, rule: rule.id, name: rule.name,
+      source: rule.source, why: rule.why, replacement: rule.replacement,
+      text: snippet };
+    let reason = null;
+    for (const l of allowLines) {
+      const m = (l || "").match(ALLOW_RE);
       if (m && m[1] === rule.id && m[2].trim().length >= 10) {
-        allowed.push({ ...hit, reason: m[2].trim() });
-      } else if (BASELINE.some((b) => b.file === file && b.rule === rule.id)) {
-        allowed.push({ ...hit, reason: "baseline" });
-      } else {
-        violations.push(hit);
+        reason = m[2].trim();
+        break;
       }
     }
+    if (reason) {
+      allowed.push({ ...hit, reason });
+    } else if (BASELINE.some((b) => b.file === file && b.rule === rule.id)) {
+      allowed.push({ ...hit, reason: "baseline" });
+    } else {
+      violations.push(hit);
+    }
+  };
+  // Statement rules (C2C-001/002): one hit per banned domain occurrence,
+  // however many openers (href + target, nested calls) point at it.
+  const seen = new Set();
+  for (const match of text.matchAll(OPEN_EXTERNAL)) {
+    const { from, to } = statementChunk(text, match);
+    const chunk = normalizeChunk(text.slice(from, to));
+    for (const rule of RULES) {
+      if (!rule.statement) continue;
+      const d = chunk.match(rule.domain);
+      if (!d) continue;
+      const key = `${rule.id}:${from + d.index}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const line = lineOf(text, match.index);
+      const endLine = lineOf(text, Math.max(from, to - 1));
+      record(rule, line,
+        chunk.replace(/\s+/g, " ").trim().slice(0, 160),
+        lines.slice(Math.max(0, line - 2), endLine));
+    }
+  }
+  // Line rules (C2C-003/004) are comment/reply shaped; one line is the
+  // whole pattern there.
+  lines.forEach((line, i) => {
+    for (const rule of RULES) {
+      if (rule.statement || !rule.test(line)) continue;
+      record(rule, i + 1, line.trim().slice(0, 160),
+        [line, lines[i - 1] || ""]);
+    }
   });
+  const byLine = (a, b) => a.line - b.line || a.rule.localeCompare(b.rule);
+  violations.sort(byLine);
+  allowed.sort(byLine);
   return { violations, allowed };
 }
 
