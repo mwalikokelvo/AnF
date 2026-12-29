@@ -11,10 +11,17 @@ against, and what has to happen before it blocks again.
   turn 2 also 10 s. Per-case nominal limits live in
   `windows/tests/kevo-performance.test.ts` and were not weakened.
 - The suite measures the production-shaped prompt: compact system prompt
-  plus the two-tier tool disclosure exactly as `main.ts` sends it
-  (conversation turns on the identical core-only block, action turns on
-  the per-query pruned selection folded into the session tool block,
+  plus the two-tier tool disclosure as `main.ts` sends it (the harness
+  mirrors the gate + ladder through the shared
+  `kevoToolLadder`/`kevoLadderAttemptTools` helpers: conversation turns
+  on the identical core-only block, action turns on the per-query
+  pruned selection folded into the session tool block,
   `needsBroaderTools` escalation core -> narrow -> broad -> full). It
+  is not an exact mirror of speaking: the harness streams parts live
+  per attempt while production buffers a non-final attempt and speaks
+  only the accepted one, so if a case ever escalates, harness TTFS
+  counts the discarded attempt's first sentence and flatters
+  production. It
   does not warm each case's tool set before measuring it — that would
   exclude the production cost being measured.
 
@@ -71,7 +78,8 @@ needing no tool were the slowest (renewable/sheep/multi-turn turn 2 at
 capital/Alice/ice passed at ~3–6 s once their set was cached).
 
 - **Conversation tier** (`kevoTieredTools`/`kevoIntentTier` in
-  `kevo-actions.ts`, wired in `main.ts`, mirrored in the perf harness):
+  `kevo-actions.ts`, wired in `main.ts`, gate + ladder mirrored in the
+  perf harness through the shared ladder helpers):
   clearly conversational/reasoning turns send one identical core-only
   block (`help`, `whats_playing`, `recall_facts`, fixed order). No new
   schema is disclosed, the session block is untouched, and the
@@ -89,13 +97,43 @@ capital/Alice/ice passed at ~3–6 s once their set was cached).
   exception above the threshold is a question asking what was stated
   earlier ("what kind of music was preferred?"), which history plus
   core `recall_facts` answer without disclosing music schemas.
-- **Escalation preserved**: a conversation-tier reply that cannot act,
-  stays silent, or names an unknown tool retries narrow -> broad ->
-  full exactly as action turns climb, so every tool stays reachable.
-  Tests pin gate recall at 100% on the 73 benchmark traces plus the 31
-  held-out paraphrases, the identical core block across the
+- **Escalation is conditional, not a guarantee**: a conversation-tier
+  reply that recognisably cannot act, stays silent, or names an
+  unknown tool retries narrow -> broad -> full exactly as action turns
+  climb. Recovery depends on the refusal being recognisable: the
+  compact system prompt now instructs the exact canonical sentence
+  ("I can't do that.") when a needed tool or live information is not
+  available, and `needsBroaderTools` matches the common refusal
+  phrasings (first-person or sentence-initial can't + action verb,
+  unable, don't-have data/tool, no-way-to, negated tool-available,
+  bare can't), while plain answers -- including non-first-person
+  can't + verb in answer content and idioms (can't believe/wait/
+  tell-you-how, no-way-to-thank; the idiom clause is stripped and the
+  remainder tested, so a refusal later in the same reply still
+  retries) -- and genuine "I don't know" replies do not false-retry. A hallucinated
+  answer with no tool call still accepts -- that residual is named
+  debt below, not covered by escalation. Tests pin gate recall at
+  100% on the 73 benchmark traces plus the 31 held-out paraphrases,
+  hostile held-out phrasings (weather-by-feel, battery slang, market,
+  genre-only music, volume words, repeat-the-last-reply, spelled-out
+  arithmetic, percent-of, half-of, temperature-unit conversion,
+  clipboard contents) staying action tier with their tool disclosed in
+  the first ladder attempt, the identical core block across the
   conversational perf cases, unchanged action-tier session
-  construction, and the escalation rungs reaching the full registry.
+  construction, all four ladders' per-attempt blocks (conversation
+  core -> narrow -> broad -> full; high-match action narrow -> broad
+  -> full; low-match action broad-32 -> full; answer-only single),
+  and the escalation rungs reaching the full registry.
+- **Fix-forward after independent review (Dec 29)**: the review of the
+  merged two-tier slice found the low-match action broad rung was
+  silently skipped (attempt 0 reused the near-empty narrow block
+  instead of recomputing broad) in both production and the harness,
+  and that escalation rested on a narrow refusal-phrasing lottery.
+  The shared ladder helper now decides every attempt's block (attempt
+  0 reuses the tiered first block only when the ladder starts narrow),
+  the canonical refusal line and widened refusal patterns above landed
+  with it, and the gate additions are pinned as described. The
+  exported core tool names are frozen against stray mutation.
 - The 5 s product / 10 s CI limits, the score floor, and the recall
   benchmark were not weakened. This job stays report-only: the
   restore-to-blocking criterion below (three consecutive passes) is
@@ -108,10 +146,20 @@ capital/Alice/ice passed at ~3–6 s once their set was cached).
   prefill; a session-cap reset re-prefills the new block. Two-tier
   disclosure removes that cost from conversation turns only; it does
   not by itself prove 5 s on CPU hardware.
-- A conversation-tier misclassification is recovered by escalation, but
-  the retry costs an extra generation; model behaviour on the
-  core-only block (does it answer instead of asking for tools?) is
-  proven only by the report-only runs and device use, both still owed.
+- A conversation-tier misclassification is recovered by escalation
+  only when the reply recognisably cannot act (above), and the retry
+  costs an extra generation; a hallucinated answer accepts with no
+  retry. Model behaviour on the core-only block (does it say the
+  canonical refusal instead of answering?) is proven only by the
+  report-only runs and device use, both still owed. Remaining
+  gate-class debt, honestly: general-knowledge questions that could
+  use a lookup tool ("who was Marie Curie"), bare statements that
+  could be facts to remember ("my gate code is 1234"), and non-English
+  phrasings still classify conversation tier.
+- A valid-but-undisclosed tool name in a reply is treated as success
+  (no retry) and executed, price actions excepted (filtered against
+  the accepted block). Pre-existing; the core-only tier widens
+  reliance on model name-guessing. Named debt, not changed here.
 - Device TTFS (routine 4B, Vulkan where available) is UNVERIFIED; CI
   measures the 9B escalation model on CPU.
 
@@ -120,5 +168,13 @@ capital/Alice/ice passed at ~3–6 s once their set was cached).
 Move the perf suite back into the Linux `build` job as a blocking gate
 (and delete the report-only label) when the report-only job passes the
 unchanged target — every case within its CI limit — on **three
-consecutive Linux workflow runs**. Until then, every run's numbers stay
-published and the FAIL stays visible.
+consecutive completed perf jobs**. Counting ruling (Dec 29): a pass is
+a completed `perf-report-only` job with every case PASS; a cancelled
+workflow run (e.g. concurrency cancellation) counts neither way -- it
+is not a pass and it does not reset the streak; a completed job with
+any case FAIL resets it. The Linux workflow does not run on main push
+(tags/dispatch/PR paths only), so further passes come from PR runs or
+a manual dispatch, not from an automatic next-main run. Restoring is
+a separate reviewed change; it is not done in the fix-forward PR.
+Until then, every run's numbers stay published and the FAIL stays
+visible.

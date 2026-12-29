@@ -3640,7 +3640,10 @@ export function getOpenAITools(names?: string[]): OpenAITool[] {
  * ~800 tool tokens), plus core tools. Nothing is hidden for good: when the
  * model answers that it cannot act, or names a tool that does not exist,
  * the caller retries with a broader set and finally the full list
- * (needsBroaderTools), so every function stays reachable.
+ * (needsBroaderTools) -- conditional on the reply recognisably saying
+ * it cannot act, which the canonical refusal line in the compact
+ * system prompt and the widened needsBroaderTools patterns exist to
+ * make likely, not guaranteed.
  * Ranking: recency-weighted conversation tokens, light stemming, general
  * synonyms, IDF over the registry, name/description/parameter matches, a
  * phrase bonus, and look-alike siblings riding along at reduced score so
@@ -3662,7 +3665,7 @@ export const KEVO_TOOL_SESSION_LIMIT = 16;
  * (with compact schemas below). A tighter cap of 10 also kept 91/91 but
  * dropped a held-out paraphrase, so the cap stays 12. */
 const KEVO_TOOL_SCORE_FLOOR = 6;
-const CORE_TOOLS = ['help', 'whats_playing', 'recall_facts'];
+const CORE_TOOLS: readonly string[] = Object.freeze(['help', 'whats_playing', 'recall_facts']);
 const SIBLING_GROUPS: string[][] = [
   ['timer_set', 'timer_cancel'],
   ['set_sleep_timer', 'get_sleep_timer', 'cancel_sleep_timer'],
@@ -3738,6 +3741,15 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   party: ['dj', 'mood', 'playlist'], stat: ['listening', 'stats'],
   listen: ['listening', 'stats'], most: ['listening'], find: ['search'],
   capability: ['help'],
+  juice: ['battery'], cold: ['weather'], warm: ['weather'], hot: ['weather'],
+  jacket: ['weather'], coat: ['weather'], umbrella: ['weather'],
+  outside: ['weather'], market: ['stock'], come: ['repeat'],
+  amapiano: ['music', 'play'], rhumba: ['music', 'play'], gengetone: ['music', 'play'],
+  afrobeat: ['music', 'play'], mugithi: ['music', 'play'],
+  louder: ['music'], quieter: ['music', 'pause'], hush: ['pause', 'music'],
+  copi: ['clipboard'], say: ['repeat'],
+  percent: ['calculation', 'calc'], divid: ['calculation', 'calc'], half: ['calculation', 'calc'],
+  fahrenheit: ['convert', 'units'], celsius: ['convert', 'units'],
 };
 const STOP_WORDS = new Set(
   ('a an the and or to of for me my i you it is are was were be been what whats how do does did ' +
@@ -3910,7 +3922,9 @@ export function selectKevoTools(
  * selection, or -- when the union would exceed KEVO_TOOL_SESSION_LIMIT --
  * exactly that selection again (a documented reset point; later turns are
  * append-only from there). Broad/full retries bypass the session untouched,
- * so every tool stays reachable exactly as before.
+ * so broad/full retries can still reach every tool when a reply
+ * recognisably cannot act (needsBroaderTools); a hallucinated answer
+ * accepts with no retry, so reachability is conditional, not exact.
  *
  * Honest remaining debt: the first turn that discloses a tool still pays
  * its schema prefill, and a cap reset re-prefills the new block. This slice
@@ -3968,9 +3982,13 @@ export function stabilizeKevoTools(
  *
  * The gate is conservative -- it only has to be sure about conversation,
  * because the cost asymmetry runs one way: an action turn sent to the
- * conversation tier is recovered by the existing needsBroaderTools retry
- * ladder (core -> narrow -> broad -> full in main.ts, so every tool stays
- * reachable), while a conversation turn sent to the action tier merely
+ * conversation tier can be recovered by the needsBroaderTools retry
+ * ladder (core -> narrow -> broad -> full), but only when the reply
+ * recognisably cannot act -- the compact prompt now instructs the exact
+ * canonical refusal sentence and needsBroaderTools matches the common
+ * refusal phrasings, yet a hallucinated answer still accepts, so
+ * escalation is a safety net, not a recall guarantee. A conversation
+ * turn sent to the action tier merely
  * pays today's prefill. Any action signal therefore stays action tier:
  * an imperative/tool verb, a tool-domain noun (time, weather, battery,
  * lyrics, ...), numbers with calculation intent (tip/percent/convert),
@@ -4007,7 +4025,8 @@ const KEVO_TOOL_DOMAIN = new Set(
     'weather forecast rain temperature headlines news lyrics voice voices song track playing time date clock calendar ' +
     'price prices bitcoin ethereum stock stocks sports scores radio podcast podcasts youtube video videos website ' +
     'browser app apps volume brightness screenshot password ip address habit habits pomodoro stopwatch briefing ' +
-    'joke trivia definition dictionary wikipedia currency dollars euros shillings miles kilometres kilometers').split(' '),
+    'joke trivia definition dictionary wikipedia currency dollars euros shillings miles kilometres kilometers ' +
+    'market louder quieter hush silence amapiano rhumba gengetone afrobeats mugithi fahrenheit celsius juice copied').split(' '),
 );
 
 /** True when the words carry any signal that a tool may be wanted. */
@@ -4023,6 +4042,21 @@ function kevoHasActionSignal(query: string, history: { role: string; text: strin
   // inside a reasoning story (17 sheep) do not.
   if (/\d/.test(text) && /\b(?:tip|percent|percentage|calculate|compute|convert|plus|minus|times|divided|multiply|square root|how much is|total)\b|%/.test(text)) return true;
   if (/\d\s*[-+*/x×]\s*\d/.test(text)) return true;
+  // Indirect/elliptical action phrasings the token sets and score miss
+  // (hostile probe after the two-tier review): weather-by-feel, battery
+  // slang, repeat-the-last-reply, clipboard contents, spelled-out
+  // arithmetic, and temperature-unit conversion.
+  if (/\bhow (?:cold|hot|warm) is it\b|\bis it (?:cold|hot|warm|raining|snowing) outside\b|\b(?:cold|hot) outside\b/.test(text)) return true;
+  if (/\bhow much (?:juice|charge)\b|\b(?:juice|charge) (?:is )?left\b/.test(text)) return true;
+  if (/\bsay (?:that|it) again\b|\bwhat did you (?:just )?say\b|\bcome again\b/.test(text)) return true;
+  if (/\bdo i need (?:a |an )?(?:jacket|coat|umbrella)\b/.test(text)) return true;
+  if (/\bwhat(?:['\u2019]s| is) copied\b/.test(text)) return true;
+  const numberWord = /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b/.test(text);
+  if (numberWord && /\b(?:percent|divided|plus|minus|times|multiplied)\b/.test(text)) return true;
+  if (/\bhalf of (?:\d|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b/.test(text)) return true;
+  if (/\d\s*°?\s*[fc]\s+(?:in|to)\s+°?\s*(?:[fc]|celsius|fahrenheit)\b/.test(text)) return true;
+  // A bare yes after an offer leans on the prior turn's action.
+  if (history.length > 0 && /^(?:yes please|please do|go ahead|do that|yes do it)[!. ]*$/.test(text)) return true;
   // Elliptical follow-ups lean on the prior action ("and in Nashville?",
   // "actually make it 20", "that one"): never guess conversation there.
   if (history.length > 0 && /^(?:and|actually|also|or|but)\b/.test(text)) return true;
@@ -4099,6 +4133,59 @@ export function kevoTieredTools(
   return { ...stabilizeKevoTools(session, picked), tier };
 }
 
+/** The retry ladder for one turn, shared by production (main.ts) and the
+ * perf harness so the two cannot drift: conversation escalates
+ * core -> narrow -> broad -> full; a high-match action turn climbs
+ * narrow -> broad -> full; a low-match action turn starts BROAD (32
+ * schemas) instead of guessing from a near-empty narrow block, then
+ * full; answer-only never retries. */
+export function kevoToolLadder(
+  first: { tier: KevoIntentTier; topScore: number },
+  answerOnly = false,
+): number[] {
+  if (answerOnly) return [KEVO_TOOL_LIMIT];
+  if (first.tier === 'conversation') {
+    return [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY];
+  }
+  return first.topScore < KEVO_INTENT_SCORE_THRESHOLD
+    ? [KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY]
+    : [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY];
+}
+
+/** The tool block one ladder attempt actually sends. Attempt 0 reuses
+ * the tiered first block ONLY when the ladder starts at the narrow
+ * limit; a low-match action ladder starts broad, so attempt 0 must
+ * recompute the broad selection -- reusing the narrow first block
+ * there silently skipped the broad rung (two-tier review, Dec 29).
+ * The narrow rung above conversation tier is the session superset;
+ * broad/full bypass the session untouched. */
+export function kevoLadderAttemptTools(
+  session: KevoToolSession,
+  query: string,
+  history: { role: string; text: string }[],
+  first: KevoTieredTools,
+  limits: number[],
+  attempt: number,
+): KevoTieredTools {
+  const limit = limits[attempt];
+  if (attempt === 0 && limit === KEVO_TOOL_LIMIT) return first;
+  if (!Number.isFinite(limit)) {
+    const names = KEVO_ACTIONS.map((a) => a.name);
+    return {
+      tier: 'action',
+      tools: getOpenAITools(),
+      names,
+      rankedNames: names,
+      topScore: Number.POSITIVE_INFINITY,
+      pruned: false,
+    };
+  }
+  if (limit === KEVO_TOOL_LIMIT) {
+    return { ...stabilizeKevoTools(session, selectKevoTools(query, history, limit)), tier: 'action' };
+  }
+  return { ...selectKevoTools(query, history, limit), tier: 'action' };
+}
+
 /** True when a pruned attempt should retry with more tools: the model named
  * a tool that does not exist, or said it cannot act. Plain answers to open
  * questions do not retry — that would burn minutes for nothing. */
@@ -4106,15 +4193,40 @@ export function needsBroaderTools(reply: { text?: string; tool_calls?: { name: s
   const calls = reply.tool_calls ?? [];
   if (calls.some((c) => !ACTION_MAP.has(c.name))) return true;
   if (calls.length > 0) return false;
-  const text = (reply.text ?? '').trim().replace(/\u2019/g, "'");
-  if (!text) return true; // silence may mean the needed tool was pruned away
-  if (/can't help but\b/i.test(text)) return false; // idiom, not a refusal
+  const raw = (reply.text ?? '').trim().replace(/\u2019/g, "'");
+  if (!raw) return true; // silence may mean the needed tool was pruned away
+  // Idioms, not refusals: strip the idiom clause and test the remainder,
+  // so a genuine refusal later in the same reply still retries (an early
+  // return here suppressed exactly that). Retrying an idiom alone would
+  // burn a broader generation.
+  const text = raw
+    .replace(/\bi can(?:not|'t) tell you how (?:happy|glad|proud|grateful|thankful|much|great|wonderful|amazing|excited|pleased|delighted|sorry)\b[^,.;]*/gi, ' ')
+    .replace(/\bi can(?:not|'t) give (?:you )?enough (?:credit|praise|thanks)\b[^,.;]*/gi, ' ')
+    .replace(/\b(?:i have )?no way to thank\b[^,.;]*/gi, ' ')
+    .replace(/\bcan(?:not|'t) (?:help but|believe|wait|imagine|thank)\b/gi, ' ')
+    .trim();
+  if (!text) return false; // the reply was only an idiom
   return (
-    /\b(?:i )?(?:can(?:not|'t)|am not able to|am unable to|not able to|unable to) (?:do|help|perform|access|open|play|set|create|control|use)\b/i.test(text) ||
+    // Canonical refusal the compact prompt instructs, plus bare forms.
+    /^(?:sorry,? )?i can(?:not|'t)(?: do that)?\.?$/i.test(text) ||
+    /^can(?:not|'t)\.?$/i.test(text) ||
+    // Can't + an action verb, anchored to first person or a
+    // sentence-initial bare form ("I can't check the weather.",
+    // "Cannot check that."). Unanchored, plain answer content
+    // ("Plants can't make food without light.") false-retried.
+    /(?:\bi can(?:not|'t)|(?:^|[.!?]\s*)can(?:not|'t)) (?:do|help|perform|access|open|play|set|create|control|use|check|tell|find|get|see|show|give|provide|determine|confirm|verify|look|search|read|make|send|call|text|change|turn|start|stop|pause|resume|cancel|add|remove|delete|convert|calculate|remember|forget)\b/i.test(text) ||
+    /\b(?:i'm|i am) (?:unable|not able) to \w+/i.test(text) ||
+    /(?:^|[.!?]\s*)unable to (?:do|help|check|tell|find|get|access|open|play|set|create|control|use)\b/i.test(text) ||
     /^sorry,? i can(?:not|'t)\.?$/i.test(text) ||
     /\b(?:that's|that is) not something i can do\b/i.test(text) ||
-    /\bi (?:don't|do not) (?:know how to (?!thank)|have (?:a |the )?(?:tool|ability|access|function))\b/i.test(text) ||
-    /\bno tool (?:is )?(?:available|exists|for that)\b/i.test(text)
+    // Plain "I don't know" stays an answer (genuine unknowns must not
+    // burn generations); "don't know how to" / "don't have <tool-ish>"
+    // are inability. The optional words cover "real-time weather data"
+    // and "a weather tool" without matching "a favourite".
+    /\bi (?:don't|do not) (?:know how to (?!thank)|have (?:a |the |any )?(?:[\w-]+ ){0,3}?(?:tool|ability|access|function|data|information|way)\b)/i.test(text) ||
+    /\bi have no way to\b/i.test(text) ||
+    /\bno tool (?:is )?(?:available|exists|for that)\b/i.test(text) ||
+    /\b(?:that |the |this )?tool (?:(?:isn't|is not) available|is unavailable)\b/i.test(text)
   );
 }
 
@@ -4152,7 +4264,7 @@ export function getCapabilitySheet(facts?: KevoFact[]): string {
   lines.push("");
   lines.push("Instructions:");
   lines.push("Answer directly in one to three short sentences of plain text. No lists, no markdown. If you do not know, say so in one sentence.");
-  lines.push("When the user request matches one or more actions, invoke the corresponding tool(s). Otherwise, answer conversationally. /no_think");
+  lines.push("When the user request matches one or more actions, invoke the corresponding tool(s). If the request needs a tool or live information that is not available to you, reply exactly: I can't do that. Otherwise, answer conversationally. /no_think");
   return lines.join("\n");
 }
 
@@ -4163,8 +4275,8 @@ export function getCapabilitySheet(facts?: KevoFact[]): string {
  */
 export function getCompactKevoSystemPrompt(): string {
   return [
-    "You are Kevo, a helpful offline voice assistant on the user's computer. Answer directly in one to three short plain sentences without markdown or lists.",
-    "When a request matches an available tool, invoke the tool with appropriate arguments. Otherwise answer conversationally. /no_think",
+    "You are Kevo, a helpful offline voice assistant. Answer in 1-3 short plain sentences, no markdown/lists.",
+    "Invoke a matching available tool with appropriate arguments. If a needed tool or live info is unavailable, reply exactly: I can't do that. Otherwise answer conversationally. /no_think",
   ].join("\n");
 }
 

@@ -18,8 +18,11 @@ import {
   stabilizeKevoTools,
   kevoIntentTier,
   kevoTieredTools,
+  kevoToolLadder,
+  kevoLadderAttemptTools,
   KEVO_CORE_TOOL_NAMES,
   needsBroaderTools,
+  getCompactKevoSystemPrompt,
 } from '../src/workspace/jarvis/voice/kevo-actions';
 
 const CASES: { id: string; turns: { role: string; text: string }[]; expected: string[] }[] =
@@ -1127,6 +1130,60 @@ describe('Kevo tool-schema pruning', () => {
     assert.equal(needsBroaderTools({ text: "I don't know how to thank you enough." }), false);
     assert.equal(needsBroaderTools({ text: "Sorry, I can't." }), true);
     assert.equal(needsBroaderTools({ text: 'I can\u2019t do that.' }), true);
+    // Refusal phrasings a core-only block plausibly produces must retry
+    // (two-tier review): can't + any action verb, unable, don't-have
+    // data/tool, no-way-to, tool-not-available, bare can't.
+    for (const refusal of [
+      "I can't check the weather.",
+      "Sorry, I can't check that right now.",
+      "I'm unable to check the weather.",
+      "I don't have real-time weather data.",
+      'I have no way to check your battery.',
+      "That tool isn't available.",
+      "I don't have a weather tool.",
+      "I can't.",
+      'Cannot check that.',
+      "As an offline assistant, I can't tell you the current temperature.",
+    ]) {
+      assert.equal(needsBroaderTools({ text: refusal }), true, refusal);
+    }
+    // Plain answers and genuine unknowns must not false-retry.
+    for (const answer of [
+      "I don't know the current weather.",
+      "I don't know.",
+      "I can't wait to hear more.",
+      'Renewable energy comes from sources that replenish naturally.',
+      // #658 review false-retries: affirmative tool-available,
+      // non-first-person can't + verb in answer content, and idioms.
+      'That tool is available in settings.',
+      'The tool is available.',
+      "Plants can't make food without light.",
+      "Water can't turn into ice above freezing.",
+      "You can't check the weather by looking at clouds alone.",
+      "She said she can't check the weather, but the forecast is sunny.",
+      "I can't tell you how happy I am.",
+      "I can't give you enough credit for that.",
+      'I have no way to thank you enough.',
+    ]) {
+      assert.equal(needsBroaderTools({ text: answer }), false, answer);
+    }
+    // An idiom must not suppress a genuine refusal in the same reply:
+    // the idiom clause is stripped and the remainder is tested.
+    for (const mixed of [
+      "I can't believe it, but I can't check the weather.",
+      "I can't wait, though I can't tell you the temperature.",
+      "I can't thank you enough, but I don't have weather data.",
+      "I can't tell you how happy I am, but I can't check the weather.",
+      'I have no way to thank you enough, but I have no way to check the weather.',
+    ]) {
+      assert.equal(needsBroaderTools({ text: mixed }), true, mixed);
+    }
+    // The compact prompt instructs the exact canonical refusal, and
+    // that sentence is recognised.
+    assert.ok(getCompactKevoSystemPrompt().includes("reply exactly: I can't do that."));
+    assert.equal(needsBroaderTools({ text: "I can't do that." }), true);
+    // The exported core block cannot be mutated by a stray push.
+    assert.ok(Object.isFrozen(KEVO_CORE_TOOL_NAMES));
   });
 
   it('general why/explain questions do not select define_word', () => {
@@ -1339,6 +1396,94 @@ describe('Kevo tool-schema pruning', () => {
     assert.equal(broad.names.length, KEVO_TOOL_LIMIT_BROAD);
     assert.equal(full.length, KEVO_ACTIONS.length);
     for (const name of core.names) assert.ok(full.some((t) => t.function.name === name), name);
+  });
+
+  it('intent gate: hostile held-out phrasings stay action with their tool disclosed', () => {
+    // Indirect/elliptical phrasings a hostile probe found classified
+    // conversation (two-tier review). Each must stay action tier and
+    // disclose its tool in the FIRST ladder attempt production sends
+    // (narrow for high-match, broad for low-match).
+    const hostile: [string, string][] = [
+      ['how cold is it outside', 'get_weather'],
+      ['how hot is it outside', 'get_weather'],
+      ['how warm is it out there', 'get_weather'],
+      ['how hot is it out there', 'get_weather'],
+      ['come again', 'repeat_last'],
+      ['do i need a jacket', 'get_weather'],
+      ['how much juice is left', 'battery_status'],
+      ['hows the market doing', 'stock_quote'],
+      ['Amapiano please', 'music_play'],
+      ['some Rhumba', 'music_play'],
+      ['silence please', 'music_pause'],
+      ['say that again', 'repeat_last'],
+      ['what did you just say', 'repeat_last'],
+      ['fifteen percent of sixty', 'advanced_calc'],
+      ['sixty divided by three', 'advanced_calc'],
+      ['half of 84', 'advanced_calc'],
+      ['100F in C', 'convert_units'],
+      ['whats copied', 'clipboard_read'],
+    ];
+    for (const [q, name] of hostile) {
+      const session = createKevoToolSession();
+      const first = kevoTieredTools(session, q);
+      assert.equal(first.tier, 'action', q);
+      const limits = kevoToolLadder(first);
+      const sent = kevoLadderAttemptTools(session, q, [], first, limits, 0);
+      assert.ok(sent.names.includes(name), `${q} -> ${name} (got ${sent.names.join(',')})`);
+    }
+    // Volume words: no volume tool exists in the registry (the
+    // deterministic dispatcher owns volume), but the model path must
+    // still not be sent the core-only conversation block for them.
+    for (const q of ['louder', 'quieter please', 'hush']) {
+      assert.equal(kevoIntentTier(q), 'action', q);
+    }
+    // A bare yes after an offer leans on the prior action.
+    assert.equal(kevoIntentTier('yes please', [
+      { role: 'user', text: 'set a timer for ten minutes' },
+      { role: 'assistant', text: 'Shall I start it?' },
+    ]), 'action');
+  });
+
+  it('tool ladder: all four ladders send the pinned blocks per attempt', () => {
+    const drive = (q: string, answerOnly = false) => {
+      const session = createKevoToolSession();
+      const first = kevoTieredTools(session, q);
+      const limits = kevoToolLadder(first, answerOnly);
+      const attempts = limits.map((_, a) => kevoLadderAttemptTools(session, q, [], first, limits, a));
+      return { first, limits, attempts };
+    };
+    // Conversation: core -> narrow -> broad -> full.
+    const conv = drive('What is the capital of France and what is it famous for?');
+    assert.deepEqual(conv.limits, [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY]);
+    assert.deepEqual(conv.attempts[0].names, [...KEVO_CORE_TOOL_NAMES]);
+    assert.ok(conv.attempts[1].names.length >= KEVO_CORE_TOOL_NAMES.length);
+    assert.equal(conv.attempts[2].names.length, KEVO_TOOL_LIMIT_BROAD);
+    assert.equal(conv.attempts[3].names.length, KEVO_ACTIONS.length);
+    // High-match action: narrow (the tiered first block) -> broad -> full.
+    const high = drive('set a timer for ten minutes');
+    assert.equal(high.first.tier, 'action');
+    assert.ok(high.first.topScore >= 12, `topScore ${high.first.topScore}`);
+    assert.deepEqual(high.limits, [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY]);
+    assert.deepEqual(high.attempts[0].names, high.first.names);
+    assert.equal(high.attempts[1].names.length, KEVO_TOOL_LIMIT_BROAD);
+    assert.equal(high.attempts[2].names.length, KEVO_ACTIONS.length);
+    // Low-match action: attempt 0 is the BROAD 32-name block, never the
+    // near-empty narrow first block (the two-tier review regression:
+    // the broad rung was silently skipped).
+    for (const q of ['do it', 'calculate that', 'mute it', 'make it 20']) {
+      const low = drive(q);
+      assert.equal(low.first.tier, 'action', q);
+      assert.ok(low.first.topScore < 12, `${q} topScore ${low.first.topScore}`);
+      assert.deepEqual(low.limits, [KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY], q);
+      assert.equal(low.attempts[0].names.length, KEVO_TOOL_LIMIT_BROAD, q);
+      assert.notDeepEqual(low.attempts[0].names, low.first.names, q);
+      assert.equal(low.attempts[1].names.length, KEVO_ACTIONS.length, q);
+    }
+    // Answer-only: single attempt, the tiered first block, no retry.
+    const only = drive('What is the capital of France and what is it famous for?', true);
+    assert.deepEqual(only.limits, [KEVO_TOOL_LIMIT]);
+    assert.equal(only.attempts.length, 1);
+    assert.deepEqual(only.attempts[0].names, [...KEVO_CORE_TOOL_NAMES]);
   });
 
 });

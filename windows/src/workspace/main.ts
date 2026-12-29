@@ -59,7 +59,7 @@ import {createZimReader,extractZimArticleText} from './zim-reader';
 import {createJarvisCommandDesk} from './jarvis/jarvis-command-desk';
 import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
 import {useFahrenheit as kevoUseFahrenheit} from './jarvis/voice/kevo-temperature-unit';
-import {getOpenAITools,selectKevoTools,createKevoToolSession,stabilizeKevoTools,kevoTieredTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
+import {createKevoToolSession,kevoTieredTools,kevoToolLadder,kevoLadderAttemptTools,needsBroaderTools,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
 import {createKevoLog} from './jarvis/kevo-log';
 import {guardKevoSpeech,isKevoPriceAction,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
@@ -638,27 +638,29 @@ const jarvisActionContext: JarvisActionContext = {
         // conversational/reasoning turn sends the identical core-only block
         // (no new schema prefill, prefix stays cached); an action turn sends
         // the pruned narrow set (~800 tokens, not the full ~7,800) folded
-        // into the session block. Only a reply that cannot act, or names a
-        // tool that does not exist, retries broader and finally the full
-        // list (conversation escalates core -> narrow -> broad -> full), so
-        // nothing is unreachable from either tier. An action
-        // request matching almost nothing still starts broad instead of
-        // guessing; a conversation turn never does -- that was the slowest
-        // path of all (32 schemas for a question needing none).
+        // into the session block. Only a reply that recognisably cannot
+        // act, or names a tool that does not exist, retries broader and
+        // finally the full list (conversation escalates core -> narrow ->
+        // broad -> full) -- escalation is conditional on that refusal
+        // being recognisable, which the canonical refusal line in the
+        // compact prompt and needsBroaderTools exist to make likely. An
+        // action request matching almost nothing still starts broad
+        // instead of guessing; a conversation turn never does -- that was
+        // the slowest path of all (32 schemas for a question needing
+        // none). The ladder and each attempt's block come from the shared
+        // kevoToolLadder/kevoLadderAttemptTools helpers (also used by the
+        // perf harness): attempt 0 reuses the tiered first block only
+        // when the ladder starts narrow, never for a broad start.
         let res:KevoAskReply|string='';
-        const first=await kevoPrompt(query,options?.history??[],KEVO_TOOL_LIMIT);
+        const history=options?.history??[];
+        const first=await kevoPrompt(query,history);
         let accepted=first;
-        const limits=options?.answerOnly
-          ?[KEVO_TOOL_LIMIT]
-          :first.tier==='conversation'
-            ?[KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY]
-            :first.topScore<12
-              ?[KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY]
-              :[KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY];
-        for(const [attempt,limit] of limits.entries()){
+        const limits=kevoToolLadder(first,options?.answerOnly);
+        for(let attempt=0;attempt<limits.length;attempt++){
           if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
           parts=[];
-          const prompt=attempt===0?first:await kevoPrompt(query,options?.history??[],limit,first.tier==='conversation');
+          const attemptTools=kevoLadderAttemptTools(kevoToolSession,query,history,first,limits,attempt);
+          const prompt={...first,tools:attemptTools.tools,names:attemptTools.names,topScore:attemptTools.topScore,tier:attemptTools.tier};
           // Last attempt (or answer-only) cannot retry, so stream it live —
           // unless a price lookup is on offer. Model words spoken beside a
           // price were never boundary-checked ("good time to sell" could
@@ -860,20 +862,16 @@ void listen<{state:string}>('kevo://state',event=>{const state=event.payload?.st
 // full list measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop) folded
 // into an append-only session block, so already-disclosed schemas keep their prompt positions
 // instead of re-prefilling whenever the per-query set changes. The warm-up below (empty query)
-// warms the core block every conversation turn sends. Broad/full retries bypass both tiers, so
-// nothing becomes unreachable.
+// warms the core block every conversation turn sends. Broad/full retries bypass both tiers.
 const kevoToolSession=createKevoToolSession();
-async function kevoPrompt(query='',history:{role:string;text:string}[]=[],limit=KEVO_TOOL_LIMIT,forceAction=false){
+async function kevoPrompt(query='',history:{role:string;text:string}[]=[]){
  const facts=await listFacts().catch(()=>[]);
- // forceAction is the conversation tier's escalation rung: the reply said it
- // cannot act with core tools only, so the narrow action selection (session
- // superset) is disclosed next, then broad, then full -- the same ladder
- // action turns climb, nothing unreachable.
- const selection=!Number.isFinite(limit)?null
-   :limit===KEVO_TOOL_LIMIT&&forceAction?stabilizeKevoTools(kevoToolSession,selectKevoTools(query,history,limit))
-   :limit===KEVO_TOOL_LIMIT?kevoTieredTools(kevoToolSession,query,history)
-   :selectKevoTools(query,history,limit);
- return {tools:selection?selection.tools:getOpenAITools(),topScore:selection?selection.topScore:Number.POSITIVE_INFINITY,tier:selection&&'tier'in selection?selection.tier:'action' as const,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
+ // First-attempt block only; retry rungs (narrow session superset after
+ // a conversation-tier refusal, broad, full) come from
+ // kevoLadderAttemptTools in askAI. System/memory are identical on
+ // every rung, so they are built once here.
+ const selection=kevoTieredTools(kevoToolSession,query,history);
+ return {tools:selection.tools,names:selection.names,rankedNames:selection.rankedNames,pruned:selection.pruned,topScore:selection.topScore,tier:selection.tier,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
 }
 
 // Loads the model and reads the prompt once, so the first question only reads itself (48 s less in CI).

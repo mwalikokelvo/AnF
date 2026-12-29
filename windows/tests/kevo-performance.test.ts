@@ -17,14 +17,11 @@ import { Agent } from 'undici';
 import { JarvisVoiceAgent, type ActionResult } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 import { clearJarvisHistory } from '../src/workspace/jarvis/voice/jarvis-memory';
 import {
-  selectKevoTools,
   createKevoToolSession,
-  stabilizeKevoTools,
   kevoTieredTools,
+  kevoToolLadder,
+  kevoLadderAttemptTools,
   needsBroaderTools,
-  getOpenAITools,
-  KEVO_TOOL_LIMIT,
-  KEVO_TOOL_LIMIT_BROAD,
   getKevoSystemPrompt,
   getKevoMemoryPrompt,
   executeKevoToolCalls,
@@ -209,31 +206,24 @@ function createBenchmarkAgent(memoryStore: Map<string, string>): {
       if (serverUrl) {
         const history = options?.history ?? [];
         const messages = kevoMessages(query, history, Array.from(memoryStore.values()));
-        // Mirror production exactly (main.ts): two-tier first attempt,
-        // needsBroaderTools escalation core -> narrow -> broad -> full
-        // for conversation turns, broad-start for low-match action
-        // turns, narrow -> broad -> full otherwise. Parts stream live
-        // per attempt as before, so TTFS stays comparable with earlier
-        // report-only runs; only the accepted attempt's text is used.
+        // Mirror production's gate + ladder (main.ts) through the shared
+        // kevoToolLadder/kevoLadderAttemptTools helpers: two-tier first
+        // attempt, needsBroaderTools escalation core -> narrow -> broad
+        // -> full for conversation turns, broad-start for low-match
+        // action turns, narrow -> broad -> full otherwise. Not an exact
+        // mirror: parts stream live per attempt here (production buffers
+        // a non-final attempt and speaks only the accepted one), so if a
+        // case ever escalates, TTFS counts the discarded attempt's first
+        // sentence and flatters production. Kept as-is so TTFS stays
+        // comparable with earlier report-only runs; only the accepted
+        // attempt's text is used.
         const first = kevoTieredTools(kevoToolSession, query, history);
-        const limits = options?.answerOnly
-          ? [KEVO_TOOL_LIMIT]
-          : first.tier === 'conversation'
-            ? [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY]
-            : first.topScore < 12
-              ? [KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY]
-              : [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY];
+        const limits = kevoToolLadder(first, options?.answerOnly);
         let fullText = '';
         let toolCallName = '';
         const toolCalls: { id?: string; function: { name: string; arguments: string } }[] = [];
-        for (const [attempt, limit] of limits.entries()) {
-          const tools = attempt === 0
-            ? first.tools
-            : !Number.isFinite(limit)
-              ? getOpenAITools()
-              : limit === KEVO_TOOL_LIMIT
-                ? stabilizeKevoTools(kevoToolSession, selectKevoTools(query, history, limit)).tools
-                : selectKevoTools(query, history, limit).tools;
+        for (let attempt = 0; attempt < limits.length; attempt++) {
+          const tools = kevoLadderAttemptTools(kevoToolSession, query, history, first, limits, attempt).tools;
           const resp = await fetch(`${serverUrl}/v1/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
