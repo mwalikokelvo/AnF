@@ -104,9 +104,13 @@ capital/Alice/ice passed at ~3–6 s once their set was cached).
   compact system prompt now instructs the exact canonical sentence
   ("I can't do that.") when a needed tool or live information is not
   available, and `needsBroaderTools` matches the common refusal
-  phrasings (can't + action verb, unable, don't-have data/tool,
-  no-way-to, tool-not-available, bare can't), while plain answers and
-  genuine "I don't know" replies do not false-retry. A hallucinated
+  phrasings (first-person or sentence-initial can't + action verb,
+  unable, don't-have data/tool, no-way-to, negated tool-available,
+  bare can't), while plain answers -- including non-first-person
+  can't + verb in answer content and idioms (can't believe/wait/
+  tell-you-how, no-way-to-thank; the idiom clause is stripped and the
+  remainder tested, so a refusal later in the same reply still
+  retries) -- and genuine "I don't know" replies do not false-retry. A hallucinated
   answer with no tool call still accepts -- that residual is named
   debt below, not covered by escalation. Tests pin gate recall at
   100% on the 73 benchmark traces plus the 31 held-out paraphrases,

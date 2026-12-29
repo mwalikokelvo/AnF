@@ -3741,7 +3741,9 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   party: ['dj', 'mood', 'playlist'], stat: ['listening', 'stats'],
   listen: ['listening', 'stats'], most: ['listening'], find: ['search'],
   capability: ['help'],
-  juice: ['battery'], cold: ['weather'], outside: ['weather'], market: ['stock'],
+  juice: ['battery'], cold: ['weather'], warm: ['weather'], hot: ['weather'],
+  jacket: ['weather'], coat: ['weather'], umbrella: ['weather'],
+  outside: ['weather'], market: ['stock'], come: ['repeat'],
   amapiano: ['music', 'play'], rhumba: ['music', 'play'], gengetone: ['music', 'play'],
   afrobeat: ['music', 'play'], mugithi: ['music', 'play'],
   louder: ['music'], quieter: ['music', 'pause'], hush: ['pause', 'music'],
@@ -3920,7 +3922,9 @@ export function selectKevoTools(
  * selection, or -- when the union would exceed KEVO_TOOL_SESSION_LIMIT --
  * exactly that selection again (a documented reset point; later turns are
  * append-only from there). Broad/full retries bypass the session untouched,
- * so every tool stays reachable exactly as before.
+ * so broad/full retries can still reach every tool when a reply
+ * recognisably cannot act (needsBroaderTools); a hallucinated answer
+ * accepts with no retry, so reachability is conditional, not exact.
  *
  * Honest remaining debt: the first turn that discloses a tool still pays
  * its schema prefill, and a cap reset re-prefills the new block. This slice
@@ -4044,7 +4048,8 @@ function kevoHasActionSignal(query: string, history: { role: string; text: strin
   // arithmetic, and temperature-unit conversion.
   if (/\bhow (?:cold|hot|warm) is it\b|\bis it (?:cold|hot|warm|raining|snowing) outside\b|\b(?:cold|hot) outside\b/.test(text)) return true;
   if (/\bhow much (?:juice|charge)\b|\b(?:juice|charge) (?:is )?left\b/.test(text)) return true;
-  if (/\bsay (?:that|it) again\b|\bwhat did you (?:just )?say\b/.test(text)) return true;
+  if (/\bsay (?:that|it) again\b|\bwhat did you (?:just )?say\b|\bcome again\b/.test(text)) return true;
+  if (/\bdo i need (?:a |an )?(?:jacket|coat|umbrella)\b/.test(text)) return true;
   if (/\bwhat(?:['\u2019]s| is) copied\b/.test(text)) return true;
   const numberWord = /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b/.test(text);
   if (numberWord && /\b(?:percent|divided|plus|minus|times|multiplied)\b/.test(text)) return true;
@@ -4188,18 +4193,30 @@ export function needsBroaderTools(reply: { text?: string; tool_calls?: { name: s
   const calls = reply.tool_calls ?? [];
   if (calls.some((c) => !ACTION_MAP.has(c.name))) return true;
   if (calls.length > 0) return false;
-  const text = (reply.text ?? '').trim().replace(/\u2019/g, "'");
-  if (!text) return true; // silence may mean the needed tool was pruned away
-  // Idioms, not refusals: retrying would burn a broader generation.
-  if (/\bcan(?:not|'t) (?:help but|believe|wait|imagine|thank)\b/i.test(text)) return false;
+  const raw = (reply.text ?? '').trim().replace(/\u2019/g, "'");
+  if (!raw) return true; // silence may mean the needed tool was pruned away
+  // Idioms, not refusals: strip the idiom clause and test the remainder,
+  // so a genuine refusal later in the same reply still retries (an early
+  // return here suppressed exactly that). Retrying an idiom alone would
+  // burn a broader generation.
+  const text = raw
+    .replace(/\bi can(?:not|'t) tell you how (?:happy|glad|proud|grateful|thankful|much|great|wonderful|amazing|excited|pleased|delighted|sorry)\b[^,.;]*/gi, ' ')
+    .replace(/\bi can(?:not|'t) give (?:you )?enough (?:credit|praise|thanks)\b[^,.;]*/gi, ' ')
+    .replace(/\b(?:i have )?no way to thank\b[^,.;]*/gi, ' ')
+    .replace(/\bcan(?:not|'t) (?:help but|believe|wait|imagine|thank)\b/gi, ' ')
+    .trim();
+  if (!text) return false; // the reply was only an idiom
   return (
     // Canonical refusal the compact prompt instructs, plus bare forms.
     /^(?:sorry,? )?i can(?:not|'t)(?: do that)?\.?$/i.test(text) ||
     /^can(?:not|'t)\.?$/i.test(text) ||
-    // Can't + an action verb ("I can't check the weather.").
-    /\bcan(?:not|'t) (?:do|help|perform|access|open|play|set|create|control|use|check|tell|find|get|see|show|give|provide|determine|confirm|verify|look|search|read|make|send|call|text|change|turn|start|stop|pause|resume|cancel|add|remove|delete|convert|calculate|remember|forget)\b/i.test(text) ||
+    // Can't + an action verb, anchored to first person or a
+    // sentence-initial bare form ("I can't check the weather.",
+    // "Cannot check that."). Unanchored, plain answer content
+    // ("Plants can't make food without light.") false-retried.
+    /(?:\bi can(?:not|'t)|(?:^|[.!?]\s*)can(?:not|'t)) (?:do|help|perform|access|open|play|set|create|control|use|check|tell|find|get|see|show|give|provide|determine|confirm|verify|look|search|read|make|send|call|text|change|turn|start|stop|pause|resume|cancel|add|remove|delete|convert|calculate|remember|forget)\b/i.test(text) ||
     /\b(?:i'm|i am) (?:unable|not able) to \w+/i.test(text) ||
-    /\bunable to (?:do|help|check|tell|find|get|access|open|play|set|create|control|use)\b/i.test(text) ||
+    /(?:^|[.!?]\s*)unable to (?:do|help|check|tell|find|get|access|open|play|set|create|control|use)\b/i.test(text) ||
     /^sorry,? i can(?:not|'t)\.?$/i.test(text) ||
     /\b(?:that's|that is) not something i can do\b/i.test(text) ||
     // Plain "I don't know" stays an answer (genuine unknowns must not
@@ -4209,7 +4226,7 @@ export function needsBroaderTools(reply: { text?: string; tool_calls?: { name: s
     /\bi (?:don't|do not) (?:know how to (?!thank)|have (?:a |the |any )?(?:[\w-]+ ){0,3}?(?:tool|ability|access|function|data|information|way)\b)/i.test(text) ||
     /\bi have no way to\b/i.test(text) ||
     /\bno tool (?:is )?(?:available|exists|for that)\b/i.test(text) ||
-    /\b(?:that |the |this )?tool (?:isn't|is not|is) (?:not )?available\b/i.test(text)
+    /\b(?:that |the |this )?tool (?:(?:isn't|is not) available|is unavailable)\b/i.test(text)
   );
 }
 

@@ -1153,8 +1153,30 @@ describe('Kevo tool-schema pruning', () => {
       "I don't know.",
       "I can't wait to hear more.",
       'Renewable energy comes from sources that replenish naturally.',
+      // #658 review false-retries: affirmative tool-available,
+      // non-first-person can't + verb in answer content, and idioms.
+      'That tool is available in settings.',
+      'The tool is available.',
+      "Plants can't make food without light.",
+      "Water can't turn into ice above freezing.",
+      "You can't check the weather by looking at clouds alone.",
+      "She said she can't check the weather, but the forecast is sunny.",
+      "I can't tell you how happy I am.",
+      "I can't give you enough credit for that.",
+      'I have no way to thank you enough.',
     ]) {
       assert.equal(needsBroaderTools({ text: answer }), false, answer);
+    }
+    // An idiom must not suppress a genuine refusal in the same reply:
+    // the idiom clause is stripped and the remainder is tested.
+    for (const mixed of [
+      "I can't believe it, but I can't check the weather.",
+      "I can't wait, though I can't tell you the temperature.",
+      "I can't thank you enough, but I don't have weather data.",
+      "I can't tell you how happy I am, but I can't check the weather.",
+      'I have no way to thank you enough, but I have no way to check the weather.',
+    ]) {
+      assert.equal(needsBroaderTools({ text: mixed }), true, mixed);
     }
     // The compact prompt instructs the exact canonical refusal, and
     // that sentence is recognised.
@@ -1384,6 +1406,10 @@ describe('Kevo tool-schema pruning', () => {
     const hostile: [string, string][] = [
       ['how cold is it outside', 'get_weather'],
       ['how hot is it outside', 'get_weather'],
+      ['how warm is it out there', 'get_weather'],
+      ['how hot is it out there', 'get_weather'],
+      ['come again', 'repeat_last'],
+      ['do i need a jacket', 'get_weather'],
       ['how much juice is left', 'battery_status'],
       ['hows the market doing', 'stock_quote'],
       ['Amapiano please', 'music_play'],
