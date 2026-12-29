@@ -20,6 +20,11 @@ import {
   selectKevoTools,
   createKevoToolSession,
   stabilizeKevoTools,
+  kevoTieredTools,
+  needsBroaderTools,
+  getOpenAITools,
+  KEVO_TOOL_LIMIT,
+  KEVO_TOOL_LIMIT_BROAD,
   getKevoSystemPrompt,
   getKevoMemoryPrompt,
   executeKevoToolCalls,
@@ -150,8 +155,15 @@ function kevoMessages(query: string, history: { role: string; text: string }[], 
 // llama-server's prompt-prefix cache. History/memory still reset per case.
 const kevoToolSession = createKevoToolSession();
 
-/** The request body local_ai.rs reply_tools sends for kevo_ask. */
-function kevoRequest(messages: unknown[], maxTokens: number, query = '') {
+/** The request body local_ai.rs reply_tools sends for kevo_ask. Tools are
+ * the production two-tier disclosure (main.ts kevoPrompt ->
+ * kevoTieredTools): conversation turns send the identical core-only
+ * block, action turns the pruned narrow selection folded into the
+ * session block; escalation retries disclose narrow, then broad, then
+ * the full list. The full registry as a first attempt was look-alike
+ * bait the model never sees live — it called define_word for a science
+ * question and the lookups-off notice replaced the answer. */
+function kevoRequest(messages: unknown[], maxTokens: number, tools: unknown[]) {
   return JSON.stringify({
     model: 'coucou-local',
     messages,
@@ -159,12 +171,7 @@ function kevoRequest(messages: unknown[], maxTokens: number, query = '') {
     temperature: 0.3,
     chat_template_kwargs: { enable_thinking: false },
     stream: true,
-    // Production prunes tools per request (main.ts kevoPrompt ->
-    // selectKevoTools -> stabilizeKevoTools session block); the full
-    // registry here was look-alike bait the model never sees live — it
-    // called define_word for a science question and the lookups-off
-    // notice replaced the answer.
-    tools: stabilizeKevoTools(kevoToolSession, selectKevoTools(query)).tools,
+    tools,
     tool_choice: 'auto',
   });
 }
@@ -200,73 +207,101 @@ function createBenchmarkAgent(memoryStore: Map<string, string>): {
     askAI: async (query: string, options?: any) => {
       const serverUrl = process.env.KEVO_LLAMA_SERVER_URL;
       if (serverUrl) {
-        const messages = kevoMessages(query, options?.history ?? [], Array.from(memoryStore.values()));
-        const resp = await fetch(`${serverUrl}/v1/chat/completions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(GATE_FETCH_TIMEOUT_MS),
-          dispatcher: new Agent({
-            headersTimeout: GATE_FETCH_TIMEOUT_MS,
-            bodyTimeout: GATE_FETCH_TIMEOUT_MS,
-          }),
-          body: kevoRequest(messages, 160, query),
-        });
-        if (!resp.ok) throw new Error(`Server returned ${resp.status}`);
+        const history = options?.history ?? [];
+        const messages = kevoMessages(query, history, Array.from(memoryStore.values()));
+        // Mirror production exactly (main.ts): two-tier first attempt,
+        // needsBroaderTools escalation core -> narrow -> broad -> full
+        // for conversation turns, broad-start for low-match action
+        // turns, narrow -> broad -> full otherwise. Parts stream live
+        // per attempt as before, so TTFS stays comparable with earlier
+        // report-only runs; only the accepted attempt's text is used.
+        const first = kevoTieredTools(kevoToolSession, query, history);
+        const limits = options?.answerOnly
+          ? [KEVO_TOOL_LIMIT]
+          : first.tier === 'conversation'
+            ? [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY]
+            : first.topScore < 12
+              ? [KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY]
+              : [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY];
         let fullText = '';
-        let firstSentenceEmitted = false;
         let toolCallName = '';
-        // Tool-call arguments arrive in streamed chunks; accumulate the whole
-        // call per index so it can be executed after the stream ends.
         const toolCalls: { id?: string; function: { name: string; arguments: string } }[] = [];
-        const reader = resp.body?.getReader();
-        if (reader) {
-          const decoder = new TextDecoder();
-          let buffer = '';
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() ?? '';
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed.startsWith('data:')) continue;
-              const payload = trimmed.slice(5).trim();
-              if (payload === '[DONE]') continue;
-              try {
-                const parsed = JSON.parse(payload);
-                const delta = parsed.choices?.[0]?.delta;
-                if (delta?.content) {
-                  fullText += delta.content;
-                  if (!firstSentenceEmitted && options?.onPart) {
-                    const match = fullText.match(/^([^.!?]+[.!?]+(?:\s+|$))/)
-                      || fullText.match(/^([^.!?]{40,}?[,;:])\s/);
-                    if (match) {
-                      firstSentenceEmitted = true;
-                      options.onPart(match[1].trim());
+        for (const [attempt, limit] of limits.entries()) {
+          const tools = attempt === 0
+            ? first.tools
+            : !Number.isFinite(limit)
+              ? getOpenAITools()
+              : limit === KEVO_TOOL_LIMIT
+                ? stabilizeKevoTools(kevoToolSession, selectKevoTools(query, history, limit)).tools
+                : selectKevoTools(query, history, limit).tools;
+          const resp = await fetch(`${serverUrl}/v1/chat/completions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(GATE_FETCH_TIMEOUT_MS),
+            dispatcher: new Agent({
+              headersTimeout: GATE_FETCH_TIMEOUT_MS,
+              bodyTimeout: GATE_FETCH_TIMEOUT_MS,
+            }),
+            body: kevoRequest(messages, 160, tools),
+          });
+          if (!resp.ok) throw new Error(`Server returned ${resp.status}`);
+          fullText = '';
+          toolCalls.length = 0;
+          let firstSentenceEmitted = false;
+          const reader = resp.body?.getReader();
+          if (reader) {
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split('\n');
+              buffer = lines.pop() ?? '';
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed.startsWith('data:')) continue;
+                const payload = trimmed.slice(5).trim();
+                if (payload === '[DONE]') continue;
+                try {
+                  const parsed = JSON.parse(payload);
+                  const delta = parsed.choices?.[0]?.delta;
+                  if (delta?.content) {
+                    fullText += delta.content;
+                    if (!firstSentenceEmitted && options?.onPart) {
+                      const match = fullText.match(/^([^.!?]+[.!?]+(?:\s+|$))/)
+                        || fullText.match(/^([^.!?]{40,}?[,;:])\s/);
+                      if (match) {
+                        firstSentenceEmitted = true;
+                        options.onPart(match[1].trim());
+                      }
                     }
                   }
-                }
-                if (delta?.tool_calls) {
-                  for (const tc of delta.tool_calls) {
-                    const idx = tc.index ?? 0;
-                    let slot = toolCalls[idx];
-                    if (!slot) {
-                      slot = { function: { name: '', arguments: '' } };
-                      toolCalls[idx] = slot;
+                  if (delta?.tool_calls) {
+                    for (const tc of delta.tool_calls) {
+                      const idx = tc.index ?? 0;
+                      let slot = toolCalls[idx];
+                      if (!slot) {
+                        slot = { function: { name: '', arguments: '' } };
+                        toolCalls[idx] = slot;
+                      }
+                      if (tc.id) slot.id = tc.id;
+                      if (tc.function?.name) slot.function.name = tc.function.name;
+                      if (tc.function?.arguments) slot.function.arguments += tc.function.arguments;
                     }
-                    if (tc.id) slot.id = tc.id;
-                    if (tc.function?.name) slot.function.name = tc.function.name;
-                    if (tc.function?.arguments) slot.function.arguments += tc.function.arguments;
+                    toolCallName = toolCalls[0]?.function.name ?? toolCallName;
                   }
-                  toolCallName = toolCalls[0]?.function.name ?? toolCallName;
-                }
-              } catch {}
+                } catch {}
+              }
             }
           }
-        }
-        if (!firstSentenceEmitted && options?.onPart && fullText.trim()) {
-          options.onPart(fullText.trim());
+          if (!firstSentenceEmitted && options?.onPart && fullText.trim()) {
+            options.onPart(fullText.trim());
+          }
+          const attemptReply = parseKevoAskResponse({
+            choices: [{ message: { content: fullText, tool_calls: toolCalls } }],
+          });
+          if (options?.answerOnly || attempt === limits.length - 1 || !needsBroaderTools(attemptReply)) break;
         }
         if (toolCalls.length > 0) {
           // The model answered with a tool call, not prose: a tool-call reply
@@ -336,7 +371,7 @@ describe('Kevo Performance Benchmarking & Reasoning Evaluation Suite (Phase 6 St
         headersTimeout: GATE_FETCH_TIMEOUT_MS,
         bodyTimeout: GATE_FETCH_TIMEOUT_MS,
       }),
-      body: kevoRequest(kevoMessages('', [], []), 1),
+      body: kevoRequest(kevoMessages('', [], []), 1, kevoTieredTools(kevoToolSession, '').tools),
     });
     assert.ok(resp.ok, `Preload returned ${resp.status}`);
     await resp.text();
