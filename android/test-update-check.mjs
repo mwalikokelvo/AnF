@@ -8,7 +8,12 @@ import {runInNewContext} from 'node:vm';
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const main = read('./web/main.ts');
 const activity = read('./java/com/coucou/workspace/MainActivity.java');
-assert.match(activity, /if\(!"https"\.equals\(u\.getScheme\(\)\)\|\|!"coucou\.local"\.equals\(u\.getHost\(\)\)\)return blocked\(\);/);
+// Bridge isolation (#540): local origin is https + exact encoded authority
+// (stricter than getHost: userinfo/non-443 ports never match), non-local
+// main-frame requests are blocked, and navigation override uses the same check.
+assert.match(activity, /private static boolean isLocalOrigin\(Uri u\)\{\s*return "https"\.equals\(u\.getScheme\(\)\)&&\("coucou\.local"\.equals\(u\.getEncodedAuthority\(\)\)\|\|"coucou\.local:443"\.equals\(u\.getEncodedAuthority\(\)\)\);\s*\}/);
+assert.match(activity, /if\(!isLocalOrigin\(u\)\)\{[\s\S]*?if\(r\.isForMainFrame\(\)\)return blocked\(\);/);
+assert.match(activity, /shouldOverrideUrlLoading\(WebView w,WebResourceRequest r\)\{return !r\.isForMainFrame\(\)\|\|!isLocalOrigin\(r\.getUrl\(\)\);/);
 assert.match(activity, /@JavascriptInterface public void checkUpdate\(String id\)/);
 const start = main.indexOf('let updateCheckSequence=0;');
 assert.ok(start >= 0);
