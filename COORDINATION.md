@@ -856,3 +856,27 @@ Preserve the existing intake, the #398 and #405 handoffs, and their dependencies
 Releases; merging to main (Kevo only); workflow files; secrets, keys, and accounts;
 money (subscriptions, trials, purchases); licensing, pricing, and monetizing;
 deleting deployments, storage, or data; messages to other people.
+
+## Proposed by Grok (Builder) Dec 28 2026 (queue empty — waiting for claim)
+
+- Spoken current battery level: voice "what is the battery" reports the device battery percentage.
+  - Outcome: Replies with the percentage from the existing system query; unknown stated.
+  - Pass/fail: Synthetic 75% replies "Battery is at 75 percent."; no data replies clearly; no write.
+  - Research: Existing system info paths; common voice assistant query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Battery is at 75 percent."
+
+- Spoken free disk space: voice "how much space is left" reports free disk.
+  - Outcome: Replies with free space from existing check; low stated.
+  - Pass/fail: Synthetic 50 GB free replies the amount; no data clear; no write.
+  - Research: Existing disk checks. Local only.
+  - Interview: none.
+  - Real example/taste: short reply "You have 50 gigabytes free."
+
+- Spoken current time: voice "what time is it" reports the local time.
+  - Outcome: Replies with the current time; no change.
+  - Pass/fail: The reply matches the system time; no write.
+  - Research: Existing time paths. Common query.
+  - Interview: none.
+  - Real example/taste: short reply "It is 3:45 PM."
+
