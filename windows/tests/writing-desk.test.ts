@@ -82,7 +82,7 @@ test('fact check catches dropped number, date, name, quote, link', () => {
   const bad = 'She paid some money recently for seats.';
   const fc = factCheck(before, bad);
   assert.equal(fc.ok, false);
-  assert.ok(fc.missing.some((m) => m.includes('$1,250')));
+  assert.ok(fc.missing.some((m) => m.includes('$1250')));
   assert.ok(fc.missing.some((m) => m.includes('March 3, 2026')));
   assert.ok(fc.missing.some((m) => m.includes('Mary Wanjiku')));
   assert.ok(fc.missing.some((m) => m.includes('keep the hall open')));
@@ -123,4 +123,50 @@ test('receipt is honest and complete', () => {
   assert.match(r, /not AI-detector evasion/);
   assert.match(r, /Fact check:/);
   assert.match(r, /Rhythm before:/);
+});
+
+test('review regressions: fact check has no false PASS', () => {
+  assert.equal(factCheck('On May 5, 2026, 2 cats and 20 dogs came.',
+    'On May 5, 2026, cats and dogs came.').ok, false);
+  assert.equal(factCheck('He paid 50 then 50 again.',
+    'He paid 50 once.').ok, false);
+  assert.equal(factCheck('Kelvin went home early.',
+    'John went home early.').ok, false);
+  assert.equal(factCheck('Five people died.', 'Six people died.').ok,
+    false);
+  assert.equal(factCheck('It fell to -5 degrees.',
+    'It fell to 5 degrees.').ok, false);
+  assert.equal(factCheck("She said 'never again' softly.",
+    "She said 'always again' softly.").ok, false);
+  assert.equal(factCheck('Paid 1,250 total.', 'Paid 1250 total.').ok,
+    true);
+  const added = factCheck('Paid 50.', 'Paid 50 and 99 more.');
+  assert.equal(added.ok, false);
+});
+
+test('review regressions: cleanup spares names, quotes, URLs, literals', () => {
+  const src = 'Mr Foster painted a landscape. The leverage ratio rose. ' +
+    'She said "this is crucial" and will unlock the door to harness ' +
+    'the horse. See https://example.com/utilize-robust-tools today.';
+  const {text} = applyReplacements(src);
+  assert.ok(text.includes('Mr Foster'), text);
+  assert.ok(text.includes('landscape'), text);
+  assert.ok(text.includes('leverage ratio'), text);
+  assert.ok(text.includes('"this is crucial"'), text);
+  assert.ok(text.includes('unlock the door'), text);
+  assert.ok(text.includes('https://example.com/utilize-robust-tools'),
+    text);
+  const abbr = applyReplacements('Use tools, e.g. apples and pears, ' +
+    'etc. and more in order to eat.');
+  assert.ok(!abbr.text.includes('Apples'), abbr.text);
+  assert.ok(!abbr.text.includes('Etc.'), abbr.text);
+  const hits = detectPhrases('This plays a crucial role here.');
+  assert.equal(hits.reduce((a, h) => a + h.count, 0), 1);
+});
+
+test('review regressions: coursework guard widened', () => {
+  assert.ok(courseworkFlag('The Fathers taught that grace heals ' +
+    'nature, as the homily shows.'));
+  assert.ok(courseworkFlag('Write the assignment on Augustine.'));
+  assert.ok(courseworkFlag('my thesis chapter draft'));
 });

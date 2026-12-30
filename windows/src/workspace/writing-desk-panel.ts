@@ -81,12 +81,16 @@ export function createWritingDeskPanel() {
         `${read.words} words. ${read.label}`,
     ].join('\n');
     const max = Math.max(1, r.max);
-    chart.replaceChildren(...r.lengths.map((n) => h('div', {
+    chart.replaceChildren(...r.lengths.slice(0, 200).map((n) => h('div', {
       title: `${n} words`,
       style: `flex:1;min-width:3px;background:var(--accent,#c9a227);` +
         `height:${Math.max(6, Math.round(64 * n / max))}px`})));
   }
-  input.addEventListener('input', analyze);
+  let debounce: ReturnType<typeof setTimeout> | undefined;
+  const later = (fn: () => void) => () => {
+    clearTimeout(debounce); debounce = setTimeout(fn, 250);
+  };
+  input.addEventListener('input', later(analyze));
 
   function showDiffAndFacts() {
     if (!input.value.trim() || !output.value.trim()) return;
@@ -102,9 +106,15 @@ export function createWritingDeskPanel() {
                 ? 'background:rgba(46,160,67,.25);text-decoration:none'
                 : 'background:rgba(248,81,73,.25)'})));
   }
-  output.addEventListener('input', showDiffAndFacts);
+  output.addEventListener('input', later(showDiffAndFacts));
 
+  const blocked = () => {
+    const flag = courseworkFlag(input.value);
+    if (flag) { warn.textContent = flag; status.textContent = flag; }
+    return !!flag;
+  };
   const cleanup = btn('Mechanical cleanup (on-device, phrase swaps)', () => {
+    if (blocked()) return;
     const r = applyReplacements(input.value);
     output.value = r.text;
     analysis.textContent += `\nCleanup applied: ${r.swaps} swap(s). ` +
@@ -113,6 +123,7 @@ export function createWritingDeskPanel() {
   });
 
   const copyPrompt = btn('Copy mode prompt', async () => {
+    if (blocked()) return;
     const prompt = buildPrompt(modeSel.value, input.value, details.value);
     try {
       await navigator.clipboard.writeText(prompt);
@@ -125,6 +136,12 @@ export function createWritingDeskPanel() {
     }
   });
 
+  routeSel.addEventListener('change', () => {
+    if (routeSel.value === 'byok' && model.value === 'qwen3.5:4b')
+      model.value = 'openai/gpt-4o-mini';
+    if (routeSel.value === 'local' && model.value === 'openai/gpt-4o-mini')
+      model.value = 'qwen3.5:4b';
+  });
   const status = pre();
   const rewrite = btn('Rewrite with selected route', async () => {
     const text = input.value.trim();
@@ -159,11 +176,13 @@ export function createWritingDeskPanel() {
               Authorization: `Bearer ${key.value.trim()}`},
             body: JSON.stringify({
               model: model.value.trim() || 'openai/gpt-4o-mini',
+              provider: {data_collection: 'deny'},
               messages: [{role: 'user', content: prompt}]})});
         if (!res.ok) throw new Error(`OpenRouter HTTP ${res.status}`);
         result = (await res.json())
           .choices?.[0]?.message?.content ?? '';
       }
+      key.value = ''; // key never lingers after a BYOK call
       if (!result.trim()) throw new Error('Empty reply from model.');
       output.value = result.trim();
       status.textContent = 'Rewrite done — fact check + diff below. ' +
