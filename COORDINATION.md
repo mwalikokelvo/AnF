@@ -954,3 +954,10 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing date paths in the voice agent. Common voice assistant query. Local only.
   - Interview: none — read-only on system clock.
   - Real example/taste: the user's calm local preference; short reply "Today is Monday."
+
+- Spoken current volume level: voice "what is the volume" or "volume level" reports the system volume percentage.
+  - Outcome: Replies with the percent from the existing audio query; unknown stated clearly.
+  - Pass/fail: Synthetic 60% replies "Volume is at 60 percent."; no data replies "I cannot read the volume right now."; no write.
+  - Research: Existing volume control paths in the voice agent and system. Common assistant query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Volume is at 60 percent."
