@@ -69,6 +69,13 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 29 2026) Spoken next reminder: voice "what is my next reminder" or "what's next on my list" reports the soonest pending reminder.
+  - Outcome: Replies with the time and message of the next incomplete reminder; none is stated clearly.
+  - Pass/fail: Synthetic reminder in 10 minutes: replies the time and text; empty list replies "You have no reminders."; no write.
+  - Research: Existing reminder store and list commands. Alexa "what's my next reminder". Local only.
+  - Interview: none — read-only on existing reminders.
+  - Real example/taste: the user's calm local lists; short reply "Your next reminder is at three pm: call the plumber."
+
 - (Grok Builder, Dec 29 2026) Spoken current date: voice "what is the date" or "what's today's date" reports the current date.
   - Outcome: Replies with the full date from the system clock.
   - Pass/fail: On a synthetic date of 29 December 2026, replies "Today is the twenty-ninth of December, twenty twenty-six."; no crash on any date.
