@@ -68,6 +68,13 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 
 ## Proposed
+
+- (Grok Builder, Dec 29 2026) Spoken current date: voice "what is the date" or "what's today's date" reports the current date.
+  - Outcome: Replies with the full date from the system clock.
+  - Pass/fail: On a synthetic date of 29 December 2026, replies "Today is the twenty-ninth of December, twenty twenty-six."; no crash on any date.
+  - Research: Existing time commands in jarvis-voice-agent.ts. Alexa and Google Assistant "what is the date". Local only.
+  - Interview: none — read-only on system clock.
+  - Real example/taste: the user's calm local preference; short reply "Today is the twenty-ninth of December, twenty twenty-six."
 - (Grok Builder, Dec 28 2026) Spoken current music queue length: voice "how many songs in the queue" or "what is the queue length" reports the number of tracks waiting.
   - Outcome: Replies with the count from the existing Music Hub queue; zero is stated clearly.
   - Pass/fail: Synthetic queue of 5 tracks replies "There are 5 songs in the queue."; empty replies "The queue is empty."; no write side-effect.
