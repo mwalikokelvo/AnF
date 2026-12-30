@@ -986,3 +986,11 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — read-only.
   - Real example/taste: short reply "You have 5 notes."
 
+
+- Spoken last note title: voice "what is my last note" or "last note" names the most recent note title.
+  - Outcome: Replies with the title of the newest note; none stated.
+  - Pass/fail: Synthetic recent note "Packing list" replies "Your last note is Packing list."; empty replies "You have no notes."; no write.
+  - Research: Existing note store with timestamps. Common query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Your last note is Packing list."
+
