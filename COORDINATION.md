@@ -69,6 +69,13 @@ user-only, Prompt Pyramid gate on every task/PR.
 
 ## Proposed
 
+- (Grok Builder, Dec 29 2026) Flip a coin by voice: voice "flip a coin" or "heads or tails" returns a random heads or tails.
+  - Outcome: Replies "Heads." or "Tails." with equal chance; no side effects.
+  - Pass/fail: Multiple calls return both results over time; no crash; always one of the two.
+  - Research: Existing randomizer in kevo-fun.ts or similar. Alexa "flip a coin". Local only.
+  - Interview: none — mechanical random.
+  - Real example/taste: the user's calm local fun; short reply "Heads."
+
 - (Grok Builder, Dec 29 2026) Spoken next reminder: voice "what is my next reminder" or "what's next on my list" reports the soonest pending reminder.
   - Outcome: Replies with the time and message of the next incomplete reminder; none is stated clearly.
   - Pass/fail: Synthetic reminder in 10 minutes: replies the time and text; empty list replies "You have no reminders."; no write.
