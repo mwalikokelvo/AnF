@@ -33,14 +33,49 @@ export const PATTERNS = [
   { id: "timer-patch", re: /\b(setTimeout|setInterval)\b.*\b(hack|workaround|delay|wait for|race)\b/i, fix: "react to the event/state change directly (push, not polling); a timer hiding a race copies into lag" },
 ];
 
+// Comment markers located by indexOf, never by a tag-shaped regex:
+// a regex spelling out an HTML comment opener reads to CodeQL
+// (js/bad-tag-filter) as an incomplete tag filter, and this audit is
+// extracting comment text, not filtering tags.
+const COMMENT_MARKERS = ["//", "#", "/*", "<!--"];
+
+function isSpace(ch) {
+  return ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === "\f" || ch === "\v";
+}
+
+// Text after the earliest comment marker on the line (one optional
+// space after the marker is dropped), or "" when there is none. A
+// leading "*" (block-comment continuation) counts as a marker only at
+// the start of the line, after optional indentation.
+export function extractComment(line) {
+  let bestIndex = -1;
+  let bestLength = 0;
+  for (const marker of COMMENT_MARKERS) {
+    const index = line.indexOf(marker);
+    if (index !== -1 && (bestIndex === -1 || index < bestIndex)) {
+      bestIndex = index;
+      bestLength = marker.length;
+    }
+  }
+  let star = 0;
+  while (star < line.length && isSpace(line[star])) star++;
+  if (line[star] === "*" && (bestIndex === -1 || star < bestIndex)) {
+    bestIndex = star;
+    bestLength = 1;
+  }
+  if (bestIndex === -1) return "";
+  let start = bestIndex + bestLength;
+  if (start < line.length && isSpace(line[start])) start++;
+  return line.slice(start);
+}
+
 export function scanText(relPath, text) {
   const findings = [];
   const allowed = [];
   text.split(/\r?\n/).forEach((line, i) => {
     // Only the comment portion counts: TODO inside a string, regex, or
     // generated text is data, not a workaround justification.
-    const m = line.match(/(?:\/\/|#|\/\*|<!--|^\s*\*)\s?(.*)$/);
-    const comment = m ? m[1] : "";
+    const comment = extractComment(line);
     const timerLine = /\b(setTimeout|setInterval)\b/.test(line) ? line : "";
     if (!comment && !timerLine) return;
     if (ALLOWED_RE.test(comment)) return;
