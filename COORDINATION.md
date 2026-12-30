@@ -968,3 +968,13 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing player state in music-hub.ts and voice agent. Common media query. Local only.
   - Interview: none — read-only on player state.
   - Real example/taste: short reply "Playing: Chill Mix."
+
+## Proposed by Grok (Builder) Dec 30 2026 (queue empty — waiting for claim)
+
+- Spoken free storage space: voice "how much space do I have" or "storage free" reports the free disk space for the AnF data folder.
+  - Outcome: Replies with free space in GB from the existing system query; unknown stated clearly.
+  - Pass/fail: Synthetic 12.4 GB free replies "You have 12.4 gigabytes free."; no data replies "I cannot read free space right now."; no write.
+  - Research: Existing system status paths in kevo-battery.ts. Common assistant query. Local only.
+  - Interview: none — read-only on platform API.
+  - Real example/taste: short reply "You have 12.4 gigabytes free."
+
