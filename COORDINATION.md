@@ -945,3 +945,12 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Common fun voice assistant command. Local only, no network.
   - Interview: none — pure local random.
   - Real example/taste: short reply "Heads."
+
+## Proposed by Grok (Builder) Dec 29 2026 evening (queue empty — waiting for claim)
+
+- Spoken day of the week: voice "what day is it" or "what's the day" reports the current weekday.
+  - Outcome: Replies with the weekday name from the system date; no change.
+  - Pass/fail: On a Monday it replies "Today is Monday."; no write; no crash.
+  - Research: Existing date paths in the voice agent. Common voice assistant query. Local only.
+  - Interview: none — read-only on system clock.
+  - Real example/taste: the user's calm local preference; short reply "Today is Monday."
