@@ -8,3 +8,10 @@ scripts/check-correction-bans.mjs @mwalikokelvo
 scripts/check-correction-bans.test.mjs @mwalikokelvo
 .github/workflows/ci.yml @mwalikokelvo
 .github/CODEOWNERS @mwalikokelvo
+scripts/check-proof-pack.mjs @mwalikokelvo
+scripts/check-proof-pack.test.mjs @mwalikokelvo
+scripts/audit-workaround-comments.mjs @mwalikokelvo
+scripts/audit-workaround-comments.test.mjs @mwalikokelvo
+scripts/workaround-baseline.json @mwalikokelvo
+scripts/verification-budget.mjs @mwalikokelvo
+scripts/verification-budget.test.mjs @mwalikokelvo

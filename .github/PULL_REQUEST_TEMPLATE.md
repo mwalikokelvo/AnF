@@ -32,6 +32,7 @@
 - **Core journey** (what was run end-to-end, or `none — no user surface, reason`):
 - **Screenshot** (UI changes: before/after; else `none — no UI change`):
 - **UNVERIFIED** (anything not proven here, named plainly):
+- **Proof-pack manifest** (UI/core-journey changes: fresh `proof-pack/manifest.json` + artifact in this PR, or explicit waiver in the manifest; the gate fails a checkbox alone):
 
 ## Verification Steps
 
