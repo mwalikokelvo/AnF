@@ -994,3 +994,26 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — read-only.
   - Real example/taste: short reply "Your last note is Packing list."
 
+
+## Proposed by Grok (Builder) Dec 30 2026 late (queue empty — waiting for claim)
+
+- Spoken session uptime: voice "how long have you been running" or "session time" reports how long the current Kevo session has been active.
+  - Outcome: Replies with hours and minutes from the existing session start timestamp; unknown stated clearly.
+  - Pass/fail: Synthetic session of 45 minutes replies "I have been running for 45 minutes."; zero replies "I just started."; no write.
+  - Research: Existing session tracking in voice agent. Common assistant status. Local only.
+  - Interview: none — read-only on existing timestamp.
+  - Real example/taste: short reply "I have been running for 45 minutes."
+
+- Spoken active timers count: voice "how many timers do I have" reports the number of running timers.
+  - Outcome: Replies with the count from the existing timer store; zero stated clearly.
+  - Pass/fail: Synthetic 2 timers replies "You have 2 timers running."; empty replies "You have no timers running."; no write.
+  - Research: Existing timer list paths. Common query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 2 timers running."
+
+- Spoken current playlist: voice "what playlist is this" or "current playlist" names the active playlist if playing from one.
+  - Outcome: Replies with the playlist name from the existing player state; none stated.
+  - Pass/fail: Synthetic "Chill Mix" replies "This is from the Chill Mix playlist."; no playlist replies "Not from a playlist."; no write.
+  - Research: Existing Music Hub playlist state. Spotify/Alexa "what's this playlist". Local only.
+  - Interview: none — read-only on player state.
+  - Real example/taste: short reply "This is from the Chill Mix playlist."
