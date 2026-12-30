@@ -3929,7 +3929,7 @@ export function selectKevoTools(
  * Honest remaining debt: the first turn that discloses a tool still pays
  * its schema prefill, and a cap reset re-prefills the new block. This slice
  * removes the repeated re-prefill of already-disclosed tools; it does not
- * by itself prove the 5 s target on CPU hardware. The report-only perf job
+ * by itself prove the 5 s target on CPU hardware. The blocking perf gate
  * publishes the measured numbers (docs/KEVO-PERF-GATE.md).
  */
 export interface KevoToolSession {

@@ -3,10 +3,12 @@
  *
  * Verifies that 100% of benchmark queries:
  * 1. Deliver their first sentence within <= 5.0 seconds (10 s in CI).
- *    In CI this suite runs REPORT-ONLY (Dec 29, 2026): the target is
- *    unchanged, every case logs a `TTFS ... PASS/FAIL` line that the
- *    workflow publishes in its summary/artifact, and a miss is recorded
- *    perf debt rather than a build blocker. See docs/KEVO-PERF-GATE.md.
+ *    In CI this suite is a BLOCKING gate in the Linux build job
+ *    (restored Dec 29, 2026 after six consecutive completed all-PASS
+ *    report-only jobs; criterion was three): the target is unchanged,
+ *    every case logs a `TTFS ... PASS/FAIL` line that the workflow
+ *    publishes in its summary/artifact, and a miss blocks the build.
+ *    See docs/KEVO-PERF-GATE.md.
  * 2. Emits grounded, clean speech replies with zero tag leakages (<tool_call>, /no_think).
  * 3. Handles multi-step reasoning, memory retention, and tool calling properly.
  * 4. Operates completely offline with zero cloud AI telemetry.
@@ -392,7 +394,7 @@ describe('Kevo Performance Benchmarking & Reasoning Evaluation Suite (Phase 6 St
         // CPU-only CI runners running the 9B model need 2x TTFS headroom vs local desktop runs.
         const ciMultiplier = process.env.KEVO_CI_GATE ? 2 : 1;
         const maxAllowed = (bCase.maxTtfsMs ?? 5000) * ciMultiplier;
-        // Published every run (report-only job summary/artifact greps this
+        // Published every run (workflow summary/artifact greps this
         // line): the number is recorded whether it passes or fails.
         console.log(
           `TTFS case="${bCase.query}" ttfs_ms=${ttfs} limit_ms=${maxAllowed} ${ttfs <= maxAllowed ? 'PASS' : 'FAIL'}`,
