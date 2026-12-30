@@ -961,3 +961,10 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing volume control paths in the voice agent and system. Common assistant query. Local only.
   - Interview: none — read-only.
   - Real example/taste: short reply "Volume is at 60 percent."
+
+- Spoken music playback status: voice "is music playing" or "what is playing" reports if a track is currently playing and its title if so.
+  - Outcome: Replies "Nothing is playing." or "Playing: [title]."; no side effects.
+  - Pass/fail: Synthetic playing track replies the title; stopped replies nothing is playing; no write.
+  - Research: Existing player state in music-hub.ts and voice agent. Common media query. Local only.
+  - Interview: none — read-only on player state.
+  - Real example/taste: short reply "Playing: Chill Mix."
