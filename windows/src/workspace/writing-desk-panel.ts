@@ -160,6 +160,7 @@ export function createWritingDeskPanel() {
       let result = '';
       if (routeSel.value === 'local') {
         const res = await fetch('http://127.0.0.1:11434/api/generate', {
+          signal: AbortSignal.timeout(120_000),
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({model: model.value.trim() || 'qwen3.5:4b',
             prompt, stream: false})});
@@ -171,6 +172,7 @@ export function createWritingDeskPanel() {
             '(memory only). Your text will leave this device.');
         const res = await fetch(
           'https://openrouter.ai/api/v1/chat/completions', {
+            signal: AbortSignal.timeout(120_000),
             method: 'POST',
             headers: {'Content-Type': 'application/json',
               Authorization: `Bearer ${key.value.trim()}`},
