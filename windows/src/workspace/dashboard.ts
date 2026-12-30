@@ -36,6 +36,7 @@ import {createSevenLayersPanel} from './seven-layers-panel';
 import {createStackDeskPanel} from './stack-desk-panel';
 import {createMoneyDeskPanel} from './money-desk-panel';
 import {createOneMinuteResetPanel} from './one-minute-reset-panel';
+import {createWritingDeskPanel} from './writing-desk-panel';
 import {createMigrationZeroBillPanel} from './migration-zero-bill-panel';
 import {createFreeLearningPanel} from './free-learning-panel';
 import {createBrowserPrivacyPanel} from './browser-privacy-panel';
@@ -772,6 +773,7 @@ export function createDashboard(a:Adapter){
     createStackDeskPanel(),
     createMoneyDeskPanel(),
     createOneMinuteResetPanel(),
+    createWritingDeskPanel(),
     createMigrationZeroBillPanel(),
     createFreeLearningPanel(),
     createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
