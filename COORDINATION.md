@@ -1017,3 +1017,26 @@ deleting deployments, storage, or data; messages to other people.
   - Research: Existing Music Hub playlist state. Spotify/Alexa "what's this playlist". Local only.
   - Interview: none — read-only on player state.
   - Real example/taste: short reply "This is from the Chill Mix playlist."
+
+## Proposed (Grok Builder, Dec 30 2026) — waiting for Kelvin
+
+- Spoken random song from library: voice "play a random song" starts a random track from Music Hub.
+  - Outcome: A random local track begins playing; the reply names it.
+  - Pass/fail: Synthetic library of three tracks: the command starts one of them and names it; empty library replies that there is nothing to play.
+  - Research: Existing music_play; no pure random command. Alexa and Spotify "play a random song". Local only.
+  - Interview: none — uses existing local library.
+  - Real example/taste: short confirmation "Playing a random song."
+
+- Spoken volume level: voice "what is the volume" reports the current Music Hub volume.
+  - Outcome: Replies with the percentage; muted is stated as muted.
+  - Pass/fail: After setting to 40, replies "Volume is 40 percent."; muted replies "Music is muted."
+  - Research: Existing volume commands; no read-only query. Alexa "what is the volume".
+  - Interview: none — read-only.
+  - Real example/taste: short reply "Volume is 40 percent."
+
+- Clean spoken titles: strip emoji from titles spoken by Kevo.
+  - Outcome: Titles spoken omit emoji; stored title unchanged.
+  - Pass/fail: "🔥 Chill Mix 🎵" spoken as "Chill Mix"; plain titles unchanged.
+  - Research: Gemini for Home notes. Existing speaker paths.
+  - Interview: none — mechanical.
+  - Real example/taste: "Summer ☀️ 2026" → "Summer 2026".
