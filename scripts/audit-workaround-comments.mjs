@@ -24,7 +24,6 @@ import { join, relative, sep } from "node:path";
 export const DEFAULT_DIRS = ["windows/src", "windows/src-tauri/src", "android/java", "android/web", "shared"];
 const SOURCE_RE = /\.(ts|tsx|js|jsx|mjs|html|rs|java|kt|swift|py)$/;
 const SKIP_DIR = /(^|\/)(node_modules|target|build|dist|\.git)(\/|$)/;
-const COMMENT_RE = /(\/\/|#|\/\*|\*|<!--)/;
 const ALLOWED_RE = /\b(licen[cs]e|copyright|SPDX|safety:|why:)/i;
 
 export const PATTERNS = [
