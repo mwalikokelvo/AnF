@@ -87,7 +87,7 @@ pub fn decode_text(bytes: &[u8]) -> Result<String, String> {
     // UTF-32 BOMs must be checked before UTF-16 (FF FE 00 00 shares a prefix).
     if bytes.starts_with(&[0xff, 0xfe, 0, 0]) || bytes.starts_with(&[0, 0, 0xfe, 0xff]) {
         let le = bytes[0] == 0xff;
-        return Ok(bytes[4..].chunks_exact(4).filter_map(|c| {
+        return Ok(bytes[4..].as_chunks::<4>().0.iter().filter_map(|c| {
             let n = if le { u32::from_le_bytes([c[0], c[1], c[2], c[3]]) }
                 else { u32::from_be_bytes([c[0], c[1], c[2], c[3]]) };
             char::from_u32(n)
@@ -95,7 +95,7 @@ pub fn decode_text(bytes: &[u8]) -> Result<String, String> {
     }
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         let le = bytes[0] == 0xff;
-        let units: Vec<u16> = bytes[2..].chunks_exact(2)
+        let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter()
             .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
             .collect();
         return Ok(String::from_utf16_lossy(&units));
@@ -105,7 +105,7 @@ pub fn decode_text(bytes: &[u8]) -> Result<String, String> {
     let even_nul = sample.iter().enumerate().filter(|(i, b)| i % 2 == 0 && **b == 0).count();
     if odd_nul > sample.len() / 8 && even_nul == 0 || even_nul > sample.len() / 8 && odd_nul == 0 {
         let le = odd_nul > 0;
-        let units: Vec<u16> = bytes.chunks_exact(2)
+        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter()
             .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
             .collect();
         return Ok(String::from_utf16_lossy(&units));
@@ -192,7 +192,7 @@ pub fn parse_rtf(bytes: &[u8]) -> Result<Parsed, String> {
                 if rest.starts_with('\'') && rest.len() >= 3 {
                     if let Ok(byte) = u8::from_str_radix(&rest[1..3], 16) {
                         if !skip && pending == 0 { out.push_str(&legacy(byte)); }
-                        else if pending > 0 { pending -= 1; }
+                        else if pending > 0 { pending = pending.saturating_sub(1); }
                     }
                     i += 4;
                     continue;
@@ -974,11 +974,11 @@ pub fn parse_djvu(bytes: &[u8]) -> Result<Parsed, String> {
         return Err("That file is not really DjVu, so it was not read.".into());
     }
     let u32be = |o: usize| u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
-    let (mut width, mut height, mut pages) = (0usize, 0usize, 0usize);
-    let (mut title, mut authors, mut texts) = (None, Vec::new(), Vec::new());
-    fn walk(bytes: &[u8], start: usize, end: usize, depth: usize,
-        width: &mut usize, height: &mut usize, pages: &mut usize,
-        title: &mut Option<String>, authors: &mut Vec<String>, texts: &mut Vec<String>) {
+    struct DjvuState {
+        width: usize, height: usize, pages: usize,
+        title: Option<String>, authors: Vec<String>, texts: Vec<String>,
+    }
+    fn walk(bytes: &[u8], start: usize, end: usize, depth: usize, state: &mut DjvuState) {
         let u32be = |o: usize| u32::from_be_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]) as usize;
         let mut at = start;
         while at + 8 <= end && at + 8 <= bytes.len() {
@@ -988,24 +988,24 @@ pub fn parse_djvu(bytes: &[u8]) -> Result<Parsed, String> {
             if size > bytes.len() || body + size > bytes.len() + 1 { break; }
             let body_end = (body + size).min(bytes.len());
             if id == b"FORM" && depth < 4 {
-                if &bytes[body..body + 4.min(size)] == b"DJVU" { *pages += 1; }
-                walk(bytes, body + 4, body_end, depth + 1, width, height, pages, title, authors, texts);
+                if &bytes[body..body + 4.min(size)] == b"DJVU" { state.pages += 1; }
+                walk(bytes, body + 4, body_end, depth + 1, state);
             } else if id == b"INFO" && size >= 10 {
-                *width = u16::from_be_bytes([bytes[body], bytes[body + 1]]) as usize;
-                *height = u16::from_be_bytes([bytes[body + 2], bytes[body + 3]]) as usize;
+                state.width = u16::from_be_bytes([bytes[body], bytes[body + 1]]) as usize;
+                state.height = u16::from_be_bytes([bytes[body + 2], bytes[body + 3]]) as usize;
             } else if id == b"TXTa" {
                 let raw = cp1252(&bytes[body..body_end]);
                 let runs: Vec<&str> = raw.split(|c: char| !(c.is_ascii_graphic() || c == ' '))
                     .filter(|r| r.trim().len() >= 4).collect();
                 let text = runs.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
-                if !text.is_empty() { texts.push(text); }
+                if !text.is_empty() { state.texts.push(text); }
             } else if id == b"ANTa" {
                 let raw = cp1252(&bytes[body..body_end]);
                 for (key, slot) in [("(title \"", 0), ("(author \"", 1)] {
                     if let Some(at) = raw.find(key) {
                         if let Some(end) = raw[at + key.len()..].find('"') {
                             let value = raw[at + key.len()..at + key.len() + end].to_string();
-                            if slot == 0 { *title = Some(value); } else { authors.push(value); }
+                            if slot == 0 { state.title = Some(value); } else { state.authors.push(value); }
                         }
                     }
                 }
@@ -1013,8 +1013,11 @@ pub fn parse_djvu(bytes: &[u8]) -> Result<Parsed, String> {
             at = body + size + (size % 2);
         }
     }
-    walk(bytes, 4, bytes.len(), 0, &mut width, &mut height, &mut pages,
-        &mut title, &mut authors, &mut texts);
+    let mut state = DjvuState {
+        width: 0, height: 0, pages: 0, title: None, authors: Vec::new(), texts: Vec::new(),
+    };
+    walk(bytes, 4, bytes.len(), 0, &mut state);
+    let DjvuState { width, height, mut pages, title, authors, texts } = state;
     if pages == 0 { pages = 1; }
     let _ = u32be;
     let text = if texts.join("").trim().is_empty() {
@@ -1075,7 +1078,7 @@ fn audio_id3(bytes: &[u8]) -> AudioMeta {
         let body = &data[1..];
         let text = match data[0] {
             1 | 2 => {
-                let units: Vec<u16> = body.chunks_exact(2)
+                let units: Vec<u16> = body.as_chunks::<2>().0.iter()
                     .map(|c| if data[0] == 1 { u16::from_le_bytes([c[0], c[1]]) }
                         else { u16::from_be_bytes([c[0], c[1]]) }).collect();
                 String::from_utf16_lossy(&units)
@@ -1210,7 +1213,7 @@ fn audio_mp4(bytes: &[u8]) -> Result<AudioMeta, String> {
                 }
                 b"chpl" if body + 9 <= body_end => {
                     let mut p = body + 5;
-                    let count = u32be(p) as usize;
+                    let count = u32be(p);
                     p += 4;
                     for i in 0..count.min(1000) {
                         if p + 9 > body_end { break; }
@@ -1455,7 +1458,7 @@ pub fn parse_image_meta(ext: &str, bytes: &[u8]) -> Result<Parsed, String> {
                 let size = u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]) as usize;
                 if size < 2 || at + 2 + size > bytes.len() + 2 { break; }
                 let body = at + 4;
-                if matches!(marker, 0xc0 | 0xc1 | 0xc2) && size >= 7 {
+                if matches!(marker, 0xc0..=0xc2) && size >= 7 {
                     height = u16::from_be_bytes([bytes[body + 1], bytes[body + 2]]) as usize;
                     width = u16::from_be_bytes([bytes[body + 3], bytes[body + 4]]) as usize;
                 } else if marker == 0xfe {
@@ -1688,8 +1691,9 @@ mod tests {
         *bytes.last_mut().unwrap() |= 0x80;
         bytes
     }
+    type IndxEntry<'a> = (&'a str, &'a [(usize, &'a [usize])]);
     fn indx_index(tag_defs: &[(u8, u8, u8)],
-        entries: &[(&str, &[(usize, &[usize])])]) -> Vec<Vec<u8>> {
+        entries: &[IndxEntry<'_>]) -> Vec<Vec<u8>> {
         let mut tagx = vec![0u8; 12 + (tag_defs.len() + 1) * 4];
         tagx[0..4].copy_from_slice(b"TAGX");
         let tagx_len = tagx.len() as u32;

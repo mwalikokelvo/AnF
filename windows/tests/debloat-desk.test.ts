@@ -76,7 +76,7 @@ test('initial ticks: defaults only, never applied/ignored, group keeps one', () 
 });
 
 test('toggle honours group exclusivity; search keeps ticks', () => {
-  const rows = scanned({});
+  const rows = scanned({'taskbar-search-hide': 2, 'taskbar-search-icon': 2});
   let ticked = toggleSelection(rows, new Set(), 'taskbar-search-hide');
   ticked = toggleSelection(rows, ticked, 'taskbar-search-icon');
   assert.ok(!ticked.has('taskbar-search-hide'));

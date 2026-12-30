@@ -2,6 +2,14 @@
 // Starts llama-server with the Q4_K_M GGUF model pinned in model_download/policy.rs
 // (DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf) and runs the whole phrase list through the real kevo_ask path.
 // Fails below 95%.
+//
+// Usage: node scripts/kevo-ci-gate.mjs [phrase|perf|all]  (default: all)
+// The Linux workflow runs `phrase` and `perf` BLOCKING in its build job,
+// each as its own invocation so perf measures against a fresh llama-server
+// (restored Dec 29, 2026 after the report-only streak passed; 5 s product /
+// 10 s CI TTFS target unchanged, numbers published every run). This script
+// exits non-zero on any suite failure in every mode. See
+// docs/KEVO-PERF-GATE.md.
 
 import { spawn } from 'node:child_process';
 import { stat, rm } from 'node:fs/promises';
@@ -110,6 +118,15 @@ async function main() {
       '1',
       '--threads',
       '4',
+      // Chunk cache-reuse via KV shifting (llama.cpp b11380 flag, default
+      // off): per-query tool sets move shared schema chunks to new offsets,
+      // so prefix matching alone re-prefills them. Min chunk 32 is about one
+      // compact tool schema. A hybrid/recurrent model may be unable to
+      // shift and simply ignore this; the perf job's published TTFS numbers
+      // are the measurement, not an assumption. Production passes the same
+      // flag (local_ai.rs residency args).
+      '--cache-reuse',
+      '32',
       '--port',
       port,
       '--host',
@@ -140,10 +157,17 @@ async function main() {
     console.log('llama-server is healthy and ready.');
   }
 
-  const gateTests = [
-    { name: 'phrase list gate', entry: path.join(testsDir, 'kevo-phrases.test.ts'), out: path.join(testsDir, '.kevo-phrases-gate.mjs') },
-    { name: 'performance & reasoning evaluation suite', entry: path.join(testsDir, 'kevo-performance.test.ts'), out: path.join(testsDir, '.kevo-perf-gate.mjs') },
+  const mode = process.argv[2] ?? 'all';
+  if (!['phrase', 'perf', 'all'].includes(mode)) {
+    console.error(`::error::unknown gate mode "${mode}" (expected phrase, perf or all)`);
+    process.exit(2);
+  }
+  console.log(`gate mode: ${mode}`);
+  const allGateTests = [
+    { id: 'phrase', name: 'phrase list gate', entry: path.join(testsDir, 'kevo-phrases.test.ts'), out: path.join(testsDir, '.kevo-phrases-gate.mjs') },
+    { id: 'perf', name: 'performance & reasoning evaluation suite', entry: path.join(testsDir, 'kevo-performance.test.ts'), out: path.join(testsDir, '.kevo-perf-gate.mjs') },
   ];
+  const gateTests = allGateTests.filter((g) => mode === 'all' || g.id === mode);
 
   try {
     for (const gate of gateTests) {
@@ -173,26 +197,36 @@ async function main() {
         env: runnerEnv,
       });
 
-      const exitCode = await new Promise((resolve) => {
-        testChild.on('close', resolve);
+      const [exitCode, signal] = await new Promise((resolve) => {
+        testChild.on('close', (code, sig) => resolve([code, sig]));
       });
 
       if (exitCode !== 0) {
-        console.error(`::error::${gate.name} failed with exit code ${exitCode}.`);
-        process.exitCode = exitCode;
+        // A signal-killed child (e.g. OOM) closes with code=null;
+        // process.exitCode = null would reset it and silently pass.
+        console.error(
+          `::error::${gate.name} failed with exit code ${exitCode}` +
+            (signal ? ` (killed by signal ${signal})` : '') +
+            '.',
+        );
+        process.exitCode = exitCode ?? 1;
         return;
       }
       console.log(`${gate.name} passed successfully!`);
     }
   } finally {
-    for (const gate of gateTests) {
+    for (const gate of allGateTests) {
       await rm(gate.out, { force: true });
     }
     if (serverProc) {
       console.log('Shutting down llama-server...');
       serverProc.kill('SIGTERM');
       await new Promise((r) => setTimeout(r, 1000));
-      if (!serverProc.killed) serverProc.kill('SIGKILL');
+      // .killed is true as soon as SIGTERM is sent; check whether the
+      // process actually exited before escalating.
+      if (serverProc.exitCode === null && serverProc.signalCode === null) {
+        serverProc.kill('SIGKILL');
+      }
     }
   }
 }

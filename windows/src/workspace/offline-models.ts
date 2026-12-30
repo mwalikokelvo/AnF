@@ -6,6 +6,7 @@
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
 import {h} from '../views/dom';
+import {modelClaimPanel} from './model-claim-panel';
 import {downloadBar,downloadSize} from './download-ui';
 import {createLocalAiManager,describeInstall,OFFICIAL_PROFILES,type DownloadEvent,type ModelStatus} from './local-ai-manager';
 
@@ -105,10 +106,12 @@ export function offlineModelsPanel(){
   for(const r of rows)r.render();
   void ears.check();
  }
+ const checker=modelClaimPanel();
  const panel=h('details',{},h('summary',{text:'Offline models'}),
   h('p',{class:'hint',text:'One tap downloads inside AnF — you are never sent to Hugging Face or a browser. Pause keeps what arrived and Resume continues it. Files come from huggingface.co under the hood, are checked against a pinned SHA-256, and activate only if the check passes. If the disk cannot hold a model, AnF says so before downloading.'}),
-  ...rows.map(r=>r.node),ears.node);
- panel.addEventListener('toggle',()=>{if((panel as HTMLDetailsElement).open)void refresh();});
+  checker.panel,...rows.map(r=>r.node),ears.node);
+ const clearChecker=()=>{checker.panel.open=false;checker.clear();};
+ panel.addEventListener('toggle',()=>{if((panel as HTMLDetailsElement).open)void refresh();else clearChecker();});
  for(const r of rows)r.render();
- return panel;
+ return {panel,clearChecker};
 }
