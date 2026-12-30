@@ -1,0 +1,9 @@
+{
+  "journey": "Open the dashboard Agent control room: sessions grouped needs-attention/working/pinned, ACP registry with labelled mock test, session diff with included/pending, delegation receipt export",
+  "artifacts": [
+    {"path": "proof-pack/anf-control-room-desktop.png", "kind": "screenshot"},
+    {"path": "proof-pack/anf-control-room-mobile.png", "kind": "screenshot"},
+    {"path": "proof-pack/control-room-test-output.txt", "kind": "test-output"}
+  ],
+  "note": "Screenshots are harness-labelled: seeded synthetic state rendered by the real panel + domain core in headless Chromium, not the installed app. Device UNVERIFIED."
+}
