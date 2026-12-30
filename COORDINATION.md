@@ -978,3 +978,11 @@ deleting deployments, storage, or data; messages to other people.
   - Interview: none — read-only on platform API.
   - Real example/taste: short reply "You have 12.4 gigabytes free."
 
+
+- Spoken number of notes: voice "how many notes do I have" reports the count of local notes.
+  - Outcome: Replies with the count from the existing note store; zero stated clearly.
+  - Pass/fail: Synthetic 5 notes replies "You have 5 notes."; empty replies "You have no notes."; no write.
+  - Research: Existing note list paths. Common query. Local only.
+  - Interview: none — read-only.
+  - Real example/taste: short reply "You have 5 notes."
+
