@@ -12,7 +12,8 @@ import './reader.css';
 
 export function createReader(changed:()=>void,clip:(text:string,source:string)=>void,notify:(s:string)=>void,ask?:(text:string,source:string)=>void){
   const audio=createSpeechPlayer();
-  let scrollKey='',scrollTimer:ReturnType<typeof setTimeout>|undefined;
+  let scrollKey='',scrollTimer:ReturnType<typeof setTimeout>|undefined,listenTimer:ReturnType<typeof setInterval>|undefined;
+  const stopListening=()=>{if(listenTimer)clearInterval(listenTimer);listenTimer=undefined;audio.stop();audio.root.hidden=true;};
   let source:ReadingSource|undefined,parts:ReadingSection[]=[],index=0,selection:{start:number;end:number}|undefined,previousFocus:HTMLElement|null=null;
   const title=h('h2'),progress=h('p',{class:'reader-progress',role:'status'}),meter=h('div',{class:'reader-meter','aria-hidden':'true'},h('span')),notice=h('p',{role:'status',class:'reader-notice'});
   const page=h('pre',{class:'reader-page',tabindex:0,'aria-label':'Document text — select an excerpt to highlight'}),notes=h('div',{class:'reader-notes'});
@@ -100,7 +101,7 @@ export function createReader(changed:()=>void,clip:(text:string,source:string)=>
       parent.append(document.createTextNode(txt));
     }
   }
-  const close=()=>{if(source){const state=readingState(source.reading,source.text);state.offset=parts[index].start;source.reading=state;const settings=loadKoreaderSettings(),text=source.text,st=readingState(source.reading,source.text);changed();void koreaderOnReaderClose(settings,text,st,msg=>{notice.textContent=msg;});}saveScroll();audio.stop();root.hidden=true;selection=undefined;source=undefined;previousFocus?.focus();};
+  const close=()=>{if(source){const state=readingState(source.reading,source.text);state.offset=parts[index].start;source.reading=state;const settings=loadKoreaderSettings(),text=source.text,st=readingState(source.reading,source.text);changed();void koreaderOnReaderClose(settings,text,st,msg=>{notice.textContent=msg;});}saveScroll();stopListening();root.hidden=true;selection=undefined;source=undefined;previousFocus?.focus();};
   const exit=action('Close reader',close);
   const prev=action('Previous section',()=>go(index-1)),next=action('Next section',()=>go(index+1));
   const ocrFileInput=h('input',{type:'file',accept:'image/*,.pdf',style:'display:none'}) as HTMLInputElement;
@@ -171,7 +172,7 @@ export function createReader(changed:()=>void,clip:(text:string,source:string)=>
   }
   const navigation=h('div',{class:'reader-navigation'},prev,toc,next,bookmarks,action('Toggle section bookmark',()=>{if(!source)return;const state=readingState(source.reading,source.text);const offset=parts[index].start;if(state.bookmarks.includes(offset)){source.reading={...state,bookmarks:state.bookmarks.filter(n=>n!==offset)};changed();render();notice.textContent='Bookmark removed.';return;}if(state.bookmarks.length>=100)throw Error('This document already has 100 bookmarks.');state.bookmarks.push(offset);source.reading=state;changed();render();notice.textContent='Bookmark saved with this document.';}));
   const root=h('section',{class:'reader-overlay',role:'dialog','aria-modal':true,'aria-label':'Deep reader',hidden:true},
-    h('header',{class:'reader-header'},title,ocrFileInput,action('Scan/OCR',()=>ocrFileInput.click()),...(ocrStatus?.element?[ocrStatus.element]:[]),action('Read aloud',()=>{if(!source)return;const key='anf-listen-'+source.name+'-'+parts[index].start;let start=0;try{start=Number(localStorage.getItem(key))||0;}catch{}audio.load(source.text.slice(parts[index].start),start);const tick=setInterval(()=>{try{localStorage.setItem(key,String(audio.index()));}catch{}if(audio.root.hidden)clearInterval(tick);},2000);}),action('Stats',()=>showReadingStats()),findBtn,zenBtn,exit),
+    h('header',{class:'reader-header'},title,ocrFileInput,action('Scan/OCR',()=>ocrFileInput.click()),...(ocrStatus?.element?[ocrStatus.element]:[]),action('Read aloud',()=>{if(!source)return;const key='anf-listen-'+source.name+'-'+parts[index].start;let start=0;try{start=Number(localStorage.getItem(key))||0;}catch{}audio.load(source.text.slice(parts[index].start),start);if(listenTimer)clearInterval(listenTimer);listenTimer=setInterval(()=>{try{localStorage.setItem(key,String(audio.index()));}catch{}if(audio.root.hidden&&listenTimer){clearInterval(listenTimer);listenTimer=undefined;}},2000);}),action('Stats',()=>showReadingStats()),findBtn,zenBtn,exit),
     searchBar,
     h('div',{class:'reader-controls'},theme,font,size,line,width,bionicBtn),
     h('div',{class:'reader-nav-slot'},navigation),
@@ -193,7 +194,7 @@ export function createReader(changed:()=>void,clip:(text:string,source:string)=>
   try{const values=JSON.parse(localStorage.getItem('anf-reader-style')||localStorage.getItem('coucou-reader-style')||'null');if(Array.isArray(values))[theme,font,size,line,width].forEach((el,i)=>{if(Array.from(el.options).some(o=>o.value===values[i]))el.value=values[i];});}catch{}
   theme.addEventListener('change',()=>{paintTheme();saveAppearance();});
   for(const el of[font,size,line,width])el.addEventListener('change',()=>{paintType();saveAppearance();});
-  function go(n:number){if(!source)return;saveScroll();audio.stop();index=Math.max(0,Math.min(n,parts.length-1));const state=readingState(source.reading,source.text);state.offset=parts[index].start;source.reading=state;selection=undefined;changed();render();root.querySelector('.reader-body')!.scrollTop=0;saveScroll();const settings=loadKoreaderSettings();scheduleKoreaderPush(settings,source.text,readingState(source.reading,source.text),msg=>{notice.textContent=msg;});}
+  function go(n:number){if(!source)return;saveScroll();stopListening();index=Math.max(0,Math.min(n,parts.length-1));const state=readingState(source.reading,source.text);state.offset=parts[index].start;source.reading=state;selection=undefined;changed();render();root.querySelector('.reader-body')!.scrollTop=0;saveScroll();const settings=loadKoreaderSettings();scheduleKoreaderPush(settings,source.text,readingState(source.reading,source.text),msg=>{notice.textContent=msg;});}
   function render(){if(!source)return;const current=parts[index],state=readingState(source.reading,source.text);title.textContent=source.name;toc.value=String(index);prev.disabled=index===0;next.disabled=index===parts.length-1;
     const through=Math.round(current.end/Math.max(1,source.text.length)*100);progress.textContent=`Continue · ${current.label||('Section '+(index+1))} · ${index+1} of ${parts.length} · ${through}% through text · approximately ${Math.max(1,Math.ceil(source.text.slice(current.start).split(/\s+/u).length/220))} minutes remaining`;(meter.firstElementChild as HTMLElement).style.width=through+'%';
     page.replaceChildren();const ranges=state.annotations.filter(a=>a.start<current.end&&a.end>current.start).sort((a,b)=>a.start-b.start);let cursor=current.start;

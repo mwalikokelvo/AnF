@@ -158,17 +158,64 @@ async function idbGet<T>(db: IDBDatabase, key: string): Promise<{ ok: true; valu
   });
 }
 
-async function idbSet(db: IDBDatabase, key: string, value: unknown): Promise<boolean> {
+type EncryptedBookings = { iv: Uint8Array; cipher: ArrayBuffer };
+type BookingWrite = 'saved' | 'conflict' | 'failed';
+type PersistOutcome = 'confirmed' | 'committed-unconfirmed' | 'failed';
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function sameRecord(a: unknown, b: EncryptedBookings | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  if (typeof a !== 'object' || a === null) return false;
+  const current = a as EncryptedBookings;
+  return current.iv instanceof Uint8Array && current.cipher instanceof ArrayBuffer
+    && sameBytes(current.iv, b.iv)
+    && sameBytes(new Uint8Array(current.cipher), new Uint8Array(b.cipher));
+}
+
+/** Crypto runs before the transaction; compare and write run together in
+ * request callbacks of one active readwrite transaction. The completion
+ * event, not put's success, is the durable receipt. */
+async function idbReplaceBookings(db: IDBDatabase, expected: EncryptedBookings | undefined,
+  value: EncryptedBookings, newKey?: CryptoKey): Promise<BookingWrite> {
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(value, key);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-      tx.onabort = () => resolve(false);
-    } catch {
-      resolve(false);
-    }
+      const store = tx.objectStore(IDB_STORE);
+      let result: BookingWrite = 'failed';
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => resolve('failed');
+      tx.onabort = () => resolve('failed');
+      const read = store.get(IDB_DATA_ID);
+      read.onsuccess = () => {
+        if (!sameRecord(read.result, expected)) {
+          result = 'conflict';
+          return;
+        }
+        try {
+          if (newKey) {
+            // Two fresh managers must not replace each other's key.
+            const keyRead = store.get(IDB_KEY_ID);
+            keyRead.onsuccess = () => {
+              if (keyRead.result !== undefined) {
+                result = 'conflict';
+                return;
+              }
+              try {
+                store.put(newKey, IDB_KEY_ID);
+                store.put(value, IDB_DATA_ID);
+                result = 'saved';
+              } catch { tx.abort(); }
+            };
+          } else {
+            store.put(value, IDB_DATA_ID);
+            result = 'saved';
+          }
+        } catch { tx.abort(); }
+      };
+    } catch { resolve('failed'); }
   });
 }
 
@@ -244,15 +291,16 @@ export class CalDeskManager {
   private state: CalStorageState = 'loading';
   private error: string | null = null;
   private writeBlocked = false;
-  private dirty = false;
-  private cancelledIds = new Set<string>();
+  private expectedRecord: EncryptedBookings | undefined;
+  private confirmed: BookedAppointment[] = [];
+  private pending: Array<(rows: BookedAppointment[]) => BookedAppointment[] | null> = [];
   /** Exact legacy payload this session migrated; only that payload may
    * be removed after the encrypted copy lands. A legacy copy that
    * appears/changes later is never deleted by an unrelated save. */
   private migratedLegacyRaw: string | null = null;
 
   constructor() {
-    this.hydrateSettled = this.hydrate();
+    this.hydrateSettled = this.hydrate().then(() => { this.confirmed = [...this.appointments]; });
     this.persistChain = this.hydrateSettled.then(() => this.state === 'ready');
   }
 
@@ -285,6 +333,7 @@ export class CalDeskManager {
         return;
       }
       const record = recordRes.value;
+      this.expectedRecord = record;
       if (record !== undefined) {
         // Encrypted bookings exist. Any failure from here is unreadable:
         // never create a fresh key, never fall back to older legacy
@@ -318,10 +367,19 @@ export class CalDeskManager {
               this.markUnreadable('An older copy of your bookings disagrees with the saved copy, so changes are blocked rather than overwriting either. Nothing was deleted.');
               return;
             }
+            // Keep at least the multiplicity of every identical occurrence
+            // in either copy before retiring the legacy payload.
+            const available = [...this.appointments];
             for (const a of legacy.appointments) {
-              if (!byId.has(a.id)) this.appointments.push(a);
+              const i = available.findIndex(cur => JSON.stringify(cur) === JSON.stringify(a));
+              if (i >= 0) available.splice(i, 1);
+              else this.appointments.push(a);
             }
             this.migratedLegacyRaw = legacy.raw;
+            if (await this.persistEncrypted() !== 'confirmed') {
+              if (!this.writeBlocked) this.markUnreadable('Older bookings are preserved, but their migration could not be confirmed. Reopen the desk before making changes.');
+              return;
+            }
           }
           this.state = 'ready';
           this.error = null;
@@ -341,10 +399,10 @@ export class CalDeskManager {
         this.mergeHydrated(legacy.appointments);
         this.migratedLegacyRaw = legacy.raw;
         const saved = await this.persistEncrypted();
-        if (saved) {
+        if (saved === 'confirmed') {
           this.state = 'ready';
           this.error = null;
-        } else {
+        } else if (this.state !== 'unreadable') {
           this.state = 'session-only';
           this.error = 'Older bookings are shown, but they could not be moved into encrypted storage; the older copy is kept as stored and new changes are not saved.';
         }
@@ -388,41 +446,29 @@ export class CalDeskManager {
     // never edited/moved and reverted. It is labelled in the UI and
     // export; only the user's explicit cancel removes it. The full
     // payload therefore survives migration and unrelated saves.
-    const parsed = structuredClone(stored);
-    if (!this.dirty) {
-      this.appointments = parsed;
-      return;
-    }
-    const existingIds = new Set(this.appointments.map(a => a.id));
-    const merged = [...this.appointments];
-    for (const item of parsed) {
-      if (!existingIds.has(item.id) && !this.cancelledIds.has(item.id)) {
-        merged.push(item);
-      }
-    }
-    this.appointments = merged;
+    this.appointments = structuredClone(stored);
   }
 
-  /** True only when the encrypted write actually landed. Blocked
-   * outright when saved bookings were never successfully read, so an
-   * unread record is never overwritten. */
-  private async persistEncrypted(snapshot: BookedAppointment[] = structuredClone(this.appointments)): Promise<boolean> {
-    if (this.writeBlocked) return false;
+  /** Distinguish a confirmed save, a committed encrypted write with
+   * unresolved legacy reconciliation, and a failed transaction. Block
+   * writes outright when saved bookings could not be read. */
+  private async persistEncrypted(snapshot: BookedAppointment[] = structuredClone(this.appointments)): Promise<PersistOutcome> {
+    if (this.writeBlocked) return 'failed';
     try {
       const opened = await openVaultDb();
       if (!opened.db) {
         this.error = 'Bookings could not be saved on this device; they are shown for this session only.';
-        return false;
+        return 'failed';
       }
       const db = opened.db;
       if (typeof crypto === 'undefined' || !crypto.subtle) {
         this.error = 'Bookings could not be saved on this device; they are shown for this session only.';
-        return false;
+        return 'failed';
       }
       const keyRes = await idbGet<CryptoKey>(db, IDB_KEY_ID);
       if (!keyRes.ok) {
         this.error = 'Bookings could not be saved on this device; the change was not kept in storage.';
-        return false;
+        return 'failed';
       }
       let key = keyRes.value;
       if (!key) {
@@ -433,38 +479,56 @@ export class CalDeskManager {
           this.writeBlocked = true;
           this.state = 'unreadable';
           this.error = 'Your saved bookings could not be unlocked, so changes are blocked rather than overwriting them. Nothing was deleted.';
-          return false;
+          return 'failed';
         }
         key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-        if (!await idbSet(db, IDB_KEY_ID, key)) {
-          this.error = 'Bookings could not be saved on this device; the change was not kept in storage.';
-          return false;
-        }
       }
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const encoded = new TextEncoder().encode(JSON.stringify(snapshot));
       const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
-      const ok = await idbSet(db, IDB_DATA_ID, { iv, cipher });
+      const next = { iv, cipher };
+      // A desk that did not read a newly appeared/changed legacy copy
+      // cannot safely change bookings. Only hydration may migrate it.
+      const legacyBefore = readLegacyBookings();
+      if (this.migratedLegacyRaw === null ? legacyBefore.kind !== 'absent'
+        : legacyBefore.kind !== 'present' || legacyBefore.raw !== this.migratedLegacyRaw) {
+        this.markUnreadable('Older booking storage changed or could not be read. Reopen the desk before making changes. Nothing was overwritten.');
+        return 'failed';
+      }
+      const result = await idbReplaceBookings(db, this.expectedRecord, next, keyRes.value ? undefined : key);
+      if (result === 'conflict') {
+        this.markUnreadable('Bookings changed in another desk. This change was not saved; reopen the desk to load the current bookings. Nothing was overwritten.');
+        return 'failed';
+      }
+      const ok = result === 'saved';
       if (ok) {
+        this.expectedRecord = next;
         // Legacy plaintext is removed only after the encrypted copy
         // landed, and only the exact payload this session migrated
         // (and included in that copy). A changed/new legacy copy is
         // kept untouched for the next load to merge or block on.
         try {
-          if (typeof localStorage !== 'undefined' && this.migratedLegacyRaw !== null
+          if (this.migratedLegacyRaw !== null
             && localStorage.getItem(LEGACY_STORAGE_KEY) === this.migratedLegacyRaw) {
             localStorage.removeItem(LEGACY_STORAGE_KEY);
-            this.migratedLegacyRaw = null;
           }
-        } catch { /* encrypted copy landed; legacy kept, merged next load */ }
+        } catch { /* the copy remains; verify rather than claiming removal */ }
+        // Never accept edits against a surviving older copy: a later
+        // hydrate could otherwise resurrect an explicitly cancelled row.
+        // A changed copy is left untouched; reopen to reconcile it.
+        if (readLegacyBookings().kind !== 'absent') {
+          this.markUnreadable('The encrypted write landed, but an older copy of your bookings is still present or could not be checked. The final booking state is not confirmed; reopen the desk before retrying.');
+          return 'committed-unconfirmed';
+        }
+        this.migratedLegacyRaw = null;
         if (this.state === 'ready') this.error = null;
       } else {
         this.error = 'Bookings could not be saved on this device; the change was not kept in storage.';
       }
-      return ok;
+      return ok ? 'confirmed' : 'failed';
     } catch {
       this.error = 'Bookings could not be saved on this device; the change was not kept in storage.';
-      return false;
+      return 'failed';
     }
   }
 
@@ -475,20 +539,36 @@ export class CalDeskManager {
   }
 
   /** Queue a save behind loading and earlier saves. The returned
-   * promise is the receipt: true only when the write landed. */
+   * promise is the receipt: true only when the final state is confirmed. */
   save(): Promise<boolean> {
-    // Snapshot now: this receipt must describe this state, not whatever
-    // the desk happens to hold when the queued write finally runs.
-    const wasLoading = this.state === 'loading';
-    const snapshot = structuredClone(this.appointments);
+    return this.queueChange(rows => [...rows]);
+  }
+
+  /** Replay only still-pending operations against the last committed
+   * state. A failed operation never contaminates a later save's input. */
+  private queueChange(change: (rows: BookedAppointment[]) => BookedAppointment[] | null): Promise<boolean> {
+    if (this.state === 'session-only') {
+      this.appointments = change(this.appointments) ?? this.appointments;
+      this.persistChain = Promise.resolve(false);
+      this.notify();
+      return this.persistChain;
+    }
+    this.pending.push(change);
+    this.appointments = change(this.appointments) ?? this.appointments;
     const run = async (): Promise<boolean> => {
       await this.hydrateSettled;
-      // A save queued while loading must persist the hydrated desk,
-      // never the empty pre-load snapshot over saved bookings.
-      const ok = await this.persistEncrypted(
-        wasLoading ? structuredClone(this.appointments) : snapshot);
+      const next = change(this.confirmed);
+      if (next === null && !this.writeBlocked)
+        this.error = 'This change no longer fits the saved bookings; it was not saved. Check the desk before retrying.';
+      const outcome = next === null ? 'failed' : await this.persistEncrypted(next);
+      // A committed encrypted write is not rolled back merely because
+      // cross-store reconciliation is uncertain; freeze and reopen.
+      if (outcome !== 'failed' && next !== null) this.confirmed = next;
+      this.pending.shift();
+      this.appointments = this.writeBlocked ? [...this.confirmed]
+        : this.pending.reduce((rows, op) => op(rows) ?? rows, [...this.confirmed]);
       this.notify();
-      return ok;
+      return outcome === 'confirmed';
     };
     this.persistChain = this.persistChain.then(run, run);
     this.notify();
@@ -580,9 +660,14 @@ export class CalDeskManager {
       id,
       createdAt: Date.now(),
     };
-    this.dirty = true;
-    this.appointments.push(created);
-    const saved = this.save();
+    const saved = this.queueChange(rows => {
+      if (rows.some(a => {
+        const s = localTimeMs(a.dateStr, a.timeStr);
+        return a.id === created.id || (a.dateStr === created.dateStr && s !== null
+          && start < s + a.durationMinutes * 60_000 && s < end);
+      })) return null;
+      return [...rows, created];
+    });
     return { success: true, appointment: structuredClone(created), saved };
   }
 
@@ -600,25 +685,11 @@ export class CalDeskManager {
     }
     const idx = this.appointments.findIndex(a => a.id === id);
     if (idx < 0) return { accepted: false, saved: Promise.resolve(false) };
-    const snapshot = structuredClone(this.appointments);
-    // Remove one occurrence only: duplicate ids in stored data must not
-    // turn one explicit cancel into deleting every matching booking.
-    this.appointments = this.appointments.filter((_, i) => i !== idx);
-    this.cancelledIds.add(id);
-    this.dirty = true;
-    const saved = this.save();
-    void saved.then((ok) => {
-      if (!ok && this.state === 'ready'
-        && this.appointments.filter(a => a.id === id).length
-          < snapshot.filter(a => a.id === id).length) {
-        const addedSince = this.appointments.filter(a => !snapshot.some(s => s.id === a.id));
-        this.appointments = [...snapshot, ...addedSince];
-        this.cancelledIds.delete(id);
-        this.notify();
-        // Persist the restoration too, so visible and stored agree
-        // even if a later queued save already landed without it.
-        void this.save();
-      }
+    const target = this.appointments[idx];
+    // Identity refers to one occurrence even if stored ids repeat.
+    const saved = this.queueChange(rows => {
+      const i = rows.indexOf(target);
+      return i < 0 ? null : rows.filter((_, n) => i !== n);
     });
     return { accepted: true, saved };
   }
@@ -701,13 +772,13 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
   // No prefill: a made-up title or attendee must never be saved as real.
   const titleInput = h('input', { type: 'text', placeholder: 'Meeting title (you type it)', 'aria-label': 'Meeting title' }) as HTMLInputElement;
   const nameInput = h('input', { type: 'text', placeholder: 'Attendee name (you type it)', 'aria-label': 'Attendee name' }) as HTMLInputElement;
-  const emailInput = h('input', { type: 'email', placeholder: 'Attendee email (optional)' }) as HTMLInputElement;
+  const emailInput = h('input', { type: 'email', placeholder: 'Attendee email (optional)', 'aria-label': 'Attendee email' }) as HTMLInputElement;
   const durationSelect = h('select', { 'aria-label': 'Duration' },
     h('option', { value: '15', text: '15 minutes' }),
     h('option', { value: '30', text: '30 minutes', selected: true }),
     h('option', { value: '60', text: '60 minutes' })
   ) as HTMLSelectElement;
-  const notesInput = h('textarea', { placeholder: 'Meeting notes or agenda…', rows: 2 }) as HTMLTextAreaElement;
+  const notesInput = h('textarea', { placeholder: 'Meeting notes or agenda…', rows: 2, 'aria-label': 'Meeting notes or agenda' }) as HTMLTextAreaElement;
 
   const confirmBtn = h('button', { type: 'button', class: 'primary', text: 'Save booking on this device' }) as HTMLButtonElement;
 
@@ -783,7 +854,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
         if (await (res.saved ?? manager.whenSaved())) {
           notify?.(`Saved on this device: ${title}, ${res.appointment.dateStr} at ${res.appointment.timeStr}. No invite was sent.`);
         } else {
-          notify?.(`Booking shown here but NOT saved on this device: ${title}, ${res.appointment.dateStr} at ${res.appointment.timeStr}. It will be lost when this closes unless you export the .ics. No invite was sent.`);
+          notify?.(`${manager.storageError ?? 'Booking could not be confirmed on this device. Check the desk before retrying.'} No invite was sent.`);
         }
         renderStorageWarning();
         renderAppts();
@@ -844,7 +915,7 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
         h('strong', { text: a.title }),
         h('span', { class: 'badge', text: `${a.dateStr} @ ${a.timeStr}` })
       );
-      const details = h('p', { class: 'hint', text: `With ${a.attendeeName || '(no name recorded)'}${a.attendeeEmail ? ` (${a.attendeeEmail})` : ''} · ${a.durationMinutes} mins · ${a.dateStr < todayStr ? 'past · ' : ''}${manager.storageState === 'ready' ? 'saved locally' : 'shown here, not saved'}, no invite sent${matchesExampleAppointment(a) ? ` · ${EXAMPLE_APPOINTMENT_LABEL}` : ''}` });
+      const details = h('p', { class: 'hint', text: `With ${a.attendeeName || '(no name recorded)'}${a.attendeeEmail ? ` (${a.attendeeEmail})` : ''} · ${a.durationMinutes} mins · ${a.dateStr < todayStr ? 'past · ' : ''}${manager.storageState === 'ready' ? 'local booking' : 'shown here, storage not confirmed'}, no invite sent${matchesExampleAppointment(a) ? ` · ${EXAMPLE_APPOINTMENT_LABEL}` : ''}` });
 
       const exportIcsBtn = h('button', {
         type: 'button',
@@ -882,9 +953,9 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
           renderAppts();
           if (await removal.saved) {
             notify?.('Removed from this device. No cancellation was sent anywhere.');
-          } else if (manager.storageState === 'ready') {
+          } else if (manager.storageState !== 'session-only') {
             // The manager restored the booking when the write was refused.
-            notify?.('Removal could not be saved, so the booking is still here. No cancellation was sent anywhere.');
+            notify?.(`${manager.storageError ?? 'Removal could not be confirmed. Check the desk before retrying.'} No cancellation was sent anywhere.`);
           } else {
             notify?.('Removed here, but the removal was not saved on this device. No cancellation was sent anywhere.');
           }

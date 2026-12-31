@@ -10,7 +10,8 @@
  * Canonical pick for audit row 10 (the `grok/kevo-focus-dj-context-2026-12` family,
  * rebuilt on the repo's `node:test` runner).
  */
-import { bareRequest } from './kevo-fun';
+import { bareRequest, parseSpokenCount, SPOKEN_COUNT } from './kevo-fun';
+import { cleanSpokenName, cleanSpokenTitle } from './kevo-whats-playing';
 import type { TrackMeta } from './kevo-recommend';
 
 export type Mood = 'upbeat' | 'chill' | 'focus' | 'workout' | 'party' | 'sleep';
@@ -183,4 +184,81 @@ export function parseTimedMoodRequest(lower: string): { mood: Mood; minutes: num
 export function timedQueueLimit(minutes: number): number {
   // Approximate 3 min per track; cap reasonably.
   return Math.min(40, Math.max(MOOD_QUEUE_LIMIT, Math.ceil(minutes / 3)));
+}
+
+
+/** How many tracks a bare "play random songs" queues. */
+export const RANDOM_QUEUE_LIMIT = 10;
+
+export interface RandomQueueRequest {
+  count: number;
+  /** Artist as said, lower-case; matched against the library, never searched online. */
+  artist?: string;
+}
+
+/**
+ * "play a random song", "play random songs", "play twenty random songs by
+ * Adele", "shuffle my library", "play something random". Null for anything
+ * else — "shuffle the queue" is the shuffle toggle, "play a random fact"
+ * is not music, and a named song is a search, not a shuffle.
+ */
+export function parseRandomQueueRequest(lower: string): RandomQueueRequest | null {
+  const said = bareRequest(lower.toLowerCase().replace(/[‘’]/g, "'"));
+  if (/^(?:shuffle|randomi[sz]e) (?:my |the )?(?:library|music|songs|tracks)$/.test(said)) {
+    return { count: RANDOM_QUEUE_LIMIT };
+  }
+  if (/^(?:play|put on) something random$/.test(said)) return { count: RANDOM_QUEUE_LIMIT };
+  const m = new RegExp(
+    `^(?:play|put on|queue)(?: me)?(?: (${SPOKEN_COUNT}))? random (song|songs|track|tracks|music)(?: by (.+))?$`,
+  ).exec(said);
+  if (!m) return null;
+  const named = m[1] ? parseSpokenCount(m[1]) : null;
+  if (m[1] && (named === null || named < 1)) return null;
+  const count = named ?? (/s$/.test(m[2]) || m[2] === 'music' ? RANDOM_QUEUE_LIMIT : 1);
+  const artist = m[3]?.trim().replace(/[.!?]+$/, '');
+  return { count: Math.min(count, 100), ...(artist ? { artist } : {}) };
+}
+
+/**
+ * A shuffled pick from the library: duplicates (same title and artist) are
+ * queued once, an artist request only picks that artist's tracks, and the
+ * shuffle is a real one — `random` is injectable so tests can pin it.
+ */
+export function buildRandomQueue(
+  library: TrackMeta[],
+  count: number,
+  artist?: string,
+  random: () => number = Math.random,
+): TrackMeta[] {
+  const want = artist?.trim().toLowerCase();
+  const seen = new Set<string>();
+  const pool = library.filter((t) => {
+    if (!t.title?.trim()) return false;
+    if (want && !(t.artist ?? '').toLowerCase().includes(want)) return false;
+    const key = `${t.title.toLowerCase()}|${(t.artist ?? '').toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, Math.max(0, count));
+}
+
+/** "Playing 10 random songs, sir, starting with …" — and an honest shortfall when the library is smaller. */
+export function formatRandomQueueReply(req: RandomQueueRequest, queue: TrackMeta[], playedCount: number): string {
+  if (!queue.length) {
+    return req.artist
+      ? `I have no songs by ${req.artist} in your library, sir, so there is nothing to shuffle.`
+      : 'Your music library is empty, sir. Add some tracks in the Music Hub first, and I can shuffle them.';
+  }
+  const first = queue[0];
+  const name = `"${cleanSpokenTitle(first.title, first.artist)}"${first.artist ? ` by ${cleanSpokenName(first.artist)}` : ''}`;
+  const oneArtist = first.artist && queue.every((t) => (t.artist ?? '').toLowerCase() === first.artist!.toLowerCase());
+  const by = req.artist && oneArtist ? ` by ${cleanSpokenName(first.artist)}` : '';
+  const short = playedCount < req.count ? ` That is all ${playedCount === 1 ? 'the one' : `the ${playedCount}`} I have${by}.` : '';
+  if (playedCount === 1) return `Playing a random song${by}, sir: ${name}.${short}`;
+  return `Playing ${playedCount} random songs${by}, sir, starting with ${name}.${short}`;
 }
