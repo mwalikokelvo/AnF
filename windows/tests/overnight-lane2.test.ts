@@ -62,13 +62,13 @@ test('transcript miner counts, redacts, JSONL, caps', () => {
 test('secret broker: host/header/https only, redacted preview+audit, no URL leak', async () => {
   const b = new SecretBroker();
   assert.equal(b.register('weather', 'api.example.com', 'Authorization', 's3cr3t-value'), '');
-  const ok = b.build('https://api.example.com/v1', 'Bearer {{secret:weather}}');
+  const ok = b.preview('https://api.example.com/v1', 'Bearer {{secret:weather}}');
   assert.equal(ok.ok, true);
-  if (ok.ok) { assert.equal(ok.headers.Authorization, 'Bearer s3cr3t-value'); assert.equal(ok.preview.includes('s3cr3t'), false); }
-  assert.equal(b.build('https://evil.example.com/v1', 'Bearer {{secret:weather}}').ok, false);
-  assert.equal(b.build('http://api.example.com/v1', 'Bearer {{secret:weather}}').ok, false);
-  assert.equal(b.build('https://api.example.com/{{secret:weather}}', 'Bearer {{secret:weather}}').ok, false);
-  assert.equal(b.build('https://api.example.com/v1', 'Bearer {{secret:missing}}').ok, false);
+  if (ok.ok) assert.equal(ok.preview.includes('s3cr3t'), false);
+  assert.equal(b.preview('https://evil.example.com/v1', 'Bearer {{secret:weather}}').ok, false);
+  assert.equal(b.preview('http://api.example.com/v1', 'Bearer {{secret:weather}}').ok, false);
+  assert.equal(b.preview('https://api.example.com/{{secret:weather}}', 'Bearer {{secret:weather}}').ok, false);
+  assert.equal(b.preview('https://api.example.com/v1', 'Bearer {{secret:missing}}').ok, false);
   const sent = await b.send('https://api.example.com/v1', 'Bearer {{secret:weather}}',
     async () => new Response('echo s3cr3t-value back', {status: 200}));
   assert.equal(sent.text.includes('s3cr3t'), false);
@@ -95,7 +95,7 @@ test('call ledger parses JSONL+CSV, skips hostile rows, p95', () => {
 test('hostile fixes: broker exact port + redirect error, miner JWT/PEM redaction', async () => {
   const b = new SecretBroker();
   assert.equal(b.register('weather', 'api.example.com', 'X-Api-Key', 's3cr3t-value'), '');
-  assert.equal(b.build('https://api.example.com:8443/v1', '{{secret:weather}}').ok, false);
+  assert.equal(b.preview('https://api.example.com:8443/v1', '{{secret:weather}}').ok, false);
   let seen: RequestInit | undefined;
   await b.send('https://api.example.com/v1', '{{secret:weather}}',
     async (_u: unknown, init?: RequestInit) => { seen = init; return new Response('ok', {status: 200}); });

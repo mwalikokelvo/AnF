@@ -8,10 +8,11 @@ import {createMusicHub} from './music-hub';
 import {fetchOnlineLyrics} from './lyrics-provider';
 import {attachDesktopSpotube} from './spotube-desktop';
 import {backupTools} from './backup-tools';
-import {marketplacePanel,restoreTheme} from './addons';
+import {marketplacePanel,restoreTheme,restoreFont} from './addons';
 import {updatesPanel,startDesktopUpdatePopup} from './updates';
 import {startStuckSignal} from './stuck-signal';
 import {offlineModelsPanel} from './offline-models';
+import {offlineLibraryPanel} from './offline-library-panel';
 import {createFirstRunSetup, engineResidencyNote, type EngineResidency} from './first-run-setup';
 import {createTalkSetup} from './talk-setup';
 import {chooseBrainProfileId,engineProfileId,ESCALATION_PROFILE_ID} from './local-ai-manager';
@@ -31,6 +32,7 @@ import {createVirtualList,debounce} from './virtual-list';
 import {createLazyViewRegistry} from './lazy-views';
 import {neuralSpeechEnabled,neuralSpeechToggleAvailable,setNeuralSpeechEnabled} from './neural-speech';
 import {clipText,type ReadingState} from './reader-data';
+import '../always-forever-sans.css';
 import './workspace.css';
 import './anf-design.css';
 import './anf-color.css';
@@ -57,7 +59,7 @@ import {createZimReader,extractZimArticleText} from './zim-reader';
 import {createJarvisCommandDesk} from './jarvis/jarvis-command-desk';
 import {fetchAirQuality,fetchWeather,type JarvisActionContext} from './jarvis/voice/jarvis-voice-agent';
 import {useFahrenheit as kevoUseFahrenheit} from './jarvis/voice/kevo-temperature-unit';
-import {getOpenAITools,selectKevoTools,needsBroaderTools,KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
+import {createKevoToolSession,kevoTieredTools,kevoToolLadder,kevoLadderAttemptTools,needsBroaderTools,executeKevoToolCalls,executeKevoAction,getKevoSystemPrompt,getKevoMemoryPrompt,ANSWER_ONLY_NOTE,type KevoAskReply} from './jarvis/voice/kevo-actions';
 import {kevoCommands} from './kevo-commands';
 import {createKevoLog} from './jarvis/kevo-log';
 import {guardKevoSpeech,isKevoPriceAction,isLoopDataTool,kevoActionRisk,wantsKevoToolLoop} from './jarvis/voice/kevo-action-guard';
@@ -632,22 +634,33 @@ const jarvisActionContext: JarvisActionContext = {
         if(streaming)send(e.payload.text);else parts.push(e.payload.text);
       });
       try{
-        // Pruned tools first (~800 tokens, not the full ~7,800): only a reply
-        // that cannot act, or names a tool that does not exist, retries with
-        // a broader set and finally the full list, so nothing is unreachable.
-        // A request matching almost nothing starts broad instead of guessing.
+        // Two-tier disclosure first (kevoTieredTools): a clearly
+        // conversational/reasoning turn sends the identical core-only block
+        // (no new schema prefill, prefix stays cached); an action turn sends
+        // the pruned narrow set (~800 tokens, not the full ~7,800) folded
+        // into the session block. Only a reply that recognisably cannot
+        // act, or names a tool that does not exist, retries broader and
+        // finally the full list (conversation escalates core -> narrow ->
+        // broad -> full) -- escalation is conditional on that refusal
+        // being recognisable, which the canonical refusal line in the
+        // compact prompt and needsBroaderTools exist to make likely. An
+        // action request matching almost nothing still starts broad
+        // instead of guessing; a conversation turn never does -- that was
+        // the slowest path of all (32 schemas for a question needing
+        // none). The ladder and each attempt's block come from the shared
+        // kevoToolLadder/kevoLadderAttemptTools helpers (also used by the
+        // perf harness): attempt 0 reuses the tiered first block only
+        // when the ladder starts narrow, never for a broad start.
         let res:KevoAskReply|string='';
-        const first=await kevoPrompt(query,options?.history??[],KEVO_TOOL_LIMIT);
+        const history=options?.history??[];
+        const first=await kevoPrompt(query,history);
         let accepted=first;
-        const limits=options?.answerOnly
-          ?[KEVO_TOOL_LIMIT]
-          :first.topScore<12
-            ?[KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY]
-            :[KEVO_TOOL_LIMIT,KEVO_TOOL_LIMIT_BROAD,Number.POSITIVE_INFINITY];
-        for(const [attempt,limit] of limits.entries()){
+        const limits=kevoToolLadder(first,options?.answerOnly);
+        for(let attempt=0;attempt<limits.length;attempt++){
           if(id!==kevoTurn){trace('verdict',{verdict:'abandoned'});return {text:'',actionName:'abandoned'};}
           parts=[];
-          const prompt=limit===KEVO_TOOL_LIMIT?first:await kevoPrompt(query,options?.history??[],limit);
+          const attemptTools=kevoLadderAttemptTools(kevoToolSession,query,history,first,limits,attempt);
+          const prompt={...first,tools:attemptTools.tools,names:attemptTools.names,topScore:attemptTools.topScore,tier:attemptTools.tier};
           // Last attempt (or answer-only) cannot retry, so stream it live —
           // unless a price lookup is on offer. Model words spoken beside a
           // price were never boundary-checked ("good time to sell" could
@@ -843,12 +856,22 @@ const kevoPillText:Record<string,string>={off:'Kevo',sleeping:'Kevo',idle:'Kevo 
 void listen<{state:string}>('kevo://state',event=>{const state=event.payload?.state;if(!state||!(state in kevoPillText))return;kevoPill.dataset.state=state;kevoPillLabel.textContent=kevoPillText[state];}).catch(()=>{});
 
 // Kevo's fixed instructions come first and never change, so llama-server keeps them in its prompt
-// cache; remembered facts follow in their own message. Tools are pruned per request: the full list
-// measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop.
-async function kevoPrompt(query='',history:{role:string;text:string}[]=[],limit=KEVO_TOOL_LIMIT){
+// cache; remembered facts follow in their own message. Tools are disclosed in two tiers
+// (kevoTieredTools): conversation turns send one identical core-only block, so no schema is
+// disclosed and the prefix stays cached; action turns send the per-query pruned narrow set (the
+// full list measured ~7,800 tokens and made routine calls take minutes on an 8 GB laptop) folded
+// into an append-only session block, so already-disclosed schemas keep their prompt positions
+// instead of re-prefilling whenever the per-query set changes. The warm-up below (empty query)
+// warms the core block every conversation turn sends. Broad/full retries bypass both tiers.
+const kevoToolSession=createKevoToolSession();
+async function kevoPrompt(query='',history:{role:string;text:string}[]=[]){
  const facts=await listFacts().catch(()=>[]);
- const selection=Number.isFinite(limit)?selectKevoTools(query,history,limit):null;
- return {tools:selection?selection.tools:getOpenAITools(),topScore:selection?selection.topScore:Number.POSITIVE_INFINITY,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
+ // First-attempt block only; retry rungs (narrow session superset after
+ // a conversation-tier refusal, broad, full) come from
+ // kevoLadderAttemptTools in askAI. System/memory are identical on
+ // every rung, so they are built once here.
+ const selection=kevoTieredTools(kevoToolSession,query,history);
+ return {tools:selection.tools,names:selection.names,rankedNames:selection.rankedNames,pruned:selection.pruned,topScore:selection.topScore,tier:selection.tier,system:getKevoSystemPrompt(undefined,{compact:true}),memory:getKevoMemoryPrompt(facts)||undefined};
 }
 
 // Loads the model and reads the prompt once, so the first question only reads itself (48 s less in CI).
@@ -886,9 +909,11 @@ const linkNotice=h('p',{class:'hint',text:'Same Wi-Fi only. Find your IPv4 addre
 let linkPanelEl:HTMLDetailsElement|undefined;
 const settingsCatBtns=new Map<string,HTMLButtonElement>();
 const settingsPanels=new Map<string,HTMLElement>();
+let clearModelSnapshot:(()=>void)|undefined;
 function selectSettingsCategory(catId:string){
   ensureViewBuilt('settings');
   for(const [id,btn] of settingsCatBtns)btn.setAttribute('aria-selected',id===catId?'true':'false');
+  if(catId!=='ai')clearModelSnapshot?.();
   for(const [id,p] of settingsPanels)p.hidden=id!==catId;
 }
 
@@ -941,6 +966,9 @@ lazySection('settings','Settings',panel=>{
   );
   settingsPanels.set('general',generalPanel);
 
+  const offlineModels=offlineModelsPanel();
+  clearModelSnapshot=offlineModels.clearChecker;
+  document.addEventListener('anf-view-changed',()=>{if(panel.hidden)offlineModels.clearChecker();});
   const aiPanel=h('div',{class:'settings-panel-view',hidden:true},
     h('div',{class:'settings-card'},
       h('h3',{text:'Conversations and AI'}),
@@ -948,7 +976,8 @@ lazySection('settings','Settings',panel=>{
       button('Save project',async()=>{await saveProject();status.textContent='Conversation saved.';}),
       model,
       h('p',{class:'hint',text:'Answers come from the offline model files installed on this computer. Two local brains: Qwen3.5 4B always-on for routine work on machines up to 12 GB RAM, DeepSeek V4 Pro Qwen3.5 9B as escalation where the machine can carry it. Setup chooses for this machine and proves Ready with a self-test.' }),
-      offlineModelsPanel(),
+      offlineModels.panel,
+      offlineLibraryPanel(),
       h('details',{},
         h('summary',{text:'Conversation memory'}),
         memory,
@@ -1118,6 +1147,7 @@ window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.c
   }});
 
 foldGuidance(panelHost);showView('home');
+void restoreTheme().then(()=>restoreFont()); // marketplace theme + font compose; font last
 startDesktopUpdatePopup(root); // launch + 6-hourly check; silent offline, never blocks use
 startStuckSignal(root); // on-device stuck counters; asks once, never sends anything
 renderSources();setBusy(true);cancel.disabled=true;

@@ -83,9 +83,9 @@ export class UploadCanvas {
       const b = document.createElement("button");
       b.className = "upload-hit";
       b.style.left = `${x}px`;
-      b.style.top = "113px";
+      b.style.top = "102px"; // thumb test: 48px hit area centred on the painted 26px button
       b.style.width = `${w}px`;
-      b.style.height = "26px";
+      b.style.height = "48px";
       b.addEventListener("click", onclick);
       b.setAttribute('aria-label',x===114?'Ask about this file':'Cancel attachment');
       return b;

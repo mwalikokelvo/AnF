@@ -1,0 +1,16 @@
+✔ board groups and transitions persist through storage (2.924048ms)
+✔ registry: mock labelled, validation, remove (1.145449ms)
+✔ stdio test is manual-labelled, never a fake pass (0.375494ms)
+✔ real HTTP handshake via injected fetch (0.853081ms)
+✔ diff parse, included toggle, receipt export (3.063697ms)
+✔ diff parser: hunk dashes are content, junk refused (1.542104ms)
+✔ title newlines collapsed (receipt spoof guard) (0.391828ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6161.512715
+exit=0

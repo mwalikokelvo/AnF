@@ -28,6 +28,8 @@ public class MainActivity extends Activity {
   private void brainResult(String id,String json,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainResult && window.anfBrainResult("+JSONObject.quote(id)+","+JSONObject.quote(json)+","+JSONObject.quote(error)+")",null);});}
   private void brainProgress(String id,String json){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainProgress && window.anfBrainProgress("+JSONObject.quote(id)+","+JSONObject.quote(json)+")",null);});}
   private void brainToken(String id,String text){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfBrainToken && window.anfBrainToken("+JSONObject.quote(id)+","+JSONObject.quote(text)+")",null);});}
+  private void updateDownloadResult(String id,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateDownloadResult && window.anfUpdateDownloadResult("+JSONObject.quote(id)+","+JSONObject.quote(error)+")",null);});}
+  private void updateProgress(String phase,long done,long total){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateProgress && window.anfUpdateProgress("+JSONObject.quote(phase)+","+done+","+total+")",null);});}
   private void addonResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfAddonResult && window.anfAddonResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
   private void mediaResult(String id,String value,String error){runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.coucouMediaResult && window.coucouMediaResult("+JSONObject.quote(id)+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")",null);});}
   private final java.util.concurrent.ExecutorService vaultWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -69,17 +71,22 @@ public class MainActivity extends Activity {
     web.addJavascriptInterface(new LocalActions(),"AnFAndroid");
     web.setWebViewClient(new WebViewClient(){
       @Override public void onPageFinished(WebView w,String url){if(url!=null&&url.startsWith(origin))w.evaluateJavascript("window.__anfBrainToken="+JSONObject.quote(brainToken),null);}
-      @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){Uri u=r.getUrl();if(u.toString().startsWith(origin))return false;String host=u.getHost();return !(!r.isForMainFrame()&&"https".equals(u.getScheme())&&host!=null&&(host.equals("youtube-nocookie.com")||host.endsWith(".youtube-nocookie.com")));}
+      @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.isForMainFrame()||!isLocalOrigin(r.getUrl());}
       @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
         Uri u=r.getUrl();
         // Music catalogue/stream sources the hub actually queries. Everything
         // else external stays blocked; local assets are served below.
-        if("https".equals(u.getScheme())&&allowedMusicHost(u.getHost()))return null;
-        if(!"https".equals(u.getScheme())||!"coucou.local".equals(u.getHost()))return blocked();
+        if(!isLocalOrigin(u)){
+          // The privileged bridge is for local documents only. The catalogue
+          // exception is for resource fetches, never top-level navigation.
+          if(r.isForMainFrame())return blocked();
+          if("https".equals(u.getScheme())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)&&allowedMusicHost(u.getHost())&&("GET".equals(r.getMethod())||"HEAD".equals(r.getMethod())))return null;
+          return blocked();
+        }
         String path=u.getPath();if(path==null||path.contains("..")||path.contains("\\"))return blocked();
         if(path.startsWith("/podcast-file/")){String name=path.substring("/podcast-file/".length());if(!name.matches("[0-9]{1,16}\\.mp3"))return blocked();java.io.File file=new java.io.File(new java.io.File(getCacheDir(),"podcasts"),name);if(!file.isFile())return blocked();try{return new WebResourceResponse("audio/mpeg","",new java.io.FileInputStream(file));}catch(IOException e){return blocked();}}
         if(path.equals("/"))path="/index.html";
-        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".html")?"text/html":"application/octet-stream";
+        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".woff2")?"font/woff2":path.endsWith(".html")?"text/html":"application/octet-stream";
         try{return new WebResourceResponse(mime,"UTF-8",getAssets().open("web"+path));}catch(IOException e){return blocked();}
       }
     });
@@ -192,9 +199,12 @@ public class MainActivity extends Activity {
       }
     });
   }
+  private static boolean isLocalOrigin(Uri u){
+    return "https".equals(u.getScheme())&&("coucou.local".equals(u.getEncodedAuthority())||"coucou.local:443".equals(u.getEncodedAuthority()));
+  }
   private static boolean allowedMusicHost(String host){
     if(host==null)return false;host=host.toLowerCase(Locale.ROOT);
-    for(String suffix:new String[]{"itunes.apple.com","mzstatic.com","archive.org","audius.co","youtube-nocookie.com","ytimg.com","lrclib.net"})
+    for(String suffix:new String[]{"itunes.apple.com","mzstatic.com","archive.org","audius.co","ytimg.com","lrclib.net"})
       if(host.equals(suffix)||host.endsWith("."+suffix))return true;
     return false;
   }
@@ -344,13 +354,49 @@ public class MainActivity extends Activity {
         runOnUiThread(()->{if(!closing)web.evaluateJavascript("window.anfUpdateResult && window.anfUpdateResult("+JSONObject.quote(id)+","+JSONObject.quote(result)+")",null);});
       },"anf-update-check").start();
     }
-    @JavascriptInterface public void openUpdate(String url){
-      // Auto-update popup: only this project's exact contract APK address may
-      // be opened, and the base version in the path must be the version in the
-      // name. A preview tag (v0.1.67-christmas-preview.2) carries base-version
-      // asset names; only suffixes with a "preview" identifier are allowed.
-      if(url==null||!url.matches("https://github\\.com/mwalikokelvo/AnF/releases/download/v([0-9]+\\.[0-9]+\\.[0-9]+)(-(?:[0-9A-Za-z]+-)*preview(?:[.-][0-9A-Za-z]+)*)?/AnF-Android-\\1\\.apk"))return;
-      runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notice("Install a browser to download the update.");}});
+    // In-app update download (Dec 28, 2026): one tap downloads the exact
+    // contract APK inside AnF with progress/Pause/Resume and SHA-256
+    // verification; Android's installer is the operating system's step.
+    private final java.util.concurrent.atomic.AtomicBoolean updateDownloading=new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicBoolean updateCancel=new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile java.io.File verifiedUpdate;
+    @JavascriptInterface public void downloadUpdate(String id,String url,String size,String digest){
+      if(id==null||!id.matches("[0-9]{1,12}"))return;
+      long bytes;try{bytes=Long.parseLong(size);}catch(Exception e){bytes=0;}
+      if(!UpdateDownloader.validRequest(url,bytes,digest)){updateDownloadResult(id,"That update file is not on the release contract, so nothing was downloaded.");return;}
+      if(!updateDownloading.compareAndSet(false,true)){updateDownloadResult(id,"An update download is already running.");return;}
+      updateCancel.set(false);
+      long total=bytes;
+      new Thread(()->{
+        String error="";
+        try{
+          java.io.File dir=new java.io.File(getCacheDir(),"updates");
+          verifiedUpdate=UpdateDownloader.download(dir,url,total,digest,updateCancel,
+            (phase,done,all)->updateProgress(phase,done,all));
+        }catch(Exception e){error=e.getMessage()==null?"The update download failed. Tap Resume to try again.":e.getMessage();}
+        finally{updateDownloading.set(false);}
+        updateDownloadResult(id,error);
+      },"anf-update-download").start();
+    }
+    @JavascriptInterface public void cancelUpdateDownload(){updateCancel.set(true);}
+    /** Hand the verified APK to Android's installer. Returns installer|settings|missing. */
+    @JavascriptInterface public String installUpdate(){
+      // Only the file verified in this session may be handed to the
+      // installer; after a restart, Update now re-verifies instantly.
+      java.io.File file=verifiedUpdate;
+      if(file==null||!file.isFile())return "missing";
+      final java.io.File apk=file;
+      if(!getPackageManager().canRequestPackageInstalls()){
+        runOnUiThread(()->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){notice("Allow AnF to install updates in Android Settings, then tap Install update again.");}});
+        return "settings";
+      }
+      runOnUiThread(()->{try{
+        Uri uri=Uri.parse("content://"+ApkProvider.AUTHORITY+"/updates/"+apk.getName());
+        Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+      }catch(Exception e){notice("Android's installer could not open. The verified update is kept in AnF.");}});
+      return "installer";
     }
     @JavascriptInterface public void openSpotify(){runOnUiThread(()->{
       try{

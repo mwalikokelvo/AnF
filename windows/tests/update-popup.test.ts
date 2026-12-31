@@ -187,11 +187,15 @@ test('wired on launch on both surfaces; download stays a tap', () => {
   assert.match(main, /startDesktopUpdatePopup\(root\)/);
   const android = readFileSync(new URL('../../android/web/main.ts', import.meta.url), 'utf8');
   assert.match(android, /startUpdatePopup\(root/);
-  // Android now reads release metadata through its native bridge (#475).
-  assert.match(android, /native!\.checkUpdate!\(id\)/);
-  assert.match(android, /const metadata=await readAndroidReleaseMetadata\(\)/);
-  assert.match(android, /pickAndroidRelease\(JSON\.parse\(metadata\),/);
-  assert.match(android, /update:\s*async\(\)\s*=>\s*\{\s*native\.openUpdate!\(pick\.assetUrl\)/);
+  // The metadata endpoint lives in native code; the WebView stays local-only.
+  const releaseCheck = readFileSync(new URL('../../android/java/com/coucou/workspace/AndroidReleaseCheck.java', import.meta.url), 'utf8');
+  assert.match(releaseCheck, /api\.github\.com\/repos\/mwalikokelvo\/AnF\/releases\?per_page=30/);
+  assert.match(android, /checkUpdate!\(id\)/);
+  // Dec 28, 2026: one tap downloads in-app on both surfaces — progress,
+  // Pause/Resume, SHA-256 — never a browser reroute for the update file.
+  assert.match(android, /downloadUpdate!\(id,pick\.assetUrl,String\(pick\.sizeBytes\),pick\.digest\)/);
+  assert.doesNotMatch(android, /openUpdate/);
+  assert.match(android, /Downloading the update inside AnF/);
   const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
   assert.match(popup, /UPDATE_CHECK_INTERVAL_MS = 6 \* 60 \* 60 \* 1000/);
   assert.match(popup, /'Later'/);

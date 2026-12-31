@@ -30,6 +30,17 @@ try {
     assert.match(text, /Blocked: Consent not recorded/);
     assert.match(text, /Lovevoice \[misleading\]/);
     assert.match(text, /not your voice pack/);
+    // Generate lane: cost calculator, pack preview-only, DEMO waveform.
+    await panel.getByLabel('Text to generate as audio').fill('Hola niño, esto es una prueba.');
+    text = await panel.innerText();
+    assert.match(text, /UTF-8 bytes/);
+    assert.match(text, /PREVIEW ONLY \(ears FAILED\)/);
+    assert.match(text, /s3-pro-free still needs an account/);
+    assert.match(text, /memory only/);
+    await panel.getByRole('button', { name: 'Generate audio file' }).click();
+    await page.waitForFunction(() =>
+      document.querySelector('.voice-studio-panel')?.textContent?.includes('DEMO tone (synthetic, not speech) ready'));
+    assert.match(await panel.innerText(), /waveform from the real decoded audio/);
     await panel.scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, name + '-voice-studio.png') });
     await fx.closeContext(context);

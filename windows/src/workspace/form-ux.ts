@@ -146,7 +146,7 @@ function enhanceDob(field: HTMLInputElement): void {
   }
   field.type = "text";
   field.inputMode = "numeric";
-  field.autocomplete = "bday";
+  field.setAttribute("autocomplete", "bday");
   field.placeholder = "MM/DD/YYYY";
   field.maxLength = 10;
   const echo = document.createElement("span");
@@ -222,6 +222,23 @@ function enhanceRadios(root: ParentNode): void {
   }
 }
 
+// Thumb test: a bare checkbox/radio (no wrapping label) is a 13-24px target.
+// Wrap it in a 48x48 label so the hit area passes while the glyph stays
+// small. Segmented radios and labelled controls already have a big target.
+function enhanceThumbChecks(root: ParentNode): void {
+  root
+    .querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')
+    .forEach((input) => {
+      if (input.closest("label, button, a, .anf-segmented, [data-no-form-ux]")) return;
+      const parent = input.parentElement;
+      if (!parent) return;
+      const wrap = document.createElement("label");
+      wrap.className = "anf-thumb-check";
+      parent.insertBefore(wrap, input);
+      wrap.appendChild(input);
+    });
+}
+
 function enhanceSaveButtons(root: ParentNode): void {
   root.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
     if (button.dataset.anfSave === "1") return;
@@ -240,6 +257,7 @@ function scan(root: ParentNode): void {
     .querySelectorAll<Field>("input, textarea, select")
     .forEach((field) => enhanceField(field));
   enhanceRadios(root);
+  enhanceThumbChecks(root);
   enhanceSaveButtons(root);
 }
 
