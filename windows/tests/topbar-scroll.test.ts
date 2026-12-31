@@ -153,6 +153,7 @@ test('binder: focus, view switch and Music layout all force the bar back', () =>
   assert.match(source, /data-state="alert"/);
   assert.match(source, /aria-controls/);
   assert.match(source, /host\.addEventListener\('scroll'/);
+  assert.match(source, /effectivelyVisible/);
   assert.match(source, /topbar-host-scroll/);
   assert.doesNotMatch(source, /classList\.toggle\('topbar-host-scroll', narrow\);[\s\S]{0,400}classList\.remove\('topbar-hidden', 'topbar-host-scroll'\)/,
     'breakpoint reset must preserve the narrow-layout class it just set');
