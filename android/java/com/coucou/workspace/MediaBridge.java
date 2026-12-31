@@ -80,10 +80,10 @@ final class MediaBridge {
     if(!operation.equals("library_list"))throw new IOException("Unknown library action");
     if(!libraryPermission())return new JSONObject().put("permission",false).put("items",new JSONArray());
     JSONArray items=new JSONArray();
+    boolean truncated=false;
     String[] projection={MediaStore.Audio.Media._ID,MediaStore.Audio.Media.TITLE,MediaStore.Audio.Media.ARTIST,MediaStore.Audio.Media.ALBUM,MediaStore.Audio.Media.DURATION};
     try(Cursor cursor=activity.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,projection,
         MediaStore.Audio.Media.IS_MUSIC+"!=0",null,MediaStore.Audio.Media.TITLE+" COLLATE NOCASE ASC")){
-      boolean truncated=false;
       if(cursor!=null)while(cursor.moveToNext()){
         if(items.length()>=1000){truncated=true;break;}
         String title=cursor.getString(1);if(title==null||title.trim().isEmpty())continue;

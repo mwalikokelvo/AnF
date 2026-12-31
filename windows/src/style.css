@@ -193,8 +193,9 @@ body {
 }
 
 #header {
-  height: 34px;
-  flex: 0 0 34px;
+  /* Thumb test: tabs/actions are 48px hit areas (glyphs stay small). */
+  height: 48px;
+  flex: 0 0 48px;
   display: flex;
   align-items: center;
   margin: 0 -10px;

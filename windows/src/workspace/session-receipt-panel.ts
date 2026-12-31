@@ -19,6 +19,7 @@ export function createSessionReceiptPanel() {
     session = loadSession(localStorage, new Date(Date.now()).toISOString());
     week = loadWeek(localStorage);
   } catch { session = emptySession(new Date(Date.now()).toISOString()); }
+  let sessionStartMs = Date.now() - session.listeningSec * 1000;
   let listening = false;
   let listeningSinceMs = 0;
   let tick: ReturnType<typeof setInterval> | undefined;
@@ -118,6 +119,7 @@ export function createSessionReceiptPanel() {
         // Redraw-only tick while listening (HUD precedent); no polling
         // of backend state, and it stops with the meter.
         tick = setInterval(refresh, 1000);
+        (tick as {unref?: () => void}).unref?.();
       } else {
         listening = false;
         session = addListening(session,
@@ -130,6 +132,23 @@ export function createSessionReceiptPanel() {
       }
       refresh();
     }});
+
+  // Elapsed listening must survive the tab closing: fold it into the
+  // stored session on hide/pagehide, without double counting.
+  const flushListening = () => {
+    if (!listening) return;
+    const now = Date.now();
+    session = addListening(session,
+      Math.floor((now - listeningSinceMs) / 1000));
+    listeningSinceMs = now;
+    persist();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushListening();
+  });
+  if (typeof addEventListener === 'function') {
+    addEventListener('pagehide', flushListening);
+  }
 
   const budget = h('input', {type: 'number', min: 1, max: 10080,
     'aria-label': 'Weekly budget in minutes'});
@@ -182,6 +201,7 @@ export function createSessionReceiptPanel() {
       input.value = '';
       preview.textContent = ''; // retained transcript leaves the DOM too
       preview.hidden = true;
+      sessionStartMs = Date.now();
       const cleared = persist();
       refresh();
       status.textContent = cleared
@@ -222,6 +242,7 @@ export function createSessionReceiptPanel() {
       input.value = '';
       preview.textContent = ''; // retained transcript leaves the DOM too
       preview.hidden = true;
+      sessionStartMs = Date.now();
       refresh();
       status.textContent = 'Session transcript deleted from this device (verified gone).';
     }});
