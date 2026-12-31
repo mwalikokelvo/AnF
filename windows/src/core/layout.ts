@@ -55,7 +55,7 @@ export const PANEL_H = 320;
 
 // No notch on a PC: these are the hidden/compact sizes from docs/SPEC.md.
 export const NOTCH_W = 184;
-export const NOTCH_H = 32;
+export const NOTCH_H = 48; // thumb test: compact pill is a click target, 48px tall
 export const COMPACT_W = 288; // NOTCH_W + 104
 export const EXPANDED_W = 640;
 
@@ -67,24 +67,24 @@ export const WAKE_STRIP_W = 240;
 export const WAKE_STRIP_H = 6;
 
 export const VIEW_LAYOUTS: Record<IslandViewName, ViewLayout> = {
-  overview: { height: 160, botX: 68, botY: null, botDiameter: 58, agentMode: "pills" },
-  empty: { height: 160, botX: 70, botY: null, botDiameter: 62, agentMode: "none" },
-  approval: { height: 160, botX: 62, botY: null, botDiameter: 56, agentMode: "column" },
-  question: { height: 160, botX: 62, botY: null, botDiameter: 56, agentMode: "column" },
-  error: { height: 160, botX: 62, botY: null, botDiameter: 58, agentMode: "column" },
-  finished: { height: 160, botX: 62, botY: null, botDiameter: 58, agentMode: "column" },
-  confused: { height: 160, botX: 76, botY: null, botDiameter: 66, agentMode: "column" },
-  upload: { height: 176, botX: 140, botY: 104, botDiameter: 62, agentMode: "column" },
+  overview: { height: 208, botX: 68, botY: null, botDiameter: 58, agentMode: "pills" },
+  empty: { height: 208, botX: 70, botY: null, botDiameter: 62, agentMode: "none" },
+  approval: { height: 208, botX: 62, botY: null, botDiameter: 56, agentMode: "column" },
+  question: { height: 208, botX: 62, botY: null, botDiameter: 56, agentMode: "column" },
+  error: { height: 208, botX: 62, botY: null, botDiameter: 58, agentMode: "column" },
+  finished: { height: 208, botX: 62, botY: null, botDiameter: 58, agentMode: "column" },
+  confused: { height: 208, botX: 76, botY: null, botDiameter: 66, agentMode: "column" },
+  upload: { height: 224, botX: 140, botY: 104, botDiameter: 62, agentMode: "column" },
   // botY 103 = bar top (42 + 58) + 3, so the dot really rides the bar. The Swift
   // layout says 118 while its own comment says 103; the comment matches the spec.
-  uploading: { height: 176, botX: 46, botY: 103, botDiameter: 20, agentMode: "none" },
-  choose: { height: 176, botX: 60, botY: 101, botDiameter: 52, agentMode: "column" },
-  mail: { height: 240, botX: 56, botY: null, botDiameter: 46, agentMode: "column" },
-  prompt: { height: 160, botX: 52, botY: null, botDiameter: 44, agentMode: "column" },
-  searching: { height: 160, botX: 52, botY: null, botDiameter: 44, agentMode: "column" },
-  result: { height: 160, botX: 52, botY: null, botDiameter: 44, agentMode: "column" },
-  note: { height: 160, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
-  settings: { height: 160, botX: 54, botY: null, botDiameter: 46, agentMode: "none" },
+  uploading: { height: 224, botX: 46, botY: 103, botDiameter: 20, agentMode: "none" },
+  choose: { height: 224, botX: 60, botY: 101, botDiameter: 52, agentMode: "column" },
+  mail: { height: 288, botX: 56, botY: null, botDiameter: 46, agentMode: "column" },
+  prompt: { height: 208, botX: 52, botY: null, botDiameter: 44, agentMode: "column" },
+  searching: { height: 208, botX: 52, botY: null, botDiameter: 44, agentMode: "column" },
+  result: { height: 208, botX: 52, botY: null, botDiameter: 44, agentMode: "column" },
+  note: { height: 208, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
+  settings: { height: 208, botX: 54, botY: null, botDiameter: 46, agentMode: "none" },
   greeting: { height: 150, botX: 320, botY: 90, botDiameter: 0, agentMode: "none" },
 };
 
@@ -94,7 +94,7 @@ export const VIEW_LAYOUTS: Record<IslandViewName, ViewLayout> = {
 
 /** Chat view grows with the conversation — IslandContainer.chatPromptHeight. */
 export function chatPromptHeight(messageCount: number): number {
-  return Math.min(300, 240 + messageCount * 40);
+  return Math.min(320, 272 + messageCount * 40); // +32 thumb-test header/buttons
 }
 
 export function islandSize(

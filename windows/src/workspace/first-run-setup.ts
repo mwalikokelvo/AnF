@@ -15,6 +15,7 @@ import {
   ESCALATION_PROFILE_ID, OFFICIAL_PROFILES,
   type DownloadEvent, type ListenFn, type ModelStatus,
 } from './local-ai-manager';
+import {downloadBar} from './download-ui';
 
 export interface SetupStep {
   /** False once the chosen model is installed: the self-test decides the rest. */
@@ -108,6 +109,8 @@ export function describeSetupStep(
   const note =
     `${brainChoiceNote(hardware?.totalRam ?? 0, profile.id)} ` +
     `Offline AI needs a one-time ${gb(profile.sizeBytes)} download of ${profile.name} from huggingface.co. ` +
+    'One tap downloads it inside AnF — you are never sent to a browser. Pause keeps what arrived and Resume continues it. ' +
+    `Licence: ${profile.licence}. ` +
     'It is checked against a pinned SHA-256 and installed only if the check passes. ' +
     'The rest of the app works while it downloads.' +
     (otherInstalled ? ' The other brain is already downloaded and stays available.' : '') +
@@ -150,13 +153,15 @@ export function createFirstRunSetup(options?: {
   const state = h('p', {role: 'status', class: 'hint'});
   const checklist = h('div', {class: 'hint', style: 'white-space:pre-line'});
   const start = h('button', {type: 'button', 'data-keep-enabled': true, class: 'primary', text: 'Download the model'}) as HTMLButtonElement;
-  const stop = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Cancel', hidden: true}) as HTMLButtonElement;
+  const stop = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Pause', hidden: true}) as HTMLButtonElement;
+  const bar = downloadBar('Offline model download progress');
   const note = h('p', {class: 'hint'});
   const card = h('section', {class: 'workspace-panel', style: 'padding:18px 32px 0', 'aria-label': 'Set up offline AI'},
     h('div', {class: 'settings-card'},
       h('h3', {text: 'Set up offline AI'}),
       note,
       state,
+      bar.root,
       checklist,
       h('div', {class: 'row'}, start, stop)));
   card.hidden = true;
@@ -176,6 +181,9 @@ export function createFirstRunSetup(options?: {
       start.textContent = step.buttonLabel;
       start.disabled = step.buttonDisabled;
       stop.hidden = !step.showCancel;
+      if (ev && (ev.phase === 'downloading' || ev.phase === 'verifying')) bar.set(ev.done, ev.total);
+      else if (st?.state === 'partial') bar.set(st.partial_bytes, st.size);
+      else bar.hide();
       return;
     }
     // Chosen model installed: Ready only after the self-test passes here.
