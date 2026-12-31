@@ -71,3 +71,7 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 - Spoken current season: voice "what season is it" replies with the northern-hemisphere season. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
 - Spoken letter count: voice "how many letters in apple" replies with the count. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
 
+
+## Done this run (Grok (Builder), Dec 31 2026)
+
+- Spoken reverse word: voice "reverse the word apple" or "say banana backwards" replies with the reversed letters. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.

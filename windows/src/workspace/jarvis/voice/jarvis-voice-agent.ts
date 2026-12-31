@@ -12,6 +12,7 @@ import { fetchJoke, isJokeRequest } from './kevo-joke';
 import { parseRandomNumberRequest, spokenRandomNumber } from "./kevo-random-number";
 import { isSeasonRequest, spokenSeason } from "./kevo-season";
 import { parseLetterCountRequest, spokenLetterCount } from "./kevo-letter-count";
+import { parseReverseWordRequest, spokenReverseWord } from "./kevo-reverse-word";
 import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
 import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
@@ -1353,6 +1354,11 @@ if (isSeasonRequest(lower)) {
     }
 
 const letterWord = parseLetterCountRequest(lower);
+
+const reverseWord = parseReverseWordRequest(lower);
+    if (reverseWord) {
+      return done("reverse-word", spokenReverseWord(reverseWord));
+    }
     if (letterWord) {
       return done("letter-count", spokenLetterCount(letterWord));
     }
