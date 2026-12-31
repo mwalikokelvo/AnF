@@ -620,7 +620,23 @@ fn mobile_source(source:&Value)->Result<Source,String>{
   Some(reading)=>Some(serde_json::from_value(reading.clone()).map_err(|_| "Backup contains invalid conversations.".to_string())?),
   None=>None,
  };
- Ok(Source{reading,name:name.into(),text:text.into(),pages,path:None})
+ let title=match source.get("title").filter(|v|!v.is_null()){
+  Some(title)=>Some(title.as_str().ok_or("Backup contains invalid conversations.")?.into()),
+  None=>None,
+ };
+ let hash=match source.get("hash").filter(|v|!v.is_null()){
+  Some(hash)=>Some(hash.as_str().ok_or("Backup contains invalid conversations.")?.into()),
+  None=>None,
+ };
+ let authors=match source.get("authors").filter(|v|!v.is_null()){
+  Some(authors)=>serde_json::from_value(authors.clone()).map_err(|_| "Backup contains invalid conversations.".to_string())?,
+  None=>Vec::new(),
+ };
+ let chapters=match source.get("chapters").filter(|v|!v.is_null()){
+  Some(chapters)=>serde_json::from_value(chapters.clone()).map_err(|_| "Backup contains invalid conversations.".to_string())?,
+  None=>Vec::new(),
+ };
+ Ok(Source{reading,name:name.into(),title,authors,chapters,hash,text:text.into(),pages,path:None})
 }
 
 #[cfg(test)] mod backup_tests {

@@ -3,10 +3,10 @@
 //! Windows only for now; other systems get a plain error.
 use tauri::{AppHandle,Manager,WebviewUrl,WebviewWindowBuilder};
 pub const LABEL:&str="companion";
-// Measured content size of companion.html: 340x120 in full mode (buttons on one row), 190x54 folded; +2 px of margin.
+// Content size of companion.html with 48px thumb targets: 340x150 full (bar + status + button row), 288x66 folded (bar only); +2 px of margin.
 /// Room for the screenshot preview, the question and the answer.
 const HELP_SIZE:(f64,f64)=(340.0,440.0);
-const SIZES:[(f64,f64);2]=[(340.0,122.0),(190.0,56.0)];
+const SIZES:[(f64,f64);2]=[(340.0,152.0),(290.0,68.0)];
 #[cfg(windows)]
 fn press(vk:u16)->Result<(),String>{
     use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput,INPUT,INPUT_0,INPUT_KEYBOARD,KEYBDINPUT,KEYBD_EVENT_FLAGS,KEYEVENTF_KEYUP,VIRTUAL_KEY};

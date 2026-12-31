@@ -35,7 +35,7 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 
 Rules for every task (the user's working guidelines — the user can change them any time):
 main is locked; branch + PR for every change. One feature family per PR, small and
-reviewable, with tests. Ponytail: smallest change that fully solves it. Never commit
+reviewable, with tests. Ponytail = full scope, no excess code/writing where less does the same job, never limit scope/contribution. Never commit
 secrets. Never add or edit `.github/workflows/`. No personal name anywhere in the repo, works, commits or PRs: say "the user", or "Always&Forever" for a display/author name. Generic unit/dictionary/icon uses, the owner username inside URLs/API/repo paths, and internal identifiers/keys stay unchanged. Never add or change a licence, a
 price, or a paywall. Learn ideas across platforms; adapt in original code, never copy.
 Before building anything: pull latest main, search the repo, read this file. If the
