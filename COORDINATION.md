@@ -76,3 +76,4 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 
 - Spoken reverse word: voice "reverse the word apple" or "say banana backwards" replies with the reversed letters. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
 - Spoken palindrome check: voice "is racecar a palindrome" replies yes or no. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
+- Spoken day of the year: voice "what day of the year is it" replies with the day number. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
