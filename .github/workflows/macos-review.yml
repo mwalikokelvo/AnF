@@ -1,8 +1,10 @@
 name: macOS review build
 
 # Manual only. Builds the Mac app WITHOUT signing or notarization and keeps it as a
-# short-lived artifact for review. It is not a release: notarization stays with
-# scripts/release.sh, and nothing here is published.
+# short-lived artifact for review. It is not a release and nothing here is
+# published. This is the archived upstream Swift app only — the current AnF
+# Tauri app for macOS is built by macos.yml. (scripts/release.sh still points
+# at the pre-archive NotchBuddy/ path and does not run as-is.)
 on:
   workflow_dispatch:
   # Also runs when this file changes, which is how the first build is produced before it exists on main.
@@ -24,10 +26,10 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
-        run: cd NotchBuddy && xcodegen
+        run: cd archive/NotchBuddy && xcodegen
       - name: Build Release (no signing)
         run: |
-          xcodebuild -project NotchBuddy/NotchBuddy.xcodeproj -scheme NotchBuddy -configuration Release \
+          xcodebuild -project archive/NotchBuddy/NotchBuddy.xcodeproj -scheme NotchBuddy -configuration Release \
             -derivedDataPath "$RUNNER_TEMP/dd" build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
       - name: Zip the app
         run: |

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PACKET_LABEL, PACKET_SECTIONS, completeness, deletePacket, emptyPacket,
-  loadPacket, normalizePacket, packetProgress, renderPacketPages,
+  loadPacket, readPacketSnapshot, saveCurrentPacket, deleteCurrentPacket, normalizePacket, packetProgress, renderPacketPages,
   renderPacketText, savePacket, type PacketAnswers, type PacketStore,
 } from '../../shared/domain/just-in-case-packet.js';
 
@@ -137,4 +137,67 @@ test('doc locations cannot forge checklist rows; date label prints', () => {
   assert.doesNotMatch(cleaned.docs.will.location, /\n/);
   const page = renderPacketPages(fixture, ['who-to-call'], 'Dec 26, 2026')[0];
   assert.match(page, /Updated: Dec 26, 2026/);
+});
+
+test('current record writes and removal verify exact snapshot and readback', () => {
+  let raw: string | null = null;
+  let mode = 'normal';
+  const store: PacketStore = {
+    getItem: () => {
+      if (mode === 'read failure') throw new Error('synthetic read failure');
+      return raw;
+    },
+    setItem: (_, value) => { if (mode !== 'noop save') raw = value; },
+    removeItem: () => {
+      if (mode === 'blocked removal') throw new Error('synthetic blocked removal');
+      if (mode !== 'noop removal') raw = null;
+    },
+  };
+  const first = saveCurrentPacket(store, null, fixture);
+  assert.equal(readPacketSnapshot(store).raw, first);
+  assert.throws(() => saveCurrentPacket(store, null, emptyPacket()), /changed/i);
+  assert.throws(() => deleteCurrentPacket(store, null), /changed/i);
+  for (const failure of ['blocked removal', 'noop removal', 'read failure']) {
+    mode = failure;
+    assert.throws(() => deleteCurrentPacket(store, first));
+    assert.equal(raw, first);
+  }
+  mode = 'noop save';
+  assert.throws(() => saveCurrentPacket(store, first, emptyPacket()), /not verified/i);
+  mode = 'normal';
+  deleteCurrentPacket(store, first);
+  assert.equal(readPacketSnapshot(store).raw, null);
+  assert.throws(() => saveCurrentPacket(store, first, fixture), /changed/i);
+  const second = saveCurrentPacket(store, null, emptyPacket());
+  assert.equal(readPacketSnapshot(store).raw, second);
+  assert.throws(() => deleteCurrentPacket(store, first), /changed/i);
+  mode = 'read failure';
+  assert.throws(() => readPacketSnapshot(store), /read failure/i);
+});
+
+test('corrupt record is distinguished, save blocked, verified removal works', () => {
+  const store = mapStore();
+  store.setItem('anf-just-in-case-packet-v1', '{corrupt-json');
+  // Parse-corrupt does not throw like storage-unavailable; raw is retained.
+  const snapshot = readPacketSnapshot(store);
+  assert.equal(snapshot.corrupt, true);
+  assert.equal(snapshot.raw, '{corrupt-json');
+  assert.deepEqual(snapshot.packet, emptyPacket());
+  // Edits must never silently overwrite the corrupt record.
+  assert.throws(
+    () => saveCurrentPacket(store, snapshot.raw, fixture),
+    /corrupt.*remove it before saving/i);
+  assert.equal(store.map.get('anf-just-in-case-packet-v1'), '{corrupt-json');
+  // Removal of that exact record succeeds and verifies absence.
+  deleteCurrentPacket(store, snapshot.raw);
+  assert.equal(store.map.size, 0);
+  const after = readPacketSnapshot(store);
+  assert.equal(after.raw, null);
+  assert.equal(after.corrupt, false);
+  // Storage-unavailable stays a distinct thrown failure, not "corrupt".
+  const unavailable: PacketStore = {
+    getItem: () => { throw new Error('storage unavailable'); },
+    setItem: () => {}, removeItem: () => {},
+  };
+  assert.throws(() => readPacketSnapshot(unavailable), /storage unavailable/i);
 });

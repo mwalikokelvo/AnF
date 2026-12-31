@@ -15,6 +15,12 @@ const NOTES_LIMIT = 1200;
 export type UpdateOffer = {
   current: string;
   latest: string;
+  /** The picker already proved this is newer than the installed build
+   *  identity — including plain-over-preview of the same base, and the
+   *  once-offer to a pre-stamp install whose identity is unknown, where
+   *  `current` can only report the plain base and version comparison alone
+   *  would wrongly suppress the popup. Skip/snooze still apply. */
+  newer?: boolean;
   publishedAt?: string | null;
   notes?: string | null;
   /** e.g. "100 MB" — shown before any download tap, always. */
@@ -28,7 +34,14 @@ export type UpdateStep = {
   /** A further explicit tap, e.g. "Open installer" after a verified download. */
   next?: {label: string; run: () => Promise<string>};
 };
-export type UpdateCheckResult = {offer: UpdateOffer; update: () => Promise<UpdateStep>};
+export type UpdateProgress = {phase: string; done: number; total: number};
+export type UpdateCheckResult = {
+  offer: UpdateOffer;
+  /** One tap downloads in-app; report bytes through onProgress. */
+  update: (onProgress?: (p: UpdateProgress) => void) => Promise<UpdateStep>;
+  /** Pause the in-app download; what arrived is kept for Resume. */
+  pause?: () => Promise<void>;
+};
 export type UpdatePrefs = {skipped?: string; snoozedVersion?: string; snoozeUntil?: number};
 export type PrefsStorage = {getItem(key: string): string | null; setItem(key: string, value: string): void};
 
@@ -96,8 +109,10 @@ export function savePrefs(prefs: UpdatePrefs, storage: PrefsStorage | null = def
  *  during a snooze of that version. A newer version than the skipped or
  *  snoozed one always pops again. */
 export function shouldShowUpdate(offer: UpdateOffer, prefs: UpdatePrefs, now: number): boolean {
-  const newer = compareVersions(offer.latest, offer.current);
-  if (newer === null || newer <= 0) return false;
+  if (offer.newer !== true) {
+    const newer = compareVersions(offer.latest, offer.current);
+    if (newer === null || newer <= 0) return false;
+  }
   if (prefs.skipped && (compareVersions(offer.latest, prefs.skipped) ?? 1) <= 0) return false;
   if (prefs.snoozedVersion && prefs.snoozeUntil && now < prefs.snoozeUntil
       && (compareVersions(offer.latest, prefs.snoozedVersion) ?? 1) <= 0) return false;
@@ -132,28 +147,71 @@ export async function runUpdateCheck(
 
 // ---- Android release pick (desktop picks in Rust, same contract) ----
 
-export type AndroidUpdate = {offer: UpdateOffer; assetUrl: string; pageUrl: string};
+export type AndroidUpdate = {offer: UpdateOffer; assetUrl: string; pageUrl: string; sizeBytes: number; digest: string};
 
-const strictTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const strictTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?$/;
+
+/** The installed build identity: the full shipped name (`0.1.67` or
+ *  `0.1.67-christmas-preview.2`) stamped at release build time and persisted
+ *  on the device, so a preview install is offered the plain release of its
+ *  base and a plain install is never loop-nagged with its own base. Stamp
+ *  beats persisted; either counts only as a contract identity of exactly
+ *  this base version. Null = unknown (a pre-stamp install). */
+export function resolveBuildIdentity(
+  stamp: string | null | undefined,
+  persisted: string | null | undefined,
+  base: string,
+): string | null {
+  for (const candidate of [stamp, persisted]) {
+    if (!candidate) continue;
+    const match = strictTag.exec(`v${candidate.trim()}`);
+    if (!match) continue;
+    if (`${match[1]}.${match[2]}.${match[3]}` !== base) continue;
+    if (match[5] && !match[5].split(/[.-]/).includes('preview')) continue;
+    return candidate.trim();
+  }
+  return null;
+}
 
 /** The newest contract release carrying the exact Android APK, or null.
  *  AnF publishes plain vX.Y.Z prereleases, so this reads the releases list:
  *  GitHub's /releases/latest excludes prereleases and would never fire.
- *  Anything off contract (draft, prefixed tag, debug/unsigned APK, missing
- *  digest, an address that is not this project's own) is not offered. */
-export function pickAndroidRelease(releases: unknown, current: string): AndroidUpdate | null {
+ *  A preview tag (v0.1.67-christmas-preview.2: one suffix identifier is
+ *  exactly "preview") is offered, labelled with its full name, to installs
+ *  older than it in full identity order — so a preview install (identity
+ *  `0.1.67-christmas-preview.2`) is offered plain `0.1.67` and a later
+ *  preview, a plain install is never offered its own base again, and the
+ *  plain release still pops after a skipped preview. An unknown-identity
+ *  install (pre-stamp; `current` is the plain base it reports) may pass
+ *  `sameBasePlainOnce` to be offered the plain release of its base once —
+ *  the caller persists the marker; a same-base preview is never offered to
+ *  it, as that could be a downgrade.
+ *  Anything off contract (draft, prefixed or non-preview-suffixed tag,
+ *  debug/unsigned APK, missing digest, an address that is not this
+ *  project's own) is not offered. */
+export function pickAndroidRelease(
+  releases: unknown,
+  current: string,
+  options: {sameBasePlainOnce?: boolean} = {},
+): AndroidUpdate | null {
   if (!Array.isArray(releases)) return null;
   let best: AndroidUpdate | null = null;
   for (const release of releases as Record<string, unknown>[]) {
     if (!release || release.draft !== false || typeof release.tag_name !== 'string') continue;
     const match = strictTag.exec(release.tag_name);
     if (!match) continue;
-    const version = `${match[1]}.${match[2]}.${match[3]}`;
+    const suffix = match[5];
+    if (suffix && !suffix.split(/[.-]/).includes('preview')) continue;
+    const base = `${match[1]}.${match[2]}.${match[3]}`;
+    const version = suffix ? `${base}-${suffix}` : base;
     const pageUrl = `https://github.com/mwalikokelvo/AnF/releases/tag/v${version}`;
     if (release.html_url !== pageUrl) continue;
-    if ((compareVersions(version, current) ?? 0) <= 0) continue;
+    const order = compareVersions(version, current) ?? 0;
+    const sameBasePlainOnce = options.sameBasePlainOnce === true
+      && !suffix && version === current;
+    if (order <= 0 && !sameBasePlainOnce) continue;
     if (best && (compareVersions(version, best.offer.latest) ?? 0) <= 0) continue;
-    const name = `AnF-Android-${version}.apk`;
+    const name = `AnF-Android-${base}.apk`;
     const assetUrl = `https://github.com/mwalikokelvo/AnF/releases/download/v${version}/${name}`;
     const assets = Array.isArray(release.assets) ? release.assets as Record<string, unknown>[] : [];
     const asset = assets.find(a => a?.name === name);
@@ -161,9 +219,9 @@ export function pickAndroidRelease(releases: unknown, current: string): AndroidU
     if (typeof asset.size !== 'number' || asset.size <= 0) continue;
     if (typeof asset.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(asset.digest)) continue;
     best = {
-      assetUrl, pageUrl,
+      assetUrl, pageUrl, sizeBytes: asset.size, digest: asset.digest.slice('sha256:'.length),
       offer: {
-        current, latest: version, sizeLabel: formatSize(asset.size),
+        current, latest: version, newer: true, sizeLabel: formatSize(asset.size),
         publishedAt: typeof release.published_at === 'string' ? release.published_at : null,
         notes: typeof release.body === 'string' ? release.body : null,
       },
@@ -191,6 +249,10 @@ export function showUpdatePopup(
   const update = h('button', {type: 'button', class: 'primary', 'data-keep-enabled': true,
     text: offer.actionLabel ?? 'Update now'}) as HTMLButtonElement;
   const later = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Later'}) as HTMLButtonElement;
+  const bar = h('progress', {'aria-label': 'Update download progress', max: 100, value: 0, hidden: true,
+    style: 'width:100%;height:10px;margin:6px 0'}) as HTMLProgressElement;
+  const pause = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Pause', hidden: true}) as HTMLButtonElement;
+  pause.addEventListener('click', () => { void result.pause?.(); });
   const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip this version'}) as HTMLButtonElement;
   let busy = false, finished = false;
   const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey); };
@@ -204,12 +266,19 @@ export function showUpdatePopup(
     savePrefs({...loadPrefs(storage), skipped: offer.latest}, storage);
     close();
   });
-  const runStep = async (step: () => Promise<UpdateStep>, progress: string) => {
+  const runStep = async (step: (onProgress?: (p: UpdateProgress) => void) => Promise<UpdateStep>, progress: string) => {
     busy = true;
     update.disabled = later.disabled = skip.disabled = true;
+    pause.hidden = !result.pause;
     status.textContent = progress;
     try {
-      const done = await step();
+      const done = await step(p => {
+        if (p.total > 0) { bar.hidden = false; bar.value = Math.min(100, Math.floor(p.done / p.total * 100)); }
+        const pct = p.total > 0 ? Math.floor(p.done / p.total * 100) : 0;
+        status.textContent = p.phase === 'verifying'
+          ? 'Download complete. Verifying SHA-256 before anything is offered…'
+          : `Downloading in AnF… ${pct}% (${formatSize(p.done)} of ${formatSize(p.total)}). Pause keeps what arrived.`;
+      });
       status.textContent = done.message;
       guidance.textContent = done.guidance ?? '';
       guidance.hidden = !done.guidance;
@@ -227,10 +296,13 @@ export function showUpdatePopup(
       }
     } catch (error) {
       // Plain words, installer never offered: a checksum mismatch lands here.
+      // Paused/interrupted keeps the partial, so the same button resumes it.
       status.textContent = String(error).replace(/^Error:\s*/, '');
+      if (result.pause) update.textContent = offer.sizeLabel ? `Resume update (${offer.sizeLabel})` : 'Resume update';
       update.disabled = false;
     } finally {
       busy = false;
+      pause.hidden = true;
       later.disabled = skip.disabled = false;
     }
   };
@@ -241,8 +313,8 @@ export function showUpdatePopup(
       h('p', {class: 'update-popup-meta', text: meta}),
       // Release notes are untrusted text: rendered as text only, never as HTML.
       notes ? h('pre', {class: 'update-popup-notes', text: notes}) : null,
-      status, guidance,
-      h('div', {class: 'update-popup-actions'}, update, later, skip),
+      status, bar, guidance,
+      h('div', {class: 'update-popup-actions'}, update, pause, later, skip),
     ));
   document.addEventListener('keydown', onKey);
   root.append(backdrop);

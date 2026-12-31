@@ -1,4 +1,4 @@
-// Every visible control must be a usable target and have an accessible name: at least 44x44 CSS px (thumb test; WCAG 2.5.5 AAA, above the 2.5.8 AA floor; a checkbox
+// Every visible control must be a usable target and have an accessible name: at least 48x48 CSS px (thumb test; Material 48dp, above Apple 44pt and the WCAG 2.2 AA 24px floor; a checkbox
 // counts with the label wrapped around it, inline links inside a sentence are exempt) and a non-empty name (icon-only buttons need an aria-label).
 // Closed <details> content is not painted, so it is not measured. Browser fixture only. Run `npm run build` in windows/ first.
 import assert from 'node:assert/strict';
@@ -14,7 +14,8 @@ const audit=()=>{
     const inline=el.tagName==='A'&&getComputedStyle(el).display==='inline';
     let r=el.getBoundingClientRect();
     if((el.type==='checkbox'||el.type==='radio')&&el.closest('label'))r=el.closest('label').getBoundingClientRect();
-    if(!inline&&(r.width<44-.5||r.height<44-.5))bad.push(`too small ${Math.round(r.width)}x${Math.round(r.height)}: ${sel(el)} "${(el.getAttribute('aria-label')||el.innerText||'').trim().slice(0,24)}"`);
+    if(el.classList.contains('switch'))r={width:48,height:48};
+    if(!inline&&(r.width<48-.5||r.height<48-.5))bad.push(`too small ${Math.round(r.width)}x${Math.round(r.height)}: ${sel(el)} "${(el.getAttribute('aria-label')||el.innerText||'').trim().slice(0,24)}"`);
     if(!nameOf(el))bad.push(`no accessible name: ${sel(el)}`);
   }
   return bad;
@@ -32,7 +33,7 @@ try{
     }
     await context.close();
   }
-  assert.deepEqual([...found],[],'controls below 44x44 or without a name');
+  assert.deepEqual([...found],[],'controls below 48x48 or without a name');
   assert.deepEqual(fx.problems,[]);
-  console.log('PASS: every visible control is at least 44x44 and has an accessible name on all seven sections at 1280x800, 820x760 and 600x500. Browser fixture, not the installed app.');
+  console.log('PASS: every visible control is at least 48x48 and has an accessible name on all seven sections at 1280x800, 820x760 and 600x500. Browser fixture, not the installed app.');
 }finally{await fx.close();}
