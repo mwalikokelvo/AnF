@@ -46,6 +46,7 @@ import { redactReadingFeedAddress } from './voice/anf-reading-sources';
 import { describeCaptureInbox } from './voice/anf-capture-inbox';
 import { Bridge } from '../../core/bridge';
 import { runAnFSelfTest } from './anf-selftest';
+import { previewWakePlan, isWakePlanPreview } from './voice/wake-plan-preview';
 import { createSafeDiagnosticExport } from './safe-diagnostic-export';
 import { SessionClock, SessionTimeline, createSessionReplayPanel } from './session-timeline';
 import { loadReadingQueue } from '../article-publishing';
@@ -627,6 +628,18 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       return;
     }
     clearCaptureInbox();
+    // Private plan previews never enter speech, command history, logging,
+    // model dispatch, reminder writes or the linked-device reply.
+    if (isWakePlanPreview(request)) {
+      hud.setHeard('');
+      const neutral = 'Wake plan preview is local to this screen; no alarm is set.';
+      lastReply = neutral;
+      hud.setReply(typed ? (previewWakePlan(request) ?? neutral) : 'Type the wake plan in the request box for a private preview. No alarm set.');
+      listener.setMuted(false);
+      listener.keepAwake();
+      refresh();
+      return;
+    }
     // Thinking from here, before any prefix work: a throw in the
     // synchronous prefix still has a current turn whose finally
     // below drains the queue instead of stranding it. Two tokens, one
@@ -1011,6 +1024,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   typeInput.placeholder = 'Or type what you need';
   typeInput.setAttribute('aria-label', 'Type a request for AnF');
   typeInput.maxLength = 500;
+  typeInput.title = 'Private wake plan: type plan my wake tomorrow at 6 AM for 8 AM, prep 30 minutes, travel 20 minutes, buffer 0 minutes.';
   const typeSend = makeBtn('Ask', '', () => {});
   typeSend.type = 'submit';
   // What a send means while AnF is busy. Steer is labelled with its
@@ -1163,12 +1177,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       refresh();
     },
     onInterimSpeech: (transcript) => {
-      voiceLoop.noteInterim(diagnosticRequest(transcript));
+      voiceLoop.noteInterim(isWakePlanPreview(transcript) ? '' : diagnosticRequest(transcript));
       showTranscript();
       if (listener.isAwake()) {
-        hud.setHeard(diagnosticRequest(transcript));
+        hud.setHeard(isWakePlanPreview(transcript) ? '' : diagnosticRequest(transcript));
         recordSession('/asr', 'state', 'hearing');
-        recordSession('/asr', 'text', diagnosticRequest(transcript));
+        if (!isWakePlanPreview(transcript)) recordSession('/asr', 'text', diagnosticRequest(transcript));
       }
     },
     onWakeWord: (word) => {
@@ -1272,7 +1286,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     },
     // Neutral receipt only: ignored speech text never enters replay.
     onIgnored: (text, reason) => {
-      log('ignored', { text: diagnosticRequest(text), reason });
+      // Never log private plan inputs or capture-inbox text.
+      if (!isWakePlanPreview(text)) log('ignored', { text: diagnosticRequest(text), reason });
       recordSession('/asr', 'state', `ignored:${reason}`);
     },
     onError: (err, code) => {
