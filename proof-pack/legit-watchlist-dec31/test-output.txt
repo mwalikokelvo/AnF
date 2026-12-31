@@ -1,0 +1,29 @@
+node scripts/test.mjs legal-watch (windows/)
+✔ movie routes rank free-ads, library, public-domain; official hosts only (2.976244ms)
+✔ anime corner: RetroCrush free, Crunchyroll labelled paid last (0.519822ms)
+✔ deep search only where proven; title encoded, never injected raw (0.584078ms)
+✔ subscription audit: idle savings are exact (1.412904ms)
+✔ watchlist normalizes, dedupes, persists locally (1.054705ms)
+✔ subscriptions persist locally and normalize (0.483797ms)
+✔ every legal route class present, ranked owned-first to paid-last (1.101927ms)
+✔ owned shelf: exact match tells the truth, no fuzzy guessing (0.715296ms)
+✔ split providers link to their own service, never a sibling (0.43905ms)
+✔ archive check: API url encoded, hits parsed, junk refused (1.999506ms)
+✔ where-to-watch links: official hosts only, everything else refused (0.983989ms)
+✔ watchlist basis + link: add, dedupe-update, refuse, filter, counts (1.076719ms)
+✔ old watchlist rows migrate; stored bad links are dropped, never kept (0.298639ms)
+✔ UGC hosts are labelled honestly; licensed hosts are not (0.429386ms)
+✔ full watchlist refuses new entries instead of claiming success (1.100194ms)
+✔ row actions address rows by key, not object identity (0.757288ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 202.24946
+
+node scripts/app-qa/legit-watchlist.mjs (Chromium fixture, synthetic; row actions + cropped screenshots)
+legit-watchlist QA ok
+tsc --noEmit: clean
