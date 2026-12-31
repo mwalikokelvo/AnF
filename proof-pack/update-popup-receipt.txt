@@ -1,0 +1,29 @@
+AnF name scrub + update system — proof receipt (Dec 31, 2026)
+Counts only for names; variants are never spelled in shared artifacts.
+
+Name traces before (code search, main): assistant-name 365 files,
+owner first name 19, surname forms 40/38, other form 5; union 406 files,
+5,489 occurrences in fetched text; 278 filenames renamed, no collisions.
+After: scripts/check-name-scrub.mjs enforces zero traces in CI, with named
+functional exceptions only (account username in URLs/CODEOWNERS, stable
+sync namespace + relay, persisted storage keys, on-device data paths,
+hosted wake-model folder, dual-read route aliases, temperature-unit
+dictionary use). Signing identity and git history untouched.
+Signature is AnF only.
+
+Update system: auto-check on start and on close (window hidden to tray /
+app backgrounded / page unload, throttled 15 min, popup waits on reopen),
+manual Check for updates click in Settings (desktop panel + Android),
+popup Download now / Remind me later / Skip version with remind/skip
+persisted, one-click in-app download with progress, Pause/Resume and
+SHA-256 verification, install-over preserving data (Android installer /
+desktop installer as the OS step). No external-site reroute for the
+update file; a machine with no verified file gets an honestly labelled
+manual browser step.
+
+Wake phrase renamed to the app name; bundled wake self-test clips predate
+the phrase and are now negative controls. Positive wake-rate proof is
+owed from re-recorded clips: UNVERIFIED.
+Device proof: UNVERIFIED. Screenshots are rendered replicas of the
+shipped popup labels (no browser/device in this lane), labelled as such
+in the images.

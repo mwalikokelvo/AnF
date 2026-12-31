@@ -1,11 +1,11 @@
 /**
- * Kevo Schedule and Reminders (Phase 4 Step 4.1).
+ * AnF Schedule and Reminders (Phase 4 Step 4.1).
  * Interfaces with native schedule engine via Bridge, falling back to local memory in headless tests.
  */
 
 import { Bridge } from '../../../core/bridge.js';
 
-export interface KevoReminder {
+export interface AnFReminder {
   id: string;
   message: string;
   trigger_at: number;
@@ -15,7 +15,7 @@ export interface KevoReminder {
 }
 
 const STORAGE_KEY_REMINDERS = 'kevo_schedule_reminders';
-let localReminders: KevoReminder[] = [];
+let localReminders: AnFReminder[] = [];
 /** The local store was present but unreadable/corrupt at load; cleared by a successful persist. */
 let localStoreUnreadable = false;
 
@@ -55,13 +55,13 @@ export async function createReminder(
   message: string,
   trigger_at: number,
   recurring?: string
-): Promise<KevoReminder> {
+): Promise<AnFReminder> {
   const clean = message.trim();
   if (!clean) throw new Error('Reminder message cannot be empty');
 
   try {
-    if (hasTauri() && typeof Bridge.kevoScheduleCreateReminder === 'function') {
-      const res = await Bridge.kevoScheduleCreateReminder(clean, trigger_at, recurring);
+    if (hasTauri() && typeof Bridge.anfScheduleCreateReminder === 'function') {
+      const res = await Bridge.anfScheduleCreateReminder(clean, trigger_at, recurring);
       if (res && res.id) {
         localReminders.push(res);
         persistLocalStore();
@@ -73,7 +73,7 @@ export async function createReminder(
   }
 
   const now = Date.now();
-  const reminder: KevoReminder = {
+  const reminder: AnFReminder = {
     id: `rem_${now}_${Math.floor(Math.random() * 100000)}`,
     message: clean,
     trigger_at,
@@ -87,7 +87,7 @@ export async function createReminder(
   return reminder;
 }
 
-export async function listReminders(include_fired = false): Promise<KevoReminder[]> {
+export async function listReminders(include_fired = false): Promise<AnFReminder[]> {
   return (await listRemindersWithHealth(include_fired)).items;
 }
 
@@ -102,16 +102,16 @@ export async function listReminders(include_fired = false): Promise<KevoReminder
  */
 export async function listRemindersWithHealth(
   include_fired = false
-): Promise<{ items: KevoReminder[]; problem?: string }> {
+): Promise<{ items: AnFReminder[]; problem?: string }> {
   const cached = () => (include_fired ? [...localReminders] : localReminders.filter((r) => !r.fired));
   if (!hasTauri()) {
     return localStoreUnreadable
-      ? { items: cached(), problem: 'Kevo reminders (local store unreadable)' }
+      ? { items: cached(), problem: 'AnF reminders (local store unreadable)' }
       : { items: cached() };
   }
   try {
-    if (typeof Bridge.kevoScheduleListReminders === 'function') {
-      const res = await Bridge.kevoScheduleListReminders(include_fired);
+    if (typeof Bridge.anfScheduleListReminders === 'function') {
+      const res = await Bridge.anfScheduleListReminders(include_fired);
       if (Array.isArray(res)) {
         localReminders = res;
         persistLocalStore();
@@ -125,8 +125,8 @@ export async function listRemindersWithHealth(
   return {
     items: cached(),
     problem: localStoreUnreadable
-      ? 'Kevo reminders (native and cache unreadable)'
-      : 'Kevo reminders (native failed; stale cache shown)',
+      ? 'AnF reminders (native and cache unreadable)'
+      : 'AnF reminders (native failed; stale cache shown)',
   };
 }
 
@@ -135,8 +135,8 @@ export async function cancelReminder(idOrQuery: string): Promise<boolean> {
   if (!target) return false;
 
   try {
-    if (hasTauri() && typeof Bridge.kevoScheduleCancelReminder === 'function') {
-      const res = await Bridge.kevoScheduleCancelReminder(idOrQuery);
+    if (hasTauri() && typeof Bridge.anfScheduleCancelReminder === 'function') {
+      const res = await Bridge.anfScheduleCancelReminder(idOrQuery);
       if (!res) return false; // native store refused: cache stays, nothing deleted
       localReminders = localReminders.filter(
         (r) => r.id !== idOrQuery && !r.message.toLowerCase().includes(target)
@@ -164,8 +164,8 @@ const SNOOZE_RECENT_MS = 30 * 60_000;
  * Which reminder "snooze ten minutes" acts on: the one that went off most recently (within the last
  * half hour). Null when none did: a reminder still to come is never moved earlier (user, Dec 13 2026).
  */
-export function pickReminderToSnooze(reminders: KevoReminder[], nowMs = Date.now()): KevoReminder | null {
-  let recent: KevoReminder | null = null;
+export function pickReminderToSnooze(reminders: AnFReminder[], nowMs = Date.now()): AnFReminder | null {
+  let recent: AnFReminder | null = null;
   for (const r of reminders) {
     if (r.fired && r.trigger_at <= nowMs && nowMs - r.trigger_at <= SNOOZE_RECENT_MS && (!recent || r.trigger_at > recent.trigger_at)) recent = r;
   }
@@ -174,7 +174,7 @@ export function pickReminderToSnooze(reminders: KevoReminder[], nowMs = Date.now
 
 /**
  * Snoozes the reminder picked by `pickReminderToSnooze`: it goes off again `minutes` from now
- * (the same rule as the native `kevo_schedule_snooze_reminder`). `ok: false` when there is none.
+ * (the same rule as the native `anf_schedule_snooze_reminder`). `ok: false` when there is none.
  */
 export async function snoozeNextReminder(
   minutes: number,
@@ -185,8 +185,8 @@ export async function snoozeNextReminder(
   if (!target) return { ok: false };
 
   try {
-    if (hasTauri() && typeof Bridge.kevoScheduleSnoozeReminder === 'function') {
-      const res = await Bridge.kevoScheduleSnoozeReminder(target.id, `${Math.round(minutes)} minutes`);
+    if (hasTauri() && typeof Bridge.anfScheduleSnoozeReminder === 'function') {
+      const res = await Bridge.anfScheduleSnoozeReminder(target.id, `${Math.round(minutes)} minutes`);
       if (!res) return { ok: false };
       localReminders = localReminders.map((r) => (r.id === res.id ? res : r));
       persistLocalStore();
@@ -208,8 +208,8 @@ export async function snoozeNextReminder(
 
 export async function clearReminders(): Promise<boolean> {
   try {
-    if (hasTauri() && typeof Bridge.kevoScheduleClearReminders === 'function') {
-      const res = await Bridge.kevoScheduleClearReminders();
+    if (hasTauri() && typeof Bridge.anfScheduleClearReminders === 'function') {
+      const res = await Bridge.anfScheduleClearReminders();
       if (!res) return false;
       localReminders = [];
       persistLocalStore();
@@ -225,17 +225,17 @@ export async function clearReminders(): Promise<boolean> {
   return had;
 }
 
-export async function checkDueReminders(nowMs = Date.now()): Promise<KevoReminder[]> {
+export async function checkDueReminders(nowMs = Date.now()): Promise<AnFReminder[]> {
   try {
-    if (hasTauri() && typeof Bridge.kevoScheduleCheckDue === 'function') {
-      const res = await Bridge.kevoScheduleCheckDue();
+    if (hasTauri() && typeof Bridge.anfScheduleCheckDue === 'function') {
+      const res = await Bridge.anfScheduleCheckDue();
       if (Array.isArray(res)) return res;
     }
   } catch {
     /* fallback to localReminders */
   }
 
-  const fired: KevoReminder[] = [];
+  const fired: AnFReminder[] = [];
   for (const r of localReminders) {
     if (!r.fired && r.trigger_at <= nowMs) {
       r.fired = true;
@@ -256,7 +256,7 @@ export async function checkDueReminders(nowMs = Date.now()): Promise<KevoReminde
   if (fired.length > 0) {
     persistLocalStore();
     for (const rem of fired) {
-      void triggerReminderAlert('Kevo Reminder', rem.message);
+      void triggerReminderAlert('AnF Reminder', rem.message);
     }
   }
   return fired;
@@ -292,8 +292,8 @@ export function playWebAlertChime(): void {
 export async function triggerReminderAlert(title: string, message: string): Promise<void> {
   playWebAlertChime();
   try {
-    if (hasTauri() && typeof Bridge.kevoScheduleTriggerAlert === 'function') {
-      await Bridge.kevoScheduleTriggerAlert(title, message);
+    if (hasTauri() && typeof Bridge.anfScheduleTriggerAlert === 'function') {
+      await Bridge.anfScheduleTriggerAlert(title, message);
     }
   } catch {
     /* fallback to desktop notification */
@@ -370,7 +370,7 @@ export function formatTimeOfDay(hours: number, minutes: number): string {
   return `${displayHours}:${displayMinutes} ${period}`;
 }
 
-export async function scheduleDailyBriefing(timeStr: string, fromDate = new Date()): Promise<KevoReminder> {
+export async function scheduleDailyBriefing(timeStr: string, fromDate = new Date()): Promise<AnFReminder> {
   const parsed = parseTimeOfDay(timeStr);
   if (!parsed) {
     throw new Error(`Invalid time of day: "${timeStr}". Please specify a valid time, e.g. "8:00 AM".`);
@@ -384,7 +384,7 @@ export async function scheduleDailyBriefing(timeStr: string, fromDate = new Date
   return reminder;
 }
 
-export async function getDailyBriefingSchedule(): Promise<KevoReminder | null> {
+export async function getDailyBriefingSchedule(): Promise<AnFReminder | null> {
   const reminders = await listReminders();
   const found = reminders.find(
     (r) => !r.fired && r.recurring === 'daily' && r.message.toLowerCase().includes('briefing')

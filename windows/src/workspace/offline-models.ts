@@ -29,13 +29,13 @@ function earsRow(){
  start.onclick=async()=>{
   busy=true;failed=false;render();
   state.textContent='Downloading in AnF… Pause keeps what arrived; Resume continues it.';
-  const unlisten=await listen<{phase:string;done:number;total:number}>('kevo-ears-download-progress',e=>{
+  const unlisten=await listen<{phase:string;done:number;total:number}>('anf-ears-download-progress',e=>{
    bar.set(e.payload.done,e.payload.total);
    const pct=e.payload.total>0?Math.floor(e.payload.done/e.payload.total*100):0;
    state.textContent=e.payload.phase==='verifying'?`Verifying SHA-256 (${pct}%)…`:`Downloading ${pct}% (${downloadSize(e.payload.done)} of ${downloadSize(e.payload.total)})`;
   }).catch(()=>()=>{});
   try{
-   await invoke('kevo_ears_install_models');
+   await invoke('anf_ears_install_models');
    installed=true;bar.set(EARS_PACK_BYTES,EARS_PACK_BYTES);
    state.textContent='Ready: every hearing model SHA-256 verified. Wake word and transcription can start.';
   }catch(e){
@@ -43,9 +43,9 @@ function earsRow(){
    state.textContent=`${String(e).replace(/^Error: /,'')} Tap Resume download to continue.`;
   }finally{busy=false;unlisten();render();}
  };
- pause.onclick=()=>{void invoke('kevo_ears_install_cancel');state.textContent='Pausing… what arrived is kept.';};
+ pause.onclick=()=>{void invoke('anf_ears_install_cancel');state.textContent='Pausing… what arrived is kept.';};
  const check=async()=>{
-  try{installed=await invoke<boolean>('kevo_ears_models_installed');}catch{installed=false;}
+  try{installed=await invoke<boolean>('anf_ears_models_installed');}catch{installed=false;}
   if(installed)state.textContent='Ready: hearing models installed and SHA-256 verified.';
   else if(!busy&&!failed)state.textContent=`Not downloaded (${downloadSize(EARS_PACK_BYTES)}). One tap downloads in AnF; each file is SHA-256 verified before it is used.`;
   render();

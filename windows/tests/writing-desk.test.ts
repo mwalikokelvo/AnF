@@ -130,7 +130,7 @@ test('review regressions: fact check has no false PASS', () => {
     'On May 5, 2026, cats and dogs came.').ok, false);
   assert.equal(factCheck('He paid 50 then 50 again.',
     'He paid 50 once.').ok, false);
-  assert.equal(factCheck('Kelvin went home early.',
+  assert.equal(factCheck('the owner went home early.',
     'John went home early.').ok, false);
   assert.equal(factCheck('Five people died.', 'Six people died.').ok,
     false);
@@ -154,8 +154,8 @@ test('review regressions: cleanup spares names, quotes, URLs, literals', () => {
   assert.ok(text.includes('leverage ratio'), text);
   assert.ok(text.includes('"this is crucial"'), text);
   assert.ok(text.includes('unlock the door'), text);
-  assert.ok(text.includes('https://example.com/utilize-robust-tools'),
-    text);
+  const urlToken = 'https://example.com/utilize-robust-tools';
+  assert.equal(text.split(' ').filter((tok) => tok === urlToken).length, 1, text);
   const abbr = applyReplacements('Use tools, e.g. apples and pears, ' +
     'etc. and more in order to eat.');
   assert.ok(!abbr.text.includes('Apples'), abbr.text);

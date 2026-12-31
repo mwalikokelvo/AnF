@@ -371,7 +371,7 @@ struct LaunchPlan {
 /// matching alone re-prefills them; 32 tokens is about one compact schema.
 /// A hybrid/recurrent model may be unable to shift and ignore the flag --
 /// efficacy is measured by the blocking perf gate, not assumed. The CI
-/// gate passes the same flag (kevo-ci-gate.mjs). If an older bundled
+/// gate passes the same flag (anf-ci-gate.mjs). If an older bundled
 /// runtime rejects it, the legacy-args launch attempt still starts.
 const CACHE_REUSE_MIN_CHUNK: &str = "32";
 
@@ -425,7 +425,7 @@ fn launch_plan(
         batch: if routine { 512 } else { 1024 },
         ubatch: if routine { 256 } else { 512 },
         // Generation is memory-bound: physical cores, not hyperthreads,
-        // capped so Kevo leaves the machine usable.
+        // capped so AnF leaves the machine usable.
         threads: physical_cores.unwrap_or(4).clamp(1, 8),
     }
 }
@@ -946,7 +946,7 @@ impl Engine {
         profile: &str,
         max_tokens: u32,
         on_text: impl FnMut(&str),
-    ) -> Result<KevoAskReply, String> {
+    ) -> Result<AnFAskReply, String> {
         let _turn = self.reply_lock.lock().await;
         self.reply_tools_turn(messages, tools, profile, max_tokens, on_text).await
     }
@@ -960,7 +960,7 @@ impl Engine {
         profile: &str,
         max_tokens: u32,
         mut on_text: impl FnMut(&str),
-    ) -> Result<KevoAskReply, String> {
+    ) -> Result<AnFAskReply, String> {
         supported_profile(profile)?;
         let context = tools_context_for(profile, messages, tools);
         let (url, key) = self.start(profile, context).await?;
@@ -1060,7 +1060,7 @@ impl Engine {
                 } else {
                     json!({})
                 };
-                tool_calls.push(KevoToolCall {
+                tool_calls.push(AnFToolCall {
                     name: item.name,
                     arguments: args,
                 });
@@ -1074,7 +1074,7 @@ impl Engine {
             }
         }
 
-        let reply = KevoAskReply {
+        let reply = AnFAskReply {
             text: cleaned_text,
             tool_calls,
         };
@@ -1086,7 +1086,7 @@ impl Engine {
         let show = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |n| n.to_string());
         let show_ms = |v: Option<f64>| v.map_or_else(|| "-".to_string(), |n| format!("{n:.0}"));
         crate::log::line(format!(
-            "kevo turn profile={profile} tools={} prompt_bytes={prompt_bytes} ttft_ms={} wall_ms={} cache_n={} prompt_n={} predicted_n={} prompt_ms={} predicted_ms={}",
+            "anf turn profile={profile} tools={} prompt_bytes={prompt_bytes} ttft_ms={} wall_ms={} cache_n={} prompt_n={} predicted_n={} prompt_ms={} predicted_ms={}",
             tools.map_or(0, |t| t.len()),
             first_token_ms.map_or_else(|| "-".to_string(), |n| n.to_string()),
             started.elapsed().as_millis(),
@@ -1119,20 +1119,20 @@ impl Engine {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct KevoToolCall {
+pub struct AnFToolCall {
     pub name: String,
     pub arguments: Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
-pub struct KevoAskReply {
+pub struct AnFAskReply {
     pub text: Option<String>,
     #[serde(default)]
-    pub tool_calls: Vec<KevoToolCall>,
+    pub tool_calls: Vec<AnFToolCall>,
 }
 
 /// Extracts tool calls from `<tool_call>` tags in raw text and strips them, returning cleaned text and tool calls.
-pub fn parse_tool_calls_and_clean_text(raw_content: &str) -> (Option<String>, Vec<KevoToolCall>) {
+pub fn parse_tool_calls_and_clean_text(raw_content: &str) -> (Option<String>, Vec<AnFToolCall>) {
     let mut tool_calls = Vec::new();
     let mut cleaned = raw_content.to_string();
 
@@ -1144,7 +1144,7 @@ pub fn parse_tool_calls_and_clean_text(raw_content: &str) -> (Option<String>, Ve
             if let Ok(parsed) = serde_json::from_str::<Value>(call_block) {
                 if let Some(name) = parsed.get("name").and_then(|n| n.as_str()) {
                     let arguments = parsed.get("arguments").cloned().unwrap_or(json!({}));
-                    tool_calls.push(KevoToolCall {
+                    tool_calls.push(AnFToolCall {
                         name: name.to_string(),
                         arguments,
                     });
@@ -1156,7 +1156,7 @@ pub fn parse_tool_calls_and_clean_text(raw_content: &str) -> (Option<String>, Ve
             if let Ok(parsed) = serde_json::from_str::<Value>(call_block) {
                 if let Some(name) = parsed.get("name").and_then(|n| n.as_str()) {
                     let arguments = parsed.get("arguments").cloned().unwrap_or(json!({}));
-                    tool_calls.push(KevoToolCall {
+                    tool_calls.push(AnFToolCall {
                         name: name.to_string(),
                         arguments,
                     });
@@ -1182,9 +1182,9 @@ pub fn parse_tool_calls_and_clean_text(raw_content: &str) -> (Option<String>, Ve
     (text_opt, tool_calls)
 }
 
-/// Parses an OpenAI-compatible /v1/chat/completions response value into KevoAskReply.
+/// Parses an OpenAI-compatible /v1/chat/completions response value into AnFAskReply.
 #[allow(dead_code)]
-pub fn parse_kevo_ask_response(value: &Value) -> KevoAskReply {
+pub fn parse_anf_ask_response(value: &Value) -> AnFAskReply {
     let mut tool_calls = Vec::new();
 
     // 1. OpenAI choices[0].message.tool_calls
@@ -1198,7 +1198,7 @@ pub fn parse_kevo_ask_response(value: &Value) -> KevoAskReply {
                 } else {
                     json!({})
                 };
-                tool_calls.push(KevoToolCall {
+                tool_calls.push(AnFToolCall {
                     name: name.to_string(),
                     arguments: args,
                 });
@@ -1220,7 +1220,7 @@ pub fn parse_kevo_ask_response(value: &Value) -> KevoAskReply {
         }
     }
 
-    KevoAskReply {
+    AnFAskReply {
         text: cleaned_text,
         tool_calls,
     }
@@ -1766,7 +1766,7 @@ mod tests {
         })).unwrap();
         assert!(pieces > 1, "the answer arrived in one piece, so nothing was streamed: {text}");
         assert!(text.contains('4') || text.to_lowercase().contains("four"), "{text}");
-        println!("Kevo stream live check: first words after {:?}, whole answer after {:?}, {pieces} pieces", first.unwrap(), started.elapsed());
+        println!("AnF stream live check: first words after {:?}, whole answer after {:?}, {pieces} pieces", first.unwrap(), started.elapsed());
         e.shutdown();
     }
     #[test]
@@ -1870,7 +1870,7 @@ mod tests {
                 }
             }]
         });
-        let parsed = parse_kevo_ask_response(&resp);
+        let parsed = parse_anf_ask_response(&resp);
         assert_eq!(parsed.text, None);
         assert_eq!(parsed.tool_calls.len(), 1);
         assert_eq!(parsed.tool_calls[0].name, "open_site");

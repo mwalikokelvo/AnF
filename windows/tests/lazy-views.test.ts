@@ -75,7 +75,7 @@ test('createLazyViewRegistry returns false for unregistered views', () => {
 });
 
 test('lazy deferral reduces initial synchronous startup execution', () => {
-  // Benchmark simulating 3 heavy views (Settings, Audio Studio, Kevo desk)
+  // Benchmark simulating 3 heavy views (Settings, Audio Studio, AnF desk)
   const heavyViewSim = () => {
     const arr: string[] = [];
     for (let i = 0; i < 50000; i++) {
@@ -88,7 +88,7 @@ test('lazy deferral reduces initial synchronous startup execution', () => {
   const t0Eager = performance.now();
   heavyViewSim(); // Settings
   heavyViewSim(); // Audio Studio
-  heavyViewSim(); // Kevo desk
+  heavyViewSim(); // AnF desk
   const eagerStartupTime = performance.now() - t0Eager;
 
   // Lazy build scenario: 0 heavy views run at startup
@@ -145,7 +145,7 @@ test('workspace views: lazy panels build on first open and stay mounted on view 
   createPanel('writing', 'codemirror-editor');
   createPanel('music', 'music-hub-player');
 
-  // Lazy views (Settings, Audio Studio, Kevo desk)
+  // Lazy views (Settings, Audio Studio, AnF desk)
   const settingsPanel = createPanel('settings');
   const audioPanel = createPanel('audio');
   const jarvisPanel = createPanel('jarvis');
@@ -160,7 +160,7 @@ test('workspace views: lazy panels build on first open and stay mounted on view 
   });
   registry.register('jarvis', (p: any) => {
     buildCounts.jarvis++;
-    p.append('kevo-command-desk-dom');
+    p.append('anf-command-desk-dom');
   });
 
   function showView(id: string) {
@@ -207,11 +207,11 @@ test('workspace views: lazy panels build on first open and stay mounted on view 
   assert.equal(settingsPanel.hidden, false);
   assert.deepEqual(settingsPanel.children, ['settings-hub-dom']);
 
-  // Open Kevo desk
+  // Open AnF desk
   showView('jarvis');
   assert.equal(buildCounts.jarvis, 1);
   assert.equal(jarvisPanel.hidden, false);
-  assert.deepEqual(jarvisPanel.children, ['kevo-command-desk-dom']);
+  assert.deepEqual(jarvisPanel.children, ['anf-command-desk-dom']);
 
   // All 3 lazy views are now built and all panels stay mounted
   assert.equal(panels.size, 8);

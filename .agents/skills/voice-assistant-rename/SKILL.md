@@ -21,10 +21,10 @@ metadata:
 - Updating test suites to match new naming conventions
 
 ## Standing user preferences
-- **Wake word detection**: Use case-insensitive regex anchored at the start of utterance: `^(kevo|kev-o|keyvo|kebo|kavo)[,\s]*`
+- **Wake word detection**: Use case-insensitive regex anchored at the start of utterance: `^(anf|kev-o|keyvo|kebo|kavo)[,\s]*`
 - **AI fallback gate**: Require at least 2 words after the wake word before falling back to `askAI`, so casual nickname mentions do not trigger false AI calls
-- **Code naming**: Source directory stays `jarvis/` but all exported classes and exports use `Kevo*` prefix (e.g., `KevoVoiceAgent`, `KevoVoiceListener`)
-- **Test naming**: Test files use the same prefixes as source (e.g., `KevoVoiceAgent`, `KevoVoiceListener`)
+- **Code naming**: Source directory stays `jarvis/` but all exported classes and exports use `AnF*` prefix (e.g., `AnFVoiceAgent`, `AnFVoiceListener`)
+- **Test naming**: Test files use the same prefixes as source (e.g., `AnFVoiceAgent`, `AnFVoiceListener`)
 - **No backwards-compatibility aliases**: Delete all legacy wake-word regexes and old capability strings
 
 ## Procedure
@@ -36,9 +36,9 @@ metadata:
    - `voice/jarvis-voice-pack.ts` → update voice pack registry and exports
    - `voice/jarvis-speaker.ts` → rename class
 3. **UI updates**: Update the command desk, HUD, executive, and any other UI components:
-   - `jarvis-command-desk.ts` → rename to `createKevoCommandDesk`, update wake words, labels, and status text
-   - `jarvis-hud.ts` → rename to `KevoHud`, update CSS class names
-   - `jarvis-executive.ts` → rename to `KevoExecutive`, update greeting and capability names
+   - `jarvis-command-desk.ts` → rename to `createAnFCommandDesk`, update wake words, labels, and status text
+   - `jarvis-hud.ts` → rename to `AnFHud`, update CSS class names
+   - `jarvis-executive.ts` → rename to `AnFExecutive`, update greeting and capability names
    - `jarvis-voice-listener.ts` → update wake word list
 4. **Agent connector updates**: Update agent files that contain `JARVIS` references in comments or capability strings.
 5. **Test updates**: Update all test files to use the new class names and wake words:
@@ -49,12 +49,12 @@ metadata:
 ## Wake word detection
 The speech listener uses case-insensitive regex anchored at the start of the utterance:
 ```
-^(kevo|kev-o|keyvo|kebo|kavo)[,\s]*
+^(anf|kev-o|keyvo|kebo|kavo)[,\s]*
 ```
-This accepts "Kevo", "kev-o", "keyvo", "kebo", and "kavo" as valid wake words, followed by optional comma or whitespace. The listener strips the matched wake word and forwards the cleaned transcript to the agent.
+This accepts "AnF", "kev-o", "keyvo", "kebo", and "kavo" as valid wake words, followed by optional comma or whitespace. The listener strips the matched wake word and forwards the cleaned transcript to the agent.
 
 ## AI fallback gate
-Before falling back to `askAI`, the agent checks that the cleaned transcript contains at least 2 words. This prevents casual mentions of the nickname (e.g., "Kevo..." with only 1 word after) from triggering an AI call.
+Before falling back to `askAI`, the agent checks that the cleaned transcript contains at least 2 words. This prevents casual mentions of the nickname (e.g., "AnF..." with only 1 word after) from triggering an AI call.
 
 ## Pitfalls
 - **Do not treat code directories as skills.** A directory without `SKILL.md` at its root is not a skill — it may be the repo's app code, config, or libraries.

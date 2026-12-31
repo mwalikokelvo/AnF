@@ -7,7 +7,7 @@ import {
   validateWhereToWatch, watchlistCounts,
   type Subscription, type WatchBasis, type WatchItem, type WatchKind,
 } from '../../../shared/domain/legal-watch';
-import {onlineGet} from './jarvis/voice/kevo-online';
+import {onlineGet} from './jarvis/voice/anf-online';
 
 // Legal Watch Shelf: type a title, get ranked legal routes (free with
 // ads, library card, public domain, official paid) and open the
