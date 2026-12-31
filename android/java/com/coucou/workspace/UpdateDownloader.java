@@ -149,7 +149,7 @@ final class UpdateDownloader {
     progress.on("verifying", size, size);
     if (part.length() != size || !digest.equals(sha256Hex(part))) {
       part.delete();
-      throw new IOException("The downloaded file did not match the release SHA-256, so it was deleted and nothing was offered to install. Tap Update now to try again.");
+      throw new IOException("The downloaded file did not match the release SHA-256, so it was deleted and nothing was offered to install. Tap Download now to try again.");
     }
     if (target.exists()) target.delete();
     if (!part.renameTo(target)) throw new IOException("Could not finish saving the update.");

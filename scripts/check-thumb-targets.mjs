@@ -31,11 +31,11 @@ import { fileURLToPath } from "node:url";
 const APP_DIRS = ["android/web", "windows/src"];
 const APP_FILES = [
   "windows/index.html", "windows/settings.html", "windows/companion.html",
-  "windows/kevo-float.html", "windows/workspace.html",
+  "windows/anf-float.html", "windows/workspace.html",
 ];
 const ENTRIES = [
   "android/web/main.ts", "windows/src/main.ts", "windows/src/settings/main.ts",
-  "windows/src/companion/main.ts", "windows/src/kevo-float/main.ts",
+  "windows/src/companion/main.ts", "windows/src/anf-float/main.ts",
   "windows/src/workspace/main.ts",
 ];
 const SOURCE_RE = /\.(ts|tsx|js|jsx|html|css)$/;
@@ -45,7 +45,7 @@ const SOURCE_RE = /\.(ts|tsx|js|jsx|html|css)$/;
 export const ALLOWLIST = [
   { file: "windows/src/style.css", selector: "#wake-strip",
     reason: "Island collapsed wake strip: desktop hover edge, the collapsed window itself is 6px tall; a taller hit area would block clicks to apps beneath. Expanded island controls are 48px." },
-  { file: "windows/src/kevo-float/kevo-float.css", selector: ".pill[data-expanded=\"false\"] .micro",
+  { file: "windows/src/anf-float/anf-float.css", selector: ".pill[data-expanded=\"false\"] .micro",
     reason: "Float micro-pill visual stays 48x28 centred inside a 48x48 transparent hit/drag window." },
   { file: "windows/src/workspace/form-ux.css", selector: ".anf-segmented input",
     reason: "Segmented radio glyph is visually hidden; its label is the 48px target." },

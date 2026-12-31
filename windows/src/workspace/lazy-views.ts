@@ -1,5 +1,5 @@
 /**
- * Lazy view registry for heavy workspace views (Settings, Audio Studio, Kevo desk).
+ * Lazy view registry for heavy workspace views (Settings, Audio Studio, AnF desk).
  *
  * Safe lazy mounting rule: Views are constructed only on their first open, then
  * kept mounted in the DOM (`display: none` via `hidden` attribute). Inactive

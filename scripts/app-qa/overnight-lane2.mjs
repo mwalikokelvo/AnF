@@ -44,7 +44,7 @@ try {
     await go(page, 'jarvis').catch(() => {});
     const cap = page.locator('.jarvis-capabilities');
     if (await cap.count()) {
-      await cap.getByLabel('Search what Kevo can do').fill('hide');
+      await cap.getByLabel('Search what AnF can do').fill('hide');
       assert.match(await cap.innerText(), /hide this song for a month/);
       await cap.scrollIntoViewIfNeeded();
       await page.screenshot({path: path.join(output, name + '-desk-capabilities.png')});

@@ -40,15 +40,15 @@ mod hooks;
 mod integrations;
 mod island;
 // Public: the gate has no caller until Phase 5's actions, and pub keeps it from reading as dead code.
-pub mod kevo_approval;
-mod kevo_float;
-mod kevo_hud;
-mod kevo_system;
+pub mod anf_approval;
+mod anf_float;
+mod anf_hud;
+mod anf_system;
 mod debloat;
-mod kevo_ears;
-pub mod kevo_autotest;
-pub mod kevo_memory;
-pub mod kevo_schedule;
+mod anf_ears;
+pub mod anf_autotest;
+pub mod anf_memory;
+pub mod anf_schedule;
 mod log;
 mod pipe;
 mod platform;
@@ -506,9 +506,9 @@ pub fn run() {
         .manage(Pending::default())
         .manage(Chat::default())
         .manage(Jobs::default())
-        .manage(KevoTurn::default())
-        .manage(kevo_hud::KevoHud::default())
-        .manage(kevo_approval::Approvals::default())
+        .manage(AnFTurn::default())
+        .manage(anf_hud::AnFHud::default())
+        .manage(anf_approval::Approvals::default())
         .manage(projects::Store::default())
         .manage(local_link::Host::default())
         .manage(actions::Plans::default())
@@ -568,41 +568,41 @@ pub fn run() {
             workspace_save,
             workspace_launch,
             workspace_ask,
-            kevo_ask,
-            kevo_cancel,
-            kevo_preload_model,
-            kevo_float::kevo_float_open,kevo_float::kevo_float_close,kevo_float::kevo_float_resize,kevo_float::kevo_float_compact,
-            kevo_hud::kevo_hud_set,
-            kevo_hud::kevo_hud_set_badge,
-            kevo_approval::kevo_hud_answer,
-            kevo_memory::kevo_memory_remember_fact,
-            kevo_memory::kevo_memory_list_facts,
-            kevo_memory::kevo_memory_delete_fact,
-            kevo_memory::kevo_memory_clear_facts,
-            kevo_memory::kevo_memory_load_history,
-            kevo_memory::kevo_memory_save_turn,
-            kevo_memory::kevo_memory_clear_history,
-            kevo_memory::kevo_barge_in_interrupt,
-            kevo_memory::kevo_barge_in_epoch,
-            kevo_memory::kevo_resolve_routine,
-            kevo_memory::kevo_resolve_anaphora,
-            kevo_memory::kevo_match_intent,
-            kevo_memory::kevo_plan_selection_action,
-            kevo_memory::kevo_record_voice_timing,
-            kevo_memory::kevo_search_commands,
-            kevo_memory::kevo_push_context_entity,
-            kevo_memory::kevo_resolve_contextual_utterance,
-            kevo_memory::kevo_detect_shortcut_conflicts,
-            kevo_memory::kevo_memory_recall,
-            kevo_memory::kevo_list_routine_presets,
-            kevo_schedule::kevo_schedule_create_reminder,
-            kevo_schedule::kevo_schedule_list_reminders,
-            kevo_schedule::kevo_schedule_cancel_reminder,
-            kevo_schedule::kevo_schedule_clear_reminders,
-            kevo_schedule::kevo_schedule_check_due,
-            kevo_schedule::kevo_schedule_trigger_alert,
-            kevo_schedule::kevo_schedule_snooze_reminder,
-            log::kevo_log_append,log::kevo_log_save,log::kevo_log_open_folder,
+            anf_ask,
+            anf_cancel,
+            anf_preload_model,
+            anf_float::anf_float_open,anf_float::anf_float_close,anf_float::anf_float_resize,anf_float::anf_float_compact,
+            anf_hud::anf_hud_set,
+            anf_hud::anf_hud_set_badge,
+            anf_approval::anf_hud_answer,
+            anf_memory::anf_memory_remember_fact,
+            anf_memory::anf_memory_list_facts,
+            anf_memory::anf_memory_delete_fact,
+            anf_memory::anf_memory_clear_facts,
+            anf_memory::anf_memory_load_history,
+            anf_memory::anf_memory_save_turn,
+            anf_memory::anf_memory_clear_history,
+            anf_memory::anf_barge_in_interrupt,
+            anf_memory::anf_barge_in_epoch,
+            anf_memory::anf_resolve_routine,
+            anf_memory::anf_resolve_anaphora,
+            anf_memory::anf_match_intent,
+            anf_memory::anf_plan_selection_action,
+            anf_memory::anf_record_voice_timing,
+            anf_memory::anf_search_commands,
+            anf_memory::anf_push_context_entity,
+            anf_memory::anf_resolve_contextual_utterance,
+            anf_memory::anf_detect_shortcut_conflicts,
+            anf_memory::anf_memory_recall,
+            anf_memory::anf_list_routine_presets,
+            anf_schedule::anf_schedule_create_reminder,
+            anf_schedule::anf_schedule_list_reminders,
+            anf_schedule::anf_schedule_cancel_reminder,
+            anf_schedule::anf_schedule_clear_reminders,
+            anf_schedule::anf_schedule_check_due,
+            anf_schedule::anf_schedule_trigger_alert,
+            anf_schedule::anf_schedule_snooze_reminder,
+            log::anf_log_append,log::anf_log_save,log::anf_log_open_folder,
             workspace_begin,
             workspace_cancel,
             workspace_save_project,
@@ -618,25 +618,25 @@ pub fn run() {
             local_link::link_status,
             // shell_exec and app_control stay unregistered: any script in an AnF window could call them to run
             // arbitrary commands without a prompt. Re-add only behind an explicit per-command confirmation.
-            kevo_system::system_stats,
-            kevo_system::battery_status_snapshot,
-            kevo_system::diagnostics,
-            kevo_system::open_installed_app,
-            kevo_system::kevo_hardware_profile,
+            anf_system::system_stats,
+            anf_system::battery_status_snapshot,
+            anf_system::diagnostics,
+            anf_system::open_installed_app,
+            anf_system::anf_hardware_profile,
             debloat::debloat_read,
             debloat::debloat_write,
             debloat::debloat_apps,
             debloat::debloat_remove_app,
             debloat::debloat_restart_explorer,
             debloat::debloat_restore_point,
-            kevo_ears::kevo_ears_start,
-            kevo_ears::kevo_ears_stop,
-            kevo_ears::kevo_ears_mute,
-            kevo_ears::kevo_ears_push_reference,
-            kevo_ears::kevo_ears_clear_reference,
-            kevo_ears::kevo_ears_status,
-            kevo_ears::kevo_ears_models_installed,
-            kevo_ears::kevo_ears_install_models,kevo_ears::kevo_ears_install_cancel,
+            anf_ears::anf_ears_start,
+            anf_ears::anf_ears_stop,
+            anf_ears::anf_ears_mute,
+            anf_ears::anf_ears_push_reference,
+            anf_ears::anf_ears_clear_reference,
+            anf_ears::anf_ears_status,
+            anf_ears::anf_ears_models_installed,
+            anf_ears::anf_ears_install_models,anf_ears::anf_ears_install_cancel,
             workspace_load_project,
             workspace_list_projects,
             anf_vault_bridge::workspace_related_notes,
@@ -654,18 +654,18 @@ pub fn run() {
             ocr_request,
             ocr_configure_external,
             set_paused,
-            kevo_autotest::is_kevo_selftest,
-            kevo_autotest::kevo_selftest_get_clips,
-            kevo_autotest::kevo_selftest_read_clip,
-            kevo_autotest::kevo_selftest_save_result,
-            kevo_autotest::kevo_graphics_card,
-            kevo_autotest::kevo_model_device,
-            kevo_autotest::kevo_measure_idle_cpu,
-            kevo_autotest::kevo_autotest_check_now,
+            anf_autotest::is_anf_selftest,
+            anf_autotest::anf_selftest_get_clips,
+            anf_autotest::anf_selftest_read_clip,
+            anf_autotest::anf_selftest_save_result,
+            anf_autotest::anf_graphics_card,
+            anf_autotest::anf_model_device,
+            anf_autotest::anf_measure_idle_cpu,
+            anf_autotest::anf_autotest_check_now,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
-            let is_selftest = kevo_autotest::is_kevo_selftest();
+            let is_selftest = anf_autotest::is_anf_selftest();
             let installed_ai = if is_selftest {
                 let installed = settings::local_dir().join("local-ai");
                 if installed.join("model.gguf").is_file()
@@ -771,8 +771,8 @@ pub fn run() {
             hooks::ensure_hook_exe(&handle);
             pipe::start(handle.clone());
             integrations::start(handle.clone());
-            kevo_autotest::spawn_autotest_loop(handle.clone());
-            kevo_schedule::spawn_schedule_ticker(handle.clone());
+            anf_autotest::spawn_autotest_loop(handle.clone());
+            anf_schedule::spawn_schedule_ticker(handle.clone());
             Ok(())
         })
         .build(tauri::generate_context!());
