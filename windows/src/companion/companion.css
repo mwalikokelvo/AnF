@@ -1,4 +1,4 @@
-html,body{margin:0;background:transparent;font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;color:#edf4ef;user-select:none}
+html,body{margin:0;background:transparent;font-family:'Always Forever Sans',system-ui,'Segoe UI Variable','Segoe UI',sans-serif;color:#edf4ef;user-select:none}
 .card{box-sizing:border-box;height:100vh;padding:10px 12px;border-radius:20px;background:#101e21f2;border:1px solid #385052;display:flex;flex-direction:column;gap:8px}
 .bar{display:flex;align-items:center;gap:8px}
 .name{flex:1;font-weight:600}

@@ -23,17 +23,36 @@ the workflow, is the fix that keeps that from recurring silently.
    the user's tap. Note the endpoint: AnF publishes prereleases, which
    GitHub's `/releases/latest` excludes, so the check reads the releases
    list and applies the tag rules below; `/latest` would never fire.
-2. **Download and open stay separate taps**: Update now downloads (the button
-   carries the size; progress is labelled indeterminate until real bytes are
-   measured — never a fake percentage); opening the installer is its own
-   tap after verification. The app never runs what it downloaded.
-3. **Tag is exactly `vX.Y.Z`** — three numeric parts, no prefix, no suffix, no
-   leading zeros. Drafts are never offered. Prefixed tags (`kevo-test-v*` and
-   any legacy shape) are never offered, whatever their numbers say. A preview
-   prerelease may carry a suffix (`v0.1.67-christmas-preview`, published by
-   the same workflow with base-version asset names so the proper tag is not
-   burned); it is likewise never offered — only plain `vX.Y.Z` is the update
-   channel.
+2. **Download and open stay separate taps**: Update now downloads **inside
+   AnF** (user, Dec 28, 2026: one click, download starts in-app, never a
+   browser/Hugging Face reroute) — the button carries the size, a real
+   progress bar shows measured bytes, Pause keeps the partial and Resume
+   continues it (Range), a free-space check refuses plainly before bytes
+   move, and SHA-256 must match before anything is offered. Opening the
+   installer is its own tap after verification. The app never runs what it
+   downloaded.
+3. **Tag is `vX.Y.Z`, or a preview of it** — three numeric parts, no prefix,
+   no leading zeros. Drafts are never offered. Prefixed tags (`kevo-test-v*`
+   and any legacy shape) and non-preview suffixes (`-beta`) are never
+   offered, whatever their numbers say. A preview prerelease carries a
+   suffix with a `preview` identifier (`v0.1.67-christmas-preview.2`,
+   published by the same workflow with base-version asset names so the
+   proper tag is not burned) and **is** offered, labelled with its full
+   preview name, to installs older than it — the newest preview wins
+   (`preview.2` over `preview`), and the plain release of a base always
+   beats a preview of it. Every build reports the plain base version, so
+   the release workflow stamps the full shipped identity into the binary
+   (`ANF_BUILD_IDENTITY`: `0.1.67` or `0.1.67-christmas-preview.2`) and the
+   first check persists it on the device: a preview install is offered the
+   plain release of its base (and a later preview of it), a plain install
+   is never offered its own base again, and skipping a preview does not
+   skip the plain release of its base. Installs from before the stamp are
+   unknown-identity: the automatic check offers them the plain release of
+   their base once (persisted marker; a manual check always answers
+   honestly) and never a same-base preview. (Until Dec 26, 2026
+   previews were invisible to the checker, so the newest publishes could
+   never be detected — the user's "did the update detection really work?"
+   was answered no for previews, yes for plain releases.)
 4. **Prerelease policy is stated per app**, below, and follows what the
    workflow actually publishes. Changing publishing semantics is the user's
    call, never a side effect of a checker fix.
@@ -75,18 +94,19 @@ the workflow, is the fix that keeps that from recurring silently.
     asset-name templates the checker expects still appear in it. Drift fails in
     CI, not on the user's machine. Fixtures use the real published shapes.
 
-Deliberate shortcuts, named: no download resume in v1 (an interrupted download
-starts again, and the panel says so), no measured progress yet (the popup says
-so instead of inventing a percentage), and no APK byte verification on Android
-yet (above).
+Deliberate shortcuts, named: a machine with no verified file for its OS/arch
+still gets the download page, labelled in the UI as a manual browser step;
+installing itself is always the operating system's step (Windows/Linux
+installer, Android installer) and stays the user's tap there.
 
 ## AnF
 
 - Workflow: `gh release create "$TAG" … --prerelease`, where `$TAG` is
   `v<version>` from the check job. So for AnF a strict `vX.Y.Z`
   **prerelease is the release channel** and is accepted; a preview version
-  (`0.1.67-christmas-preview`) publishes under its full preview tag instead
-  and stays invisible to the checker. If the
+  (`0.1.67-christmas-preview.2`) publishes under its full preview tag with
+  base-version asset names and is offered, labelled preview, to installs
+  older than the base version (rule 3). If the
   user would rather drop `--prerelease`, that is one line in the workflow, one
   line here, and the contract test updated in the same PR — flagged, not
   decided here.
@@ -96,12 +116,14 @@ yet (above).
   - Anything else: download page only. The `.deb`, `.rpm` and portable zip
     stay page choices.
   - Android: the same popup, picking exactly `AnF-Android-{version}.apk`
-    (never `-debug`/`-unsigned`) with a digest present, and Update now opens
-    that exact address in the browser for Android's own installer, over the
-    existing app — never uninstall first. Named limit: AnF does not verify
-    the APK bytes on Android yet; install-over's same-signer rule is the
-    identity check there, and the release page carries the SHA-256 sums.
-    In-app verified download + install intent is a later slice.
+    (never `-debug`/`-unsigned`) with a digest present. Update now downloads
+    that exact file **inside AnF** (progress, Pause/Resume, free-space
+    check), verifies its SHA-256 against the release digest, and only then
+    offers "Install update (Android installer)" — Android's own installer,
+    over the existing app, never uninstall first. Android may first ask the
+    user to allow AnF to install updates (REQUEST_INSTALL_PACKAGES, an OS
+    setting, labelled as such); install-over's same-signer rule still
+    applies. No browser is opened for the update file.
 - Verified against reality on Dec 17, 2026: live `v0.1.66` and `v0.1.65` are
   published prereleases carrying `AnF-Windows-0.1.66-setup.exe` (99,757,037
   bytes, with GitHub's `sha256:` digest), a portable zip, a debug APK beside the
@@ -116,7 +138,7 @@ yet (above).
   (panel + desktop popup wiring), `windows/src/workspace/update-popup.ts`
   (shared popup, semver, skip/snooze persistence, Android pick) and
   `android/web/main.ts` (Android check; the Java bridge opens only the exact
-  contract APK address).
+  contract APK address, preview tags included).
   The download command re-asks GitHub and proceeds only if the contract pick is
   still exactly the file, size and digest the user saw, so no address is ever
   taken on the front end's word; "Open installer" can open only the file

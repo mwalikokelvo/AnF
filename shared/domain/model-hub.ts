@@ -114,6 +114,32 @@ export const MODEL_CATALOG: HubModel[] = [
         'variants, not this model, and are not a trust signal.',
     },
   },
+  {
+    id: 'nemotron-cascade-3-30b-a3b',
+    label: 'Nemotron-Labs Cascade-3 30B-A3B',
+    license: 'OpenMDW-1.1',
+    note:
+      'Open agentic-coding model (31.58B total, about 3B active, hybrid ' +
+      'Mamba/MoE, 1M-token config context), published 2026-12-18. It is a ' +
+      'model, not an agent: it needs a harness (mini-swe-agent, Claude Code, ' +
+      'OpenCode, OpenHands) and a server. The official BF16 checkpoint is ' +
+      'about 63 GB and the card lists H100/H200/GB200 test hardware, so ' +
+      '"runs on a laptop" is only true of community quants on a ' +
+      'high-memory machine. Vendor-reported Terminal Bench 2.1 score 85.3; ' +
+      'the card table has no closed-model comparator, so "beats" claims ' +
+      'against one are unverified. AnF downloads nothing here.',
+    engine: 'local',
+    cloudDependency: false,
+    kvGbPer1kTokens: 0.01, // hybrid Mamba: most layers carry state, not full KV
+    overheadGb: 1.5,
+    quants: [
+      { id: 'BF16-official', label: 'BF16 (official checkpoint)', qualityRank: 5, mainGb: 63.16 },
+      { id: 'NVFP4-community', label: 'NVFP4 (community quant, not NVIDIA)', qualityRank: 4, mainGb: 20.95 },
+      // Smallest community GGUF found Dec 27, 2026 (HF file metadata,
+      // 17.91 GB Q2_K): even this does not fit 8.3 GB or 10.1 GB machines.
+      { id: 'Q2_K-community', label: 'Q2_K GGUF (smallest community quant, not NVIDIA)', qualityRank: 2, mainGb: 17.91 },
+    ],
+  },
 ];
 
 export function hubModel(id: string): HubModel | undefined {
@@ -229,7 +255,8 @@ export function assessFit(model: HubModel, quantId: string, hw: Hardware, opts: 
  */
 export function pickBestQuant(model: HubModel, hw: Hardware, opts: EstimateOptions = {}): Fit | null {
   const fits = model.quants
-    .map((q) => ({ q, fit: assessFit(model, q.id, hw, opts) }))
+    // Offload only where an engram table exists; other models assess as-is.
+    .map((q) => ({ q, fit: assessFit(model, q.id, hw, { ...opts, ssdOffloadEngram: opts.ssdOffloadEngram && !!q.engramGb }) }))
     .filter(({ fit }) => fit.status !== 'blocked');
   for (const status of ['fits', 'tight'] as const) {
     const pool = fits.filter(({ fit }) => fit.status === status);
