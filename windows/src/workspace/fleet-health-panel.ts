@@ -16,6 +16,13 @@ export function createFleetHealthPanel(
   });
   const output = h('div', { class: 'fleet-health-output', role: 'status' });
   let receipt: FleetReceipt | null = null;
+  let checkedText: string | null = null;
+  const clearReceipt = () => {
+    receipt = null;
+    checkedText = null;
+    exportBtn.disabled = true;
+    saveBtn.disabled = true;
+  };
 
   const render = (r: FleetReceipt) => {
     output.replaceChildren(
@@ -34,8 +41,11 @@ export function createFleetHealthPanel(
       receipt = checkFleetHealth(parseFleetRoster(text),
         { now: new Date().toISOString() });
       render(receipt);
+      checkedText = text;
+      exportBtn.disabled = false;
+      saveBtn.disabled = false;
     } catch (e) {
-      receipt = null;
+      clearReceipt();
       output.replaceChildren(h('p', { text: String(e).replace(/^Error: /, '') }));
     }
   };
@@ -48,9 +58,9 @@ export function createFleetHealthPanel(
   });
   const checkBtn = h('button', { type: 'button', text: 'Check fleet health' });
   checkBtn.addEventListener('click', () => check(input.value));
-  const exportBtn = h('button', { type: 'button', text: 'Export receipt (.md)' });
+  const exportBtn = h('button', { type: 'button', text: 'Export receipt (.md)', disabled: true });
   exportBtn.addEventListener('click', () => {
-    if (!receipt) { notify('Check a roster first — no receipt yet.'); return; }
+    if (!receipt || checkedText !== input.value) { notify('Check the current snapshot first — no current receipt.'); return; }
     const blob = new Blob([fleetReceiptToMarkdown(receipt)],
       { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -58,12 +68,17 @@ export function createFleetHealthPanel(
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     notify('Fleet health receipt exported.');
   });
-  const saveBtn = h('button', { type: 'button', text: "Save receipt to today's log" });
+  const saveBtn = h('button', { type: 'button', text: "Save receipt to today's log", disabled: true });
   saveBtn.addEventListener('click', () => {
-    if (!receipt) { notify('Check a roster first — no receipt yet.'); return; }
+    if (!receipt || checkedText !== input.value) { notify('Check the current snapshot first — no current receipt.'); return; }
     void capture('\n\n' + fleetReceiptToMarkdown(receipt))
       .then(() => notify("Fleet health receipt saved to today's log."))
       .catch((e) => notify(String(e)));
+  });
+
+  input.addEventListener('input', () => {
+    clearReceipt();
+    output.replaceChildren(h('p', { text: 'Snapshot changed — check again for a current receipt.' }));
   });
 
   return h('details', { class: 'fleet-health-panel' },
@@ -72,6 +87,8 @@ export function createFleetHealthPanel(
       'Snapshot only: paste a roster JSON and AnF judges that paste locally — ' +
       'no live fleet, network, or account is contacted, and fields outside the ' +
       'roster shape (tokens, keys, webhook URLs) are dropped, never kept. ' +
+      'Snapshot labels are not verified: missing numeric or yes/no fields may display as 0 or no. ' +
+      'Unknown entries cannot establish current health. ' +
       'Verdicts: healthy, stale-path, wrong-tz (expects America/Chicago), ' +
       'no-ACK, oversized-prompt, needs-attention.' }),
     input,

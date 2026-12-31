@@ -32,6 +32,7 @@ export function createDesignReviewPanel(
   let lastReceipt = '';
   let lastResult: GateResult | null = null;
   let saving = false;
+  let receiptSnapshot = '';
 
   const tokens = h('textarea', {
     class: 'review-input', rows: 3, 'aria-label': 'Colour tokens as CSS custom properties',
@@ -67,6 +68,28 @@ export function createDesignReviewPanel(
   });
   const frameList = h('div', { class: 'design-frames', 'aria-label': 'Storyboard approvals' });
 
+  const snapshot = () => JSON.stringify([
+    tokens.value, copy.value, basePx.value, ratio.value, iconPx.value,
+    noteText.value, noteSeverity.value, frameName.value, framesText.value,
+    annotations, frames,
+  ]);
+  const invalidate = () => {
+    lastReceipt = '';
+    receiptSnapshot = '';
+    lastResult = null;
+    out.textContent = '';
+    out.hidden = true;
+    status.textContent = 'Design changed — run the gate again for a current receipt.';
+  };
+  const currentReceipt = () => {
+    if (lastReceipt && receiptSnapshot !== snapshot()) invalidate();
+    return lastReceipt;
+  };
+  for (const input of [tokens, copy, basePx, ratio, iconPx, noteText, noteSeverity, frameName]) {
+    input.addEventListener('input', invalidate);
+    input.addEventListener('change', invalidate);
+  }
+
   const renderPins = () => {
     for (const pin of Array.from(specimen.querySelectorAll('.design-pin'))) pin.remove();
     for (const a of annotations) {
@@ -86,11 +109,11 @@ export function createDesignReviewPanel(
     pinList.replaceChildren(
       ...annotations.map((a) => {
         const toggle = h('button', { type: 'button', text: a.resolved ? 'Reopen' : 'Resolve' });
-        toggle.addEventListener('click', () => { a.resolved = !a.resolved; renderPins(); });
+        toggle.addEventListener('click', () => { a.resolved = !a.resolved; invalidate(); renderPins(); });
         const remove = h('button', { type: 'button', text: 'Remove' });
         remove.addEventListener('click', () => {
           annotations = annotations.filter((x) => x.id !== a.id);
-          renderPins();
+          invalidate(); renderPins();
         });
         return h('p', { class: 'hint' },
           `#${a.id} ${a.severity} · ${a.frame} @ ${a.x}%,${a.y}% — ${a.note} `, toggle, ' ', remove);
@@ -114,7 +137,7 @@ export function createDesignReviewPanel(
     nextId++;
     annotations.push(annotation);
     noteText.value = '';
-    renderPins();
+    invalidate(); renderPins();
     notify(`Pin ${annotation.id} added (${annotation.severity}). Run the gate to include it in the verdict.`);
   });
 
@@ -132,7 +155,7 @@ export function createDesignReviewPanel(
     nextId++;
     annotations.push(annotation);
     noteText.value = '';
-    renderPins();
+    invalidate(); renderPins();
     notify(`Pin ${annotation.id} added at centre (${annotation.severity}).`);
   });
 
@@ -143,7 +166,7 @@ export function createDesignReviewPanel(
           type: 'checkbox', 'aria-label': `Approve frame ${i + 1}: ${f.title}`,
         });
         box.checked = f.approved;
-        box.addEventListener('change', () => { f.approved = box.checked; });
+        box.addEventListener('change', () => { f.approved = box.checked; invalidate(); });
         const row = h('label', {}, box, ` ${i + 1}. ${f.title} — ${f.shot}, ${f.seconds}s`);
         row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0';
         box.style.cssText = 'width:auto;flex:none';
@@ -151,16 +174,29 @@ export function createDesignReviewPanel(
       }),
     );
   };
-  framesText.addEventListener('change', () => {
-    // Preserve approvals by position + title, so two frames that share a
-    // title never approve each other.
-    const previous = frames;
-    frames = parseFrames(framesText.value).map((f, i) => ({
-      ...f,
-      approved: previous[i]?.title === f.title ? previous[i].approved : false,
-    }));
+  let frameError = '';
+  const syncFrames = () => {
+    try {
+      const previous = frames;
+      frames = parseFrames(framesText.value).map((f, i) => ({
+        ...f,
+        approved: previous[i]?.title === f.title && previous[i]?.shot === f.shot
+          && previous[i]?.seconds === f.seconds ? previous[i].approved : false,
+      }));
+      frameError = '';
+    } catch (e) {
+      frames = [];
+      frameError = e instanceof Error ? e.message : 'Storyboard could not be reviewed.';
+    }
     renderFrames();
-  });
+  };
+  const editFrames = () => {
+    invalidate();
+    syncFrames();
+    if (frameError) status.textContent = frameError;
+  };
+  framesText.addEventListener('input', editFrames);
+  framesText.addEventListener('change', editFrames);
 
   const renderSpecimen = (result: GateResult) => {
     const byName = new Map(result.tokens.map((t) => [t.name, t.value]));
@@ -188,7 +224,9 @@ export function createDesignReviewPanel(
   };
 
   const runCheck = () => {
-    framesText.dispatchEvent(new Event('change'));
+    invalidate();
+    syncFrames();
+    if (frameError) { status.textContent = frameError; notify(frameError); return; }
     lastResult = runGate({
       tokenCss: tokens.value,
       copyOrCss: copy.value,
@@ -202,6 +240,7 @@ export function createDesignReviewPanel(
     lastReceipt = gateReceipt(
       lastResult, annotations, frames, new Date().toLocaleDateString('en-CA'),
     );
+    receiptSnapshot = snapshot();
     out.textContent = lastReceipt;
     out.hidden = false;
     const blockers = lastResult.findings.filter((f) => f.severity === 'blocker').length;
@@ -216,18 +255,22 @@ export function createDesignReviewPanel(
   checkBtn.addEventListener('click', runCheck);
   const saveBtn = h('button', { type: 'button', text: 'Save receipt to today’s log' });
   saveBtn.addEventListener('click', () => {
-    if (!lastReceipt) { notify('Run the design gate first — there is no receipt yet.'); return; }
+    const receipt = currentReceipt();
+    if (!receipt) { notify('Run the design gate first — there is no current receipt.'); return; }
     if (saving) return;
     saving = true;
-    void save(lastReceipt)
-      .then(() => notify('Design gate receipt saved to today’s log. Nothing was sent anywhere.'))
+    void save(receipt)
+      .then(() => notify(currentReceipt() === receipt
+        ? 'Design gate receipt saved to today’s log. Nothing was sent anywhere.'
+        : 'Earlier design snapshot saved; run the gate again for a current receipt.'))
       .catch((e) => notify('Could not save the receipt: ' + String(e).replace(/^Error: /, '')))
       .finally(() => { saving = false; });
   });
   const downloadBtn = h('button', { type: 'button', text: 'Download receipt (.md)' });
   downloadBtn.addEventListener('click', () => {
-    if (!lastReceipt) { notify('Run the design gate first — there is no receipt yet.'); return; }
-    const blob = new Blob([lastReceipt], { type: 'text/markdown;charset=utf-8' });
+    const receipt = currentReceipt();
+    if (!receipt) { notify('Run the design gate first — there is no current receipt.'); return; }
+    const blob = new Blob([receipt], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = h('a', { href: url, download: 'design-review-gate.md' });
     document.body.append(a);
