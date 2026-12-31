@@ -9,6 +9,7 @@ import {createAiConsentPanel} from './ai-consent-panel';
 import {createResearchLoopPanel} from './research-loop-panel';
 import {createTrackerHardeningPanel} from './tracker-hardening-panel';
 import {createPileTriagePanel} from './pile-triage-panel';
+import {createVoiceTriagePanel} from './voice-triage-panel';
 import {createWatchDeskPanel} from './watch-desk-panel';
 import {createJustInCasePanel} from './just-in-case-panel';
 import {createLegalWatchPanel} from './legal-watch-panel';
@@ -750,6 +751,7 @@ export function createDashboard(a:Adapter){
     createAiConsentPanel((md)=>a.capture(md),a.notify),
     createResearchLoopPanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
+    createVoiceTriagePanel(),
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createStudyOpeningPanel((md)=>a.capture(md),a.notify),
     createStudySprintPanel((md)=>a.capture(md),a.notify),
