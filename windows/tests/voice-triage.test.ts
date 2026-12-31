@@ -88,3 +88,59 @@ test('school detection: school domain and .edu, not lookalikes', () => {
   assert.equal(isSchoolAddress('a@example.com'), false);
   assert.equal(isSchoolAddress('not-an-address'), false);
 });
+
+test('trailing-dot school address cannot bypass draft-only', async () => {
+  assert.equal(isSchoolAddress('a@saintmeinrad.edu.'), true);
+  assert.equal(isSchoolAddress('a@mail.saintmeinrad.edu.'), true);
+  assert.equal(isSchoolAddress('a@other.edu.'), true);
+  assert.equal(isSchoolAddress('a@saintmeinrad.edu.evil.com.'), false);
+  const sent: ReplyDraft[] = [];
+  const msgs = syntheticInbox(NOW).map((m) =>
+    m.id === 'm2' ? {...m, fromAddress: 'registrar@saintmeinrad.edu.'} : m);
+  const s = new VoiceTriageSession(msgs, (d) => { sent.push(d); }, () => NOW);
+  assert.equal(s.dictateIntent('m2', 'tell them two days').school, true);
+  assert.equal((await s.hear('send it')).kind, 'draft-only');
+  assert.equal(sent.length, 0);
+});
+
+test('confirm phrases are exactly the worded set', async () => {
+  const sent: ReplyDraft[] = [];
+  const s = new VoiceTriageSession(syntheticInbox(NOW), (d) => { sent.push(d); }, () => NOW);
+  s.dictateIntent('m1', 'tell them two days');
+  for (const phrase of ['send now', 'confirm send', 'send the draft', 'go ahead and send']) {
+    assert.equal((await s.hear(phrase)).kind, 'waiting', `"${phrase}" is not a confirm phrase`);
+  }
+  assert.equal(sent.length, 0);
+  assert.equal((await s.hear('Yes, send it')).kind, 'sent');
+  assert.equal(sent.length, 1);
+});
+
+test('sender throw: no receipt, draft kept, retry can send', async () => {
+  let fail = true;
+  const sent: ReplyDraft[] = [];
+  const s = new VoiceTriageSession(syntheticInbox(NOW), (d) => {
+    if (fail) throw new Error('mailbox offline');
+    sent.push(d);
+  }, () => NOW);
+  s.dictateIntent('m1', 'tell them two days');
+  const r = await s.hear('send it');
+  assert.equal(r.kind, 'waiting');
+  assert.match(r.spoken, /Send failed \(mailbox offline\)/);
+  assert.equal(s.receipts.length, 0, 'no receipt for a failed send');
+  assert.ok(s.pendingDraft, 'draft kept for retry');
+  fail = false;
+  assert.equal((await s.hear('send it')).kind, 'sent');
+  assert.equal(sent.length, 1);
+  assert.equal(s.receipts.length, 1);
+});
+
+test('copy still works after school draft-only confirm', async () => {
+  const s = new VoiceTriageSession(syntheticInbox(NOW), () => {}, () => NOW);
+  const draft = s.dictateIntent('m2', 'tell them two days');
+  assert.equal((await s.hear('send it')).kind, 'draft-only');
+  assert.equal(s.pendingDraft, null);
+  assert.equal(s.copyableDraft, draft, 'draft remains copyable for paste');
+  // A second confirm does not duplicate the draft-only receipt.
+  assert.equal((await s.hear('send it')).kind, 'waiting');
+  assert.equal(s.receipts.length, 1);
+});

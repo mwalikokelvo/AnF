@@ -58,9 +58,13 @@ export function isSchoolAddress(
   address: string,
   schoolDomains: string[] = DEFAULT_SCHOOL_DOMAINS,
 ): boolean {
-  const domain = address.trim().toLowerCase().split('@').pop() ?? '';
+  // Strip trailing root dot(s): "a@school.edu." is the same host as
+  // "a@school.edu" and must not slip past the draft-only gate.
+  const domain = (address.trim().toLowerCase().split('@').pop() ?? '')
+    .replace(/\.+$/, '');
   if (!domain) return false;
-  if (schoolDomains.some((d) => domain === d || domain.endsWith(`.${d}`)))
+  const norm = schoolDomains.map((d) => d.trim().toLowerCase().replace(/\.+$/, ''));
+  if (norm.some((d) => domain === d || domain.endsWith(`.${d}`)))
     return true;
   return domain.endsWith('.edu');
 }
@@ -156,7 +160,7 @@ export function draftReply(
     `Draft to ${message.fromName}. ${core} ` +
     (school
       ? 'This is school mail, so it stays a draft for copy-paste. It will not be sent.'
-      : 'Say "send it" to send, or "cancel" to drop it.');
+      : 'Say "send it" (or "yes, send it") to send, or "cancel" to drop it.');
   return {
     messageId: message.id,
     toName: message.fromName,
@@ -175,7 +179,10 @@ function capitalize(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
-const CONFIRM = /^(yes[,. ]+)?(send it|send now|confirm send|send the draft|go ahead and send)[.!]?$/i;
+// Canonical confirm phrases — the readback, panel and this regex name
+// exactly the same set: "send it" or "yes, send it". Nothing else sends.
+export const CONFIRM_PHRASES = ['send it', 'yes, send it'] as const;
+const CONFIRM = /^(yes,?\s+)?send it[.!]?$/i;
 const CANCEL = /^(cancel|never mind|don'?t send|do not send|stop|drop it)[.!]?$/i;
 
 export type HearResult =
@@ -191,6 +198,7 @@ export type HearResult =
 export class VoiceTriageSession {
   readonly ranked: RankedMessage[];
   private draft: ReplyDraft | null = null;
+  private lastDraft: ReplyDraft | null = null;
   readonly receipts: SendReceipt[] = [];
 
   constructor(
@@ -210,10 +218,16 @@ export class VoiceTriageSession {
     return this.draft;
   }
 
+  /** Draft still available to copy after a school draft-only confirm. */
+  get copyableDraft(): ReplyDraft | null {
+    return this.draft ?? this.lastDraft;
+  }
+
   dictateIntent(messageId: string, intent: string): ReplyDraft {
     const found = this.ranked.find((r) => r.message.id === messageId);
     if (!found) throw new Error(`No message ${messageId} in this inbox.`);
     this.draft = draftReply(found.message, intent, this.schoolDomains);
+    this.lastDraft = this.draft;
     return this.draft;
   }
 
@@ -224,6 +238,7 @@ export class VoiceTriageSession {
     if (CANCEL.test(said)) {
       const name = this.draft.toName;
       this.draft = null;
+      this.lastDraft = null;
       return { kind: 'cancelled', spoken: `Dropped the draft to ${name}. Nothing sent.` };
     }
     if (!CONFIRM.test(said))
@@ -231,10 +246,9 @@ export class VoiceTriageSession {
         kind: 'waiting',
         spoken: this.draft.school
           ? 'School mail stays a draft. Copy it when you are ready; it will not be sent.'
-          : 'Not sent. Say "send it" to send, or "cancel" to drop it.',
+          : 'Not sent. Say "send it" (or "yes, send it") to send, or "cancel" to drop it.',
       };
     const draft = this.draft;
-    this.draft = null;
     const receipt: SendReceipt = {
       toName: draft.toName,
       toAddress: draft.toAddress,
@@ -243,6 +257,7 @@ export class VoiceTriageSession {
       draftOnly: draft.school,
     };
     if (draft.school) {
+      this.draft = null; // lastDraft kept: still copyable for paste
       this.receipts.push(receipt);
       return {
         kind: 'draft-only',
@@ -250,7 +265,17 @@ export class VoiceTriageSession {
         spoken: `School mail: draft kept for copy-paste to ${draft.toName}. Not sent.`,
       };
     }
-    await this.sender(draft);
+    try {
+      await this.sender(draft);
+    } catch (e) {
+      // Send failed: no receipt, draft kept so the owner can retry or copy.
+      return {
+        kind: 'waiting',
+        spoken: `Send failed (${String(e).replace(/^Error: /, '')}). ` +
+          'Nothing was sent and no receipt was made. Draft kept — say "send it" to retry, or "cancel".',
+      };
+    }
+    this.draft = null;
     this.receipts.push(receipt);
     return {
       kind: 'sent',

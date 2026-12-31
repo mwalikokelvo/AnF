@@ -47,7 +47,7 @@ export function createVoiceTriagePanel() {
           `${draft.readback}\n\n${draft.subject}\n${draft.body}`;
         status.textContent = draft.school
           ? 'School mail: draft only, copy-paste it. Confirm will not send.'
-          : 'Draft ready. Say or type "send it" to send, "cancel" to drop.';
+          : 'Draft ready. Say or type "send it" (or "yes, send it") to send, "cancel" to drop.';
         speak(draft.readback);
       } catch (e) {
         status.textContent = String(e).replace(/^Error: /, '');
@@ -109,7 +109,7 @@ export function createVoiceTriagePanel() {
   const copyBtn = h('button', {type: 'button', text: 'Copy draft',
     style: 'min-height:48px;min-width:48px'});
   copyBtn.addEventListener('click', () => {
-    const draft = session.pendingDraft;
+    const draft = session.copyableDraft;
     if (!draft) { status.textContent = 'No draft to copy yet.'; return; }
     const text = `${draft.subject}\n\n${draft.body}`;
     const clip = (globalThis as {navigator?: Navigator}).navigator?.clipboard;
@@ -129,7 +129,7 @@ export function createVoiceTriagePanel() {
   return h('section', {class: 'workspace-panel', 'aria-label': 'Voice inbox triage'},
     h('h3', {text: 'Voice inbox triage'}),
     h('p', {class: 'hint', text:
-      'Ranked by deadline, reply-waiting and recency. Dictate intent, hear the draft back, send only on "send it". School mail is draft-only, never sent.'}),
+      'Ranked by deadline, reply-waiting and recency. Dictate intent, hear the draft back, send only on "send it" (or "yes, send it"). School mail is draft-only, never sent.'}),
     status, summaryOut,
     h('div', {class: 'row'}, readBtn, copyBtn),
     list, readbackOut,
