@@ -120,6 +120,7 @@ import { isLastNoteRequest, findLastEditedNote, lastNoteReply } from "./kevo-las
 import { isNextAlarmRequest, nextAlarmReply } from "./kevo-next-alarm";
 import { isShoppingCountRequest, shoppingCountReply } from "./kevo-shopping-count";
 import { getShoppingListCount } from "./kevo-shopping";
+import { isCurrentPlaylistRequest, currentPlaylistReply } from "./kevo-current-playlist";
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
 import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from './kevo-routines';
@@ -2924,6 +2925,11 @@ export class JarvisVoiceAgent {
     // Shopping list count.
     if (isShoppingCountRequest(lower)) {
       const count = getShoppingListCount();
+    // Current playlist name.
+    if (isCurrentPlaylistRequest(lower)) {
+      const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : null;
+      return { handled: true, actionName: "current_playlist", speechReply: currentPlaylistReply(track), status: "success", verified: true };
+    }
       return { handled: true, actionName: "shopping_count", speechReply: shoppingCountReply(count), status: "success", verified: true };
     }
       const reply = await nextAlarmReply();
