@@ -263,7 +263,9 @@ export function attachTopbarScrollHide(options: {
       blocked: blocked(),
     });
     const changed = next.visibility !== state.visibility;
-    state = next;
+    // Baseline is always the real offset, even when the sample fed to
+    // the reducer was adjusted for the layout clamp.
+    state = { ...next, lastTop: source.scrollTop };
     if (changed) apply();
     else if (hostScrolls) measure();
   };
