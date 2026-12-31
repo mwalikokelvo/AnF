@@ -115,6 +115,8 @@ import { advancedCalc } from './kevo-advanced-calc';
 import { answerMoonPhase } from './kevo-moon-phase';
 import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./kevo-steps";
 import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
+import { isNoteCountRequest, noteCountReply } from "./kevo-note-count";
+import { isLastNoteRequest, findLastEditedNote, lastNoteReply } from "./kevo-last-note";
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
 import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from './kevo-routines';
@@ -2907,7 +2909,17 @@ export class JarvisVoiceAgent {
     }
 
     // Battery / system status by voice: "how much battery?", "system status".
+    // Note count: "how many notes do I have".
+    if (isNoteCountRequest(lower)) {
+      const count = this.context.getVaultNoteCount ? await this.context.getVaultNoteCount() : (this.context.notes ? this.context.notes.length : null);
+      return { handled: true, actionName: "note_count", speechReply: noteCountReply(count), status: "success", verified: true };
+    }
     // Local browser APIs only; anything the platform does not expose is reported as unavailable, never invented.
+    // Last note edited: "last note", "what was the last note I edited".
+    if (isLastNoteRequest(lower)) {
+      const note = findLastEditedNote(this.context.notes);
+      return { handled: true, actionName: "last_note_edited", speechReply: lastNoteReply(note), status: "success", verified: true };
+    }
     if (isBatteryRequest(lower) || isSystemStatusRequest(lower)) {
       const full = isSystemStatusRequest(lower);
       const reply = full ? await getSystemStatus() : await getBatteryStatus();
