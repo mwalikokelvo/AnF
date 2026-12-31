@@ -21,7 +21,7 @@ import {clipText} from '../../windows/src/workspace/reader-data';
 import {summaries,readProject,backupProjects,summary,signature,type Summary} from './storage';
 import {newSyncId,toWire,fromWire,syncFailureKind,utf8Prefix,restoreEitherHost,type Snapshot} from './sync';
 import {androidBuildStamp,androidVersion,androidVersionLabel} from './app-version';
-import {pickAndroidRelease,resolveBuildIdentity,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
+import {pickAndroidRelease,resolveBuildIdentity,runManualUpdateCheck,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
 import {decryptPack,encryptPack} from '../../windows/src/workspace/encrypted-pack';
 import '../../windows/src/always-forever-sans.css';
 import './style.css';
@@ -174,7 +174,7 @@ const deskCompanion = createDeskCompanionView({
   onCaptureNote: (text) => { void captureDaily(text).then(() => notify('Note saved to today’s log.')).catch((e) => notify(String(e).replace(/^Error: /, ''))); },
   onUnknownCommand: (query) => routeVoiceQuestion(query),
   onHoldToTalkStart: () => {
-    notify('Listening… Speak to Kevo');
+    notify('Listening… Speak to AnF');
   },
   onHoldToTalkEnd: (transcript) => {
     const query = transcript?.trim();
@@ -192,7 +192,7 @@ const deskCompanion = createDeskCompanionView({
       return;
     }
     notify('Sending your decision to your PC…');
-    linkCall<{ ok: boolean }>('/v1/kevo/approve', { id, approved })
+    linkCall<{ ok: boolean }>('/v1/anf/approve', { id, approved })
       .then((res) => notify(res?.ok
         ? `Action ${approved ? 'approved' : 'denied'} on your PC.`
         : 'Your PC did not confirm the decision. Check the PC before relying on it.'))
@@ -264,8 +264,8 @@ function routeVoiceQuestion(query:string){
   }
 }
 const startHereBtn=(label:string,view:string,cls='')=>{const b=button(label,()=>show(view),cls);b.style.minHeight='48px';return b;};
-const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to Kevo, chat offline with the phone brain, or connect your PC. The phone brain answers on this device once its model is downloaded in Chat; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to Kevo','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat answers offline with the downloaded phone model, or through your paired PC. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
-section('home','Home',coreJourney,homeWake.root,dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
+const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to AnF, chat offline with the phone brain, or connect your PC. The phone brain answers on this device once its model is downloaded in Chat; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to AnF','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat answers offline with the downloaded phone model, or through your paired PC. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
+section('home','Home',coreJourney,homeWake.root,dashboard.root,button('Connect my devices',()=>show('settings')),button('AnF desk companion',()=>show('companion')));
 section('companion','Desk',deskCompanion.root,deskWake.root);
 section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'Books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives, audio and images. Up to four sources, 50 MB each (200 MB audio); 600 PDF pages and 2 MB of extracted text. DRM-protected books and scanned PDFs are refused honestly in this edition; image receipts show a preview with metadata (no OCR here), audio receipts are metadata/chapters with a player (no transcript yet), and DjVu reads only a plain text layer — compressed-text DjVu gets a metadata-only receipt.'}),file,documentMedia,libraryControls(sourceList),sourceList,webResearch);
 let nativeMedia:ReturnType<typeof nativeMediaPanel>|undefined;
@@ -440,7 +440,7 @@ async function syncCompanionState():Promise<void>{
   const generation=pairingGeneration;
   if(!pairing.value.trim()){deskCompanion.setConnected(false);return;}
   try{
-    const res=await linkCall<{state:'off'|'idle'|'listening'|'thinking'|'speaking'|'alert';line?:string;level?:number;pendingApproval?:{id:string;action:string;summary:string}|null}>('/v1/kevo/state',{});
+    const res=await linkCall<{state:'off'|'idle'|'listening'|'thinking'|'speaking'|'alert';line?:string;level?:number;pendingApproval?:{id:string;action:string;summary:string}|null}>('/v1/anf/state',{});
     if(generation!==pairingGeneration)return;
     deskCompanion.setConnected(true);
     if(res?.state)deskCompanion.setState(res.state,res.line);
@@ -570,15 +570,15 @@ function readAndroidReleaseMetadata():Promise<string>{
  });
 }
 
-// Auto-update popup (user, Dec 22, 2026; in-app download Dec 28, 2026):
-// check on launch and every 6 hours, pop the screen up by itself, silent
-// offline. Update now downloads the exact contract APK inside AnF with
+// Auto-update popup (user, Dec 22 + 31, 2026; in-app download Dec 28, 2026):
+// check on launch, on close and every 6 hours, pop the screen up by itself,
+// silent offline. Download now downloads the exact contract APK inside AnF with
 // progress, Pause/Resume and SHA-256 verification; installing over this app
 // is then the user's tap in Android's installer (the OS step).
-startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
- if(!native?.downloadUpdate||!native.checkUpdate)return null;
+const checkAndroidUpdate=async():Promise<UpdateCheckResult|null>=>{
+ if(!native?.downloadUpdate||!native.checkUpdate)throw Error('Update checks need the installed Android app.');
  const metadata=await readAndroidReleaseMetadata();
- if(!metadata)return null;
+ if(!metadata)throw Error('Could not reach the release list.');
  try{
   let persistedIdentity:string|null=null,offeredOnce:string|null=null;
   try{persistedIdentity=localStorage.getItem('anf-build-identity');offeredOnce=localStorage.getItem('anf-update-offered');}catch{}
@@ -589,7 +589,7 @@ startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
   if(!pick)return null;
   if(!identity&&pick.offer.latest===androidVersion){try{localStorage.setItem('anf-update-offered',androidVersion);}catch{}}
   return {
-   offer:{...pick.offer,actionLabel:`Update now (${pick.offer.sizeLabel})`,
+   offer:{...pick.offer,actionLabel:'Download now',
     progressLabel:'Downloading the update inside AnF… Pause keeps what arrived; Resume continues it.'},
    pause:async()=>{native.cancelUpdateDownload?.();},
    update:async(onProgress)=>{
@@ -607,10 +607,20 @@ startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
      next:{label:'Install update (Android installer)',run:async()=>{
       const outcome=native.installUpdate?.()??'missing';
       if(outcome==='settings')return 'Android Settings opened: allow AnF to install updates, come back, and tap Install update again. The verified file is kept.';
-      if(outcome==='missing')return 'The verified update file is no longer in AnF. Tap Update now to download it again.';
+      if(outcome==='missing')return 'The verified update file is no longer in AnF. Tap Download now to download it again.';
       return 'Android installer opened. Confirm there to finish; your data is kept.';
      }}};
    },
   };
- }catch{return null;}
-});
+ }catch(error){if(error instanceof Error&&/release list|installed Android/.test(error.message))throw error;return null;}
+};
+startUpdatePopup(root,checkAndroidUpdate);
+// Manual check: a physical tap in Settings always answers, even for a
+// version the automatic popup was told to skip or remind about later.
+const updateStatus=h('p',{class:'muted',role:'status',text:'AnF checks for a newer release on launch, on close and every 6 hours, and pops up by itself. Nothing downloads without your tap.'});
+const updateCheckBtn=button('Check for updates',()=>{updateCheckBtn.disabled=true;updateStatus.textContent='Checking…';void runManualUpdateCheck(root,checkAndroidUpdate).then(outcome=>{
+ updateStatus.textContent=outcome==='shown'?'A newer release is available — see the popup.'
+  :outcome==='none'?'You have the latest published version.'
+  :'Could not check for updates. Check your connection and tap Check for updates again.';
+}).finally(()=>{updateCheckBtn.disabled=false;});});
+panels.get('settings')?.append(h('h2',{text:'Updates'}),updateStatus,updateCheckBtn);

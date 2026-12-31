@@ -1,5 +1,5 @@
 /**
- * Voice live loop — talk while Kevo works, correct it mid-flight.
+ * Voice live loop — talk while AnF works, correct it mid-flight.
  *
  * Pattern adopted from studying real-time computer-use assistants
  * (one live loop: voice in, work in the open, keep talking / correct
@@ -9,9 +9,9 @@
  * transcripts from whichever ears are running (on-PC sherpa-onnx ears
  * first — private audio stays on the device; the browser recogniser
  * only where that is all the build has, and the label says so).
- * It decides what an utterance heard *while Kevo is working or
+ * It decides what an utterance heard *while AnF is working or
  * speaking* means: stop, a correction to the job in flight, a new
- * intent that replaces it, Kevo's own voice echoing back, or noise.
+ * intent that replaces it, AnF's own voice echoing back, or noise.
  * It never executes anything itself.
  */
 
@@ -42,9 +42,9 @@ export interface MidFlightDecision {
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ');
 const bare = (s: string) =>
-  norm(s).toLowerCase().replace(/^(hey |okay |ok )?kevo[, ]*/i, '').replace(/[.!]+$/, '');
+  norm(s).toLowerCase().replace(/^(hey |okay |ok )?anf[, ]*/i, '').replace(/[.!]+$/, '');
 
-/** Word overlap of `heard` against Kevo's own last reply (echo guard). */
+/** Word overlap of `heard` against AnF's own last reply (echo guard). */
 export function echoOverlap(heard: string, lastReply: string): number {
   const words = (s: string) => bare(s).split(/[^a-z0-9']+/).filter((w) => w.length > 2);
   const h = words(heard);
@@ -75,14 +75,14 @@ export interface MidFlightContext {
   speaking: boolean;
   currentRequest?: string;
   lastReply?: string;
-  /** The actual sentences Kevo is speaking / just spoke this job,
+  /** The actual sentences AnF is speaking / just spoke this job,
    *  registered before each was spoken. This — not a stale last reply,
    *  not a voice-pack sample — is the echo reference. */
   speakingReference?: string;
 }
 
 /**
- * What does speech heard mid-flight mean? Order matters: Kevo's own
+ * What does speech heard mid-flight mean? Order matters: AnF's own
  * echo is classified FIRST, so its own voice can never self-command
  * (a spoken sentence containing "stop" heard back is echo, not a stop);
  * then an exact stop, then a correction amending the job in flight,
@@ -250,7 +250,7 @@ export class LatencyReceipt {
  * Who muted the microphone decides who may unmute it. An explicit user
  * mute is never undone by typed commands, Stop, speech ending, or a
  * wake tone — only by the user unmuting, or by holding talk (which
- * restores the mute on release). System mutes (Kevo speaking on the
+ * restores the mute on release). System mutes (AnF speaking on the
  * browser path, wake tone) come and go underneath it.
  */
 export class MutePolicy {
@@ -444,7 +444,7 @@ export class VoiceLoopSession {
     this.spoken.push(clean);
     while (this.spoken.length > 8 || this.spoken.join(' ').length > 2000) this.spoken.shift();
   }
-  /** The echo reference: the actual text Kevo is speaking this job. */
+  /** The echo reference: the actual text AnF is speaking this job. */
   speakingReference(): string { return this.spoken.join(' '); }
   clearSpeakingReference(): void { this.spoken = []; }
 
@@ -453,9 +453,9 @@ export class VoiceLoopSession {
     return this.sttPath === 'local-ears'
       ? 'Hearing runs on this PC — audio stays here.'
       : this.sttPath === 'local-pending'
-        ? 'On-PC hearing is not open yet — turn the microphone on; the first start may download its models. Until it reports ready, Kevo is not hearing locally.'
+        ? 'On-PC hearing is not open yet — turn the microphone on; the first start may download its models. Until it reports ready, AnF is not hearing locally.'
         : this.sttPath === 'browser'
-          ? 'Hearing uses the browser recogniser, which may send audio to its provider. The microphone stays open while Kevo thinks and rests while Kevo speaks; hold-to-talk interrupts. Talk-over-me needs the on-PC ears.'
+          ? 'Hearing uses the browser recogniser, which may send audio to its provider. The microphone stays open while AnF thinks and rests while AnF speaks; hold-to-talk interrupts. Talk-over-me needs the on-PC ears.'
           : 'Voice input is not available in this build — type instead.';
   }
 

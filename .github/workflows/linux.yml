@@ -9,13 +9,13 @@ name: Linux
 # downloads its own helpers) with a read-only token that is not even kept on
 # disk. Only `publish`, which runs none of that code, may write to the repo.
 #
-# The Kevo perf/TTFS suite runs BLOCKING in `build` beside the phrase gate
+# The AnF perf/TTFS suite runs BLOCKING in `build` beside the phrase gate
 # (restored Dec 29, 2026 after five consecutive completed report-only perf
 # jobs passed every case, plus a main-head dispatch; the criterion was
 # three). The 5 s product target (10 s in CI) is unchanged and every run
 # publishes its TTFS numbers in the job summary, log and artifact; a perf
 # miss now blocks the Linux build/pack and publish. See
-# docs/KEVO-PERF-GATE.md.
+# docs/ANF-PERF-GATE.md.
 
 on:
   push:
@@ -132,27 +132,27 @@ jobs:
         run: |
           cargo build --release --locked -p coucou-hook
           npm run build
-          # kevo-ears: sherpa-onnx (Kevo Phase 1), as in release builds; its VAD test fetches a pinned model.
-          cargo test --workspace --locked --features coucou/kevo-ears -- --test-threads=1
-          # Step 1.4: Kevo Ears offline audio pipeline verification under strace (assert zero non-loopback connections)
-          strace -f -e trace=connect -o /tmp/kevo-offline.log \
-            cargo test --locked -p coucou --lib --features kevo-ears kevo_ears::tests::audio_tests_in_ci_verifies_pipeline_offline_from_wav -- --exact
-          if grep -E 'connect\([0-9]+, \{sa_family=AF_INET' /tmp/kevo-offline.log | grep -v '127.0.0.1'; then
-            echo "Offline audio test failure: outbound non-loopback connection detected during Kevo ears execution!"
+          # anf-ears: sherpa-onnx (AnF Phase 1), as in release builds; its VAD test fetches a pinned model.
+          cargo test --workspace --locked --features coucou/anf-ears -- --test-threads=1
+          # Step 1.4: AnF Ears offline audio pipeline verification under strace (assert zero non-loopback connections)
+          strace -f -e trace=connect -o /tmp/anf-offline.log \
+            cargo test --locked -p coucou --lib --features anf-ears anf_ears::tests::audio_tests_in_ci_verifies_pipeline_offline_from_wav -- --exact
+          if grep -E 'connect\([0-9]+, \{sa_family=AF_INET' /tmp/anf-offline.log | grep -v '127.0.0.1'; then
+            echo "Offline audio test failure: outbound non-loopback connection detected during AnF ears execution!"
             exit 1
           fi
           npm ci --prefix ../android
           node ../scripts/check-release.mjs
 
-      - name: Cache Kevo local AI model
-        id: cache-kevo-model
+      - name: Cache AnF local AI model
+        id: cache-anf-model
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: windows/local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf
-          key: kevo-model-deepseek-v4-pro-qwen3.5-9b-q4_k_m-${{ hashFiles('windows/src-tauri/src/model_download/policy.rs') }}
+          key: anf-model-deepseek-v4-pro-qwen3.5-9b-q4_k_m-${{ hashFiles('windows/src-tauri/src/model_download/policy.rs') }}
 
-      - name: Fetch Kevo model if not cached
-        if: steps.cache-kevo-model.outputs.cache-hit != 'true'
+      - name: Fetch AnF model if not cached
+        if: steps.cache-anf-model.outputs.cache-hit != 'true'
         run: |
           mkdir -p local-ai/models
           curl -L -C - -o local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf \
@@ -161,9 +161,9 @@ jobs:
           echo "b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65" > local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf.sha256
 
       # Phrase routing gate: BLOCKING.
-      - name: Kevo CI gate (phrase list with Q4_K_M single model, BLOCKING)
+      - name: AnF CI gate (phrase list with Q4_K_M single model, BLOCKING)
         timeout-minutes: 60
-        run: node scripts/kevo-ci-gate.mjs phrase
+        run: node scripts/anf-ci-gate.mjs phrase
 
       # Perf/TTFS gate: BLOCKING (restored Dec 29, 2026; see header).
       # Its own gate invocation, so it measures against a fresh
@@ -171,14 +171,14 @@ jobs:
       # phrase+perf in one `all` invocation would let the phrase cases
       # warm the prompt cache and flatter TTFS. Numbers still publish in
       # the summary, log and artifact; a miss fails this job.
-      - name: Kevo perf/TTFS suite (BLOCKING, 10s CI target)
+      - name: AnF perf/TTFS suite (BLOCKING, 10s CI target)
         timeout-minutes: 60
         run: |
           set +e
-          node scripts/kevo-ci-gate.mjs perf 2>&1 | tee ../perf-ttfs.log
+          node scripts/anf-ci-gate.mjs perf 2>&1 | tee ../perf-ttfs.log
           code=${PIPESTATUS[0]}
           {
-            echo "## Kevo perf TTFS - BLOCKING (target: 5s product / 10s CI, unchanged)"
+            echo "## AnF perf TTFS - BLOCKING (target: 5s product / 10s CI, unchanged)"
             echo ""
             if grep -q '^TTFS ' ../perf-ttfs.log; then
               echo '```'
@@ -191,7 +191,7 @@ jobs:
             if [ "$code" -eq 0 ]; then
               echo "**Result: PASS vs the 10s CI target.**"
             else
-              echo "**Result: FAIL vs the 10s CI target (exit $code).** This blocks the Linux build/pack. See docs/KEVO-PERF-GATE.md."
+              echo "**Result: FAIL vs the 10s CI target (exit $code).** This blocks the Linux build/pack. See docs/ANF-PERF-GATE.md."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           exit $code

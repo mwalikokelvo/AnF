@@ -198,7 +198,7 @@ export function createUserMicFence(listener: MicListenerLike) {
       listener.keepAwake?.();
       return state();
     },
-    /** System mute (Kevo talking/thinking): never clears the user fence. */
+    /** System mute (AnF talking/thinking): never clears the user fence. */
     autoMute(): void { listener.setMuted(true); },
     autoUnmute(sinceGeneration?: number): boolean {
       if (userMuted || stopped) return false;

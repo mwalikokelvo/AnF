@@ -41,9 +41,9 @@
 # The build jobs run the same commands the repo's own Windows and Linux
 # workflows use (prepare-offline.ps1 / prepare-media.ps1 / prepare-linux.mjs,
 # npm run pack). They run the CI-scope tests (npm test, cargo test --locked,
-# check-release.mjs); the heavier kevo-ears workspace suite and the offline
+# check-release.mjs); the heavier anf-ears workspace suite and the offline
 # strace gate stay in windows.yml / linux.yml, which already run them on
-# every push to main. The Kevo model itself is downloaded by the app at
+# every push to main. The AnF model itself is downloaded by the app at
 # runtime (Settings > Offline models), never bundled here.
 name: Release
 
@@ -178,7 +178,7 @@ jobs:
           node ../scripts/check-release.mjs
           if ($LASTEXITCODE) { throw 'Release regression checks failed' }
 
-      # `npm run pack` is `tauri build --features kevo-ears && node scripts/pack.mjs`
+      # `npm run pack` is `tauri build --features anf-ears && node scripts/pack.mjs`
       # (windows/package.json); pack.mjs copies the installer and the portable
       # folder into windows/release/ under their shipping names. No code signing
       # in v1: the installer stays unsigned, as 0.1.66 was.

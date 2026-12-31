@@ -2,7 +2,7 @@
  * Correction -> check (Dec 29, 2026): the perf/TTFS suite spent part of
  * Dec 29 report-only and was restored to blocking after six consecutive
  * completed all-PASS perf jobs (criterion was three; streak table in
- * docs/KEVO-PERF-GATE.md). This pin fails if the report-only label or
+ * docs/ANF-PERF-GATE.md). This pin fails if the report-only label or
  * any canonical non-blocking mutation returns to the Linux workflow:
  * an exit-0 swallow (bare or with a trailing comment), `code=0` before
  * `exit $code`, `|| true` on the gate invocation, `continue-on-error`,
@@ -21,7 +21,7 @@ const linuxYml = readFileSync(
   'utf8',
 );
 const gateScript = readFileSync(
-  new URL('../scripts/kevo-ci-gate.mjs', import.meta.url),
+  new URL('../scripts/anf-ci-gate.mjs', import.meta.url),
   'utf8',
 );
 
@@ -36,13 +36,13 @@ test('perf gate is blocking in the Linux build job, not report-only', () => {
   assert.equal(/^\s*if:\s*false\s*$/m.test(linuxYml), false);
   // Perf runs as its own gate invocation (fresh llama-server), and the
   // step propagates the gate exit code.
-  assert.ok(linuxYml.includes('node scripts/kevo-ci-gate.mjs perf'));
+  assert.ok(linuxYml.includes('node scripts/anf-ci-gate.mjs perf'));
   assert.ok(linuxYml.includes('exit $code'));
-  assert.equal(linuxYml.includes('kevo-ci-gate.mjs all'), false);
+  assert.equal(linuxYml.includes('anf-ci-gate.mjs all'), false);
   // The perf step sits inside the build job, before Build and pack, so
   // a miss blocks pack/publish.
   const buildAt = linuxYml.indexOf('\n  build:');
-  const perfAt = linuxYml.indexOf('Kevo perf/TTFS suite (BLOCKING');
+  const perfAt = linuxYml.indexOf('AnF perf/TTFS suite (BLOCKING');
   const packAt = linuxYml.indexOf('Build and pack');
   assert.ok(buildAt >= 0 && perfAt > buildAt && packAt > perfAt);
 });

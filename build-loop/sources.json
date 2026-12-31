@@ -47,7 +47,7 @@
     { "name": "sequential-thinking", "command": "cmd.exe", "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-sequential-thinking"] },
     { "name": "playwright", "command": "cmd.exe", "args": ["/c", "npx", "-y", "@playwright/mcp"] },
     { "name": "fetch", "command": "cmd.exe", "args": ["/c", "uvx", "mcp-server-fetch"], "note": "official fetch MCP (Python via uvx) — fetches a URL and converts it to markdown" },
-    { "name": "figma", "url": "https://mcp.figma.com/mcp", "transport": "http", "note": "Official Figma remote MCP server (OAuth on first connect). Work from actual designs: get_design_context, get_variable_defs, get_code_connect_map, get_screenshot. See references/frontend-ui.md. Kevo already has a connected Figma connector — this entry is for coding agents on the dev machine, not a duplicate connector." }
+    { "name": "figma", "url": "https://mcp.figma.com/mcp", "transport": "http", "note": "Official Figma remote MCP server (OAuth on first connect). Work from actual designs: get_design_context, get_variable_defs, get_code_connect_map, get_screenshot. See references/frontend-ui.md. AnF already has a connected Figma connector — this entry is for coding agents on the dev machine, not a duplicate connector." }
   ],
   "editor_extensions": [
     { "name": "Rust Analyzer", "id": "rust-lang.rust-analyzer" },

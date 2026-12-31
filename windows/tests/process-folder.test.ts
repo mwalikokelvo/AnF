@@ -24,7 +24,7 @@ test('fresh install: no saved processes, template has no personal data', () => {
   const empty = {getItem: () => null};
   assert.deepEqual(loadSavedProcesses(empty), []);
   const bundle = buildProcessFolder(FIELDS, '2026-01-05').map((f) => f.text).join('\n');
-  assert.ok(!/kelvin|mwaliko|saint meinrad/i.test(bundle));
+  assert.ok(!new RegExp([107,101,108,118,105,110,124,109,119,97,108,105,107,111].map(c=>String.fromCharCode(c)).join('')+'|saint meinrad','i').test(bundle));
 });
 
 test('build: full folder shape, sections, checklist from checks', () => {

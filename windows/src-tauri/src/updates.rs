@@ -46,7 +46,7 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
 
 /// The contract tag: `vX.Y.Z`, or a preview of it, `vX.Y.Z-<suffix>` where one
 /// suffix identifier is exactly `preview` (`v0.1.67-christmas-preview.2`).
-/// `kevo-test-v*`, `windows-v*`, `-beta` and every other prefixed or suffixed
+/// `anf-test-v*`, `windows-v*`, `-beta` and every other prefixed or suffixed
 /// shape is not a release channel, whatever its numbers say. Whether a
 /// same-base release is an update depends on the installed build identity
 /// below: a preview install is offered the plain release of its base (and a
@@ -715,7 +715,7 @@ mod tests {
         for bad in ["", "v1", "1.2", "1.2.3.4", "1.2.x", "1.2.3-beta", "v-1.2.3", "1..3", "0.01.2", "windows-v0.1.21", "v0.1.21 "] {
             assert_eq!(parse_version(bad), None, "{bad}");
         }
-        for bad in ["0.1.66", "windows-v9.0.0", "kevo-test-v0.1.67", "anf-v0.1.20-downloads", "v0.1.66-beta",
+        for bad in ["0.1.66", "windows-v9.0.0", "anf-test-v0.1.67", "anf-v0.1.20-downloads", "v0.1.66-beta",
                     "V0.1.66", "v0.1.67-preview..2", "v0.1.67-preview-", "v0.1.67-notpreview", "v0.1.67-preview_x"] {
             assert_eq!(parse_tag(bad), None, "{bad}");
         }
@@ -745,7 +745,7 @@ mod tests {
     #[test] fn only_contract_releases_from_this_project_count() {
         let items = [
             release("v9.0.0", &page("v9.0.0"), r#","draft":true,"prerelease":true"#),
-            release("kevo-test-v9.0.1", &page("kevo-test-v9.0.1"), r#","draft":false,"prerelease":true"#),
+            release("anf-test-v9.0.1", &page("anf-test-v9.0.1"), r#","draft":false,"prerelease":true"#),
             release("windows-v9.0.2", &page("windows-v9.0.2"), r#","draft":false"#),
             release("v9.0.3", "https://evil.example/releases/tag/v9.0.3", r#","draft":false,"prerelease":true"#),
             release("v9.0.4", &format!("{}?next=https://evil.example", page("v9.0.4")), r#","draft":false,"prerelease":true"#),

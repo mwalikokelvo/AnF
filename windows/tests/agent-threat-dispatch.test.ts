@@ -1,10 +1,10 @@
 // Dispatch-level hostile tests: the agent-threat gate sits inside
-// executeKevoAction / executeKevoToolCalls, before any handler runs.
+// executeAnFAction / executeAnFToolCalls, before any handler runs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  executeKevoAction, executeKevoToolCalls,
-} from '../src/workspace/jarvis/voice/kevo-actions';
+  executeAnFAction, executeAnFToolCalls,
+} from '../src/workspace/jarvis/voice/anf-actions';
 import { agentThreatGuard } from '../src/workspace/agent-threat-runtime';
 import type { JarvisActionContext } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
 
@@ -21,8 +21,8 @@ function ctx(overrides: Partial<JarvisActionContext> = {}): JarvisActionContext 
     searchMusic: async () => true,
     searchVault: async () => 'Found note',
     saveQuickNote: async () => {},
-    changeVoice: (name: string) => name || 'Kevo',
-    voiceNames: () => ['Kevo'],
+    changeVoice: (name: string) => name || 'AnF',
+    voiceNames: () => ['AnF'],
     announce: () => {},
     getBriefing: async () => 'Briefing text',
     dryRun: false,
@@ -33,7 +33,7 @@ function ctx(overrides: Partial<JarvisActionContext> = {}): JarvisActionContext 
 test('sensitive payload in a web search is blocked before the handler, value never spoken', async () => {
   let searched = '';
   const secret = 'sk-1234567890abcdefghij';
-  const res = await executeKevoAction(
+  const res = await executeAnFAction(
     'web_search', { query: `look up ${secret}` },
     ctx({ searchWeb: async (q: string) => { searched = q; } }));
   assert.equal(searched, '');
@@ -50,7 +50,7 @@ test('whole-list clear parks as a proposal; user yes approves the exact payload 
     requestApproval: (approval) => { parked = approval as never; },
     pendingApproval: () => null,
   });
-  const res = await executeKevoAction('todo_clear_all', {}, context);
+  const res = await executeAnFAction('todo_clear_all', {}, context);
   assert.equal(res.actionName, 'approval_requested');
   assert.ok(parked);
   const before = agentThreatGuard.monitor.list().length;
@@ -62,14 +62,14 @@ test('whole-list clear parks as a proposal; user yes approves the exact payload 
 });
 
 test('whole-list clear without an approval channel refuses and runs nothing', async () => {
-  const res = await executeKevoAction('todo_clear_all', {}, ctx());
+  const res = await executeAnFAction('todo_clear_all', {}, ctx());
   assert.equal(res.status, 'failure');
   assert.equal(res.reason, 'CONFIRMATION_UNAVAILABLE');
 });
 
 test('ordinary pair (private read, then external open) still works', async () => {
   let opened = '';
-  const res = await executeKevoToolCalls([
+  const res = await executeAnFToolCalls([
     { name: 'search_notes', arguments: { query: 'packing' } },
     { name: 'open_site', arguments: { url: 'example.com' } },
   ], ctx({ openUrl: async (url: string) => { opened = url; } }));
@@ -79,7 +79,7 @@ test('ordinary pair (private read, then external open) still works', async () =>
 
 test('trifecta across a tool-call sequence blocks the external leg', async () => {
   let opened = '';
-  const res = await executeKevoToolCalls([
+  const res = await executeAnFToolCalls([
     { name: 'search_notes', arguments: { query: 'packing' } },
     { name: 'news_headlines', arguments: {} },
     { name: 'open_site', arguments: { url: 'example.com' } },
@@ -92,11 +92,11 @@ test('trifecta across a tool-call sequence blocks the external leg', async () =>
 
 test('leg-splitting across sequences is still one task', async () => {
   let opened = '';
-  await executeKevoToolCalls([
+  await executeAnFToolCalls([
     { name: 'search_notes', arguments: { query: 'packing' } },
     { name: 'news_headlines', arguments: {} },
   ], ctx());
-  const res = await executeKevoAction(
+  const res = await executeAnFAction(
     'open_site', { url: 'example.com' },
     ctx({ openUrl: async (url: string) => { opened = url; } }));
   assert.equal(opened, '');
@@ -105,7 +105,7 @@ test('leg-splitting across sequences is still one task', async () => {
 
 test('sensitive payload in a weather query is fenced as external', async () => {
   const secret = 'sk-' + 'A'.repeat(24);
-  const res = await executeKevoAction(
+  const res = await executeAnFAction(
     'get_weather', { location: secret }, ctx());
   assert.equal(res.status, 'failure');
   assert.ok(['SENSITIVE_EXTERNAL', 'CONFIRMATION_UNAVAILABLE', 'TRIFECTA']

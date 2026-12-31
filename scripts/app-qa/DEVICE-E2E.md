@@ -135,7 +135,7 @@ version) is UNVERIFIED too.
    not.
 2. Desk post-action verification with structured verdicts; its ceiling — one
    human-approved, re-validated tap — does not move.
-3. KevoRoom may later ingest verdict + counts only, never screenshots.
+3. AnFRoom may later ingest verdict + counts only, never screenshots.
 4. Never: a shipped cross-app agent, cloud-vision phone control, a device-
    control MCP server, coordinate specs, a self-healing gate.
 

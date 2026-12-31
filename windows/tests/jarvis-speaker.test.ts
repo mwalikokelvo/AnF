@@ -1,5 +1,5 @@
 /**
- * Kevo's speech: an answer that arrives sentence by sentence is one stretch of speech, and can be stopped.
+ * AnF's speech: an answer that arrives sentence by sentence is one stretch of speech, and can be stopped.
  */
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { JarvisSpeaker } from '../src/workspace/jarvis/voice/jarvis-speaker';
 const g = globalThis as any;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('Kevo speech stream', () => {
+describe('AnF speech stream', () => {
   let spoken: string[];
   let finishCurrent: (() => void) | null;
   let saved: Record<string, unknown>;

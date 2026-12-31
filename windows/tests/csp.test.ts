@@ -45,7 +45,7 @@ test('CSP keeps the main-branch baseline and enumerates network hosts', () => {
   assert.ok(connect.has('https://lrclib.net'));
 });
 
-test('CSP allows the BBC news feed Kevo reads headlines from', () => {
+test('CSP allows the BBC news feed AnF reads headlines from', () => {
   for (const key of ['csp', 'devCsp']) {
     const text: string = conf.app.security[key];
     const connect = new Set(
