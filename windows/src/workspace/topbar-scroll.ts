@@ -133,6 +133,13 @@ export function attachTopbarScrollHide(options: {
   const measure = () => {
     const height = header.offsetHeight;
     if (height > 0) host.style.setProperty('--topbar-h', `${height}px`);
+    // The handle is fixed-positioned from measured geometry instead of
+    // making the host a positioned ancestor, which would silently
+    // re-anchor every absolutely positioned descendant in the panels.
+    const rect = host.getBoundingClientRect();
+    handle.style.setProperty('--topbar-grab-left', `${rect.left + rect.width / 2}px`);
+    const top = state.visibility === 'hidden' ? rect.top : rect.top + Math.max(0, height - 12);
+    handle.style.setProperty('--topbar-grab-top', `${top}px`);
   };
 
   const apply = () => {
@@ -236,6 +243,7 @@ export function attachTopbarScrollHide(options: {
   const sizeObserver =
     typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure()) : null;
   sizeObserver?.observe(header);
+  sizeObserver?.observe(host);
 
   host.append(handle);
   apply();
