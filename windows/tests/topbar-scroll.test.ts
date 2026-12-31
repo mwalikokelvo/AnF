@@ -154,4 +154,7 @@ test('css: hidden bar leaves the layout, handle keeps a 48px hit area', () => {
   assert.match(css, /\.topbar-grab\{[^}]*width:72px;height:48px/);
   assert.match(css, /\.topbar-grab\{[^}]*cursor:grab/);
   assert.match(css, /\.topbar-grab\{[^}]*touch-action:none/);
+  assert.match(css, /\.topbar-grab\{[^}]*position:fixed/);
+  assert.doesNotMatch(css, /\.workspace-content\{position:relative\}/,
+    'host must not become a positioned ancestor for panel descendants');
 });
