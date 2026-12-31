@@ -147,6 +147,34 @@ describe('talk setup journey', () => {
     assert.doesNotMatch(failed[0][1], /can never stick/);
   });
 
+  it('hold release timer firing a tick early still stops the recorder', async () => {
+    // Regression: the single-shot release timer could fire before the
+    // confirm delay elapsed (clock granularity), holdDecision said
+    // 'recording', and nothing rescheduled — the recorder never stopped
+    // (gates flake: stopped 0 !== 1). Fake clock pins the early fire.
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+    let t = 0;
+    let stopped = 0;
+    const settles: Array<[boolean, string]> = [];
+    const hold = createHoldController({
+      startRecorder: async () => ({stop: () => { stopped++; }}),
+      onSettle: (ok, receipt) => { settles.push([ok, receipt]); },
+      now: () => t,
+      releaseDelayMs: 5,
+      maxHoldMs: 10_000,
+    });
+    await hold.begin();
+    hold.release();
+    t = 4; // timer fires with only 4ms elapsed: must re-arm, not drop
+    await sleep(15);
+    assert.equal(stopped, 0, 'not stopped before the confirm delay');
+    t = 10;
+    await sleep(30);
+    assert.equal(stopped, 1, 'recorder stops once the delay has elapsed');
+    assert.equal(settles.length, 1);
+    assert.equal(settles[0][0], true);
+  });
+
   it('is wired into the workspace home beside first-run setup, with real probes', () => {
     const main = readFileSync(new URL('../src/workspace/main.ts', import.meta.url), 'utf8');
     assert.match(main, /createTalkSetup/);

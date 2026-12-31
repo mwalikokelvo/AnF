@@ -392,7 +392,7 @@ fn read_cbz<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Result<Book, String
     let mut pages: Vec<String> = page_meta.iter().map(|(n, _, _)| n.clone()).collect();
     if pages.is_empty() { return Err("No comic page images found in that CBZ file.".into()); }
     if pages.len() > 2000 { return Err("This comic has too many pages to read safely.".into()); }
-    pages.sort_by(|a, b| natural_key(a).cmp(&natural_key(b)));
+    pages.sort_by_key(|a| natural_key(a));
     let (mut title, mut authors) = (None, Vec::new());
     let info_name = zip.file_names()
         .find(|n| n.to_ascii_lowercase().ends_with("comicinfo.xml"))
@@ -624,6 +624,7 @@ fn read_epub<R: Read + Seek>(zip: &mut zip::ZipArchive<R>,
     chapters_to_book(title, authors, chapters)
 }
 
+#[cfg(test)]
 pub fn read(path: &Path, cancel: Option<&crate::reader::Cancellation>) -> Result<String, String> {
     Ok(read_book(path, cancel)?.text)
 }
