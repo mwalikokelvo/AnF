@@ -57,11 +57,37 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
   const status = h('p', { role: 'status', class: 'hint' });
   const out = h('pre', { class: 'review-output', hidden: true });
   let lastMd = '';
-  const show = (md: string) => { lastMd = md; out.textContent = md; out.hidden = false; };
-  const saveBtn = h('button', { text: 'Save to today’s log', type: 'button', onclick: () => {
-    if (!lastMd) { status.textContent = 'Build something first.'; return; }
-    void save('\n\n' + lastMd).then(() => notify('Saved to today’s log.'))
-      .catch((e) => { status.textContent = String(e); });
+  let generation = 0;
+  let savedGeneration = -1;
+  let saving = false;
+  let workLogPreview = false;
+  const updateSave = () => { saveBtn.disabled = saving || !lastMd || savedGeneration === generation; };
+  const show = (md: string, workLog = false) => {
+    generation++; lastMd = md; workLogPreview = workLog;
+    out.textContent = md; out.hidden = false; updateSave();
+  };
+  const clearPreview = () => {
+    generation++; lastMd = ''; workLogPreview = false;
+    out.textContent = ''; out.hidden = true; updateSave();
+  };
+  const saveBtn = h('button', { text: 'Save to today’s log', type: 'button', disabled: true, onclick: () => {
+    if (!lastMd || saving || savedGeneration === generation) return;
+    const revision = generation;
+    const snapshot = lastMd;
+    saving = true; updateSave();
+    void (async () => {
+      try {
+        await save('\n\n' + snapshot);
+        if (revision === generation) {
+          savedGeneration = revision;
+          notify('Saved to today’s log.');
+        }
+      } catch (e) {
+        if (revision === generation) status.textContent = String(e);
+      } finally {
+        saving = false; updateSave();
+      }
+    })();
   } });
 
   // Weekly review — wins field first in the form, wins section first out.
@@ -105,9 +131,7 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
       status.textContent = (rows.some(r => r.previous !== null) ? 'Fresh scores locked in first — last quarter shown only now.' : 'Fresh scores locked in — no dated comparison for last quarter.') +
         (canStore ? '' : ' Score history could not be saved.');
     } catch (e) {
-      lastMd = '';
-      out.textContent = '';
-      out.hidden = true;
+      clearPreview();
       status.textContent = String(e).replace(/^Error: /, '');
     }
   } });
@@ -123,7 +147,7 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
     show(errors.length
       ? '# Goal tree needs fixing\n\n' + errors.map((e) => `- ${e}`).join('\n') + '\n'
       : '# Goal tree · annual → monthly → weekly\n\n' + goalTreeLines(goals).join('\n') + '\n');
-    if (errors.length) lastMd = ''; // Invalid tree is diagnostic only; it cannot be saved.
+    if (errors.length) { lastMd = ''; updateSave(); } // Invalid tree is diagnostic only; it cannot be saved.
     status.textContent = errors.length ? `${errors.length} problem(s) named above.` : 'Every weekly goal hangs from a monthly, every monthly from an annual.';
   } });
 
@@ -133,11 +157,16 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
   const paste = area('Paste local git log or PR JSON export',
     'Paste local output — no token needed; omit credentials:\ngit log --since="4 weeks ago" --format="%ad %h %s" --date=short\nor: gh pr list --state merged --json number,title,mergedAt');
   paste.rows = 5;
+  const invalidateWorkLog = () => {
+    if (!workLogPreview) return;
+    clearPreview();
+    status.textContent = 'Work log input changed. Build again before saving.';
+  };
+  paste.addEventListener('input', invalidateWorkLog);
+  repoInput.addEventListener('input', invalidateWorkLog);
   const bragBtn = h('button', { text: 'Build work log from local data', type: 'button', onclick: () => {
     // A rejected build must not leave an earlier document available to Save.
-    lastMd = '';
-    out.textContent = '';
-    out.hidden = true;
+    clearPreview();
     const result = parseLocalWorkLog(paste.value, repoInput.value.trim() || undefined);
     paste.value = '';
     if (result.repoRejected) {
@@ -149,11 +178,12 @@ export function createReviewPanel(save: (md: string) => Promise<void>, notify: (
       status.textContent = 'Invalid PR JSON export. Nothing is available to save.';
       return;
     }
-    const { entries, droppedSecrets, skippedUnmerged } = result;
-    if (entries.length) show(workLogToMarkdown(entries, new Date().toISOString().slice(0, 10)));
+    const { entries, droppedSecrets, skippedUnmerged, skippedInvalidPrIds } = result;
+    if (entries.length) show(workLogToMarkdown(entries, new Date().toISOString().slice(0, 10)), true);
     status.textContent = `${entries.length} item(s) parsed locally.` +
       (droppedSecrets ? ` ${droppedSecrets} credential-looking item(s) skipped.` : '') +
       (skippedUnmerged ? ` ${skippedUnmerged} PR(s) without confirmed merge skipped.` : '') +
+      (skippedInvalidPrIds ? ` ${skippedInvalidPrIds} PR(s) with invalid IDs skipped.` : '') +
       (entries.length ? ' Review before saving.' : ' Nothing is available to save.');
   } });
 
