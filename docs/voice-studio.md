@@ -75,3 +75,40 @@ NaturalReader adds consent-gated cloning and document reading.
 No comment-for-links, no sign-up, no captcha-solving, no scraping of the
 services, no spending, no pack/private/book text to any cloud TTS.
 Device voices and ears UNVERIFIED until heard on the owner's devices.
+
+## Generate lane (Dec 28, 2026)
+
+Type -> voice picker -> generate -> waveform -> download, in panel
+section 6 (`shared/domain/voice-studio-generate.ts`):
+
+- Picker groups: local Piper/device voices (speak in panel, no file),
+  voice pack PREVIEW ONLY (18 samples byte-identical, ears FAILED,
+  never substituted, clone never labelled pack, Burt standard;
+  Generate disabled for pack), BYOK OpenRouter catalogue, and a
+  labelled DEMO synthetic tone (not speech) proving waveform/play/
+  seek/download with no key and no spend.
+- Catalogue checked Dec 28, 2026, stale-flagged after 45 days:
+  Fish S3 Pro $15/M UTF-8 bytes; `s3-pro-free` fair-use testing only,
+  account + own key still needed, free output non-commercial per Fish
+  terms; StepFun StepAudio 3 TTS (`stepfun/stepaudio-3-tts`) $14/M
+  billable characters (some scripts weight more, e.g. Chinese x3);
+  Eleven v4 (`elevenlabs/eleven-v4`) $80/M characters via OpenRouter.
+  Fish OpenRouter slug UNVERIFIED — the panel asks for the exact id
+  from the user's catalogue instead of guessing. ElevenLabs Creator
+  $22/mo for 121,000 credits is the break-even comparison.
+- Cost calculator before any send: characters, UTF-8 bytes, words,
+  estimated minutes/hours (~1,000 chars/min), per-model cost, cost
+  incl. OpenRouter's 5.5% credit-buy fee, Creator credits/months and
+  per-model break-even characters/month.
+- BYOK generate: explicit tap only, cost shown first, text-leaves-
+  device disclosure in UI, key memory-only via Key Shield
+  (`SecretBroker.sendBytes`, 15 min, exact host `openrouter.ai`,
+  placeholder header only, errors redacted, never stored/logged/chat).
+  CSP `connect-src` gained exactly `https://openrouter.ai`.
+- Waveform peaks come from the real decoded audio; play/pause/seek;
+  one-click in-app download of the generated blob.
+- Cloudflare Pages PWA pack export: one-click `.zip` (index,
+  manifest, service worker, icon, deploy README). Export only — no
+  deploy, no account. Service worker never caches cross-origin BYOK
+  calls. Tracker-free, deep green/gold glass.
+- UNVERIFIED: real BYOK call (no key used, no spend), CI, device ears.

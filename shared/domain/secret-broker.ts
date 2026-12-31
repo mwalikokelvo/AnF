@@ -153,6 +153,42 @@ export class SecretBroker {
     }
   }
 
+  /** POST a JSON body and return raw bytes (e.g. generated audio) under
+   *  the same rules as send(): placeholder substituted only into the
+   *  approved header for the approved exact host, body checked for the
+   *  placeholder and for a directly-typed secret, errors redacted,
+   *  receipt logged without values. Binary success bodies are returned
+   *  untouched; error bodies are read as text and scrubbed. */
+  async sendBytes(url: string, headerValue: string, body: string,
+      fetchFn: typeof fetch = fetch, timeoutMs = 120_000):
+      Promise<{ok: boolean; status?: number; bytes?: ArrayBuffer; contentType?: string; text: string}> {
+    const built = this.build(url, headerValue, body);
+    if (!built.ok) return {ok: false, text: built.error};
+    const name = built.name;
+    const captured = this.secrets.get(name) ?? '';
+    const scrub = (t: string) => captured ? this.redact(t).split(captured).join('[redacted]') : this.redact(t);
+    try {
+      const res = await fetchFn(built.url, {
+        method: 'POST', redirect: 'error',
+        headers: {...built.headers, 'Content-Type': 'application/json'},
+        body, signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        const text = scrub((await res.text()).slice(0, 1000));
+        this.log('sent', name, new URL(url).hostname, false, `HTTP ${res.status}`);
+        return {ok: false, status: res.status, text: `HTTP ${res.status}: ${text}`};
+      }
+      const bytes = await res.arrayBuffer();
+      this.log('sent', name, new URL(url).hostname, true, `HTTP ${res.status}, ${bytes.byteLength} bytes`);
+      return {ok: true, status: res.status, bytes,
+        contentType: res.headers.get('content-type') ?? '', text: ''};
+    } catch (e) {
+      const note = scrub(String(e).slice(0, 200));
+      this.log('refused', name, new URL(url).hostname, false, note);
+      return {ok: false, text: `Request failed (network/CORS/timeout): ${note}`};
+    }
+  }
+
   private build(url: string, headerValue: string, body = ''):
       {ok: true; url: string; headers: Record<string, string>; preview: string; name: string} |
       {ok: false; error: string} {

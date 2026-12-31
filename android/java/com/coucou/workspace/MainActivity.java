@@ -71,13 +71,18 @@ public class MainActivity extends Activity {
     web.addJavascriptInterface(new LocalActions(),"AnFAndroid");
     web.setWebViewClient(new WebViewClient(){
       @Override public void onPageFinished(WebView w,String url){if(url!=null&&url.startsWith(origin))w.evaluateJavascript("window.__anfBrainToken="+JSONObject.quote(brainToken),null);}
-      @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){Uri u=r.getUrl();if(u.toString().startsWith(origin))return false;String host=u.getHost();return !(!r.isForMainFrame()&&"https".equals(u.getScheme())&&host!=null&&(host.equals("youtube-nocookie.com")||host.endsWith(".youtube-nocookie.com")));}
+      @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.isForMainFrame()||!isLocalOrigin(r.getUrl());}
       @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
         Uri u=r.getUrl();
         // Music catalogue/stream sources the hub actually queries. Everything
         // else external stays blocked; local assets are served below.
-        if("https".equals(u.getScheme())&&allowedMusicHost(u.getHost()))return null;
-        if(!"https".equals(u.getScheme())||!"coucou.local".equals(u.getHost()))return blocked();
+        if(!isLocalOrigin(u)){
+          // The privileged bridge is for local documents only. The catalogue
+          // exception is for resource fetches, never top-level navigation.
+          if(r.isForMainFrame())return blocked();
+          if("https".equals(u.getScheme())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)&&allowedMusicHost(u.getHost())&&("GET".equals(r.getMethod())||"HEAD".equals(r.getMethod())))return null;
+          return blocked();
+        }
         String path=u.getPath();if(path==null||path.contains("..")||path.contains("\\"))return blocked();
         if(path.startsWith("/podcast-file/")){String name=path.substring("/podcast-file/".length());if(!name.matches("[0-9]{1,16}\\.mp3"))return blocked();java.io.File file=new java.io.File(new java.io.File(getCacheDir(),"podcasts"),name);if(!file.isFile())return blocked();try{return new WebResourceResponse("audio/mpeg","",new java.io.FileInputStream(file));}catch(IOException e){return blocked();}}
         if(path.equals("/"))path="/index.html";
@@ -233,9 +238,12 @@ public class MainActivity extends Activity {
       }
     });
   }
+  private static boolean isLocalOrigin(Uri u){
+    return "https".equals(u.getScheme())&&("coucou.local".equals(u.getEncodedAuthority())||"coucou.local:443".equals(u.getEncodedAuthority()));
+  }
   private static boolean allowedMusicHost(String host){
     if(host==null)return false;host=host.toLowerCase(Locale.ROOT);
-    for(String suffix:new String[]{"itunes.apple.com","mzstatic.com","archive.org","audius.co","youtube-nocookie.com","ytimg.com","lrclib.net"})
+    for(String suffix:new String[]{"itunes.apple.com","mzstatic.com","archive.org","audius.co","ytimg.com","lrclib.net"})
       if(host.equals(suffix)||host.endsWith("."+suffix))return true;
     return false;
   }

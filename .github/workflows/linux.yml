@@ -8,6 +8,14 @@ name: Linux
 # Two jobs on purpose. `build` runs npm, cargo and the AppImage tooling (which
 # downloads its own helpers) with a read-only token that is not even kept on
 # disk. Only `publish`, which runs none of that code, may write to the repo.
+#
+# The Kevo perf/TTFS suite runs BLOCKING in `build` beside the phrase gate
+# (restored Dec 29, 2026 after five consecutive completed report-only perf
+# jobs passed every case, plus a main-head dispatch; the criterion was
+# three). The 5 s product target (10 s in CI) is unchanged and every run
+# publishes its TTFS numbers in the job summary, log and artifact; a perf
+# miss now blocks the Linux build/pack and publish. See
+# docs/KEVO-PERF-GATE.md.
 
 on:
   push:
@@ -152,9 +160,48 @@ jobs:
           echo "b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65  local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf" | sha256sum -c -
           echo "b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65" > local-ai/models/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf.sha256
 
-      - name: Kevo CI gate (phrase list with Q4_K_M single model)
+      # Phrase routing gate: BLOCKING.
+      - name: Kevo CI gate (phrase list with Q4_K_M single model, BLOCKING)
         timeout-minutes: 60
-        run: node scripts/kevo-ci-gate.mjs
+        run: node scripts/kevo-ci-gate.mjs phrase
+
+      # Perf/TTFS gate: BLOCKING (restored Dec 29, 2026; see header).
+      # Its own gate invocation, so it measures against a fresh
+      # llama-server exactly as the report-only job did -- running
+      # phrase+perf in one `all` invocation would let the phrase cases
+      # warm the prompt cache and flatter TTFS. Numbers still publish in
+      # the summary, log and artifact; a miss fails this job.
+      - name: Kevo perf/TTFS suite (BLOCKING, 10s CI target)
+        timeout-minutes: 60
+        run: |
+          set +e
+          node scripts/kevo-ci-gate.mjs perf 2>&1 | tee ../perf-ttfs.log
+          code=${PIPESTATUS[0]}
+          {
+            echo "## Kevo perf TTFS - BLOCKING (target: 5s product / 10s CI, unchanged)"
+            echo ""
+            if grep -q '^TTFS ' ../perf-ttfs.log; then
+              echo '```'
+              grep '^TTFS ' ../perf-ttfs.log
+              echo '```'
+            else
+              echo "NO TTFS MEASURED - the suite did not reach its cases (infra/model failure, see log artifact)."
+            fi
+            echo ""
+            if [ "$code" -eq 0 ]; then
+              echo "**Result: PASS vs the 10s CI target.**"
+            else
+              echo "**Result: FAIL vs the 10s CI target (exit $code).** This blocks the Linux build/pack. See docs/KEVO-PERF-GATE.md."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Linux-perf-TTFS
+          path: perf-ttfs.log
+          retention-days: 7
 
       # linuxdeploy is itself an AppImage; runners have no FUSE, so it unpacks
       # itself instead of mounting.

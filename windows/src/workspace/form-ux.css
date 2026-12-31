@@ -88,3 +88,129 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   }
 }
+
+/* Thumb test — hit areas, every surface (island, workspace, settings,
+   companion, float, Android WebView; this file is imported by all six
+   entries). A thumb pad is ~7mm; WCAG 2.2 AA floor is 24 CSS px, Apple
+   HIG 44pt, Material 48dp (~9mm). House target: 48x48 hit area, glyph
+   stays small — padding/min-size grows the box, a transparent overlay
+   grows only the hit area where the visual must not grow (switch).
+   44 is the absolute floor, only where 48 genuinely breaks layout, and
+   then it is labelled data-thumb-floor="44" + data-thumb-reason in the
+   markup and allowlisted with the reason in scripts/check-thumb-targets.mjs.
+   Inline links inside a sentence are exempt (WCAG 2.5.8 inline exception);
+   action/nav links are not. !important is deliberate: component CSS loaded
+   after this file must not shrink a target back under the floor. */
+html body button:not(.switch),
+html body [role="button"]:not(.switch), html body [role="tab"],
+html body [role="menuitem"], html body [role="option"],
+html body summary, html body select,
+html body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
+html body textarea {
+  min-height: 48px !important;
+}
+html body button:not(.switch),
+html body [role="button"]:not(.switch), html body [role="tab"],
+html body [role="menuitem"], html body select, html body input[type="color"] {
+  min-width: 48px !important;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) {
+  min-width: 48px;
+}
+summary { align-content: center; }
+input[type="file"]::file-selector-button {
+  min-height: 48px;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+/* Action and navigation links (inline prose links stay inline/exempt). */
+a.btn, a[class*="btn"], a[class*="chip"], a[class*="pill"], a[class*="tab"],
+nav a, [role="link"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px !important;
+  min-width: 48px;
+}
+/* Clickable rows/cards that are not buttons. */
+[onclick]:not(button):not(a), .kanban-card, .chatwoot-item, .outline-item,
+.music-feed-card, .doc-drop-zone, .history-item {
+  min-height: 48px;
+}
+/* Checkboxes/radios: glyph stays small, the label is the hit area.
+   Bare ones (no label) are wrapped in .anf-thumb-check by form-ux.ts. */
+label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
+  min-height: 48px !important;
+  cursor: pointer;
+}
+label:has(> input[type="checkbox"]):not(.anf-segmented label),
+label:has(> input[type="radio"]):not(.anf-segmented label) {
+  min-width: 48px !important;
+}
+input[type="checkbox"], input[type="radio"] {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  cursor: pointer;
+}
+.anf-segmented input[type="radio"] { width: 1px; height: 1px; }
+.anf-thumb-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px !important;
+  min-height: 48px !important;
+  cursor: pointer;
+  vertical-align: middle;
+}
+/* Switch: visual pill unchanged (32-36x18-20), transparent overlay is the
+   48x48 hit area. The row holding it is at least 48 tall so overlays of
+   neighbouring switches cannot overlap each other. */
+button.switch { min-width: 0 !important; min-height: 0 !important; }
+button.switch::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  transform: translate(-50%, -50%);
+}
+:has(> button.switch) { min-height: 48px; }
+/* Sliders: the whole 48px-tall row is the drag target, track stays thin,
+   thumb glyph 28px. */
+html body input[type="range"]:not(.music-eq-slider) {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 48px !important;
+  min-height: 48px !important;
+  min-width: 48px;
+  background-color: transparent !important;
+  background-image: linear-gradient(to bottom,
+    transparent calc(50% - 2px), rgba(140, 160, 152, 0.55) calc(50% - 2px),
+    rgba(140, 160, 152, 0.55) calc(50% + 2px), transparent calc(50% + 2px)) !important;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent, #8ee5c3);
+  border: 2px solid rgba(0, 0, 0, 0.35);
+  cursor: grab;
+}
+input[type="range"]::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent, #8ee5c3);
+  border: 2px solid rgba(0, 0, 0, 0.35);
+  cursor: grab;
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(140, 160, 152, 0.55);
+}
