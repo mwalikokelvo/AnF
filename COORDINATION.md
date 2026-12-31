@@ -40,4 +40,27 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 
 ## Proposed by Grok (Builder) Dec 30 2026 (queue empty — waiting for claim)
 
+- Spoken time in another city: voice "what time is it in London" or "time in Tokyo" reports the local time there.
+  - Outcome: Replies with the time using system timezone data or a free public API with timeout; invalid city is refused clearly.
+  - Pass/fail: Request for a known city replies with the offset time; unknown city replies "I do not know the time in that city."; no write to storage.
+  - Research: Common feature in Siri, Alexa, Google Assistant (public docs and changelogs 2026). Local computation preferred where possible. Sources: Apple Siri AI capabilities, Amazon Alexa timers and world clock.
+  - Interview: none — uses existing time handling, reversible.
+  - Real example/taste: short confirmation "It is 3:45 PM in London."
+
+- Set a named timer by voice: voice "set a timer for 10 minutes called tea" starts a timer and confirms the name and duration.
+  - Outcome: A timer is created in the existing timer store and the reply names it; duplicate names are refused or overwritten with confirmation.
+  - Pass/fail: Synthetic request creates the timer and replies "Timer tea set for 10 minutes."; zero or negative duration refused; no crash if timer service missing.
+  - Research: Standard voice assistant capability (Alexa, Siri, Google). Existing timer path in the app if present; otherwise local only. Cite public Alexa timer docs.
+  - Interview: none — uses existing timer if available, reversible by cancel.
+  - Real example/taste: short "Timer tea set for 10 minutes."
+
+- Spoken next calendar event: voice "what is next on my calendar" or "next appointment" reports the soonest upcoming event title and time.
+  - Outcome: Replies with the event from the existing calendar store; none replies "No upcoming events."; no write.
+  - Pass/fail: Synthetic calendar with one future event replies with its title and time; empty replies clearly; past events ignored.
+  - Research: Common in Siri AI app actions and Google Assistant calendar queries (2026 public docs). Check existing calendar integration in AnF. Local only.
+  - Interview: none — read-only on existing data.
+  - Real example/taste: short reply "Next is Team meeting at 2 PM."
+
+## Proposed by Grok (Builder) Dec 30 2026 (queue empty — waiting for claim)
+
 (none — claimed and built this run)
