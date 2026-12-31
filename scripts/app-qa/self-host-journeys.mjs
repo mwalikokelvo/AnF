@@ -26,6 +26,24 @@ try {
     await panel.getByRole('button', { name: 'Plan install' }).click();
     assert.match(await panel.locator('.self-host-plan').innerText(), /kWh\/month/);
     assert.match(await panel.locator('.self-host-plan').innerText(), /Breaks even|Never breaks even/);
+    // Kit planner + installer generator click-paths.
+    await panel.getByRole('button', { name: 'Plan kit' }).click();
+    const kitText = await panel.locator('.self-host-kit').innerText();
+    assert.match(kitText, /Kit planner \(labelled planner/);
+    assert.match(kitText, /RAM: needs about 11 GB/);
+    assert.match(kitText, /5-year total: home/);
+    assert.match(kitText, /Break-even vs the \$9\.99\/month 2 TB baseline/);
+    // Installer refuses without backup confirmation first.
+    await panel.getByRole('button', { name: 'Generate installer kit' }).click();
+    assert.match(await panel.locator('.self-host-installer').innerText(), /Installer refused:.*backup/);
+    await panel.getByLabel(/Separate backup copy/).check();
+    await panel.getByRole('button', { name: 'Generate installer kit' }).click();
+    const installerText = await panel.locator('.self-host-installer').innerText();
+    assert.match(installerText, /Structural validation: PASS/);
+    assert.match(installerText, /127\.0\.0\.1:2283:2283/);
+    assert.match(installerText, /backup-before/);
+    assert.match(installerText, /UNVERIFIED/);
+    assert.equal(await panel.getByRole('button', { name: 'Download docker-compose.yml' }).isEnabled(), true);
     // Photo journey click-path (seeded manifest has one duplicate).
     await panel.getByRole('button', { name: 'Run photo journey' }).click();
     const photos = await panel.locator('.self-host-photos').innerText();

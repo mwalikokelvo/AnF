@@ -27,6 +27,7 @@
 //! - The user's own input wins globally (Windows): a watcher polls
 //!   GetAsyncKeyState/cursor while grants exist; real input pauses,
 //!   Esc twice stops and revokes every native grant.
+//!
 //! Non-Windows says so plainly and performs nothing.
 
 use std::collections::HashMap;
@@ -35,7 +36,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
+#[cfg(windows)]
+use tauri::Emitter;
+
+/// (receipt prefix, newly bound identity, granted window rect) from
+/// verifying the foreground window against a grant before acting.
+type GuardedForeground = (String, Option<(String, String)>, Option<(i32, i32, i32, i32)>);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Grant {
@@ -57,6 +64,7 @@ static AUTO_APPROVE_UNKNOWN: AtomicBool = AtomicBool::new(false);
 static USER_PAUSED: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 /// Epoch-ms until which input is presumed ours (SendInput echo).
+#[cfg(windows)]
 static SYNTHETIC_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static PERFORM_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Held across guard+dispatch in perform, and taken by revoke/stop/
@@ -64,9 +72,11 @@ static PERFORM_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// generation check denies) or waits until dispatch has finished.
 static DISPATCH_LOCK: Mutex<()> = Mutex::new(());
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+#[cfg(windows)]
 static WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
 static APP_HANDLE: Mutex<Option<AppHandle>> = Mutex::new(None);
 
+#[cfg(windows)]
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -175,6 +185,7 @@ fn revoke_all() {
     persist();
 }
 
+#[cfg(windows)]
 fn emit(event: &str) {
     if let Some(handle) = lock(&APP_HANDLE).as_ref() {
         let _ = handle.emit(event, ());
@@ -300,18 +311,16 @@ pub fn classify_risk(kind: &str, label: &str, keys: &[String], text: Option<&str
         let has = |ks: &[&str]| ks.iter().any(|k| keys.iter().any(|v| v == k));
         if has(&["delete", "del"]) {
             raise("permanent-delete");
-        } else if has(&["enter", "return"]) {
-            raise("send");
-        } else if has(&["alt"]) && has(&["f4"]) {
-            raise("send");
-        } else if has(&["ctrl", "control"]) && has(&["q", "w"]) {
+        } else if has(&["enter", "return"])
+            || (has(&["alt"]) && has(&["f4"]))
+            || (has(&["ctrl", "control"]) && has(&["q", "w"]))
+            || (has(&["win", "meta", "super"]) && has(&["r"])) // Run dialog
+            || (has(&["ctrl", "control"]) && has(&["alt"]) && has(&["t"]))
+        // terminal
+        {
             raise("send");
         } else if has(&["ctrl", "control"]) && has(&["v"]) {
             raise("file");
-        } else if has(&["win", "meta", "super"]) && has(&["r"]) {
-            raise("send"); // Run dialog
-        } else if has(&["ctrl", "control"]) && has(&["alt"]) && has(&["t"]) {
-            raise("send"); // terminal
         }
     }
     if kind == "type" {
@@ -419,6 +428,7 @@ pub fn validate(
 /// Does this foreground window satisfy the grant? Bound grants match on
 /// process identity; unbound grants may bind only to a window whose
 /// process or title names the granted app. Our own window never counts.
+#[cfg(any(windows, test))]
 pub fn foreground_matches(
     grant: &Grant,
     fg_process: &str,
@@ -510,6 +520,7 @@ pub fn point_in_rect(x: f64, y: f64, rect: (i32, i32, i32, i32)) -> bool {
         && px < rect.2 as i64 && py < rect.3 as i64
 }
 
+#[cfg(any(windows, test))]
 pub fn point_in_virtual_screen(x: f64, y: f64, vx: i32, vy: i32, vw: i32, vh: i32) -> bool {
     if !x.is_finite() || !y.is_finite() || vw <= 0 || vh <= 0 {
         return false;
@@ -667,7 +678,7 @@ mod native {
     /// the caller before any SendInput.
     pub fn guard_foreground(
         grant: &Grant,
-    ) -> Result<(String, Option<(String, String)>, Option<(i32, i32, i32, i32)>), String> {
+    ) -> Result<GuardedForeground, String> {
         let fg = foreground();
         let bind = foreground_matches(grant, &fg.process, &fg.title, &own_process())?;
         let prefix = format!(
@@ -928,10 +939,10 @@ mod native {
                     .is_some_and(|m| !m.is_empty());
                 let synthetic = now_ms() < SYNTHETIC_UNTIL_MS.load(Ordering::SeqCst);
                 let mut user_input = false;
-                for vk in 0x01..=0xFEusize {
+                for (vk, prev) in prev_down.iter_mut().enumerate().take(0xFF).skip(1) {
                     let down = unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0;
-                    let edge = down && !prev_down[vk];
-                    prev_down[vk] = down;
+                    let edge = down && !*prev;
+                    *prev = down;
                     if !edge || !has_grants {
                         continue;
                     }
@@ -980,11 +991,9 @@ mod native {
     pub struct Foreground {
         pub process: String,
         pub title: String,
-        /// GetWindowRect of the window, (left, top, right, bottom).
-        pub rect: Option<(i32, i32, i32, i32)>,
     }
     pub fn foreground() -> Foreground {
-        Foreground { process: String::new(), title: String::new(), rect: None }
+        Foreground { process: String::new(), title: String::new() }
     }
     pub fn cursor() -> Option<(f64, f64)> {
         None
@@ -994,7 +1003,7 @@ mod native {
     }
     pub fn guard_foreground(
         _grant: &Grant,
-    ) -> Result<(String, Option<(String, String)>, Option<(i32, i32, i32, i32)>), String> {
+    ) -> Result<GuardedForeground, String> {
         unavailable()
     }
     pub fn click(_x: f64, _y: f64, _b: &str, _d: bool) -> Result<String, String> {
@@ -1425,7 +1434,6 @@ mod tests {
         assert!(!generation_matches(Some(&g), 0)); // legacy/uncertain
     }
 
-    #[test]
     #[test]
     fn granted_window_rect_bounds_verified() {
         let rect = (100, 50, 900, 650);

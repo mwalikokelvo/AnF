@@ -166,30 +166,52 @@ fn image_message(question: &str, jpeg_b64: &str) -> Value {
     json!({"role":"user","content":[{"type":"file","name":"screen.jpg","mime":"image/jpeg","data":jpeg_b64},{"type":"text","text":question}]})
 }
 
+/// Formats read locally whose selected excerpts (or audio
+/// metadata/chapters) travel to a cloud provider after consent.
+/// PDF and images travel whole; small text/code travels whole.
+pub(crate) fn excerpt_format(ext: &str) -> bool {
+    matches!(
+        ext,
+        "epub" | "docx" | "odt" | "mobi" | "azw3" | "azw" | "prc" | "rtf" | "fb2"
+            | "txt" | "md" | "markdown" | "html" | "htm" | "anfhtml" | "cbz"
+            | "djvu" | "zip" | "m4b" | "mp3" | "m4a" | "ogg" | "opus" | "wav" | "flac"
+    )
+}
+
 fn user_parts(query: &str, context: Option<&ChatContext>) -> Result<Vec<Value>, String> {
     let mut parts = Vec::new();
     match context {
         Some(ChatContext::File { name, path }) => {
-            let meta = std::fs::metadata(path).map_err(|_| "The attached file cannot be read. Drop it again.".to_string())?;
-            if !meta.is_file() || meta.len() > MAX_FILE { return Err("Chat attachments must be files under 12 MB.".into()); }
-            let ext = std::path::Path::new(path).extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            let meta = std::fs::metadata(path)
+                .map_err(|_| "The attached file cannot be read. Drop it again.".to_string())?;
+            let ext = std::path::Path::new(path).extension()
+                .and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            // Excerpt formats never travel whole, at any size the reader
+            // accepts (50 MB documents, 200 MB audio metadata).
+            if excerpt_format(&ext) || (ext == "pdf" && meta.len() > MAX_FILE) {
+                if !meta.is_file() || meta.len() > 200 * 1024 * 1024 {
+                    return Err("Chat attachments must be files under 200 MB.".into());
+                }
+                let source = crate::workspace::read_file(path)?;
+                let excerpts = crate::workspace::excerpts(&source.text, query);
+                parts.push(json!({"type":"text","text":format!("File: {name}\nSelected document excerpts (not the whole book):\n{excerpts}")}));
+                parts.push(json!({"type":"text","text":query}));
+                return Ok(parts);
+            }
+            if !meta.is_file() || meta.len() > MAX_FILE {
+                return Err("Chat attachments must be files under 12 MB.".into());
+            }
             let mime = match ext.as_str() {
-                "pdf" => Some("application/pdf"), "png" => Some("image/png"), "jpg" | "jpeg" => Some("image/jpeg"),
+                "pdf" => Some("application/pdf"), "png" => Some("image/png"),
+                "jpg" | "jpeg" => Some("image/jpeg"),
                 "webp" => Some("image/webp"), "gif" => Some("image/gif"), _ => None,
             };
             if let Some(mime) = mime {
                 let bytes = std::fs::read(path).map_err(|_| "Could not read attachment.".to_string())?;
                 parts.push(json!({"type":"file", "name":name, "mime":mime,"data":claude::base64_for(&bytes)}));
             } else {
-                if matches!(ext.as_str(), "epub" | "docx") {
-                    let source=crate::workspace::read_file(path)?;
-                    let excerpts=crate::workspace::excerpts(&source.text,query);
-                    parts.push(json!({"type":"text","text":format!("File: {name}\nSelected document excerpts (not the whole book):\n{excerpts}")}));
-                    parts.push(json!({"type":"text","text":query}));
-                    return Ok(parts);
-                }
                 if meta.len() > 200_000 { return Err("Text attachments must be under 200 KB.".into()); }
-                let text = std::fs::read_to_string(path).map_err(|_| "This attachment is not supported. Use a PDF, image, or UTF-8 text file.".to_string())?;
+                let text = std::fs::read_to_string(path).map_err(|_| "This attachment is not supported. Use a book, document, archive, audio, image or text file.".to_string())?;
                 parts.push(json!({"type":"text","text":format!("File: {name}\nFile contents:\n{text}")}));
             }
         }
@@ -335,5 +357,30 @@ mod tests {
         assert!(can_fallback("Claude API 400: prompt is too long"));
         assert!(!can_fallback("Claude declined this one."));
         assert!(!can_fallback("Gemini did not complete this reply (SAFETY)."));
+    }
+
+    #[test]
+    fn every_document_format_travels_as_excerpts_not_whole() {
+        for ext in ["epub", "docx", "odt", "mobi", "azw3", "azw", "prc", "rtf",
+            "fb2", "txt", "md", "markdown", "html", "htm", "anfhtml", "cbz",
+            "djvu", "zip", "m4b", "mp3", "m4a", "ogg", "opus", "wav", "flac"] {
+            assert!(super::excerpt_format(ext), "{ext}");
+        }
+        for ext in ["pdf", "png", "jpg", "jpeg", "webp", "csv", "json", "rs"] {
+            assert!(!super::excerpt_format(ext), "{ext}");
+        }
+        // A Markdown attachment is read locally; only excerpts travel.
+        let dir = std::env::temp_dir().join("anf-excerpt-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notes.md");
+        std::fs::write(&path, "# Chapter One\nExcerpt body about café.").unwrap();
+        let parts = super::user_parts("café", Some(&ChatContext::File {
+            name: "notes.md".into(),
+            path: path.to_string_lossy().into(),
+        })).unwrap();
+        let text = parts[0]["text"].as_str().unwrap();
+        assert!(text.contains("Selected document excerpts"), "{text}");
+        assert!(text.contains("café"), "{text}");
+        std::fs::remove_file(path).unwrap();
     }
 }
