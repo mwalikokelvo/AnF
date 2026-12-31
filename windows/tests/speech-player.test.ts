@@ -34,6 +34,7 @@ class FakeEl {
   append(...items: (FakeEl | FakeNode)[]) { this.children.push(...items); }
   setAttribute(k: string, v: string) { this.attributes[k] = v; }
   addEventListener(type: string, fn: (e: any) => void) { (this.listeners[type] ??= []).push(fn); }
+  click() { for (const fn of this.listeners.click ?? []) fn({ preventDefault() {} }); }
 }
 
 class FakeUtterance {
@@ -194,6 +195,17 @@ describe('reader speech players', () => {
       registerNeuralSpeechProvider(null);
       setNeuralSpeechEnabled(false);
     }
+  });
+
+  it('workspace player: a failed voice preview is surfaced, not silent', async () => {
+    fire = (u) => { queueMicrotask(() => u.onerror?.()); };
+    const player = createWorkspacePlayer({ watchdogMs: 1000 });
+    const root = player.root as any;
+    const info = root.children[0] as FakeEl;
+    const preview = root.children[9] as any;
+    preview.click();
+    await sleep(50);
+    assert.equal(info.textContent, 'Voice unavailable. Check installed speech data.');
   });
 
   it('audio player: a voice that never starts reports instead of sticking on Pause', async () => {

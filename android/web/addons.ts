@@ -16,4 +16,4 @@ const call:Call=async<T>(command:string,args:Record<string,unknown>={})=>{
  const text=await send(command,args);
  return (command==='addons_registry'||command==='addons_list'?JSON.parse(text):text) as T;
 };
-export const {applyTheme,clearTheme,restoreTheme,marketplacePanel}=createMarketplace(call);
+export const {applyTheme,clearTheme,restoreTheme,applyFont,clearFont,restoreFont,marketplacePanel}=createMarketplace(call);

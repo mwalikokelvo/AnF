@@ -44,6 +44,8 @@ concurrency:
 jobs:
   gates:
     runs-on: ubuntu-latest
+    # Normal run is ~2 min; a hang must fail in 30, never burn the 6h cap.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: windows

@@ -54,6 +54,39 @@ jobs:
           cache: npm
           cache-dependency-path: windows/package-lock.json
 
+      # shell: bash on both gate steps: under the Windows default
+      # (PowerShell) a scanner exit 1 is masked by the following
+      # successful `node --test`, so the step would pass despite
+      # violations. Bash fails the step on the first non-zero exit.
+      - name: Thumb-test gate (48px hit areas, 44 labelled floor)
+        shell: bash
+        run: |
+          node scripts/check-thumb-targets.mjs
+          node --test scripts/check-thumb-targets.test.mjs
+
+      - name: Correction-to-check banned patterns
+        shell: bash
+        run: |
+          node scripts/check-correction-bans.mjs
+          node --test scripts/check-correction-bans.test.mjs
+
+      # Cheap lint first (above); proof pack only on the core journey.
+      # Surface change without a fresh manifest/artifact or explicit
+      # waiver fails: a checkbox alone is not proof.
+      - name: Proof-pack gate + workaround ratchet
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node --test scripts/check-proof-pack.test.mjs scripts/audit-workaround-comments.test.mjs scripts/verification-budget.test.mjs
+          node scripts/audit-workaround-comments.mjs --strict
+          if [ -n "$BASE_SHA" ]; then
+            git diff --name-only "$BASE_SHA"...HEAD > "$RUNNER_TEMP/changed.txt"
+          else
+            git diff --name-only HEAD~1...HEAD > "$RUNNER_TEMP/changed.txt" || echo "" > "$RUNNER_TEMP/changed.txt"
+          fi
+          node scripts/check-proof-pack.mjs --changed "$RUNNER_TEMP/changed.txt"
+
       - name: npm ci + Vite build (Tauri app)
         run: |
           npm ci --no-audit --no-fund

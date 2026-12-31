@@ -164,7 +164,9 @@ export function createOpdsPanel(opts: OpdsPanelOptions) {
     role: 'feed',
     ariaLabel: 'Catalog book results',
     renderItem: (book) => {
-      const open = h('button', { type: 'button', text: 'Open link' });
+      const downloadable = !!book.acquisitionUrl && (isEpubAcquisition(book, book.acquisitionUrl) || isPdfAcquisition(book, book.acquisitionUrl));
+      const open = h('button', { type: 'button',
+        text: downloadable ? 'Download book in AnF' : 'Open link (manual, in browser)' });
       open.disabled = !book.acquisitionUrl;
       open.addEventListener('click', () => void openAcquisition(book));
       return h('article', { class: 'source', style: 'margin-bottom: 8px;' },
@@ -255,18 +257,27 @@ export function createOpdsPanel(opts: OpdsPanelOptions) {
       return;
     }
     if (opts.importBytes && shouldDownloadBookViaSafeFetch(book, url, hasSafeFetch())) {
-      const blob = await safeFetchDocument(url, acquisitionMime(book, url));
-      await opts.importBytes(suggestAcquisitionFileName(book, url), await blob.arrayBuffer());
-      opts.notify('Book added as a document source.');
+      // One tap downloads inside AnF (Dec 28, 2026) and adds the book as a
+      // source; a failure says so and the same button retries.
+      opts.notify(`Downloading ${book.title || 'book'} in AnF…`);
+      try {
+        const blob = await safeFetchDocument(url, acquisitionMime(book, url));
+        await opts.importBytes(suggestAcquisitionFileName(book, url), await blob.arrayBuffer());
+        opts.notify('Book downloaded in AnF and added as a document source.');
+      } catch (err) {
+        opts.notify(`Download failed: ${String(err).replace(/^Error: /, '')} Tap Download book in AnF to try again.`);
+      }
       return;
     }
-    if (isEpub(book, url)) {
+    if (isEpub(book, url) || isPdfAcquisition(book, url)) {
+      // No in-app document download in this build: say so plainly instead of
+      // pretending the browser trip is the download.
       await opts.openUrl(url);
-      opts.notify('EPUB link opened in your browser. Download the file from there, then add it as a document in this section.');
+      opts.notify('This build cannot download books in-app, so the link opened in your browser (manual step). Download the file there, then add it as a document in this section.');
       return;
     }
     await opts.openUrl(url);
-    opts.notify('Link opened in your browser.');
+    opts.notify('Link opened in your browser (manual step — this format is not downloaded in AnF).');
   }
 
   async function browseCatalog(url: string) {
@@ -318,7 +329,7 @@ export function createOpdsPanel(opts: OpdsPanelOptions) {
 
   const root = h('details', { class: 'opds-panel' },
     h('summary', { text: 'OPDS catalogs' }),
-    h('p', { class: 'hint', text: 'Subscribe to public OPDS catalogs, browse titles, and open acquisition links. Catalog requests leave this device when allowed below.' }),
+    h('p', { class: 'hint', text: 'Subscribe to public OPDS catalogs and browse titles. EPUB/PDF books download inside AnF with one tap and are added as document sources; other formats are labelled manual browser steps. Catalog requests leave this device when allowed below.' }),
     h('label', { class: 'check-row' }, allowBox, ' Allow catalog requests'),
     allowHint,
     h('div', { class: 'row' }, catalogInput, addCatalog),

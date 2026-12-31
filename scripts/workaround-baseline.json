@@ -1,0 +1,7 @@
+{
+  "total": 1,
+  "byPattern": {
+    "todo-fixme": 1
+  },
+  "note": "1 known false positive: shared/domain/self-improvement.mjs discusses TODO lists as data. Ratchet: growth fails; lowering needs independent review."
+}
