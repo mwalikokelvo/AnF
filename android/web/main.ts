@@ -58,6 +58,9 @@ const repository=createRepository(dbReady);
 function fresh():Project{return{id:crypto.randomUUID(),name:'New conversation',draft:'',prompt:'',notes:[],sources:[],updated:Date.now()};}
 let lastSaved:string|undefined;
 let project=fresh(),saveTimer:ReturnType<typeof setTimeout>|undefined,saveQueue=Promise.resolve(),active='home',busy=false;
+let pairingGeneration=0,voiceGeneration=0,viewGeneration=0;
+class PairingChanged extends Error {}
+function requirePairing(generation:number){if(generation!==pairingGeneration)throw new PairingChanged('Pairing changed');}
 const title=h('input',{'aria-label':'Conversation title',class:'title-input',maxlength:160,value:project.name});
 const prompt=h('textarea',{'aria-label':'Your question',maxlength:100000,placeholder:'What would you like to explore?'});
 const draft=h('textarea',{'aria-label':'Your writing',maxlength:200000,placeholder:'Start writing here…'});
@@ -69,7 +72,8 @@ const search=h('input',{type:'search',placeholder:'Find a conversation…','aria
 const drawer=h('aside',{class:'drawer',hidden:true,'aria-label':'Conversation history'});
 const panels=new Map<string,HTMLElement>(),nav=h('nav',{'aria-label':'Workspace sections',class:'bottom-nav'}),host=h('main');
 const button=(label:string,action:()=>void,cls='')=>h('button',{text:label,type:'button',class:cls,onclick:action});
-const run=async(fn:()=>Promise<void>,keepBrainStop=false)=>{if(busy)return;busy=true;editor.setReadOnly(true);const controls=Array.from(root.querySelectorAll<HTMLInputElement>('button,input,textarea,select')).filter(el=>el.dataset.keepEnabled!=='1'||(el===brainStopBtn&&!keepBrainStop)).map(el=>({el,disabled:el.disabled}));controls.forEach(({el})=>el.disabled=true);root.setAttribute('aria-busy','true');try{await fn();}catch(e){notify(String(e).replace(/^Error: /,''));}finally{busy=false;editor.setReadOnly(false);controls.forEach(({el,disabled})=>el.disabled=disabled);root.setAttribute('aria-busy','false');}};
+const pairingAccess=new WeakSet<HTMLElement>();
+const run=async(fn:()=>Promise<void>,keepBrainStop=false,allowPairingChange=false)=>{if(busy)return;busy=true;editor.setReadOnly(true);const controls=Array.from(root.querySelectorAll<HTMLInputElement>('button,input,textarea,select')).filter(el=>(el.dataset.keepEnabled!=='1'||(el===brainStopBtn&&!keepBrainStop))&&(!allowPairingChange||!pairingAccess.has(el))).map(el=>({el,disabled:el.disabled}));controls.forEach(({el})=>el.disabled=true);root.setAttribute('aria-busy','true');try{await fn();}catch(e){if(!(e instanceof PairingChanged))notify(String(e).replace(/^Error: /,''));}finally{busy=false;editor.setReadOnly(false);controls.forEach(({el,disabled})=>el.disabled=disabled);root.setAttribute('aria-busy','false');}};
 const editor=createWritingEditor(draft,()=>autosave(),notify);
 function collect(){project.name=title.value.trim()||'New conversation';project.prompt=prompt.value;project.draft=draft.value;project.pendingReply=reply.value;project.responseLength=responseLength.value;project.replyPlacement=replyPlacement.value;return structuredClone(project);}
 async function save(){if(saveTimer)clearTimeout(saveTimer);const snapshot=collect();const key=signature(snapshot);saveQueue=saveQueue.catch(()=>{}).then(async()=>{if(lastSaved===key)return;snapshot.updated=Date.now();await repository.put([snapshot]);lastSaved=key;if(project.id===snapshot.id)project.updated=snapshot.updated;});try{await saveQueue;}catch(e){saveAlert.failed(e);throw e;}saveAlert.saved();notify('Saved on this device.');}
@@ -90,8 +94,8 @@ const modeLabels={read:'Reader',ask:'Assistant',listen:'Music'} as const;
 let workspaceMode:'read'|'ask'|'listen'='read';
 const modeRail=h('div',{class:'mode-rail',role:'tablist','aria-label':'Workspace modes'});
 function paintModes(){for(const b of modeRail.querySelectorAll('button'))b.setAttribute('aria-selected',b.getAttribute('data-mode')===workspaceMode?'true':'false');for(const b of nav.querySelectorAll('button')){const group=b.getAttribute('data-mode');b.hidden=group!=='keep'&&group!==workspaceMode;}}
-function show(id:string){const leavingHome=active==='home'&&id!=='home';if(active==='audio'&&id!=='audio')audioStudio.clearLectureCard();const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
-function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';nav.append(b);paintModes();}
+function show(id:string){const leavingHome=active==='home'&&id!=='home';if(active==='audio'&&id!=='audio')audioStudio.clearLectureCard();const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');if(active!==id)viewGeneration++;active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
+function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';if(id==='settings')pairingAccess.add(b);nav.append(b);paintModes();}
 for(const id of ['read','ask','listen'] as const){const tab=h('button',{type:'button',role:'tab',text:modeLabels[id],'data-mode':id,'aria-selected':id==='read'?'true':'false'});tab.addEventListener('click',()=>show(id==='read'?'documents':id==='ask'?'chat':'music'));modeRail.append(tab);}
 const documentMedia=h('div',{'aria-label':'Document preview or audio player'});
 let documentMediaUrl='';
@@ -233,6 +237,7 @@ function routeVoiceQuestion(query:string){
       : todayLine(sprint)+' Open Home for the lesson, practice, and journal question.';
     deskReplyState(line,false,false);return;
   }
+  const request=++voiceGeneration;
   const status=brainStatus();const ready=brainAskModel(status);
   if(ready&&status?.state==='none'){
     deskCompanion.setState('thinking',ready.verified?'Thinking on this phone (offline)…':'Checking model SHA-256 on this phone before answering…');
@@ -243,11 +248,14 @@ function routeVoiceQuestion(query:string){
     return;
   }
   if(brainCanUsePcFallback(status)&&pairing.value.trim()){
+    const generation=pairingGeneration,view=viewGeneration,owner=project;
+    const current=()=>request===voiceGeneration&&generation===pairingGeneration&&view===viewGeneration&&owner===project;
+
     deskCompanion.setState('thinking','Asking your PC…');
     notify('No phone model downloaded, so asking your PC: ' + query);
     linkCall<{text:string;notice:string}>('/v1/ask',{query,history:[],sources:[],memory:'',model:'fast',longResponse:false})
-      .then((result)=>{const reply=(result.text||'').trim();if(!reply)throw Error('Your PC sent an empty reply.');const outcome=speakSentence(reply.slice(0,1800));deskReplyState(reply,outcome.spoken,outcome.refused);})
-      .catch((e)=>{prompt.value=query;show('chat');autosave();notify('PC brain did not answer (' + String(e).replace(/^Error: /,'') + '). Your question is ready in Chat — download the phone model there for offline answers, or copy it to a browser AI.');});
+      .then((result)=>{if(!current())return;const reply=(result.text||'').trim();if(!reply)throw Error('Your PC sent an empty reply.');const outcome=speakSentence(reply.slice(0,1800));deskReplyState(reply,outcome.spoken,outcome.refused);})
+      .catch((e)=>{if(!current()||e instanceof PairingChanged)return;prompt.value=query;show('chat');autosave();notify('PC brain did not answer (' + String(e).replace(/^Error: /,'') + '). Your question is ready in Chat — download the phone model there for offline answers, or copy it to a browser AI.');});
   }else{
     prompt.value=query;show('chat');autosave();refreshBrainPanel();
     const size=status?.models[0]?.sizeLabel||'2.49 GB';
@@ -378,68 +386,99 @@ const askPhone=button('Ask phone brain (offline)',()=>void run(async()=>{
 },true),'primary');
 refreshBrainPanel();
 const askPC=button('Ask my Windows PC',()=>void run(async()=>{
+  const generation=pairingGeneration,owner=project;
   const query=prompt.value.trim();if(!query||needsClarification(query))throw Error('Describe the task, audience or purpose first.');
   if(!pairing.value.trim())throw Error('Connect to Windows in Settings first.');
   if(new TextEncoder().encode(query).length>10000)throw Error('The local model accepts questions up to 10,000 bytes. Attach longer background material as a document.');
   if(project.notes.length>998)throw Error('Export this conversation and start a new one before adding more messages.');
-  await save();notify('Your PC is thinking locally. Long replies can take several minutes; keep both apps open.');
+  await save();requirePairing(generation);if(owner!==project)throw new PairingChanged('Conversation changed');notify('Your PC is thinking locally. Long replies can take several minutes; keep both apps open.');
   const recent=project.notes.slice(-10).map(n=>({role:n.role==='You'?'user':'assistant',content:[{text:Array.from(n.text).slice(-1000).join('')}]}));
   const result=await linkCall<{text:string;notice:string}>('/v1/ask',{query,history:contextScope.value==='none'?[]:recent,sources:!syncDocuments.checked||contextScope.value==='none'?[]:contextScope.value==='draft'?[{name:title.value||'Active draft',text:draft.value,pages:[],path:null}]:(contextScope.value==='document'?project.sources.slice(0,1):project.sources).map(s=>({...s,pages:s.pages||[],path:null})),memory:utf8Prefix(project.sync?.memory||'',12000),model:project.sync?.model==='balanced'?'balanced':'fast',longResponse:responseLength.value==='long'});
+  requirePairing(generation);if(owner!==project)throw new PairingChanged('Conversation changed');
   if(!result.text||new TextEncoder().encode(result.text).length>200000)throw Error('Reply could not be saved because it exceeds the conversation limit.');
   project.notes.push({role:'You',text:query},{role:'PC offline AI',text:result.text});
-  const merged=mergeReply(draft.value,result.text,replyPlacement.value);draft.value=merged.draft;renderNotes();editor.refresh(project.id);await save();notify(result.notice+(merged.full?' Reply saved in History; writing is full.':''));
-}));
+  const merged=mergeReply(draft.value,result.text,replyPlacement.value);draft.value=merged.draft;renderNotes();editor.refresh(project.id);await save();requirePairing(generation);notify(result.notice+(merged.full?' Reply saved in History; writing is full.':''));
+},false,true));
 section('chat','Chat',workflowButtons(()=>({sources:project.sources,draft:draft.value}),(text,scope)=>{if(scope==='none'&&!syncDocuments.checked)throw Error('Enable document-text sharing in Settings before preparing highlights for your paired PC.');prompt.value=text;contextScope.value=scope;documentReview.replaceChildren();autosave();},notify,()=>!busy),h('h1',{text:'Chat'}),h('article',{class:'callout'},h('p',{text:'Ask the phone brain for a fully offline reply once its model is downloaded below, ask your paired Windows PC, or copy a question to a browser AI and paste the reply back.'})),h('p',{class:'muted',text:'These buttons open your existing browser accounts. AnF does not read their replies or bypass their limits. Nothing from your documents is sent automatically.'}),followupHost,contextScope,prompt,responseLength,brainPanel,h('article',{class:'callout'},askPhone,h('label',{},brainSpeak,' Read the reply aloud sentence by sentence'),brainStream,h('p',{class:'muted',text:'Runs the selected downloaded model on this phone. The model itself remembers nothing between answers: each ask re-sends only the last few messages of this conversation (up to 6, documents and draft are not included), so older context is forgotten. Your question stays on the device; nothing is sent anywhere.'})),h('article',{class:'callout'},askPC,h('p',{class:'muted',text:'Uses the offline model saved for this conversation on your PC. The default is Fast. Questions and recent chat go to that PC; document text is included only when enabled in Android Settings. Windows stays awake while answering.'})),h('div',{class:'row'},button('Save question',()=>void run(async()=>{if(!prompt.value.trim())return;if(needsClarification(prompt.value)){notify('What would you like: a summary, explanation, comparison, or draft? Add the audience or purpose.');return;}if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'You',text:prompt.value});if(project.name==='New conversation')title.value=prompt.value.slice(0,60);renderNotes();await save();})),button('Copy question',()=>{if(native)native.copy(browserQuestion());else void navigator.clipboard.writeText(browserQuestion()).then(()=>notify('Question copied.')).catch(()=>notify('Clipboard is unavailable. Select and copy the question manually.'));})),button('Continue to next part',()=>{replyPlacement.value='append';prompt.value='Continue with the next part, picking up from your previous answer without repeating it.';autosave();notify('Choose Ask phone brain (offline), Ask my Windows PC, or copy this question into the same browser conversation. The next reply will append to your writing.');}),h('div',{class:'providers'},...['chatgpt','gemini','claude','notebooklm'].map(id=>button(({chatgpt:'ChatGPT',gemini:'Gemini',claude:'Claude',notebooklm:'NotebookLM'} as Record<string,string>)[id],()=>{if(native)native.openProvider(id);else notify('Browser account links open from the Android app.');}))),h('article',{class:'callout'},h('h2',{text:'Ask about your documents'}),h('p',{class:'muted',text:'Review a small selection of matching excerpts before copying them. Full documents are never sent automatically.'}),chosenProvider,reviewQuestion,documentReview),notes,reply,replyPlacement,button('Save pasted reply',()=>void run(async()=>{if(!reply.value.trim())return;if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'Browser reply',text:reply.value});const merged=mergeReply(draft.value,reply.value,replyPlacement.value);draft.value=merged.draft;editor.refresh(project.id);reply.value='';renderNotes();await save();if(merged.full)notify('Reply saved in history. Writing is full; export it or start a new conversation.');})));
 const appearance=h('select',{'aria-label':'Appearance'},h('option',{value:'dark',text:'Dark'}),h('option',{value:'light',text:'Light'}),h('option',{value:'system',text:'Follow device'}));appearance.value=localStorage.getItem('appearance')||'system';document.documentElement.dataset.theme=appearance.value;appearance.addEventListener('change',()=>{document.documentElement.dataset.theme=appearance.value;localStorage.setItem('appearance',appearance.value);});
 void restoreTheme().then(()=>restoreFont()); // marketplace theme + font compose; font last
 const restore=h('input',{type:'file',accept:'.json,.anfpack','aria-label':'Restore a AnF backup'});
 restore.addEventListener('change',()=>void run(async()=>{try{const f=restore.files?.[0];if(!f)return;if(f.size>16_000_000)throw Error('Backup must be under 16 MB.');const text=await f.text();const parsed=JSON.parse(text);const value=parsed?.kind==='coucoupack'?await decryptPack(text,prompt('Passphrase for this backup')||''):parsed;const valid=restoreEitherHost(value,()=>crypto.randomUUID());await save();await repository.put(valid);notify(`Restored ${valid.length} conversations as new copies.`);}finally{restore.value='';}}));
 const pairing=h('textarea',{'aria-label':'Windows pairing code',placeholder:'Paste the code from Windows Settings → Connect Android over Wi-Fi',autocomplete:'off',spellcheck:false});
+pairingAccess.add(pairing);
 const connectionStatus=h('p',{class:'muted',role:'status',text:'Connection not checked. Your pairing code stays only in memory.'});
 const lastSync=h('p',{class:'muted'});
 function showLastSync(){let stamp='';try{stamp=localStorage.getItem('coucou-last-sync')||'';}catch{}const time=Number(stamp);lastSync.textContent=time&&Number.isFinite(time)?'Last completed sync on this device: '+new Date(time).toLocaleString():'No completed sync on this device yet.';}
-showLastSync();pairing.addEventListener('input',()=>{connectionStatus.textContent='Code changed. Check the connection before syncing.';deskCompanion.setConnected(false);});
+showLastSync();pairing.addEventListener('input',()=>{invalidatePairing();connectionStatus.textContent='Code changed. Check the connection before syncing.';});
 const syncDocuments=h('input',{type:'checkbox','aria-label':'Include document text when syncing'});
-let linkSequence=0;const linkPending=new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
-window.linkResult=(id,value,error)=>{const pending=linkPending.get(id);if(!pending)return;clearTimeout(pending.timer);linkPending.delete(id);try{if(error)throw Error(error);const result=JSON.parse(value);if(result.error)throw Error(result.error);connectionStatus.textContent='PC responded at '+new Date().toLocaleTimeString()+'.';deskCompanion.setConnected(true);pending.resolve(result.ok);}catch(e){connectionStatus.textContent='Connection needs attention. Check the message below.';deskCompanion.setConnected(false);pending.reject(e instanceof Error?e:Error(String(e)));}};
-function linkCall<T>(path:string,value:unknown):Promise<T>{return new Promise((resolve,reject)=>{if(!native){reject(Error('Install the Android app to connect to Windows.'));return;}const id=String(++linkSequence);const timer=setTimeout(()=>{linkPending.delete(id);connectionStatus.textContent='Connection timed out. Check Windows sharing and Wi-Fi.';deskCompanion.setConnected(false);reject(Error('Connection timed out. Keep Windows awake and sharing, then try Sync now again.'));},path==='/v1/ask'?940000:45000);linkPending.set(id,{resolve,reject,timer});native.linkRequest(id,pairing.value.trim(),path,JSON.stringify(value));});}
+let linkSequence=0;const linkPending=new Map<string,{generation:number;resolve:(v:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
+function invalidatePairing(){
+  pairingGeneration++;voiceGeneration++;
+  for(const pending of linkPending.values()){clearTimeout(pending.timer);pending.reject(new PairingChanged('Pairing changed'));}
+  linkPending.clear();
+  deskCompanion.dismissApproval();deskCompanion.setConnected(false);deskCompanion.setState('idle');
+}
+window.linkResult=(id,value,error)=>{
+  const pending=linkPending.get(id);if(!pending)return;clearTimeout(pending.timer);linkPending.delete(id);
+  if(pending.generation!==pairingGeneration){pending.reject(new PairingChanged('Pairing changed'));return;}
+  try{if(error)throw Error(error);const result=JSON.parse(value);if(result.error)throw Error(result.error);connectionStatus.textContent='PC responded at '+new Date().toLocaleTimeString()+'.';deskCompanion.setConnected(true);pending.resolve(result.ok);}
+  catch(e){connectionStatus.textContent='Connection needs attention. Check the message below.';deskCompanion.setConnected(false);pending.reject(e instanceof Error?e:Error(String(e)));}
+};
+function linkCall<T>(path:string,value:unknown):Promise<T>{return new Promise((resolve,reject)=>{
+  if(!native){reject(Error('Install the Android app to connect to Windows.'));return;}
+  const generation=pairingGeneration,id=String(++linkSequence);
+  const timer=setTimeout(()=>{
+    const pending=linkPending.get(id);if(!pending)return;linkPending.delete(id);
+    if(generation!==pairingGeneration){reject(new PairingChanged('Pairing changed'));return;}
+    connectionStatus.textContent='Connection timed out. Check Windows sharing and Wi-Fi.';deskCompanion.setConnected(false);reject(Error('Connection timed out. Keep Windows awake and sharing, then try Sync now again.'));
+  },path==='/v1/ask'?940000:45000);
+  linkPending.set(id,{generation,resolve,reject,timer});
+  try{native.linkRequest(id,pairing.value.trim(),path,JSON.stringify(value));}
+  catch(e){clearTimeout(timer);linkPending.delete(id);reject(e instanceof Error?e:Error(String(e)));}
+});}
 async function syncCompanionState():Promise<void>{
+  const generation=pairingGeneration;
   if(!pairing.value.trim()){deskCompanion.setConnected(false);return;}
   try{
     const res=await linkCall<{state:'off'|'idle'|'listening'|'thinking'|'speaking'|'alert';line?:string;level?:number;pendingApproval?:{id:string;action:string;summary:string}|null}>('/v1/kevo/state',{});
+    if(generation!==pairingGeneration)return;
     deskCompanion.setConnected(true);
     if(res?.state)deskCompanion.setState(res.state,res.line);
     if(typeof res?.level==='number')deskCompanion.setLevel(res.level);
     if(res?.pendingApproval)deskCompanion.showApprovalRequest(res.pendingApproval);
     else deskCompanion.dismissApproval();
-  }catch{deskCompanion.setConnected(false);}
+  }catch{if(generation===pairingGeneration)deskCompanion.setConnected(false);}
 }
 async function putProjects(items:Project[]){await repository.put(items);}
 async function syncNow(){
-  await save();const documents=syncDocuments.checked;const currentId=project.id;let count=0,conflicts=0;
-  const list=await projectSummaries();if(list.length>200)throw Error('Sync supports up to 200 conversations. Export older work first.');
+  const generation=pairingGeneration;
+  await save();requirePairing(generation);const documents=syncDocuments.checked;const currentId=project.id;let count=0,conflicts=0;
+  const list=await projectSummaries();requirePairing(generation);if(list.length>200)throw Error('Sync supports up to 200 conversations. Export older work first.');
   // Confirm the host before assigning persistent identities. Each identity is saved before sending.
-  const capabilities=await linkCall<{features?:string[]}>('/v1/list',{});if(documents&&!capabilities.features?.includes('reading-v1'))throw Error('Update Windows to 0.1.14 or later before syncing documents and reading notes. Chat-only sync is still available.');const seen=new Set<string>();let local=list;const skipped:string[]=[];
+  const capabilities=await linkCall<{features?:string[]}>('/v1/list',{});requirePairing(generation);if(documents&&!capabilities.features?.includes('reading-v1'))throw Error('Update Windows to 0.1.14 or later before syncing documents and reading notes. Chat-only sync is still available.');const seen=new Set<string>();let local=list;const skipped:string[]=[];
   try{
     for(const entry of list){
-      const original=await getProject(entry.id);if(!original)throw Error('A conversation could not be opened. Retry the sync.');
+      const original=await getProject(entry.id);requirePairing(generation);if(!original)throw Error('A conversation could not be opened. Retry the sync.');
       connectionStatus.textContent='Syncing '+(count+1)+' of '+list.length+' saved Android conversations…';notify('Syncing '+original.name+'…');
-      if(!original.sync){original.sync={id:newSyncId(),title:'My document',memory:'',model:'fast'};await putProjects([original]);}
+      if(!original.sync){original.sync={id:newSyncId(),title:'My document',memory:'',model:'fast'};await putProjects([original]);requirePairing(generation);}
       let result:Snapshot&{conflict:boolean;other:Snapshot|null};
       try{result=await linkCall<Snapshot&{conflict:boolean;other:Snapshot|null}>('/v1/sync',{readerVersion:1,documents,project:toWire(original,documents),base:original.sync[documents?'documents':'chat']});}
-      catch(e){if(syncFailureKind(e)==='skip'){skipped.push(original.name);continue;}throw e;}
-      const received=fromWire(result,original,documents,()=>crypto.randomUUID());const changes=[received];
+      catch(e){requirePairing(generation);if(syncFailureKind(e)==='skip'){skipped.push(original.name);continue;}throw e;}
+      requirePairing(generation);const received=fromWire(result,original,documents,()=>crypto.randomUUID());const changes=[received];
       local=local.filter(p=>p.id!==received.id);local.push(summary(received));seen.add(received.sync!.id);
-      if(result.other){const found=local.find(p=>p.syncId===result.other!.project.id);const previous=found?await getProject(found.id):undefined;const other=fromWire(result.other,previous,documents,()=>crypto.randomUUID());changes.push(other);local=local.filter(p=>p.id!==other.id);local.push(summary(other));seen.add(other.sync!.id);}
-      await putProjects(changes);count++;if(result.conflict)conflicts++;
+      if(result.other){const found=local.find(p=>p.syncId===result.other!.project.id);const previous=found?await getProject(found.id):undefined;requirePairing(generation);const other=fromWire(result.other,previous,documents,()=>crypto.randomUUID());changes.push(other);local=local.filter(p=>p.id!==other.id);local.push(summary(other));seen.add(other.sync!.id);}
+      await putProjects(changes);requirePairing(generation);count++;if(result.conflict)conflicts++;
     }
-    const remote=await linkCall<{entries:{id:string}[]}>('/v1/list',{});
-    for(const entry of remote.entries){if(seen.has(entry.id))continue;const incoming=await linkCall<Snapshot>('/v1/pull',{id:entry.id,documents});const found=local.find(p=>p.syncId===entry.id);const previous=found?await getProject(found.id):undefined;const received=fromWire(incoming,previous,documents,()=>crypto.randomUUID());await putProjects([received]);count++;}
-  }catch(e){connectionStatus.textContent='Sync stopped after '+count+' exchanges. Previously saved conversations are retained.';throw e;}finally{const latest=await getProject(currentId);if(latest){project=latest;load();}}
+    const remote=await linkCall<{entries:{id:string}[]}>('/v1/list',{});requirePairing(generation);
+    for(const entry of remote.entries){if(seen.has(entry.id))continue;const incoming=await linkCall<Snapshot>('/v1/pull',{id:entry.id,documents});requirePairing(generation);const found=local.find(p=>p.syncId===entry.id);const previous=found?await getProject(found.id):undefined;requirePairing(generation);const received=fromWire(incoming,previous,documents,()=>crypto.randomUUID());await putProjects([received]);requirePairing(generation);count++;}
+  }catch(e){if(generation===pairingGeneration)connectionStatus.textContent='Sync stopped after '+count+' exchanges. Previously saved conversations are retained.';throw e;}finally{if(generation===pairingGeneration){const latest=await getProject(currentId);if(generation===pairingGeneration&&project.id===currentId&&latest){project=latest;load();}}}
+  requirePairing(generation);
   try{localStorage.setItem('coucou-last-sync',String(Date.now()));}catch{}showLastSync();connectionStatus.textContent='Sync completed. You can continue on either device.';
   notify('Synced '+count+' conversations. '+(conflicts?conflicts+' conflicting versions kept as separate copies.':'Saved conversations exchanged.')+(documents?' Document text included.':' Document text stayed on each device.')+(skipped.length?' Skipped on this phone until shortened: '+skipped.join(', ')+'.':''));
 }
-const connection=h('article',{class:'callout connection-card'},h('h2',{text:'Connect to Windows'}),h('p',{text:'On the same private Wi-Fi, start sharing in Windows Settings, then paste the pairing code below.'}),pairing,connectionStatus,button('Check connection',()=>void run(async()=>{if(!pairing.value.trim())throw Error('Paste the pairing code from Windows first.');const result=await linkCall<{entries:unknown[]}>('/v1/list',{});deskCompanion.setConnected(true);notify('Connected securely. '+result.entries.length+' saved Windows conversations available. Nothing has been synced yet.');})),lastSync,h('label',{},syncDocuments,' Include document text and reading notes'),h('p',{class:'muted',text:'Optional: exchange extracted document text, bookmarks and reading notes with your PC. Original files and API keys stay on their devices. Keep the pairing code private.'}),button('Sync now',()=>void run(syncNow),'primary'),button('Forget pairing code',()=>{pairing.value='';deskCompanion.setConnected(false);connectionStatus.textContent='Pairing code forgotten. Connection not checked.';notify('Pairing code removed from this device. Stop sharing on Windows to revoke access.');}),h('p',{class:'muted',text:'Press Sync now when switching devices. Windows must stay awake. Sharing stops when AnF exits; start it again for a new code. If both versions changed, both are kept in History. Export a backup for long-term safekeeping.'}));
+const forgetPairing=button('Forget pairing code',()=>{pairing.value='';invalidatePairing();connectionStatus.textContent='Pairing code forgotten. Connection not checked.';notify('Pairing code removed from this device. Stop sharing on Windows to revoke access.');});
+pairingAccess.add(forgetPairing);
+const connection=h('article',{class:'callout connection-card'},h('h2',{text:'Connect to Windows'}),h('p',{text:'On the same private Wi-Fi, start sharing in Windows Settings, then paste the pairing code below.'}),pairing,connectionStatus,button('Check connection',()=>void run(async()=>{const generation=pairingGeneration;if(!pairing.value.trim())throw Error('Paste the pairing code from Windows first.');const result=await linkCall<{entries:unknown[]}>('/v1/list',{});requirePairing(generation);deskCompanion.setConnected(true);notify('Connected securely. '+result.entries.length+' saved Windows conversations available. Nothing has been synced yet.');},false,true)),lastSync,h('label',{},syncDocuments,' Include document text and reading notes'),h('p',{class:'muted',text:'Optional: exchange extracted document text, bookmarks and reading notes with your PC. Original files and API keys stay on their devices. Keep the pairing code private.'}),button('Sync now',()=>void run(syncNow,false,true),'primary'),forgetPairing,h('p',{class:'muted',text:'Press Sync now when switching devices. Windows must stay awake. Sharing stops when AnF exits; start it again for a new code. If both versions changed, both are kept in History. Export a backup for long-term safekeeping.'}));
 const backups=backupTools({allowed:()=>!busy,collect:async every=>{await save();return{kind:'coucou-mobile-backup',version:1,projects:every?await all():[collect()]};},export:async text=>exportText('AnF-backup.anfpack',text,'application/octet-stream'),restore:async value=>{const valid=restoreEitherHost(value,()=>crypto.randomUUID());await save();await putProjects(valid);return valid.length;}});
 const vault=vaultPanel({platform:'android',allowed:()=>!busy,status:repository.status,enable:async()=>{let result:Awaited<ReturnType<typeof repository.enable>>|undefined;await run(async()=>{await save();result=await repository.enable();});if(!result)throw Error('Migration did not complete. See the workspace status.');return result;},key:()=>vaultCall<string>('recovery'),recover:key=>vaultCall<void>('recover',{key}),export:async text=>exportText('AnF-recovery.anfpack',text,'application/octet-stream')});
 let snapshotOwner='';

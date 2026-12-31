@@ -28,7 +28,7 @@ export const PILLARS: Pillar[] = [
     why: 'Answers without search: the whole encyclopedia, or a smaller tier, in one file that opens with no internet.',
     steps: ['Install a free offline reader (e.g. Kiwix).',
       'Pick the largest Wikipedia tier that fits your free space (planner below).',
-      'Add the small medical and survival packs — they cost almost nothing.',
+      'The estimate includes only the selected knowledge tier; any additional packs need their own storage budget.',
       'Open one article in airplane mode to prove it works.'],
     typicalGb: 6.5 },
   { id: 'ai', title: 'An AI that lives on the device',
@@ -83,7 +83,7 @@ export const KNOWLEDGE_TIERS: KnowledgeTier[] = [
 export const FIXED_KIT_GB = 0.81 + 1.5 + 0.2 + 0.016;
 
 export interface KitPlan {
-  freeGb: number;
+  freeGb: number | null;
   headroomGb: number;
   budgetGb: number;
   fixedKitGb: number;
@@ -99,15 +99,18 @@ export interface KitPlan {
  * 2 GB when there is room) so the device is not filled to the brim.
  */
 export function planKit(freeGb: number): KitPlan {
-  const free = Number.isFinite(freeGb) && freeGb > 0 ? freeGb : 0;
+  const free = Number.isFinite(freeGb) && freeGb >= 0 ? freeGb : null;
+  if (free === null) return { freeGb: null, headroomGb: 0, budgetGb: 0,
+    fixedKitGb: FIXED_KIT_GB, tier: null, totalGb: FIXED_KIT_GB, fits: false,
+    note: 'Enter your measured free space (GB) to size a plan.' };
   const headroomGb = free > 4 ? Math.max(2, free * 0.1) : free * 0.1;
   const budgetGb = Math.max(0, free - headroomGb - FIXED_KIT_GB);
   const tier = KNOWLEDGE_TIERS.find((t) => t.gb <= budgetGb) ?? null;
   const totalGb = FIXED_KIT_GB + (tier?.gb ?? 0);
   const fits = tier !== null;
   const note = fits
-    ? `Largest tier that fits with headroom kept. Pack sizes move between editions — re-check the listing before downloading.`
-    : `Not enough free space for even the smallest knowledge pack plus the fixed kit (${FIXED_KIT_GB.toFixed(2)} GB). Free space or use a larger device/drive.`;
+    ? `Largest tier that fits the estimated budget. Extra packs are not included; budget separately. Pack sizes move between editions — re-check the listing before downloading.`
+    : `Not enough free space for a complete kit with the target reserve (fixed kit alone: ${FIXED_KIT_GB.toFixed(2)} GB). Free space or use a larger device/drive.`;
   return { freeGb: free, headroomGb, budgetGb, fixedKitGb: FIXED_KIT_GB, tier, totalGb, fits, note };
 }
 
@@ -128,7 +131,7 @@ export function normalizeReadiness(raw: unknown): ReadinessState {
     if (status !== 'ready' && status !== 'missing' && status !== 'unknown') continue;
     out.pillars[p.id] = {
       status,
-      checkedAt: typeof checkedAt === 'string' ? checkedAt.slice(0, 10) : '',
+      checkedAt: typeof checkedAt === 'string' ? checkedAt : '',
     };
   }
   return out;
@@ -141,10 +144,21 @@ export interface ReadinessStore {
 }
 
 export function loadReadiness(store: ReadinessStore): ReadinessState {
-  try {
-    const raw = store.getItem(OFFLINE_STORAGE_KEY);
-    return raw ? normalizeReadiness(JSON.parse(raw)) : emptyReadiness();
-  } catch { return emptyReadiness(); }
+  const raw = store.getItem(OFFLINE_STORAGE_KEY);
+  if (raw === null) return emptyReadiness();
+  const parsed = JSON.parse(raw);
+  const record = (v: unknown): v is Record<string, unknown> =>
+    !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!record(parsed) || Object.keys(parsed).some(k => k !== 'pillars') || !record(parsed.pillars))
+    throw new Error('Invalid readiness checklist');
+  for (const [id, entry] of Object.entries(parsed.pillars)) {
+    if (!PILLARS.some(p => p.id === id) || !record(entry) ||
+        Object.keys(entry).some(k => k !== 'status' && k !== 'checkedAt') ||
+        (entry.status !== 'ready' && entry.status !== 'missing' && entry.status !== 'unknown') ||
+        typeof entry.checkedAt !== 'string')
+      throw new Error('Invalid readiness checklist entry');
+  }
+  return normalizeReadiness(parsed);
 }
 
 export function saveReadiness(store: ReadinessStore, state: ReadinessState): void {
@@ -152,11 +166,14 @@ export function saveReadiness(store: ReadinessStore, state: ReadinessState): voi
 }
 
 export function isStale(checkedAt: string, todayIso: string): boolean {
-  if (!checkedAt) return true;
-  const then = Date.parse(checkedAt);
-  const now = Date.parse(todayIso);
-  if (!Number.isFinite(then) || !Number.isFinite(now)) return true;
-  return (now - then) / 86400000 > STALE_AFTER_DAYS;
+  const date = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+    const millis = Date.parse(value);
+    return Number.isFinite(millis) && new Date(millis).toISOString().slice(0, 10) === value
+      ? millis : NaN;
+  };
+  const ageDays = (date(todayIso) - date(checkedAt)) / 86400000;
+  return !Number.isFinite(ageDays) || ageDays < 0 || ageDays > STALE_AFTER_DAYS;
 }
 
 export interface ReadinessSummary {
@@ -174,19 +191,27 @@ export function summarize(state: ReadinessState, todayIso: string): ReadinessSum
   for (const p of PILLARS) {
     const entry = state.pillars[p.id];
     if (entry?.status === 'ready') {
-      ready++;
       if (isStale(entry.checkedAt, todayIso)) stale.push(p.id);
+      else ready++;
     } else if (!next) {
       next = p;
     }
   }
   if (!next && stale.length) next = PILLARS.find((p) => p.id === stale[0]) ?? null;
   const headline = ready === PILLARS.length && !stale.length
-    ? 'All pillars ready and freshly checked. Re-check in airplane mode every few months.'
-    : `${ready}/${PILLARS.length} pillars ready` +
-      (stale.length ? ` · ${stale.length} check${stale.length === 1 ? '' : 's'} older than ${STALE_AFTER_DAYS} days` : '') +
+    ? 'All pillars marked ready with fresh self-reported checks. Re-check in airplane mode every few months.'
+    : `${ready}/${PILLARS.length} pillars ready (fresh self-reports)` +
+      (stale.length ? ` · ${stale.length} previous ready mark${stale.length === 1 ? ' needs' : 's need'} re-checking` : '') +
       (next ? ` · next: ${next.title}` : '');
   return { ready, total: PILLARS.length, stale, next, headline };
+}
+
+export function describeKitPlan(plan: KitPlan): string {
+  if (plan.freeGb === null) return plan.note;
+  if (!plan.tier) return `With ${plan.freeGb} GB entered, target reserve ${plan.headroomGb.toFixed(1)} GB. ${plan.note}`;
+  return `With ${plan.freeGb} GB entered: ${plan.tier.label} (${plan.tier.gb} GB) + fixed kit ` +
+    `${plan.fixedKitGb.toFixed(2)} GB = ${plan.totalGb.toFixed(2)} GB estimated total, ` +
+    `${plan.headroomGb.toFixed(1)} GB target reserve. ${plan.note}`;
 }
 
 export function renderKitText(state: ReadinessState, freeGb: number, todayIso: string): string {
@@ -196,18 +221,16 @@ export function renderKitText(state: ReadinessState, freeGb: number, todayIso: s
     'OFFLINE READINESS KIT',
     summary.headline,
     '',
-    `Free space entered: ${plan.freeGb} GB · headroom kept: ${plan.headroomGb.toFixed(1)} GB`,
-    `Fixed kit (on-device AI + maps + translate + mesh): ${plan.fixedKitGb.toFixed(2)} GB`,
-    plan.tier
-      ? `Recommended knowledge pack: ${plan.tier.label} — ${plan.tier.contents} (${plan.tier.gb} GB)`
-      : 'Recommended knowledge pack: none fits — free space first.',
-    `Total kit: ${plan.totalGb.toFixed(2)} GB. ${plan.note}`,
+    describeKitPlan(plan),
     '',
   ];
   for (const p of PILLARS) {
     const entry = state.pillars[p.id];
-    const mark = entry?.status === 'ready' ? '[x]' : '[ ]';
-    const checked = entry?.checkedAt ? ` (checked ${entry.checkedAt}${isStale(entry.checkedAt, todayIso) ? ', stale — re-check' : ''})` : '';
+    const fresh = entry?.status === 'ready' && !isStale(entry.checkedAt, todayIso);
+    const mark = fresh ? '[x]' : '[ ]';
+    const checked = entry?.status === 'ready'
+      ? fresh ? ` (self-reported check ${entry.checkedAt})` : ' (previous ready mark — re-check; date missing, invalid, future or stale)'
+      : '';
     lines.push(`${mark} ${p.title}${checked}`, `    ${p.why}`);
     for (const step of p.steps) lines.push(`    - ${step}`);
   }
@@ -238,10 +261,11 @@ export const LAN_SERVICES: LanService[] = [
   { id: 'knowledge', title: 'Offline Wikipedia (Kiwix)', role: 'The encyclopedia served to every phone and laptop on the house Wi-Fi.', port: 8081, minRamGb: 0.5 },
   { id: 'books', title: 'Books (Calibre-Web)', role: 'Your own and public-domain books, readable in any browser on the LAN.', port: 8083, minRamGb: 0.5 },
   { id: 'movies', title: 'Movies (Jellyfin)', role: 'Your own or licensed media streamed inside the house; direct play is light, transcoding is the heavy part.', port: 8096, minRamGb: 1 },
-  { id: 'ai', title: 'Local AI chat', role: 'A model on the house computer answering with no internet; size is set by RAM, below.', port: 8080, minRamGb: 2 },
+  { id: 'ai', title: 'Local AI chat', role: 'A model on the house computer answering with no internet; size is estimated from RAM and available storage, below.', port: 8080, minRamGb: 2 },
 ];
 
 export interface HouseLibraryInput {
+  /** Measured available space on the intended library volume, not total capacity. */
   driveGb: number;
   ramGb: number;
   /** A spare router/access point for a separate SSID, vs the main router. */
@@ -251,6 +275,9 @@ export interface HouseLibraryInput {
 export interface HouseLibraryPlan {
   tier: KnowledgeTier | null;
   aiClass: string;
+  modelWeightsGb: number;
+  reserveGb: number;
+  estimatedStorageGb: number | null;
   services: { service: LanService; fits: boolean; note: string }[];
   blockers: string[];
   warnings: string[];
@@ -259,51 +286,61 @@ export interface HouseLibraryPlan {
 }
 
 export function planHouseLibrary(input: HouseLibraryInput): HouseLibraryPlan {
-  const drive = Number.isFinite(input.driveGb) && input.driveGb > 0 ? input.driveGb : 0;
-  const ram = Number.isFinite(input.ramGb) && input.ramGb > 0 ? input.ramGb : 0;
-  // Wikipedia refresh downloads the whole new file before the old one
-  // can go, so the tier must fit twice over, with room left for books,
-  // movies and model weights: tier <= (drive - 20 GB reserve) / 2.
-  const budget = Math.max(0, (drive - 20) / 2);
-  const tier = KNOWLEDGE_TIERS.find((t) => t.gb <= budget) ?? null;
-  // RAM is cumulative: OS reserve plus every service at once, and only
-  // what is left can hold a model. Per-service checks alone would claim
-  // the whole stack fits a machine that cannot run it together.
-  const OS_RESERVE_GB = 1.5;
-  const stackGb = OS_RESERVE_GB + LAN_SERVICES
+  const drive = Number.isFinite(input.driveGb) && input.driveGb >= 0 ? input.driveGb : null;
+  const ram = Number.isFinite(input.ramGb) && input.ramGb > 0 ? input.ramGb : null;
+  const reserveGb = 20;
+  // RAM for the OS and four non-AI services first. Model RAM is an
+  // approximate runtime class, not a benchmark or guarantee.
+  const stackGb = 1.5 + LAN_SERVICES
     .filter((x) => x.id !== 'ai').reduce((sum, x) => sum + x.minRamGb, 0);
-  const modelGb = ram - stackGb;
-  const aiClass = modelGb >= 16
-    ? '20B-class model (about 16 GB for the model alone) fits beside the stack'
-    : modelGb >= 3.5
-      ? '4B-class model fits beside the stack; 20B-class needs about 16 GB for the model alone and does not'
-      : modelGb >= 1.2
-        ? '1B-class model only beside the stack; expect short, simple answers'
-        : 'no local AI fits beside the stack on this RAM — serve the library without it';
+  // Representative quantized model weights, not downloads or fixed sizes:
+  // registry.ollama.com/library/gemma3/tags (1B 806 MB, 4B 3.4 GB)
+  // registry.ollama.com/library/gpt-oss/tags (20B 14 GB).
+  const models = [
+    {label: '20B-class', ramGb: 16, weightsGb: 14},
+    {label: '4B-class', ramGb: 4.5, weightsGb: 3.4},
+    {label: '1B-class', ramGb: 2, weightsGb: 0.81},
+  ];
+  // Budget weights separately from the reserve and two copies of Wikipedia
+  // (refresh). Prefer the largest eligible model that still leaves a tier.
+  const tierFor = (weightsGb: number) => drive === null || ram === null ? null :
+    KNOWLEDGE_TIERS.find(t => reserveGb + weightsGb + 2 * t.gb <= drive) ?? null;
+  const model = ram === null ? undefined : models.find(m =>
+    ram >= stackGb + m.ramGb && tierFor(m.weightsGb) !== null);
+  const modelWeightsGb = model?.weightsGb ?? 0;
+  const tier = tierFor(modelWeightsGb);
+  const estimatedStorageGb = tier ? reserveGb + modelWeightsGb + 2 * tier.gb : null;
+  const valid = drive !== null && ram !== null;
+  const aiClass = !valid ? 'enter measured storage and RAM to estimate AI' :
+    model ? `${model.label} estimate beside the stack (about ${model.ramGb} GB RAM and ${model.weightsGb} GB weights)` :
+      'no local AI class meets this combined storage and RAM budget — serve the library without it';
   const services = LAN_SERVICES.map((service) => {
-    if (service.id === 'knowledge' && !tier) {
-      return { service, fits: false, note: 'No Wikipedia tier fits this drive with headroom kept.' };
-    }
-    if (service.id === 'ai') {
-      const fits = modelGb >= 1.2;
-      return { service, fits, note: aiClass };
-    }
-    const fits = ram >= stackGb;
+    if (!valid) return { service, fits: false, note: 'Capacity not entered; estimate unavailable.' };
+    if (service.id === 'knowledge' && !tier)
+      return { service, fits: false, note: 'No Wikipedia tier meets this storage budget with reserve and refresh space.' };
+    if (service.id === 'ai')
+      return { service, fits: !!model, note: aiClass };
+    const fits = ram! >= stackGb && drive! >= reserveGb;
     return { service, fits, note: fits
-      ? `Runs on the house computer, reachable at its LAN address, suggested port ${service.port}.`
-      : `The stack together needs about ${stackGb} GB RAM including the OS; this machine has ${ram}.` };
+      ? `Baseline capacity estimate only; suggested LAN port ${service.port}. Actual content, software storage, setup and playback unverified.`
+      : `The stack needs about ${stackGb} GB RAM including the OS and ${reserveGb} GB storage reserve.` };
   });
   const blockers: string[] = [];
-  if (!tier) blockers.push('Drive too small for even the smallest Wikipedia tier with headroom — free space or use a bigger drive.');
-  if (ram < stackGb) blockers.push(`Under about ${stackGb} GB RAM cannot serve the stack together; use a stronger always-on computer.`);
+  if (!valid) blockers.push('Enter measured available library storage (GB) and total computer RAM (GB).');
+  else {
+    if (!tier) blockers.push('Available space is too small for even the smallest Wikipedia tier with reserve and refresh space.');
+    if (ram! < stackGb) blockers.push(`Under about ${stackGb} GB RAM cannot serve the stack together; use a stronger always-on computer.`);
+  }
+  const storageNote = estimatedStorageGb === null ? 'No complete storage estimate.' :
+    `Estimated storage budget ${estimatedStorageGb.toFixed(2)} GB: Wikipedia ${tier!.gb} GB + refresh copy ${tier!.gb} GB + model weights ${modelWeightsGb} GB + separate reserve ${reserveGb} GB. AI class is prioritized (largest eligible leaving any knowledge tier); Wikipedia uses the remaining budget. Books, movies, software and other overhead are not included and need separate capacity checks.`;
   const warnings = [
     'Change every default password before anyone joins the Wi-Fi — book servers ship with a well-known admin login, and anyone on the SSID who knows it owns the library.',
-    'Power is the real switch: router, computer and drive all need mains. No company can turn it off, but a blackout can; a small UPS is what makes it outage-proof.',
+    'Power is the real switch: router, computer and drive all need mains. No company can turn it off, but a blackout can; a UPS may extend runtime, but actual runtime depends on load and battery capacity.',
     'One drive is one point of failure: if it dies, the whole library dies. Keep a second copy of anything you cannot re-download.',
-    'Range is the house, realistically one floor per access point. It reaches nobody outside — no messaging, calls or email; keep the mesh pillar for people.',
+    'Range depends on the house, walls and access point placement; coverage is unverified. It reaches nobody outside — no messaging, calls or email; keep the mesh pillar for people.',
     'A friendly hostname (like library.home) does not come free with a stock router: phones cannot edit hosts files, so either run your own local DNS or teach people the numeric address and port.',
     'Movies and books are only as legal as their source: owned, licensed or public-domain files belong here; the server software being free does not license the content.',
-    'The Wikipedia file is a snapshot that ages; refreshing means downloading the whole new file while online — the tier above is sized to fit twice so the swap has room, and books/movies/model weights share what is left.',
+    'The Wikipedia file is a snapshot that ages; refreshing means downloading the whole new file while online — the tier above is sized to fit twice so the swap has room, model weights and reserve are separate estimates; other content and software need separate capacity checks.',
   ];
   if (!input.separateRouter) {
     warnings.push('On the main router this shares fate with your normal Wi-Fi: an ISP-router reboot or replacement takes the library with it. A cheap spare router as its own SSID, WAN unplugged, is the resilient shape.');
@@ -311,17 +348,17 @@ export function planHouseLibrary(input: HouseLibraryInput): HouseLibraryPlan {
   const unplugTest = [
     'Join a phone to the house-library Wi-Fi.',
     'Unplug the internet (WAN) cable only — leave power on.',
-    'Open the homepage from the phone, then Wikipedia, a book, a movie, and ask the AI one question.',
-    'Whatever fails was secretly depending on the internet; fix that piece, not the whole stack.',
+    'Open the homepage from the phone, then Wikipedia, a book, a movie, and ask the AI one question if you set it up.',
+    'Investigate each failure — a service may depend on the internet, be misconfigured, or not fit the device.',
     'Plug the WAN back in and note the date; re-run this test after every change.',
   ];
-  const readyCount = services.filter((s) => s.fits).length;
+  const fitCount = services.filter((s) => s.fits).length;
   const headline = blockers.length
-    ? `Not yet: ${blockers[0]}`
-    : `${readyCount}/${services.length} services fit this drive and RAM` +
+    ? `Not yet: ${blockers[0]}` + (valid ? ` ${storageNote}` : '')
+    : `${fitCount}/${services.length} services meet baseline estimated storage and RAM budgets (content and software not included)` +
       (tier ? ` · Wikipedia: ${tier.label} (${tier.gb} GB)` : '') +
-      ` · AI: ${aiClass}.`;
-  return { tier, aiClass, services, blockers, warnings, unplugTest, headline };
+      ` · AI: ${aiClass}. ${storageNote}`;
+  return { tier, aiClass, modelWeightsGb, reserveGb, estimatedStorageGb, services, blockers, warnings, unplugTest, headline };
 }
 
 export function renderHouseLibraryText(input: HouseLibraryInput): string {
@@ -330,12 +367,14 @@ export function renderHouseLibraryText(input: HouseLibraryInput): string {
     'HOUSE LIBRARY PLAN (own Wi-Fi, no internet needed)',
     plan.headline,
     '',
-    `Drive: ${Number.isFinite(input.driveGb) && input.driveGb > 0 ? input.driveGb : 0} GB · RAM: ${Number.isFinite(input.ramGb) && input.ramGb > 0 ? input.ramGb : 0} GB · separate router: ${input.separateRouter ? 'yes' : 'no'}`,
+    `Available storage: ${Number.isFinite(input.driveGb) && input.driveGb >= 0 ? input.driveGb + ' GB' : 'not entered'} · Total RAM: ${Number.isFinite(input.ramGb) && input.ramGb > 0 ? input.ramGb + ' GB' : 'not entered'} · separate router: ${input.separateRouter ? 'yes' : 'no'}`,
+    '',
+    'Baseline capacity is estimated, not installed or tested. Actual content and software storage are not included; verify actual sizes and runtime.',
     '',
     'Services:',
   ];
   for (const { service, fits, note } of plan.services) {
-    lines.push(`${fits ? '[fits]' : '[no]'} ${service.title} (port ${service.port}) — ${service.role}`, `    ${note}`);
+    lines.push(`${fits ? '[estimated baseline fit]' : '[not estimated to fit]'} ${service.title} (port ${service.port}) — ${service.role}`, `    ${note}`);
   }
   if (plan.blockers.length) {
     lines.push('', 'Blockers:');

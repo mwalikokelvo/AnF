@@ -86,8 +86,47 @@ public class MainActivity extends Activity {
         String path=u.getPath();if(path==null||path.contains("..")||path.contains("\\"))return blocked();
         if(path.startsWith("/podcast-file/")){String name=path.substring("/podcast-file/".length());if(!name.matches("[0-9]{1,16}\\.mp3"))return blocked();java.io.File file=new java.io.File(new java.io.File(getCacheDir(),"podcasts"),name);if(!file.isFile())return blocked();try{return new WebResourceResponse("audio/mpeg","",new java.io.FileInputStream(file));}catch(IOException e){return blocked();}}
         if(path.equals("/"))path="/index.html";
-        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".woff2")?"font/woff2":path.endsWith(".html")?"text/html":"application/octet-stream";
-        try{return new WebResourceResponse(mime,"UTF-8",getAssets().open("web"+path));}catch(IOException e){return blocked();}
+        String mime=path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".woff2")?"font/woff2":path.endsWith(".html")?"text/html":path.endsWith(".ogg")?"audio/ogg":"application/octet-stream";
+        try{
+          if(path.endsWith(".ogg")){
+            // Bundled chant audio: real mime + Range so WebView can seek
+            // and report duration instead of octet-stream guesses.
+            byte[] data;try(InputStream in=getAssets().open("web"+path)){ByteArrayOutputStream buf=new ByteArrayOutputStream();byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))>=0)buf.write(chunk,0,n);data=buf.toByteArray();}
+            Map<String,String> headers=new HashMap<>();headers.put("Accept-Ranges","bytes");
+            String range=r.getRequestHeaders().get("Range");
+            if(range==null)range=r.getRequestHeaders().get("range");
+            if(range!=null&&range.startsWith("bytes=")&&!range.contains(",")){
+              // Single range only; suffix (bytes=-500), open-ended and
+              // oversized ends clamp. Anything unparsable falls through
+              // to a full 200 instead of blocking playback.
+              try{
+                String[] parts=range.substring(6).split("-",2);
+                long start,end;
+                if(parts[0].isEmpty()){
+                  long suffix=Long.parseLong(parts[1]);
+                  start=Math.max(0,data.length-suffix);end=data.length-1;
+                }else{
+                  start=Long.parseLong(parts[0]);
+                  end=parts.length>1&&!parts[1].isEmpty()?Long.parseLong(parts[1]):data.length-1;
+                }
+                if(start>=data.length){
+                  headers.put("Content-Range","bytes */"+data.length);
+                  return new WebResourceResponse(mime,"",416,"Range Not Satisfiable",headers,new ByteArrayInputStream(new byte[0]));
+                }
+                if(start<0)start=0;
+                end=Math.min(end,data.length-1);
+                if(end>=start){
+                  headers.put("Content-Range","bytes "+start+"-"+end+"/"+data.length);
+                  headers.put("Content-Length",String.valueOf(end-start+1));
+                  return new WebResourceResponse(mime,"",206,"Partial Content",headers,new ByteArrayInputStream(data,(int)start,(int)(end-start+1)));
+                }
+              }catch(NumberFormatException ignored){/* full 200 below */}
+            }
+            headers.put("Content-Length",String.valueOf(data.length));
+            return new WebResourceResponse(mime,"",200,"OK",headers,new ByteArrayInputStream(data));
+          }
+          return new WebResourceResponse(mime,"UTF-8",getAssets().open("web"+path));
+        }catch(Exception e){return blocked();}
       }
     });
     web.setWebChromeClient(new WebChromeClient(){

@@ -23,7 +23,7 @@ await build({
   // workflow; empty in local builds. See android/web/app-version.ts.
   define: { __ANF_BUILD_IDENTITY__: JSON.stringify(process.env.ANF_BUILD_IDENTITY ?? '') },
   // House font WOFF2 referenced from CSS: esbuild has no default .woff2 loader.
-  loader: { '.woff2': 'file' },
+  loader: { '.woff2': 'file', '.ogg': 'file' },
   outfile: path.join(assets, 'main.js'), logLevel: 'info',
 });
 await copyFile(path.join(android, 'web/index.html'), path.join(assets, 'index.html'));
@@ -36,6 +36,7 @@ for (const name of ['THIRD-PARTY-LICENSES.txt', 'THIRD-PARTY-NATIVE-MEDIA-LICENS
   await copyFile(path.join(android, 'web', name), path.join(assets, name));
 }
 await copyFile(path.join(root, 'windows/THIRD-PARTY-STORAGE-LICENSES.txt'), path.join(assets, 'THIRD-PARTY-STORAGE-LICENSES.txt'));
+await copyFile(path.join(root, 'windows/src/assets/chant/SOURCES.txt'), path.join(assets, 'CHANT-SOURCES.txt'));
 if (process.argv.includes('--with-spotube')) {
   await copyFile(path.join(root, 'integrations/spotube/LICENSE'), path.join(assets, 'THIRD-PARTY-SPOTUBE-LICENSE.txt'));
 }

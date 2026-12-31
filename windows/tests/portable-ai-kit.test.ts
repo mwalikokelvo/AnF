@@ -20,18 +20,28 @@ test('windows small model: single file, .exe rename, start.bat, loopback only', 
   assert.equal(p.chatUrl, 'http://127.0.0.1:8080');
 });
 
-test('windows 4B-class file (>=4GB): splits into runner + weights', () => {
-  const p = planPortableKit({
+test('oversized Windows bundle cannot lend its size or SHA-256 to different raw weights', () => {
+  const hashBundle = 'b'.repeat(64);
+  const blocked = buildKitFiles({
     ...base, modelFileGb: 4.1, modelFileName: 'Qwen3.5-4B-Q5_K_S.llamafile',
-    weightsFileName: 'Qwen3.5-4B-Q5_K_S.gguf',
+    weightsFileName: 'Qwen3.5-4B-Q5_K_S.gguf', sha256: hashBundle,
   });
-  assert.equal(p.mode, 'split');
-  assert.deepEqual(p.stickFiles.map((f) => f.name),
-    ['llamafile.exe', 'Qwen3.5-4B-Q5_K_S.gguf']);
-  assert.match(p.launcher!.content, /-m Qwen3\.5-4B-Q5_K_S\.gguf/);
-  assert.match(p.reasons.join(' '), /will not run a program file/);
+  assert.equal(blocked.plan.mode, 'blocked');
+  assert.deepEqual(blocked.plan.stickFiles, []);
+  assert.deepEqual(blocked.files, []);
+  assert.match(blocked.plan.blockers.join(' '), /actual separate .gguf file name, size and independent listing hash/);
+  const hashWeights = 'c'.repeat(64);
+  const actual = buildKitFiles({
+    ...base, modelFileGb: 3.8, modelFileName: 'Qwen3.5-4B-Q5_K_S.gguf',
+    sha256: hashWeights,
+  });
+  assert.equal(actual.plan.mode, 'split');
+  assert.deepEqual(actual.plan.stickFiles.map((f) => f.name), ['llamafile.exe', 'Qwen3.5-4B-Q5_K_S.gguf']);
+  assert.equal(actual.plan.stickFiles[1].gb, 3.8);
+  const sums = actual.files.find((f)=>f.name==='SHA256SUMS.txt')!.content;
+  assert.ok(sums.includes(hashWeights));
+  assert.ok(!sums.includes(hashBundle));
 });
-
 test('macos: no split at 4.1GB, chmod step, start.command', () => {
   const p = planPortableKit({
     ...base, os: 'macos', modelFileGb: 4.1,
@@ -97,14 +107,15 @@ test('split without .gguf weights blocks: bundled file is not weights', () => {
   assert.match(p.blockers.join(' '), /\.gguf/);
 });
 
-test('buildKitFiles emits working launchers, verify scripts, manifest, README', () => {
+test('buildKitFiles emits selected host text files, manifest and README without claiming execution', () => {
   const hash = 'a'.repeat(64);
   const { plan, files } = buildKitFiles({ ...base, sha256: hash });
   assert.equal(plan.mode, 'single-file');
   const names = files.map((f) => f.name);
-  for (const n of ['start.bat', 'start.command', 'start.sh', 'verify.bat', 'verify.sh', 'SHA256SUMS.txt', 'kit.json', 'README.txt']) {
+  for (const n of ['start.bat', 'verify.bat', 'SHA256SUMS.txt', 'kit.json', 'README.txt']) {
     assert.ok(names.includes(n), n);
   }
+  for (const n of ['start.command', 'start.sh', 'verify.sh']) assert.ok(!names.includes(n), n);
   const bat = files.find((f) => f.name === 'start.bat')!.content;
   assert.match(bat, /--host 127\.0\.0\.1 --port 8080/);
   assert.doesNotMatch(bat, /0\.0\.0\.0/);
@@ -126,4 +137,32 @@ test('usb copy byte math: fits and does-not-fit are exact', () => {
   const no = evaluateUsbCopy(plan, 3e9);
   assert.equal(no.ok, false);
   assert.match(no.message, /Does not fit/);
+});
+
+test('raw .gguf always requires separate runner, regardless of selected host or small size', () => {
+  for (const os of ['windows', 'macos', 'linux'] as const) {
+    const { plan, files } = buildKitFiles({ ...base, os, modelFileName: 'weights.gguf', modelFileGb: 2, runnerSha256: 'b'.repeat(64) });
+    const runner = os === 'windows' ? 'llamafile.exe' : 'llamafile';
+    const launcher = os === 'windows' ? 'start.bat' : os === 'macos' ? 'start.command' : 'start.sh';
+    assert.equal(plan.mode, 'split');
+    assert.deepEqual(plan.stickFiles.map((f)=>f.name), [runner, 'weights.gguf']);
+    assert.equal(plan.launcher?.fileName, launcher);
+    assert.deepEqual(files.filter((f)=>f.name.startsWith('start.')).map((f)=>f.name), [launcher]);
+    assert.match(files.find((f)=>f.name==='SHA256SUMS.txt')!.content, new RegExp(runner));
+    assert.match(plan.reasons.join(' '), /weights, not a program/);
+    assert.match(plan.warnings.join(' '), /UNVERIFIED/);
+    assert.equal(JSON.parse(files.find((f)=>f.name==='kit.json')!.content).deviceVerified, false);
+    assert.match(plan.steps[0], /existing compatible/);
+    assert.doesNotMatch(plan.steps[0], /^Format/);
+  }
+});
+test('unknown file types never launch; raw weights name mismatch is blocked', () => {
+  for (const modelFileName of ['unknown.exe','model.bin','model.gguf.exe']) {
+    assert.equal(buildKitFiles({...base,modelFileName}).files.length,0);
+  }
+  assert.equal(buildKitFiles({...base,modelFileName:'weights.gguf',weightsFileName:'other.gguf'}).files.length,0);
+});
+
+test('unsupported OS is blocked and does not produce text files', () => {
+  assert.equal(buildKitFiles({...base,os:'other' as never}).files.length,0);
 });
