@@ -26,6 +26,13 @@ const PACKAGES = {
       names: [`AnF-Windows-${version}-setup.exe`, "AnF-Windows-setup.exe"],
     },
   ],
+  darwin: [
+    {
+      dir: "dmg",
+      suffix: ".dmg",
+      names: [`AnF-macOS-${version}-${arch}-unsigned.dmg`],
+    },
+  ],
   linux: [
     {
       dir: "appimage",

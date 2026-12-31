@@ -59,3 +59,8 @@ body.writing-focus-mode .workspace-header.anf-topbar,
 body.writing-focus-mode .history-sidebar,
 body.writing-focus-mode .glass-rail,
 body.writing-focus-mode .writing-editor[data-focus=true] .editor-tools{display:none!important}
+
+/* Separate local scratch dialog; no changes to the writing draft. */
+.writing-text-cleanup{box-sizing:border-box;width:min(90vw,520px);max-width:90vw;max-height:90vh;overflow:auto;padding:16px}
+.writing-text-cleanup h3{margin:0 0 8px}.writing-text-cleanup .cleanup-text-field{display:grid;gap:4px;margin-block:10px}.writing-text-cleanup textarea{box-sizing:border-box;width:100%;min-width:0;resize:vertical;background:var(--input,#182421);color:var(--ink,#fff);border:1px solid var(--line,#46514d);border-radius:6px;padding:8px;font:inherit}
+.writing-text-cleanup .cleanup-option{display:flex;align-items:center;gap:8px;min-height:44px}.writing-text-cleanup .cleanup-option input{width:18px;height:18px;flex:none}.writing-text-cleanup button{min-height:44px}

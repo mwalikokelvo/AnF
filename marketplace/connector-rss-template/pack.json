@@ -1,0 +1,9 @@
+{
+  "kind": "connector",
+  "id": "connector-rss-template",
+  "title": "RSS / Atom feed",
+  "endpointTemplate": "https://{host}/feed.xml",
+  "method": "GET",
+  "auth": "none",
+  "notes": "Replace {host} with a feed host you choose. AnF stores no credentials for this template; enabling it only saves the template on this device."
+}
