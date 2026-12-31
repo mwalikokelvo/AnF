@@ -242,6 +242,21 @@ pub async fn download<F: FnMut(&'static str, u64) + Send>(spec: &'static ModelSp
         return Err("That model format is not allowed. Only verified data-only weights (.gguf/.safetensors, ears .onnx) are downloaded.".into());
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create the model folder: {e}"))?;
+    // Size/space warning before any byte moves (Dec 28, 2026): refuse plainly
+    // when the volume cannot hold what is still missing, partial counted.
+    {
+        let have = store::part_len(dir, spec).unwrap_or(0).min(spec.size);
+        let needed = spec.size - have;
+        let free = sysinfo::Disks::new_with_refreshed_list().iter()
+            .filter(|d| dir.starts_with(d.mount_point()))
+            .max_by_key(|d| d.mount_point().as_os_str().len())
+            .map(|d| d.available_space()).unwrap_or(0);
+        if needed > 0 && free > 0 && free < needed + 64 * 1024 * 1024 {
+            return Err(format!(
+                "Not enough free space: this download still needs {:.2} GB and the disk has about {:.2} GB free. Free some space, then tap Download again — what arrived is kept and resumes.",
+                needed as f64 / 1e9, free as f64 / 1e9));
+        }
+    }
     if store::installed(dir, spec) {
         // Explicit download/repair of an installed model re-hashes the file:
         // a same-size corrupt file is deleted by finalize, and the caller can

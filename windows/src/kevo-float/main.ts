@@ -1,4 +1,9 @@
+import '../always-forever-sans.css';
 import './kevo-float.css';
+import '../workspace/form-ux.css';
+import { installFormUx } from '../workspace/form-ux';
+
+installFormUx();
 import { createKevoFloat, type KevoStateEvent } from './float';
 import { handlePillDrop } from './drop';
 import { onDragDrop } from '../core/bridge';
