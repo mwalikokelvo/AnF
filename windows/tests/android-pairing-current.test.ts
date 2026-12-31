@@ -18,7 +18,7 @@ function fixture(){
     brainAsk:(query:string)=>{localRequests.push(query);return Promise.resolve({text:'local answer',spoken:false,speechRefused:true});},
     boundedBrainHistory:()=>[],refreshBrainPanel(){},speakSentence(s:string){spoken.push(s);return {spoken:true,refused:false};},
     deskReplyState(text:string){messages.push(text);}, project:{id:'one',notes:[],sources:[]}, prompt:{value:''},draft:{value:''},title:{value:'synthetic'},contextScope:{value:'none'},syncDocuments:{checked:false},responseLength:{value:'short'},replyPlacement:{value:'append'},
-    needsClarification:()=>false,TextEncoder,save:async()=>{pcSaves++;},utf8Prefix:(text:string)=>text,mergeReply:(draft:string,text:string)=>({draft:draft+text,full:false}),renderNotes(){}, connectionStatus:{textContent:''},
+    needsClarification:()=>false,studyCommand:()=>null,TextEncoder,save:async()=>{pcSaves++;},utf8Prefix:(text:string)=>text,mergeReply:(draft:string,text:string)=>({draft:draft+text,full:false}),renderNotes(){}, connectionStatus:{textContent:''},
     native:{linkRequest(id:string){requests.push(id);}}, deskCompanion:{setState(){},setConnected(v:boolean){badge.push(v);},dismissApproval(){},speakLocal(s:string){spoken.push(s);}},
     notify(s:string){messages.push(s);},show(){},autosave(){saves++;},
     button(label:string,action:()=>void){const b={disabled:false,dataset:{},action};buttons.set(label,b);return b;},
