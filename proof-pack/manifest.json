@@ -1,5 +1,5 @@
 {
-  "journey": "Open the dashboard Free Shelf: search/filter/sort 746 legit free resources (50 per page), open official site labelled leaves-app, honest dead-link check scoped to the visible page, personal bookmarks local only",
+  "journey": "Open the dashboard Free Shelf (796 legit free resources after PR #664 adds 50): search a newly added entry (desktop Obsidian, mobile Syncthing), see honest verify-on-site/check labels and open-official-site (leaves app) links",
   "artifacts": [
     {
       "path": "proof-pack/anf-free-shelf-desktop.png",
@@ -14,5 +14,5 @@
       "kind": "test-output"
     }
   ],
-  "note": "Screenshots are harness-labelled: real panel code + shipped catalogue bundled and rendered in headless Chromium, not the installed app; they show 746 of 746, page 1 of 15, showing 50. Test output is the authored domain test run locally (14/14) plus tsc --noEmit clean; CI runs the full suite. Device UNVERIFIED."
+  "note": "Screenshots are harness-labelled: real windows/src/workspace/free-shelf-panel.ts + shipped shared/domain/free-shelf.ts catalogue bundled with esbuild and rendered in headless Chromium (1280px desktop searching Obsidian: 2 of 796; 390px mobile searching Syncthing: 1 of 796), not the installed app. Test output is the authored domain test run locally on this head (14/14) plus tsc --noEmit clean; CI runs the full suite. Device UNVERIFIED."
 }

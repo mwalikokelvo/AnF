@@ -1,17 +1,18 @@
-✔ catalogue ships 500-800 legit entries across every category (62.614333ms)
-✔ banned piracy domains never ship, subdomains included (15.47912ms)
-✔ honest labels: https, cost truth, download only PD/CC/OSS (1.002151ms)
-✔ search + category/licence/cost filters + sort work (16.256073ms)
-✔ stale flag after 45 days, fresh before (0.439388ms)
-✔ link checker never fakes green (0.355843ms)
-✔ bookmarks: add validates, duplicates and scripts rejected (0.704205ms)
-✔ bookmark export/import round-trips and re-validates (0.858246ms)
-✔ bookmark ids unique under hash collision (Aa vs BB) (0.481952ms)
-✔ max-size bookmark collection survives export/import reload (92.917792ms)
-✔ CSP-closed hosts report unknown, never false unreachable (0.355713ms)
-✔ verify-on-site/check honesty: unknown never dressed as free (2.284061ms)
-✔ no junk names, no duplicate urls, poison caught (7.673611ms)
-✔ pagination renders one 50-row slice, clamped (60.558525ms)
+$ node scripts/test.mjs free-shelf  # PR #664 head, catalogue 796 entries
+✔ catalogue ships 500-800 legit entries across every category (18.823407ms)
+✔ banned piracy domains never ship, subdomains included (19.742404ms)
+✔ honest labels: https, cost truth, download only PD/CC/OSS (0.749582ms)
+✔ search + category/licence/cost filters + sort work (56.3141ms)
+✔ stale flag after 45 days, fresh before (0.516904ms)
+✔ link checker never fakes green (0.490485ms)
+✔ bookmarks: add validates, duplicates and scripts rejected (0.749272ms)
+✔ bookmark export/import round-trips and re-validates (1.130223ms)
+✔ bookmark ids unique under hash collision (Aa vs BB) (0.696423ms)
+✔ max-size bookmark collection survives export/import reload (48.163514ms)
+✔ CSP-closed hosts report unknown, never false unreachable (3.838128ms)
+✔ verify-on-site/check honesty: unknown never dressed as free (2.228346ms)
+✔ no junk names, no duplicate urls, poison caught (5.990381ms)
+✔ pagination renders one 50-row slice, clamped (1.688018ms)
 ℹ tests 14
 ℹ suites 0
 ℹ pass 14
@@ -19,4 +20,7 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 740.516498
+ℹ duration_ms 352.780652
+exit:0
+$ npx tsc --noEmit (windows/)
+exit:0 (clean)
