@@ -317,7 +317,7 @@ export function extractFacts(text: string): Facts {
     names.push(m[0].replace(/\s+(of|the|de|van|von)$/, ''));
   for (const m of text.matchAll(/(?<=[a-z,;:]\s)[A-Z][a-z]{2,}\b/g))
     names.push(m[0]);
-  // Sentence-initial single names ("Kelvin went home") unless a
+  // Sentence-initial single names ("Alex went home") unless a
   // common sentence starter or month.
   const monthWords = new Set(MONTHS.split('|'));
   for (const sent of splitSentences(text)) {

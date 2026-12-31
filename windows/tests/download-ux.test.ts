@@ -30,8 +30,8 @@ test('every downloadable desktop model carries an in-app licence', () => {
 test('desktop model + ears surfaces: in-app, progress, Pause/Resume, no reroute', () => {
   const panel = ws('offline-models.ts');
   assert.match(panel, /Download hearing models/);
-  assert.match(panel, /kevo_ears_install_models/);
-  assert.match(panel, /kevo_ears_install_cancel/);
+  assert.match(panel, /anf_ears_install_models/);
+  assert.match(panel, /anf_ears_install_cancel/);
   assert.match(panel, /text:'Pause'/);
   assert.match(panel, /Resume download/);
   assert.match(panel, /Licence: \$\{p\.licence\}/);

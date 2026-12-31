@@ -51,7 +51,7 @@ Verify:
 
 ## 3. Capability Extraction & Adaptation
 Targeted cross-pollination between apps:
-* **AnF**: Kevo AI voice assistant, Audio Studio, Knowledge Vault, reading workspace.
+* **AnF**: AnF AI voice assistant, Audio Studio, Knowledge Vault, reading workspace.
 * **ThingsBook**: Multi-format reader (CBZ, FB2, MOBI, DOCX, EPUB, PDF), audio narration, offline globe/atlas, personal voice engine.
 
 ---

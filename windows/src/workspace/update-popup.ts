@@ -1,5 +1,6 @@
 // Auto-update popup, shared by the desktop workspace and Android.
-// User decision Dec 22, 2026: the app checks on launch and every 6 hours and
+// User decisions Dec 22 + 31, 2026: the app checks on launch, on close
+// (window hidden to tray / app backgrounded) and every 6 hours, and
 // pops this screen up by itself, so nobody has to follow releases by hand.
 // Checking is automatic; downloading and opening an installer are still the
 // user's own taps, and a failed check (offline, rate-limited, malformed)
@@ -9,6 +10,8 @@ import './update-popup.css';
 
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const UPDATE_SNOOZE_MS = 24 * 60 * 60 * 1000;
+/** A close check this soon after the last check would only repeat it. */
+export const UPDATE_CLOSE_CHECK_MIN_MS = 15 * 60 * 1000;
 const PREFS_KEY = 'anf-update-popup';
 const NOTES_LIMIT = 1200;
 
@@ -247,13 +250,13 @@ export function showUpdatePopup(
   const status = h('p', {class: 'update-popup-status', role: 'status'});
   const guidance = h('p', {class: 'update-popup-guidance', hidden: true});
   const update = h('button', {type: 'button', class: 'primary', 'data-keep-enabled': true,
-    text: offer.actionLabel ?? 'Update now'}) as HTMLButtonElement;
-  const later = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Later'}) as HTMLButtonElement;
+    text: offer.actionLabel ?? 'Download now'}) as HTMLButtonElement;
+  const later = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Remind me later'}) as HTMLButtonElement;
   const bar = h('progress', {'aria-label': 'Update download progress', max: 100, value: 0, hidden: true,
     style: 'width:100%;height:10px;margin:6px 0'}) as HTMLProgressElement;
   const pause = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Pause', hidden: true}) as HTMLButtonElement;
   pause.addEventListener('click', () => { void result.pause?.(); });
-  const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip this version'}) as HTMLButtonElement;
+  const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip version'}) as HTMLButtonElement;
   let busy = false, finished = false;
   const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey); };
   const snooze = () => {
@@ -322,8 +325,32 @@ export function showUpdatePopup(
   return close;
 }
 
-/** Check on launch, then every 6 hours. Once per version per session; the
- *  snooze and skip choices persist across launches. Never blocks use. */
+/** Whether a close check is due: not a repeat of a check moments ago. */
+export function shouldCloseCheck(lastCheckAt: number, now: number): boolean {
+  return now - lastCheckAt >= UPDATE_CLOSE_CHECK_MIN_MS;
+}
+
+/** A manual check from a physical click: it always answers, and it shows
+ *  the popup even for a version the automatic check was told to skip or
+ *  snooze — the person just asked. Returns what happened, in plain terms. */
+export async function runManualUpdateCheck(
+  root: HTMLElement,
+  check: () => Promise<UpdateCheckResult | null>,
+  options: {storage?: PrefsStorage | null; now?: () => number} = {},
+): Promise<'shown' | 'none' | 'failed'> {
+  let result: UpdateCheckResult | null;
+  try { result = await check(); } catch { return 'failed'; }
+  if (!result) return 'none';
+  if (!root.querySelector('.update-popup')) showUpdatePopup(root, result, options);
+  return 'shown';
+}
+
+/** Check on launch, on close, then every 6 hours. "Close" is the window
+ *  being hidden (desktop close hides to the tray; Android backgrounds the
+ *  app) or the page being unloaded: the check runs then, and a popup it
+ *  finds is waiting when the app is next opened. Once per version per
+ *  session; the remind/skip choices persist across launches. A failed
+ *  check is silent and never blocks use or closing. */
 export function startUpdatePopup(
   root: HTMLElement,
   check: () => Promise<UpdateCheckResult | null>,
@@ -333,15 +360,33 @@ export function startUpdatePopup(
   const now = options.now ?? Date.now;
   const shown = new Set<string>();
   let stopped = false, timer: ReturnType<typeof setTimeout> | undefined;
+  let lastCheckAt = Number.NEGATIVE_INFINITY;
   const tick = async () => {
     if (stopped) return;
+    lastCheckAt = now();
     const result = await runUpdateCheck(check, loadPrefs(storage), now(), shown);
     if (result && !stopped && !root.querySelector('.update-popup')) {
       shown.add(result.offer.latest);
       showUpdatePopup(root, result, {storage, now});
     }
-    if (!stopped) timer = setTimeout(() => void tick(), options.intervalMs ?? UPDATE_CHECK_INTERVAL_MS);
+    if (!stopped) {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void tick(), options.intervalMs ?? UPDATE_CHECK_INTERVAL_MS);
+    }
   };
+  const onCloseCheck = () => {
+    if (!stopped && shouldCloseCheck(lastCheckAt, now())) void tick();
+  };
+  const onVisibility = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') onCloseCheck();
+  };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', onCloseCheck);
   void tick();
-  return () => { stopped = true; if (timer) clearTimeout(timer); };
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', onCloseCheck);
+  };
 }

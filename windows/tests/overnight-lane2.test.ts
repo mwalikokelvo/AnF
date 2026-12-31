@@ -7,7 +7,7 @@ import {mineTranscript, redactSecrets} from '../../shared/domain/transcript-mine
 import {SecretBroker} from '../../shared/domain/secret-broker.js';
 import {classifyEndpoint, contextChip} from '../../shared/domain/byom-honesty.js';
 import {parseCallRows, summarizeCalls} from '../../shared/domain/call-ledger.js';
-import {parseHideRequest, formatHideReply} from '../src/workspace/jarvis/voice/kevo-hide-song.js';
+import {parseHideRequest, formatHideReply} from '../src/workspace/jarvis/voice/anf-hide-song.js';
 
 const NOW = 1_800_000_000_000;
 test('hidden songs expire, hostile storage is dropped, save refusal is honest', () => {

@@ -139,7 +139,7 @@ try {
     }
     if (shotDir) { await go(page, 'home'); await page.screenshot({ path: path.join(shotDir, `thumb-workspace-${name}.png`) }); }
     // The other entries, details opened so folded panels are measured too.
-    for (const entry of ['index', 'settings', 'companion', 'kevo-float']) {
+    for (const entry of ['index', 'settings', 'companion', 'anf-float']) {
       await page.goto(new URL(`/${entry}.html`, page.url()).href);
       await page.waitForTimeout(600);
       if (entry === 'index') {

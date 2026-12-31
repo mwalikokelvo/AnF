@@ -60,6 +60,6 @@ island. Mapping:
   said plainly), weather data (no user-chosen place exists; none guessed),
   top-of-screen notch position (the island keeps its dock position so
   search and work are never covered).
-- The native companion island and Kevo float are untouched; this is the
+- The native companion island and AnF float are untouched; this is the
   workspace island. Device, idle CPU, real playback/lyric sync, real local
   answer and Android are UNVERIFIED.

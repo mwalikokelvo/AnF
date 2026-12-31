@@ -1,5 +1,5 @@
 // Settings > Updates, plus the auto-update popup (update-popup.ts). The app checks on
-// launch and every 6 hours and pops the update screen up by itself (user, Dec 22, 2026);
+// launch, on close and every 6 hours and pops the update screen up by itself (user, Dec 22 + 31, 2026);
 // downloading the file for this machine (size on the button, SHA-256 verified in Rust)
 // and opening the installer stay separate taps. Contract: docs/UPDATE-CONTRACT.md.
 import {invoke} from '@tauri-apps/api/core';
@@ -28,7 +28,7 @@ export function installGuidance(platform:string):string{
    :'Quit AnF first. Your data is kept, and your previous versioned file stays where it was.';
 }
 export function updatesPanel(){
- const status=h('p',{role:'status',class:'hint',text:'AnF checks GitHub on launch and every 6 hours and pops up when a newer release exists. Nothing is downloaded, run or installed without your tap; you can also check now.'});
+ const status=h('p',{role:'status',class:'hint',text:'AnF checks GitHub on launch, on close and every 6 hours and pops up when a newer release exists. Nothing is downloaded, run or installed without your tap; you can also check now.'});
  const guidance=h('p',{class:'hint',hidden:true});
  const check=h('button',{type:'button','data-keep-enabled':true,class:'primary',text:'Check for updates'}) as HTMLButtonElement;
  const download=h('button',{type:'button','data-keep-enabled':true,hidden:true}) as HTMLButtonElement;
@@ -90,7 +90,7 @@ export function startDesktopUpdatePopup(root:HTMLElement):()=>void{
   return {
    offer:{current:info.current,latest:info.latest,newer:info.newer,publishedAt:info.published_at,notes:info.notes,
     sizeLabel:asset?formatSize(asset.size):null,
-    actionLabel:asset?`Update now (${formatSize(asset.size)})`:'Open download page (manual, in browser)',
+    actionLabel:asset?'Download now':'Open download page (manual, in browser)',
     progressLabel:asset
      ?`Downloading ${asset.name} (${formatSize(asset.size)}) inside AnF… Pause keeps what arrived; Resume continues it.`
      :'Opening the download page…'},

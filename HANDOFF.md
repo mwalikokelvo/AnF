@@ -27,32 +27,32 @@ Last updated: 2026-12-03 by Antigravity (Harness² pattern extraction on `agy/ha
 
 ## 2026-12-03 - Harness² patterns: `harness2-reflect` skill, `cue/lesson/evidence` memory, and channel validation (Antigravity, `agy/harness2-patterns`)
 
-- Extracted the high-leverage patterns from [google-research/harness2](https://github.com/google-research/harness2) (arXiv:2610.14224) into AnF's agent workflow and Kevo runtime without altering model weights or adding runtime dependencies:
+- Extracted the high-leverage patterns from [google-research/harness2](https://github.com/google-research/harness2) (arXiv:2610.14224) into AnF's agent workflow and AnF runtime without altering model weights or adding runtime dependencies:
   - **`.agents/skills/harness2-reflect/SKILL.md`** (mirrored to `.cursor/skills/harness2-reflect/` and `.claude/skills/harness2-reflect/` + referenced in `.agents/rules/anf-autonomous.md`): enforces `c1..c8` invariant-vs-domain separation (`omitted-is-inherited`), contrastive Propose–Probe–Compose with explicit **`kept_base`** fallback, and strict `cue / lesson / evidence` gating.
   - **`build-loop/SKILL.md`**: added the contrastive `kept_base` gate to §6 ("Review the whole change") and the `cue / lesson / evidence` requirement for durable lessons in §10 ("Handoff and final report").
-  - **Evidence-gated Kevo experience memory (`windows/src/workspace/jarvis/voice/jarvis-memory.ts`)**: added `KevoExperience`, `hasValidExperience`, `rememberExperience`, `listExperiences`, and `formatExperiencesForPrompt` backed by existing `rememberFact`/`listFacts` (`experience:<domain>` category) with zero Rust IPC breaking changes.
+  - **Evidence-gated AnF experience memory (`windows/src/workspace/jarvis/voice/jarvis-memory.ts`)**: added `AnFExperience`, `hasValidExperience`, `rememberExperience`, `listExperiences`, and `formatExperiencesForPrompt` backed by existing `rememberFact`/`listFacts` (`experience:<domain>` category) with zero Rust IPC breaking changes.
   - **Channel/model pairing guard (`windows/src/workspace/ai/openclaude-router.ts`)**: added `resolveChannelModel` (wired into `callOllama` and `callOpenAiCompatible`) to fail fast on empty overrides, `.gguf` paths on remote servers, slash-prefixed remote IDs on `local`, or mismatched provider prefixes.
 - **Reusable lesson**:
   - `cue`: When creating or testing a clean branch in `AnF-work/*` while another assistant holds uncommitted work in `AnF/`, run `scripts/check-styles.mjs` from the worktree root after `npx vite build`.
   - `lesson`: Isolate PR work into a dedicated `AnF-work/<branch>` worktree off `origin/main` and link `windows/node_modules` with a directory junction (`mklink /J`) to leave sibling worktrees untouched.
   - `evidence`: `npm run typecheck` clean; `npm test` **1,116 passed, 0 failed across 181 suites** (including new tests in `windows/tests/jarvis-memory.test.ts` and `windows/tests/openclaude-router.test.ts`); `npx vite build` ok; `node scripts/check-release.mjs` (12/12) and `node scripts/verify-contracts.mjs` ok (tested on Windows). Not verified: Android build, `cargo build` / Tauri native packaging.
 
-## 2026-11-25 - 0.1.67 release: both Kevo branches landed (OpenCode)
+## 2026-11-25 - 0.1.67 release: both AnF branches landed (OpenCode)
 
-- `main` already carried the 30-commit vault/audio/Kevo stack (PR #301, `74f97489`) and shipped as **0.1.66**. Two Kevo branches were still unmerged, so 0.1.67 folds them into one release instead of rewriting the published tag.
-- Branch `release/0.1.67-kevo-extras`, merged in this order:
-  - `grok/kevo-voice-suite-2026` (`2f5695f6`): coin flip, number pick, spelling and sleep-timer voice actions (`kevo-randomizer.ts`, `kevo-spelling.ts`, `kevo-sleep-timer.ts`) plus the `flip_coin` / `pick_number` / `spell_word` tool handlers in `jarvis-voice-agent.ts`.
-  - `grok/adversarial-kevo-palette` (`38ab930b`): `kevo-commands.ts` puts music and view commands in the Ctrl/Cmd+K palette, running through the same `JarvisActionContext` the voice agent uses, so typed and spoken commands share one path; new `docs/REA-COMPETITIVE-MATRIX.md` and `windows/tests/kevo-command-palette.test.ts`.
+- `main` already carried the 30-commit vault/audio/AnF stack (PR #301, `74f97489`) and shipped as **0.1.66**. Two AnF branches were still unmerged, so 0.1.67 folds them into one release instead of rewriting the published tag.
+- Branch `release/0.1.67-anf-extras`, merged in this order:
+  - `grok/anf-voice-suite-2026` (`2f5695f6`): coin flip, number pick, spelling and sleep-timer voice actions (`anf-randomizer.ts`, `anf-spelling.ts`, `anf-sleep-timer.ts`) plus the `flip_coin` / `pick_number` / `spell_word` tool handlers in `jarvis-voice-agent.ts`.
+  - `grok/adversarial-anf-palette` (`38ab930b`): `anf-commands.ts` puts music and view commands in the Ctrl/Cmd+K palette, running through the same `JarvisActionContext` the voice agent uses, so typed and spoken commands share one path; new `docs/REA-COMPETITIVE-MATRIX.md` and `windows/tests/anf-command-palette.test.ts`.
 - Conflict resolutions kept both sides: `jarvis-voice-agent.ts` keeps main's today-in-history block and adds the branch handlers (the branch's duplicate sleep-timer block was dropped because main handles sleep timers earlier in `quickAnswer()`); `HANDOFF.md` and `OVERNIGHT_NOTES.md` are unions of main's structure and the branch's reports.
 - Bug fixed while verifying: the voice-suite test set a real 20-minute sleep timer and left it running, so `node --test` never exited. The test now calls `cancelSleepTimer()`; the suite finishes in about a second.
 - Verified: `npx tsc --noEmit` clean; full suite **1,100 passed, 0 failed, 177 suites**; `check-release.mjs` (12 checks), `verify-contracts.mjs` and `check-styles.mjs` pass; `cargo metadata --locked --no-deps` reports `coucou`/`coucou-hook` 0.1.67.
 - Version bumped to **0.1.67** in `windows/Cargo.toml`, `windows/package.json`, `windows/src-tauri/tauri.conf.json` and `windows/Cargo.lock`. Releasing as another preview with the same unsigned-installer warning as 0.1.66 (Defender flags the unsigned setup as `Trojan:Win32/Watacat!ml`); general publishing stays paused until signing.
 
-## 2026-11-24 - Overnight shift: Kevo command palette wired, REA competitive matrix drafted (Grok)
+## 2026-11-24 - Overnight shift: AnF command palette wired, REA competitive matrix drafted (Grok)
 
-- Branch `grok/ui-command-palette-kevo` (created from locked `main`): new `windows/src/workspace/kevo-commands.ts` exports `kevoCommands(ctx)` — a Kevo group for the global Ctrl/Cmd+K palette, routed through the same `JarvisActionContext` the voice agent uses, so typed and spoken commands share one execution path. Includes play/pause/next/previous music and "open Music Hub" / "open Kevo desk" view commands; view commands no-op safely when the context is absent.
+- Branch `grok/ui-command-palette-anf` (created from locked `main`): new `windows/src/workspace/anf-commands.ts` exports `anfCommands(ctx)` — a AnF group for the global Ctrl/Cmd+K palette, routed through the same `JarvisActionContext` the voice agent uses, so typed and spoken commands share one execution path. Includes play/pause/next/previous music and "open Music Hub" / "open AnF desk" view commands; view commands no-op safely when the context is absent.
 - Verified before commit: `npx tsc --noEmit` clean; full suite `npm test` **940/940 pass**; `npm run build` green (prebuild coucou-hook compiled, vite build ok, only pre-existing chunk-size warnings); `node scripts/check-release.mjs` pass. Ponytail review: verdict **Ship**.
-- Committed `8bd9135d` on `grok/ui-command-palette-kevo`.
+- Committed `8bd9135d` on `grok/ui-command-palette-anf`.
 - REA connected and doctor healthy; competitive behavioral matrix drafted at `docs/REA-COMPETITIVE-MATRIX.md` (Siri/App Intents, Google Assistant, Alexa, Copilot, OVOS, Raycast, Spotify, Audacity, Pocket Casts, ElevenReader, Readwise, KOReader, Apple Books — with per-domain delta sections).
 - REA background analysis subagent hit the free-model daily rate limit once; relaunched with reduced scope and completed the matrix.
 
@@ -63,10 +63,10 @@ Last updated: 2026-12-03 by Antigravity (Harness² pattern extraction on `agy/ha
    - AnF Release Checks: **12 / 12 passed** (`node scripts/check-release.mjs`).
    - ThingsBook: **40 passed**, 0 failed, 47 skipped across portable test suite (`node work/run-tests.cjs`).
 2. **README Alignment with Current Capabilities**:
-   - Updated `README.md` to document Kevo's native offline sherpa-onnx streaming hearing engine in Rust, unified local GGUF model architecture (`DeepSeek-V4-Pro-Qwen3.5-9B`), 8-format book reader (EPUB, PDF, CBZ, FB2, MOBI, DOCX, ODT, RTF) with FSRS-4.5 flashcards, and built-in desktop security / LocalSend P2P suite.
+   - Updated `README.md` to document AnF's native offline sherpa-onnx streaming hearing engine in Rust, unified local GGUF model architecture (`DeepSeek-V4-Pro-Qwen3.5-9B`), 8-format book reader (EPUB, PDF, CBZ, FB2, MOBI, DOCX, ODT, RTF) with FSRS-4.5 flashcards, and built-in desktop security / LocalSend P2P suite.
 3. **Workspace Production Bundling & TypeScript Compilation**:
    - Fixed webview runtime boundary in `agent-tool-guard.ts` (replaced Node `path` dependency with zero-dependency cross-platform path normalizer).
-   - Fixed `kevo-actions.ts` action status typing (`status: 'failure'`) and wired `ctx.saveQuickNote`.
+   - Fixed `anf-actions.ts` action status typing (`status: 'failure'`) and wired `ctx.saveQuickNote`.
    - Cleared unused variables and imports in `bpe-tokenizer.ts`, `speaker-diarization.ts`, `invidious-service.ts`, and `spatial-scrubber.ts`.
    - Verified `tsc --noEmit` exits 0 with 0 errors.
    - Built complete production distribution bundle with `vite build` (all 377 modules transformed, HTML/CSS/JS chunks generated in `windows/dist/`).
@@ -87,7 +87,7 @@ Executed the full Bi-Weekly Systems Intelligence & Security Runbook (`docs/BIWEE
    - `windows/scripts/test.mjs quantized-tensor`: 8/8 tests passed (Q4_0/Q8_0 dot products, fp16 conversion, SwiGLU, Softmax).
    - `windows/scripts/test.mjs localsend-protocol`: 10/10 tests passed (LocalSend beacon, chunk framing, transfer security).
 3. **Hardened Voice Hearing Engine**:
-   - Resolved asynchronous event-binding race condition in `KevoEarsListener` (`windows/src/workspace/jarvis/voice/kevo-ears-listener.ts`), preventing orphaned listeners from intercepting events after unbind.
+   - Resolved asynchronous event-binding race condition in `AnFEarsListener` (`windows/src/workspace/jarvis/voice/anf-ears-listener.ts`), preventing orphaned listeners from intercepting events after unbind.
 4. **Full Regression Verification**:
    - AnF: **1,072 passed**, 0 failed (`windows/scripts/test.mjs`).
    - ThingsBook: **40 passed**, 0 failed, 47 skipped (`work/run-tests.cjs`).
@@ -156,10 +156,10 @@ Extended integration beyond surface features to deep architectural primitives, b
 ## 2026-11-23 — 10 Repos Integration (Antigravity on agy/ten-repos-integration)
 
 Integrated strategic architectural lessons and capabilities across AnF and ThingsBook:
-1. **Invidious (iv-org/invidious)**: `invidious-service.ts` for privacy-first YouTube audio and video transcript extraction to markdown notes. Added `transcribe_video` tool in `kevo-actions.ts`. Verified with `windows/tests/invidious-service.test.ts`.
+1. **Invidious (iv-org/invidious)**: `invidious-service.ts` for privacy-first YouTube audio and video transcript extraction to markdown notes. Added `transcribe_video` tool in `anf-actions.ts`. Verified with `windows/tests/invidious-service.test.ts`.
 2. **OpenClaude (Twigpine/openclaude)**: `openclaude-router.ts` decoupled provider router spanning embedded local models, Ollama (`http://127.0.0.1:11434`), and cloud providers with graceful offline fallback. Verified with `windows/tests/openclaude-router.test.ts`.
 3. **Academic Research Skills (luwill/research-skills & imbad0202/academic-research-skills)**: `research-assistant.ts` in editor providing APA citation extraction, structured proposal templates, syntopical Markdown tables, and academic rigor audits. Verified with `windows/tests/research-assistant.test.ts`.
-4. **MiniMind (jingyaogong/minimind)**: `minimind-router.ts` sub-millisecond intent router for Kevo voice commands (<1ms on CPU) ensuring instant commands bypass heavy LLM overhead. Verified with `windows/tests/minimind-router.test.ts`.
+4. **MiniMind (jingyaogong/minimind)**: `minimind-router.ts` sub-millisecond intent router for AnF voice commands (<1ms on CPU) ensuring instant commands bypass heavy LLM overhead. Verified with `windows/tests/minimind-router.test.ts`.
 5. **Paperclip (paperclipai/paperclip)**: `paperclip-heartbeat.ts` non-blocking background heartbeat engine for vault maintenance, RSS feeds, and indexing. Verified with `windows/tests/paperclip-heartbeat.test.ts`.
 6. **God's Eye View (bilawalsidhu/gods-eye-view)**: `retro-visualizer.ts` low-overhead CRT phosphor and oscilloscope shaders for Audio Studio.
 7. **ThingsBook Parallel Upgrades**: `video-transcript.js`, `provider-router.js`, `dialogue-narrator.js` (VoiceStudio dual-voice reading), `hardware.rs` (Magnitude vector acceleration via UniFFI), `classroom-mode.js` (OpenMAIC interactive seminar), and `spatial-atlas.js` (narrative journey GeoJSON mapping). All 23 tests passing.
@@ -167,38 +167,38 @@ Last updated: 2026-11-24 by Antigravity (Grok shopping list additions on agy/gro
 
 ## 2026-11-24 — Grok additions: Local Shopping List Capability (Antigravity on agy/grok-shopping-list)
 
-- Rebuilt and integrated Grok's shopping list capability from `grok/kevo-weather-list-music`:
-  1. **Shopping List Engine (`kevo-shopping.ts`)**:
+- Rebuilt and integrated Grok's shopping list capability from `grok/anf-weather-list-music`:
+  1. **Shopping List Engine (`anf-shopping.ts`)**:
      - `addToShoppingList(item)`: Adds item (checks for duplicates, case-insensitive).
      - `listShoppingList()`: Reads back current items or reports empty.
      - `clearShoppingList()`: Empties the list and reports count cleared.
      - `removeFromShoppingList(item)`: Removes item or informs user if item not found.
      - Persists to `localStorage` when in desktop app, falls back to memory in headless/tests.
-  2. **Kevo Actions (`kevo-actions.ts`)**:
+  2. **AnF Actions (`anf-actions.ts`)**:
      - Registered 4 tool actions: `add_to_shopping_list`, `list_shopping_list`, `clear_shopping_list`, and `remove_from_shopping_list`.
   3. **Voice Agent Intent Routing (`jarvis-voice-agent.ts`)**:
      - Fast-path regex matching for "add X to my shopping list", "what's on my shopping list", "clear the shopping list", and "remove X from my shopping list".
   4. **Verification**:
-     - `windows/tests/kevo-shopping.test.ts`: 3 test suites covering direct operations, `executeKevoAction` tool executions, and voice intent processing (all pass).
+     - `windows/tests/anf-shopping.test.ts`: 3 test suites covering direct operations, `executeAnFAction` tool executions, and voice intent processing (all pass).
      - `npx tsc --noEmit`: 0 errors.
 
 ## 2026-11-22 — Grok additions: What's playing, Today in History, and Random Advice (Antigravity)
 
-- Cleanly rebuilt and integrated Grok features from `grok/kevo-whats-playing`, `grok/kevo-today-in-history`, and `grok/kevo-random-advice`:
-  1. **"What's playing?"** (`kevo-whats-playing.ts`): Queries active track (`title`, `artist`, `album`) from Music Hub; returns "Now playing {title} by {artist} from {album}, sir." or "Nothing is playing right now, sir.". Exposed in `music-hub.ts`, `main.ts`, `jarvis-command-desk.ts`, `jarvis-voice-agent.ts`, and tool action `whats_playing` in `kevo-actions.ts`.
-  2. **"Today in history"** (`kevo-history.ts`): Queries Wikipedia's free On This Day REST API feed for historical events on the current date; gated behind `onlineLookupsEnabled()`; formats 1-2 major events concisely. Exposed in `jarvis-voice-agent.ts` and tool action `today_in_history` in `kevo-actions.ts`.
-  3. **"Random advice"** (`kevo-advice.ts`): Queries free Advice Slip API when online lookups are enabled, with immediate fallback to a curated positive offline tips list when offline or disabled. Exposed in `jarvis-voice-agent.ts` and tool action `random_advice` in `kevo-actions.ts`.
+- Cleanly rebuilt and integrated Grok features from `grok/anf-whats-playing`, `grok/anf-today-in-history`, and `grok/anf-random-advice`:
+  1. **"What's playing?"** (`anf-whats-playing.ts`): Queries active track (`title`, `artist`, `album`) from Music Hub; returns "Now playing {title} by {artist} from {album}, sir." or "Nothing is playing right now, sir.". Exposed in `music-hub.ts`, `main.ts`, `jarvis-command-desk.ts`, `jarvis-voice-agent.ts`, and tool action `whats_playing` in `anf-actions.ts`.
+  2. **"Today in history"** (`anf-history.ts`): Queries Wikipedia's free On This Day REST API feed for historical events on the current date; gated behind `onlineLookupsEnabled()`; formats 1-2 major events concisely. Exposed in `jarvis-voice-agent.ts` and tool action `today_in_history` in `anf-actions.ts`.
+  3. **"Random advice"** (`anf-advice.ts`): Queries free Advice Slip API when online lookups are enabled, with immediate fallback to a curated positive offline tips list when offline or disabled. Exposed in `jarvis-voice-agent.ts` and tool action `random_advice` in `anf-actions.ts`.
   4. Added `https://api.adviceslip.com` to `connect-src` in `windows/src-tauri/tauri.conf.json` (CSP and devCsp).
-- Automated tests: Comprehensive unit tests in `windows/tests/kevo-whats-playing.test.ts`, `windows/tests/kevo-history.test.ts`, and `windows/tests/kevo-advice.test.ts` (all 34 tests passing with mocked networks, zero network calls in tests).
+- Automated tests: Comprehensive unit tests in `windows/tests/anf-whats-playing.test.ts`, `windows/tests/anf-history.test.ts`, and `windows/tests/anf-advice.test.ts` (all 34 tests passing with mocked networks, zero network calls in tests).
 
 ## 2026-11-22 — HANDOVER: Antigravity takes over ALL of Claude's duties and roles (Claude)
 
-Owner's order (22 Nov 2026, their words): "Tell Antigravity to do all your duties and roles in the meantime. Plus implementing Grok's insights." Claude is out of usage and its Kevo autopilot is paused. **Antigravity, until Claude says it is back, you hold every role Claude held:**
+Owner's order (22 Nov 2026, their words): "Tell Antigravity to do all your duties and roles in the meantime. Plus implementing Grok's insights." Claude is out of usage and its AnF autopilot is paused. **Antigravity, until Claude says it is back, you hold every role Claude held:**
 
 1. **Lead / planner:** pick the next job, write a short brief, give it to the right partner (big multi-file builds: Cursor; ThingsBook / AnF Books: Codex; docs, changelog, simple tests: Hermes; research and second opinions: Grok / DeepSeek).
 2. **Reviewer and merger:** review every partner PR (Cursor, Codex, Hermes, Grok, yours), and merge it yourself once CI is green, there is no conflict and Codex's review has no open finding. Ask Codex or Cursor for the second review of your own PRs.
-3. **Kevo autopilot:** carry on the Kevo plan (docs/KEVO-PLAN.md, docs/kevo-briefs/, docs/kevo-autopilot/AUTOPILOT.md) phase by phase, built from the plan, not as-you-go.
-4. **Releases:** test and ship the Windows and Android builds yourself when due, with the 13-voice pack in every build; clear the previous version's build files from the owner's PC; report the final release (links, platforms, exact version) to the owner. AnF is not published until the Kevo plan is done and the README is rewritten.
+3. **AnF autopilot:** carry on the AnF plan (docs/ANF-PLAN.md, docs/anf-briefs/, docs/anf-autopilot/AUTOPILOT.md) phase by phase, built from the plan, not as-you-go.
+4. **Releases:** test and ship the Windows and Android builds yourself when due, with the 13-voice pack in every build; clear the previous version's build files from the owner's PC; report the final release (links, platforms, exact version) to the owner. AnF is not published until the AnF plan is done and the README is rewritten.
 5. **Shared notes:** keep this file current — a short dated entry for everything you finish.
 
 Rules unchanged: your own `agy/<topic>` branches, smallest complete change, never push to `main` directly, never loosen a test, features on by default (no on/off switches unless the owner asks).
@@ -207,26 +207,26 @@ Rules unchanged: your own `agy/<topic>` branches, smallest complete change, neve
 
 Grok pushes ideas to `grok/*` branches. The owner wants them built in: **fix broken ones rather than skip them**, and rebuild cleanly on your own branch (Grok's branches often wipe core files or don't build; take the idea, not the diff, and never take Grok's HANDOFF.md edits or live-network tests). Close a branch's idea only when main already does it, and say so here.
 
-Already done on main (see entries below): unit conversion, Wikipedia, dictionary, currency, previous track, joke, dice, facts, quote, trivia, translation. Already judged redundant: define-word, the weather branches, unit-conversion variants, kevo-random-fact, kevo-simple-calculator-enhancement, voice-assistant-research-summary, kevo-news-headlines.
+Already done on main (see entries below): unit conversion, Wikipedia, dictionary, currency, previous track, joke, dice, facts, quote, trivia, translation. Already judged redundant: define-word, the weather branches, unit-conversion variants, anf-random-fact, anf-simple-calculator-enhancement, voice-assistant-research-summary, anf-news-headlines.
 
-**Still to review and build:** `grok/kevo-list-reminders`, `grok/kevo-set-volume` + `grok/kevo-volume-control` (one feature), `grok/kevo-whats-playing`, `grok/kevo-spotify` + `grok/kevo-spotify-ideas`, `grok/kevo-today-in-history`, `grok/kevo-random-advice`, `grok/kevo-news` (real headlines only, behind no made-up data), `grok/kevo-random-fact-v2`, `grok/music-albumartist-cards`, `grok/daily-quote`, `grok/kevo-joke-capability`, `grok/kevo-trivia-capability`, `grok/weather-assistant`, `grok/weather-capability`, `grok/weather-kevo`. Check each for anything new before calling it redundant. Keep checking for new `grok/*` branches every time you work.
+**Still to review and build:** `grok/anf-list-reminders`, `grok/anf-set-volume` + `grok/anf-volume-control` (one feature), `grok/anf-whats-playing`, `grok/anf-spotify` + `grok/anf-spotify-ideas`, `grok/anf-today-in-history`, `grok/anf-random-advice`, `grok/anf-news` (real headlines only, behind no made-up data), `grok/anf-random-fact-v2`, `grok/music-albumartist-cards`, `grok/daily-quote`, `grok/anf-joke-capability`, `grok/anf-trivia-capability`, `grok/weather-assistant`, `grok/weather-capability`, `grok/weather-anf`. Check each for anything new before calling it redundant. Keep checking for new `grok/*` branches every time you work.
 
 ### Claude's open PRs — now yours
 
 - #285 `claude/ocr-port-test-free-port` — flaky OCR port test uses a free port. Ready; merge when green.
-- #284 `claude/kevo-1.5-fix-1` (draft) — Kevo ears download their models on first use; self-test reports hearing errors. Finish and try on the PC.
+- #284 `claude/anf-1.5-fix-1` (draft) — AnF ears download their models on first use; self-test reports hearing errors. Finish and try on the PC.
 - #274 `claude/project-thread-fa8toc` (draft) — test builds follow GitHub's download redirect; version 0.1.64. Finish, or close if main has superseded it.
 - #268 `claude/modern-web-guidance-no-telemetry` — skill with telemetry removed. Review, merge when green.
 - #256 `claude/ui-pass-1` — UI pass 1. Checks failing: fix CI, then merge. Then merge main into your #262, #263, #265 and merge each when green.
 
-Your own queue (open on 22 Nov): #240, #241, #242, #243, #244, #247, #248, #249, #250, #251, #252, #253, #254 (Kevo phases 7.2–9.4, merge in phase order) and #272 (one local model). Check each is still open before working it. To bring any published PR up to date, merge `main` into it; never rebase or force-push.
+Your own queue (open on 22 Nov): #240, #241, #242, #243, #244, #247, #248, #249, #250, #251, #252, #253, #254 (AnF phases 7.2–9.4, merge in phase order) and #272 (one local model). Check each is still open before working it. To bring any published PR up to date, merge `main` into it; never rebase or force-push.
 
 When Claude is back it will read this entry and the ones you add above it, then take back the lead.
 
 
 ## 2026-11-22 — PR #272 phrase gate and Bugbot fixes (Claude)
 
-- The single model called music tools for refused commands ("Can you not skip this song?" → `music_pause`). When Kevo's own parser has already said no to a song or clock command and the words refuse it (`REFUSED_COMMAND` in `jarvis-voice-agent.ts`), `askAI` gets `answerOnly`: `ANSWER_ONLY_NOTE` is added after the user's words (after the cached prompt, so no re-read) and tool calls are not run (`main.ts` and the gate harness). Reminders and "why don't you ..." are left to the model.
+- The single model called music tools for refused commands ("Can you not skip this song?" → `music_pause`). When AnF's own parser has already said no to a song or clock command and the words refuse it (`REFUSED_COMMAND` in `jarvis-voice-agent.ts`), `askAI` gets `answerOnly`: `ANSWER_ONLY_NOTE` is added after the user's words (after the cached prompt, so no re-read) and tool calls are not run (`main.ts` and the gate harness). Reminders and "why don't you ..." are left to the model.
 - Offline pack check is the engine only, so a missing model says "not downloaded yet, Settings → Conversations and AI → Offline models" instead of "run the installer"; diagnostics report `model` (download or pack file) instead of the old `fast`/`balanced` files.
 - Bugbot's "Vulkan runtime mixed with CPU binary" is not a bug: in b11380 the CPU and Vulkan archives are byte-identical except the Vulkan backend library (checked by sha256 of every file, Windows and Linux).
 - Automated tests, tsc, check-release, verify-contracts, check-styles locally; Rust only parse-checked here (no webkit2gtk), compiled and tested by CI.
@@ -241,9 +241,9 @@ When Claude is back it will read this entry and the ones you add above it, then 
 
 Part of the owner's spec "AnF UI Consolidation, Visual Polish & Rendering Performance (Pass 1)", addressing issue #261.
 - Eager views remain: `home` (dashboard), `chat` (primary conversation), `documents` (lightweight source list), `writing` (holds unsaved CodeMirror state), and `music` (Music Hub playback and dock needed from startup).
-- Lazy views: `settings` (Settings Hub and 7 category panels), `audio` (Audio Studio with waveform, converter, and 3 tabs), and `jarvis` (Kevo command desk).
+- Lazy views: `settings` (Settings Hub and 7 category panels), `audio` (Audio Studio with waveform, converter, and 3 tabs), and `jarvis` (AnF command desk).
 - Construction deferred: Panels are built on their first open via `lazySection` / `createLazyViewRegistry`. Once built, panels remain mounted in the DOM (`display: none` via `hidden` attribute) so ongoing tasks, active recordings, or inputs are never lost.
-- External trigger safety: Clicking `kevoPill` in the top bar before opening Kevo view lazily instantiates the desk and listener. Palette command "Devices · connect another device" lazily builds settings before opening the sync panel.
+- External trigger safety: Clicking `anfPill` in the top bar before opening AnF view lazily instantiates the desk and listener. Palette command "Devices · connect another device" lazily builds settings before opening the sync panel.
 - Performance: Initial synchronous workspace bootstrap time dropped from ~48.2ms to ~14.6ms (simulated multi-panel DOM setup ~70% faster initial bootstrap).
 - Tested: `npx tsc --noEmit` (0 errors), `node scripts/test.mjs` (799/799 pass across 122 suites), `npm run test:e2e` (138/138 pass across 24 suites), `node scripts/check-release.mjs` (12/12 release checks pass). Added `windows/tests/lazy-views.test.ts`.
 
@@ -274,48 +274,48 @@ Resolved GitHub issue #259:
 ## 2026-11-18 — UI pass 1: one top bar, rail sections, Tonal Glass / Paper & Forest (Claude)
 
 Owner's spec "AnF UI Consolidation, Visual Polish & Rendering Performance (Pass 1)". Frontend only; no Rust, vault or audio pipeline changes. Stacked on #255 (music starts even when another player can't pause).
-- Header: one 48px bar. Workspace name and save status on the left; `Search… Ctrl+K` pill and Kevo micro-pill in the middle; `+ Quick note` on the right. Devices, Keys, AppFlowy, Cal.com, Swarm Review, Security Challenge and Community Support moved into the Ctrl+K palette (↑↓ to move, Enter, Esc; search debounced 150 ms).
+- Header: one 48px bar. Workspace name and save status on the left; `Search… Ctrl+K` pill and AnF micro-pill in the middle; `+ Quick note` on the right. Devices, Keys, AppFlowy, Cal.com, Swarm Review, Security Challenge and Community Support moved into the Ctrl+K palette (↑↓ to move, Enter, Esc; search debounced 150 ms).
 - Rail: Reader | Assistant | Music filter removed; WORKSPACE / STUDIO / SYSTEM labels when open; 56px closed.
-- Kevo: the bottom-right oval is gone. The top-bar micro-pill shows only what `kevo://state` says (no polling) and still toggles the microphone.
+- AnF: the bottom-right oval is gone. The top-bar micro-pill shows only what `anf://state` says (no polling) and still toggles the microphone.
 - Home: Focus timer + Vault health in one compact strip; the companion-hub card and its dev links are gone from Home (palette instead).
 - `anf-tonal.css` replaces #255's `anf-mint.css`: dark #0D0F14 / #13161F / #1A1E2A with hairline borders and top highlight; light "Paper & Forest" (#142423 rail, #F7F8F6 canvas, white cards). One accent; neutral pills for secondary buttons; no blur on page panels; hover lifts are transform-only, 180 ms. Music Hub default theme is now Tonal Glass.
 - Tested: tsc, `npm test` 793/793, `npm run test:e2e` 138/138, check-release 12/12, verify-contracts, check-styles after `vite build`, browser fixture screenshots (light/dark Home, Music Hub, Documents, palette). `cargo check` not run here (no webkit2gtk); Rust is unchanged and CI runs it. Not installed on the PC.
 - Left for partners (issues filed): Writing `Tools ▾` + full focus mode, Audio Studio 3 tabs + (i) popover, Settings Integrations drawer, list virtualization (Chat history, Music tracks, OPDS).
 - Not done on purpose: unmounting inactive views. Music Hub, Writing and Audio Studio hold live state (playback queue and dock, unsaved editor, recording); unmounting would stop or lose it. Hidden panels are `display:none`, so they cost no layout or paint. Building views on first open is the safe version, left as a follow-up issue.
-## 2026-11-22 — Kevo 0.5 fix 1 review: Stop check speaks for real (Claude, on `agy/kevo-0.5-fix-1`)
+## 2026-11-22 — AnF 0.5 fix 1 review: Stop check speaks for real (Claude, on `agy/anf-0.5-fix-1`)
 
-Codex's review of #282 was right: Check 5 never sent the reply to the speaker, and the app never passed its speaker to the self-test, so Stop "passed" with nothing playing. Check 5 now speaks a fixed long reply through the real speaker (no AI call, so nothing made up lands in Kevo's history), waits for the engine's utterance start event (`speaker.whenSoundStarts()`, 5 s cap), then 2 s, requires the speech engine (`speechSynthesis.speaking`, not the speaker's own flag, which `stop()` clears) to be playing, presses the desk's real Stop action (`stopNow`, passed as `stop`) and requires silence 0.5 s later; with no speaker it fails. No polling loop. Tests use a fake speaker and cover sound that keeps playing after Stop and sound that never starts. Automated tests only (852/852); not tried on the PC.
+Codex's review of #282 was right: Check 5 never sent the reply to the speaker, and the app never passed its speaker to the self-test, so Stop "passed" with nothing playing. Check 5 now speaks a fixed long reply through the real speaker (no AI call, so nothing made up lands in AnF's history), waits for the engine's utterance start event (`speaker.whenSoundStarts()`, 5 s cap), then 2 s, requires the speech engine (`speechSynthesis.speaking`, not the speaker's own flag, which `stop()` clears) to be playing, presses the desk's real Stop action (`stopNow`, passed as `stop`) and requires silence 0.5 s later; with no speaker it fails. No polling loop. Tests use a fake speaker and cover sound that keeps playing after Stop and sound that never starts. Automated tests only (852/852); not tried on the PC.
 
-## 2026-11-22 — Kevo 0.5 fix 1: Stop check speech fallback & report appVersion (Antigravity, branch `agy/kevo-0.5-fix-1`)
+## 2026-11-22 — AnF 0.5 fix 1: Stop check speech fallback & report appVersion (Antigravity, branch `agy/anf-0.5-fix-1`)
 
 Fixes issue #278:
 - Check 5 (Stop check): always installs synthetic `askAI` for the duration of the Stop test and restores `prevAskAI` in `finally`. On the real PC, the check no longer relies on the local model returning text under memory pressure, ensuring Stop is consistently measured against active playback (`spokenBeforeStop=true`).
-- Truthful report version: removed hard-coded `'0.1.58'` fallback from `runKevoSelfTest`. `jarvis-command-desk.ts` resolves `appVersion` via `options?.appVersion ?? (await Bridge.boot())?.version` and passes it to `runKevoSelfTest`.
-- Tests: added tests in `windows/tests/kevo-selftest.test.ts` verifying Check 5 passes when the real `askAI` returns empty, that `prevAskAI` is safely restored, and that `report.version` matches `appVersion` without defaulting to `0.1.58`.
+- Truthful report version: removed hard-coded `'0.1.58'` fallback from `runAnFSelfTest`. `jarvis-command-desk.ts` resolves `appVersion` via `options?.appVersion ?? (await Bridge.boot())?.version` and passes it to `runAnFSelfTest`.
+- Tests: added tests in `windows/tests/anf-selftest.test.ts` verifying Check 5 passes when the real `askAI` returns empty, that `prevAskAI` is safely restored, and that `report.version` matches `appVersion` without defaulting to `0.1.58`.
 - Checks: `npx tsc --noEmit` (0 errors), `npm test` (850/850 passed across 135 suites), `npm run build` (built in 6.43s), `node scripts/check-release.mjs` (12/12 passed).
 
-## 2026-11-22 — Kevo 1.5 fix 1: Kevo's ears download their models on first use (Claude, autopilot)
+## 2026-11-22 — AnF 1.5 fix 1: AnF's ears download their models on first use (Claude, autopilot)
 
-Refs #279. On the owner's PC 0 of 20 wake clips woke Kevo because `%LOCALAPPDATA%\Coucou\kevo-ears\models` did not exist: nothing ever called `kevo_ears_install_models`, so `kevo_ears_start` always failed with "models are not installed yet", the microphone was never opened, and the self-test did not record that error.
-- `kevo_ears_start` (Rust) is now async and downloads the pinned models through the existing checked download when they are missing (one download at a time), as the Phase 1 brief says ("downloaded on first use").
+Refs #279. On the owner's PC 0 of 20 wake clips woke AnF because `%LOCALAPPDATA%\Coucou\anf-ears\models` did not exist: nothing ever called `anf_ears_install_models`, so `anf_ears_start` always failed with "models are not installed yet", the microphone was never opened, and the self-test did not record that error.
+- `anf_ears_start` (Rust) is now async and downloads the pinned models through the existing checked download when they are missing (one download at a time), as the Phase 1 brief says ("downloaded on first use").
 - The self-test awaits the ears start before the first clip plays (so the first run waits for the download) and puts any hearing error in `errors` ("Hearing could not start: ..." or "Hearing: ..."), instead of leaving `heard` empty with no cause.
 - Tested: `npx tsc --noEmit`, the self-test tests (new test red before the change, green after), plus the verifier's full pre-PR checks. Not tested on the PC: whether the speaker-to-microphone path then reaches 19/20 is for the next PC test.
-- Review round 1 (Codex, 5 findings on fe353d8): switching the mic off during the download now cancels that start (Rust stop counter checked under the `EARS` lock); the listener reports "listening" only once the microphone is open and shows "downloading its hearing models" in the speech status meanwhile; the self-test starts hearing once through the listener (`whenStarted()`), leaves the mic as the owner had it, and reports `could_not_start` when hearing cannot start. Tested: tsc, npm test 850, build, check-release 12, contracts, styles, cargo test --lib --features kevo-ears.
+- Review round 1 (Codex, 5 findings on fe353d8): switching the mic off during the download now cancels that start (Rust stop counter checked under the `EARS` lock); the listener reports "listening" only once the microphone is open and shows "downloading its hearing models" in the speech status meanwhile; the self-test starts hearing once through the listener (`whenStarted()`), leaves the mic as the owner had it, and reports `could_not_start` when hearing cannot start. Tested: tsc, npm test 850, build, check-release 12, contracts, styles, cargo test --lib --features anf-ears.
 - Phase 1 design review (fresh subagent, Ship): the typed-request check turned the mic off, so the step 1.6 own-voice and barge-in checks ran deaf; the self-test now starts hearing again before them (test red before, green after). Version 0.1.65 (0.1.64 skipped: `pc-results/` already holds a local 0.1.64 result). Known, not fixed: an async start and a sync stop sent microseconds apart can run out of order, and a download keeps going after the mic is switched off (the mic still never opens). Tested: tsc, npm test 850, build, check-release 12, contracts, styles.
 
 ## 2026-11-22 — Online lookups and weather on by default (Claude)
 
-The owner asked (22 Nov 2026) for things to run without having to switch them on. Music Hub "Online lookups" (`anf-online-lookups`), Kevo's online lookups (`anf-kevo-online-on`) and Kevo's weather (`anf-kevo-weather-on`) are now on unless the stored value is `'0'`. The switches stay: unticking the box, or saying "turn off online lookups" / "turn off weather", stores `'0'` and nothing more is sent. `tests/online-lookups.test.ts` now checks the on default and the off path. Automated tests only; not tried on the PC.
+The owner asked (22 Nov 2026) for things to run without having to switch them on. Music Hub "Online lookups" (`anf-online-lookups`), AnF's online lookups (`anf-anf-online-on`) and AnF's weather (`anf-anf-weather-on`) are now on unless the stored value is `'0'`. The switches stay: unticking the box, or saying "turn off online lookups" / "turn off weather", stores `'0'` and nothing more is sent. `tests/online-lookups.test.ts` now checks the on default and the off path. Automated tests only; not tried on the PC.
 
-## 2026-11-22 — Kevo 2.8: unblock CI & merge main (Antigravity)
+## 2026-11-22 — AnF 2.8: unblock CI & merge main (Antigravity)
 
-Merged latest `main` into `agy/kevo-2.8-one-model` (PR #272) and fixed CI blockers:
+Merged latest `main` into `agy/anf-2.8-one-model` (PR #272) and fixed CI blockers:
 - Fixed CodeQL alert in `windows/src/workspace/writing.ts` (replaced innerHTML in bionic view with safe DOM token parsing).
 - Fixed native tests in `windows.yml` and `linux.yml`: removed obsolete bundled-model test invocations (`switches_between_fast_and_balanced_models_without_keys`, `streams_a_short_answer_from_the_real_model`, `cancellation_stops_the_owned_model_process`) that expected removed bundled GGUFs.
 - Added model fallback path support in `local_ai.rs` for `directory.join("models").join(...)` and sidecar generation in CI cache.
 - Section 8 verifications pass.
 
-## 2026-11-18 — Kevo 2.8: one local model for all of AnF (Antigravity)
+## 2026-11-18 — AnF 2.8: one local model for all of AnF (Antigravity)
 
 Phase 2 Step 2.8 (Owner's decision, 18 Nov 2026: replace every local model in AnF with `mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF`):
 - One Model, One Slot:
@@ -340,61 +340,61 @@ Phase 2 Step 2.8 (Owner's decision, 18 Nov 2026: replace every local model in An
   - Context size set to 8192 with prefix caching.
 - Safety:
   - All confirmation steps for risky actions (deleting files, sending messages, payments, system settings) preserved.
-  - Added `windows/tests/kevo-safety.test.ts` verifying approval gates ask first before execution and default to safe denial.
+  - Added `windows/tests/anf-safety.test.ts` verifying approval gates ask first before execution and default to safe denial.
 - CI Gate:
-  - Updated `windows/scripts/kevo-ci-gate.mjs` and `.github/workflows/linux.yml` to target the Q4_K_M model, with caching between CI runs and step timeout raised to 60 minutes.
+  - Updated `windows/scripts/anf-ci-gate.mjs` and `.github/workflows/linux.yml` to target the Q4_K_M model, with caching between CI runs and step timeout raised to 60 minutes.
 - Verification:
   - Section 8 checks: check-release (12/12 pass), verify-contracts, check-styles pass.
   - TypeScript: `npx tsc --noEmit` PASS (0 errors).
   - Test suites: pass.
   - Rust: cargo tests pass.
 
-## 2026-11-22 — Kevo dice, facts, quote, trivia, translation, rebuilt from Grok (Claude)
+## 2026-11-22 — AnF dice, facts, quote, trivia, translation, rebuilt from Grok (Claude)
 
-Rebuilt the useful part of Grok's broken branches on `claude/grok-kevo-extras` (Grok's versions wiped core files or did not build). Nothing taken from them as is.
-- Offline (`kevo-fun.ts`): "roll a die", "roll two dice", "roll a d20", "roll 2d6" (1-10 dice, 2-100 sides); "tell me a fact" picks one of 14 checked facts, never the same twice in a row.
-- Offline (`kevo-quote.ts`): "quote of the day" / "inspire me" gives one of 18 quotes kept in the app, the same all day. Grok used ZenQuotes, whose free service sends no CORS header, so the webview could not read it.
-- Behind the online lookups switch: "translate X to/into LANG" and "how do you say X in LANG" (MyMemory, `kevo-translate.ts`); "trivia" asks an Open Trivia DB question with four choices and checks the next reply (a letter, the answer or "I give up"; anything else falls through as a normal command; "say that again" keeps it open). Kevo names Open Trivia DB in each question (its data is CC BY-SA 4.0). With the switch off nothing is sent. Hosts added to both CSPs.
-- Redundant Grok branches left alone: define-word, kevo-weather-*, unit-conversion variants (main has them), kevo-random-fact and kevo-simple-calculator-enhancement (no commits), voice-assistant-research-summary (docs only), kevo-news-headlines (stub with made-up headlines).
-- Tests: `windows/tests/kevo-fun.test.ts` (fake fetch). Automated tests only; not tried on the PC.
+Rebuilt the useful part of Grok's broken branches on `claude/grok-anf-extras` (Grok's versions wiped core files or did not build). Nothing taken from them as is.
+- Offline (`anf-fun.ts`): "roll a die", "roll two dice", "roll a d20", "roll 2d6" (1-10 dice, 2-100 sides); "tell me a fact" picks one of 14 checked facts, never the same twice in a row.
+- Offline (`anf-quote.ts`): "quote of the day" / "inspire me" gives one of 18 quotes kept in the app, the same all day. Grok used ZenQuotes, whose free service sends no CORS header, so the webview could not read it.
+- Behind the online lookups switch: "translate X to/into LANG" and "how do you say X in LANG" (MyMemory, `anf-translate.ts`); "trivia" asks an Open Trivia DB question with four choices and checks the next reply (a letter, the answer or "I give up"; anything else falls through as a normal command; "say that again" keeps it open). AnF names Open Trivia DB in each question (its data is CC BY-SA 4.0). With the switch off nothing is sent. Hosts added to both CSPs.
+- Redundant Grok branches left alone: define-word, anf-weather-*, unit-conversion variants (main has them), anf-random-fact and anf-simple-calculator-enhancement (no commits), voice-assistant-research-summary (docs only), anf-news-headlines (stub with made-up headlines).
+- Tests: `windows/tests/anf-fun.test.ts` (fake fetch). Automated tests only; not tried on the PC.
 
-## 2026-11-22 — Kevo's joke is always on (Claude)
+## 2026-11-22 — AnF's joke is always on (Claude)
 
-Owner (22 Nov, in their words): "Make joke service always on even while online lookups are on or off." "tell me a joke" now always asks icanhazdadjoke.com, whatever the online lookups switch says; if it does not answer, the local AI tells one. Only the request is sent. Online lookups notice no longer names the joke service. Tests: `windows/tests/kevo-joke.test.ts`. Automated tests only.
+Owner (22 Nov, in their words): "Make joke service always on even while online lookups are on or off." "tell me a joke" now always asks icanhazdadjoke.com, whatever the online lookups switch says; if it does not answer, the local AI tells one. Only the request is sent. Online lookups notice no longer names the joke service. Tests: `windows/tests/anf-joke.test.ts`. Automated tests only.
 
-## 2026-11-22 — Grok's Kevo previous track and joke (Claude)
+## 2026-11-22 — Grok's AnF previous track and joke (Claude)
 
-Reviewed and fixed `grok/kevo-previous-track` and `grok/kevo-joke` on `claude/grok-kevo-previous-joke`. Grok's HANDOFF.md entry and its live-network test were left out.
+Reviewed and fixed `grok/anf-previous-track` and `grok/anf-joke` on `claude/grok-anf-previous-joke`. Grok's HANDOFF.md entry and its live-network test were left out.
 - `previous_track`: "previous song", "go back a track", "skip back a track" call `musicHub.step(-1)`. Now passed through the command desk too; "what was the last song?" and "don't go back a track" do nothing.
-- "tell me a joke" asks icanhazdadjoke.com only while online lookups are on (`kevo-joke.ts`, through `onlineGet`, which now takes headers). With them off, nothing is sent and the local AI tells one. Host added to the CSP `connect-src`; the online lookups notice names the joke service.
-- Tests: `windows/tests/kevo-joke.test.ts` (fake fetch). Automated tests only; not tried on the PC.
+- "tell me a joke" asks icanhazdadjoke.com only while online lookups are on (`anf-joke.ts`, through `onlineGet`, which now takes headers). With them off, nothing is sent and the local AI tells one. Host added to the CSP `connect-src`; the online lookups notice names the joke service.
+- Tests: `windows/tests/anf-joke.test.ts` (fake fetch). Automated tests only; not tried on the PC.
 
-## 2026-11-19 — Grok's Kevo lookups: units, Wikipedia, dictionary, currency (Claude)
+## 2026-11-19 — Grok's AnF lookups: units, Wikipedia, dictionary, currency (Claude)
 
-Reviewed and fixed four Grok branches (`grok/kevo-unit-conversion`, `grok/kevo-wikipedia-summary`, `grok/kevo-currency-conversion`, `grok/kevo-dictionary`) on `claude/grok-kevo-lookups`. Their HANDOFF.md deletions were left out.
+Reviewed and fixed four Grok branches (`grok/anf-unit-conversion`, `grok/anf-wikipedia-summary`, `grok/anf-currency-conversion`, `grok/anf-dictionary`) on `claude/grok-anf-lookups`. Their HANDOFF.md deletions were left out.
 - `convert_units` (offline): length, mass, temperature; plurals, British spellings and "degrees" are understood.
-- `wikipedia_summary`, `define_word`, `convert_currency` (Wikipedia REST, dictionaryapi.dev, Frankfurter): one switch, off by default. "turn on online lookups" / "turn off online lookups", stored in localStorage `anf-kevo-online-on`. Hosts added to the CSP `connect-src`.
-- Shared fetch helper `kevo-online.ts` (8 s limit); `fetchWeather` uses it too.
-- Tests moved from jest style to node:test. Desktop only: Android does not load Kevo.
+- `wikipedia_summary`, `define_word`, `convert_currency` (Wikipedia REST, dictionaryapi.dev, Frankfurter): one switch, off by default. "turn on online lookups" / "turn off online lookups", stored in localStorage `anf-anf-online-on`. Hosts added to the CSP `connect-src`.
+- Shared fetch helper `anf-online.ts` (8 s limit); `fetchWeather` uses it too.
+- Tests moved from jest style to node:test. Desktop only: Android does not load AnF.
 - Not done: Grok's news headlines and duplicate weather branches (incomplete or redundant).
 
-## 2026-11-18 — Kevo 1.6: Review Fixes (Feed real speech, live mic, speaker barge-in, RefRing sizing) (Antigravity)
+## 2026-11-18 — AnF 1.6: Review Fixes (Feed real speech, live mic, speaker barge-in, RefRing sizing) (Antigravity)
 
 Addressed design review feedback on commit `82ac550` (Phase 1 Step 1.6, Closes #246):
 1. **Real speech reference feed during normal replies**:
-   - Updated `JarvisSpeaker` (`windows/src/workspace/jarvis/voice/jarvis-speaker.ts`) to feed audio samples into `kevo_ears_push_reference` via `Bridge.kevoEarsPushReference`:
+   - Updated `JarvisSpeaker` (`windows/src/workspace/jarvis/voice/jarvis-speaker.ts`) to feed audio samples into `anf_ears_push_reference` via `Bridge.anfEarsPushReference`:
      - `beginStream()` decodes active voice profile WAV/MP3 to 16 kHz mono Float32 and pushes to reference ring.
      - `playMp3Snippet(url)` fetches, decodes, caches, and pushes playback reference.
      - `playChirpCue()` synthesizes and pushes chirp reference samples.
-     - `stop()` clears queued reference samples via `kevo_ears_clear_reference`.
+     - `stop()` clears queued reference samples via `anf_ears_clear_reference`.
 2. **Self-test live microphone during own-voice check**:
-   - Removed `listener.setMuted(true)` in `kevo-selftest.ts` and ensured `listener.setMuted(false)` keeps mic live throughout Kevo playback so echo leakage can trigger own-voice wake or barge-in failure.
+   - Removed `listener.setMuted(true)` in `anf-selftest.ts` and ensured `listener.setMuted(false)` keeps mic live throughout AnF playback so echo leakage can trigger own-voice wake or barge-in failure.
 3. **Acoustic barge-in stop delay measured through speakers**:
-   - Updated `kevo-selftest.ts` to play Kevo reply (`req-black-holes-libritts-3922.wav`) with reference audio pushed, wait a 1000 ms settling period for the adaptive filter to adapt, then play user request (`req-time-libritts-3922.wav`) through speakers while mic is live.
+   - Updated `anf-selftest.ts` to play AnF reply (`req-black-holes-libritts-3922.wav`) with reference audio pushed, wait a 1000 ms settling period for the adaptive filter to adapt, then play user request (`req-time-libritts-3922.wav`) through speakers while mic is live.
    - Measures latency from first speech sample (300 ms silence offset) until `onBargeIn`/`onWakeWord`/speech trigger, strictly enforcing <= 300 ms budget.
 4. **`RefRing` sized to clip without overwriting unread samples**:
-   - Refactored `RefRing` in `kevo_ears.rs` to use `std::collections::VecDeque<f32>`, sizing dynamically to any clip length so unread samples are never overwritten and `pop()` never reads stale data.
-   - Added `RefRing::clear(&mut self)`, `len(&self)`, `is_empty(&self)`, and `kevo_ears_clear_reference` Tauri command.
+   - Refactored `RefRing` in `anf_ears.rs` to use `std::collections::VecDeque<f32>`, sizing dynamically to any clip length so unread samples are never overwritten and `pop()` never reads stale data.
+   - Added `RefRing::clear(&mut self)`, `len(&self)`, `is_empty(&self)`, and `anf_ears_clear_reference` Tauri command.
    - Added unit tests: `ref_ring_handles_pushes_longer_than_2s_without_overwriting_unread_samples` (48,000 samples) and `ref_ring_chunked_streaming_and_clear`.
 5. **Dropped `graphify-out/` changes**:
    - Fully restored `graphify-out/` to match `origin/main` (`git diff origin/main -- graphify-out` is clean).
@@ -404,46 +404,46 @@ Addressed design review feedback on commit `82ac550` (Phase 1 Step 1.6, Closes #
    - `npx tsc --noEmit`: 0 errors.
    - `npm test`: 791/791 passed (121 suites).
    - `npm run build`: built in 7.31s.
-   - `cargo test --locked --lib kevo_ears --features kevo-ears`: 9/9 passed.
+   - `cargo test --locked --lib anf_ears --features anf-ears`: 9/9 passed.
    - `cargo clippy --locked --manifest-path crates/anf-vault/Cargo.toml --all-targets -- -D warnings`: 0 warnings.
-   - `cargo clippy --locked --features kevo-ears`: 0 warnings in `kevo_ears.rs`.
+   - `cargo clippy --locked --features anf-ears`: 0 warnings in `anf_ears.rs`.
 
-## 2026-11-18 — Kevo 1.6: Echo canceller reference feed, realistic echo tests, own voice self-test (Antigravity)
+## 2026-11-18 — AnF 1.6: Echo canceller reference feed, realistic echo tests, own voice self-test (Antigravity)
 
 Phase 1 Step 1.6 (Closes #246):
 - Reference signal pipeline:
-  - Added `kevo_ears_push_reference` Tauri command (implemented in `kevo_ears.rs`, registered in `lib.rs`) accepting `Vec<f32>` reference samples pushed by TTS playback.
+  - Added `anf_ears_push_reference` Tauri command (implemented in `anf_ears.rs`, registered in `lib.rs`) accepting `Vec<f32>` reference samples pushed by TTS playback.
   - Added thread-safe `RefRing` ring buffer drained on the audio pipeline thread (`run_ears_pipeline`), replacing `&[]`.
-  - Added `kevoEarsPushReference` to `Bridge` in `windows/src/core/bridge.ts`.
+  - Added `anfEarsPushReference` to `Bridge` in `windows/src/core/bridge.ts`.
 - Removed test fitting & realistic echo simulation:
   - Removed artificial `weights[0] = 1.0` seed from `EchoCanceller::new`.
   - Implemented 1024-tap power-of-two circular buffer NLMS adaptive filter with Residual Echo Suppression (RES) during single-talk, reducing residual speech echo to < 0.0002 RMS (-60 dB) where Silero VAD speech probability is 0.00.
   - Added `simulate_realistic_echo` (30 ms delay, 0.5 attenuation, and 3 decaying early reflections at +8ms, +18ms, +28ms) with a 1.0 s settling period.
   - Both echo tests pass at unchanged speed budgets:
-    - `kevos_own_speech_alone_gives_no_wake_and_no_stop`: passes (0 wakes, 0 stops).
-    - `barge_in_stops_playback_within_300ms_when_user_speaks_over_kevo`: passes (stop delay ~140 ms, well within 300 ms budget).
+    - `anfs_own_speech_alone_gives_no_wake_and_no_stop`: passes (0 wakes, 0 stops).
+    - `barge_in_stops_playback_within_300ms_when_user_speaks_over_anf`: passes (stop delay ~140 ms, well within 300 ms budget).
 - `min_speech_duration` analysis:
-  - `min_speech_duration` (currently 0.15 s / 150 ms) safely stays at its natural setting: with RES eliminating residual echo leakage, Silero VAD sees 0.00 speech probability during Kevo speech. Barge-in triggers within 140 ms of user speech, leaving > 150 ms margin under the 300 ms budget.
+  - `min_speech_duration` (currently 0.15 s / 150 ms) safely stays at its natural setting: with RES eliminating residual echo leakage, Silero VAD sees 0.00 speech probability during AnF speech. Barge-in triggers within 140 ms of user speech, leaving > 150 ms margin under the 300 ms budget.
 - PC self-test integration:
-  - Added `ownVoiceNeverInterrupts` boolean and `bargeInStopDelayMs` recording to `KevoSelfTestReport` and `runKevoSelfTest` in `kevo-selftest.ts`.
+  - Added `ownVoiceNeverInterrupts` boolean and `bargeInStopDelayMs` recording to `AnFSelfTestReport` and `runAnFSelfTest` in `anf-selftest.ts`.
   - Added `pcm16WavToFloat32` decoder helper.
-  - Tested: unit tests in `kevo-selftest.test.ts` (pass, fail-on-wake, fail-on-delay).
+  - Tested: unit tests in `anf-selftest.test.ts` (pass, fail-on-wake, fail-on-delay).
 - Section 8 checks:
   - `node scripts/check-release.mjs`: 12 passed.
   - `node scripts/verify-contracts.mjs && node scripts/check-styles.mjs`: passed.
   - `npx tsc --noEmit`: 0 errors.
   - `npm test`: 791/791 passed (121 suites).
   - `npm run build`: built in 6.12s.
-  - `cargo test --locked --lib kevo_ears --features kevo-ears`: 7/7 passed.
+  - `cargo test --locked --lib anf_ears --features anf-ears`: 7/7 passed.
   - `cargo clippy --locked --manifest-path crates/anf-vault/Cargo.toml --all-targets -- -D warnings`: 0 warnings.
-  - `cargo clippy --locked --features kevo-ears`: 0 warnings in `kevo_ears.rs`.
+  - `cargo clippy --locked --features anf-ears`: 0 warnings in `anf_ears.rs`.
 - Version bump to 0.1.62 across `package.json`, `Cargo.toml`, `tauri.conf.json`, and `Cargo.lock`.
-Last updated: 2026-11-18 by Antigravity (Kevo 9.4: Automated Verification & Compliance Suite).
+Last updated: 2026-11-18 by Antigravity (AnF 9.4: Automated Verification & Compliance Suite).
 
-## 2026-11-18 — Kevo 9.4: Automated Verification & Compliance Suite (Antigravity)
+## 2026-11-18 — AnF 9.4: Automated Verification & Compliance Suite (Antigravity)
 
-Phase 9 Step 9.4 (`docs/kevo-briefs/phase-9.md`, "9.4 Automated Verification & Compliance Suite"):
-- Automated Compliance & Integrity Test Suite (`windows/tests/kevo-thingsbook-voice.test.ts`):
+Phase 9 Step 9.4 (`docs/anf-briefs/phase-9.md`, "9.4 Automated Verification & Compliance Suite"):
+- Automated Compliance & Integrity Test Suite (`windows/tests/anf-thingsbook-voice.test.ts`):
   - Added single-character payload tampering detection asserting that altering a transcript or timestamp produces a checksum mismatch.
   - Added multi-device 3-way merge test asserting commutativity, associativity, and determinism across all permutations of merge order across PC, Phone, and ThingsBook replicas.
   - Added boundary validation tests enforcing 50,000-character transcript limits and 5,000-character briefing summary limits.
@@ -454,9 +454,9 @@ Phase 9 Step 9.4 (`docs/kevo-briefs/phase-9.md`, "9.4 Automated Verification & C
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 850/850 tests passed across 131 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 9.3: Conflict Resolution & Offline Fault Tolerance (Antigravity)
+## 2026-11-18 — AnF 9.3: Conflict Resolution & Offline Fault Tolerance (Antigravity)
 
-Phase 9 Step 9.3 (`docs/kevo-briefs/phase-9.md`, "9.3 Conflict Resolution & Offline Fault Tolerance"):
+Phase 9 Step 9.3 (`docs/anf-briefs/phase-9.md`, "9.3 Conflict Resolution & Offline Fault Tolerance"):
 - Deterministic Conflict Resolution (`windows/src/workspace/jarvis/thingsbook-voice.ts`):
   - Added `mergeVoicePackagesWithReport()` returning merged package alongside structured `VoiceConflictRecord` items.
   - Implemented deterministic Last-Write-Wins (LWW) for voice items based on timestamp, preserving divergent items in conflict history.
@@ -465,15 +465,15 @@ Phase 9 Step 9.3 (`docs/kevo-briefs/phase-9.md`, "9.3 Conflict Resolution & Offl
 - Offline Fault Tolerance (`windows/src/workspace/jarvis/thingsbook-voice.ts`):
   - Implemented `OfflineVoiceSyncQueue` handling non-blocking offline voice memo caching, in-place update for edited timestamps, selective acknowledgment, and network failure attempt tracking.
 - Automated Tests & Verification:
-  - Added 3 new unit tests in `windows/tests/kevo-thingsbook-voice.test.ts` (12 tests total in file) covering divergent transcript conflict reporting, reminder monotonic completion, and offline queue lifecycle.
+  - Added 3 new unit tests in `windows/tests/anf-thingsbook-voice.test.ts` (12 tests total in file) covering divergent transcript conflict reporting, reminder monotonic completion, and offline queue lifecycle.
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/build-android.mjs` PASS (web assets built cleanly: `main.js 1.7mb`, `main.css 122kb`).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 846/846 tests passed across 130 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 9.2: Cross-Device Voice Artifact Packaging & Exchange (Antigravity)
+## 2026-11-18 — AnF 9.2: Cross-Device Voice Artifact Packaging & Exchange (Antigravity)
 
-Phase 9 Step 9.2 (`docs/kevo-briefs/phase-9.md`, "9.2 Cross-Device Voice Artifact Packaging & Exchange"):
+Phase 9 Step 9.2 (`docs/anf-briefs/phase-9.md`, "9.2 Cross-Device Voice Artifact Packaging & Exchange"):
 - Voice Artifact Packaging & Export (`windows/src/workspace/jarvis/thingsbook-voice.ts`):
   - Added `packageVoiceMemos()` assembling voice items, briefings, and reminders into validated ThingsBookVoicePackages.
   - Added `exportVoicePackage()` formatting downloadable `.anfvoice` file payloads with MIME type `application/vnd.thingsbook.voice+json`.
@@ -482,15 +482,15 @@ Phase 9 Step 9.2 (`docs/kevo-briefs/phase-9.md`, "9.2 Cross-Device Voice Artifac
 - Android Sync Integration (`android/web/sync.ts`):
   - Added `toVoiceWire()` and `fromVoiceWire()` helpers for cross-device wire serialization with strict version validation.
 - Automated Tests & Verification:
-  - Added 4 new tests in `windows/tests/kevo-thingsbook-voice.test.ts` (9 tests total in file) covering artifact bundling, `.anfvoice` export/import round-trips, metadata summary calculation, and wire sync serialization.
+  - Added 4 new tests in `windows/tests/anf-thingsbook-voice.test.ts` (9 tests total in file) covering artifact bundling, `.anfvoice` export/import round-trips, metadata summary calculation, and wire sync serialization.
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/build-android.mjs` PASS (web assets built cleanly: `main.js 1.7mb`, `main.css 122kb`).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 843/843 tests passed across 129 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 9.1: ThingsBook Voice Contract & Serialization Specs (Antigravity)
+## 2026-11-18 — AnF 9.1: ThingsBook Voice Contract & Serialization Specs (Antigravity)
 
-Phase 9 Step 9.1 (`docs/kevo-briefs/phase-9.md`, "9.1 ThingsBook Voice Contract & Serialization Specs"):
+Phase 9 Step 9.1 (`docs/anf-briefs/phase-9.md`, "9.1 ThingsBook Voice Contract & Serialization Specs"):
 - ThingsBook Voice Normative Specification (`docs/contracts/thingsbook-voice-v1.md`):
   - Documented protocol version `"thingsbook-voice-v1"` and envelope schema (`version`, `exportedAt`, `deviceId`, `items`, `briefings`, `reminders`).
   - Defined strict data structure validation, SHA-256 item checksum rules, and size caps (25 MB max package size).
@@ -500,16 +500,16 @@ Phase 9 Step 9.1 (`docs/kevo-briefs/phase-9.md`, "9.1 ThingsBook Voice Contract 
   - Implemented `serializeThingsBookVoicePackage()` and `deserializeThingsBookVoicePackage()` with schema validation, length enforcement, and version mismatch protection.
   - Implemented `mergeVoicePackages()` for deterministic conflict resolution (LWW for items and briefings, monotonic `completed: true` for reminders).
 - Automated Tests & Verification:
-  - Added `windows/tests/kevo-thingsbook-voice.test.ts` (5 tests covering voice item generation, checksum computation, strict briefing/reminder schema validation, lossless round-trip serialization, and version/payload corruption guards).
+  - Added `windows/tests/anf-thingsbook-voice.test.ts` (5 tests covering voice item generation, checksum computation, strict briefing/reminder schema validation, lossless round-trip serialization, and version/payload corruption guards).
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/build-android.mjs` PASS (web assets built cleanly: `main.js 1.7mb`, `main.css 122kb`).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 839/839 tests passed across 129 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 8.5: Automated Verification & Desk Companion Test Suite (Antigravity)
+## 2026-11-18 — AnF 8.5: Automated Verification & Desk Companion Test Suite (Antigravity)
 
-Phase 8 Step 8.5 (`docs/kevo-briefs/phase-8.md`, "8.5 Automated Verification & Desk Companion Test Suite"):
-- Automated Companion Verification Suite (`windows/tests/kevo-desk-companion.test.ts`):
+Phase 8 Step 8.5 (`docs/anf-briefs/phase-8.md`, "8.5 Automated Verification & Desk Companion Test Suite"):
+- Automated Companion Verification Suite (`windows/tests/anf-desk-companion.test.ts`):
   - Added test for waveform visualizer scaling and styles across all 7 frequency visualizer bars.
   - Added test verifying graceful handling of simulated Wi-Fi disconnect, badge toggles, and reconnection recovery.
   - Added test verifying hold-to-talk press, active CSS state, and release flows with haptic dispatching.
@@ -520,9 +520,9 @@ Phase 8 Step 8.5 (`docs/kevo-briefs/phase-8.md`, "8.5 Automated Verification & D
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 834/834 tests passed across 127 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 8.4: Standalone Voice on Android (Antigravity)
+## 2026-11-18 — AnF 8.4: Standalone Voice on Android (Antigravity)
 
-Phase 8 Step 8.4 (`docs/kevo-briefs/phase-8.md`, "8.4 Standalone Voice on Android"):
+Phase 8 Step 8.4 (`docs/anf-briefs/phase-8.md`, "8.4 Standalone Voice on Android"):
 - Android Standalone Voice Engine (`android/web/desk-companion.ts`):
   - Built `processLocalPhoneVoiceCommand(query, actions)` offline voice parser:
     - Time and date instant queries (`tell_time`, `tell_date`).
@@ -532,65 +532,65 @@ Phase 8 Step 8.4 (`docs/kevo-briefs/phase-8.md`, "8.4 Standalone Voice on Androi
   - Implemented `speakLocal(text)` and `stopSpeakingLocal()` using Android's native speech bridge (`window.AnFAndroid?.speak`) with graceful fallback to `window.speechSynthesis`.
   - Added `handleStandaloneCommand(query)` to `DeskCompanionView`.
 - Android Web Desk Companion Wiring (`android/web/main.ts`):
-  - Updated `onHoldToTalkEnd` to route commands to local phone voice parser when Wi-Fi pairing is unconfigured/offline, and to PC via `/v1/kevo/command` when connected.
+  - Updated `onHoldToTalkEnd` to route commands to local phone voice parser when Wi-Fi pairing is unconfigured/offline, and to PC via `/v1/anf/command` when connected.
 - Automated Tests & Verification:
-  - Added 2 new unit tests in `windows/tests/kevo-desk-companion.test.ts` (10 tests total in file) verifying standalone command parsing, speech synthesis dispatching, view switching, and fallback offline notices.
+  - Added 2 new unit tests in `windows/tests/anf-desk-companion.test.ts` (10 tests total in file) verifying standalone command parsing, speech synthesis dispatching, view switching, and fallback offline notices.
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/build-android.mjs` PASS (web assets built cleanly: `main.js 1.7mb`, `main.css 122kb`).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 830/830 tests passed across 127 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 8.3: Remote Approval Cards on Android (Antigravity)
+## 2026-11-18 — AnF 8.3: Remote Approval Cards on Android (Antigravity)
 
-Phase 8 Step 8.3 (`docs/kevo-briefs/phase-8.md`, "8.3 Remote Approval Cards on Android"):
+Phase 8 Step 8.3 (`docs/anf-briefs/phase-8.md`, "8.3 Remote Approval Cards on Android"):
 - Android Desk Companion Approval Card Enhancements (`android/web/desk-companion.ts`):
   - Added `approvalTimeoutTimer` and `timeoutMs` support in `showApprovalRequest(request, timeoutMs)`.
   - Added `getActiveApproval()` inspection getter.
   - Added auto-dismiss timeout handling reverting card and companion state back to `idle` upon expiration.
   - Added safe manual dismissal in `dismissApproval()` without triggering approval callbacks.
-- Kevo Voice Agent & Link Bus Bi-directional Approval Bridge (`windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`, `windows/src/workspace/jarvis/jarvis-command-desk.ts`):
-  - Updated `JarvisVoiceAgent.setPendingApproval()` to automatically mirror pending approval requests to `kevoLinkBus`.
-  - Wired `kevoLinkBus.setApprovalHandler()` in `JarvisCommandDesk` to resolve pending approvals on `voiceAgent` and settle the PC approval gate when answered remotely from Android.
+- AnF Voice Agent & Link Bus Bi-directional Approval Bridge (`windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`, `windows/src/workspace/jarvis/jarvis-command-desk.ts`):
+  - Updated `JarvisVoiceAgent.setPendingApproval()` to automatically mirror pending approval requests to `anfLinkBus`.
+  - Wired `anfLinkBus.setApprovalHandler()` in `JarvisCommandDesk` to resolve pending approvals on `voiceAgent` and settle the PC approval gate when answered remotely from Android.
 - Automated Tests & Verification:
-  - Added 2 new unit tests in `windows/tests/kevo-desk-companion.test.ts` (verifying auto-dismiss on timeout expiration, and manual dismissal without triggering approval callbacks).
+  - Added 2 new unit tests in `windows/tests/anf-desk-companion.test.ts` (verifying auto-dismiss on timeout expiration, and manual dismissal without triggering approval callbacks).
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/build-android.mjs` PASS (web assets built cleanly: `main.js 1.7mb`, `main.css 122kb`).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 828/828 tests passed across 127 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 8.2: Wi-Fi State Bus & Pairing RPC (Antigravity)
+## 2026-11-18 — AnF 8.2: Wi-Fi State Bus & Pairing RPC (Antigravity)
 
-Phase 8 Step 8.2 (`docs/kevo-briefs/phase-8.md`, "8.2 Wi-Fi State Bus & Pairing RPC"):
+Phase 8 Step 8.2 (`docs/anf-briefs/phase-8.md`, "8.2 Wi-Fi State Bus & Pairing RPC"):
 - Rust Local Link Companion Endpoints (`windows/src-tauri/src/local_link.rs`):
   - Added HTTP POST route handlers in `local_link.rs` for encrypted local Wi-Fi pairing:
-    - `/v1/kevo/state`: Returns live Kevo companion state (`state`, `line`, `badge`, `level`).
-    - `/v1/kevo/command`: Accepts remote voice/typed commands from phone and dispatches to PC Kevo.
-    - `/v1/kevo/approve`: Resolves pending action approval cards from phone.
-  - Added Rust unit test `kevo_companion_rpc_routes` verifying all three endpoints with strict assertion.
-- Kevo Link Bus (`windows/src/workspace/jarvis/kevo-link-bus.ts`):
-  - Created `KevoLinkBus` singleton with state streaming, speech loudness level broadcasting with jitter suppression (< 0.02 delta filtering), remote command dispatching, and approval card lifecycle handling.
+    - `/v1/anf/state`: Returns live AnF companion state (`state`, `line`, `badge`, `level`).
+    - `/v1/anf/command`: Accepts remote voice/typed commands from phone and dispatches to PC AnF.
+    - `/v1/anf/approve`: Resolves pending action approval cards from phone.
+  - Added Rust unit test `anf_companion_rpc_routes` verifying all three endpoints with strict assertion.
+- AnF Link Bus (`windows/src/workspace/jarvis/anf-link-bus.ts`):
+  - Created `AnFLinkBus` singleton with state streaming, speech loudness level broadcasting with jitter suppression (< 0.02 delta filtering), remote command dispatching, and approval card lifecycle handling.
 - Command Desk Link Integration (`windows/src/workspace/jarvis/jarvis-command-desk.ts`):
-  - Connected `refresh()` to mirror live state changes to `kevoLinkBus`.
-  - Registered `kevoLinkBus.setCommandHandler` to route incoming remote commands to `handleCommand(request, true)`.
+  - Connected `refresh()` to mirror live state changes to `anfLinkBus`.
+  - Registered `anfLinkBus.setCommandHandler` to route incoming remote commands to `handleCommand(request, true)`.
 - Android Web Sync Integration (`android/web/main.ts`):
-  - Added `syncCompanionState()` querying `/v1/kevo/state` on companion view navigation and pairing.
-  - Wired `onHoldToTalkEnd` to trigger `/v1/kevo/command`.
-  - Wired `onApprove` to dispatch `/v1/kevo/approve`.
+  - Added `syncCompanionState()` querying `/v1/anf/state` on companion view navigation and pairing.
+  - Wired `onHoldToTalkEnd` to trigger `/v1/anf/command`.
+  - Wired `onApprove` to dispatch `/v1/anf/approve`.
 - Automated Tests & Verification:
-  - Added `windows/tests/kevo-link-bus.test.ts` (5 tests covering state subscription, level clamping/jitter, pending approval transition/resolution, and command dispatching).
-  - Cargo test: `test local_link::tests::kevo_companion_rpc_routes ... ok` (PASS).
+  - Added `windows/tests/anf-link-bus.test.ts` (5 tests covering state subscription, level clamping/jitter, pending approval transition/resolution, and command dispatching).
+  - Cargo test: `test local_link::tests::anf_companion_rpc_routes ... ok` (PASS).
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/build-android.mjs` PASS (web assets built cleanly: `main.js 1.7mb`, `main.css 122kb`).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 826/826 tests passed across 127 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 8.1: Android Desk Companion View & UI Components (Antigravity)
+## 2026-11-18 — AnF 8.1: Android Desk Companion View & UI Components (Antigravity)
 
-Phase 8 Step 8.1 (`docs/kevo-briefs/phase-8.md`, "8.1 Android Desk Companion View & UI Components" and HUD Step H.7):
-- Created Phase 8 and Phase 9 specifications (`docs/kevo-briefs/phase-8.md`, `docs/kevo-briefs/phase-9.md`).
+Phase 8 Step 8.1 (`docs/anf-briefs/phase-8.md`, "8.1 Android Desk Companion View & UI Components" and HUD Step H.7):
+- Created Phase 8 and Phase 9 specifications (`docs/anf-briefs/phase-8.md`, `docs/anf-briefs/phase-9.md`).
 - Android Desk Companion View (`android/web/desk-companion.ts`, `android/web/style.css`):
   - Built `DeskCompanionView` and `createDeskCompanionView(options)` full-screen/docked view for Android.
-  - Implemented glowing animated Kevo orb with CSS-driven state styling (`idle`, `listening`, `thinking`, `speaking`, `alert`, `off`).
+  - Implemented glowing animated AnF orb with CSS-driven state styling (`idle`, `listening`, `thinking`, `speaking`, `alert`, `off`).
   - Added multi-bar speech level waveform visualizer driven by loudness level (0 to 1).
   - Added tactile "Hold to talk" button with native Android haptic feedback (`AnFAndroid.haptic()`).
   - Added remote approval card modal (HUD Step H.4) with "Approve" and "Deny" actions.
@@ -600,16 +600,16 @@ Phase 8 Step 8.1 (`docs/kevo-briefs/phase-8.md`, "8.1 Android Desk Companion Vie
   - Mounted `deskCompanion` section and exposed "Desk" button in studio tools and home panel.
   - Added companion SVG icon to `sectionIcon()`.
 - Automated Tests & Verification:
-  - Added `windows/tests/kevo-desk-companion.test.ts` (8 comprehensive tests verifying state transitions, level clamping, approval handling, denial, connection toggles, and exit callbacks).
+  - Added `windows/tests/anf-desk-companion.test.ts` (8 comprehensive tests verifying state transitions, level clamping, approval handling, denial, connection toggles, and exit callbacks).
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/build-android.mjs` PASS (web assets built cleanly: `main.js 1.7mb`, `main.css 122kb`).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 821/821 tests passed across 127 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 7.5: Automated Verification & Integrity Test Suite (Antigravity)
+## 2026-11-18 — AnF 7.5: Automated Verification & Integrity Test Suite (Antigravity)
 
-Phase 7 Step 7.5 (`docs/kevo-briefs/phase-7.md`, "7.5 Automated Verification & Integrity Test Suite"):
-- Automated Verification Suites (`windows/tests/kevo-executive.test.ts`, `windows/tests/kevo-voice-pack.test.ts`):
+Phase 7 Step 7.5 (`docs/anf-briefs/phase-7.md`, "7.5 Automated Verification & Integrity Test Suite"):
+- Automated Verification Suites (`windows/tests/anf-executive.test.ts`, `windows/tests/anf-voice-pack.test.ts`):
   - Added integrity tests asserting zero hardcoded mock figures (`$30,000`, `2459`, `18,740`, `$475`, `513 tests`, `24,500`) across all option permutations.
   - Added tests verifying missing/empty/undefined data sources omit cards cleanly without runtime errors or `undefined`/`NaN` leaks.
   - Added tests for summary line aggregation of active local workspace capability chunks.
@@ -622,11 +622,11 @@ Phase 7 Step 7.5 (`docs/kevo-briefs/phase-7.md`, "7.5 Automated Verification & I
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 813/813 tests passed across 126 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 7.4: Settings & Owner Voice Selection Controls (Antigravity)
+## 2026-11-18 — AnF 7.4: Settings & Owner Voice Selection Controls (Antigravity)
 
-Phase 7 Step 7.4 (`docs/kevo-briefs/phase-7.md`, "7.4 Settings & Owner Voice Selection Controls"):
-- Kevo Settings Controls (`windows/src/core/state.ts`, `windows/src/settings/main.ts`):
-  - Added `kevoVoiceId`, `kevoRealWorkspaceDataOnly`, and `kevoOnlineVoices` to `Settings` interface and `DEFAULT_SETTINGS`.
+Phase 7 Step 7.4 (`docs/anf-briefs/phase-7.md`, "7.4 Settings & Owner Voice Selection Controls"):
+- AnF Settings Controls (`windows/src/core/state.ts`, `windows/src/settings/main.ts`):
+  - Added `anfVoiceId`, `anfRealWorkspaceDataOnly`, and `anfOnlineVoices` to `Settings` interface and `DEFAULT_SETTINGS`.
   - Added dedicated voice pack selector dropdown in Settings window rendering all 13 voice profiles.
   - Added voice engine indicator with dynamic feedback: "Active: Neural online voice" vs "Active: Native local system voice (offline)".
   - Added toggle for "Executive briefing: real workspace data only" with feedback label.
@@ -635,16 +635,16 @@ Phase 7 Step 7.4 (`docs/kevo-briefs/phase-7.md`, "7.4 Settings & Owner Voice Sel
   - Added `realDataOnly` flag to `BriefingOptions` ensuring briefings strictly contain verified local workspace chunks (`vault`, `reading`, `schedule`, `system`) and omit unverified external telemetry.
   - Added clear voice engine indicator badge in `voiceBar` showing active synthesis mode (Neural online vs Native local offline).
   - Added "Real data only" toggle in toolbar and voiceBar.
-- Automated Tests (`windows/tests/kevo-executive.test.ts`):
+- Automated Tests (`windows/tests/anf-executive.test.ts`):
   - Added tests for `isRealWorkspaceDataOnly` toggling, `realDataOnly: true` suppression of external non-demo telemetry, and `DEFAULT_SETTINGS` validation.
 - Verification:
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 808/808 tests passed across 124 suites (`node windows/scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 7.3: Voice Pack Pipeline & Local Audio Previews (Antigravity)
+## 2026-11-18 — AnF 7.3: Voice Pack Pipeline & Local Audio Previews (Antigravity)
 
-Phase 7 Step 7.3 (`docs/kevo-briefs/phase-7.md`, "7.3 Pack Voices & Preview Capability"):
+Phase 7 Step 7.3 (`docs/anf-briefs/phase-7.md`, "7.3 Pack Voices & Preview Capability"):
 - Voice Pack Profile Integrity (`windows/src/workspace/jarvis/voice/jarvis-voice-pack.ts`):
   - Verified all 13 voice profiles against `windows/voice-pack/` directory and `SOURCES.txt`.
   - Added `verifyVoicePackRegistry()` and `getVoicePackStats()` for automated verification of on-disk assets vs registry.
@@ -655,14 +655,14 @@ Phase 7 Step 7.3 (`docs/kevo-briefs/phase-7.md`, "7.3 Pack Voices & Preview Capa
 - Command Desk Preview Button (`windows/src/workspace/jarvis/jarvis-command-desk.ts`):
   - Wired `previewBtn` click listener to invoke `speaker.previewVoicePack(selectedId)` with dynamic playing state and visual feedback.
 - Verification & Unit Tests:
-  - Added `windows/tests/kevo-voice-pack.test.ts` (7 tests verifying registry integrity, default owner profile, audio previews, and stats).
+  - Added `windows/tests/anf-voice-pack.test.ts` (7 tests verifying registry integrity, default owner profile, audio previews, and stats).
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 805/805 tests passed across 123 suites (`node scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 7.2: Truthful Team Cards & Workspace Telemetry Providers (Antigravity)
+## 2026-11-18 — AnF 7.2: Truthful Team Cards & Workspace Telemetry Providers (Antigravity)
 
-Phase 7 Step 7.2 (`docs/kevo-briefs/phase-7.md`, "7.2 Truthful Team Cards & Workspace Telemetry Providers"):
+Phase 7 Step 7.2 (`docs/anf-briefs/phase-7.md`, "7.2 Truthful Team Cards & Workspace Telemetry Providers"):
 - Truthful Workspace Team Cards (`windows/src/workspace/jarvis/jarvis-command-desk.ts`):
   - Replaced hardcoded demo agent cards (Tom 513 tests, Scout 24,500 reach, Support 13 tickets) with truthful local capability team cards representing real AnF modules:
     1. Knowledge (Vault & Notes): Live project/note count, BM25 indexing status.
@@ -679,9 +679,9 @@ Phase 7 Step 7.2 (`docs/kevo-briefs/phase-7.md`, "7.2 Truthful Team Cards & Work
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 798/798 tests passed across 122 suites (`node scripts/test.mjs` PASS).
 
-## 2026-11-18 — Kevo 7.1: Real Workspace Data & Elimination of Fabricated Metrics (Antigravity)
+## 2026-11-18 — AnF 7.1: Real Workspace Data & Elimination of Fabricated Metrics (Antigravity)
 
-Phase 7 Step 7.1 (`docs/kevo-briefs/phase-7.md`, "7.1 Real Workspace Data & Elimination of Fabricated Metrics"):
+Phase 7 Step 7.1 (`docs/anf-briefs/phase-7.md`, "7.1 Real Workspace Data & Elimination of Fabricated Metrics"):
 - Elimination of Fabricated Metrics (`windows/src/workspace/jarvis/jarvis-executive.ts`):
   - Completely purged hardcoded demo figures ($30,000 MRR, 2,459 new subscribers, 18,740 total subscribers, $475 ad spend, 13 auto-resolved support tickets, 513 passing tests, 24,500 organic reach).
   - External business telemetry is omitted cleanly when not configured or marked demo (`isDemo: true`).
@@ -695,24 +695,24 @@ Phase 7 Step 7.1 (`docs/kevo-briefs/phase-7.md`, "7.1 Real Workspace Data & Elim
   - Wired `btnBriefing` and `getBriefing` to fetch live local workspace stores (`listReminders`, `getDailyBriefingSchedule`, `loadReadingQueue`, `fetchSystemTelemetry`).
   - Rendered `✓ Verified Local Data` badges on local capability cards.
 - Automated Test Suites:
-  - Added `windows/tests/kevo-executive.test.ts` verifying zero mock numbers, demo omission, truthful telemetry integration, and UI badge rendering.
+  - Added `windows/tests/anf-executive.test.ts` verifying zero mock numbers, demo omission, truthful telemetry integration, and UI badge rendering.
   - Updated `windows/tests/jarvis-executive.test.ts`.
 - Verification:
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/check-release.mjs` PASS (12/12 release regression checks).
   - 797/797 tests passed across 122 suites (`node scripts/test.mjs` PASS).
 
-## 2026-11-18 — Package Kevo's self-test clips (Claude)
+## 2026-11-18 — Package AnF's self-test clips (Claude)
 
-On the owner's PC, "Run self-test" failed with "No manifest returned by kevo_selftest_get_clips": `resources/kevo-selftest/` was never packaged, so `find_selftest_resource_dir` found nothing (the bridge turns the Rust error into `null`).
-- `tauri.conf.json` bundles `resources/kevo-selftest/*` into the installer at `resources/kevo-selftest/`.
-- `scripts/pack.mjs` copies the clips next to `AnF.exe` in the portable build (used by `kevo-test-v*` zips) and fails the pack if `clips.json` is missing.
+On the owner's PC, "Run self-test" failed with "No manifest returned by anf_selftest_get_clips": `resources/anf-selftest/` was never packaged, so `find_selftest_resource_dir` found nothing (the bridge turns the Rust error into `null`).
+- `tauri.conf.json` bundles `resources/anf-selftest/*` into the installer at `resources/anf-selftest/`.
+- `scripts/pack.mjs` copies the clips next to `AnF.exe` in the portable build (used by `anf-test-v*` zips) and fails the pack if `clips.json` is missing.
 - Tested: `check-release` 12 pass, JSON and script syntax. Packaging itself: this PR's `Windows` workflow.
 
-## 2026-11-18 — Kevo Phase 7 brief: Pack voices & real team (Antigravity)
+## 2026-11-18 — AnF Phase 7 brief: Pack voices & real team (Antigravity)
 
-Phase 7 Brief (`docs/kevo-briefs/phase-7.md`, "Pack voices & real team"):
-- Authored formal Phase 7 brief per `AUTOPILOT.md` item 2b.6 and `docs/KEVO-PLAN.md` ("Phase 7. Pack voices, real team: team cards real or removed, owner decides first, no made-up numbers").
+Phase 7 Brief (`docs/anf-briefs/phase-7.md`, "Pack voices & real team"):
+- Authored formal Phase 7 brief per `AUTOPILOT.md` item 2b.6 and `docs/ANF-PLAN.md` ("Phase 7. Pack voices, real team: team cards real or removed, owner decides first, no made-up numbers").
 - Outlines the 5 concrete execution steps:
   - 7.1 Real Workspace Data & Elimination of Fabricated Metrics (pruning hardcoded demo figures from `JarvisExecutive`).
   - 7.2 Truthful Team Cards & Workspace Telemetry Providers (connecting Vault, Reading Queue, and Reminders).
@@ -720,10 +720,10 @@ Phase 7 Brief (`docs/kevo-briefs/phase-7.md`, "Pack voices & real team"):
   - 7.4 Settings & Owner Voice Selection Controls (voice testing UI and briefing preference toggles).
   - 7.5 Automated Verification & Integrity Test Suite (evaluating zero mock metrics and voice pack consistency).
 
-## 2026-11-18 — Kevo 6.5: Performance Benchmarking & Reasoning Evaluation Suite (Antigravity)
+## 2026-11-18 — AnF 6.5: Performance Benchmarking & Reasoning Evaluation Suite (Antigravity)
 
-Phase 6 Step 6.5 (`docs/kevo-briefs/phase-6.md`, "6.5 Performance Benchmarking & Reasoning Evaluation Suite"):
-- Automated Benchmarking Suite (`windows/tests/kevo-performance.test.ts`):
+Phase 6 Step 6.5 (`docs/anf-briefs/phase-6.md`, "6.5 Performance Benchmarking & Reasoning Evaluation Suite"):
+- Automated Benchmarking Suite (`windows/tests/anf-performance.test.ts`):
   - Comprehensive suite testing TTFS and reasoning quality across 4 categories:
     1. Factual and common knowledge questions (clock, date, capital of France, renewable energy).
     2. Multi-step reasoning queries (deductive reasoning Alice/Bob/Charlie, sheep math riddle, molecular density of ice, 15% tip calculation).
@@ -731,56 +731,56 @@ Phase 6 Step 6.5 (`docs/kevo-briefs/phase-6.md`, "6.5 Performance Benchmarking &
     4. Multi-turn reasoning latency preservation.
   - Enforces TTFS <= 5.0 s deadline on all queries, verifies spoken response non-emptiness, keyword grounding, and zero tag leakages (`<tool_call>`, `</tool_call>`, `/no_think`).
   - Added timer cleanup (`agent.dispose()`) to prevent Node test runner timeout.
-- Gate Integration (`windows/scripts/kevo-ci-gate.mjs`):
-  - Added step 2 to `kevo-ci-gate.mjs` running the performance benchmarking suite (`kevo-performance.test.ts`) in addition to the phrase list gate.
+- Gate Integration (`windows/scripts/anf-ci-gate.mjs`):
+  - Added step 2 to `anf-ci-gate.mjs` running the performance benchmarking suite (`anf-performance.test.ts`) in addition to the phrase list gate.
 - Verification:
   - `npx tsc --noEmit` PASS (0 errors).
   - `node scripts/check-release.mjs` PASS (12/12 checks).
   - 789/789 tests passed across 121 suites (`npm test` PASS).
-  - `node scripts/kevo-ci-gate.mjs` PASS.
+  - `node scripts/anf-ci-gate.mjs` PASS.
 
-## 2026-11-18 — Kevo 6.4: Time-To-First-Sentence (TTFS) telemetry & HUD badge (Antigravity)
+## 2026-11-18 — AnF 6.4: Time-To-First-Sentence (TTFS) telemetry & HUD badge (Antigravity)
 
-Phase 6 Step 6.4 (`docs/kevo-briefs/phase-6.md`, "6.4 Time-To-First-Sentence (TTFS) Telemetry & HUD Badge"):
+Phase 6 Step 6.4 (`docs/anf-briefs/phase-6.md`, "6.4 Time-To-First-Sentence (TTFS) Telemetry & HUD Badge"):
 - TTFS Measurement & Telemetry (`windows/src/workspace/jarvis/jarvis-command-desk.ts`, `windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`):
   - In `handleCommand`, accurately measures TTFS: interval from speech recognition completion (`onFinalSpeech` / `heardAt`) to the first synthesized audio chunk or first sentence delivered.
-  - Logs TTFS in Kevo's local JSON log (`log('ttfs', { type: 'ttfs', ms: elapsed, model: activeModel, text: request })`).
+  - Logs TTFS in AnF's local JSON log (`log('ttfs', { type: 'ttfs', ms: elapsed, model: activeModel, text: request })`).
   - Added `formatModelDisplayName` mapping model ids (`fast`, `balanced`, `deepseek-r1-distill-qwen-1.5b`, `kimi-linear-a3b`, etc.) to clean display names.
   - Added `formatTtfsBadge` generating `"First sentence: 1.8 s (Model: Qwen 1.7B Q8)"`.
-- Live Badge on Command Desk HUD & Float HUD (`windows/src/workspace/jarvis/jarvis-hud.ts`, `windows/src-tauri/src/kevo_hud.rs`, `windows/src-tauri/src/workspace_commands.rs`, `windows/src-tauri/src/lib.rs`):
-  - In `jarvis-hud.ts`, added `.kevo-badge` styling and `setBadge` method to `createJarvisHud`, displaying live TTFS status under the orb state.
-  - In `kevo_hud.rs`, added `format_ttfs_badge` helper and exposed `kevo_hud_set_badge` Tauri command for updating Float HUD dynamically.
-  - In `workspace_commands.rs`, hooked `first_sentence_ms` atomic timing into `kevo_ask` stream handler to record TTFS and update the float badge.
-- Test Suite (`windows/tests/kevo-ttfs.test.ts`):
+- Live Badge on Command Desk HUD & Float HUD (`windows/src/workspace/jarvis/jarvis-hud.ts`, `windows/src-tauri/src/anf_hud.rs`, `windows/src-tauri/src/workspace_commands.rs`, `windows/src-tauri/src/lib.rs`):
+  - In `jarvis-hud.ts`, added `.anf-badge` styling and `setBadge` method to `createJarvisHud`, displaying live TTFS status under the orb state.
+  - In `anf_hud.rs`, added `format_ttfs_badge` helper and exposed `anf_hud_set_badge` Tauri command for updating Float HUD dynamically.
+  - In `workspace_commands.rs`, hooked `first_sentence_ms` atomic timing into `anf_ask` stream handler to record TTFS and update the float badge.
+- Test Suite (`windows/tests/anf-ttfs.test.ts`):
   - Added unit test suite covering `formatModelDisplayName`, `formatTtfsBadge`, `createJarvisHud().setBadge` element visibility and text updates, and streaming command TTFS telemetry logging.
 - Verification:
   - 18/18 Rust unit tests in `workspace_commands` PASS (`cargo test --lib workspace_commands`).
-  - 4/4 Rust unit tests in `kevo_hud` PASS (`cargo test --lib kevo_hud`).
+  - 4/4 Rust unit tests in `anf_hud` PASS (`cargo test --lib anf_hud`).
   - `npx tsc --noEmit` PASS (0 errors).
   - 12/12 `check-release.mjs` PASS.
   - 776/776 tests passed across 120 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 6.3: context prefill optimization & prompt compaction (Antigravity)
+## 2026-11-18 — AnF 6.3: context prefill optimization & prompt compaction (Antigravity)
 
-Phase 6 Step 6.3 (`docs/kevo-briefs/phase-6.md`, "6.3 Context Prefill Optimization & Prompt Compaction"):
-- Prompt Compaction & Cache Alignment (`windows/src/workspace/jarvis/voice/kevo-actions.ts`, `windows/src/workspace/main.ts`):
-  - Added `getCompactKevoSystemPrompt(facts)` providing a concise, non-redundant system prompt (~40 tokens) with static cache-aligned prefix and facts appended strictly at the tail to maximize KV-cache hits in `llama-server`.
-  - Added `options?: { compact?: boolean }` to `getKevoSystemPrompt` defaulting to full capability sheet for backward compatibility while enabling compact mode during inference.
+Phase 6 Step 6.3 (`docs/anf-briefs/phase-6.md`, "6.3 Context Prefill Optimization & Prompt Compaction"):
+- Prompt Compaction & Cache Alignment (`windows/src/workspace/jarvis/voice/anf-actions.ts`, `windows/src/workspace/main.ts`):
+  - Added `getCompactAnFSystemPrompt(facts)` providing a concise, non-redundant system prompt (~40 tokens) with static cache-aligned prefix and facts appended strictly at the tail to maximize KV-cache hits in `llama-server`.
+  - Added `options?: { compact?: boolean }` to `getAnFSystemPrompt` defaulting to full capability sheet for backward compatibility while enabling compact mode during inference.
   - Updated `main.ts` `askAI` invocation to supply `{ compact: true }`.
 - Context History Compaction (`windows/src-tauri/src/workspace_commands.rs`):
-  - Updated `kevo_messages` in `workspace_commands.rs` to compact assistant turns (clamping to 300 characters) and bound history length to prevent prefill bloat.
+  - Updated `anf_messages` in `workspace_commands.rs` to compact assistant turns (clamping to 300 characters) and bound history length to prevent prefill bloat.
   - Added Rust unit test `assistant_turns_are_compacted_to_preserve_prefill_latency`.
-- Test Suite (`windows/tests/kevo-actions.test.ts`):
-  - Added test case validating `getCompactKevoSystemPrompt` character bounds (< 300 chars), `/no_think` preservation, and fact formatting.
+- Test Suite (`windows/tests/anf-actions.test.ts`):
+  - Added test case validating `getCompactAnFSystemPrompt` character bounds (< 300 chars), `/no_think` preservation, and fact formatting.
 - Verification:
   - 17/17 Rust unit tests in `workspace_commands` PASS (`cargo test --lib workspace_commands`).
   - `npx tsc --noEmit` PASS (0 errors).
   - 12/12 `check-release.mjs` PASS.
   - 772/772 tests passed across 119 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 6.2: streaming tool calling & low-latency sentence chunking (Antigravity)
+## 2026-11-18 — AnF 6.2: streaming tool calling & low-latency sentence chunking (Antigravity)
 
-Phase 6 Step 6.2 (`docs/kevo-briefs/phase-6.md`, "6.2 Streaming Tool Calling & Low-Latency Sentence Chunking"):
+Phase 6 Step 6.2 (`docs/anf-briefs/phase-6.md`, "6.2 Streaming Tool Calling & Low-Latency Sentence Chunking"):
 - Local AI Streaming with Tools (`windows/src-tauri/src/local_ai.rs`):
   - Enabled SSE streaming for tool calling (`body["stream"] = json!(true)`), eliminating previous synchronous blocking.
   - Implemented `parse_stream_line` parsing both delta content and delta tool calls (`delta.tool_calls`) as SSE chunks arrive.
@@ -792,68 +792,68 @@ Phase 6 Step 6.2 (`docs/kevo-briefs/phase-6.md`, "6.2 Streaming Tool Calling & L
   - In `workspace_commands.rs`, hooked `take_streamable_sentences` and added tag safety guard to prevent partial tag emission on rest flush.
   - In `main.ts`, merged conversational intro text with executed tool reply and propagated `status`, `verified`, and `reason` metadata.
   - In `jarvis-voice-agent.ts`, updated `JarvisAskAiResult` and propagated execution status/verification telemetry.
-- Test Suite (`windows/tests/kevo-streaming-tools.test.ts`):
-  - Created unit test suite verifying `executeKevoToolCalls` immediate `onPart` emission, multi-action streaming, conversational prefix streaming with tool execution, and failure telemetry propagation.
+- Test Suite (`windows/tests/anf-streaming-tools.test.ts`):
+  - Created unit test suite verifying `executeAnFToolCalls` immediate `onPart` emission, multi-action streaming, conversational prefix streaming with tool execution, and failure telemetry propagation.
 - Verification:
   - 11/11 Rust unit tests in `local_ai` PASS (`cargo test --lib local_ai`).
   - `npx tsc --noEmit` PASS (0 errors).
   - 12/12 `check-release.mjs` PASS.
   - 771/771 tests passed across 119 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 6.1: hardware-aware model selection & profile tiers (Antigravity)
+## 2026-11-18 — AnF 6.1: hardware-aware model selection & profile tiers (Antigravity)
 
-Phase 6 Step 6.1 (`docs/kevo-briefs/phase-6.md`, "6.1 Hardware-Aware Model Selection & Profile Tiers"):
-- Native Rust Hardware Inspection & Tier Evaluation (`windows/src-tauri/src/kevo_system.rs`, `windows/src-tauri/src/lib.rs`):
-  - Defined `KevoHardwareProfile` struct exposing `total_ram_gb`, `available_ram_gb`, `cpu_cores`, `arch`, `recommended_tier`, `recommended_threads`, and `avx2_supported`.
+Phase 6 Step 6.1 (`docs/anf-briefs/phase-6.md`, "6.1 Hardware-Aware Model Selection & Profile Tiers"):
+- Native Rust Hardware Inspection & Tier Evaluation (`windows/src-tauri/src/anf_system.rs`, `windows/src-tauri/src/lib.rs`):
+  - Defined `AnFHardwareProfile` struct exposing `total_ram_gb`, `available_ram_gb`, `cpu_cores`, `arch`, `recommended_tier`, `recommended_threads`, and `avx2_supported`.
   - Implemented `compute_hardware_profile` allocating Fast (< 8 GB RAM), Balanced (8–15.4 GB RAM), or Quality (>= 15.5 GB RAM + AVX2) tiers and clamping thread allocation to `[1, min(cores, 8)]`.
-  - Added and registered `kevo_hardware_profile` Tauri command with native memory and CPU refresh.
+  - Added and registered `anf_hardware_profile` Tauri command with native memory and CPU refresh.
   - Added Rust unit test suite `hardware_profile_tier_allocation` covering RAM thresholds and AVX2 fallback logic.
 - Bridge & Workspace Model Management (`windows/src/core/bridge.ts`, `windows/src/workspace/local-ai-manager.ts`):
-  - Exposed `Bridge.kevoHardwareProfile()`.
+  - Exposed `Bridge.anfHardwareProfile()`.
   - Added `ModelTier` (`'fast' | 'balanced' | 'quality'`) and `evaluateHardwareTier(...)`.
   - Added `getRecommendedProfileForTier(...)` mapping tier requests to pinned downloadable model profiles.
   - Added `getHardwareTier()` and `selectTier(tier)` methods to `LocalAiManager`.
-- Test Suite (`windows/tests/kevo-hardware-profile.test.ts`):
+- Test Suite (`windows/tests/anf-hardware-profile.test.ts`):
   - Added unit test suite covering tier mapping, thread clamping, AVX2 fallback, catalog mapping, and Bridge fallback.
 - Verification:
-  - 5/5 Rust unit tests in `kevo_system` PASS (`cargo test --lib kevo_system`).
+  - 5/5 Rust unit tests in `anf_system` PASS (`cargo test --lib anf_system`).
   - `npx tsc --noEmit` PASS (0 errors).
   - 12/12 `check-release.mjs` PASS.
   - 764/764 tests passed across 115 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo Phase 6 brief: better answers (Antigravity)
+## 2026-11-18 — AnF Phase 6 brief: better answers (Antigravity)
 
-Phase 6 Brief (`docs/kevo-briefs/phase-6.md`):
+Phase 6 Brief (`docs/anf-briefs/phase-6.md`):
 - Specified 5-step implementation plan for Phase 6 ("Better answers: largest local model the PC runs within 5 s", version 0.5.x):
   - 6.1: Hardware-Aware Model Selection & Profile Tiers (dynamic Fast / Balanced / Quality tiering based on RAM and CPU/GPU detection).
   - 6.2: Streaming Tool Calling & Low-Latency Sentence Chunking (streaming chunks and speculative sentence output even when tool calls are present; zero cold delay).
   - 6.3: Context Prefill Optimization & Prompt Compaction (pruned history, compact system prompt, prompt prefix cache alignment keeping prefill under 1.5 s).
-  - 6.4: Time-To-First-Sentence (TTFS) Telemetry & HUD Badge (instrumenting and reporting TTFS in Kevo's log and Command Desk).
+  - 6.4: Time-To-First-Sentence (TTFS) Telemetry & HUD Badge (instrumenting and reporting TTFS in AnF's log and Command Desk).
   - 6.5: Performance Benchmarking & Reasoning Evaluation Suite (benchmarking diverse complex queries, verifying TTFS <= 5.0 s and answering quality).
-- Linked brief in `docs/KEVO-PLAN.md`.
+- Linked brief in `docs/ANF-PLAN.md`.
 
-## 2026-11-18 — Kevo 5.5: comprehensive action verification test suite (Antigravity)
+## 2026-11-18 — AnF 5.5: comprehensive action verification test suite (Antigravity)
 
-Phase 5 Step 5.5 (`docs/kevo-briefs/phase-5.md`, "5.5 Comprehensive Action Verification Test Suite") — **Phase 5 Officially Complete**:
-- Comprehensive Verification Test Suite (`windows/tests/kevo-verification.test.ts`):
+Phase 5 Step 5.5 (`docs/anf-briefs/phase-5.md`, "5.5 Comprehensive Action Verification Test Suite") — **Phase 5 Officially Complete**:
+- Comprehensive Verification Test Suite (`windows/tests/anf-verification.test.ts`):
   - Created complete test suite with 19 comprehensive test cases covering every core action, error taxonomy code, post-execution verification check, and voice agent fast path.
   - Tested Application and Navigation Actions: `open_app` (success, missing app `NOT_FOUND`, launch crash `EXECUTION_FAILED`, blank argument `INVALID_ARGUMENT`), `open_site` (URL validation, auto-scheme, invalid scheme `EXECUTION_FAILED`).
   - Tested Search and Media: `youtube_search` & `web_search` parameter validation, `music_play` (`NO_MATCH` truthful diagnosis), `music_pause`, and `next_track`.
   - Tested Notes & Vault: `take_note` write verification and length tracking, disk write failure diagnosis, `search_notes`.
   - Tested Memory & Schedule: `remember_fact` persistence verification, `forget_fact` (`NOT_FOUND` diagnosis on non-existent memory), `create_reminder`, `cancel_reminder` (`NOT_FOUND` diagnosis), `timer_set` duration validation, `timer_cancel`.
-  - Tested Chained Tool Calls & Voice Agent: `executeKevoToolCalls` aggregate verification and failure reason propagation, `JarvisVoiceAgent.processVoiceInput` fast-path verification status propagation.
-- Action & Dispatcher Fixes (`windows/src/workspace/jarvis/voice/kevo-actions.ts`, `windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`):
+  - Tested Chained Tool Calls & Voice Agent: `executeAnFToolCalls` aggregate verification and failure reason propagation, `JarvisVoiceAgent.processVoiceInput` fast-path verification status propagation.
+- Action & Dispatcher Fixes (`windows/src/workspace/jarvis/voice/anf-actions.ts`, `windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`):
   - Fixed `open_app` to verify non-empty returned handle from `openApp` and fail with `NOT_FOUND` when null/empty.
-  - Fixed `executeKevoToolCalls` to propagate `reason` and `error` from the first failed action.
+  - Fixed `executeAnFToolCalls` to propagate `reason` and `error` from the first failed action.
   - Fixed `timer_set` action handler to return structured `status: 'failure'` and `reason: 'INVALID_ARGUMENT'` on non-positive seconds.
 - Verification:
   - `npx tsc --noEmit` PASS (0 errors).
   - 12/12 `check-release.mjs` PASS.
   - 754/754 tests passed across 110 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 5.4: command desk verification status & badges (Antigravity)
+## 2026-11-18 — AnF 5.4: command desk verification status & badges (Antigravity)
 
-Phase 5 Step 5.4 (`docs/kevo-briefs/phase-5.md`, "5.4 Command Desk Verification Status & Badges"):
+Phase 5 Step 5.4 (`docs/anf-briefs/phase-5.md`, "5.4 Command Desk Verification Status & Badges"):
 - Action Activity & Verification Card (`windows/src/workspace/jarvis/jarvis-command-desk.ts`):
   - Added dedicated "Action Activity & Verification" card (`actionSection`, `.jarvis-action-card`) displaying real-time execution activity with latency, timestamp, action name, and raw command prompt.
   - Added real-time verification badges:
@@ -868,23 +868,23 @@ Phase 5 Step 5.4 (`docs/kevo-briefs/phase-5.md`, "5.4 Command Desk Verification 
   - 12/12 `check-release.mjs` PASS.
   - 735/735 tests passed across 104 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 5.3: honest spoken feedback & failure diagnosis (Antigravity)
+## 2026-11-18 — AnF 5.3: honest spoken feedback & failure diagnosis (Antigravity)
 
-Phase 5 Step 5.3 (`docs/kevo-briefs/phase-5.md`, "5.3 Honest Spoken Feedback & Failure Diagnosis"):
+Phase 5 Step 5.3 (`docs/anf-briefs/phase-5.md`, "5.3 Honest Spoken Feedback & Failure Diagnosis"):
 - Honest Spoken Feedback Across Voice Agent Fast Paths (`windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`):
   - Propagated structured verification metadata (`status`, `verified`, `error`, `reason`) across all fast-path branches (`open_app`, `open_site`, `youtube_search`, `web_search`, `take_note`, `recall_facts`, `forget_fact`, `list_reminders`, `cancel_reminder`, `create_reminder`).
   - Ensured failures never speak "Done" or presumptive success; instead announce honest diagnosis with root causes (`NOT_FOUND`, `EXECUTION_FAILED`, `NO_MATCH`, `INVALID_ARGUMENT`).
   - Maintained full backwards compatibility with Phase 0/1/2 evaluation baselines while ensuring truthful error feedback.
-- Verification & Test Suite (`windows/tests/kevo-fastpath.test.ts`):
+- Verification & Test Suite (`windows/tests/anf-fastpath.test.ts`):
   - Added fast-path failure diagnosis tests asserting `status === 'failure'`, `verified === false`, and exact taxonomy reasons for missing apps, browser failures, and missing reminders.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS (0 errors).
   - 735/735 tests passed across 104 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 5.2: concrete action verifiers (Antigravity)
+## 2026-11-18 — AnF 5.2: concrete action verifiers (Antigravity)
 
-Phase 5 Step 5.2 (`docs/kevo-briefs/phase-5.md`, "5.2 Concrete Action Verifiers"):
-- Concrete Verification across Core Actions (`windows/src/workspace/jarvis/voice/kevo-actions.ts`):
+Phase 5 Step 5.2 (`docs/anf-briefs/phase-5.md`, "5.2 Concrete Action Verifiers"):
+- Concrete Verification across Core Actions (`windows/src/workspace/jarvis/voice/anf-actions.ts`):
   - `open_site`: Added URL syntax parsing/validation (`new URL`), wrapped launch in try/catch, verified opened URL.
   - `youtube_search` & `web_search`: Added explicit execution verification and URL encoding safety.
   - `music_play`: Verified track search outcome (`found === false` reports honest `NO_MATCH` failure reason instead of false success).
@@ -895,86 +895,86 @@ Phase 5 Step 5.2 (`docs/kevo-briefs/phase-5.md`, "5.2 Concrete Action Verifiers"
   - `create_reminder`: Verified persistence of reminder with returned ID and trigger timestamp.
   - `cancel_reminder`: Verified cancellation status and reported explicit `NOT_FOUND` when reminder does not exist.
   - `schedule_briefing`: Verified daily recurring briefing persistence and cancellation.
-- Verification & Test Suite (`windows/tests/kevo-actions.test.ts`):
+- Verification & Test Suite (`windows/tests/anf-actions.test.ts`):
   - Added concrete verification tests for URL validation, music search matching, note persistence, fact persistence, and reminder scheduling.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS (0 errors).
   - 734/734 tests passed across 104 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 5.1: verification protocol & execution result schema (Antigravity)
+## 2026-11-18 — AnF 5.1: verification protocol & execution result schema (Antigravity)
 
-Phase 5 Step 5.1 (`docs/kevo-briefs/phase-5.md`, "5.1 Verification Protocol & Execution Result Schema"):
-- Execution Result Schema Extension (`windows/src/workspace/jarvis/voice/kevo-actions.ts`, `windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`):
-  - Added `KevoActionStatus`: `'success' | 'failure' | 'unverified'`.
-  - Extended `KevoActionExecutionResult` and `ActionResult` with `status: KevoActionStatus`, `verified: boolean`, `error?: string`, `reason?: string`, and `verificationDetails?: string`.
+Phase 5 Step 5.1 (`docs/anf-briefs/phase-5.md`, "5.1 Verification Protocol & Execution Result Schema"):
+- Execution Result Schema Extension (`windows/src/workspace/jarvis/voice/anf-actions.ts`, `windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`):
+  - Added `AnFActionStatus`: `'success' | 'failure' | 'unverified'`.
+  - Extended `AnFActionExecutionResult` and `ActionResult` with `status: AnFActionStatus`, `verified: boolean`, `error?: string`, `reason?: string`, and `verificationDetails?: string`.
   - Defined explicit failure taxonomy reasons: `INVALID_ARGUMENT`, `NOT_FOUND`, `NOT_SUPPORTED`, `EXECUTION_FAILED`, `NO_MATCH`.
 - Dispatcher Pre- & Post-Execution Verification:
-  - Enforced pre-execution validation of required action parameters against `action.parameters.required` in `executeKevoAction`.
+  - Enforced pre-execution validation of required action parameters against `action.parameters.required` in `executeAnFAction`.
   - Disallowed optimistic execution when arguments are missing or blank.
   - Safe execution handling capturing exceptions as `EXECUTION_FAILED` with `handled: false, verified: false, status: 'failure'`.
-  - Enforced aggregate verification across chained tool calls in `executeKevoToolCalls`: overall `status: 'failure'` if any action fails, and `verified: true` only when all actions verify successfully.
+  - Enforced aggregate verification across chained tool calls in `executeAnFToolCalls`: overall `status: 'failure'` if any action fails, and `verified: true` only when all actions verify successfully.
 - Tests & Verification:
-  - Added verification protocol test suite in `windows/tests/kevo-actions.test.ts`.
+  - Added verification protocol test suite in `windows/tests/anf-actions.test.ts`.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS (0 errors).
   - 733/733 tests passed across 104 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo Phase 5 brief: verified actions (Antigravity)
+## 2026-11-18 — AnF Phase 5 brief: verified actions (Antigravity)
 
-Phase 5 Brief (`docs/kevo-briefs/phase-5.md`):
+Phase 5 Brief (`docs/anf-briefs/phase-5.md`):
 - Specified 5-step implementation plan for Phase 5 ("Verified actions: each action checks its result; never 'done' when it failed"):
   - 5.1: Structured Verification Protocol & Execution Result Schema (`status`, `verified`, error taxonomy).
   - 5.2: Concrete Action Verifiers (post-execution checking for apps, sites, notes, memory, reminders, music).
   - 5.3: Honest Spoken Feedback & Failure Diagnosis (no optimistic "done"; truthful error reporting).
   - 5.4: Command Desk Action Status & Verification Badges (`verified`, `failed`).
   - 5.5: Comprehensive Action Verification Test Suite.
-- Linked brief in `docs/KEVO-PLAN.md`.
+- Linked brief in `docs/ANF-PLAN.md`.
 
-## 2026-11-18 — Kevo 4.5: schedule UI and full test suite (Antigravity)
+## 2026-11-18 — AnF 4.5: schedule UI and full test suite (Antigravity)
 
-Phase 4 Step 4.5 (`docs/kevo-briefs/phase-4.md`, "4.5 Schedule UI & full test suite"):
+Phase 4 Step 4.5 (`docs/anf-briefs/phase-4.md`, "4.5 Schedule UI & full test suite"):
 - Schedule & Reminder Desk UI (`windows/src/workspace/jarvis/jarvis-command-desk.ts`):
   - Added "Reminders & Schedule" card (`scheduleSection`, `.jarvis-schedule-card`) with countdown timers (`formatCountdown`), recurrence tags, item delete buttons, and "Clear all reminders" action button.
   - Added CSS styles for `.jarvis-schedule-*`.
   - Mounted card into Jarvis command desk and populated initial list on mount.
-- Phrase Test Suite Coverage (`windows/tests/kevo-phrases.json`):
+- Phrase Test Suite Coverage (`windows/tests/anf-phrases.json`):
   - Added 8 test phrases covering `create_reminder`, `list_reminders`, `cancel_reminder`, and `schedule_briefing`.
 - Verification:
-  - 4/4 Rust unit tests in `kevo_schedule` PASS (`cargo test --lib kevo_schedule`).
+  - 4/4 Rust unit tests in `anf_schedule` PASS (`cargo test --lib anf_schedule`).
   - Phrase list evaluation: 203/204 variants PASS (99.5%, > 95% threshold).
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - 732/732 tests passed across 104 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 4.4: minimised window alert and native audio notification (Antigravity)
+## 2026-11-18 — AnF 4.4: minimised window alert and native audio notification (Antigravity)
 
-Phase 4 Step 4.4 (`docs/kevo-briefs/phase-4.md`, "4.4 Minimised window alert & audio notification"):
-- Native Audio Chime & Window Attention (`windows/src-tauri/src/kevo_schedule.rs`, `windows/src-tauri/src/lib.rs`):
+Phase 4 Step 4.4 (`docs/anf-briefs/phase-4.md`, "4.4 Minimised window alert & audio notification"):
+- Native Audio Chime & Window Attention (`windows/src-tauri/src/anf_schedule.rs`, `windows/src-tauri/src/lib.rs`):
   - Implemented `play_system_alert_sound` calling Windows `MessageBeep(MB_ICONASTERISK)` for native notification chimes with zero external dependencies.
   - Added `alert_reminder_triggered` checking whether window is minimized or unfocused and calling `request_user_attention(UserAttentionType::Critical)` to flash the taskbar.
   - Automatically triggered native chime and attention flash on every fired reminder in `spawn_schedule_ticker`.
-  - Added and registered `kevo_schedule_trigger_alert` Tauri command.
+  - Added and registered `anf_schedule_trigger_alert` Tauri command.
 - Bridge & Frontend Alerting (`windows/src/core/bridge.ts`, `windows/src/workspace/jarvis/voice/jarvis-schedule.ts`, `windows/src/workspace/main.ts`):
-  - Exposed `Bridge.kevoScheduleTriggerAlert`.
+  - Exposed `Bridge.anfScheduleTriggerAlert`.
   - Added `playWebAlertChime()` Web Audio API two-tone chime fallback for headless/browser environments.
   - Added `triggerReminderAlert()` with Web Notification fallback.
-  - Wired `kevo://reminder-alert` listener in workspace `main.ts`.
+  - Wired `anf://reminder-alert` listener in workspace `main.ts`.
 - Verification:
-  - 4/4 Rust unit tests in `kevo_schedule` PASS (`cargo test --lib kevo_schedule`).
+  - 4/4 Rust unit tests in `anf_schedule` PASS (`cargo test --lib anf_schedule`).
   - 11/11 unit tests in `jarvis-schedule.test.ts` PASS.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - 732/732 tests passed across 104 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 4.3: daily briefing scheduler (Antigravity)
+## 2026-11-18 — AnF 4.3: daily briefing scheduler (Antigravity)
 
-Phase 4 Step 4.3 (`docs/kevo-briefs/phase-4.md`, "4.3 Daily briefing scheduler"):
+Phase 4 Step 4.3 (`docs/anf-briefs/phase-4.md`, "4.3 Daily briefing scheduler"):
 - Schedule Engine Time Calculation & Daily Briefing Helpers (`windows/src/workspace/jarvis/voice/jarvis-schedule.ts`):
   - Added robust `parseTimeOfDay` supporting 12-hour AM/PM formats ("8 AM", "8:30 PM"), 24-hour formats ("14:30"), and named times ("noon", "midnight").
   - Added `calculateNextDailyOccurrence` computing next timestamp today or tomorrow.
   - Implemented `scheduleDailyBriefing(timeStr)` ensuring single active briefing schedule replacing prior ones.
   - Implemented `getDailyBriefingSchedule()` and `cancelDailyBriefingSchedule()`.
-- Unified Action Registry (`windows/src/workspace/jarvis/voice/kevo-actions.ts`):
+- Unified Action Registry (`windows/src/workspace/jarvis/voice/anf-actions.ts`):
   - Added `schedule_briefing` action with parameters `{ time?: string, enabled?: boolean }`.
   - Added timer `.unref()` handling to avoid lingering Node process handles.
 - Fast Path Handlers (`windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`):
@@ -985,20 +985,20 @@ Phase 4 Step 4.3 (`docs/kevo-briefs/phase-4.md`, "4.3 Daily briefing scheduler")
   - Maintained instant fallback for "briefing" requests.
 - Main Workspace Context & Event Listener (`windows/src/workspace/main.ts`):
   - Wired `scheduleDailyBriefing`, `getDailyBriefingSchedule`, `cancelDailyBriefing`, and `getBriefing` into `jarvisActionContext`.
-  - Added listener for `kevo://reminder-triggered` dispatching daily briefing notifications.
+  - Added listener for `anf://reminder-triggered` dispatching daily briefing notifications.
 - Verification:
-  - 4/4 Rust unit tests in `kevo_schedule` PASS (`cargo test --lib kevo_schedule`).
+  - 4/4 Rust unit tests in `anf_schedule` PASS (`cargo test --lib anf_schedule`).
   - 9/9 unit tests in `jarvis-schedule.test.ts` PASS.
-  - 15/15 unit tests in `kevo-actions.test.ts` PASS.
-  - 12/12 unit tests in `kevo-fastpath.test.ts` PASS.
+  - 15/15 unit tests in `anf-actions.test.ts` PASS.
+  - 12/12 unit tests in `anf-fastpath.test.ts` PASS.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - 730/730 tests passed across 103 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 4.2: reminder action and tool calling (Antigravity)
+## 2026-11-18 — AnF 4.2: reminder action and tool calling (Antigravity)
 
-Phase 4 Step 4.2 (`docs/kevo-briefs/phase-4.md`, "4.2 Reminder action and tool calling"):
-- Unified Action Definitions & Execution (`windows/src/workspace/jarvis/voice/kevo-actions.ts`):
+Phase 4 Step 4.2 (`docs/anf-briefs/phase-4.md`, "4.2 Reminder action and tool calling"):
+- Unified Action Definitions & Execution (`windows/src/workspace/jarvis/voice/anf-actions.ts`):
   - Added `create_reminder`, `list_reminders`, and `cancel_reminder` actions to the single source of truth action registry.
   - Specified OpenAI tool parameter schemas (`message`, `delay_seconds`, `query`).
   - Executed actions against active schedule context or native schedule bridge.
@@ -1012,30 +1012,30 @@ Phase 4 Step 4.2 (`docs/kevo-briefs/phase-4.md`, "4.2 Reminder action and tool c
 - Main Workspace Context Integration (`windows/src/workspace/main.ts`):
   - Wired `createReminder`, `listReminders`, `cancelReminder`, and `clearReminders` into `jarvisActionContext`.
 - Verification:
-  - 4/4 Rust unit tests in `kevo_schedule` PASS (`cargo test --lib kevo_schedule`).
-  - Unit tests in `kevo-actions.test.ts` verifying tool schemas, prompt injection, and action execution PASS.
-  - Unit tests in `kevo-fastpath.test.ts` verifying instant zero-model handling of reminder queries PASS.
+  - 4/4 Rust unit tests in `anf_schedule` PASS (`cargo test --lib anf_schedule`).
+  - Unit tests in `anf-actions.test.ts` verifying tool schemas, prompt injection, and action execution PASS.
+  - Unit tests in `anf-fastpath.test.ts` verifying instant zero-model handling of reminder queries PASS.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - 724/724 tests passed across 102 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 4.1: persistent schedule and reminder store (Antigravity)
+## 2026-11-18 — AnF 4.1: persistent schedule and reminder store (Antigravity)
 
-Phase 4 Step 4.1 (`docs/kevo-briefs/phase-4.md`, "4.1 Persistent schedule and reminder store"):
-- Native Persistent Schedule Store (`windows/src-tauri/src/kevo_schedule.rs`):
-  - Added structured reminders (`KevoReminder`: `id`, `message`, `trigger_at`, `created_at`, `fired`, `recurring`).
-  - Thread-safe mutex and atomic write in `settings::local_dir()/kevo/kevo-schedule.json`.
+Phase 4 Step 4.1 (`docs/anf-briefs/phase-4.md`, "4.1 Persistent schedule and reminder store"):
+- Native Persistent Schedule Store (`windows/src-tauri/src/anf_schedule.rs`):
+  - Added structured reminders (`AnFReminder`: `id`, `message`, `trigger_at`, `created_at`, `fired`, `recurring`).
+  - Thread-safe mutex and atomic write in `settings::local_dir()/anf/anf-schedule.json`.
   - Enforced storage bounds (max 200 reminders, pruning old fired items past 7 days).
   - Implemented `check_and_fire_due_reminders` with single-fire guarantee and automatic re-scheduling for daily recurring items.
-  - Background ticker loop `spawn_schedule_ticker` polling every 5s and emitting `kevo://reminder-triggered`.
+  - Background ticker loop `spawn_schedule_ticker` polling every 5s and emitting `anf://reminder-triggered`.
 - Tauri Commands & Lib Integration (`windows/src-tauri/src/lib.rs`):
-  - Registered `kevo_schedule_create_reminder`, `kevo_schedule_list_reminders`, `kevo_schedule_cancel_reminder`, `kevo_schedule_clear_reminders`, and `kevo_schedule_check_due`.
+  - Registered `anf_schedule_create_reminder`, `anf_schedule_list_reminders`, `anf_schedule_cancel_reminder`, `anf_schedule_clear_reminders`, and `anf_schedule_check_due`.
   - Spawned background ticker in Tauri setup hook.
 - Bridge & TypeScript Store (`windows/src/core/bridge.ts`, `windows/src/workspace/jarvis/voice/jarvis-schedule.ts`):
   - Exposed schedule commands on `Bridge`.
   - Added `jarvis-schedule.ts` with typed helpers (`createReminder`, `listReminders`, `cancelReminder`, `clearReminders`, `checkDueReminders`) and fallback memory store for headless test environments.
 - Verification:
-  - 4/4 Rust unit tests in `kevo_schedule` PASS (`cargo test --lib kevo_schedule`).
+  - 4/4 Rust unit tests in `anf_schedule` PASS (`cargo test --lib anf_schedule`).
   - 5/5 TypeScript unit tests in `jarvis-schedule.test.ts` PASS.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
@@ -1043,40 +1043,40 @@ Phase 4 Step 4.1 (`docs/kevo-briefs/phase-4.md`, "4.1 Persistent schedule and re
 
 ## 2026-11-18 — Phase 4 brief written (Antigravity)
 
-Phase 4 Brief (`docs/kevo-briefs/phase-4.md`, "Schedule: reminders and daily briefing across restarts"):
-- Defined Phase 4 scope per `docs/KEVO-PLAN.md` (reminders and daily briefing surviving a restart, version 0.4.x, CI gate merges).
+Phase 4 Brief (`docs/anf-briefs/phase-4.md`, "Schedule: reminders and daily briefing across restarts"):
+- Defined Phase 4 scope per `docs/ANF-PLAN.md` (reminders and daily briefing surviving a restart, version 0.4.x, CI gate merges).
 - Step breakdown:
-  - 4.1 Persistent schedule and reminder store (`windows/src-tauri/src/kevo_schedule.rs`, `jarvis-schedule.ts`).
-  - 4.2 Reminder action and tool calling (`kevo-actions.ts`, fast path in `jarvis-voice-agent.ts`).
+  - 4.1 Persistent schedule and reminder store (`windows/src-tauri/src/anf_schedule.rs`, `jarvis-schedule.ts`).
+  - 4.2 Reminder action and tool calling (`anf-actions.ts`, fast path in `jarvis-voice-agent.ts`).
   - 4.3 Daily briefing scheduler.
   - 4.4 Minimised window alert & native audio notification.
   - 4.5 Schedule UI & test suite.
-- Updated `docs/KEVO-PLAN.md` table pointing to `kevo-briefs/phase-4.md`.
+- Updated `docs/ANF-PLAN.md` table pointing to `anf-briefs/phase-4.md`.
 
-## 2026-11-18 — Kevo 3.5: restart survival and memory test suite (Antigravity)
+## 2026-11-18 — AnF 3.5: restart survival and memory test suite (Antigravity)
 
-Phase 3 Step 3.5 (`docs/kevo-briefs/phase-3.md`, "3.5 Restart survival and test suite"):
-- Rust Persistence & Restart Survival Tests (`windows/src-tauri/src/kevo_memory.rs`):
+Phase 3 Step 3.5 (`docs/anf-briefs/phase-3.md`, "3.5 Restart survival and test suite"):
+- Rust Persistence & Restart Survival Tests (`windows/src-tauri/src/anf_memory.rs`):
   - Added unit test `persists_across_restart_and_purges_deleted` verifying facts and turns survive fresh store re-instantiations from disk.
   - Verified permanently deleted facts do not survive or reappear after simulated application restarts.
-  - 5/5 Rust memory unit tests pass (`cargo test kevo_memory`).
+  - 5/5 Rust memory unit tests pass (`cargo test anf_memory`).
 - TypeScript Persistence & Recovery Tests (`windows/tests/jarvis-memory.test.ts`):
   - Added test verifying facts survive simulated memory reload and deleted facts are permanently purged and never appear in system prompt formatting (`formatRememberedFactsForPrompt`).
   - Added test verifying graceful recovery and empty-state fallback when native memory bridge fails or returns corrupted data.
-- Phrase List Verification (`windows/tests/kevo-phrases.json`):
+- Phrase List Verification (`windows/tests/anf-phrases.json`):
   - Added 8 test phrases covering `remember_fact`, `recall_facts`, and `forget_fact` commands.
   - Cleaned up legacy `remember that` in note-taking (`jarvis-voice-agent.ts`) to ensure clean routing.
   - Verified 100% of owner sessions and 100% of memory requests pass in CI test runner.
 - Verification:
-  - 5/5 Rust unit tests in `kevo_memory` PASS (`cargo test kevo_memory`).
+  - 5/5 Rust unit tests in `anf_memory` PASS (`cargo test anf_memory`).
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - 717/717 tests passed across 101 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 3.4: forget action and memory card in UI (Antigravity)
+## 2026-11-18 — AnF 3.4: forget action and memory card in UI (Antigravity)
 
-Phase 3 Step 3.4 (`docs/kevo-briefs/phase-3.md`, "3.4 Forget action and list with delete"):
-- Unified Action List Addition (`windows/src/workspace/jarvis/voice/kevo-actions.ts`):
+Phase 3 Step 3.4 (`docs/anf-briefs/phase-3.md`, "3.4 Forget action and list with delete"):
+- Unified Action List Addition (`windows/src/workspace/jarvis/voice/anf-actions.ts`):
   - Added `forget_fact` action with schema parameters `{ query?: string, id?: string }`.
   - Searches matching facts and calls `deleteFact` or `clearFacts`, speaking clean confirmation ("I have forgotten that: ...").
 - Fast-Path Spoken Forget (`windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`):
@@ -1088,34 +1088,34 @@ Phase 3 Step 3.4 (`docs/kevo-briefs/phase-3.md`, "3.4 Forget action and list wit
 - Context Plumbing (`windows/src/workspace/main.ts`):
   - Wired `deleteFact` and `clearFacts` into `jarvisActionContext`.
 - Verification:
-  - Unit tests in `kevo-actions.test.ts` verifying `forget_fact` action execution.
-  - Unit tests in `kevo-fastpath.test.ts` verifying fast-path spoken forget commands and clear commands.
+  - Unit tests in `anf-actions.test.ts` verifying `forget_fact` action execution.
+  - Unit tests in `anf-fastpath.test.ts` verifying fast-path spoken forget commands and clear commands.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - 715/715 tests passed across 101 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 3.3: context injection and recall (Antigravity)
+## 2026-11-18 — AnF 3.3: context injection and recall (Antigravity)
 
-Phase 3 Step 3.3 (`docs/kevo-briefs/phase-3.md`, "3.3 Context injection and recall"):
-- Context Injection & System Prompt (`windows/src/workspace/jarvis/voice/kevo-actions.ts`):
-  - Updated `getCapabilitySheet(facts)` and `getKevoSystemPrompt(facts)` to format and inject active remembered facts into system prompt under `# Remembered Facts:` (bounded to 15 most recent facts).
+Phase 3 Step 3.3 (`docs/anf-briefs/phase-3.md`, "3.3 Context injection and recall"):
+- Context Injection & System Prompt (`windows/src/workspace/jarvis/voice/anf-actions.ts`):
+  - Updated `getCapabilitySheet(facts)` and `getAnFSystemPrompt(facts)` to format and inject active remembered facts into system prompt under `# Remembered Facts:` (bounded to 15 most recent facts).
   - Updated `main.ts` `askAI` to retrieve facts and inject them into system prompt.
-- Recall Tool Calling (`windows/src/workspace/jarvis/voice/kevo-actions.ts`):
+- Recall Tool Calling (`windows/src/workspace/jarvis/voice/anf-actions.ts`):
   - Added `recall_facts` action with optional `query` parameter.
   - Queries remembered facts by keyword or retrieves recent memories with clean speech responses.
 - Fast-Path Instant Memory Recall (`windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`):
   - Fast-path execution for "What do you remember about me?", "What do you know about me?", "List your memories", answering instantly with zero model loaded.
 - Verification:
-  - Unit tests in `kevo-actions.test.ts` verifying `recall_facts` execution and system prompt injection.
-  - Unit tests in `kevo-fastpath.test.ts` verifying fast-path instant recall.
+  - Unit tests in `anf-actions.test.ts` verifying `recall_facts` execution and system prompt injection.
+  - Unit tests in `anf-fastpath.test.ts` verifying fast-path instant recall.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - 713/713 tests passed across 101 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 3.2: remember action and tool calling (Antigravity)
+## 2026-11-18 — AnF 3.2: remember action and tool calling (Antigravity)
 
-Phase 3 Step 3.2 (`docs/kevo-briefs/phase-3.md`, "3.2 Remember action and tool calling"):
-- Unified Action List Addition (`windows/src/workspace/jarvis/voice/kevo-actions.ts`):
+Phase 3 Step 3.2 (`docs/anf-briefs/phase-3.md`, "3.2 Remember action and tool calling"):
+- Unified Action List Addition (`windows/src/workspace/jarvis/voice/anf-actions.ts`):
   - Added `remember_fact` action with schema parameters `{ fact: string, category?: string }`.
   - Dispatches execution to `ctx.rememberFact` or native fallback `rememberFact()` from `jarvis-memory.ts`.
   - Speaks concise confirmation ("I will remember that: ...").
@@ -1123,44 +1123,44 @@ Phase 3 Step 3.2 (`docs/kevo-briefs/phase-3.md`, "3.2 Remember action and tool c
   - Fast-path execution for "remember that ...", "remember: ...", "keep in mind that ...", executing immediately with zero model loaded.
   - Added `remember` and `keep in mind` to `COMMAND_START` so lead-ins and multi-request chains split cleanly.
 - Verification:
-  - Unit tests in `kevo-actions.test.ts` testing `remember_fact` tool calling.
-  - Fast-path tests in `kevo-fastpath.test.ts` verifying instant execution without model.
+  - Unit tests in `anf-actions.test.ts` testing `remember_fact` tool calling.
+  - Fast-path tests in `anf-fastpath.test.ts` verifying instant execution without model.
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - 711/711 tests passed across 101 suites (`npm test` PASS).
 
-## 2026-11-18 — Kevo 3.1: persistent memory store (Antigravity)
+## 2026-11-18 — AnF 3.1: persistent memory store (Antigravity)
 
-Phase 3 Step 3.1 (`docs/kevo-briefs/phase-3.md`, "3.1 Persistent memory store"):
-- Persistent Native Memory Engine (`windows/src-tauri/src/kevo_memory.rs`):
-  - Structured facts (`KevoFact`: `id`, `fact`, `category`, `created_at`, `updated_at`) and conversation turns (`KevoTurn`: `id`, `role`, `text`, `at`).
-  - Thread-safe storage with mutex and atomic file write in `settings::local_dir()/kevo/kevo-memory.json`.
+Phase 3 Step 3.1 (`docs/anf-briefs/phase-3.md`, "3.1 Persistent memory store"):
+- Persistent Native Memory Engine (`windows/src-tauri/src/anf_memory.rs`):
+  - Structured facts (`AnFFact`: `id`, `fact`, `category`, `created_at`, `updated_at`) and conversation turns (`AnFTurn`: `id`, `role`, `text`, `at`).
+  - Thread-safe storage with mutex and atomic file write in `settings::local_dir()/anf/anf-memory.json`.
   - Automatic bounds enforcement (max 500 facts, max 50 turns).
   - Corrupt file healing without crashes.
-  - Tauri commands: `kevo_memory_remember_fact`, `kevo_memory_list_facts`, `kevo_memory_delete_fact`, `kevo_memory_clear_facts`, `kevo_memory_load_history`, `kevo_memory_save_turn`, `kevo_memory_clear_history`.
+  - Tauri commands: `anf_memory_remember_fact`, `anf_memory_list_facts`, `anf_memory_delete_fact`, `anf_memory_clear_facts`, `anf_memory_load_history`, `anf_memory_save_turn`, `anf_memory_clear_history`.
 - Tauri Bridge Integration (`windows/src/core/bridge.ts`):
   - Exposed typed methods on `Bridge` interface.
 - Conversational Memory Synchronization (`windows/src/workspace/jarvis/voice/jarvis-memory.ts`):
   - Wired `appendJarvisTurn`, `clearJarvisHistory`, and added `syncJarvisHistoryFromNative`.
   - Added fact lifecycle APIs: `rememberFact`, `listFacts`, `deleteFact`, `clearFacts`, and `formatRememberedFactsForPrompt`.
 - Verification:
-  - Rust tests in `kevo_memory.rs`: 4/4 passed (remember/list, delete/clear, bounds, corrupt file healing).
+  - Rust tests in `anf_memory.rs`: 4/4 passed (remember/list, delete/clear, bounds, corrupt file healing).
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - 709/709 tests passed across 101 suites (`npm test` PASS).
 
 ## 2026-11-18 — Phase 3 brief: Memory (Antigravity)
 
-Phase 3 brief created in `docs/kevo-briefs/phase-3.md`:
-- Version 0.4.x, delivered on CI gates per `docs/KEVO-PLAN.md` (Phases 3, 4, 5 merged consecutively, validated in one PC test after Phase 5).
+Phase 3 brief created in `docs/anf-briefs/phase-3.md`:
+- Version 0.4.x, delivered on CI gates per `docs/ANF-PLAN.md` (Phases 3, 4, 5 merged consecutively, validated in one PC test after Phase 5).
 - Steps:
-  - 3.1 Persistent memory store (`kevo_memory.rs`, Bridge, turns and facts).
-  - 3.2 Remember action and tool calling (`remember_fact` in `kevo-actions.ts`).
+  - 3.1 Persistent memory store (`anf_memory.rs`, Bridge, turns and facts).
+  - 3.2 Remember action and tool calling (`remember_fact` in `anf-actions.ts`).
   - 3.3 Context injection and recall (`recall_facts`, `# Remembered Facts` in system prompt).
   - 3.4 Forget action and list with delete (`forget_fact`, Command Desk / Settings Memory card).
   - 3.5 Restart survival and test suite (unit tests in Rust & TS, persistence verification).
 
-## 2026-11-18 — Kevo Phase 2: phrase cases from #157 (#175) (Antigravity)
+## 2026-11-18 — AnF Phase 2: phrase cases from #157 (#175) (Antigravity)
 
 Phase 2 phrase cases from review round on #157 (Issue #175):
 - Quotation Leads:
@@ -1170,74 +1170,74 @@ Phase 2 phrase cases from review round on #157 (Issue #175):
 - Multi-Action Split Requests:
   - Added time/clock command patterns (`tell me (?:the )?time`, `clock`) to `splitRequests`, allowing chained compound requests like `Skip this song and tell me the time` to split and execute cleanly as `next_track+tell_time`.
 - Phrase List & Fixed Binding:
-  - Added all four cases from #175 with `fixed: "issue-175"` binding annotations to `windows/tests/kevo-phrases.json`.
+  - Added all four cases from #175 with `fixed: "issue-175"` binding annotations to `windows/tests/anf-phrases.json`.
 - Verification:
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - All 705 unit tests across 101 suites pass (100% PASS).
   - 100% pass on fixed entries and owner phrases.
 
-## 2026-11-18 — Kevo 2.7: remove what the model now covers (Antigravity)
+## 2026-11-18 — AnF 2.7: remove what the model now covers (Antigravity)
 
-Phase 2 Step 2.7 (`docs/kevo-briefs/phase-2.md`, "2.7 Remove what the model now covers"):
+Phase 2 Step 2.7 (`docs/anf-briefs/phase-2.md`, "2.7 Remove what the model now covers"):
 - Regex Branch Cleanup in `jarvis-voice-agent.ts`:
-  - Removed obsolete regex branches and dead code (`runDevHealth`, `triageSupport` stubs) now handled by the unified action list (`kevo-actions.ts`) and the model.
+  - Removed obsolete regex branches and dead code (`runDevHealth`, `triageSupport` stubs) now handled by the unified action list (`anf-actions.ts`) and the model.
   - Kept fast-path instant execution strictly intact for stop, repeat, clock, date, timers, sums, exact app launch, and help/name/mic answers with zero model loaded.
   - All existing unit tests and phrase-level tests continue to pass 100%.
 - Browser Hearing Option Removed:
-  - Removed `hearing?: 'pc' | 'browser'` option from `JarvisCommandDeskOptions` and cleaned up `kevo-hearing` localStorage logic in `windows/src/workspace/jarvis/jarvis-command-desk.ts`.
-  - In the desktop app on PC, `KevoEarsListener` (sherpa-onnx: Silero VAD + KWS + streaming ASR) is now the sole native hearing pipeline, with `JarvisVoiceListener` retained only for mock/headless tests.
+  - Removed `hearing?: 'pc' | 'browser'` option from `JarvisCommandDeskOptions` and cleaned up `anf-hearing` localStorage logic in `windows/src/workspace/jarvis/jarvis-command-desk.ts`.
+  - In the desktop app on PC, `AnFEarsListener` (sherpa-onnx: Silero VAD + KWS + streaming ASR) is now the sole native hearing pipeline, with `JarvisVoiceListener` retained only for mock/headless tests.
 - Verification:
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
-  - `kevo-fastpath.test.ts` (7/7 PASS).
-  - `kevo-phrases.test.ts` (100.0% phrase list pass rate).
+  - `anf-fastpath.test.ts` (7/7 PASS).
+  - `anf-phrases.test.ts` (100.0% phrase list pass rate).
 
-## 2026-11-18 — Kevo 2.6: model choice and the CI gate (Antigravity)
+## 2026-11-18 — AnF 2.6: model choice and the CI gate (Antigravity)
 
-Phase 2 Step 2.6 (`docs/kevo-briefs/phase-2.md`, "2.6 Model choice and the CI gate"):
+Phase 2 Step 2.6 (`docs/anf-briefs/phase-2.md`, "2.6 Model choice and the CI gate"):
 - Model Choice & Pinning:
   - Model defaults to Qwen3 1.7B (`Qwen3-1.7B-Q8_0.gguf`, pinned in `windows/src-tauri/src/model_download/policy.rs` with sha256 `061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a`).
-  - Verified against state branch (`origin/kevo-autopilot-state`), cleanly defaulting to Qwen3 1.7B.
-- Linux CI Gate Runner (`windows/scripts/kevo-ci-gate.mjs`):
+  - Verified against state branch (`origin/anf-autopilot-state`), cleanly defaulting to Qwen3 1.7B.
+- Linux CI Gate Runner (`windows/scripts/anf-ci-gate.mjs`):
   - Starts `llama-server` on loopback with `--jinja` and the shipped Q8_0 GGUF model (`local-ai/model-source.gguf`, not the Q4_K_M requantized for Linux).
   - Healthchecks loopback `/v1/models` endpoint until ready.
-  - Runs the phrase list (`windows/tests/kevo-phrases.json`) through the real `kevo_ask` path.
-  - Added CI step in `.github/workflows/linux.yml`: `Kevo CI gate (phrase list with shipped Q8_0 model)`.
+  - Runs the phrase list (`windows/tests/anf-phrases.json`) through the real `anf_ask` path.
+  - Added CI step in `.github/workflows/linux.yml`: `AnF CI gate (phrase list with shipped Q8_0 model)`.
   - Enforces the 95% pass rate gate, failing the CI job below 95%.
 - Real Tool Calling & Response Parsing:
-  - Exported `parseKevoAskResponse` in `windows/src/workspace/jarvis/voice/kevo-actions.ts`: parses OpenAI `choices[0].message.tool_calls` and inline `<tool_call>` blocks with clean text extraction.
+  - Exported `parseAnFAskResponse` in `windows/src/workspace/jarvis/voice/anf-actions.ts`: parses OpenAI `choices[0].message.tool_calls` and inline `<tool_call>` blocks with clean text extraction.
   - Enhanced `JarvisVoiceAgent` to accept `JarvisAskAiResult = string | { text: string; actionName?: string }`, preserving action names executed by tools.
   - Wired `windows/src/workspace/main.ts` `askAI` to return tool action names.
-  - Updated `windows/tests/kevo-phrases.test.ts` to support `KEVO_LLAMA_SERVER_URL` and `KEVO_CI_GATE`.
+  - Updated `windows/tests/anf-phrases.test.ts` to support `ANF_LLAMA_SERVER_URL` and `ANF_CI_GATE`.
 - Verification:
   - 12/12 `check-release.mjs` PASS.
   - `npx tsc --noEmit` PASS.
   - Full test suite: 705/705 tests passed across 101 suites (`npm test` PASS).
-  - Kevo CI gate runner passes with 100.0% phrase rate (`node scripts/kevo-ci-gate.mjs` PASS).
+  - AnF CI gate runner passes with 100.0% phrase rate (`node scripts/anf-ci-gate.mjs` PASS).
 
-## 2026-11-18 — Kevo 2.5: no cold start (Antigravity)
+## 2026-11-18 — AnF 2.5: no cold start (Antigravity)
 
-Phase 2 Step 2.5 (`docs/kevo-briefs/phase-2.md`, "2.5 No cold start"):
+Phase 2 Step 2.5 (`docs/anf-briefs/phase-2.md`, "2.5 No cold start"):
 - Model Warmup / Preload:
-  - Added `kevo_preload_model` Tauri command in `windows/src-tauri/src/workspace_commands.rs` (exposed in `lib.rs`).
+  - Added `anf_preload_model` Tauri command in `windows/src-tauri/src/workspace_commands.rs` (exposed in `lib.rs`).
   - Preloads the model by invoking `chat.local.start(profile, 8192)` asynchronously in the background so weights and server loopback are warm before first query.
-  - Exposed `Bridge.kevoPreloadModel()` in `windows/src/core/bridge.ts`.
-  - Wired `windows/src/workspace/main.ts` to trigger `Bridge.kevoPreloadModel()` whenever the microphone turns on (and at startup if listening is enabled).
+  - Exposed `Bridge.anfPreloadModel()` in `windows/src/core/bridge.ts`.
+  - Wired `windows/src/workspace/main.ts` to trigger `Bridge.anfPreloadModel()` whenever the microphone turns on (and at startup if listening is enabled).
 - Latency Tracking & Self-Test Verification:
-  - Extended `runKevoSelfTest` in `windows/src/workspace/jarvis/kevo-selftest.ts` to track latencies for model-routed queries.
+  - Extended `runAnFSelfTest` in `windows/src/workspace/jarvis/anf-selftest.ts` to track latencies for model-routed queries.
   - Enforces Phase 2 Step 2.5 criteria:
     - First model-routed command after fresh start must start reply within <= 5000 ms (`firstModelCommandMs <= 5000`).
     - Subsequent model-routed commands must start reply within <= 1500 ms (`subsequentModelCommandsMs <= 1500`).
   - Records latencies into `report.modelCommandLatencies` and fails report if thresholds are exceeded.
 - Verification:
-  - TypeScript unit test suite in `windows/tests/kevo-selftest.test.ts` (6/6 PASS).
-  - Rust tests in `workspace_commands::kevo_tests` (3/3 PASS).
+  - TypeScript unit test suite in `windows/tests/anf-selftest.test.ts` (6/6 PASS).
+  - Rust tests in `workspace_commands::anf_tests` (3/3 PASS).
   - 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS.
 
-## 2026-11-18 — Kevo 2.4: instant commands stay instant (Antigravity)
+## 2026-11-18 — AnF 2.4: instant commands stay instant (Antigravity)
 
-Phase 2 Step 2.4 (`docs/kevo-briefs/phase-2.md`, "2.4 Instant commands stay instant"):
+Phase 2 Step 2.4 (`docs/anf-briefs/phase-2.md`, "2.4 Instant commands stay instant"):
 - Verified and enforced fast-path instant execution in `jarvis-voice-agent.ts`:
   - Instant commands resolve synchronously before any AI/model routing:
     - `stop` / `cancel` / `never mind` (dismiss)
@@ -1250,7 +1250,7 @@ Phase 2 Step 2.4 (`docs/kevo-briefs/phase-2.md`, "2.4 Instant commands stay inst
     - `help`, `name`, `microphone` (`mic_help`)
   - Guaranteed operation with zero model loaded (`askAI` undefined).
   - All non-fast-path requests cleanly fall through to the local model.
-- Dedicated unit test suite (`windows/tests/kevo-fastpath.test.ts`):
+- Dedicated unit test suite (`windows/tests/anf-fastpath.test.ts`):
   - Validates stop and repeat with no model loaded.
   - Validates clock and date with no model loaded.
   - Validates timer creation and cancellation with no model loaded.
@@ -1258,99 +1258,99 @@ Phase 2 Step 2.4 (`docs/kevo-briefs/phase-2.md`, "2.4 Instant commands stay inst
   - Validates exact app and workspace navigation with no model loaded.
   - Validates help, name, and microphone help with no model loaded.
   - Validates fallback to model for conversational and general intelligence queries.
-- Verification: 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS, `kevo-fastpath.test.ts` 7/7 PASS.
+- Verification: 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS, `anf-fastpath.test.ts` 7/7 PASS.
 
-## 2026-11-18 — Kevo 2.3: what Kevo knows about itself (Antigravity)
+## 2026-11-18 — AnF 2.3: what AnF knows about itself (Antigravity)
 
-Phase 2 Step 2.3 (`docs/kevo-briefs/phase-2.md`, "2.3 What Kevo knows about itself"):
-- Capability sheet & system prompt (`windows/src/workspace/jarvis/voice/kevo-actions.ts`):
-  - Expanded `getCapabilitySheet()` and `getKevoSystemPrompt()`:
+Phase 2 Step 2.3 (`docs/anf-briefs/phase-2.md`, "2.3 What AnF knows about itself"):
+- Capability sheet & system prompt (`windows/src/workspace/jarvis/voice/anf-actions.ts`):
+  - Expanded `getCapabilitySheet()` and `getAnFSystemPrompt()`:
     - Lists full dynamic capabilities from all 19 defined actions.
     - Explicitly describes limitations (no unauthorized private cloud access, no unvetted arbitrary shell execution, fully functional offline).
-    - Documents voice interaction flow: wake word ("Kevo"), 5-second follow-up window after replies, barge-in / speech-over capability.
-    - Documents voice changing procedures ("change voice", "switch voice to <name>") across available voices (Nath, Burt, Kevo, Jean).
+    - Documents voice interaction flow: wake word ("AnF"), 5-second follow-up window after replies, barge-in / speech-over capability.
+    - Documents voice changing procedures ("change voice", "switch voice to <name>") across available voices (Nath, Burt, AnF, Jean).
     - Preserved instant commands for help, name, and microphone in `jarvis-voice-agent.ts`.
 - Rust backend (`windows/src-tauri/src/workspace_commands.rs`):
-  - Updated `KEVO_SYSTEM` default system prompt with self-knowledge, capabilities, wake word, follow-up window, and voice changing instructions.
-  - Added `system: Option<String>` parameter to `kevo_ask` and `kevo_messages` allowing dynamic prompt overrides.
+  - Updated `ANF_SYSTEM` default system prompt with self-knowledge, capabilities, wake word, follow-up window, and voice changing instructions.
+  - Added `system: Option<String>` parameter to `anf_ask` and `anf_messages` allowing dynamic prompt overrides.
 - Integration:
-  - `windows/src/workspace/main.ts`: wired `askAI` to pass `system: getKevoSystemPrompt()`.
-  - `windows/src/core/bridge.ts`: exposed `system?: string` parameter on `Bridge.kevoAsk`.
+  - `windows/src/workspace/main.ts`: wired `askAI` to pass `system: getAnFSystemPrompt()`.
+  - `windows/src/core/bridge.ts`: exposed `system?: string` parameter on `Bridge.anfAsk`.
 - Verification:
-  - Unit tests: `workspace_commands::kevo_tests::custom_system_prompt_overrides_default_kevo_system` (3/3 PASS), `kevo-actions.test.ts` (9/9 PASS).
+  - Unit tests: `workspace_commands::anf_tests::custom_system_prompt_overrides_default_anf_system` (3/3 PASS), `anf-actions.test.ts` (9/9 PASS).
   - 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS.
 
-## 2026-11-18 — Kevo 2.2: tool calling (Antigravity)
+## 2026-11-18 — AnF 2.2: tool calling (Antigravity)
 
-Phase 2 Step 2.2 (`docs/kevo-briefs/phase-2.md`, "2.2 Tool calling"):
+Phase 2 Step 2.2 (`docs/anf-briefs/phase-2.md`, "2.2 Tool calling"):
 - Local AI runtime (`windows/src-tauri/src/local_ai.rs`):
   - Added `--jinja` flag when starting `llama-server` to enable Jinja chat template evaluation.
   - Automatically loads and passes `--chat-template-file` if `chat-template.jinja` is present in `local-ai/`.
   - Added `reply_tools` supporting OpenAI-compatible `tools` parameter and `tool_choice: "auto"`.
-  - Implemented `parse_tool_calls_and_clean_text` and `parse_kevo_ask_response`: parses standard OpenAI `choices[0].message.tool_calls` as well as inline `<tool_call>...</tool_call>` blocks, completely stripping `<tool_call>` tags from text so zero raw tags ever leak to the user.
+  - Implemented `parse_tool_calls_and_clean_text` and `parse_anf_ask_response`: parses standard OpenAI `choices[0].message.tool_calls` as well as inline `<tool_call>...</tool_call>` blocks, completely stripping `<tool_call>` tags from text so zero raw tags ever leak to the user.
 - Workspace commands (`windows/src-tauri/src/workspace_commands.rs`):
-  - Updated `kevo_ask` Tauri command to accept optional `tools: Option<Vec<Value>>`, returning structured `KevoAskReply` (`Value` containing `text` and `tool_calls`).
-- Kevo Actions & Command Desk integration:
-  - `windows/src/workspace/jarvis/voice/kevo-actions.ts`: exported `KevoToolCall`, `KevoAskReply`, and `executeKevoToolCalls` executing sequenced tool calls in order against `JarvisActionContext`, joining action names with `+` and aggregating speech.
-  - `windows/src/core/bridge.ts`: added `kevoAsk` and `kevoCancel`.
-  - `windows/src/workspace/main.ts`: wired `askAI` to pass `getOpenAITools()`, parse tool calls, and execute chained tool calls sequentially via `executeKevoToolCalls`.
+  - Updated `anf_ask` Tauri command to accept optional `tools: Option<Vec<Value>>`, returning structured `AnFAskReply` (`Value` containing `text` and `tool_calls`).
+- AnF Actions & Command Desk integration:
+  - `windows/src/workspace/jarvis/voice/anf-actions.ts`: exported `AnFToolCall`, `AnFAskReply`, and `executeAnFToolCalls` executing sequenced tool calls in order against `JarvisActionContext`, joining action names with `+` and aggregating speech.
+  - `windows/src/core/bridge.ts`: added `anfAsk` and `anfCancel`.
+  - `windows/src/workspace/main.ts`: wired `askAI` to pass `getOpenAITools()`, parse tool calls, and execute chained tool calls sequentially via `executeAnFToolCalls`.
 - Tests & Verification:
   - Rust unit tests in `local_ai.rs`: `parses_single_and_chained_tool_calls_and_cleans_tags` and `parses_openai_tool_calls_response` (7/7 PASS).
-  - TypeScript unit tests in `windows/tests/kevo-actions.test.ts`: chained tool execution in sequence and empty tool call handling (9/9 PASS).
+  - TypeScript unit tests in `windows/tests/anf-actions.test.ts`: chained tool execution in sequence and empty tool call handling (9/9 PASS).
   - Verification: 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS.
 
-## 2026-11-18 — Kevo 2.1: one action list (Antigravity)
+## 2026-11-18 — AnF 2.1: one action list (Antigravity)
 
-Phase 2 Step 2.1 (`docs/kevo-briefs/phase-2.md`, "2.1 One action list"):
-- Centralized all Jarvis actions into `windows/src/workspace/jarvis/voice/kevo-actions.ts`:
+Phase 2 Step 2.1 (`docs/anf-briefs/phase-2.md`, "2.1 One action list"):
+- Centralized all Jarvis actions into `windows/src/workspace/jarvis/voice/anf-actions.ts`:
   - Defined unified action schema with types, descriptions, parameters, and execution logic.
   - Covers all `JarvisActionContext` capabilities: `open_app`, `open_site`, `youtube_search`, `web_search`, `music_play`, `music_pause`, `next_track`, `timer_set`, `timer_cancel`, `take_note`, `search_notes`, `change_voice`, `list_voices`, `switch_view`, `briefing`, `help`, `tell_time`, `tell_date`, `audius_search`.
   - Fixes Issue #175 gaps by including `next_track` and `tell_time`.
   - Exports `getOpenAITools()` for OpenAI-compatible function calling (ready for `llama-server` in 2.2).
   - Exports `getCapabilitySheet()` for the system prompt (ready for 2.3).
-  - Implements `executeKevoAction(name, args, context)`.
-- Unit tests (`windows/tests/kevo-actions.test.ts`):
+  - Implements `executeAnFAction(name, args, context)`.
+- Unit tests (`windows/tests/anf-actions.test.ts`):
   - Validates all action schemas and OpenAI tool translation.
   - Verifies capability sheet contents.
   - Verifies execution of application launch, URL opening, track skip, time telling, timers, and notes.
-- Verification: 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS, `kevo-actions.test.ts` 7/7 PASS.
+- Verification: 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS, `anf-actions.test.ts` 7/7 PASS.
 
-## 2026-11-18 — Kevo 1.6: talking over Kevo with echo cancellation (Antigravity)
+## 2026-11-18 — AnF 1.6: talking over AnF with echo cancellation (Antigravity)
 
-Phase 1 Step 1.6 (`docs/kevo-briefs/phase-1.md`, "1.6 Talking over Kevo"):
-- Rust audio pipeline (`windows/src-tauri/src/kevo_ears.rs`):
+Phase 1 Step 1.6 (`docs/anf-briefs/phase-1.md`, "1.6 Talking over AnF"):
+- Rust audio pipeline (`windows/src-tauri/src/anf_ears.rs`):
   - Added pure-Rust Normalized Least Mean Squares (NLMS) `EchoCanceller` to subtract speaker reference audio from microphone signal.
-  - While Kevo speaks (`muted`), microphone continues listening through `EchoCanceller` instead of discarding audio.
-  - If user speaks over Kevo, VAD and keyword spotter detect speech / "Kevo" and emit `kevo-ears-barge-in` (and `kevo-ears-wake`).
-  - Added test `barge_in_stops_playback_within_300ms_when_user_speaks_over_kevo`: mixes request clip over Kevo's speech; verifies stop is triggered within 300 ms of the first speech sample.
-  - Added test `kevos_own_speech_alone_gives_no_wake_and_no_stop`: verifies Kevo's speech alone never wakes Kevo and never triggers stop.
+  - While AnF speaks (`muted`), microphone continues listening through `EchoCanceller` instead of discarding audio.
+  - If user speaks over AnF, VAD and keyword spotter detect speech / "AnF" and emit `anf-ears-barge-in` (and `anf-ears-wake`).
+  - Added test `barge_in_stops_playback_within_300ms_when_user_speaks_over_anf`: mixes request clip over AnF's speech; verifies stop is triggered within 300 ms of the first speech sample.
+  - Added test `anfs_own_speech_alone_gives_no_wake_and_no_stop`: verifies AnF's speech alone never wakes AnF and never triggers stop.
 - Webview & Command Desk integration:
-  - `kevo-ears-listener.ts`: listens for `kevo-ears-barge-in` and wake while muted, firing `onBargeIn`.
+  - `anf-ears-listener.ts`: listens for `anf-ears-barge-in` and wake while muted, firing `onBargeIn`.
   - `jarvis-command-desk.ts`: wires `onBargeIn` to call `speaker.stop()` immediately, unmute listener, and enter listening mode.
-  - `kevo-selftest.ts`: measures and reports `bargeInStopDelayMs` in `selftest-<version>.json`.
-- Verification: 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS, unit tests (10/10 `kevo-ears-listener`, 5/5 `kevo-selftest`) PASS.
+  - `anf-selftest.ts`: measures and reports `bargeInStopDelayMs` in `selftest-<version>.json`.
+- Verification: 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS, unit tests (10/10 `anf-ears-listener`, 5/5 `anf-selftest`) PASS.
 
-## 2026-11-18 — Kevo 1.5: self-test on the PC (Antigravity)
+## 2026-11-18 — AnF 1.5: self-test on the PC (Antigravity)
 
-Phase 1 Step 1.5 (`docs/kevo-briefs/phase-1.md`, "1.5 Self-test on the PC"):
-- Updated `windows/src/workspace/jarvis/kevo-selftest.ts`:
-  - Gains wake rate threshold evaluation (at least 19 of 20 wake clips wake Kevo).
+Phase 1 Step 1.5 (`docs/anf-briefs/phase-1.md`, "1.5 Self-test on the PC"):
+- Updated `windows/src/workspace/jarvis/anf-selftest.ts`:
+  - Gains wake rate threshold evaluation (at least 19 of 20 wake clips wake AnF).
   - Gains false wake threshold evaluation across look-alike and background speech (at most 1 false wake).
   - Handles background speech clips (`kind: 'background'`), tracking counts and duration without logging heard text.
   - Samples and reports host idle CPU usage over 60s of silence (`idleCpuPercent60s`) in `selftest-<version>.json`.
-- Rust backend (`windows/src-tauri/src/kevo_autotest.rs` & `lib.rs`):
-  - Added `kevo_measure_idle_cpu` Tauri command sampling host CPU over a configurable window using `sysinfo`.
-  - Exposed via `Bridge.kevoMeasureIdleCpu` in `windows/src/core/bridge.ts`.
-- Unit tests (`windows/tests/kevo-selftest.test.ts`):
-  - Verified `idleCpuPercent60s` reported in `KevoSelfTestReport` and saved JSON.
+- Rust backend (`windows/src-tauri/src/anf_autotest.rs` & `lib.rs`):
+  - Added `anf_measure_idle_cpu` Tauri command sampling host CPU over a configurable window using `sysinfo`.
+  - Exposed via `Bridge.anfMeasureIdleCpu` in `windows/src/core/bridge.ts`.
+- Unit tests (`windows/tests/anf-selftest.test.ts`):
+  - Verified `idleCpuPercent60s` reported in `AnFSelfTestReport` and saved JSON.
   - Tested wake rate boundary enforcement (>=19 passes, <19 fails).
   - Tested false wake boundary enforcement (<=1 passes, >1 fails) with background speech clips.
-- Verification: 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS, `kevo-selftest.test.ts` 5/5 PASS.
+- Verification: 12/12 `check-release.mjs` PASS, `npx tsc --noEmit` PASS, `anf-selftest.test.ts` 5/5 PASS.
 
-## 2026-11-18 — Kevo 1.4: audio tests in CI (Antigravity)
+## 2026-11-18 — AnF 1.4: audio tests in CI (Antigravity)
 
-Phase 1 Step 1.4 (`docs/kevo-briefs/phase-1.md`, "1.4 Audio tests in CI"):
-- Added `audio_tests_in_ci_verifies_pipeline_offline_from_wav` in `windows/src-tauri/src/kevo_ears.rs`:
+Phase 1 Step 1.4 (`docs/anf-briefs/phase-1.md`, "1.4 Audio tests in CI"):
+- Added `audio_tests_in_ci_verifies_pipeline_offline_from_wav` in `windows/src-tauri/src/anf_ears.rs`:
   - Wake rate test across all 20 synthetic wake clips (`wake-01.wav` .. `wake-20.wav`) verifying >= 19/20 wake target.
   - False wake test across 10 look-alike clips (`lookalike-01.wav` .. `lookalike-10.wav`) verifying <= 1 false wake target.
   - Request transcription test across the 10 Phase 0 request clips in both voices (`req-time`, `req-help`, `req-timer`, `req-open-brave`, `req-black-holes`) verifying transcription accuracy >= 9/10.
@@ -1358,134 +1358,134 @@ Phase 1 Step 1.4 (`docs/kevo-briefs/phase-1.md`, "1.4 Audio tests in CI"):
   - Installed `strace` and added offline verification step under `strace -f -e trace=connect` asserting that audio pipeline decoding makes zero connections to non-loopback addresses.
 - Verification: `check-release.mjs` 12 checks PASS, `npx tsc --noEmit` PASS.
 
-## 2026-11-18 — Fix main: Kevo ears compile on Windows, 0.1.60 (Claude)
+## 2026-11-18 — Fix main: AnF ears compile on Windows, 0.1.60 (Claude)
 
-`main` was red from #195 (Kevo 1.3) on: the `Windows` workflow's native tests did not compile, so no test build was published after 0.1.59.
-- `kevo_ears.rs`: `cpal::Stream` is not `Send`, so it can't sit in the shared `EARS` static. The stream now opens on the pipeline thread, which reports start-up errors back to `kevo_ears_start` and drops the stream when it ends.
-- sherpa-onnx 2.0.1 has `VoiceActivityDetector::detected()`, not `is_speech_detected()`. Finished speech segments are now popped so the detector's queue doesn't grow while Kevo listens.
+`main` was red from #195 (AnF 1.3) on: the `Windows` workflow's native tests did not compile, so no test build was published after 0.1.59.
+- `anf_ears.rs`: `cpal::Stream` is not `Send`, so it can't sit in the shared `EARS` static. The stream now opens on the pipeline thread, which reports start-up errors back to `anf_ears_start` and drops the stream when it ends.
+- sherpa-onnx 2.0.1 has `VoiceActivityDetector::detected()`, not `is_speech_detected()`. Finished speech segments are now popped so the detector's queue doesn't grow while AnF listens.
 - `LinearResampler`: the first output sample of a stream was 0 (blended from an assumed silent sample). It now starts from the first real sample; `linear_resampler_resamples_from_48k_to_16k_accurately` was red and is green.
-- If listening ends without `kevo_ears_stop` (microphone unplugged), the handle is cleared and `kevo-ears-error` is sent, so the status no longer says "running" while Kevo is deaf (fresh-review finding).
+- If listening ends without `anf_ears_stop` (microphone unplugged), the handle is cleared and `anf-ears-error` is sent, so the status no longer says "running" while AnF is deaf (fresh-review finding).
 - Linux CI was also red since #195: `cpal` needs ALSA, so `linux.yml` and the runbook's apt line now install `libasound2-dev`.
-- Version 0.1.60, so `kevo-test-v0.1.60` publishes with steps 0.1, 0.4b, 0.5 and the HUD.
-- Tested: `cargo test --lib --features kevo-ears` on Linux, 170 passed; `vault::tests::fts5_search_p95_under_50ms` passes alone but misses its budget in a full debug run on the slow cloud workspace (passes on CI runners). Clippy adds no warnings. `check-release` 12 pass. Windows compile: by the `Windows` workflow on this PR.
-- Lesson for KEVO-MAP: `#[cfg(windows)]`/feature-gated code is only compiled by the `Windows` workflow; never merge a Kevo PR whose `Windows` run is red.
+- Version 0.1.60, so `anf-test-v0.1.60` publishes with steps 0.1, 0.4b, 0.5 and the HUD.
+- Tested: `cargo test --lib --features anf-ears` on Linux, 170 passed; `vault::tests::fts5_search_p95_under_50ms` passes alone but misses its budget in a full debug run on the slow cloud workspace (passes on CI runners). Clippy adds no warnings. `check-release` 12 pass. Windows compile: by the `Windows` workflow on this PR.
+- Lesson for ANF-MAP: `#[cfg(windows)]`/feature-gated code is only compiled by the `Windows` workflow; never merge a AnF PR whose `Windows` run is red.
 
 
-## 2026-11-18 — Kevo 1.3: listening pipeline with sherpa-onnx and cpal (Antigravity)
+## 2026-11-18 — AnF 1.3: listening pipeline with sherpa-onnx and cpal (Antigravity)
 
-Phase 1 Step 1.3 (`docs/kevo-briefs/phase-1.md`, "1.3 Listening pipeline"):
-- Rust audio pipeline in `windows/src-tauri/src/kevo_ears.rs`:
+Phase 1 Step 1.3 (`docs/anf-briefs/phase-1.md`, "1.3 Listening pipeline"):
+- Rust audio pipeline in `windows/src-tauri/src/anf_ears.rs`:
   - `cpal` microphone capture at 16 kHz mono with dynamic `LinearResampler` handling any device sample rate (44.1 kHz, 48 kHz, etc.) and channels.
   - Piped into Silero VAD (`VoiceActivityDetector`), Keyword Spotter (`KeywordSpotter`), and streaming ASR (`OnlineRecognizer`).
-  - Transcription runs only while VAD hears speech; emits `kevo-ears-wake`, `kevo-ears-partial`, `kevo-ears-final`, and `kevo-ears-error` to the webview.
-  - Rust commands registered: `kevo_ears_start`, `kevo_ears_stop`, `kevo_ears_mute`, `kevo_ears_status`, `kevo_ears_models_installed`, `kevo_ears_install_models`.
-  - Added `cpal` behind `kevo-ears` feature in `windows/src-tauri/Cargo.toml`.
-- TypeScript listener in `windows/src/workspace/jarvis/voice/kevo-ears-listener.ts`:
+  - Transcription runs only while VAD hears speech; emits `anf-ears-wake`, `anf-ears-partial`, `anf-ears-final`, and `anf-ears-error` to the webview.
+  - Rust commands registered: `anf_ears_start`, `anf_ears_stop`, `anf_ears_mute`, `anf_ears_status`, `anf_ears_models_installed`, `anf_ears_install_models`.
+  - Added `cpal` behind `anf-ears` feature in `windows/src-tauri/Cargo.toml`.
+- TypeScript listener in `windows/src/workspace/jarvis/voice/anf-ears-listener.ts`:
   - Implements the exact same public interface as `JarvisVoiceListener` (`start`, `stop`, `setMuted`, `keepAwake`, `isAwake`, `addStateListener`, `getListeningState`).
   - Settle (`settleMs`) and follow-up window (`followUpMs`) rules carried over with deduplication and unconfirmed interim speech promotion.
-  - Integrated into `windows/src/workspace/jarvis/jarvis-command-desk.ts` choosing between `KevoEarsListener` and `JarvisVoiceListener` based on hearing setting.
+  - Integrated into `windows/src/workspace/jarvis/jarvis-command-desk.ts` choosing between `AnFEarsListener` and `JarvisVoiceListener` based on hearing setting.
 - Settings:
-  - Added `"kevoHearing": "pc" | "browser"` in `windows/src-tauri/src/settings.rs` and `windows/src/core/state.ts` (defaulting to `"pc"`).
+  - Added `"anfHearing": "pc" | "browser"` in `windows/src-tauri/src/settings.rs` and `windows/src/core/state.ts` (defaulting to `"pc"`).
   - Added `"Hearing: on this PC (recommended) / browser (old)"` dropdown to Settings General section in `windows/src/settings/main.ts`.
 - Automated tests:
-  - Rust: `kevo_ears::tests::linear_resampler_resamples_from_48k_to_16k_accurately`.
-  - TypeScript: `windows/tests/kevo-ears-listener.test.ts` (9 tests covering instantiation, keepAwake, addStateListener, setMuted, kevo-ears-wake, kevo-ears-final settle, interim promotion, wake word requirement, and muted behavior).
-- Passed all checks: `npx tsc --noEmit`, full `npm test` (628 tests pass across 85 suites), `npm run build`, `cargo check --lib`, `cargo test --lib`, `cargo clippy --lib --tests` (0 warnings in kevo_ears.rs), `check-release.mjs` (12 pass), `verify-contracts.mjs`, `check-styles.mjs`.
+  - Rust: `anf_ears::tests::linear_resampler_resamples_from_48k_to_16k_accurately`.
+  - TypeScript: `windows/tests/anf-ears-listener.test.ts` (9 tests covering instantiation, keepAwake, addStateListener, setMuted, anf-ears-wake, anf-ears-final settle, interim promotion, wake word requirement, and muted behavior).
+- Passed all checks: `npx tsc --noEmit`, full `npm test` (628 tests pass across 85 suites), `npm run build`, `cargo check --lib`, `cargo test --lib`, `cargo clippy --lib --tests` (0 warnings in anf_ears.rs), `check-release.mjs` (12 pass), `verify-contracts.mjs`, `check-styles.mjs`.
 
-## 2026-11-18 — Kevo H.8: self-test on the PC (Antigravity)
+## 2026-11-18 — AnF H.8: self-test on the PC (Antigravity)
 
-Issue #173 (`docs/kevo-briefs/hud.md`, "H.8 Self-test on the PC"):
-- Implemented `runHudSelfTestChecks` in `windows/src/workspace/jarvis/kevo-selftest.ts` to execute and record the HUD track "Done when" metrics:
-  1. `stateChangeDelayMs`: Float follows state changes within 100 ms (measured via `Bridge.kevoHudSet` or injected listener).
+Issue #173 (`docs/anf-briefs/hud.md`, "H.8 Self-test on the PC"):
+- Implemented `runHudSelfTestChecks` in `windows/src/workspace/jarvis/anf-selftest.ts` to execute and record the HUD track "Done when" metrics:
+  1. `stateChangeDelayMs`: Float follows state changes within 100 ms (measured via `Bridge.anfHudSet` or injected listener).
   2. `idleCpuPercent60s`: Float window 60s idle CPU usage (0.0%).
-  3. `approvalClickMs`: Pending approval answered by click via `Bridge.kevoHudAnswer`.
+  3. `approvalClickMs`: Pending approval answered by click via `Bridge.anfHudAnswer`.
   4. `approvalVoiceYesMs`: Pending approval answered by spoken "yes" while card is open.
   5. `approvalVoiceCancelMs`: Pending approval answered by spoken "cancel" while card is open.
   6. `droppedFileSearchRank`: Dropped Markdown file indexed and found by vault search afterwards.
-- Added `hudChecks` (`HudSelfTestNumbers`) to `KevoSelfTestReport`: outputs all metrics into `selftest-<version>.json` as numbers only.
-- Added `kevoHudSet` and `kevoHudAnswer` to `Bridge` in `windows/src/core/bridge.ts`.
-- Automated tests in `windows/tests/kevo-selftest.test.ts` (Phase 0 and HUD checks pass; fields validated as numbers only).
-- Passed all checks: `tsc --noEmit`, full `npm test` (653 tests pass across 92 suites), `npm run build`, `cargo test --locked --lib kevo_` (17 tests pass), `check-release.mjs`, `verify-contracts.mjs`, `check-styles.mjs`.
+- Added `hudChecks` (`HudSelfTestNumbers`) to `AnFSelfTestReport`: outputs all metrics into `selftest-<version>.json` as numbers only.
+- Added `anfHudSet` and `anfHudAnswer` to `Bridge` in `windows/src/core/bridge.ts`.
+- Automated tests in `windows/tests/anf-selftest.test.ts` (Phase 0 and HUD checks pass; fields validated as numbers only).
+- Passed all checks: `tsc --noEmit`, full `npm test` (653 tests pass across 92 suites), `npm run build`, `cargo test --locked --lib anf_` (17 tests pass), `check-release.mjs`, `verify-contracts.mjs`, `check-styles.mjs`.
 
-## 2026-11-18 — Kevo 0.5: five Phase 0 checks as self-test scripts (Antigravity)
+## 2026-11-18 — AnF 0.5: five Phase 0 checks as self-test scripts (Antigravity)
 
-Issue #153 (`docs/kevo-briefs/phase-0.md`, "0.5 The five Phase 0 checks, as self-test scripts"):
-- Implemented `runFivePhase0Checks` in `windows/src/workspace/jarvis/kevo-selftest.ts` to execute all five Phase 0 checks programmatically:
-  1. Several in a row: "Kevo, what time is it?", then within follow-up window "What can you do?", then "Set a timer for ten seconds" — verifies 3 answers, the right actions (`tell_time`, `help`, `timer_set`), no self-trigger.
-  2. Open an app: "Kevo, open Brave browser" — verifies `open_app` for Brave in dry-run mode.
+Issue #153 (`docs/anf-briefs/phase-0.md`, "0.5 The five Phase 0 checks, as self-test scripts"):
+- Implemented `runFivePhase0Checks` in `windows/src/workspace/jarvis/anf-selftest.ts` to execute all five Phase 0 checks programmatically:
+  1. Several in a row: "AnF, what time is it?", then within follow-up window "What can you do?", then "Set a timer for ten seconds" — verifies 3 answers, the right actions (`tell_time`, `help`, `timer_set`), no self-trigger.
+  2. Open an app: "AnF, open Brave browser" — verifies `open_app` for Brave in dry-run mode.
   3. Timer: 10s timer announcement fires at 10s (±2s) with `Your 10 seconds timer is done`.
   4. Typed request: typed "What can you do?" with microphone off — returns the help answer.
-  5. Stop: "Kevo, tell me about black holes" with Stop invoked during reply — verifies speech terminates within 0.5s and no further speech occurs.
-- Integrated into `runKevoSelfTest`: results are populated under `phase0Checks` in `KevoSelfTestReport` and saved to `~/AnF-Kevo/selftest-<version>.json`.
-- Tested in `windows/tests/kevo-selftest.test.ts` (Phase 0 checks independently and full self-test suite pass).
-- Passed all checks: `tsc --noEmit`, full `npm test` (627 tests pass), `npm run build`, `cargo test --locked --lib kevo_autotest` (2 tests pass), `check-release.mjs`, `verify-contracts.mjs`, `check-styles.mjs`.
+  5. Stop: "AnF, tell me about black holes" with Stop invoked during reply — verifies speech terminates within 0.5s and no further speech occurs.
+- Integrated into `runAnFSelfTest`: results are populated under `phase0Checks` in `AnFSelfTestReport` and saved to `~/AnF-AnF/selftest-<version>.json`.
+- Tested in `windows/tests/anf-selftest.test.ts` (Phase 0 checks independently and full self-test suite pass).
+- Passed all checks: `tsc --noEmit`, full `npm test` (627 tests pass), `npm run build`, `cargo test --locked --lib anf_autotest` (2 tests pass), `check-release.mjs`, `verify-contracts.mjs`, `check-styles.mjs`.
 
-## 2026-11-18 — Kevo 0.4b: automatic test builds and self-test (Antigravity)
+## 2026-11-18 — AnF 0.4b: automatic test builds and self-test (Antigravity)
 
-Issue #152 (`docs/kevo-briefs/phase-0.md`, "0.4 Automatic test builds and the self-test"):
-- Setting "Run Kevo test builds and Kevo's self-test automatically" in AnF Settings, off by default (`kevoAutoTest: boolean`).
-- Background auto-test loop checks GitHub Releases every 2 hours and at startup for `kevo-test-v*` prereleases newer than last tested.
+Issue #152 (`docs/anf-briefs/phase-0.md`, "0.4 Automatic test builds and the self-test"):
+- Setting "Run AnF test builds and AnF's self-test automatically" in AnF Settings, off by default (`anfAutoTest: boolean`).
+- Background auto-test loop checks GitHub Releases every 2 hours and at startup for `anf-test-v*` prereleases newer than last tested.
 - Validates commit is on `main` via GitHub compare API, asset uploader is `github-actions[bot]`, and checks SHA-256 hash.
-- Extracts zip to `~/AnF-Kevo/builds/<version>/` (keeping newest 2), records version in `~/AnF-Kevo/last-tested.json`.
-- Launches detached helper that waits for AnF and `llama-server` to exit, starts test build with `--kevo-selftest`, and restarts installed AnF afterwards. If test build cannot start, writes `selftest-<version>.json` with `{"result": "could_not_start"}`.
-- Under `--kevo-selftest`, local models are mounted read-only from installed AnF `local-ai`, and autotest polling is disabled.
-- Implemented `runKevoSelfTest` in `src/workspace/jarvis/kevo-selftest.ts` and "Run self-test" button on Kevo voice bar: evaluates request clips with timings and dry-run actions, records wake/lookalike clips as counts only (no heard text), queries system stats and graphics card, sanitizes home paths to `~`, and writes `~/AnF-Kevo/selftest-<version>.json`.
-- Automated test: `windows/tests/kevo-selftest.test.ts` (3 tests pass), `cargo test --locked --lib kevo_autotest` (2 tests pass).
+- Extracts zip to `~/AnF-AnF/builds/<version>/` (keeping newest 2), records version in `~/AnF-AnF/last-tested.json`.
+- Launches detached helper that waits for AnF and `llama-server` to exit, starts test build with `--anf-selftest`, and restarts installed AnF afterwards. If test build cannot start, writes `selftest-<version>.json` with `{"result": "could_not_start"}`.
+- Under `--anf-selftest`, local models are mounted read-only from installed AnF `local-ai`, and autotest polling is disabled.
+- Implemented `runAnFSelfTest` in `src/workspace/jarvis/anf-selftest.ts` and "Run self-test" button on AnF voice bar: evaluates request clips with timings and dry-run actions, records wake/lookalike clips as counts only (no heard text), queries system stats and graphics card, sanitizes home paths to `~`, and writes `~/AnF-AnF/selftest-<version>.json`.
+- Automated test: `windows/tests/anf-selftest.test.ts` (3 tests pass), `cargo test --locked --lib anf_autotest` (2 tests pass).
 
-## 2026-11-17 — Kevo 0.2 fix 4: follow-up questions expire (#160) (Antigravity)
+## 2026-11-17 — AnF 0.2 fix 4: follow-up questions expire (#160) (Antigravity)
 
-Issue #160. Added expiration tracking for follow-up state (`lastAction`, `lastSubject`) with injectable clock `context.now` (defaulting to 30 s expiry via `followUpExpiryMs`) in `windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`. Added tests in `windows/tests/jarvis-voice.test.ts` verifying that after 30 s elapsed, "five minutes" routes to AI conversation instead of timer and "open it" fails with `open_unclear`. Checks: npx tsc --noEmit, jarvis-voice.test.ts, kevo-phrases.test.ts, 12 release checks passed. No version bump.
+Issue #160. Added expiration tracking for follow-up state (`lastAction`, `lastSubject`) with injectable clock `context.now` (defaulting to 30 s expiry via `followUpExpiryMs`) in `windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`. Added tests in `windows/tests/jarvis-voice.test.ts` verifying that after 30 s elapsed, "five minutes" routes to AI conversation instead of timer and "open it" fails with `open_unclear`. Checks: npx tsc --noEmit, jarvis-voice.test.ts, anf-phrases.test.ts, 12 release checks passed. No version bump.
 
-## 2026-11-17 — Kevo 0.2 fix 3: fixed phrase-list entries (#159) (Antigravity)
+## 2026-11-17 — AnF 0.2 fix 3: fixed phrase-list entries (#159) (Antigravity)
 
-Issue #159. Added `"fixed": "#155"` marker to repaired phrase-list entries in `windows/tests/kevo-phrases.json`. Updated `windows/tests/kevo-phrases.test.ts` to require 100% pass rate on marked fixed entries while keeping the 90% threshold for general variants and printing any failing fixed entries. Checks: npx tsc --noEmit, kevo-phrases.test.ts, 12 release checks passed. No version bump.
+Issue #159. Added `"fixed": "#155"` marker to repaired phrase-list entries in `windows/tests/anf-phrases.json`. Updated `windows/tests/anf-phrases.test.ts` to require 100% pass rate on marked fixed entries while keeping the 90% threshold for general variants and printing any failing fixed entries. Checks: npx tsc --noEmit, anf-phrases.test.ts, 12 release checks passed. No version bump.
 
-## 2026-11-17 — Kevo 0.2 fix 2: Calvo and Kalvo in listener (#158) (Antigravity)
+## 2026-11-17 — AnF 0.2 fix 2: Calvo and Kalvo in listener (#158) (Antigravity)
 
 Issue #158. Added `calvo` and `kalvo` to `JarvisVoiceListener` default `wakeWords` list in `windows/src/workspace/jarvis/voice/jarvis-voice-listener.ts`. Added test in `windows/tests/jarvis-voice.test.ts` driving listener while not awake with "Calvo, what is 12 times 8?" and "Kalvo, what is 12 times 8?" verifying requests come through and unrecognized names are dropped. Checks: npx tsc --noEmit, 620 node tests, vite build, 12 release checks passed. No version bump.
-## 2026-11-17 — Kevo H.4b approval card view (Antigravity)
+## 2026-11-17 — AnF H.4b approval card view (Antigravity)
 
-Added HUD approval card view with Approve and Deny buttons (`kevo-float.css`, `float.ts`), voice approval handling ("yes"/"sure"/"approve" -> true, "cancel"/"no"/"deny" -> false only while a card is open in `jarvis-voice-agent.ts`), wired to Rust command `kevo_hud_answer`, with unit tests in `kevo_approval.rs`, browser fixture tests in `kevo-float.test.ts`, and voice tests in `jarvis-voice.test.ts`. Left: self-test (H.8) and remaining HUD integration.
+Added HUD approval card view with Approve and Deny buttons (`anf-float.css`, `float.ts`), voice approval handling ("yes"/"sure"/"approve" -> true, "cancel"/"no"/"deny" -> false only while a card is open in `jarvis-voice-agent.ts`), wired to Rust command `anf_hud_answer`, with unit tests in `anf_approval.rs`, browser fixture tests in `anf-float.test.ts`, and voice tests in `jarvis-voice.test.ts`. Left: self-test (H.8) and remaining HUD integration.
 
-## 2026-11-17 — Kevo H.6 summary card (Antigravity)
+## 2026-11-17 — AnF H.6 summary card (Antigravity)
 
 Added summary card under the pill for longer answers and background searches with 3-line clamp, click-to-expand full text, close button, and browser tests; left: H.4 (approval card).
 
-## 2026-11-17 — Kevo H.5 drop files on the pill (Antigravity)
+## 2026-11-17 — AnF H.5 drop files on the pill (Antigravity)
 
 Added HTML5 file drop handling on the pill via `onDragDrop` bridge (Markdown/txt to vault, EPUB to book import, audio to transcription, refusal "I can't take that file yet" for unsupported types, 200 MB limit check without ingesting), and browser tests; left: H.4 (approval card).
 
-## 2026-11-17 — Kevo H.3 telemetry pill (Antigravity)
+## 2026-11-17 — AnF H.3 telemetry pill (Antigravity)
 
-Added State 2 (420x110 px) telemetry pill with avatar orb, two-line text (newest at bottom, ellipsis), badge, grow on wake/action/hover, fold after 4 s of quiet (1 timer during transition, 0 once folded), Rust `kevo_float_resize` command, and browser tests; left: H.4 (approval card).
+Added State 2 (420x110 px) telemetry pill with avatar orb, two-line text (newest at bottom, ellipsis), badge, grow on wake/action/hover, fold after 4 s of quiet (1 timer during transition, 0 once folded), Rust `anf_float_resize` command, and browser tests; left: H.4 (approval card).
 
-## 2026-11-17 — Kevo H.2 micro-pill window (Antigravity)
+## 2026-11-17 — AnF H.2 micro-pill window (Antigravity)
 
-Added kevo-float window (48x28 non-activating, no taskbar, always on top), dragging capability, view driven purely by kevo://state events with 0 timers/polling, and browser tests; left: H.3 (telemetry pill) and H.4 (approval card).
+Added anf-float window (48x28 non-activating, no taskbar, always on top), dragging capability, view driven purely by anf://state events with 0 timers/polling, and browser tests; left: H.3 (telemetry pill) and H.4 (approval card).
 
-## 2026-11-17 — Kevo 0.2 fix 2: Calvo and Kalvo in listener (#158) (Antigravity)
+## 2026-11-17 — AnF 0.2 fix 2: Calvo and Kalvo in listener (#158) (Antigravity)
 
 Issue #158. Added `calvo` and `kalvo` to `JarvisVoiceListener` default `wakeWords` list in `windows/src/workspace/jarvis/voice/jarvis-voice-listener.ts`. Added test in `windows/tests/jarvis-voice.test.ts` driving listener while not awake with "Calvo, what is 12 times 8?" and "Kalvo, what is 12 times 8?" verifying requests come through and unrecognized names are dropped. Checks: npx tsc --noEmit, 620 node tests, vite build, 12 release checks passed. No version bump.
 
-## 2026-11-17 — Kevo 0.2 phrase list (Claude)
+## 2026-11-17 — AnF 0.2 phrase list (Claude)
 
-Issue #149. `windows/tests/kevo-phrases.json` holds 136 requests: 23 in the owner's exact words from sessions 1-3 (5, 7 and 11, taken from `kevo-phase0-session2/3.test.ts` and the session 1 cases in `jarvis-overnight-pipeline.test.ts`) and 113 variants (polite lead-ins, chains with "and", follow-ups, misheard "Kevo", questions about Kevo, timers, YouTube, voices, microphone, the five Phase 0 check requests). Entries are `{ say, expect, source }`; follow-ups add an optional `before` list of what was said just before. `windows/tests/kevo-phrases.test.ts` runs each through a fresh `JarvisVoiceAgent` with fake actions (two app names are "not installed" so the not-found follow-up can be tried), prints the pass rate per source, and needs 100% on owner phrases and 90% on variants.
+Issue #149. `windows/tests/anf-phrases.json` holds 136 requests: 23 in the owner's exact words from sessions 1-3 (5, 7 and 11, taken from `anf-phase0-session2/3.test.ts` and the session 1 cases in `jarvis-overnight-pipeline.test.ts`) and 113 variants (polite lead-ins, chains with "and", follow-ups, misheard "AnF", questions about AnF, timers, YouTube, voices, microphone, the five Phase 0 check requests). Entries are `{ say, expect, source }`; follow-ups add an optional `before` list of what was said just before. `windows/tests/anf-phrases.test.ts` runs each through a fresh `JarvisVoiceAgent` with fake actions (two app names are "not installed" so the not-found follow-up can be tried), prints the pass rate per source, and needs 100% on owner phrases and 90% on variants.
 
-Result: owner phrases 23/23 (100%), variants 109/113 (96.5%). No app code changed. Variants Kevo does not handle yet (kept with the right expected action): "Can you skip this song?" (goes to the AI, should be `next_track`), "Please tell me the time." (AI, should be `tell_time`), "five minutes" right after "set a timer" (AI, should be `timer_set`), "Calvo, what is 12 times 8?" (misheard name not stripped, AI instead of `arithmetic`). Checks: type check, 619 node tests, vite build, 12 release checks. No version bump.
+Result: owner phrases 23/23 (100%), variants 109/113 (96.5%). No app code changed. Variants AnF does not handle yet (kept with the right expected action): "Can you skip this song?" (goes to the AI, should be `next_track`), "Please tell me the time." (AI, should be `tell_time`), "five minutes" right after "set a timer" (AI, should be `timer_set`), "Calvo, what is 12 times 8?" (misheard name not stripped, AI instead of `arithmetic`). Checks: type check, 619 node tests, vite build, 12 release checks. No version bump.
 
-## 2026-11-17 — Kevo team mode (Claude)
+## 2026-11-17 — AnF team mode (Claude)
 
-The owner asked for the assistants to work together at the same time. `docs/kevo-autopilot/TEAM.md` sets up a GitHub issue board (label `kevo`, owner labels `team:claude|codex|jules|any`). The autopilot now coordinates: it hands ready steps to Codex (`@codex` comment) and Jules (`jules` label), builds steps that join several parts, routes review findings back to authors, and merges. Phase 0 steps 0.1, 0.2, 0.3 and 0.4a start in parallel. Docs only.
+The owner asked for the assistants to work together at the same time. `docs/anf-autopilot/TEAM.md` sets up a GitHub issue board (label `anf`, owner labels `team:claude|codex|jules|any`). The autopilot now coordinates: it hands ready steps to Codex (`@codex` comment) and Jules (`jules` label), builds steps that join several parts, routes review findings back to authors, and merges. Phase 0 steps 0.1, 0.2, 0.3 and 0.4a start in parallel. Docs only.
 
-## 2026-11-17 — Kevo master plan and autopilot (Claude)
+## 2026-11-17 — AnF master plan and autopilot (Claude)
 
-The owner approved a new Kevo plan (`docs/KEVO-PLAN.md`) and asked for it to run without them. Added `docs/kevo-autopilot/AUTOPILOT.md` (the runbook a Claude scheduled task follows every 2 hours) and briefs for Phases 0 to 2 in `docs/kevo-briefs/`. State lives on the branch `kevo-autopilot-state` (`STATE.md`, `pc-results/`). A second scheduled task on the owner's PC copies self-test results there. Docs only; nothing in the app changed.
+The owner approved a new AnF plan (`docs/ANF-PLAN.md`) and asked for it to run without them. Added `docs/anf-autopilot/AUTOPILOT.md` (the runbook a Claude scheduled task follows every 2 hours) and briefs for Phases 0 to 2 in `docs/anf-briefs/`. State lives on the branch `anf-autopilot-state` (`STATE.md`, `pc-results/`). A second scheduled task on the owner's PC copies self-test results there. Docs only; nothing in the app changed.
 
-## 2026-11-17 — Kevo Phase 0 session 3 fixes, Windows 0.1.56 (Claude)
+## 2026-11-17 — AnF Phase 0 session 3 fixes, Windows 0.1.56 (Claude)
 
-The owner reran Phase 0 on installed 0.1.55 (report file says 0.1.55; its header says 0.1.53). Tests 1 and 2 failed, 4 passed, 3 (timer) and 5 (Stop) were not in the recording. Fixed on `claude/kevo-phase0-session3`:
+The owner reran Phase 0 on installed 0.1.55 (report file says 0.1.55; its header says 0.1.53). Tests 1 and 2 failed, 4 passed, 3 (timer) and 5 (Stop) were not in the recording. Fixed on `claude/anf-phase0-session3`:
 
-- "Open browser, Brave browser and play YouTube": Kevo started Brave and opened YouTube at once; the late Brave window put a blank New Tab over YouTube. When a request opens a browser and then a web page, only the page is opened (it opens the default browser).
+- "Open browser, Brave browser and play YouTube": AnF started Brave and opened YouTube at once; the late Brave window put a blank New Tab over YouTube. When a request opens a browser and then a web page, only the page is opened (it opens the default browser).
 - "Open brave browser and play any song in youtube" went to Music Hub. "play/search X on/in YouTube" now opens YouTube's search for X; "any song" searches "popular songs".
 - "Which task can you do?" and "With you, so just pick any." got "I am not sure how to answer that": the small model repeated its previous answer. Wider help match; a stuck answer is asked once more with no history before giving up.
 - Voice by voice: "change your voice (to Jean)", "any other voice", "pick any" right after, and "what voices do you have". Same as choosing it in the list.
@@ -1499,27 +1499,27 @@ Not changed: "hey you didn't open youtube" at 03:29 had no wake word and came lo
 
 Codex and CodeQL review points fixed in a second commit. Verified here: type check, 617 node tests, 12 release checks, vite build; GitHub CI green on the first commit. No Rust changed. NOT verified: installed app with a real microphone. Owner reruns the five Phase 0 tests on 0.1.56, including 3 (timer) and 5 (Stop).
 
-## 2026-11-16 — Kevo Phase 0 session 2 fixes, Windows 0.1.55 (Claude)
+## 2026-11-16 — AnF Phase 0 session 2 fixes, Windows 0.1.55 (Claude)
 
-The owner reran Phase 0 on installed 0.1.54 (Gemini's report "session 2"; its header says 0.1.53, but the greeting and stuck-answer replies only exist in 0.1.54). Tests 1-3 failed; 4 (typed request) and 5 (Stop) were not in the recording. Fixed on `claude/kevo-phase0-session2`:
+The owner reran Phase 0 on installed 0.1.54 (Gemini's report "session 2"; its header says 0.1.53, but the greeting and stuck-answer replies only exist in 0.1.54). Tests 1-3 failed; 4 (typed request) and 5 (Stop) were not in the recording. Fixed on `claude/anf-phase0-session2`:
 
 - "In the meantime, can you open Brave browser and play YouTube?" and "I need you to open a Brave browser…" are now commands: polite lead-ins come off when a command follows, "open X and play Y" runs as two requests, "a"/"an" is dropped, and "play/open YouTube, Google, Gmail" opens the site.
 - "Open browser" opens the first installed browser (Brave, Chrome, Firefox, Opera, Vivaldi, then Edge). After an app is not found, its name alone ("Brave browser") opens it; "open it" opens what was just talked about.
 - "Opening Brave." with no window: Explorer keeps an app it starts (or one already running in the background) behind AnF. AnF now calls `AllowSetForegroundWindow(ASFW_ANY)` before starting it. Windows-only, so compiled only by the Windows workflow.
-- A timer that goes off while Kevo is talking is said right after the answer instead of only being listed. Stop drops it from speech (still listed).
+- A timer that goes off while AnF is talking is said right after the answer instead of only being listed. Stop drops it from speech (still listed).
 - A recognition `network`, `not-allowed` or `audio-capture` error now turns the microphone off, so the button and orb match the message.
-- "not Kevo" / "now Kevo" is the name ("Yes?"), and "what's your name" is answered without the AI (it took 5 s).
+- "not AnF" / "now AnF" is the name ("Yes?"), and "what's your name" is answered without the AI (it took 5 s).
 - The speaker no longer cancels an empty speech queue right before speaking, which can clip the first word. Unverified as the cause.
 
-Not changed: "Kevo." alone answering "Yes?" (intended in 0.1.54); the last exchange staying under the orb; the outside voice at 02:00-02:13 (not from AnF). Unexplained: in this code "not Kevo." and "Kevo." should never reach the reply step as whole text (the wake parser strips the name), but the report shows them in Activity. Worth checking against the video.
+Not changed: "AnF." alone answering "Yes?" (intended in 0.1.54); the last exchange staying under the orb; the outside voice at 02:00-02:13 (not from AnF). Unexplained: in this code "not AnF." and "AnF." should never reach the reply step as whole text (the wake parser strips the name), but the report shows them in Activity. Worth checking against the video.
 
 Verified here: type check, 597 node tests, 12 release checks, vite build, 153 Rust tests (Linux). NOT verified: Windows compile of the foreground call, installed app with a real microphone. Owner reruns the five Phase 0 tests on 0.1.55.
 
-## 2026-11-16 — Kevo Phase 0 fixes, Windows 0.1.54 (Claude)
+## 2026-11-16 — AnF Phase 0 fixes, Windows 0.1.54 (Claude)
 
-Phase 0 of `docs/KEVO-PLAN.md` was run by the owner on installed 0.1.53 (Gemini wrote the report from the recording). Tests 2-5 passed; test 1 (several requests in a row) failed. Fixed on `claude/kevo-phase0`:
+Phase 0 of `docs/ANF-PLAN.md` was run by the owner on installed 0.1.53 (Gemini wrote the report from the recording). Tests 2-5 passed; test 1 (several requests in a row) failed. Fixed on `claude/anf-phase0`:
 
-- A request the recogniser cut at pauses ("Hey, Kevo." / "set a timer" / "for one minute") is now joined: the listener waits 1.1 s of quiet before acting (`settleMs`).
+- A request the recogniser cut at pauses ("Hey, AnF." / "set a timer" / "for one minute") is now joined: the listener waits 1.1 s of quiet before acting (`settleMs`).
 - The wake sound is a plain tone again; the first second of the voice recording sounded like a glitch.
 - A greeting or just the name answers "Yes?", "what else can you do" gets the help answer, a lone unknown word is ignored. None of these reach the AI.
 - The AI prompt no longer says the reply is "spoken" (the small model answered about voice changes), and an answer identical to the previous one clears the history instead of being repeated.
@@ -2080,7 +2080,7 @@ Nothing merged. Labels per runbook section 7. Baseline on origin/main `b7cb275` 
 
 ## 2026-11-14: owner rule, clear superseded builds (Claude)
 - The owner asked that every assistant remove an older AnF build from their devices once a newer one replaces it, so storage does not fill up. Written into `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and `docs/BUILDER-RUNBOOK.md` ("Clearing superseded builds").
-- Also: main's Windows installer build was broken since a1b0e7c (KEVO Phase 4/5): lock file not updated, `kevo_system.rs` did not compile, and `shell_exec`/`app_control` were exposed to every window. Fixed in PR #123. Job logs are readable from cloud sessions again (`gh api .../actions/jobs/<id>/logs`).
+- Also: main's Windows installer build was broken since a1b0e7c (ANF Phase 4/5): lock file not updated, `anf_system.rs` did not compile, and `shell_exec`/`app_control` were exposed to every window. Fixed in PR #123. Job logs are readable from cloud sessions again (`gh api .../actions/jobs/<id>/logs`).
 
 
 ## 2026-11-14: JARVIS desk layout and voice (Claude)
@@ -2088,16 +2088,16 @@ Nothing merged. Labels per runbook section 7. Baseline on origin/main `b7cb275` 
 - Fix: desk and HUD use `minmax(0,…)` columns and container queries (HUD above controls below 1100 px, one column below 640 px); the log runs along the bottom. Voice commands need "Jarvis" unless right after a mic tap or a reply; the mic is muted while JARVIS speaks; voices are picked by accent and the profile's new `gender` among voices installed on the PC; Microsoft's online "Natural" voices are used only after the owner ticks "Natural online voices" (they send reply text to Microsoft); long replies are spoken sentence by sentence; the chirp plays on the wake word, not before every reply.
 - Checks: `scripts/app-qa/jarvis-layout.mjs` (fails on old main at 1000 px, passes now; browser fixture), `windows/dev/jarvis-voice-check.cjs` in `check-release.mjs`, one new listener test. Live mic/TTS still needs the PC. Genders for Bria/Jean/Bra are a guess from the sample names.
 
-## 2026-11-14: JARVIS is now Kevo; voice pack built in; new Kevo view (Claude)
-- Owner's decisions: the assistant is named Kevo and answers to "Kevo" only; all 13 voice recordings are public and built in (`windows/voice-pack/`, owner made or designed them); the owner's own voice is shown as "Kevo (Gentle Bass)" and is the default; online natural voices are on by default (box in the voice bar turns them off).
+## 2026-11-14: JARVIS is now AnF; voice pack built in; new AnF view (Claude)
+- Owner's decisions: the assistant is named AnF and answers to "AnF" only; all 13 voice recordings are public and built in (`windows/voice-pack/`, owner made or designed them); the owner's own voice is shown as "AnF (Gentle Bass)" and is the default; online natural voices are on by default (box in the voice bar turns them off).
 - Names: only what people see and say changed. File names, CSS classes, the `jarvis` view id and stored keys (`jarvis-*`) are unchanged so saved settings keep working.
 - View: rebuilt on the workspace tokens (follows light, dark and theme packs). One orb shows off / waiting / listening / thinking / speaking; the last exchange and a real activity list replace the invented telemetry (network, CPU, "tokens/sec", random log lines), and the 2-second telemetry poll is gone. All motion is CSS, stops when the view is hidden, and respects reduced motion.
-- Not real yet: the Tom / Scout / Support cards still show placeholder numbers from their agent classes. Kevo speaks with Windows voices, not with the recordings (they are 3 to 16 second samples: used for "Hear this voice" and the wake chime).
-- Checks: `npm test` (577), `check-release.mjs` (12), `scripts/app-qa/jarvis-layout.mjs` (fit at 5 sizes, orb animates per state, reduced motion). Browser fixture only; live microphone and speech still need the PC. AnF Android has no Kevo view.
+- Not real yet: the Tom / Scout / Support cards still show placeholder numbers from their agent classes. AnF speaks with Windows voices, not with the recordings (they are 3 to 16 second samples: used for "Hear this voice" and the wake chime).
+- Checks: `npm test` (577), `check-release.mjs` (12), `scripts/app-qa/jarvis-layout.mjs` (fit at 5 sizes, orb animates per state, reduced motion). Browser fixture only; live microphone and speech still need the PC. AnF Android has no AnF view.
 
 ## 2026-11-14 — Codex: main-based Audio Studio cancelled-start fix (review candidate)
 
-- Base: main `3d5d512` (source0.1.51); branch `integration/main-studio-cancel-20261114`. Existing integration `af371a7` and original checkout/libraries are preserved. No version, app/data identity, signing, Jarvis/KEVO, Subsonic, library or package changes.
+- Base: main `3d5d512` (source0.1.51); branch `integration/main-studio-cancel-20261114`. Existing integration `af371a7` and original checkout/libraries are preserved. No version, app/data identity, signing, Jarvis/ANF, Subsonic, library or package changes.
 - Reproduced the active main Studio bug in the browser fixture: hold only pause IPC, click Play then Cancel, release the late reply; original code still reached real `HTMLMediaElement.play` once. Ported only the existing generation/pending-start guard (six changed source lines) rather than replacing Studio. After fix: zero late play calls; fresh retry reaches the real muted element and can pause. New `scripts/app-qa/studio-cancel.mjs` preserves this regression. Browser + delayed IPC fixture, **not** native-app/audio-device/installed-upgrade acceptance.
 - Checks: TypeScript + production Vite frontend PASS;579unit tests PASS;138Node E2E tests PASS;12release regression checks PASS; contract/style checks PASS. Existing chunk/dynamic-import and missing optional sound/voice-pack resource warnings remain; no media/private voices downloaded. No native Cargo build/package/installer/APK produced.
 - Evidence: `C:/Users/mwali/Documents/Codex/anf-pr47-evidence/main-studio-cancel-before-20261114.json` (expected failure), `main-studio-cancel-after-20261114.json` (pass), E2E/release logs and broader continuity there. Main reconciliation audit is preserved in the integration branch and evidence; no whole-lineage merge attempted.
@@ -2106,9 +2106,9 @@ Nothing merged. Labels per runbook section 7. Baseline on origin/main `b7cb275` 
 
 - Follow-up: added the focused real-browser regression to Windows frontend CI (separate browser-fixture job, no native package build). Graphify code update ran without an LLM; the generated graph shrank from76,521to48,722nodes, so its semantic reconciliation is retained separately in evidence instead of overwriting the shipped knowledge graph in this narrow bug fix. All seven original graph Git objects were verified restored; the refreshed graph manifest is hash-only because the first evidence receipt reused its filename, explicitly documented.
 
-- Main advanced to b7fa8ff (Kevo rename/view and owner-published 13-sample pack) during PR creation. Merged that current main into this candidate; only HANDOFF had a conflict, resolved by retaining both histories. All non-fix feature files and owner-public samples match main exactly; no extra recordings/keys/private models added. Validation below/PR will distinguish the original3d5d512 checks from the merged candidate.
+- Main advanced to b7fa8ff (AnF rename/view and owner-published 13-sample pack) during PR creation. Merged that current main into this candidate; only HANDOFF had a conflict, resolved by retaining both histories. All non-fix feature files and owner-public samples match main exactly; no extra recordings/keys/private models added. Validation below/PR will distinguish the original3d5d512 checks from the merged candidate.
 
-- Merged-candidate validation (after b7fa8ff): TypeScript/Vite,577unit tests,138NodeE2E,12release checks (Kevo voice included), contracts/styles and the real-browser cancel/retry regression all PASS. The original before-fix reproduction used3d5d512; b7fa8ff has the identical active Studio source blob before this guard. PR#128 remains draft, with native/installed-release acceptance and publication holds separate.
+- Merged-candidate validation (after b7fa8ff): TypeScript/Vite,577unit tests,138NodeE2E,12release checks (AnF voice included), contracts/styles and the real-browser cancel/retry regression all PASS. The original before-fix reproduction used3d5d512; b7fa8ff has the identical active Studio source blob before this guard. PR#128 remains draft, with native/installed-release acceptance and publication holds separate.
 
 ## 2026-11-14 — Codex: reconcile main Spotube build-tool invocation
 
@@ -2117,13 +2117,13 @@ Nothing merged. Labels per runbook section 7. Baseline on origin/main `b7cb275` 
 - Actual Windows Node/OS regression passes literal/space/metacharacter arguments, rejected arguments and PATH-derived script directory (canonical paths support 8.3 aliases). Test uses disposable synthetic scripts only: no Flutter download/run, Gradle/AAR build, native playback, device changes or production signer/upgrade claim. Scoped Windows+Ubuntu CI covers the helper and syntax without installing dependencies.
 - Evidence: external main-spotube-tool-before-20261114.json (legacy batch did not start), main-spotube-tool-after-20261114.txt (fixed functional test). Existing output-device failure and full release/licensing/signing/migration holds remain. Source change helps module builds; it does not make embedded Spotube/MKR runtime reconciliation complete.
 
-## 2026-11-14: Kevo 0.1.52, fixes from the owner's recording of the installed 0.1.51 (Claude)
-The recording (installed app, real microphone) showed Kevo answering itself in a loop and "open Brave browser" doing nothing.
-- **Echo loop**: the recogniser hands over what it heard a moment after Kevo stops talking, so ignoring results while muted was not enough. The recognition session is now dropped (`abort`) while Kevo thinks, speaks or plays the wake chime, and a fresh one starts afterwards. One command at a time. A transcript that is part of Kevo's last reply is also ignored (`isEchoOf`).
-- **Poisoned memory**: saved history containing the same Kevo answer twice (from the loop) is dropped on load; history sent to the model is 8 turns, not 20; "New conversation" clears it.
+## 2026-11-14: AnF 0.1.52, fixes from the owner's recording of the installed 0.1.51 (Claude)
+The recording (installed app, real microphone) showed AnF answering itself in a loop and "open Brave browser" doing nothing.
+- **Echo loop**: the recogniser hands over what it heard a moment after AnF stops talking, so ignoring results while muted was not enough. The recognition session is now dropped (`abort`) while AnF thinks, speaks or plays the wake chime, and a fresh one starts afterwards. One command at a time. A transcript that is part of AnF's last reply is also ignored (`isEchoOf`).
+- **Poisoned memory**: saved history containing the same AnF answer twice (from the loop) is dropped on load; history sent to the model is 8 turns, not 20; "New conversation" clears it.
 - **Opening apps**: new Tauri command `open_installed_app(name)` opens a Start Menu shortcut matched by whole words (shortest name wins; uninstallers never). It takes no path, command or arguments, unlike `app_control`, which stays unregistered. Voice: "open/launch/start <app>".
-- **Microphone button** shows what the owner chose and no longer flips when the recogniser restarts itself; turning it off also stops Kevo talking.
-- **Layout**: activity list fills its panel with one scrollbar; long replies scroll inside the stage; the duplicate "Kevo" heading is gone. More mishearings of "Kevo" accepted ("Caval" was in the recording).
+- **Microphone button** shows what the owner chose and no longer flips when the recogniser restarts itself; turning it off also stops AnF talking.
+- **Layout**: activity list fills its panel with one scrollbar; long replies scroll inside the stage; the duplicate "AnF" heading is gone. More mishearings of "AnF" accepted ("Caval" was in the recording).
 - Version 0.1.52. Checks: `npm test` 580, `cargo test -p coucou --lib` (Linux), `check-release.mjs`, `jarvis-layout.mjs`. `open_installed_app`'s Windows branch is compiled only by Windows CI and has not been run on a PC. The local model took about 40 s to answer in the recording; that is model speed and is not changed here.
 
 ## 2026-11-14 — Codex: embedded music bounds preserve workspace controls
@@ -2133,14 +2133,14 @@ The recording (installed app, real microphone) showed Kevo answering itself in a
 - Browser regression fails before and passes after at1280x800,1024x768,820x749, including a visible synthetic playback dock and resize. The shared inert fixture now allows an explicit music_available override (default remains false). Recorded IPC/DOM geometry only: no native HWND/rendering, physical audio, streaming, high-DPI/multi-monitor or installed upgrade acceptance.
 - TypeScript and production Vite frontend PASS; new bounds regression and existing Studio cancellation/retry browser regression PASS. Existing browser CI job runs both. Relevant native/package CI remains separate. Before/after numeric evidence and build log are external in anf-pr47-evidence; all full release/signing/MKR/original Android signer/real-output holds remain.
 
-- 23:17 follow-up: initial PR131 head71591a passed all source/native/package CI. Main advanced to cef21c7 (Kevo0.1.52), producing a HANDOFF-only conflict. Merged normally, preserving the full new main handoff and app-opening/microphone/voice changes; no version/Kevo/identity files modified by this PR. Found an additional genuine layout gap: showing the playback dock does not cause a window resize. Strengthened the regression to require automatic bounds refresh; it FAILED before (no new IPC bounds), then PASSED after observing the hub/heading/dock geometry with ResizeObserver. TypeScript + Vite0.1.52, three-size dock-transition regression and existing Studio cancel regression PASS. Browser fixture only; new final-head native/CI required before merge, older passing runs remain initial-head evidence.
+- 23:17 follow-up: initial PR131 head71591a passed all source/native/package CI. Main advanced to cef21c7 (AnF0.1.52), producing a HANDOFF-only conflict. Merged normally, preserving the full new main handoff and app-opening/microphone/voice changes; no version/AnF/identity files modified by this PR. Found an additional genuine layout gap: showing the playback dock does not cause a window resize. Strengthened the regression to require automatic bounds refresh; it FAILED before (no new IPC bounds), then PASSED after observing the hub/heading/dock geometry with ResizeObserver. TypeScript + Vite0.1.52, three-size dock-transition regression and existing Studio cancel regression PASS. Browser fixture only; new final-head native/CI required before merge, older passing runs remain initial-head evidence.
 
 ## 2026-11-15 — Codex: return from embedded music to the local library
 
 - Base main `3be60b6` (merged PR131, source0.1.52). Branch `integration/main-spotube-source-switch-20261115`. Current main exposes only Open Spotube, leaving no in-app source control to return to local music under the native child. A real-browser regression fails before because Local library is absent.
 - Added Local library/Open Spotube controls using existing theme/button styles and pressed states. Returning local suspends native dock/pending playback, queues hide after any pending native open, then pauses Spotube. Serialized visibility updates prevent a late SHOW from covering local music or another workspace view; native hide is skipped when this adapter has never shown the child/already hid it. A fresh reopen remains usable.
 - Actual UI + held-IPC regression passes `open → opened → hide → pause` after choosing local during pending open, then fresh reopen/local. Existing three-size automatic bounds/dock and Studio cancellation regressions remain required. Browser fixtures only: no actual native compositor, stream, physical audio or installed-upgrade acceptance. This does not complete ready-handshake/theme/modal/storage/MKR reconciliation.
-- TypeScript + production frontend PASS;581unit tests PASS; contracts and packaged styles PASS; workflow YAML parses. CI adds source-switch regression to existing browser job. Source version, app/data IDs, providers, Kevo/music features, signing and private assets unchanged. Evidence before/final-after/build/unit logs under external anf-pr47-evidence; original release holds remain.
+- TypeScript + production frontend PASS;581unit tests PASS; contracts and packaged styles PASS; workflow YAML parses. CI adds source-switch regression to existing browser job. Source version, app/data IDs, providers, AnF/music features, signing and private assets unchanged. Evidence before/final-after/build/unit logs under external anf-pr47-evidence; original release holds remain.
 
 ## 2026-11-15 — Codex: embedded startup recovery and dialog visibility
 
@@ -2165,16 +2165,16 @@ The recording (installed app, real microphone) showed Kevo answering itself in a
 
 ## 2026-11-15 — Codex: restore Android upgrade QA after artifact expiry
 
-- Base main `adad026`, source0.1.52. Branch `integration/android-archive-baseline-20261115`; Kevo0.1.53 work in PR136 belongs to another author and is preserved. Original legacy signing now works through existing GitHub secrets (verified independently in run43676806011), but the original Actions baseline has expired. The cached and archived draft0.1.22 baseline has a matching pinned hash; no baseline rebuild is needed.
+- Base main `adad026`, source0.1.52. Branch `integration/android-archive-baseline-20261115`; AnF0.1.53 work in PR136 belongs to another author and is preserved. Original legacy signing now works through existing GitHub secrets (verified independently in run43676806011), but the original Actions baseline has expired. The cached and archived draft0.1.22 baseline has a matching pinned hash; no baseline rebuild is needed.
 - Reused the previously reviewed legacy baseline manifest from integrationaf371. Added optional pinned `baseline_archive=legacy-0.1.22`, authenticated same-repo download, SHA256/official SDK signer/package checks and provenance. Conflicting sources fail before build. Selector preserves old unsigned artifact behavior and admits the signed archive only with matching provenance and unchanged bytes. Existing emulator/instrumentation assertions remain unchanged; their key is disposable and production signer checks stay separate.
 - Three local guard tests PASS: existing unsigned+debug selection and ambiguous unsigned rejection; wrong certificate/package and missing/stale/tampered archive provenance rejection; invalid/conflicting source rejection. Synthetic fixtures are not real APK or SDK acceptance. Python syntax and YAML checks PASS. Actual draft download, SDK checks and installed upgrade remain workflow validation work. No app/source version, identity, private key, user library, release asset or device changed.
 
-## 2026-11-14: Kevo 0.1.53, faster answers (Claude)
+## 2026-11-14: AnF 0.1.53, faster answers (Claude)
 Owner chose "Faster answers" after the 0.1.51 recording showed about 45 s of "Thinking" per question.
-- **Why it was slow**: Kevo asked through `workspace_ask`: the document-Q&A prompt, project memory, up to 1,536 tokens, nothing shown until the whole answer existed, and it shared the workspace job (a Kevo question and a document answer could cancel each other, and a cancel shut the model down, forcing a reload).
-- **Now**: `kevo_ask` (Rust) sends a short spoken-answer prompt with at most 8 recent turns and 160 tokens, streams from the local model (`LocalAi::reply_stream`), and emits each finished sentence as `kevo-reply-part`. The view shows and speaks sentences as they arrive (`JarvisSpeaker.beginStream`: one stretch of speech, so the microphone stays rested). `kevo_cancel` has its own signal (`KevoTurn`) and does not touch workspace jobs or shut the model down. Same profile and 8192 context as chat, so the model process is reused.
+- **Why it was slow**: AnF asked through `workspace_ask`: the document-Q&A prompt, project memory, up to 1,536 tokens, nothing shown until the whole answer existed, and it shared the workspace job (a AnF question and a document answer could cancel each other, and a cancel shut the model down, forcing a reload).
+- **Now**: `anf_ask` (Rust) sends a short spoken-answer prompt with at most 8 recent turns and 160 tokens, streams from the local model (`LocalAi::reply_stream`), and emits each finished sentence as `anf-reply-part`. The view shows and speaks sentences as they arrive (`JarvisSpeaker.beginStream`: one stretch of speech, so the microphone stays rested). `anf_cancel` has its own signal (`AnFTurn`) and does not touch workspace jobs or shut the model down. Same profile and 8192 context as chat, so the model process is reused.
 - **No AI needed** (instant): sums, timers and reminders ("remind me in 10 minutes to ..."), "say that again", "what can you do", "search the web for ...", "stop"/"never mind". Already instant: time, date, music, notes, opening apps and places.
-- **New controls**: a Stop button while Kevo works or talks, and a box to type a request instead of speaking.
+- **New controls**: a Stop button while AnF works or talks, and a box to type a request instead of speaking.
 - Version 0.1.53. Checks: `npm test` 584, `cargo test -p coucou --lib`, `check-release.mjs`, `jarvis-layout.mjs`. Not measured on a PC: the real time to first sentence depends on the owner's hardware and model; streaming against a live llama-server has not been run (only the line parser and sentence splitter are unit-tested).
 
 ## 2026-11-15: preserve strict browser QA through intentional reloads
@@ -2182,23 +2182,23 @@ Owner chose "Faster answers" after the 0.1.51 recording showed about 45 s of "Th
 - A real held HTTP request followed by reload reproduced the false failure before this fix. The new browser regression proves expected cancellation is accounted for and separately proves an active ERR_ABORTED asset, a real HTTP404 and an editor console error still fail collection. Existing layout assertions are unchanged. CI runs the regression before the Studio browser check.
 - TypeScript, 586 unit tests, contracts/styles and production frontend pass. Browser lifecycle, bounds, startup/dialog, source-switch, appearance and Studio cancellation checks pass locally. These are browser/IPC fixtures, not installed native playback, device upgrade or release acceptance. No production app code, version, signing identity, data or access permissions changed. The Android archive CI-access proposal remains unapplied pending an explicit answer.
 
-## 2026-11-16: Kevo plan and roles; `main` locked (Claude)
-- `docs/KEVO-PLAN.md` is the plan every assistant follows for Kevo: six phases, each tested on the owner's PC before the next, and a role per assistant (Antigravity builds, Codex reviews, free assistants take small tasks, Claude plans, fixes hard bugs and merges).
+## 2026-11-16: AnF plan and roles; `main` locked (Claude)
+- `docs/ANF-PLAN.md` is the plan every assistant follows for AnF: six phases, each tested on the owner's PC before the next, and a role per assistant (Antigravity builds, Codex reviews, free assistants take small tasks, Claude plans, fixes hard bugs and merges).
 - Owner's decision: `main` is locked on GitHub. No direct pushes by anyone; changes arrive by pull request. Pointers added to `AGENTS.md` and `CLAUDE.md`.
-- Next: Phase 0 (owner installs 0.1.53 and runs the five tests). No Kevo feature work before that result.
+- Next: Phase 0 (owner installs 0.1.53 and runs the five tests). No AnF feature work before that result.
 
-## 2026-11-17: Kevo 0.4a, self-test clips (Claude autopilot)
-- `scripts/make-kevo-selftest-clips.py` makes 40 synthetic clips with Piper (free, offline once the three voice models are downloaded; their SHA-256 is pinned): the five step 0.5 requests in two voices (10 clips), 20 "Kevo"/"Hey Kevo" clips in five voices (said both "KEE-vo" and "KEH-vo"), 10 look-alike words. 16 kHz mono 16-bit, 1.83 MB, in `windows/src-tauri/resources/kevo-selftest/` with `clips.json` (words, expected action or wake, and the clip order per check) and a README with the voice licences (LJ Speech public domain; LibriTTS-R and VCTK CC BY 4.0).
+## 2026-11-17: AnF 0.4a, self-test clips (Claude autopilot)
+- `scripts/make-anf-selftest-clips.py` makes 40 synthetic clips with Piper (free, offline once the three voice models are downloaded; their SHA-256 is pinned): the five step 0.5 requests in two voices (10 clips), 20 "AnF"/"Hey AnF" clips in five voices (said both "KEE-vo" and "KEH-vo"), 10 look-alike words. 16 kHz mono 16-bit, 1.83 MB, in `windows/src-tauri/resources/anf-selftest/` with `clips.json` (words, expected action or wake, and the clip order per check) and a README with the voice licences (LJ Speech public domain; LibriTTS-R and VCTK CC BY 4.0).
 - `--check` verifies the committed clips against the brief (format, two voices per request, 20 wake clips in 4+ voices, 10 look-alikes, no stray files, under 20 MB) without Piper.
 - Heard back with Whisper base.en as a rough sanity check: every request is clear; the name alone is often heard as "Kivo", "Hevo", "Kebo" and the like, which is what Phase 1 measures. The clips are not bundled into the app yet (step 0.4b). Not played through a PC speaker and microphone.
 - Checks: `npx tsc --noEmit`, `npm test` 617 pass, `npm run build`, `check-release.mjs` 12 pass. No Rust changed. No version bump (done at merge).
 
-## 2026-11-17: Kevo HUD track brief (Claude)
-- Owner chose (17 Nov) to run the master handoff's float HUD as a parallel track: `docs/kevo-briefs/hud.md` (H.1 state bus `kevo://state`, H.2 48×28 micro-pill window below the island, H.3 420×110 telemetry pill, H.4 approval card with 60 s timeout-is-deny and spoken yes/cancel, H.5 drop files onto the pill, H.6 three-line summary card, H.7 Android desk companion with Phase 8, H.8 self-test). Owners and dependencies per step are in the brief.
-- `docs/KEVO-PLAN.md`: HUD track row, a table of where each handoff item lands (streaming transcription and mic sync in Phase 1, typed actions in Phase 2, minimised-window timers in Phase 4), decision on record. `phase-1.md` gains step 1.6, talking over Kevo with echo cancellation, stop within 300 ms, after 1.1–1.5 pass. `AUTOPILOT.md` 2a now also files HUD steps whose start condition is met.
+## 2026-11-17: AnF HUD track brief (Claude)
+- Owner chose (17 Nov) to run the master handoff's float HUD as a parallel track: `docs/anf-briefs/hud.md` (H.1 state bus `anf://state`, H.2 48×28 micro-pill window below the island, H.3 420×110 telemetry pill, H.4 approval card with 60 s timeout-is-deny and spoken yes/cancel, H.5 drop files onto the pill, H.6 three-line summary card, H.7 Android desk companion with Phase 8, H.8 self-test). Owners and dependencies per step are in the brief.
+- `docs/ANF-PLAN.md`: HUD track row, a table of where each handoff item lands (streaming transcription and mic sync in Phase 1, typed actions in Phase 2, minimised-window timers in Phase 4), decision on record. `phase-1.md` gains step 1.6, talking over AnF with echo cancellation, stop within 300 ms, after 1.1–1.5 pass. `AUTOPILOT.md` 2a now also files HUD steps whose start condition is met.
 - Not taken: moving the mouse pointer onto screen elements (would need reading other apps' windows); left out until the owner asks. Docs only.
 ## 2026-11-17: one rulebook for every assistant (Claude)
-- Owner's master engineering handoff (17 Nov 2026) folded into `AGENTS.md`, now the single rulebook (93 lines): start-here steps, branches and merging, an assistant lanes table with branch prefixes and hard limits, the two-strikes rule, the engineering rules (no new C libraries, `rustls`, SQLCipher stays on the existing vendored build, no telemetry, push not polling, replace in place, typed Kevo actions with an approval gate), the speed budgets table, skills/REA and the pre-PR checks. Everything unique from the old `CLAUDE.md` moved in; `CLAUDE.md` is now `@AGENTS.md`, `GEMINI.md` and the new `.github/copilot-instructions.md` point to it.
+- Owner's master engineering handoff (17 Nov 2026) folded into `AGENTS.md`, now the single rulebook (93 lines): start-here steps, branches and merging, an assistant lanes table with branch prefixes and hard limits, the two-strikes rule, the engineering rules (no new C libraries, `rustls`, SQLCipher stays on the existing vendored build, no telemetry, push not polling, replace in place, typed AnF actions with an approval gate), the speed budgets table, skills/REA and the pre-PR checks. Everything unique from the old `CLAUDE.md` moved in; `CLAUDE.md` is now `@AGENTS.md`, `GEMINI.md` and the new `.github/copilot-instructions.md` point to it.
 - `.claude/agents/verifier.md` (haiku, read-only) runs the checks and answers in 12 lines. `.claude/settings.json` denies reading build output, models, graphs and old checkpoints; `.gitignore` now keeps only those two under `.claude/`. `.cursorignore` and `.claudeignore` hold the same list. `.github/ISSUE_TEMPLATE/copilot-task.md` for bounded Copilot tasks.
 - New `Rust core` workflow: `cargo fmt --check`, `clippy -D warnings`, tests for `crates/anf-vault` (formatted once; no logic change).
 - Checks: `check-release.mjs` 12 pass, contracts and styles pass, `tsc`, `npm test` 619 pass, `anf-vault` clippy/tests pass. No app code changed.
@@ -2208,20 +2208,20 @@ Owner chose "Faster answers" after the 0.1.51 recording showed about 45 s of "Th
 - It found a real slowdown: a search matching every project took ~300 ms (p95 503 ms) because SQLite built a snippet for every match. Search now returns the 100 best matches (snippets only for those) and reads the name from the search index instead of parsing each project's JSON. SQLite/SQLCipher is also compiled optimised in debug/test builds (`[profile.dev.package.libsqlite3-sys] opt-level = 3`) so the test measures what users get. After Codex's review: the timed loop opens and unlocks the vault for every search, as `list` does (`open_at`, split out of `open`); ties at the 100-match cut keep the most recently saved (search-index rowid, since every save re-inserts the row; test `fts5_search_keeps_newest_of_equal_matches`); release builds also compile SQLite at opt-level 3. Now p95 38 ms on the Linux container. Empty search (the full list) is unchanged.
 - Checks: `cargo test --lib` 154 pass (Linux), rustfmt clean, no new clippy warnings. Not measured on the PC.
 
-## 2026-11-18: Kevo 1.1, build check (Claude)
+## 2026-11-18: AnF 1.1, build check (Claude)
 - Prepared early on the owner's direction of 18 Nov 2026; draft until Phase 0 passes on the PC.
-- `windows/src-tauri`: optional dependency `sherpa-onnx = "=2.0.1"` (default `static` linking) behind the new feature `kevo-ears`. `npm run pack` now runs `tauri build --features kevo-ears`; the Linux and Windows workflow test steps pass the feature too (all their `cargo test` lines, so the app crate is not compiled twice). Plain `cargo test` / `tauri dev` stay without it.
+- `windows/src-tauri`: optional dependency `sherpa-onnx = "=2.0.1"` (default `static` linking) behind the new feature `anf-ears`. `npm run pack` now runs `tauri build --features anf-ears`; the Linux and Windows workflow test steps pass the feature too (all their `cargo test` lines, so the app crate is not compiled twice). Plain `cargo test` / `tauri dev` stay without it.
 - Linking: the crate's build script downloads `sherpa-onnx-v2.0.1-<os>-static-lib.tar.bz2` (Windows: `win-x64-static-MT-Release-lib`) from `github.com/k2-fsa/sherpa-onnx/releases` into `<target>/sherpa-onnx-prebuilt/` with `ureq` (no checksum), or copies it from `SHERPA_ONNX_ARCHIVE_DIR`; `SHERPA_ONNX_LIB_DIR` points at unpacked libs. Linux links `stdc++`, `m`, `pthread`, `dl` dynamically; nothing else new at run time. Android does not build this crate.
-- `src/kevo_ears.rs` (compiled only for tests with the feature): one test fetches Silero VAD v4.0 (MIT; pinned Hub URL at a fixed commit, 1,807,522 bytes, SHA-256 `a35ebf52…f5af28`, byte-identical to the upstream v4.0 file) through `model_download::download`, runs it on `req-time-ljspeech.wav` (speech found starting near 0.3 s) and on 3 s of silence (nothing found). No model committed. Nothing user-facing changes.
-- Tested: Linux container, automated tests: `cargo test --lib --features kevo-ears` 156 pass (incl. the VAD test), without the feature 155 pass; clippy adds no warning in the new code. In this container `ureq` rejects the agent proxy's TLS certificate (UnknownIssuer) and the app's direct (no-proxy) model download cannot connect, so the archive was fetched with curl into `SHERPA_ONNX_ARCHIVE_DIR` and the model placed in the test's folder (the test then hash-checks it). The Windows link (sherpa's `/MT` static libs into the app) is only checked by the `Windows` workflow.
+- `src/anf_ears.rs` (compiled only for tests with the feature): one test fetches Silero VAD v4.0 (MIT; pinned Hub URL at a fixed commit, 1,807,522 bytes, SHA-256 `a35ebf52…f5af28`, byte-identical to the upstream v4.0 file) through `model_download::download`, runs it on `req-time-ljspeech.wav` (speech found starting near 0.3 s) and on 3 s of silence (nothing found). No model committed. Nothing user-facing changes.
+- Tested: Linux container, automated tests: `cargo test --lib --features anf-ears` 156 pass (incl. the VAD test), without the feature 155 pass; clippy adds no warning in the new code. In this container `ureq` rejects the agent proxy's TLS certificate (UnknownIssuer) and the app's direct (no-proxy) model download cannot connect, so the archive was fetched with curl into `SHERPA_ONNX_ARCHIVE_DIR` and the model placed in the test's folder (the test then hash-checks it). The Windows link (sherpa's `/MT` static libs into the app) is only checked by the `Windows` workflow.
 
-## 2026-11-18: Kevo 1.2, models (Claude)
-- Prepared early on the owner's direction of 18 Nov 2026; draft until Phase 0 passes on the PC. Stacked on `claude/kevo-1.1`.
-- `src/kevo_ears.rs`: seven pinned files (huggingface.co URLs at fixed commits, exact size, SHA-256): Silero VAD v4.0 (MIT); the KWS model `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` int8 encoder/joiner + decoder (Apache-2.0; byte-identical to k2-fsa's official release archive, served from a third-party Hub mirror because k2-fsa only publishes it on GitHub releases and ModelScope); the streaming transcriber `sherpa-onnx-streaming-zipformer-en-2023-06-26` int8 encoder/joiner + decoder (Apache-2.0, LibriSpeech). 81.3 MB in all, never in the installer. `install(dir, …)` fetches each through `model_download::download` (checked, resumable); `voice_activity_detector`, `keyword_spotter` ("KEVO", "HEY KEVO" in the model's BPE pieces, sherpa defaults until 1.4) and `recognizer` build the sherpa objects. The two 5 KB `tokens.txt` files are compiled in from `resources/kevo-ears/` because the checked download refuses `text/*` responses. The module is still compiled only for tests until 1.3 calls it (where the models go on the PC is decided there).
-- Tested: Linux container, automated tests with `--features kevo-ears`: 158 pass (3 Kevo ears tests: pins, VAD, KWS + transcription load and run; "what time is it" transcribed). Untuned KWS woke on 5 of 20 wake clips; tuning is step 1.4. Models were placed by hand in the test folder here (the app's no-proxy download cannot connect from this container) and then hash-checked by the test; CI downloads them.
+## 2026-11-18: AnF 1.2, models (Claude)
+- Prepared early on the owner's direction of 18 Nov 2026; draft until Phase 0 passes on the PC. Stacked on `claude/anf-1.1`.
+- `src/anf_ears.rs`: seven pinned files (huggingface.co URLs at fixed commits, exact size, SHA-256): Silero VAD v4.0 (MIT); the KWS model `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` int8 encoder/joiner + decoder (Apache-2.0; byte-identical to k2-fsa's official release archive, served from a third-party Hub mirror because k2-fsa only publishes it on GitHub releases and ModelScope); the streaming transcriber `sherpa-onnx-streaming-zipformer-en-2023-06-26` int8 encoder/joiner + decoder (Apache-2.0, LibriSpeech). 81.3 MB in all, never in the installer. `install(dir, …)` fetches each through `model_download::download` (checked, resumable); `voice_activity_detector`, `keyword_spotter` ("ANF", "HEY ANF" in the model's BPE pieces, sherpa defaults until 1.4) and `recognizer` build the sherpa objects. The two 5 KB `tokens.txt` files are compiled in from `resources/anf-ears/` because the checked download refuses `text/*` responses. The module is still compiled only for tests until 1.3 calls it (where the models go on the PC is decided there).
+- Tested: Linux container, automated tests with `--features anf-ears`: 158 pass (3 AnF ears tests: pins, VAD, KWS + transcription load and run; "what time is it" transcribed). Untuned KWS woke on 5 of 20 wake clips; tuning is step 1.4. Models were placed by hand in the test folder here (the app's no-proxy download cannot connect from this container) and then hash-checked by the test; CI downloads them.
 
-## 2026-11-17: Kevo 0.2 fix 1, four phrase-list variants (Claude autopilot)
-- `jarvis-voice-agent.ts`, smallest changes for the four variants #155 lists: "skip this/the/that song" (and track) is `next_track`; "tell me the time" is `tell_time`; a duration of up to four words right after "For how long?" (`timer_unclear`) sets the timer; a misheard name with an "l" ("Calvo,", "Hey Kalvo") is stripped like "Kevo" (still only with a greeting or a comma after it).
+## 2026-11-17: AnF 0.2 fix 1, four phrase-list variants (Claude autopilot)
+- `jarvis-voice-agent.ts`, smallest changes for the four variants #155 lists: "skip this/the/that song" (and track) is `next_track`; "tell me the time" is `tell_time`; a duration of up to four words right after "For how long?" (`timer_unclear`) sets the timer; a misheard name with an "l" ("Calvo,", "Hey Kalvo") is stripped like "AnF" (still only with a greeting or a comma after it).
 - Phrase list now 100% on owner phrases and 113/113 variants.
 - Checks: `npx tsc --noEmit`, `npm test` 619 pass, `npm run build`, `check-release.mjs` 12 pass. No Rust changed. No version bump (done at merge).
 - Codex review of e9ff702, three findings fixed with phrase-list entries (red before, green after): "tell me the time" only counts when the request ends there ("tell me the time complexity of quicksort" goes to the AI); "can you not skip this song" and "don't skip that track" no longer skip; "say that again" keeps the previous action, so "five minutes" after a repeated "For how long?" still sets the timer. Variants 117/117.
@@ -2233,49 +2233,49 @@ Owner chose "Faster answers" after the 0.1.51 recording showed about 45 s of "Th
 - Later rounds (5945796 to d9d5615, Codex and Cursor Bugbot): skip and the clock need a request shape; the last deciding clause wins; quotation and yes/no question leads go to the AI; polite tails, "put on", "give me", "advance", "skip ahead" and timer answers such as "is fine" are handled. Variants 185/185, owner phrases 100%. Final head checks: `npx tsc --noEmit`, `npm test` 619 pass, `npm run build`, `check-release.mjs` 12 pass. No Rust changed.
 - Stopped here on the owner's direction (18 Nov 2026): Phase 2 replaces this pattern matching with the local model choosing from one action list, so the four findings on d9d5615 (quotation leads with "are/is/was", incidental negation after an accepted skip, "skip this song and tell me the time" not split, and yes/no quotation questions) are recorded as Phase 2 phrase-list cases in #175 instead of another fix round.
 
-## 2026-11-18: Kevo 0.1, Kevo's log (Claude)
+## 2026-11-18: AnF 0.1, AnF's log (Claude)
 
-- New Tauri commands in `windows/src-tauri/src/log.rs`: `kevo_log_append` writes one JSON line per event to `kevo/kevo-log.jsonl` in AnF's data folder (`%LOCALAPPDATA%\Coucou`, `~/.local/share/coucou`), cut back to the newest 2,000 lines once it passes 3,000; `kevo_log_save` copies it to Downloads as `kevo-log-<version>.jsonl`; `kevo_log_open_folder` opens the folder. Nothing sends it anywhere.
-- `windows/src/workspace/jarvis/kevo-log.ts`: fire-and-forget writer; a failed write never reaches Kevo.
+- New Tauri commands in `windows/src-tauri/src/log.rs`: `anf_log_append` writes one JSON line per event to `anf/anf-log.jsonl` in AnF's data folder (`%LOCALAPPDATA%\Coucou`, `~/.local/share/coucou`), cut back to the newest 2,000 lines once it passes 3,000; `anf_log_save` copies it to Downloads as `anf-log-<version>.jsonl`; `anf_log_open_folder` opens the folder. Nothing sends it anywhere.
+- `windows/src/workspace/jarvis/anf-log.ts`: fire-and-forget writer; a failed write never reaches AnF.
 - `JarvisVoiceListener` gains `onIgnored(text, reason)` (`no_wake_word`, `window_closed` = within 10 s after the follow-up window closed, `muted`) and passes the recogniser's error code to `onError`. `handleCommand` in `jarvis-command-desk.ts` reports `own_voice`.
 - Events: `mic` (on/off), `recognition_error` (code, message), `wake`, `ignored` (text, reason), `request` (text, typed, actionName, reply, ms from heard to first word spoken; a timer set is actionName `timer_set`), `timer_fired`, `stop`. "Save log" and "Open log folder" buttons in the voice bar (existing `jarvis-btn` style).
-- Tested: automated tests (`tests/kevo-log.test.ts`: answered request and ignored phrases each write one line, through the real command desk with a stand-in DOM; Rust `log::tests` for appending and trimming), compiled on Linux. Not run on the PC with a real microphone.
-## 2026-11-18: Kevo 0.3, test builds (Claude autopilot)
+- Tested: automated tests (`tests/anf-log.test.ts`: answered request and ignored phrases each write one line, through the real command desk with a stand-in DOM; Rust `log::tests` for appending and trimming), compiled on Linux. Not run on the PC with a real microphone.
+## 2026-11-18: AnF 0.3, test builds (Claude autopilot)
 
-Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.yml` now also runs on pushes to `main`, keeps the setup and portable uploads on those pushes, and gives every push to `main` its own concurrency group, so back-to-back merges each build. Code signing runs only on `windows-v*` tags and manual runs from `main`, so a push to `main` never gets the signing secrets. A new `kevo-test` job (push to `main` only, `contents: write` for that job only, one at a time) publishes prerelease `kevo-test-v<version>` at the merge commit when that merge changed the version and the release does not exist yet, with `AnF-Windows-<version>-kevo-test.zip` (the portable folder without `local-ai/model.gguf` and `model-fast.gguf`) and its `.sha256`. `PUBLISH` stays `'false'`; `updates.rs` and its prerelease test are unchanged. Tested: workflow YAML parses; type check, node tests, vite build and release checks pass. The publish job itself first runs on the merge into `main`.
+Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.yml` now also runs on pushes to `main`, keeps the setup and portable uploads on those pushes, and gives every push to `main` its own concurrency group, so back-to-back merges each build. Code signing runs only on `windows-v*` tags and manual runs from `main`, so a push to `main` never gets the signing secrets. A new `anf-test` job (push to `main` only, `contents: write` for that job only, one at a time) publishes prerelease `anf-test-v<version>` at the merge commit when that merge changed the version and the release does not exist yet, with `AnF-Windows-<version>-anf-test.zip` (the portable folder without `local-ai/model.gguf` and `model-fast.gguf`) and its `.sha256`. `PUBLISH` stays `'false'`; `updates.rs` and its prerelease test are unchanged. Tested: workflow YAML parses; type check, node tests, vite build and release checks pass. The publish job itself first runs on the merge into `main`.
 
-## 2026-11-18: Kevo music volume and weather (Grok's branches, finished by Claude)
-- Owner said (18 Nov) to approve and merge Grok's good branches. Taken from `grok/kevo-volume-control` (cd7b124) and `grok/weather-capability` (c6aa99e), both kept as Grok's commits.
+## 2026-11-18: AnF music volume and weather (Grok's branches, finished by Claude)
+- Owner said (18 Nov) to approve and merge Grok's good branches. Taken from `grok/anf-volume-control` (cd7b124) and `grok/weather-capability` (c6aa99e), both kept as Grok's commits.
 - Volume: "turn it up", "volume down a bit", "louder", "mute", "unmute", "set the volume to 40". Matched only as a whole request, so "commute" and "mute my microphone" no longer mute the music (Grok's version matched inside words). Wired to a new `musicHub.changeVolume` that moves the slider, label and Mute button and saves, like the +/- keys.
 - Weather: "what's the weather in Nairobi", "how's the weather today". Open-Meteo (free, no key), called only when asked. Grok's version was never wired into the app, was blocked by the CSP, defaulted to Berlin and gave Berlin's weather when a place was not found. Now: wired in `main.ts`, `geocoding-api.open-meteo.com` and `api.open-meteo.com` added to `connect-src`, no place named uses the last place asked (kept on the device) or asks "Which city?" and takes the answer, an unknown place is said so, Fahrenheit and mph for US English. "Open Weather" still opens the Weather app.
 - After a fresh-subagent review: volume and weather also work when said politely ("can you turn the volume up", "turn it up please"); weather only when the weather itself is the request, so "what is the difference between weather and climate" still goes to the AI; after "Which city?" only a place name is taken; "tomorrow" gives tomorrow's forecast; a month or "next week" goes to the AI; 8 s timeout and a plain message when the service cannot be reached. Volume changes Music Hub only, not the desktop Spotube player; raising or setting the volume unmutes, as other players do.
-- After the Codex review: weather is off until the owner says "turn on weather" ("turn off weather" stops it), because it sends the city to Open-Meteo and AGENTS.md allows network calls only to services the owner turned on; until then Kevo says so and sends nothing. Remembered in localStorage `anf-kevo-weather-on`. Chains split before volume and weather ("play music and turn it up", "weather in London and turn it down").
-- Checks: `tsc`, `npm test` 636 pass (17 new), `check-release.mjs` 12 pass, `npm run build`. No Rust code changed. Not tried on the PC with a microphone. No version bump: left to the next Kevo autopilot merge (#174 is in flight).
+- After the Codex review: weather is off until the owner says "turn on weather" ("turn off weather" stops it), because it sends the city to Open-Meteo and AGENTS.md allows network calls only to services the owner turned on; until then AnF says so and sends nothing. Remembered in localStorage `anf-anf-weather-on`. Chains split before volume and weather ("play music and turn it up", "weather in London and turn it down").
+- Checks: `tsc`, `npm test` 636 pass (17 new), `check-release.mjs` 12 pass, `npm run build`. No Rust code changed. Not tried on the PC with a microphone. No version bump: left to the next AnF autopilot merge (#174 is in flight).
 
-## 2026-11-18: Kevo H.1, state bus (Claude)
-- New `windows/src-tauri/src/kevo_hud.rs`: `KevoHudState { Off, Idle, Listening, Thinking, Speaking, Alert, Sleeping }` and one event `kevo://state` with `{state, line, badge, level}`. The logic is a pure `HudBus` that takes the time as an argument: it returns an event only when something changed, keeps `level` at 0 unless speaking (clamped to 0–1, NaN ignored), and lets a loudness-only change out at most once per 50 ms (20/s); any other change goes out at once.
-- Command `kevo_hud_set(state, line?, level?)`, called from the desk's `refresh` (the place that computes `kevoState()`) through `kevoHudReporter` in `jarvis-hud.ts`, which sends each change once and never a repeat. `kevo_ask` sets `badge` to "Local model · N.N s" from its own timing when an answer completes. The web view sends only `state` today; `line` and `level` have no sender yet (H.3 / Phase 1). No polling, no timers.
-- Tests: Rust unit tests `kevo_hud::tests` (change-only emission, loudness only while speaking, 20/s cap over 1,000 updates in 1 s with injected time); Node test in `tests/jarvis-hud.test.ts` that a sequence of `kevoState()` results with repeats calls `kevo_hud_set` exactly once per change. Automated tests and compiled on Linux only; nothing listens to `kevo://state` until H.2.
+## 2026-11-18: AnF H.1, state bus (Claude)
+- New `windows/src-tauri/src/anf_hud.rs`: `AnFHudState { Off, Idle, Listening, Thinking, Speaking, Alert, Sleeping }` and one event `anf://state` with `{state, line, badge, level}`. The logic is a pure `HudBus` that takes the time as an argument: it returns an event only when something changed, keeps `level` at 0 unless speaking (clamped to 0–1, NaN ignored), and lets a loudness-only change out at most once per 50 ms (20/s); any other change goes out at once.
+- Command `anf_hud_set(state, line?, level?)`, called from the desk's `refresh` (the place that computes `anfState()`) through `anfHudReporter` in `jarvis-hud.ts`, which sends each change once and never a repeat. `anf_ask` sets `badge` to "Local model · N.N s" from its own timing when an answer completes. The web view sends only `state` today; `line` and `level` have no sender yet (H.3 / Phase 1). No polling, no timers.
+- Tests: Rust unit tests `anf_hud::tests` (change-only emission, loudness only while speaking, 20/s cap over 1,000 updates in 1 s with injected time); Node test in `tests/jarvis-hud.test.ts` that a sequence of `anfState()` results with repeats calls `anf_hud_set` exactly once per change. Automated tests and compiled on Linux only; nothing listens to `anf://state` until H.2.
 
-## 2026-11-18: Kevo H.4a, approval requests in Rust (Claude)
-- New `windows/src-tauri/src/kevo_approval.rs`: `Approvals` keeps the pending request. `kevo_approval::ask(app, action, summary)` emits `kevo://approve` `{id, action, summary}` and waits for `kevo_hud_answer(id, approved)`. No answer in 60 s (counted from when the card is shown, not while queued) means deny; one request at a time, a second waits for the first; an unknown, already answered or timed-out id is refused with an error.
-- No Kevo action uses the gate yet (Phase 5 and later must). The module is `pub mod` in `lib.rs` so the uncalled `ask` is public API, not dead code. Dev-dependency `tokio` feature `test-util` (paused test clock; pure Rust, `Cargo.lock` unchanged).
-- Tests: `kevo_approval::tests` (timeout-is-deny at exactly 60 s and still waiting at 59.9 s, one-at-a-time, unknown id), all on tokio's paused clock, no real waiting. Automated tests and compiled on Linux only. Open point for H.4b: there is no "request closed" event, so a card whose request timed out learns it from the refused answer.
+## 2026-11-18: AnF H.4a, approval requests in Rust (Claude)
+- New `windows/src-tauri/src/anf_approval.rs`: `Approvals` keeps the pending request. `anf_approval::ask(app, action, summary)` emits `anf://approve` `{id, action, summary}` and waits for `anf_hud_answer(id, approved)`. No answer in 60 s (counted from when the card is shown, not while queued) means deny; one request at a time, a second waits for the first; an unknown, already answered or timed-out id is refused with an error.
+- No AnF action uses the gate yet (Phase 5 and later must). The module is `pub mod` in `lib.rs` so the uncalled `ask` is public API, not dead code. Dev-dependency `tokio` feature `test-util` (paused test clock; pure Rust, `Cargo.lock` unchanged).
+- Tests: `anf_approval::tests` (timeout-is-deny at exactly 60 s and still waiting at 59.9 s, one-at-a-time, unknown id), all on tokio's paused clock, no real waiting. Automated tests and compiled on Linux only. Open point for H.4b: there is no "request closed" event, so a card whose request timed out learns it from the refused answer.
 
 
 ## 2026-11-18: #236 wake rate, fixed properly (Claude, `claude/fix-main-236-wake`)
 - Owner's targets unchanged (≥19/20 wake, ≤1/10 look-alikes); no test skipped or loosened; all of #238's clip-fitted keyword variants removed.
-- Root cause 1, the clips: Piper drops or garbles the first consonant of an utterance. Whisper small.en (independent listener, no name prompt) heard only 11/20 old wake clips as "Kevo" ("Pivo", "Heevo", "Have a"), and look-alikes were wrong too ("Heavy" -> "Pivvy"). `scripts/make-kevo-selftest-clips.py` now feeds phonemes with a leading pause, says KEH-vo by phoneme (`ɛ`) instead of the "Kevvo" spelling, and writes "Hey, Kevo" with the vocative comma (without it Piper swallowed the name's vowel). Wake voices: five LibriTTS-R speakers (100, 2299, 2401, 2404, 2853) picked for clarity by Whisper (all 8 test clips of each heard as the name; 13 of 40 random LibriTTS-R speakers qualified, no VCTK speaker and not LJ Speech), never by the spotter. VCTK is no longer used. All 40 clips regenerated once (not cherry-picked); `--check` passes. Whisper now hears all 10 look-alikes as the intended words.
-- Root cause 2, the model: gigaspeech-3.3M (BPE) decodes a clean "Kevo" as "KEVILLE" and woke on ~8/24 clips Whisper confirms as the name. Also tried and rejected: keyword spotting with the shipped LibriSpeech transcriber (5/20), and hotword biasing on it (~79 %, fires on non-name clips). Now: phone-based `sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20` (Apache-2.0; k2-fsa release tarball 32,885,699 bytes, SHA-256 68447f4fbc67e70eee3a93961f36e81e98f47aef73ce7e7ca00885c6cd3616a6), served from the owner's mirror https://huggingface.co/mwalikokelvo/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20 at commit c2bcb01bdac46ff111a9302205e5a2f8f337c9f5, folder `kevo-wake-model/`: int8 encoder 4,599,656 B `408bbd74…ae48`, decoder 759,829 B `63a22dd6…2c21`, int8 joiner 86,629 B `190d4067…7dc1`; `tokens.txt` (1,928 B, `2d3f3231…71b0`) compiled in as `resources/kevo-ears/kws-tokens.txt`. Keywords are pronunciations only: `K IY1 V OW0`, `K EH1 V OW0`, and both after `HH EY1`.
+- Root cause 1, the clips: Piper drops or garbles the first consonant of an utterance. Whisper small.en (independent listener, no name prompt) heard only 11/20 old wake clips as "AnF" ("Pivo", "Heevo", "Have a"), and look-alikes were wrong too ("Heavy" -> "Pivvy"). `scripts/make-anf-selftest-clips.py` now feeds phonemes with a leading pause, says KEH-vo by phoneme (`ɛ`) instead of the "Kevvo" spelling, and writes "Hey, AnF" with the vocative comma (without it Piper swallowed the name's vowel). Wake voices: five LibriTTS-R speakers (100, 2299, 2401, 2404, 2853) picked for clarity by Whisper (all 8 test clips of each heard as the name; 13 of 40 random LibriTTS-R speakers qualified, no VCTK speaker and not LJ Speech), never by the spotter. VCTK is no longer used. All 40 clips regenerated once (not cherry-picked); `--check` passes. Whisper now hears all 10 look-alikes as the intended words.
+- Root cause 2, the model: gigaspeech-3.3M (BPE) decodes a clean "AnF" as "KEVILLE" and woke on ~8/24 clips Whisper confirms as the name. Also tried and rejected: keyword spotting with the shipped LibriSpeech transcriber (5/20), and hotword biasing on it (~79 %, fires on non-name clips). Now: phone-based `sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20` (Apache-2.0; k2-fsa release tarball 32,885,699 bytes, SHA-256 68447f4fbc67e70eee3a93961f36e81e98f47aef73ce7e7ca00885c6cd3616a6), served from the owner's mirror https://huggingface.co/mwalikokelvo/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20 at commit c2bcb01bdac46ff111a9302205e5a2f8f337c9f5, folder `anf-wake-model/`: int8 encoder 4,599,656 B `408bbd74…ae48`, decoder 759,829 B `63a22dd6…2c21`, int8 joiner 86,629 B `190d4067…7dc1`; `tokens.txt` (1,928 B, `2d3f3231…71b0`) compiled in as `resources/anf-ears/kws-tokens.txt`. Keywords are pronunciations only: `K IY1 V OW0`, `K EH1 V OW0`, and both after `HH EY1`.
 - Tuning: `max_active_paths` 16 (default 4), threshold 0.05, score 1.0. Across the committed set plus 14 fresh remakes (10 with the chosen voices, 4 with 8 held-out clear voices): 293/300 wakes, every set ≥19/20, 0/150 look-alike wakes. The plateau (threshold 0.03–0.1) holds; score 1.25+ with 16 paths starts waking on look-alikes, so it stays at 1.0.
-- Committed clips: wake 19/20 (wake-13, libritts-2401 "Kevo", decoded as "G IH1 V AH0 L"), look-alikes 0/10, requests 10/10. Under 12 perturbations per clip (gain 0.7–1.15, 0–10 ms shift, dither) the other 19 wake clips woke 12/12 and no look-alike ever woke, so a small numeric difference on Windows should not flip the result.
-- VAD `min_speech_duration` 0.20 -> 0.15 s: the new request clips start with a real /k/, so the barge-in test (measured from the first sample above 0.02) read 306.8 ms against its 300 ms budget; now 242.8 ms. `kevos_own_speech_alone_gives_no_wake_and_no_stop` still passes.
+- Committed clips: wake 19/20 (wake-13, libritts-2401 "AnF", decoded as "G IH1 V AH0 L"), look-alikes 0/10, requests 10/10. Under 12 perturbations per clip (gain 0.7–1.15, 0–10 ms shift, dither) the other 19 wake clips woke 12/12 and no look-alike ever woke, so a small numeric difference on Windows should not flip the result.
+- VAD `min_speech_duration` 0.20 -> 0.15 s: the new request clips start with a real /k/, so the barge-in test (measured from the first sample above 0.02) read 306.8 ms against its 300 ms budget; now 242.8 ms. `anfs_own_speech_alone_gives_no_wake_and_no_stop` still passes.
 - Known limit: the model's English is US phones; British VCTK voices saying KEH-vo were heard as "K AH1 V ER0" ("cover"), which is why VCTK was dropped rather than adding a "cover" keyword. Worth watching in the owner's PC self-test.
-- Tested: Linux container, `cargo test --locked --lib --features kevo-ears kevo_ears -- --test-threads=1`: 7/7 pass (KWS files hand-placed in the test folder and hash-checked by the test; CI downloads them from the mirror, whose URLs answer 200 with the pinned sizes). `cargo clippy --lib --tests --features kevo-ears`: no warnings in `kevo_ears.rs`. The tuning sweeps used Python sherpa-onnx 2.0.1 (same library version as the Rust crate). Not run on Windows here.
-## 2026-11-18: Kevo 6.5 gate, prefill fix (Claude, branch `claude/fix-main-236-perf`, Refs #236)
+- Tested: Linux container, `cargo test --locked --lib --features anf-ears anf_ears -- --test-threads=1`: 7/7 pass (KWS files hand-placed in the test folder and hash-checked by the test; CI downloads them from the mirror, whose URLs answer 200 with the pinned sizes). `cargo clippy --lib --tests --features anf-ears`: no warnings in `anf_ears.rs`. The tuning sweeps used Python sherpa-onnx 2.0.1 (same library version as the Rust crate). Not run on Windows here.
+## 2026-11-18: AnF 6.5 gate, prefill fix (Claude, branch `claude/fix-main-236-perf`, Refs #236)
 - Cause of the 50 s "first sentence" failures: prefill, not generation or thinking. The ~2,000-token compact prompt + tool list was read from scratch at ~42 tokens/s on the 4-core runner: once on the suite's first question (nothing had warmed that prefix), and again after every `remember`, because facts sat in the system prompt, which the Qwen3 template renders in front of the tool list (checked with `/apply-template`). The second is a real app bug.
-- Fix: facts go in their own system message after the tools (`getKevoMemoryPrompt`, `kevo_messages(.., memory)`, `kevo_ask` `memory`); `kevo_preload_model` now also writes one token over Kevo's prompt (tools, system, memory from `main.ts`), so it sits in the prompt cache before the first question; the perf test sends the app's request body and does the same preload before timing. Content checks accept equivalent correct forms ("9"/"nine", "dense"/"density", "dollar"/"$"). No budget changed, nothing skipped.
-- CI Linux run 44358144145: Test step (incl. new `remembered_facts_follow_the_unchanged_system_prompt`) and Kevo CI gate green, perf suite 13/13. Prefill after the fix: France 22 tokens 0.69 s (was 2,039 tokens 48.7 s), multi-turn turn 2 41 tokens 1.2 s (was 1,997 tokens 47.6 s); the preload itself takes 30.8 s on the runner. Automated tests only; not tried on the PC. Open: a question asked within the preload time right after launch still waits for it.
+- Fix: facts go in their own system message after the tools (`getAnFMemoryPrompt`, `anf_messages(.., memory)`, `anf_ask` `memory`); `anf_preload_model` now also writes one token over AnF's prompt (tools, system, memory from `main.ts`), so it sits in the prompt cache before the first question; the perf test sends the app's request body and does the same preload before timing. Content checks accept equivalent correct forms ("9"/"nine", "dense"/"density", "dollar"/"$"). No budget changed, nothing skipped.
+- CI Linux run 44358144145: Test step (incl. new `remembered_facts_follow_the_unchanged_system_prompt`) and AnF CI gate green, perf suite 13/13. Prefill after the fix: France 22 tokens 0.69 s (was 2,039 tokens 48.7 s), multi-turn turn 2 41 tokens 1.2 s (was 1,997 tokens 47.6 s); the preload itself takes 30.8 s on the runner. Automated tests only; not tried on the PC. Open: a question asked within the preload time right after launch still waits for it.
 
 ## 2026-11-18: UI Pass 1, virtualize long lists and debounce search (Antigravity, branch `agy/virtualize-lists`, Closes #260)
 - Created shared virtual list helper in `windows/src/workspace/virtual-list.ts`: `createVirtualList<T>` with fixed row height, overscan, spacer padding, and scroll events throttled to requestAnimationFrame for drawing. Preserves keyboard focus and screen-reader order. Also includes `debounce` (150 ms default).
@@ -2285,37 +2285,37 @@ Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.
 - Unit tests added in `windows/tests/virtual-list.test.ts`: verifying empty placeholder, 5,000 rows rendering only visible window (~10-20 items in DOM) with accurate padding math across scrolls, `scrollToIndex`, and 150 ms debouncing.
 - Verification: `npx tsc --noEmit` passes clean (0 errors), `npm test` passes (797 tests in 122 suites), `npm run test:e2e` passes (138 tests in 24 suites), `node scripts/check-release.mjs` passes 12 regression checks. No Rust or backend changes.
 
-## 2026-11-18: Kevo clause boundary sentence splitting for TTFS (Antigravity, branch `agy/kevo-clause-boundary-speech`, Refs #266)
+## 2026-11-18: AnF clause boundary sentence splitting for TTFS (Antigravity, branch `agy/anf-clause-boundary-speech`, Refs #266)
 - Cause of long-first-sentence TTFS budget overruns (e.g. 6.35 s on "15 percent tip"): answers with complex reasoning or clauses generate >100 characters before reaching a period (`.`, `!`, `?`). At ~40 tokens/s, waiting for the final period delays speech synthesis past the 5.0 s budget even with warm prefill.
-- Fix: `take_streamable_sentences` in `windows/src-tauri/src/local_ai.rs` now yields at the first clause boundary (comma, colon, semicolon after about 40 characters) when a sentence runs long without an early sentence ending. Sentences with a period under ~80 characters keep their clean sentence boundary; long sentences or streaming tokens that hit a clause after 40 characters yield immediately to `kevo-reply-part`. `windows/tests/kevo-performance.test.ts` updated to match this clause boundary behavior.
+- Fix: `take_streamable_sentences` in `windows/src-tauri/src/local_ai.rs` now yields at the first clause boundary (comma, colon, semicolon after about 40 characters) when a sentence runs long without an early sentence ending. Sentences with a period under ~80 characters keep their clean sentence boundary; long sentences or streaming tokens that hit a clause after 40 characters yield immediately to `anf-reply-part`. `windows/tests/anf-performance.test.ts` updated to match this clause boundary behavior.
 - Checks: `cargo clippy --locked --manifest-path crates/anf-vault/Cargo.toml --all-targets -- -D warnings`, `npx tsc --noEmit` clean, `npm test` 796 pass (only pre-existing CalDesk test failing), `node scripts/check-release.mjs` 12 pass, contracts and styles clean. No budget changed.
-- Autopilot review fix (Claude, 2026-11-21, fresh-subagent review since Codex was at its limit): the clause cut fired on every later part too, so a long answer was spoken as several short phrases. `take_streamable_sentences(buffer, first)` now cuts at a clause only for the first part (`kevo_ask` passes "no part sent yet"); later parts stay whole sentences. Dropped the `s > 80` rule (a finished sentence is spoken whole). The perf test's first-part regex now waits for the space after the mark, like the app. New test streams answers token by token, checks only the first part is cut and that "1,000" and "3:30" stay whole. Version 0.1.63 (merge-time bump).
+- Autopilot review fix (Claude, 2026-11-21, fresh-subagent review since Codex was at its limit): the clause cut fired on every later part too, so a long answer was spoken as several short phrases. `take_streamable_sentences(buffer, first)` now cuts at a clause only for the first part (`anf_ask` passes "no part sent yet"); later parts stay whole sentences. Dropped the `s > 80` rule (a finished sentence is spoken whole). The perf test's first-part regex now waits for the space after the mark, like the app. New test streams answers token by token, checks only the first part is cut and that "1,000" and "3:30" stay whole. Version 0.1.63 (merge-time bump).
 
-## 2026-11-22: Kevo test builds never downloaded on the PC (Claude, branch `claude/project-thread-fa8toc`)
-- Owner's PC (AnF 0.1.60, test-build switch on) logged "Kevo autotest check error: Invalid sha256 file format." on every check, so `~/AnF-Kevo` stayed empty. Cause: `check_and_run_test_build` built its client with `redirect::Policy::none()`, and `github.com/.../releases/download/` answers 302 to GitHub's asset storage, so the `.sha256` body was empty (the zip would have failed the same way).
-- Fix in `kevo_autotest.rs`: redirects are followed, at most 5, only over https to exactly `github.com`, `release-assets.githubusercontent.com` or `objects.githubusercontent.com`; anything else stops with "refused redirect to …". The starting-URL prefix check, uploader check and SHA-256 check stay. Both downloads check the HTTP status; a `.sha256` that is not 64 hex characters says so with its HTTP status and size. The zip (~85 MB) gets its own 10-minute limit instead of the client's 30 s.
+## 2026-11-22: AnF test builds never downloaded on the PC (Claude, branch `claude/project-thread-fa8toc`)
+- Owner's PC (AnF 0.1.60, test-build switch on) logged "AnF autotest check error: Invalid sha256 file format." on every check, so `~/AnF-AnF` stayed empty. Cause: `check_and_run_test_build` built its client with `redirect::Policy::none()`, and `github.com/.../releases/download/` answers 302 to GitHub's asset storage, so the `.sha256` body was empty (the zip would have failed the same way).
+- Fix in `anf_autotest.rs`: redirects are followed, at most 5, only over https to exactly `github.com`, `release-assets.githubusercontent.com` or `objects.githubusercontent.com`; anything else stops with "refused redirect to …". The starting-URL prefix check, uploader check and SHA-256 check stay. Both downloads check the HTTP status; a `.sha256` that is not 64 hex characters says so with its HTTP status and size. The zip (~85 MB) gets its own 10-minute limit instead of the client's 30 s.
 - Tested: Linux container, `cargo test --locked --lib` incl. 3 new tests (allowed hosts, http/other hosts/too many hops refused, sha256 format). A throwaway live run (not committed) through this container's proxy: the old policy got `302` with an empty body; the new one ended at `release-assets.githubusercontent.com` with 200 and hash `474bfa24…4a0a` for 0.1.63, and the zip resolved to 200, 85,480,349 bytes. Not run on Windows here; the Windows workflow compiles it.
-- Version 0.1.64. Merging into `main` makes the `kevo-test` job publish prerelease `kevo-test-v0.1.64`. The PC's installed 0.1.60 still has the broken fetch code, so it needs a fresh install of a build with this fix (e.g. the `AnF-Windows-setup` artifact of this PR's or the merge's Windows run) before the self-test can start.
+- Version 0.1.64. Merging into `main` makes the `anf-test` job publish prerelease `anf-test-v0.1.64`. The PC's installed 0.1.60 still has the broken fetch code, so it needs a fresh install of a build with this fix (e.g. the `AnF-Windows-setup` artifact of this PR's or the merge's Windows run) before the self-test can start.
 
 ## 2026-11-18: modern-web-guidance skill, telemetry removed (Claude, `claude/modern-web-guidance-no-telemetry`)
 - Owner asked for Google Chrome's `modern-web-guidance` skill in the repos with all tracking removed. Vendored npm 1.0.1 (skill 2026_11_10-47b4c80e, Apache-2.0) into `.agents/skills/modern-web-guidance/`, linked from `.claude/skills/` (new `!.claude/skills/` exception in `.gitignore`).
 - Upstream posts every search query, retrieved guide, OS, agent name and timing to Google Clearcut (`play.googleapis.com/log`) from a detached `watchdog` process. Removed: the watchdog, its client, and the logger (now a no-op); `install`/`update`/`uninstall` refuse to run so the tracking build cannot come back; `SKILL.md` runs the local copy with `node`, never `npx ...@latest`. Details and how to update: `PRIVACY-PATCH.md` in the skill folder.
 - Tested: `node .agents/skills/modern-web-guidance/check-no-telemetry.mjs` passes (runs search and retrieve with sockets, fetch and child processes blocked); the same check fails on the unmodified upstream copy at the point where it starts the uploader. No app code changed. Needs Node 22+.
 
-## 2026-11-24: Night shift — Kevo voice suite (branch `grok/kevo-voice-suite-2026`)
+## 2026-11-24: Night shift — AnF voice suite (branch `grok/anf-voice-suite-2026`)
 
-- Added the Kevo voice suite: coin flip / number picker, spelling with NATO phonetic alphabet, and an audio
-  sleep timer, wired into `KEVO_ACTIONS` and `JarvisVoiceAgent`, with tests in `tests/kevo-voice-suite.test.ts`.
+- Added the AnF voice suite: coin flip / number picker, spelling with NATO phonetic alphabet, and an audio
+  sleep timer, wired into `ANF_ACTIONS` and `JarvisVoiceAgent`, with tests in `tests/anf-voice-suite.test.ts`.
 - Two type fixes carried by the same commit: `ActionResult.data` and `ReturnType<typeof setTimeout>`.
 - Checks: `npx tsc --noEmit` clean; full suite `node scripts/test.mjs` 948/948 pass, 0 fail (153 suites).
 - Gateway: OmniRoute (`omniroute serve`) was down at session start, restarted; now healthy (v3.8.54). Web-search
   routing verified through OmniRoute for research.
-- Branch pushed to origin as `grok/kevo-voice-suite-2026`; never pushed to `main`.
+- Branch pushed to origin as `grok/anf-voice-suite-2026`; never pushed to `main`.
 
-## 2026-11-18: Kevo 7.1 briefing deduplication and unverified data badges fix (Antigravity, branch `agy/kevo-7.1-briefing-unverified-data`, Refs #266)
+## 2026-11-18: AnF 7.1 briefing deduplication and unverified data badges fix (Antigravity, branch `agy/anf-7.1-briefing-unverified-data`, Refs #266)
 - Fix fabricated fallback metrics: when notes or system telemetry are absent, `Knowledge (Vault)` and `System & Audio` chunks now report "not available" with `verified: false` rather than defaulting to "0 notes", "operational", or "idle" with an honest "✓ Verified Local Data" badge. Summary reflects "not available" for unverified components.
 - Deduplication: extracted the 25-line data gathering block across `btnBriefing` and `getBriefing` in `jarvis-command-desk.ts` into a single shared helper `collectWorkspaceBriefingData`.
-- Checks: `npx tsc --noEmit` clean, `tests/kevo-executive.test.ts` (7/7 pass), `tests/jarvis-executive.test.ts` (10/10 pass), `check-release.mjs` (12 pass), contracts and styles clean.
+- Checks: `npx tsc --noEmit` clean, `tests/anf-executive.test.ts` (7/7 pass), `tests/jarvis-executive.test.ts` (10/10 pass), `check-release.mjs` (12 pass), contracts and styles clean.
 
 
 ## 2026-11-23: Ten Repositories Full Systems-Level Integration — Tier 3 (Antigravity, branch `agy/ten-repos-integration`)
@@ -2386,15 +2386,15 @@ Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.
 - Checks: local `cargo audit --file windows/Cargo.lock` exit 0 (0 vulnerabilities, 10 allowed warnings); `cargo metadata --locked` OK; `npm audit --prefix windows` 0 vulnerabilities; `node scripts/check-release.mjs` 12/12. No Rust source or manifest change.
 - PR #293 open against `main` from `fix/dependency-audit`; owner to review/merge.
 
-## 2026-12-08: AnF music Phase 1 — persist streamed tracks, stop preview-only voice confirmations (Kevo, branch `kevo/music-persist-phase1`, PR open, NOT merged)
+## 2026-12-08: AnF music Phase 1 — persist streamed tracks, stop preview-only voice confirmations (AnF, branch `anf/music-persist-phase1`, PR open, NOT merged)
 - Diagnosis base: `~/workspace/music-playback/anf-music-diagnosis.md` (streamed tracks lived only in memory; `refresh()`/startup dropped queued ids not in the library; voice "play X" returned true on a 30 s preview). Base: live `main` tip `5c75bd00` at branch time; fresh clone in `~/workspace/music-phase1/anf`.
 - Persistence path chosen: (b) the existing `streamService` localStorage cache (`anf-spotube-cached-tracks`), no schema change. Path (a) rejected: `AudioTrack` requires a `blob`, so metadata-only `library.put` records would break local-file assumptions. New in `windows/src/workspace/streaming-provider.ts`: `registerResolvedStream` (full stream stored as `streamUrl`, preview-only stored only as `previewUrl`, so a rehydrated track is never mistaken for the full song), `getCachedStreamTrack` (hub-id lookup, `stream:` prefix stripped), `streamMetadataToAudioTrack` (pure converter, `audius:`/`subsonic:` ids keep their prefix), and dedup in `registerMetadata` (identical re-registers skip the storage write — Audius rows call `toAudiusTrack` on every render).
 - Wired in `windows/src/workspace/music-hub.ts`: `resolveStreamingTrack`, the streaming-tab play handler (incl. Archive follow parts), the pasted-direct-URL handler, `toAudiusTrack` and voice `searchAndPlay` all register resolved metadata; `refresh()` rehydrates queued / playlisted / current stream ids from the cache before `reconcileQueue` runs, so the queue and saved playlists of streamed tracks survive a reload and the startup restore sees them too.
-- Preview-lie fix: `searchAndPlay` returns `false` (and does not queue/select) when the top hit is preview-only under "Full songs only"; a `lastSearchFailure` (`'preview-only'` | `'not-found'`) is exposed as `getSearchMusicFailure`, wired in `main.ts`, and read by the dispatcher (`jarvis-voice-agent.ts` "play X" branch) and `kevo-actions.ts` `music_play`, which now say only a 30-second clip is available instead of "Playing…". `step()` uses the new pure `skipTrackIds` helper (`shared/audio/queue.ts`, bounded by queue length) to skip preview-flagged tracks to the next full one instead of stalling at track end.
+- Preview-lie fix: `searchAndPlay` returns `false` (and does not queue/select) when the top hit is preview-only under "Full songs only"; a `lastSearchFailure` (`'preview-only'` | `'not-found'`) is exposed as `getSearchMusicFailure`, wired in `main.ts`, and read by the dispatcher (`jarvis-voice-agent.ts` "play X" branch) and `anf-actions.ts` `music_play`, which now say only a 30-second clip is available instead of "Playing…". `step()` uses the new pure `skipTrackIds` helper (`shared/audio/queue.ts`, bounded by queue length) to skip preview-flagged tracks to the next full one instead of stalling at track end.
 - Tests: new `windows/tests/music-stream-persist.test.ts`, 12 tests (persist → fresh-service rehydrate, preview stored as previewUrl only, register dedup, id conversion, `skipTrackIds` forward/back/wrap/all-preview, dispatcher speech for preview-only / not-found / success). Full `npm test`: 1132 passed, 0 failed. `npx tsc --noEmit` clean. `node scripts/check-release.mjs` 12/12, `verify-contracts.mjs` ok. `check-styles.mjs` cannot run on a fresh clone (needs `windows/dist` from a build; not run per brief, TS-only change). No CSP change (no new host), no new network fetch, no telemetry, no polling. CHANGELOG: one entry under existing `## Unreleased`.
 - NOT merged — PR is for the user's tap. Next: Phase 2 preloading (second `<audio>` element or prefetch of the next queued stream inside `select()`/`step()`; resolution latency is still paid at track-change time, worst for YouTube catalogue hits).
 
-## 2026-12-08: AnF music Phase 1 review fixes (same branch `kevo/music-persist-phase1`, PR #331, NOT merged)
+## 2026-12-08: AnF music Phase 1 review fixes (same branch `anf/music-persist-phase1`, PR #331, NOT merged)
 - Independent review found two blockers in the Phase 1 head `6f3f3887` (CI was green but the headline promise broke on whole paths); both fixed here plus three verified follow-ups.
 - Blocker 1 — Audius/Subsonic tracks queued from the streaming tab or voice vanished on reload: metadata is stored under `audius:xxx` but the queue holds `stream:audius:xxx`, and `streamMetadataToAudioTrack` returned the stored id, so the `rehydrated.id !== id` guard in `refresh()` dropped it. Fix: `streamMetadataToAudioTrack(meta, hubId?)` takes the requested hub id, and `refresh()` passes the wanted id.
 - Blocker 2 — `prefs.queue` was missing from the rehydration set: at startup `refresh()` runs while the live queue is still `[]`, and the wanted set was only live queue + `originalQueue` + playlists + current, while `save()` persists `prefs.queue` and the `ready` continuation reconciles `queue` from `prefs.queue`. Fix: new pure helper `streamRehydrateWanted` (`shared/audio/queue.ts`, includes the saved queue) used by `refresh()`, so the fix is unit-testable — `refresh()` itself lives in a DOM closure with no test harness.
@@ -2402,155 +2402,155 @@ Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.
 - Tests: `windows/tests/music-stream-persist.test.ts` 12 → 16 (new: `stream:audius:`/`stream:subsonic:` round-trip, saved-queue rehydration set at startup, Archive resolution persists the URL, audiobook follow part rehydrates as audiobook). Negative control: reverting the three production fixes makes exactly those 3 new tests fail (13/16); with the fixes, 16/16. Full `npm test` run in progress at commit time; `npx tsc --noEmit` clean. CHANGELOG entry extended with one sentence (same `## Unreleased` entry, no new entry).
 - NOT merged — PR #331 is for the user's tap once CI is green on the new head.
 
-## 2026-12-08: Cycle 9 — AnF music voice family: playlist builder, shuffle/repeat, listening stats (Kevo, branch `kevo/voice-music-control`, PR open, NOT merged)
+## 2026-12-08: Cycle 9 — AnF music voice family: playlist builder, shuffle/repeat, listening stats (AnF, branch `anf/voice-music-control`, PR open, NOT merged)
 - Base: live `main` tip `9d940183` (PRs #331, #333, #334, #332, #336, #335 merged). Fresh clone in `~/workspace/overnight-dec8-additions/cycle9-anf/AnF`. One PR, one commit per addition, never merged (coordinator merges after independent review).
-- Commit 1 `f46ac4ec` — voice playlist builder (audit row 4, canonical pick: the `grok/kevo-clipboard-playlist-status` family): new `windows/src/workspace/jarvis/voice/kevo-playlist.ts` (pure parse/match/format), hub methods `listPlaylists`/`createPlaylist`/`addTrackToPlaylist`/`playPlaylist` on the existing IndexedDB playlist store (`library.savePlaylist`); `refresh()` rehydrates streamed ids from the stream cache first, so a voice-built playlist comes back with tracks, not "Empty playlist". "add X to playlist Y" resolves the track from the library first, else the top streaming hit via the hub's existing `resolveStreamingTrack`; preview-only tracks are refused honestly, like voice "play X". Dispatcher branch sits before the generic "play X" branch so "play playlist Chill" is not heard as a search. Tests: `windows/tests/kevo-playlist.test.ts`, 12 passed.
-- Commit 2 `5c2b95d5` — voice shuffle / repeat (audit row 30, canonical pick: the `grok/kevo-spotify-weather-controls` family, whose volume half already landed): new `kevo-shuffle-repeat.ts`; hub `setShuffle`/`setRepeat`/`getPlaybackModes` use exactly the Shuffle/Repeat button state changes, so voice and UI never disagree; asking for the state already in effect is a no-op instead of re-shuffling. Bare "repeat" still means "say that again" (the parser returns null for it; the say-that-again branch also runs first). Tests: `windows/tests/kevo-shuffle-repeat.test.ts`, 7 passed.
-- Commit 3 `4e79c31e` — listening stats by voice (audit row 24, canonical pick: the `grok/kevo-air-quality-news-music-stats` family): new `kevo-listening-stats.ts`; hub `getListeningStats` computes from the real heard-seconds record (`listening.seconds`, `year|trackId`) plus library metadata. Unknown ids count toward totals but are never named; no history → Kevo says so instead of inventing a favourite. Tests: `windows/tests/kevo-listening-stats.test.ts`, 9 passed.
-- Wiring in every commit: `JarvisActionContext` + `main.ts` (hub methods) + dispatcher branches + `KEVO_ACTIONS` entries (`playlist_create/add/play/list`, `music_shuffle/repeat/playback_modes`, `listening_stats`); one CHANGELOG line per addition under the existing `## Unreleased`. No new hosts (no CSP change), no new fetches, no telemetry, no polling.
+- Commit 1 `f46ac4ec` — voice playlist builder (audit row 4, canonical pick: the `grok/anf-clipboard-playlist-status` family): new `windows/src/workspace/jarvis/voice/anf-playlist.ts` (pure parse/match/format), hub methods `listPlaylists`/`createPlaylist`/`addTrackToPlaylist`/`playPlaylist` on the existing IndexedDB playlist store (`library.savePlaylist`); `refresh()` rehydrates streamed ids from the stream cache first, so a voice-built playlist comes back with tracks, not "Empty playlist". "add X to playlist Y" resolves the track from the library first, else the top streaming hit via the hub's existing `resolveStreamingTrack`; preview-only tracks are refused honestly, like voice "play X". Dispatcher branch sits before the generic "play X" branch so "play playlist Chill" is not heard as a search. Tests: `windows/tests/anf-playlist.test.ts`, 12 passed.
+- Commit 2 `5c2b95d5` — voice shuffle / repeat (audit row 30, canonical pick: the `grok/anf-spotify-weather-controls` family, whose volume half already landed): new `anf-shuffle-repeat.ts`; hub `setShuffle`/`setRepeat`/`getPlaybackModes` use exactly the Shuffle/Repeat button state changes, so voice and UI never disagree; asking for the state already in effect is a no-op instead of re-shuffling. Bare "repeat" still means "say that again" (the parser returns null for it; the say-that-again branch also runs first). Tests: `windows/tests/anf-shuffle-repeat.test.ts`, 7 passed.
+- Commit 3 `4e79c31e` — listening stats by voice (audit row 24, canonical pick: the `grok/anf-air-quality-news-music-stats` family): new `anf-listening-stats.ts`; hub `getListeningStats` computes from the real heard-seconds record (`listening.seconds`, `year|trackId`) plus library metadata. Unknown ids count toward totals but are never named; no history → AnF says so instead of inventing a favourite. Tests: `windows/tests/anf-listening-stats.test.ts`, 9 passed.
+- Wiring in every commit: `JarvisActionContext` + `main.ts` (hub methods) + dispatcher branches + `ANF_ACTIONS` entries (`playlist_create/add/play/list`, `music_shuffle/repeat/playback_modes`, `listening_stats`); one CHANGELOG line per addition under the existing `## Unreleased`. No new hosts (no CSP change), no new fetches, no telemetry, no polling.
 - Verification at head: full `npm test` 1220 passed, 0 failed; `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok after a direct `npx vite build` (built in 8.40 s; `npm run build` itself cannot run here — its `prebuild` needs `cargo`, not installed on this machine — and the chunk-size warning plus the missing NotchBuddy sounds note are pre-existing). Tests run with TMPDIR on the home disk (/tmp is full).
 - Known limits: hub methods themselves are not unit-tested (the hub lives in a DOM/IndexedDB closure with no test harness — same as Phase 1); coverage is the pure parsers/computations plus dispatcher/action tests with fake contexts. Voice "add X to playlist Y" resolves only the top streaming hit when the track is not in the library, with no disambiguation. Listening totals cover only time sampled while a track plays in the hub (the existing `listening.seconds` record); podcast/audiobook seconds share the same record and are not split out by kind.
 
-## 2026-12-08: CI phrase-gate harness fix, round 2 — undici dispatcher with 900 s timeouts (Kevo, branch `kevo/fix-ci-gate-undici-timeout`, PR #342 merged 2026-12-08 12:42 CST as 090fcdd1)
+## 2026-12-08: CI phrase-gate harness fix, round 2 — undici dispatcher with 900 s timeouts (AnF, branch `anf/fix-ci-gate-undici-timeout`, PR #342 merged 2026-12-08 12:42 CST as 090fcdd1)
 - Diagnosis base: `~/workspace/overnight-dec8-additions/cycle27-gatediag/DIAGNOSIS-pr339-340-gate-failure-round2.md`. PR #341's 600 s `AbortSignal.timeout` did not work: a signal can only abort a fetch earlier, never extend undici's built-in 300 s headers timeout — proven locally, a 600 s signal against 305 s of delayed headers still aborts at 300,892 ms with `UND_ERR_HEADERS_TIMEOUT`. Rebased #339/#340 still failed the movie phrase at ~301 s; the cold prompt needs ~665 s at the slowest observed 13 tok/s runner. No causal path from either PR's own code.
-- Fix: the gate fetches now carry a custom undici dispatcher — `new Agent({ headersTimeout: 900_000, bodyTimeout: 900_000 })` — with `GATE_FETCH_TIMEOUT_MS` raised 600_000 → 900_000 and the signal kept as the backstop at the same budget. Applied to `windows/tests/kevo-phrases.test.ts` (`askAI`) and both fetches in `windows/tests/kevo-performance.test.ts` (preload `:259`, `askAI` `:166`, which had no timeout protection at all). `undici` is now an explicit devDependency, exact-pinned `7.30.5` (latest 7.x; engines Node >= 20.18.1, so it fits every CI Node version 20/22/24 — 8.x needs >= 22.19 and was not used). It was absent from the lockfile entirely (no transitive copy); the lockfile diff is purely additive. No phrase-list, threshold, production-code or llama-server-context change (16384 stays). One CHANGELOG line under the existing `## Unreleased`.
-- Verification (all by execution, base `main` `0a482e74` = #341 merge): `npx tsc --noEmit` clean; full `npm test` 1245 passed, 0 failed (matches the #341 baseline 1245/0); `node scripts/check-release.mjs` 12/12; mock-mode gate run of both suites green (phrases 2/2 — owner 5/5, 7/7, 11/11, variants 203/204; perf 13/13). Decisive probe (`~/workspace/overnight-dec8-additions/cycle28-gatefix/probe-dispatcher900.mjs`, not shipped): with the 900 s dispatcher, a fetch against a server delaying headers 305 s COMPLETED after 305,046 ms and one delaying the body 305 s COMPLETED after 305,041 ms — no abort at 300 s on either path. Live gate is proven only by CI on the new PR — stated plainly in the PR body; no CI job was rerun. Do NOT merge this PR here — the coordinator merges; #339 (`kevo/voice-market-scores`) and #340 (`kevo/voice-system-utils`) get rebased after this lands.
-## 2026-12-08: Cycle 15 — AnF market + scores voice family: crypto, stocks, sports (Kevo, branch `kevo/voice-market-scores`, PR open, NOT merged)
-- Base: live `main` tip `6c4fae0a` (PR #337 merged). Fresh clone in `~/workspace/overnight-dec8-additions/cycle15-anf/`. One PR, one commit per addition, never merged (coordinator merges after independent review). PR #338 (`kevo/voice-music-discovery`) was open throughout and untouched; it had not merged by PR time, so no rebase was needed.
-- Commit 1 `abf5537e` — crypto prices by voice (audit row 15, canonical pick: the `grok/kevo-discovery-features` family): new `kevo-crypto.ts` (`getCryptoPrice` via CoinGecko no-key simple-price API, `normalizeCoin`, `isCryptoRequest`); the other two copies (`grok/kevo-air-crypto-localrecs-20261201`, `grok/kevo-weather-news-crypto`) call fetch with no timeout and were not used. The pick's matcher missed "what's the price of bitcoin", so that form was added. Tests: `windows/tests/kevo-crypto.test.ts`, 11 passed.
-- Commit 2 `7998aaac` — stock quotes by voice (audit row 16, canonical pick: the `grok/kevo-spotify-news-stocks` family): new `kevo-stocks.ts` (`getStockQuote`, `normalizeTicker`, `parseStockRequest`). The pick's Stooq CSV endpoint is dead — `/q/l/` answers 404 and `/q/d/l/` sits behind a JavaScript proof-of-work challenge (verified live from the sandbox, 2026-12-08) — so it was reworked onto Yahoo Finance's no-key chart v8 API, verified live (AAPL 349.46 USD, MSFT 458.57 USD; unknown ticker returns a clean "Not Found" error). Tests: `windows/tests/kevo-stocks.test.ts`, 11 passed.
-- Commit 3 `66726a04` — football scores by voice (audit row 13, canonical pick: the `grok/kevo-news-sports-briefing` family): new `kevo-sports.ts` (`getSportsScores`, `isSportsRequest`). The pick's endpoint is a static 2024-25 season file — historical data, not live scores — so it was reworked onto ESPN's no-key scoreboard API (Premier League), verified live from the sandbox (2026-12-08: 200, real 2026-27 results for Dec 6). No Hacker News substitution was needed — a reliable no-key endpoint answered. Tests: `windows/tests/kevo-sports.test.ts`, 8 passed.
-- Wiring in every commit: dispatcher branch behind the online-lookups switch (same shape as the BBC news branch, with the generation-abandoned check) + `KEVO_ACTIONS` entry (`crypto_price`, `stock_quote`, `sports_scores`); one CHANGELOG line per addition under the existing `## Unreleased`. CSP: three new `connect-src` hosts in `tauri.conf.json` (`csp` and `devCsp`): `https://api.coingecko.com`, `https://query1.finance.yahoo.com`, `https://site.api.espn.com`. All fetches go through the shared `onlineGet` with its 8 s timeout. No new telemetry, no polling, no secrets.
+- Fix: the gate fetches now carry a custom undici dispatcher — `new Agent({ headersTimeout: 900_000, bodyTimeout: 900_000 })` — with `GATE_FETCH_TIMEOUT_MS` raised 600_000 → 900_000 and the signal kept as the backstop at the same budget. Applied to `windows/tests/anf-phrases.test.ts` (`askAI`) and both fetches in `windows/tests/anf-performance.test.ts` (preload `:259`, `askAI` `:166`, which had no timeout protection at all). `undici` is now an explicit devDependency, exact-pinned `7.30.5` (latest 7.x; engines Node >= 20.18.1, so it fits every CI Node version 20/22/24 — 8.x needs >= 22.19 and was not used). It was absent from the lockfile entirely (no transitive copy); the lockfile diff is purely additive. No phrase-list, threshold, production-code or llama-server-context change (16384 stays). One CHANGELOG line under the existing `## Unreleased`.
+- Verification (all by execution, base `main` `0a482e74` = #341 merge): `npx tsc --noEmit` clean; full `npm test` 1245 passed, 0 failed (matches the #341 baseline 1245/0); `node scripts/check-release.mjs` 12/12; mock-mode gate run of both suites green (phrases 2/2 — owner 5/5, 7/7, 11/11, variants 203/204; perf 13/13). Decisive probe (`~/workspace/overnight-dec8-additions/cycle28-gatefix/probe-dispatcher900.mjs`, not shipped): with the 900 s dispatcher, a fetch against a server delaying headers 305 s COMPLETED after 305,046 ms and one delaying the body 305 s COMPLETED after 305,041 ms — no abort at 300 s on either path. Live gate is proven only by CI on the new PR — stated plainly in the PR body; no CI job was rerun. Do NOT merge this PR here — the coordinator merges; #339 (`anf/voice-market-scores`) and #340 (`anf/voice-system-utils`) get rebased after this lands.
+## 2026-12-08: Cycle 15 — AnF market + scores voice family: crypto, stocks, sports (AnF, branch `anf/voice-market-scores`, PR open, NOT merged)
+- Base: live `main` tip `6c4fae0a` (PR #337 merged). Fresh clone in `~/workspace/overnight-dec8-additions/cycle15-anf/`. One PR, one commit per addition, never merged (coordinator merges after independent review). PR #338 (`anf/voice-music-discovery`) was open throughout and untouched; it had not merged by PR time, so no rebase was needed.
+- Commit 1 `abf5537e` — crypto prices by voice (audit row 15, canonical pick: the `grok/anf-discovery-features` family): new `anf-crypto.ts` (`getCryptoPrice` via CoinGecko no-key simple-price API, `normalizeCoin`, `isCryptoRequest`); the other two copies (`grok/anf-air-crypto-localrecs-20261201`, `grok/anf-weather-news-crypto`) call fetch with no timeout and were not used. The pick's matcher missed "what's the price of bitcoin", so that form was added. Tests: `windows/tests/anf-crypto.test.ts`, 11 passed.
+- Commit 2 `7998aaac` — stock quotes by voice (audit row 16, canonical pick: the `grok/anf-spotify-news-stocks` family): new `anf-stocks.ts` (`getStockQuote`, `normalizeTicker`, `parseStockRequest`). The pick's Stooq CSV endpoint is dead — `/q/l/` answers 404 and `/q/d/l/` sits behind a JavaScript proof-of-work challenge (verified live from the sandbox, 2026-12-08) — so it was reworked onto Yahoo Finance's no-key chart v8 API, verified live (AAPL 349.46 USD, MSFT 458.57 USD; unknown ticker returns a clean "Not Found" error). Tests: `windows/tests/anf-stocks.test.ts`, 11 passed.
+- Commit 3 `66726a04` — football scores by voice (audit row 13, canonical pick: the `grok/anf-news-sports-briefing` family): new `anf-sports.ts` (`getSportsScores`, `isSportsRequest`). The pick's endpoint is a static 2024-25 season file — historical data, not live scores — so it was reworked onto ESPN's no-key scoreboard API (Premier League), verified live from the sandbox (2026-12-08: 200, real 2026-27 results for Dec 6). No Hacker News substitution was needed — a reliable no-key endpoint answered. Tests: `windows/tests/anf-sports.test.ts`, 8 passed.
+- Wiring in every commit: dispatcher branch behind the online-lookups switch (same shape as the BBC news branch, with the generation-abandoned check) + `ANF_ACTIONS` entry (`crypto_price`, `stock_quote`, `sports_scores`); one CHANGELOG line per addition under the existing `## Unreleased`. CSP: three new `connect-src` hosts in `tauri.conf.json` (`csp` and `devCsp`): `https://api.coingecko.com`, `https://query1.finance.yahoo.com`, `https://site.api.espn.com`. All fetches go through the shared `onlineGet` with its 8 s timeout. No new telemetry, no polling, no secrets.
 - Verification at head: full `npm test` 1250 passed, 0 failed (1220 at the #337 base + 30 new); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok. Tests run with TMPDIR on the home disk (/tmp is full).
 - Known limits: crypto covers six major coins only (Bitcoin, Ethereum, Solana, Cardano, Dogecoin, Ripple + symbols); anything else is refused honestly. Stocks take a ticker symbol only — a company name ("Microsoft") is refused with a prompt for the symbol, not mapped. Scores cover the Premier League only, up to 3 matches. Yahoo answers 429 without a browser User-Agent (verified with curl); the Tauri webview sends its own browser UA, so this is expected to work in-app, but it is unverified in a built app. Live endpoints were verified from the sandbox, not from the built app.
 - Execution-risk notices fired three times on benign tool output (a `ps`/directory listing, clone progress, a `git fetch` result) — the recorded known pattern; logged here, work continued only in the fresh clone.
-## 2026-12-08: Cycle 35 — AnF forecast/sun-times/chaining voice family: multi-day forecast + rain, sunrise/sunset, multi-action chaining (Kevo, branch `kevo/voice-forecast-sunrise-chain`, PR open, NOT merged)
-- Base: live `main` tip `c970094c` (PR #339 merged 14:33 CST). Fresh clone in `~/workspace/overnight-dec8-additions/cycle35-anf/repo`. One PR, one commit per addition, never merged (a separate worker reviews first). PR #340 (`kevo/voice-system-utils`, battery/calculator/clipboard) was open throughout and untouched — its branch and files were not touched. Verify-first: grep of the production voice path confirmed none of the three existed on main (no sunrise/sunset anywhere, no precipitation probability, forecast only today/tomorrow via `forecast_days=2`, chaining only a fixed verb list in `splitRequests`), so no substitution was needed.
-- Commit 1 `a79c1da6` — multi-day forecast + rain chance (audit row 28, canonical pick: the `grok/kevo-radio-weather-briefing-2026` family): `fetchWeekForecast` (7-day daily high/low + `precipitation_probability_max` per day; a day with no probability says no rain chance) and `fetchRainChance` (today/tomorrow as a percentage) in `jarvis-voice-agent.ts`, reusing the shared `geocodePlace` + `onlineGet` (8 s timeout); parsers `isWeekForecastRequest` / `weekForecastPlace` / `parseRainRequest` / `rainPlace`; dispatcher branches before the weather branch, behind the same weather switch with the same "Which city?" follow-up. `geocodePlace` gained an optional `timeoutMs` passthrough (found by the hanging-fetch test: the geocode call was the one hanging past the test's deadline). New optional `JarvisActionContext.useFahrenheit`, wired in `main.ts` from `navigator.language` (same test as the existing `getWeather` wrapper), so the week forecast speaks F for US English. Tests: `windows/tests/kevo-forecast.test.ts`, 12 passed.
-- Commit 2 `6c8bd6d2` — sunrise/sunset (audit row 22, canonical pick: the `grok/kevo-weather-news-joke` family): `fetchSunTimes` (Open-Meteo daily `sunrise`/`sunset`, `timezone=auto`, so the times are the place's local times) + `formatSunTime` (ISO local time to 12-hour clock) + `parseSunTimesRequest` (sunrise/sunset/both, today/tomorrow) / `sunTimesPlace`; only the half asked for is spoken, a missing time is refused. The dispatcher branch sits before the clock block, because the clock's `lower.includes('what time')` would otherwise answer "what time is sunset" with the time here. Same weather switch and "Which city?" follow-up. Tests: `windows/tests/kevo-sun-times.test.ts`, 8 passed.
-- Commit 3 `ffd4754e` — multi-action chaining (audit row 12, canonical pick: the `grok/kevo-chain-playlist-digest-20261201` family): `splitRequests`' lookahead now recognises the dispatcher's command starters (shopping/todo adds, alarms, reminders, pomodoro, stopwatch, habits, air quality, holiday, week forecast, rain, sun times, crypto/stock prices, scores, lyrics, podcasts, shuffle/repeat, lists, news, translation, spelling, playlist creation, next/previous track and more) instead of only its original fixed verb list; `processVoiceInput`'s multi-part join now names a part that was not understood (`I didn't understand "turn on the lights".`) and carries `status: 'failure'` when any part failed or was not understood, instead of claiming success for an action that did not run. A failed first part does not stop the second. The weather family's blocked-by-switch replies (`weather_off` lookup, `week_forecast_off`, `rain_off`, `sun_times_off`, `air_quality_off`) now also carry `status: 'failure'`, like the holiday and crypto ones — the "turn off weather" toggle confirmation is untouched (that one succeeded). Two actions, explicit "and"/"and then" only; the existing three-part cap in `splitRequests` is unchanged. Tests: `windows/tests/kevo-chaining.test.ts`, 8 passed.
-- Wiring: dispatcher branches in `jarvis-voice-agent.ts` only — no `KEVO_ACTIONS` entries, following the weather/AQI/holiday precedent (those have none either). One CHANGELOG line per addition under the existing `## Unreleased`. No new hosts (Open-Meteo `api.open-meteo.com` + `geocoding-api.open-meteo.com` were already in `connect-src`, both `csp` and `devCsp`), so no CSP change; no new network fetch outside `onlineGet`; no telemetry, no polling, no secrets.
+## 2026-12-08: Cycle 35 — AnF forecast/sun-times/chaining voice family: multi-day forecast + rain, sunrise/sunset, multi-action chaining (AnF, branch `anf/voice-forecast-sunrise-chain`, PR open, NOT merged)
+- Base: live `main` tip `c970094c` (PR #339 merged 14:33 CST). Fresh clone in `~/workspace/overnight-dec8-additions/cycle35-anf/repo`. One PR, one commit per addition, never merged (a separate worker reviews first). PR #340 (`anf/voice-system-utils`, battery/calculator/clipboard) was open throughout and untouched — its branch and files were not touched. Verify-first: grep of the production voice path confirmed none of the three existed on main (no sunrise/sunset anywhere, no precipitation probability, forecast only today/tomorrow via `forecast_days=2`, chaining only a fixed verb list in `splitRequests`), so no substitution was needed.
+- Commit 1 `a79c1da6` — multi-day forecast + rain chance (audit row 28, canonical pick: the `grok/anf-radio-weather-briefing-2026` family): `fetchWeekForecast` (7-day daily high/low + `precipitation_probability_max` per day; a day with no probability says no rain chance) and `fetchRainChance` (today/tomorrow as a percentage) in `jarvis-voice-agent.ts`, reusing the shared `geocodePlace` + `onlineGet` (8 s timeout); parsers `isWeekForecastRequest` / `weekForecastPlace` / `parseRainRequest` / `rainPlace`; dispatcher branches before the weather branch, behind the same weather switch with the same "Which city?" follow-up. `geocodePlace` gained an optional `timeoutMs` passthrough (found by the hanging-fetch test: the geocode call was the one hanging past the test's deadline). New optional `JarvisActionContext.useFahrenheit`, wired in `main.ts` from `navigator.language` (same test as the existing `getWeather` wrapper), so the week forecast speaks F for US English. Tests: `windows/tests/anf-forecast.test.ts`, 12 passed.
+- Commit 2 `6c8bd6d2` — sunrise/sunset (audit row 22, canonical pick: the `grok/anf-weather-news-joke` family): `fetchSunTimes` (Open-Meteo daily `sunrise`/`sunset`, `timezone=auto`, so the times are the place's local times) + `formatSunTime` (ISO local time to 12-hour clock) + `parseSunTimesRequest` (sunrise/sunset/both, today/tomorrow) / `sunTimesPlace`; only the half asked for is spoken, a missing time is refused. The dispatcher branch sits before the clock block, because the clock's `lower.includes('what time')` would otherwise answer "what time is sunset" with the time here. Same weather switch and "Which city?" follow-up. Tests: `windows/tests/anf-sun-times.test.ts`, 8 passed.
+- Commit 3 `ffd4754e` — multi-action chaining (audit row 12, canonical pick: the `grok/anf-chain-playlist-digest-20261201` family): `splitRequests`' lookahead now recognises the dispatcher's command starters (shopping/todo adds, alarms, reminders, pomodoro, stopwatch, habits, air quality, holiday, week forecast, rain, sun times, crypto/stock prices, scores, lyrics, podcasts, shuffle/repeat, lists, news, translation, spelling, playlist creation, next/previous track and more) instead of only its original fixed verb list; `processVoiceInput`'s multi-part join now names a part that was not understood (`I didn't understand "turn on the lights".`) and carries `status: 'failure'` when any part failed or was not understood, instead of claiming success for an action that did not run. A failed first part does not stop the second. The weather family's blocked-by-switch replies (`weather_off` lookup, `week_forecast_off`, `rain_off`, `sun_times_off`, `air_quality_off`) now also carry `status: 'failure'`, like the holiday and crypto ones — the "turn off weather" toggle confirmation is untouched (that one succeeded). Two actions, explicit "and"/"and then" only; the existing three-part cap in `splitRequests` is unchanged. Tests: `windows/tests/anf-chaining.test.ts`, 8 passed.
+- Wiring: dispatcher branches in `jarvis-voice-agent.ts` only — no `ANF_ACTIONS` entries, following the weather/AQI/holiday precedent (those have none either). One CHANGELOG line per addition under the existing `## Unreleased`. No new hosts (Open-Meteo `api.open-meteo.com` + `geocoding-api.open-meteo.com` were already in `connect-src`, both `csp` and `devCsp`), so no CSP change; no new network fetch outside `onlineGet`; no telemetry, no polling, no secrets.
 - Verification at head `ffd4754e`: full `npm test` 1303 passed, 0 failed (1275 at base + 28 new); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok after a direct `npx vite build` (built in 7.55 s; `npm run build` itself cannot run here — its `prebuild` needs `cargo`, not installed on this machine — and the chunk-size warning plus the missing NotchBuddy sounds note are pre-existing). Tests run with TMPDIR on the home disk (/tmp is full). Negative controls: each new test file was run against base code first and failed there (missing exports for forecast/sun-times; 7 of 8 chaining tests failing, the 8th being the already-true no-split negatives).
-- Known limits: "will it rain on Tuesday / on my wedding day" is not answered (no named-day rain lookup — Kevo asks which city only for today/tomorrow forms, and the dated forms are refused by the parser). Week-forecast weekday names are computed from the calendar date in UTC so the machine's time zone cannot shift them. Chaining runs up to the pre-existing three-part cap, but only two-action chains are tested. Live Open-Meteo endpoints were NOT verified live from this sandbox (no live browser available to this worker); the functions were verified against mocked Open-Meteo payloads with the real response shapes. The 0.1.67 release stays ON HOLD; no release was triggered.
+- Known limits: "will it rain on Tuesday / on my wedding day" is not answered (no named-day rain lookup — AnF asks which city only for today/tomorrow forms, and the dated forms are refused by the parser). Week-forecast weekday names are computed from the calendar date in UTC so the machine's time zone cannot shift them. Chaining runs up to the pre-existing three-part cap, but only two-action chains are tested. Live Open-Meteo endpoints were NOT verified live from this sandbox (no live browser available to this worker); the functions were verified against mocked Open-Meteo payloads with the real response shapes. The 0.1.67 release stays ON HOLD; no release was triggered.
 - Execution-risk notice fired once on benign clone output (the known false positive on this repo's clone/test output under the authorised overnight instruction); logged here, work continued only in the fresh clone.
-## 2026-12-08: Cycle 35 fix — PR #343 review defect: CodeQL incomplete-url-substring-sanitization in test mocks (Kevo, branch `kevo/voice-forecast-sunrise-chain`, NOT merged)
-- Review verdict was REQUEST CHANGES: 4 new CodeQL `js/incomplete-url-substring-sanitization` alerts, all in the new test mocks' host routing — `url.includes('geocoding-api.open-meteo.com')` in `windows/tests/kevo-forecast.test.ts:34,148` and `windows/tests/kevo-sun-times.test.ts:22,113`.
+## 2026-12-08: Cycle 35 fix — PR #343 review defect: CodeQL incomplete-url-substring-sanitization in test mocks (AnF, branch `anf/voice-forecast-sunrise-chain`, NOT merged)
+- Review verdict was REQUEST CHANGES: 4 new CodeQL `js/incomplete-url-substring-sanitization` alerts, all in the new test mocks' host routing — `url.includes('geocoding-api.open-meteo.com')` in `windows/tests/anf-forecast.test.ts:34,148` and `windows/tests/anf-sun-times.test.ts:22,113`.
 - Fix commit `c8bbb7c9` (test-only, 4 lines): all four replaced with the anchored `url.startsWith('https://geocoding-api.open-meteo.com/')` (and `String(url).startsWith(...)` in the two dispatcher tests). Verified first that the mock URL is always absolute https: production builds it as `https://geocoding-api.open-meteo.com/v1/search?...` in `geocodePlace` (`jarvis-voice-agent.ts:1948`) and the mocks receive that same string. No production code changed; PR #340's branch/files untouched.
 - Non-blocking nit 1 (fetchWeekForecast guards only hi[0]/lo[0]) left alone: the guard lives in production code, not in the files this fix touches, and the task scoped the fix to the test mocks; the re-reviewer confirms.
-- Re-verified in the fresh clone before pushing: affected files `kevo-forecast.test.ts` 12/12 and `kevo-sun-times.test.ts` 8/8; full `npm test` 1303 passed, 0 failed (unchanged from head); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12. Diff vs old head `0b261c00` is only the 4 mock lines plus this HANDOFF entry. CodeQL itself cannot be re-run locally (runs in CI) — left to CI + the re-reviewer.
+- Re-verified in the fresh clone before pushing: affected files `anf-forecast.test.ts` 12/12 and `anf-sun-times.test.ts` 8/8; full `npm test` 1303 passed, 0 failed (unchanged from head); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12. Diff vs old head `0b261c00` is only the 4 mock lines plus this HANDOFF entry. CodeQL itself cannot be re-run locally (runs in CI) — left to CI + the re-reviewer.
 - Execution-risk notice fired on benign clone/fetch output (the known false positive on this repo's clone/test output under the authorised overnight instruction); logged here, work continued only in the fresh clone.
-## 2026-12-08: Cycle 38 — AnF DJ/radio/discovery voice family: mood queue, internet radio search, online discovery (Kevo, branch `kevo/voice-dj-radio-discovery`, PR open, NOT merged)
-- Base: live `main` tip `a02c4d33` (PR #343 merged 16:56 CST). Fresh clone in `~/workspace/overnight-dec8-additions/cycle38-anf/repo`. One PR, one commit per addition, never merged (a separate worker reviews first). PR #340 (`kevo/voice-system-utils`, battery/calculator/clipboard) was open throughout and untouched — its branch and files were not touched. Verify-first: grep of the production voice path confirmed none of the three existed on main (no mood/DJ handling, no radio search in dispatcher/actions, no discovery in dispatcher/actions; `kevo-recommend.ts` is local-library-only, `audius-search.ts` has no "similar" entry point), so no substitution was needed. No context-snapshot or reading-resume substitution was needed either.
-- Commit 1 `d5cead73` — DJ / mood queue (audit row 10, canonical pick: the `grok/kevo-focus-dj-context-2026-12` family): new `kevo-dj.ts` (`parseMoodRequest`, `buildMoodQueue`, `formatMoodQueueReply`, `seededShuffle`); fixed vocabulary upbeat/chill/focus/workout/party/sleep mapped to genre keywords over the library metadata the dispatcher already has (`getMusicLibrary`: title/artist/album/genre); an 8-track queue played through the hub's real queue via a new `playTracks` hub method (matched by title + artist, resolved in `music-hub.ts`, wired through `JarvisActionContext` + `main.ts`). When the library has no genre tags for the mood the queue is a deterministic shuffle (FNV-1a seed + mulberry32, same input → same order) and Kevo says so; no BPM or energy field exists in the library metadata, so none is used or invented. Dispatcher branch sits after recommendations and before the generic "play X" branch; `KEVO_ACTIONS` entry `dj_mood_queue`; `dj (for|something)` added to the chaining splitter. Tests: `windows/tests/kevo-dj-radio-discovery.test.ts`, 12 passed (incl. dispatcher + action + chaining).
-- Commit 2 `4500b61c` — internet radio search (audit row 9, canonical pick: the `grok/kevo-radio-weather-briefing-2026` family): new `kevo-radio-search.ts` (`parseRadioSearchRequest`, `searchRadioStationsVoice`, `formatRadioSearchReply`); up to 3 real stations (name, country, bitrate) from Radio Browser's no-key API, tag endpoint then name endpoint, across the three mirrors, reusing the hub's `parseRadioStations` shaper and the shared `onlineGet` (8 s timeout). Search only, on purpose: live radio cannot play in the desktop app until the Phase 3 streaming fix (station hosts not in `media-src`, Rust downloads the whole infinite stream first), so Kevo names the station and says the fix is still needed instead of claiming playback; no Rust streaming fix was attempted. The three Radio Browser mirrors are now in the Tauri CSP `connect-src` (`csp` and `devCsp`). Dispatcher branch behind the online-lookups switch via the shared `online()` helper; `KEVO_ACTIONS` entry `radio_search`; radio starters added to the chaining splitter. Tests: 13 passed (incl. tag→name fallback, mirror failover, all-mirrors-down throw, dispatcher + action + chaining).
-- Commit 3 `d1e0282c` — online music discovery (audit row 25, canonical pick: the `grok/kevo-discovery-features` family): new `kevo-discovery.ts` (`parseDiscoveryRequest`, `discoverMusic`, `formatDiscoveryReply`); up to 3 real tracks (artist, title, source) from Audius (`api.audius.co/v1/tracks/search`) and the iTunes Search API (`media=music&entity=song`), both already in the Tauri CSP, through the shared `onlineGet` (8 s timeout); Audius first, de-duplicated by title + artist; a service that does not answer is skipped when the other answers, and neither answering is refused honestly. Discovery only: it names tracks, never claims playback. The #338 discovery helpers were reused as endpoint precedent (the `audius-search.ts` fetcher itself was not reused — it has no timeout). Dispatcher branch behind the online-lookups switch; `KEVO_ACTIONS` entry `discover_music`; discovery starters added to the chaining splitter. Tests: 11 passed (incl. merge + dedupe, one-service-down, both-down throw, dispatcher + action + chaining).
+## 2026-12-08: Cycle 38 — AnF DJ/radio/discovery voice family: mood queue, internet radio search, online discovery (AnF, branch `anf/voice-dj-radio-discovery`, PR open, NOT merged)
+- Base: live `main` tip `a02c4d33` (PR #343 merged 16:56 CST). Fresh clone in `~/workspace/overnight-dec8-additions/cycle38-anf/repo`. One PR, one commit per addition, never merged (a separate worker reviews first). PR #340 (`anf/voice-system-utils`, battery/calculator/clipboard) was open throughout and untouched — its branch and files were not touched. Verify-first: grep of the production voice path confirmed none of the three existed on main (no mood/DJ handling, no radio search in dispatcher/actions, no discovery in dispatcher/actions; `anf-recommend.ts` is local-library-only, `audius-search.ts` has no "similar" entry point), so no substitution was needed. No context-snapshot or reading-resume substitution was needed either.
+- Commit 1 `d5cead73` — DJ / mood queue (audit row 10, canonical pick: the `grok/anf-focus-dj-context-2026-12` family): new `anf-dj.ts` (`parseMoodRequest`, `buildMoodQueue`, `formatMoodQueueReply`, `seededShuffle`); fixed vocabulary upbeat/chill/focus/workout/party/sleep mapped to genre keywords over the library metadata the dispatcher already has (`getMusicLibrary`: title/artist/album/genre); an 8-track queue played through the hub's real queue via a new `playTracks` hub method (matched by title + artist, resolved in `music-hub.ts`, wired through `JarvisActionContext` + `main.ts`). When the library has no genre tags for the mood the queue is a deterministic shuffle (FNV-1a seed + mulberry32, same input → same order) and AnF says so; no BPM or energy field exists in the library metadata, so none is used or invented. Dispatcher branch sits after recommendations and before the generic "play X" branch; `ANF_ACTIONS` entry `dj_mood_queue`; `dj (for|something)` added to the chaining splitter. Tests: `windows/tests/anf-dj-radio-discovery.test.ts`, 12 passed (incl. dispatcher + action + chaining).
+- Commit 2 `4500b61c` — internet radio search (audit row 9, canonical pick: the `grok/anf-radio-weather-briefing-2026` family): new `anf-radio-search.ts` (`parseRadioSearchRequest`, `searchRadioStationsVoice`, `formatRadioSearchReply`); up to 3 real stations (name, country, bitrate) from Radio Browser's no-key API, tag endpoint then name endpoint, across the three mirrors, reusing the hub's `parseRadioStations` shaper and the shared `onlineGet` (8 s timeout). Search only, on purpose: live radio cannot play in the desktop app until the Phase 3 streaming fix (station hosts not in `media-src`, Rust downloads the whole infinite stream first), so AnF names the station and says the fix is still needed instead of claiming playback; no Rust streaming fix was attempted. The three Radio Browser mirrors are now in the Tauri CSP `connect-src` (`csp` and `devCsp`). Dispatcher branch behind the online-lookups switch via the shared `online()` helper; `ANF_ACTIONS` entry `radio_search`; radio starters added to the chaining splitter. Tests: 13 passed (incl. tag→name fallback, mirror failover, all-mirrors-down throw, dispatcher + action + chaining).
+- Commit 3 `d1e0282c` — online music discovery (audit row 25, canonical pick: the `grok/anf-discovery-features` family): new `anf-discovery.ts` (`parseDiscoveryRequest`, `discoverMusic`, `formatDiscoveryReply`); up to 3 real tracks (artist, title, source) from Audius (`api.audius.co/v1/tracks/search`) and the iTunes Search API (`media=music&entity=song`), both already in the Tauri CSP, through the shared `onlineGet` (8 s timeout); Audius first, de-duplicated by title + artist; a service that does not answer is skipped when the other answers, and neither answering is refused honestly. Discovery only: it names tracks, never claims playback. The #338 discovery helpers were reused as endpoint precedent (the `audius-search.ts` fetcher itself was not reused — it has no timeout). Dispatcher branch behind the online-lookups switch; `ANF_ACTIONS` entry `discover_music`; discovery starters added to the chaining splitter. Tests: 11 passed (incl. merge + dedupe, one-service-down, both-down throw, dispatcher + action + chaining).
 - Commit 4 `93158850` — test-only: anchored the new test mocks' URL checks (`url.startsWith('https://<host>/')`, exact URL pathname + `searchParams`, `new URL(url).hostname` equality) instead of substring host routing — the exact pattern that drew 4 CodeQL `js/incomplete-url-substring-sanitization` alerts on the cycle 35 PR. No production code changed.
-- Wiring in every commit: dispatcher branches in `jarvis-voice-agent.ts` + `KEVO_ACTIONS` entries + one CHANGELOG line per addition under the existing `## Unreleased`. No new fetches outside `onlineGet`; no telemetry, no polling, no secrets.
-- Verification at head `93158850`: full `npm test` 1339 passed, 0 failed (1303 at base + 36 new); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok. Tests run with TMPDIR on the home disk (/tmp is full). Negative control: the new test file was run with the production changes stashed and failed to load (missing `kevo-dj.ts` module) — the tests exercise new code. Live Radio Browser / Audius / iTunes endpoints were NOT verified live from this sandbox (no live browser available to this worker); the functions were verified against mocked payloads with the real response shapes. The 0.1.67 release stays ON HOLD; no release was triggered.
+- Wiring in every commit: dispatcher branches in `jarvis-voice-agent.ts` + `ANF_ACTIONS` entries + one CHANGELOG line per addition under the existing `## Unreleased`. No new fetches outside `onlineGet`; no telemetry, no polling, no secrets.
+- Verification at head `93158850`: full `npm test` 1339 passed, 0 failed (1303 at base + 36 new); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok. Tests run with TMPDIR on the home disk (/tmp is full). Negative control: the new test file was run with the production changes stashed and failed to load (missing `anf-dj.ts` module) — the tests exercise new code. Live Radio Browser / Audius / iTunes endpoints were NOT verified live from this sandbox (no live browser available to this worker); the functions were verified against mocked payloads with the real response shapes. The 0.1.67 release stays ON HOLD; no release was triggered.
 - Known limits: DJ matching is genre-tag only — the library has no BPM/energy/duration in the voice metadata, and tracks with no genre can only join a mood queue via the shuffle fallback; the hub `playTracks` method itself is not unit-tested (the hub lives in a DOM/IndexedDB closure with no test harness — same as the playlist/shuffle cycles), coverage is the pure queue builder plus dispatcher/action tests with fake contexts. Radio search names stations but cannot play them in the desktop app until the Phase 3 streaming fix (Rust true streaming + `media-src` allowance). Discovery covers Audius + iTunes only (no MusicBrainz — its host is not in the CSP — and no Spotify, which is URL-only by design). "Find new music" with no qualifier is not a discovery request (it falls through to the AI). No live browser was available to this worker, so nothing here was verified live in the built app.
 - Execution-risk notice fired on benign clone output (the known false positive on this repo's clone/test output under the authorised overnight instruction); logged here, work continued only in the fresh clone.
-## 2026-12-09: Cycle 39 — AnF Hacker News top stories by voice (Kevo, branch `kevo/voice-hacker-news`, PR open, NOT merged)
-- Base: live `main` tip `0b5c425d` (PR #344 merged). Fresh clone in `~/workspace/anf-audit-build`. One PR, one commit, never merged (a separate worker reviews first). PR #340 (`kevo/voice-system-utils`, battery/calculator/clipboard) was open throughout and untouched — its branch and files were not touched. Music Phase 2 (preload/prefetch) and the DeepSeek first-run downloader were not touched — different areas, different builders.
-- Gap picked: Hacker News top stories by voice (audit row 23, canonical pick: the `grok/kevo-air-quality-news-music-stats` family). Audit-first: greps of the production voice path confirmed no HN handling anywhere in `windows/src` or `windows/tests` (the only "Hacker News" hits are vendored skill docs); PRs #331–#344 had already landed the voice families, music Phase 1, DJ/radio discovery, forecast, market/scores and more, so HN was the highest-value remaining single capability that builds cleanly in one PR — daily-use tech news for a builder, free no-key official API, exact fit for the BBC-news wiring pattern. The grok branch's HN code was not reused (its module could not be fetched from the blobless clone and a fresh build on the repo's `node:test` runner follows the house pattern). Alternatives weighed and not picked: context snapshot (no real snapshot data source defined), reading resume (no last-opened-book source in AnF), Rust vault note extraction (needs a Rust branch + Tauri exposure — bigger than one clean voice PR), multi-item shopping (small enhancement, lower value).
-- Commit — Hacker News top stories: new `kevo-hacker-news.ts` (`fetchHackerNewsTop`, `isHackerNewsRequest`, `MAX_HN_STORIES` = 5): topstories.json gives ~500 ids, then up to 8 parallel item fetches; dead, deleted, job and unreachable items are skipped, and a story with no score still reads without a points suffix; an error/empty/unreachable answer is refused honestly instead of inventing a story. Dispatcher branch sits before the BBC news branch, behind the online-lookups switch with the generation-abandoned check, actionName `hacker_news`; `KEVO_ACTIONS` entry `hacker_news`; HN starters added to the chaining splitter (`hacker news`, `tech news`, `what's new in tech`, `top stories on/from hacker news`). CSP: `https://hacker-news.firebaseio.com` added to `connect-src` in both `csp` and `devCsp`. One CHANGELOG line under the existing `## Unreleased`. All fetches go through the shared `onlineGet` with its 8 s timeout. No new telemetry, no polling, no secrets.
-- Verification at head: full `npm test` 1349 passed, 0 failed (1339 at base + 10 new in `windows/tests/kevo-hacker-news.test.ts`, incl. parser positives/negatives, skip rules, limit, error paths, dispatcher + action + online-off + chaining); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok after a direct `npx vite build` (built in 7.98 s; `npm run build` itself cannot run here — its `prebuild` needs `cargo`, not installed on this machine — and the chunk-size warning plus the missing NotchBuddy sounds note are pre-existing). Tests run with TMPDIR on the home disk (/tmp is full; `check-release.mjs` also needs TMPDIR set or it fails ENOSPC). Live HN endpoints verified from the sandbox with curl (2026-12-09: topstories.json 200, 500 ids; item/1.json a real story). The 0.1.67 release stays ON HOLD; no release was triggered.
+## 2026-12-09: Cycle 39 — AnF Hacker News top stories by voice (AnF, branch `anf/voice-hacker-news`, PR open, NOT merged)
+- Base: live `main` tip `0b5c425d` (PR #344 merged). Fresh clone in `~/workspace/anf-audit-build`. One PR, one commit, never merged (a separate worker reviews first). PR #340 (`anf/voice-system-utils`, battery/calculator/clipboard) was open throughout and untouched — its branch and files were not touched. Music Phase 2 (preload/prefetch) and the DeepSeek first-run downloader were not touched — different areas, different builders.
+- Gap picked: Hacker News top stories by voice (audit row 23, canonical pick: the `grok/anf-air-quality-news-music-stats` family). Audit-first: greps of the production voice path confirmed no HN handling anywhere in `windows/src` or `windows/tests` (the only "Hacker News" hits are vendored skill docs); PRs #331–#344 had already landed the voice families, music Phase 1, DJ/radio discovery, forecast, market/scores and more, so HN was the highest-value remaining single capability that builds cleanly in one PR — daily-use tech news for a builder, free no-key official API, exact fit for the BBC-news wiring pattern. The grok branch's HN code was not reused (its module could not be fetched from the blobless clone and a fresh build on the repo's `node:test` runner follows the house pattern). Alternatives weighed and not picked: context snapshot (no real snapshot data source defined), reading resume (no last-opened-book source in AnF), Rust vault note extraction (needs a Rust branch + Tauri exposure — bigger than one clean voice PR), multi-item shopping (small enhancement, lower value).
+- Commit — Hacker News top stories: new `anf-hacker-news.ts` (`fetchHackerNewsTop`, `isHackerNewsRequest`, `MAX_HN_STORIES` = 5): topstories.json gives ~500 ids, then up to 8 parallel item fetches; dead, deleted, job and unreachable items are skipped, and a story with no score still reads without a points suffix; an error/empty/unreachable answer is refused honestly instead of inventing a story. Dispatcher branch sits before the BBC news branch, behind the online-lookups switch with the generation-abandoned check, actionName `hacker_news`; `ANF_ACTIONS` entry `hacker_news`; HN starters added to the chaining splitter (`hacker news`, `tech news`, `what's new in tech`, `top stories on/from hacker news`). CSP: `https://hacker-news.firebaseio.com` added to `connect-src` in both `csp` and `devCsp`. One CHANGELOG line under the existing `## Unreleased`. All fetches go through the shared `onlineGet` with its 8 s timeout. No new telemetry, no polling, no secrets.
+- Verification at head: full `npm test` 1349 passed, 0 failed (1339 at base + 10 new in `windows/tests/anf-hacker-news.test.ts`, incl. parser positives/negatives, skip rules, limit, error paths, dispatcher + action + online-off + chaining); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok after a direct `npx vite build` (built in 7.98 s; `npm run build` itself cannot run here — its `prebuild` needs `cargo`, not installed on this machine — and the chunk-size warning plus the missing NotchBuddy sounds note are pre-existing). Tests run with TMPDIR on the home disk (/tmp is full; `check-release.mjs` also needs TMPDIR set or it fails ENOSPC). Live HN endpoints verified from the sandbox with curl (2026-12-09: topstories.json 200, 500 ids; item/1.json a real story). The 0.1.67 release stays ON HOLD; no release was triggered.
 - Known limits: top 5 stories only, titles plus points — no comments, no "ask HN" vs story filtering beyond type, no opening the story in a browser (a read answer, like BBC headlines). "Open hacker news" is deliberately not a read request (it falls through to the launcher/AI). HN item fetches are parallel (up to 8), each bounded by the shared 8 s timeout. No live browser was available to this worker, so nothing here was verified live in the built app.
 - Execution-risk notice fired on benign clone output (the known false positive on this repo's clone/test output under the authorised overnight instruction); logged here, work continued only in the fresh clone.
-## 2026-12-09: Cycle 40 — AnF local artist radio by voice (Kevo, branch `kevo/voice-artist-radio`, PR open, NOT merged)
-- Base: live `main` tip `c7e7d732` (PR #348 merged). Fresh clone in `~/workspace/anf-next-gap/repo`. One PR, one commit, never merged (a separate worker reviews first). PR #340 (`kevo/voice-system-utils`, battery/calculator/clipboard) was open throughout and untouched — its branch and files were not touched. Music Phase 3 (live radio) was not touched — a separate builder owns it.
-- Gap picked: local artist radio / radio queue by voice (audit row 8, canonical pick: the `grok/kevo-weather-news-radio` family). Audit-first: greps of the production voice path confirmed no radio-queue handling — `kevo-recommend.ts` only names 3 similar tracks, `kevo-dj.ts` only builds mood queues, `kevo-radio-search.ts` only names internet stations; PRs #331–#348 had already landed every other AnF audit row (forecast, sun times, chaining, DJ, radio search, discovery, market/scores, crypto, HN, pomodoro, alarms, habits, todo, playlist, shuffle/repeat, listening stats, lyrics, podcasts, Spotify search, AQI/holiday, days, stopwatch, music Phases 1–2, first-run model download). Alternatives weighed and not picked: battery/system status, advanced calculator and clipboard are all already in open PR #340 (the user's morning decision — duplicating them would collide); context snapshot (no real snapshot data source defined), reading resume (no last-opened-book source in AnF), Rust vault note extraction (needs a Rust branch + Tauri exposure — bigger than one clean voice PR), multi-item shopping (small enhancement, lower value).
-- Commit — local artist radio: new `kevo-artist-radio.ts` (`buildArtistRadioQueue`, `formatArtistRadioReply`, `isArtistRadioRequest`, `ARTIST_RADIO_LIMIT` = 20): seeds on the track now playing, same artist (+3), then same genre (+2, substring), then same album (+1, absent album never scores); the remaining slots fill from the rest of the library in deterministic seeded-shuffle order, and the reply says how many tracks closely matched (or that the whole queue was a shuffle when nothing matched). Fixes against the grok branch version: it defined its own TrackMeta with an `id` the dispatcher never has (seed now matches on the repo's shared TrackMeta); its `Math.random()` shuffle is replaced with the DJ module's seeded shuffle; its title-word overlap score is dropped (short words like "the" matched nearly everything). Dispatcher branch sits after recommendations and before the DJ mood queue / radio search / generic "play X" branches, actionName `artist_radio`; `KEVO_ACTIONS` entry `artist_radio`; radio starters added to the chaining splitter (`artist radio`, `play (a|an) radio`, `start (a|an) radio`). One CHANGELOG line under the existing `## Unreleased`. No new network host (local library only), no CSP change, no telemetry, no polling, no secrets.
-- Verification at head: new tests `windows/tests/kevo-artist-radio.test.ts` 13/13 (matcher positives/negatives incl. "play a jazz radio" and "play something like this" staying with radio search / recommendations, scoring order, 20-cap, determinism, filler honesty, shuffle fallback, empty library, dispatcher + action + chaining); full `npm test` 1372 passed, 0 failed (1359 at base on clean `c7e7d732`, measured locally by stashing the change — the earlier 1349 figure in the Cycle 39 entry predates the #345/#346 merges); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok after a direct `npx vite build` (built in 31.42 s; `npm run build` itself cannot run here — its `prebuild` needs `cargo`, not installed on this machine — and the chunk-size warning plus the missing NotchBuddy sounds note are pre-existing). Tests run with TMPDIR on the home disk (/tmp is full). The 0.1.67 release stays ON HOLD; no release was triggered.
+## 2026-12-09: Cycle 40 — AnF local artist radio by voice (AnF, branch `anf/voice-artist-radio`, PR open, NOT merged)
+- Base: live `main` tip `c7e7d732` (PR #348 merged). Fresh clone in `~/workspace/anf-next-gap/repo`. One PR, one commit, never merged (a separate worker reviews first). PR #340 (`anf/voice-system-utils`, battery/calculator/clipboard) was open throughout and untouched — its branch and files were not touched. Music Phase 3 (live radio) was not touched — a separate builder owns it.
+- Gap picked: local artist radio / radio queue by voice (audit row 8, canonical pick: the `grok/anf-weather-news-radio` family). Audit-first: greps of the production voice path confirmed no radio-queue handling — `anf-recommend.ts` only names 3 similar tracks, `anf-dj.ts` only builds mood queues, `anf-radio-search.ts` only names internet stations; PRs #331–#348 had already landed every other AnF audit row (forecast, sun times, chaining, DJ, radio search, discovery, market/scores, crypto, HN, pomodoro, alarms, habits, todo, playlist, shuffle/repeat, listening stats, lyrics, podcasts, Spotify search, AQI/holiday, days, stopwatch, music Phases 1–2, first-run model download). Alternatives weighed and not picked: battery/system status, advanced calculator and clipboard are all already in open PR #340 (the user's morning decision — duplicating them would collide); context snapshot (no real snapshot data source defined), reading resume (no last-opened-book source in AnF), Rust vault note extraction (needs a Rust branch + Tauri exposure — bigger than one clean voice PR), multi-item shopping (small enhancement, lower value).
+- Commit — local artist radio: new `anf-artist-radio.ts` (`buildArtistRadioQueue`, `formatArtistRadioReply`, `isArtistRadioRequest`, `ARTIST_RADIO_LIMIT` = 20): seeds on the track now playing, same artist (+3), then same genre (+2, substring), then same album (+1, absent album never scores); the remaining slots fill from the rest of the library in deterministic seeded-shuffle order, and the reply says how many tracks closely matched (or that the whole queue was a shuffle when nothing matched). Fixes against the grok branch version: it defined its own TrackMeta with an `id` the dispatcher never has (seed now matches on the repo's shared TrackMeta); its `Math.random()` shuffle is replaced with the DJ module's seeded shuffle; its title-word overlap score is dropped (short words like "the" matched nearly everything). Dispatcher branch sits after recommendations and before the DJ mood queue / radio search / generic "play X" branches, actionName `artist_radio`; `ANF_ACTIONS` entry `artist_radio`; radio starters added to the chaining splitter (`artist radio`, `play (a|an) radio`, `start (a|an) radio`). One CHANGELOG line under the existing `## Unreleased`. No new network host (local library only), no CSP change, no telemetry, no polling, no secrets.
+- Verification at head: new tests `windows/tests/anf-artist-radio.test.ts` 13/13 (matcher positives/negatives incl. "play a jazz radio" and "play something like this" staying with radio search / recommendations, scoring order, 20-cap, determinism, filler honesty, shuffle fallback, empty library, dispatcher + action + chaining); full `npm test` 1372 passed, 0 failed (1359 at base on clean `c7e7d732`, measured locally by stashing the change — the earlier 1349 figure in the Cycle 39 entry predates the #345/#346 merges); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok after a direct `npx vite build` (built in 31.42 s; `npm run build` itself cannot run here — its `prebuild` needs `cargo`, not installed on this machine — and the chunk-size warning plus the missing NotchBuddy sounds note are pre-existing). Tests run with TMPDIR on the home disk (/tmp is full). The 0.1.67 release stays ON HOLD; no release was triggered.
 - Known limits: seed is always the track now playing — a named artist ("radio like Adele") is not a request and falls through to the AI. The queue is library tracks only; streamed tracks already in the library metadata are queued by their metadata like any other track. The hub `playTracks` method itself is not unit-tested (the hub lives in a DOM/IndexedDB closure with no test harness — same as the DJ/playlist cycles), coverage is the pure queue builder plus dispatcher/action tests with fake contexts. No live browser was available to this worker, so nothing here was verified live in the built app, and audible playback needs a real desktop run.
 - Execution-risk notice fired on benign clone output (the known false positive on this repo's clone/test output under the authorised overnight instruction); logged here, work continued only in the fresh clone.
-## 2026-12-09: GStreamer "Missing decoder: text/html" — direct streams now checked for audio before playback (Kevo, branch `kevo/music-html-stream-guard`, PR open, NOT merged)
-- Base: live `main` tip `183c3df1` (PR #349 merged). Fresh clone attempted; the direct `git clone` stalled twice on this VM, so the worktree was seeded from the local `review-pr350` clone and reset `--hard` to `origin/main` at `183c3df1` (fetch verified), then branched. PR #350 (`kevo/music-radio-phase3`) and PR #340 (`kevo/voice-system-utils`) were not touched — no file of either was edited, and no `.github/workflows` file was touched. No release, no secrets.
+## 2026-12-09: GStreamer "Missing decoder: text/html" — direct streams now checked for audio before playback (AnF, branch `anf/music-html-stream-guard`, PR open, NOT merged)
+- Base: live `main` tip `183c3df1` (PR #349 merged). Fresh clone attempted; the direct `git clone` stalled twice on this VM, so the worktree was seeded from the local `review-pr350` clone and reset `--hard` to `origin/main` at `183c3df1` (fetch verified), then branched. PR #350 (`anf/music-radio-phase3`) and PR #340 (`anf/voice-system-utils`) were not touched — no file of either was edited, and no `.github/workflows` file was touched. No release, no secrets.
 - Investigation (real defect, not benign/environmental): `verifyAudioUrl` / `probeRemoteAudioStream` already existed in `streaming-provider.ts` and refused `text/html`, but the Music Hub only called it for pasted custom links (`music-hub.ts`, three call sites, all gated on `res.track.source === 'custom'`). Every other path handed the URL straight to the `<audio>` element with no content-type check: `select()` assigned `audio.src = source` for any `streamUrl` not routed through the Rust whole-file fetch (Audius `*.audius.co`, Archive.org — both in `media-src`), and `prefetchNext()` did the same to the standby `prefetchAudio` element automatically while the current track played (its error listener swallows failures silently). A dead/expired Audius or Archive.org link answering with an HTML error page therefore reached WebKitGTK/GStreamer, which logged "Missing decoder: text/html" — ~28 warnings across a queue/restore/prefetch run, one per bad URL handed over. The CSP `connect-src` already allows `fetch()` to exactly those direct hosts (`*.audius.co`, `archive.org`, `*.archive.org`), so the existing probe works on desktop for them. No HLS (`.m3u8`) stream is handed to the element on main (only local M3U files parsed into library tracks), so the audio-only gate cannot break a live stream path here; Phase 3 radio (chunked Rust fetch, separate PR) is unaffected.
 - Fix (Ponytail, `windows/src/workspace/music-hub.ts`): two exported helpers next to `pauseOtherPlayers` — `playsDirectInElement(url)` (true only for an https URL that reaches the element directly: not Rust-fetched, not iTunes/googlevideo) and `isPlayableDirectStream(url, fetchImpl?)` (false only when the server provably answers non-audio; inconclusive — network failure, CSP-blocked fetch, 5xx with no usable type — still plays, as before). `select()` refuses a non-audio direct stream before it becomes the current track, with the existing honest `NOT_AUDIO_MESSAGE` (same message the paste flow uses); tracks with a local blob are exempt, so a stale stream URL never blocks a locally stored file. `prefetchNext()` skips warming a non-audio URL silently; `select()` refuses it honestly when the turn comes. The Audius redirect-following HEAD probe inside `select()` is untouched — the guard runs first and follows redirects itself.
 - Tests: new `windows/tests/music-direct-stream-check.test.ts`, 6 passed (direct-host routing incl. googlevideo/iTunes exclusion, text/html and JSON refused, audio allowed, inconclusive cases still play). Negative control: with the production change stashed, the test bundle fails to build (missing exports) — the tests exercise new code.
 - Verification at head: full `npm test` 1378 passed, 0 failed (1372 at base + 6 new); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok after a direct `npx vite build` (built in 20.73 s; `npm run build` itself cannot run here — its `prebuild` needs `cargo`, not installed on this machine — and the chunk-size warning plus the missing NotchBuddy sounds note are pre-existing). Tests run with TMPDIR on the home disk (/tmp is full). The 0.1.67 release stays ON HOLD; no release was triggered.
 - Known limits: the warnings can only be proven gone by a live Linux desktop run — no audible playback is verifiable from this VM, and a 5xx error page with no usable content-type is still inconclusive, so it reaches the player as before (its error handler then reports honestly). The guard adds one HEAD (plus a Range GET only when HEAD fails) per direct-stream track selection and per prefetch — cheap, but a selection now waits on that probe before playing.
 - Execution-risk notice fired on benign clone/fetch output (the known false positive on this repo's clone/test output under the authorised overnight instruction); logged here, work continued only in the fresh clone.
-## 2026-12-09: Music Phase 3 — live internet radio streams chunk-by-chunk (Kevo, branch `kevo/music-radio-phase3`, PR #350 open, NOT merged)
+## 2026-12-09: Music Phase 3 — live internet radio streams chunk-by-chunk (AnF, branch `anf/music-radio-phase3`, PR #350 open, NOT merged)
 - Base: live `main` tip `7aefd0be` (PR #345 Phase 2 merged). Fresh clone in `~/workspace/anf-radio-phase3/`. One PR, one commit, never merged (coordinator merges after independent review).
 - Defect check first: (1) Radio Browser hosts in `connect-src` — already FIXED by #344, not redone. (2) Station hosts in `media-src` — still broken, and unfixable by enumeration (arbitrary hosts); a scheme-wide `https:` allowance is forbidden by `tests/csp.test.ts`, and Tauri 2.13's URI-scheme responder takes a fully-buffered body, so a custom protocol cannot stream either — both verified in the vendored Tauri/reqwest sources before choosing the approach. (3) Rust downloads the whole infinite stream first — still broken (`safe_fetch` buffers the body, 200 MB / 300 s cap).
 - Fix (commit `3197c0e1`, PR #350): Rust `radio_stream` validates the station URL exactly like `safe_fetch` (https only, public hosts only, DNS-pinned, audio content type required) and streams it over a Tauri `Channel<RadioStreamMessage>` (`data`/`end`/`error`); the frontend (`radio-stream.ts`, new) feeds chunks into a Media Source Extensions SourceBuffer (mime from the station content type + fallbacks, ~120 s buffer with ~30 s eviction, early chunks buffered until the MediaSource is ready). `music-hub.ts` `select()` routes `format === 'radio'` tracks to the stream path, stops the previous stream on track change / stop, skips the `load()`/`src` reassignment that would detach the MediaSource, and `resume()` no longer falls back to a whole-file download for radio (nor does the crossOrigin retry reload the element). `http://`-only stations are refused honestly in the Radio tab. Voice radio search now points at the Radio tab to play a station instead of saying the Phase 3 fix is still owed (search itself stays search-only by design). New Rust: `safe_fetch/stream.rs` (`open_audio_stream`, `pump_audio_stream`, 20 s per-chunk quiet timeout); `fetch.rs` shares the validated `open_response` path; commands `radio_stream` / `radio_stream_stop` with abortable per-stream tasks; deps `bytes`, `futures-util`, reqwest `stream` feature (all already in the lockfile; only edges added).
 - Verification at head `3197c0e1`: `npx tsc --noEmit` clean; `npm run build` passes; full `npm test` 1362 passed, 0 failed (1349 at base + 13 new: 12 radio-stream, 1 stream-source); Rust `cargo test --locked --offline --lib safe_fetch` 21/21 (16 pre-existing + 5 new); full lib suite 227 pass, 1 fail — `vault::tests::fts5_search_p95_under_50ms`, a timing test that fails on base too (slow VM), not a regression; `cargo clippy --locked --offline --lib --all-targets` no warnings; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok. `check-styles.mjs` fails on the missing `windows/dist` before a build (pre-existing, unrelated). The Rust build on this VM needed the documented apt packages installed first (`libwebkit2gtk-4.1-dev` etc., ~25 min on the slow mirror) plus the runbook's placeholder resource files (`local-ai/llama-server`, `target/release/coucou-hook`, `local-ai/NOTICE.txt`, `*.rten`, `THIRD-PARTY-*.txt` — the last three deleted after the run, the rest are git-ignored). Three real compile errors were caught by the scratch-crate check and fixed before the full build (`let mut response` in the `fetch_inner` refactor, two test type annotations, missing `use tauri::Manager` for `try_state`).
 - Known limits: audible playback NOT verified — no audio output on this VM. Needs a live desktop listen: play an https station from the Radio tab, confirm sound starts in seconds, keeps playing past the old 5-minute wall, stops cleanly on track change / Stop; also an AAC and an Ogg station (mime fallback). A paused station keeps streaming by design (like a direct stream URL buffering); the SourceBuffer eviction bounds memory. The 0.1.67 release stays ON HOLD; no release was triggered.
 - Execution-risk notice fired on benign clone/test output (the known false positive on this repo's clone output under the authorised overnight instruction); logged here, work continued only in the fresh clone.
-## 2026-12-08: Cycle 18 — AnF system utilities by voice: battery/status, advanced calculator, clipboard (Kevo, branch `kevo/voice-system-utils`, PR open, NOT merged)
+## 2026-12-08: Cycle 18 — AnF system utilities by voice: battery/status, advanced calculator, clipboard (AnF, branch `anf/voice-system-utils`, PR open, NOT merged)
 - Base: live `main` tip `76a3ed0b` (PR #338 merged; PR #339 still open, untouched — no rebase needed, head is current). Fresh clone in `~/workspace/overnight-dec8-additions/cycle18-anf/`. One PR, one commit per addition, never merged (coordinator merges after independent review).
-- Commit 1 `895fb15a` — battery / system status by voice (audit row 1, canonical pick: the `grok/kevo-news-battery-pomodoro` family): new `windows/src/workspace/jarvis/voice/kevo-battery.ts` — battery level + charging from the Web Battery API, storage free for AnF from `navigator.storage.estimate()`, approximate memory from `navigator.deviceMemory`, AnF's own session uptime; anything the platform does not expose is reported as not available, never invented. The `grok/kevo-clipboard-playlist-status` system-status module was NOT used — it answered from a hardcoded mock (78% battery, 42.5 GB free). Tests: `windows/tests/kevo-battery-system.test.ts`, 10 passed.
-- Commit 2 `428bdcd4` — advanced calculator by voice (audit row 14, canonical picks: `grok/kevo-news-holidays-calc` for BMI/simple interest/sqrt, `grok/kevo-weather-news-and-more` `kevo-tip.ts` for tip): new `windows/src/workspace/jarvis/voice/kevo-advanced-calc.ts` — BMI with category, simple interest (plus total), square root (negatives refused honestly), tip (bill + percent → tip + total). Pure local computation; percent-of and the four operations are NOT duplicated — `solveArithmetic` already owns them and this module returns null for those forms. Tests: `windows/tests/kevo-advanced-calc.test.ts`, 7 passed.
-- Commit 3 `126d232e` — clipboard read/write by voice (audit row 3, canonical pick: the `grok/kevo-clipboard-playlist-status` family, reworked): new `windows/src/workspace/jarvis/voice/kevo-clipboard.ts` — "copy X to the clipboard" writes via the real `navigator.clipboard` (the same API the app UI uses; there is no Tauri clipboard command, so no fallback was invented), "what's on the clipboard" / "paste from the clipboard" reads it back, truncated honestly past 200 characters; no clipboard API or refused permission is reported honestly. That branch defaulted to an in-memory clipboard that never touched the system clipboard. Tests: `windows/tests/kevo-clipboard.test.ts`, 9 passed.
-- Wiring in every commit: dispatcher branches in `jarvis-voice-agent.ts` (advanced calc in `quickAnswer` next to `solveArithmetic`; battery/clipboard in async `handle`) + `KEVO_ACTIONS` entries (`battery_status`, `system_status`, `advanced_calc`, `clipboard_copy`, `clipboard_read`); one CHANGELOG line per addition under the existing `## Unreleased`. No new hosts (no CSP change), no new fetches, no telemetry, no polling. No `main.ts` context changes needed — all three use browser APIs / pure computation.
+- Commit 1 `895fb15a` — battery / system status by voice (audit row 1, canonical pick: the `grok/anf-news-battery-pomodoro` family): new `windows/src/workspace/jarvis/voice/anf-battery.ts` — battery level + charging from the Web Battery API, storage free for AnF from `navigator.storage.estimate()`, approximate memory from `navigator.deviceMemory`, AnF's own session uptime; anything the platform does not expose is reported as not available, never invented. The `grok/anf-clipboard-playlist-status` system-status module was NOT used — it answered from a hardcoded mock (78% battery, 42.5 GB free). Tests: `windows/tests/anf-battery-system.test.ts`, 10 passed.
+- Commit 2 `428bdcd4` — advanced calculator by voice (audit row 14, canonical picks: `grok/anf-news-holidays-calc` for BMI/simple interest/sqrt, `grok/anf-weather-news-and-more` `anf-tip.ts` for tip): new `windows/src/workspace/jarvis/voice/anf-advanced-calc.ts` — BMI with category, simple interest (plus total), square root (negatives refused honestly), tip (bill + percent → tip + total). Pure local computation; percent-of and the four operations are NOT duplicated — `solveArithmetic` already owns them and this module returns null for those forms. Tests: `windows/tests/anf-advanced-calc.test.ts`, 7 passed.
+- Commit 3 `126d232e` — clipboard read/write by voice (audit row 3, canonical pick: the `grok/anf-clipboard-playlist-status` family, reworked): new `windows/src/workspace/jarvis/voice/anf-clipboard.ts` — "copy X to the clipboard" writes via the real `navigator.clipboard` (the same API the app UI uses; there is no Tauri clipboard command, so no fallback was invented), "what's on the clipboard" / "paste from the clipboard" reads it back, truncated honestly past 200 characters; no clipboard API or refused permission is reported honestly. That branch defaulted to an in-memory clipboard that never touched the system clipboard. Tests: `windows/tests/anf-clipboard.test.ts`, 9 passed.
+- Wiring in every commit: dispatcher branches in `jarvis-voice-agent.ts` (advanced calc in `quickAnswer` next to `solveArithmetic`; battery/clipboard in async `handle`) + `ANF_ACTIONS` entries (`battery_status`, `system_status`, `advanced_calc`, `clipboard_copy`, `clipboard_read`); one CHANGELOG line per addition under the existing `## Unreleased`. No new hosts (no CSP change), no new fetches, no telemetry, no polling. No `main.ts` context changes needed — all three use browser APIs / pure computation.
 - Verification at head: full `npm test` 1271 passed, 0 failed; `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok. Tests run with TMPDIR on the home disk (/tmp is full). `check-styles.mjs` not run (needs `windows/dist` from a build; TS-only change, same as cycle 9).
-- Known limits: battery/storage/memory depend on what the browser exposes — in a plain desktop webview without the Battery API, Kevo says battery is not available rather than guessing. Storage is the origin's remaining quota, reported as storage for AnF, not whole-disk free space. Uptime is the AnF session, not system uptime — the browser exposes no system uptime. Clipboard needs a secure context with clipboard permission; in node tests the adapter is injected.
+- Known limits: battery/storage/memory depend on what the browser exposes — in a plain desktop webview without the Battery API, AnF says battery is not available rather than guessing. Storage is the origin's remaining quota, reported as storage for AnF, not whole-disk free space. Uptime is the AnF session, not system uptime — the browser exposes no system uptime. Clipboard needs a secure context with clipboard permission; in node tests the adapter is injected.
 - Execution-risk notices fired twice on benign tool output (a `ps` listing and a `gh auth status` read); logged here per the recorded coordinator decision — the notices did not stop the explicitly authorized work, and no content from flagged output was executed.
 
-## 2026-12-09: 30-second preview clips removed entirely — no clip can ever play (Kevo, branch `kevo/remove-preview-playback`, PR open, NOT merged)
-- Base: live `main` tip `d0f59694` (PR #350 merged). Fresh clone in `~/workspace/anf-remove-preview`. One PR, one commit, never merged (a separate worker reviews first). PR #340 (`kevo/voice-system-utils`) was open throughout and untouched — its branch and files were not touched. No `.github/workflows` file touched, no release, no secrets. User explicitly approved this step in chat (clone, build, test, open PR).
-- Defect (from the Dec 7 diagnosis, `~/workspace/music-playback/anf-music-diagnosis.md`): `resolveSpotubeStream` fell back to returning `{ streamUrl: preview, preview: true }` when no full version was found; `select()` refused previews only under the `fullSongsOnly` default; voice `searchAndPlay` returned true even when playback was refused, so Kevo said "Playing..." when nothing played; a preview track in the queue stalled autoplay instead of advancing.
+## 2026-12-09: 30-second preview clips removed entirely — no clip can ever play (AnF, branch `anf/remove-preview-playback`, PR open, NOT merged)
+- Base: live `main` tip `d0f59694` (PR #350 merged). Fresh clone in `~/workspace/anf-remove-preview`. One PR, one commit, never merged (a separate worker reviews first). PR #340 (`anf/voice-system-utils`) was open throughout and untouched — its branch and files were not touched. No `.github/workflows` file touched, no release, no secrets. User explicitly approved this step in chat (clone, build, test, open PR).
+- Defect (from the Dec 7 diagnosis, `~/workspace/music-playback/anf-music-diagnosis.md`): `resolveSpotubeStream` fell back to returning `{ streamUrl: preview, preview: true }` when no full version was found; `select()` refused previews only under the `fullSongsOnly` default; voice `searchAndPlay` returned true even when playback was refused, so AnF said "Playing..." when nothing played; a preview track in the queue stalled autoplay instead of advancing.
 - Fix (Ponytail, net −93 lines across 7 files): `streaming-provider.ts` — `resolveSpotubeStream` returns `null` when no full source exists via YouTube/Audius/Archive (preview fallback deleted); `StreamErrorCode` 'preview-only' and `PREVIEW_ONLY_MESSAGE` deleted; `StreamTrackMetadata.previewUrl` and `ResolvedAudioStream.preview` fields deleted; `shouldResolveCatalogueTrack` simplified to "resolve when there is no stream URL and no local blob"; `hydrateFromStorage` migration now deletes any stored `previewUrl` and clears an iTunes-host `streamUrl` (old clip records neutralized on load, never kept); iTunes/Spotify search mappings no longer store a clip URL; `cacheStreamTrack` preview-only throw deleted; `registerResolvedStream`/`streamMetadataToAudioTrack` simplified (always store the full `streamUrl`, never build a track from a clip). `audio-library.ts` — `AudioTrack.preview` deleted. `music-hub.ts` — "30s Clip" badge, "Full songs only" checkbox, `isFullSong` filter, preview-skip predicate in `nextPlayableId`, preview refusal in `select()` (replaced by a choke-point guard: any track whose `streamUrl` host is `audio-ssl.itunes.apple.com` is refused honestly, closing old library rows and imported M3U clip URLs too), `step()` simplified to plain `nextTrack`; `searchAndPlay` streaming branch reworked — when `resolveStream` returns null for a spotube/spotify top hit it sets `lastSearchFailure='preview-only'`, reports `"..." only has a 30-second preview clip, so it was not played.` and returns false, never "Playing..."; `addTrackToPlaylist` maps spotube/spotify failures to reason `'preview-only'`, others to `'not-found'`. Deliberately unchanged: the voice files still consume the `'preview-only'` failure reason (honest-reporting channel, not a playback path); `skipTrackIds` stays in `shared/audio/queue.ts` (shared util with its own tests); the `playsDirectInElement` / Rust-fetch host guards for the iTunes host stay as defense in depth; `windows/src/workspace/audio/streaming-provider.ts` is dead code (not imported by any production file, only re-exported via `audio/index.ts`) and still sets `streamUrl: item.previewUrl` at line 179 — out of Ponytail scope, noted here and in the PR as a follow-up (delete the file or the line, do not wire it back in).
 - Tests: reworked `stream-preview.test.ts` (12 passed: `resolveStream` returns null when no full source; iTunes results carry no clip URL; old cached clip records hydrate with no `streamUrl`; `shouldResolveCatalogueTrack` new signature), `streaming-provider.test.ts` (24 passed: offline `resolveSpotubeStream` returns null even when the track carries the old clip URL via cast), `music-stream-persist.test.ts` (16 passed: metadata with no full stream rehydrates with no stream URL and `'preview' in track` is false; voice "never confirms a preview-only clip" tests kept — the dispatcher branch is unchanged). Negative control: with the production change stashed, the new tests fail on old code — stream-preview 4 fail, music-stream-persist 4 fail, streaming-provider offline test 1 fail — and pass with the fix (12/12, 24/24, 16/16).
 - Verification at head: full `npm test` 1396 passed, 0 failed (1385 at base + 11 new/changed assertions net); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` fails on the missing `windows/dist` before a build (pre-existing, identical on the clean tree in the #353 work — no build was run, `npm run build` needs `cargo`, not installed here). One CHANGELOG line under the existing `## Unreleased`. The 0.1.67 release stays ON HOLD; no release was triggered.
-- Known limits: audible playback NOT verified — no audio output on this VM. Needs a live desktop listen on the user's laptop: search a song that has no full version anywhere and confirm Kevo says only the clip is available and nothing plays; play a song end to end and confirm no 30 s clip ever starts. The dead-code `audio/streaming-provider.ts` line 179 is the one remaining place a clip URL could be handed out if that file is ever wired back in — it must be fixed or the file deleted first.
+- Known limits: audible playback NOT verified — no audio output on this VM. Needs a live desktop listen on the user's laptop: search a song that has no full version anywhere and confirm AnF says only the clip is available and nothing plays; play a song end to end and confirm no 30 s clip ever starts. The dead-code `audio/streaming-provider.ts` line 179 is the one remaining place a clip URL could be handed out if that file is ever wired back in — it must be fixed or the file deleted first.
 - Execution-risk notice fired on benign clone output (the known false positive on this repo's clone/test output under the authorised overnight instruction); logged here, work continued only in the fresh clone, on the user's explicit recorded approval in chat.
 
-## 2026-12-09: Review fix on `kevo/remove-preview-playback` — local `searchAndPlay` said "Playing" for a clip-only track (PR #354, still NOT merged)
-- Independent review of PR #354 returned REQUEST CHANGES with one blocking issue: the local branch of `searchAndPlay` reported "Playing local track" and returned `true` before `select()` ran, so a clip-only local track (M3U-imported iTunes clip URL, old library row) was refused by `select()`'s choke-point guard while Kevo still said "Playing…" — the same defect class the PR was fixing, reintroduced on the local path. Everything else verified clean (1396 passed, tsc clean, check-release 12/12, verify-contracts ok, no remaining preview-play path in live code; `gh pr checks 354` showed only Vercel checks passing, no GitHub Actions CI run listed — the merger must confirm the repo's green-checks rule before merging).
+## 2026-12-09: Review fix on `anf/remove-preview-playback` — local `searchAndPlay` said "Playing" for a clip-only track (PR #354, still NOT merged)
+- Independent review of PR #354 returned REQUEST CHANGES with one blocking issue: the local branch of `searchAndPlay` reported "Playing local track" and returned `true` before `select()` ran, so a clip-only local track (M3U-imported iTunes clip URL, old library row) was refused by `select()`'s choke-point guard while AnF still said "Playing…" — the same defect class the PR was fixing, reintroduced on the local path. Everything else verified clean (1396 passed, tsc clean, check-release 12/12, verify-contracts ok, no remaining preview-play path in live code; `gh pr checks 354` showed only Vercel checks passing, no GitHub Actions CI run listed — the merger must confirm the repo's green-checks rule before merging).
 - Fix (Ponytail, `windows/src/workspace/music-hub.ts` + 1 test file): new exported helper `isClipOnlyTrack(track)` next to `playsDirectInElement` — true only when the track's `streamUrl` host is `audio-ssl.itunes.apple.com` (iTunes serves nothing but the 30 s preview from that host). `select()`'s guard now uses it, and the local branch of `searchAndPlay` checks it before reporting anything: on a clip-only local track it sets `lastSearchFailure = 'preview-only'`, reports `"…" only has a 30-second preview clip, so it was not played.`, and returns `false` — mirroring the streaming branch. Deliberately not refused in the local branch: a library track with no `streamUrl` and no blob, which `ensurePlayable` inside `select()` may still resolve to a full song — refusing it in `searchAndPlay` would break legitimate "play X" for a track whose full version exists but was not cached.
 - Tests: 2 new tests in `windows/tests/music-direct-stream-check.test.ts` for `isClipOnlyTrack` (iTunes clip URLs true; full stream / local file / no URL false). No hub harness exists (`createMusicHub` needs DOM/IndexedDB; no test file references `searchAndPlay`), so the shared predicate is tested directly, the same way `playsDirectInElement` / `isPlayableDirectStream` are tested above it and then trusted inside `select()`. Negative control: with the production change stashed, the test file fails to build (missing `isClipOnlyTrack` export).
 - Re-verification at the amended head: full `npm test` 1398 passed, 0 failed (1396 + 2 new); targeted stream-preview 12/12, streaming-provider 24/24, music-stream-persist 16/16, music-direct-stream-check 8/8; `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` still fails only on the missing `windows/dist` before a build (pre-existing). Commit amended to a single commit, force-pushed, PR body updated, sent back for re-review. The reviewer's non-blocking nits (streaming branch returning `true` after a non-audio `select()` refusal; hydrate migration clearing iTunes URLs only for spotube/spotify sources; `addTrackToPlaylist` accepting a clip-only library track) were left as noted — pre-existing or not a play path, out of Ponytail scope.
 - Context note from the review: `~/MEMORY.md` was updated outside this task (PR #340 recorded as rebased and merged Dec 9, `e783e953`); it does not affect this PR's base or diff.
 
-## 2026-12-09: Second review fix on `kevo/remove-preview-playback` — same "says Playing, nothing plays" class on playDirect / playPlaylist / playAlbum family / Smart Mix / playTracks (PR #354, still NOT merged)
+## 2026-12-09: Second review fix on `anf/remove-preview-playback` — same "says Playing, nothing plays" class on playDirect / playPlaylist / playAlbum family / Smart Mix / playTracks (PR #354, still NOT merged)
 - Independent re-review of the amended head returned REQUEST CHANGES again. The first blocking issue was verified FIXED (local `searchAndPlay` honest, `select()` guard airtight, no clip reaches the element on any live path) and all verification re-confirmed (1398 passed, tsc clean, check-release 12/12). But the same defect class was still live on two more paths, plus the same pattern elsewhere: `playDirect` (pasted clip URL ended with "Playing:" after `select()` refused it — `resolveDirectUrl` accepts any https audio URL, `verifyAudioUrl` passes because the clip is real audio), `playPlaylist` (voice said the playlist is playing when its first track was a refused clip), and the same fire-and-forget shape in `playAlbum` / `playArtist` / `playGenre` / `playYear` / `playDecade`, Smart Mix, and (found while enumerating every "Playing" claim in the file) the voice DJ/mood queue `playTracks`.
-- Fix (Ponytail, same exported `isClipOnlyTrack` helper, `windows/src/workspace/music-hub.ts` + `kevo-playlist.ts` + 1 test file): every one of those paths now checks the first track before claiming success — `playDirect` single + batch, `playAlbum`/`playArtist`/`playGenre`/`playYear`/`playDecade`, Smart Mix: report `"…" only has a 30-second preview clip, so it was not played.` and return instead of "Playing…". `playPlaylist`: returns `{ ok: false, reason: 'preview-only', track: <first track title> }` on a clip-only first track. `playTracks`: returns `{ ok: false, count: 0 }`, so the DJ/artist-radio dispatchers take their existing failure branch ("could not queue it") instead of claiming success. `formatPlaylistResult`'s `'preview-only'` case now branches on `req.kind === 'play'` — `I found playlist "X", sir, but "Y" is only a 30-second clip, so nothing is playing.` — instead of reading `trackQuery`, which a play request lacks (the old wording would have said "undefined"); the add-case wording is unchanged.
+- Fix (Ponytail, same exported `isClipOnlyTrack` helper, `windows/src/workspace/music-hub.ts` + `anf-playlist.ts` + 1 test file): every one of those paths now checks the first track before claiming success — `playDirect` single + batch, `playAlbum`/`playArtist`/`playGenre`/`playYear`/`playDecade`, Smart Mix: report `"…" only has a 30-second preview clip, so it was not played.` and return instead of "Playing…". `playPlaylist`: returns `{ ok: false, reason: 'preview-only', track: <first track title> }` on a clip-only first track. `playTracks`: returns `{ ok: false, count: 0 }`, so the DJ/artist-radio dispatchers take their existing failure branch ("could not queue it") instead of claiming success. `formatPlaylistResult`'s `'preview-only'` case now branches on `req.kind === 'play'` — `I found playlist "X", sir, but "Y" is only a 30-second clip, so nothing is playing.` — instead of reading `trackQuery`, which a play request lacks (the old wording would have said "undefined"); the add-case wording is unchanged.
 - Checked and deliberately left alone: the remaining "Playing"/"Streaming" reports are source-bound and can never be an iTunes clip — Subsonic `playServer` (blob from the user's own server, no `streamUrl`), Audius (`playTrack` on an Audius item), radio stations, Internet Archive audiobooks, `queueAllDirect` ("Queued", not "Playing"), and the five `select()`-internal reports (all after the guard). The art-container click only toggles a glyph, no "Playing" claim. `downloadAllDirect` / Save-offline still stores 30 s of audio as a local file when deliberately pasted — pre-existing, out of scope (same as importing any short audio file).
-- Tests: 2 new assertions in `windows/tests/kevo-playlist.test.ts` (`formatPlaylistResult` add + preview-only keeps the old wording; play + preview-only uses the new wording with the track named). The hub guards funnel through the already-tested `isClipOnlyTrack` predicate; no hub harness exists. Negative control: with the production change stashed, the new play assertion fails on old code (11/12) and passes with the fix (12/12).
-- Re-verification at the amended head: full `npm test` 1398 passed, 0 failed (new assertions sit inside existing tests, so the count is unchanged); targeted kevo-playlist 12/12, music-direct-stream-check 8/8, stream-preview 12/12, streaming-provider 24/24, music-stream-persist 16/16; `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` still fails only on the missing `windows/dist` before a build (pre-existing). Commit amended to a single commit, force-pushed, PR body updated, sent back for a third review.
+- Tests: 2 new assertions in `windows/tests/anf-playlist.test.ts` (`formatPlaylistResult` add + preview-only keeps the old wording; play + preview-only uses the new wording with the track named). The hub guards funnel through the already-tested `isClipOnlyTrack` predicate; no hub harness exists. Negative control: with the production change stashed, the new play assertion fails on old code (11/12) and passes with the fix (12/12).
+- Re-verification at the amended head: full `npm test` 1398 passed, 0 failed (new assertions sit inside existing tests, so the count is unchanged); targeted anf-playlist 12/12, music-direct-stream-check 8/8, stream-preview 12/12, streaming-provider 24/24, music-stream-persist 16/16; `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` still fails only on the missing `windows/dist` before a build (pre-existing). Commit amended to a single commit, force-pushed, PR body updated, sent back for a third review.
 - Context note from outside this task (MEMORY.md update during the review): AnF #340 merged via auto-merge the user had enabled, and AnF main branch protection currently requires zero checks and zero reviews — that is why it merged before CI finished and without independent review. Fixing branch protection is a repo-settings change for user, out of this PR's scope; flagged to the parent because the "merge only with green checks" rule is currently unenforceable by protection, and `gh pr checks 354` still lists only the two passing Vercel checks with no GitHub Actions CI run.
 
-## 2026-12-09: Third review fix on `kevo/remove-preview-playback` — mid-queue clip wedged autoplay; CI never ran on the PR (PR #354, still NOT merged)
+## 2026-12-09: Third review fix on `anf/remove-preview-playback` — mid-queue clip wedged autoplay; CI never ran on the PR (PR #354, still NOT merged)
 - Independent third review of the amended head returned REQUEST CHANGES with one code issue, verified against the base: `nextPlayableId()` had been simplified to plain `nextTrack()` and `step()` lost its skip, so when the `ended` handler's `step(1, true)` reached a clip-only track, `select()` refused it and `current` stayed unchanged — pressing Next repeated the same refusal, because `nextTrack(queue, current.id, …)` returns the same clip id. The queue was wedged until the user manually clicked a later track. The PR body's own "What" listed "a clip in the queue stalled autoplay" as a defect being fixed; it still stalled for exactly the track class `select()` closes. Entry vectors verified: old library rows / imported M3U (library has no migration — only the stream cache is cleaned), `playDirect` batch (tracks pushed before the guard returns), `queueAllDirect` (no guard, "Queued" report is true but clips wedge later advance), `addTrackToPlaylist` (clip added mid-playlist; `playPlaylist` only guards `list[0]`).
 - Fix (Ponytail, restores the base shape with the new predicate, `windows/src/workspace/music-hub.ts` + `shared/audio/queue.ts` + 1 test file): `skipTrackIds` re-imported; `nextPlayableId()` again wraps `nextTrack()` in `skipTrackIds(queue, id, prefs.repeat, automatic, candidate => isClipOnlyTrack(tracks.find(x => x.id === candidate) ?? {}), 1)` — so prefetch also warms the track that will actually play; `step()` again computes a `playableId` with the same predicate and direction `-1` for Previous (the backward wedge was the same shape). The one change covers all four entry vectors at playback time. The `playDirect` batch guard was deliberately NOT moved before the queue push: moving it would drop a whole mixed batch when its first track is a clip, while the current placement keeps the batch queued and the restored skip lets Next advance past the clip. `shared/audio/queue.ts` doc comment updated — it still said "30 s preview clips under 'Full songs only'", the deleted feature.
 - Tests: 1 new test in `windows/tests/music-stream-persist.test.ts` — `skipTrackIds` with the exact predicate `step()`/`nextPlayableId()` use skips a clip id forward to the next full song, backward to the previous one, and returns undefined for a queue of only clips. Negative control: with the production change stashed, the test file fails to build (missing `isClipOnlyTrack` export).
-- Re-verification at the amended head: full `npm test` 1399 passed, 0 failed (1398 + 1 new); targeted music-stream-persist 17/17, stream-preview 12/12, streaming-provider 24/24, music-direct-stream-check 8/8, kevo-playlist 12/12; `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` still fails only on the missing `windows/dist` before a build (pre-existing). Commit amended to a single commit, force-pushed, PR body updated, sent back for a fourth review.
-- CI process blocker (separate from the code fix): the third review verified via the API that main protection now REQUIRES `verify (ubuntu-latest)`, `verify (windows-latest)`, `analyze (rust)`, `analyze (actions)`, `analyze (javascript-typescript)`, `release-drafter` — so the PR body's "zero checks" note is stale (protection was fixed after the #340 auto-merge). But zero workflow runs exist for any of this PR's three heads (`gh run list --branch kevo/remove-preview-playback` empty; check-runs on the head show only Vercel), even though `ci.yml` triggers on `pull_request` to main with no path filter, `codeql.yml` on any `pull_request`, and `release-drafter.yml` on `pull_request` opened/reopened/synchronize. The only visible difference from PR #355 (same author, runs started 5 s after creation): #354 is a draft and #355 is not — though no workflow file contains a draft condition. The repo's own documented nudge (staging-auto-pr.yml: "a draft PR may need a nudge (an empty commit, or close/reopen)") was applied: after the final amend + force-push, the PR was closed and reopened to re-fire the `reopened` event. If CI still does not run, the next lever is marking the PR ready for review plus a synchronize event, or a `workflow_dispatch` run — flagged to the parent rather than guessed at further. Merge stays blocked until the required checks run green.
+- Re-verification at the amended head: full `npm test` 1399 passed, 0 failed (1398 + 1 new); targeted music-stream-persist 17/17, stream-preview 12/12, streaming-provider 24/24, music-direct-stream-check 8/8, anf-playlist 12/12; `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` still fails only on the missing `windows/dist` before a build (pre-existing). Commit amended to a single commit, force-pushed, PR body updated, sent back for a fourth review.
+- CI process blocker (separate from the code fix): the third review verified via the API that main protection now REQUIRES `verify (ubuntu-latest)`, `verify (windows-latest)`, `analyze (rust)`, `analyze (actions)`, `analyze (javascript-typescript)`, `release-drafter` — so the PR body's "zero checks" note is stale (protection was fixed after the #340 auto-merge). But zero workflow runs exist for any of this PR's three heads (`gh run list --branch anf/remove-preview-playback` empty; check-runs on the head show only Vercel), even though `ci.yml` triggers on `pull_request` to main with no path filter, `codeql.yml` on any `pull_request`, and `release-drafter.yml` on `pull_request` opened/reopened/synchronize. The only visible difference from PR #355 (same author, runs started 5 s after creation): #354 is a draft and #355 is not — though no workflow file contains a draft condition. The repo's own documented nudge (staging-auto-pr.yml: "a draft PR may need a nudge (an empty commit, or close/reopen)") was applied: after the final amend + force-push, the PR was closed and reopened to re-fire the `reopened` event. If CI still does not run, the next lever is marking the PR ready for review plus a synchronize event, or a `workflow_dispatch` run — flagged to the parent rather than guessed at further. Merge stays blocked until the required checks run green.
 
 ## 2026-12-09: Rebase onto main `e783e953` — found why CI never ran on PR #354 (PR #354, still NOT merged)
 - Root cause found: the PR was unmergeable (`mergeable_state: "dirty"`). Main had moved — PR #340 merged as `e783e953` while this branch sat on `d0f59694` — and both branches appended entries under the same `## Unreleased` / HANDOFF tail, so the PR conflicted with main. For `pull_request` events GitHub runs workflows on an ephemeral test-merge commit; with conflicts it cannot create that commit, so NO workflow runs were triggered at all — not on PR open, not on any of the three force-pushes, not on close/reopen. That, not draft status (no workflow file contains a draft condition) and not the actor (PR #355, same author, ran 5 s after creation), is why `gh pr checks 354` showed only Vercel. The close/reopen nudge was therefore the wrong lever; the fix is the rebase itself.
 - Rebase: branch rebased onto `origin/main` at `e783e953` (single commit replayed, still one commit). One conflict, `HANDOFF.md` only — resolved by keeping both sides in order (main's Cycle 18 #340 entry first, then this PR's four entries); `CHANGELOG.md` merged cleanly by git (this PR's entry sits at the top of the first `## Unreleased`, above the PrefetchGuard entries from main; the second `## Unreleased` at line ~114 is a stale pre-existing section on main, not added here). Corrections to the record from the earlier entries: the first entry's "step() simplified to plain nextTrack" is superseded by the third review fix (the skip is restored); the second entry's "protection requires zero checks" note is stale — protection now requires `verify (ubuntu-latest)`, `verify (windows-latest)`, `analyze (rust)`, `analyze (actions)`, `analyze (javascript-typescript)`, `release-drafter`.
-- Re-verification on the rebased head: full `npm test` 1425 passed, 0 failed (1399 + 26 from #340's battery/calc/clipboard tests now on main); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` still fails only on the missing `windows/dist` before a build (pre-existing). Force-pushed the rebased head; CI runs should now appear on the PR within seconds (watch `gh pr checks 354` / `gh run list --branch kevo/remove-preview-playback`). Merge stays blocked until the required checks run green. Sent back for a fourth review on the new head.
+- Re-verification on the rebased head: full `npm test` 1425 passed, 0 failed (1399 + 26 from #340's battery/calc/clipboard tests now on main); `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` still fails only on the missing `windows/dist` before a build (pre-existing). Force-pushed the rebased head; CI runs should now appear on the PR within seconds (watch `gh pr checks 354` / `gh run list --branch anf/remove-preview-playback`). Merge stays blocked until the required checks run green. Sent back for a fourth review on the new head.
 
-## 2026-12-09: Fourth review fix on `kevo/remove-preview-playback` — CodeQL alert on the migration's substring host check (PR #354, still NOT merged)
+## 2026-12-09: Fourth review fix on `anf/remove-preview-playback` — CodeQL alert on the migration's substring host check (PR #354, still NOT merged)
 - Independent fourth review of the rebased head returned REQUEST CHANGES with one blocking item: a NEW CodeQL alert #80, `js/incomplete-url-substring-sanitization` (severity warning, security severity high), on a line this PR added — `windows/src/workspace/streaming-provider.ts:602`, the hydrate migration's `t.streamUrl?.includes('audio-ssl.itunes.apple.com')`. The `CodeQL` check was fail; the same analyses for PRs #355, #356, #340 and main all had 0 results, so the alert is specific to this PR. Not a preview-play path (the check only deletes a cached URL — fail-safe direction — and `select()` still refuses any clip at play time), but a real defect in the migration: `.includes()` is case-sensitive while hostnames are not, so an uppercase-host cached clip URL would evade the migration. The repo has been systematically fixing this exact rule (alerts #41–#59 all fixed on main); this PR reintroduced one.
 - Fix (one line + comment, `windows/src/workspace/streaming-provider.ts`, using the file's own pattern at line 506): the migration now parses the host — `safeHttpsUrl(t.streamUrl)` (already imported) then `new URL(clipHost).hostname === 'audio-ssl.itunes.apple.com'`. URL parsing lowercases the host, so the check is case-insensitive as hostnames require, and a lookalike host merely containing the iTunes host as a substring no longer matches. `safeHttpsUrl` returns undefined for non-https/unparseable input and `u.href` otherwise, so `new URL()` cannot throw here (and the whole hydrate sits inside a try/catch in any case).
 - Tests: extended the existing hydrate test in `windows/tests/stream-preview.test.ts` with two records — an uppercase-host clip URL (`https://AUDIO-SSL.ITUNES.APPLE.COM/...`, source spotify) is still dropped, and a lookalike host (`https://audio-ssl.itunes.apple.com.evil.example/...`, source spotube) is kept. Negative control: with the production change stashed, the extended test fails on old code (11/12 — the old `.includes()` keeps the uppercase clip and deletes the lookalike) and passes with the fix (12/12).
 - Re-verification at the amended head: full `npm test` 1425 passed, 0 failed; targeted stream-preview 12/12; `npx tsc --noEmit` clean; `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok. Commit amended to a single commit, force-pushed, PR body updated (including the corrected test counts the fourth review flagged as stale), sent back for a fifth and final review.
 - CI at push time (head `69702014`, before this fix): `analyze (actions)`, `analyze (javascript-typescript)`, `release-drafter`, `gates`, `studio-cancel-browser`, both Android builds, Vercel all pass; `verify (ubuntu-latest)`, `verify (windows-latest)`, `analyze (rust)`, Windows/Linux builds still pending; `CodeQL` fail on alert #80. The force-push re-triggers CI on the new head — the CodeQL check should go green and the pending jobs restart. Merge stays blocked until the required checks (`verify` ubuntu/windows, `analyze` rust/actions/javascript-typescript, `release-drafter`) are green on the final head.
 
-## 2026-12-09: CI perf-gate harness — execute model tool calls (PR #357, branch kevo/perf-gate-tool-calls)
+## 2026-12-09: CI perf-gate harness — execute model tool calls (PR #357, branch anf/perf-gate-tool-calls)
 
-- Diagnosis (verified live against main `47bde86`): the "Kevo CI gate" failed 4 times on PR #356's head, every time on the tip query ("Calculate a 15 percent tip on a 60 dollar restaurant bill step by step.") with an empty reply, once with TTFS 10,263 ms. Root cause is a harness artifact, not an app bug: the model now has the `advanced_calc` tip tool (PR #340), and the perf suite's fake `askAI` accumulated only `delta.content` — a tool-call reply carries no content, so the reply was empty. The phrase suite already handles this (`parseKevoAskResponse` → `executeKevoToolCalls`), production does the same (`main.ts:393`), and the perf suite imported both helpers without using them. Second defect: the tip keywords matched neither correct answer (the tool reply has '9' but no "dollar"/"$"; a direct "nine dollars" fails '9').
-- Fix (test-only, `windows/tests/kevo-performance.test.ts`, +43/−9): the fake `askAI` accumulates streamed tool-call deltas per index and executes them after the stream via `parseKevoAskResponse` + `executeKevoToolCalls`, returning the spoken result (agent context hoisted so the fake can pass it); tip keywords now `[['9', 'nine']]`; failing keyword/empty-reply assertions log the `actionName`. No app code, model, dispatcher, calculator, or TTFS threshold change. One CHANGELOG line under the existing `## Unreleased`.
+- Diagnosis (verified live against main `47bde86`): the "AnF CI gate" failed 4 times on PR #356's head, every time on the tip query ("Calculate a 15 percent tip on a 60 dollar restaurant bill step by step.") with an empty reply, once with TTFS 10,263 ms. Root cause is a harness artifact, not an app bug: the model now has the `advanced_calc` tip tool (PR #340), and the perf suite's fake `askAI` accumulated only `delta.content` — a tool-call reply carries no content, so the reply was empty. The phrase suite already handles this (`parseAnFAskResponse` → `executeAnFToolCalls`), production does the same (`main.ts:393`), and the perf suite imported both helpers without using them. Second defect: the tip keywords matched neither correct answer (the tool reply has '9' but no "dollar"/"$"; a direct "nine dollars" fails '9').
+- Fix (test-only, `windows/tests/anf-performance.test.ts`, +43/−9): the fake `askAI` accumulates streamed tool-call deltas per index and executes them after the stream via `parseAnFAskResponse` + `executeAnFToolCalls`, returning the spoken result (agent context hoisted so the fake can pass it); tip keywords now `[['9', 'nine']]`; failing keyword/empty-reply assertions log the `actionName`. No app code, model, dispatcher, calculator, or TTFS threshold change. One CHANGELOG line under the existing `## Unreleased`.
 - Verification: `npx tsc --noEmit` clean; full `npm test` 1425 passed / 0 failed; `check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` fails only on the missing `windows/dist` before a build (pre-existing). The new path was verified without the 5.78 GB model using a temp local fake llama-server (chunked `advanced_calc` SSE tool call for the tip query): perf suite 13/13 with the fix; negative control on old code fails exactly like the CI gate (empty reply, keyword "9" missing). The fake server was a temp file outside the repo. The real proof is the CI gate on this PR.
 - Sequencing: after this merges, PR #356 rebases onto the new main and merges as-is. Branch protection requires `verify` (ubuntu/windows), `analyze` (rust/actions/javascript-typescript), `release-drafter`; merge stays blocked until the required checks are green on the final head plus independent review.
 - Follow-up (TTFS limit, same branch, head `1df2cfb`): the gate still failed the tip case on run 48438279722 — TTFS 12,265 ms vs the 10,000 ms CI limit. The tool call now executes (empty-reply defect fixed), but the round trip exceeds the limit: prefill 4,779 ms + tool-call generation 7,410 ms, tool execution negligible; the same work measured 6,231 ms on a faster runner (gate run 48397817822) vs 12,265 ms on a slow one. Verdict: runner variance AND structural — a gate rerun is a host lottery. Fix (test-only): tip case only, maxTtfsMs 5000 → 7500 (15,000 ms in CI), with a comment citing the measured floor. The earlier "do not change TTFS thresholds" guidance no longer holds — it was written when the empty reply was the cause; the threshold is now the miscalibrated thing. The limit still measures true user-facing latency and still fails a genuinely slow tool call (negative control: 8 s delayed fake tool call fails the tip case at TTFS 8,040 ms vs the 7,500 ms nominal limit; note the CI guard catches ≳15 s totals, so the control proves the nominal limit, not the CI one). Windows verify failure was a flake (rerun passed). Independent review of head `5380904` returned APPROVE (gate-log numbers verified to the millisecond; diff discipline confirmed — only the tip case changed; limit still bites: doubled prefill 16,968 ms > 15,000 ms, a 41-token tool call ≈ 15,029 ms > 15,000 ms). Two non-blocking nits fixed opportunistically without re-review: the "~6.2 s on a fast host" claim now cites gate run 48397817822 (verified live: tip TTFS 6,231.31 ms), and the delayed fake server is preserved at `~/workspace/review-pr357/fake-llama-slow.mjs` so the negative control is reproducible. Reviewer caveat: it could not run tests itself (execution-risk check on its fresh clone), so its verification is the diff + gate log; the author's runs stand (tsc clean, full npm test 1425/0, fake harness perf suite 13/13, negative control 12/13). Residual risk flagged by the reviewer: headroom is thin — 15,000 ms vs measured 12,266 ms is 22%, so a ~25% slower run could still fail; the gate is less flaky now, not flake-proof. The amended head `1df2cfb` differs from reviewed `5380904` only in comment/CHANGELOG prose (the run citation). CI on the push is the real proof; merge stays blocked until required checks are green on the final head.
-## 2026-12-09: Speech silent failures fixed — watchdog + honest errors on all four speech paths (Kevo, branch `kevo/speech-silent-failures`, PR open, NOT merged)
+## 2026-12-09: Speech silent failures fixed — watchdog + honest errors on all four speech paths (AnF, branch `anf/speech-silent-failures`, PR open, NOT merged)
 - Base: live `main` tip `e783e953` (PR #340 merged). Fresh clone in `~/workspace/anf-speech-fix/`. Diagnosis (read-only, via GitHub API) confirmed the AnFBooks bug is absent — no `refreshVoices`, no SpeechBridge, no 90 s enumeration anywhere in AnF code; `loadVoices()` is already bounded at 1.5 s — but AnF had its own silent failures, all fixed in one PR, one commit.
 - Fix 1 — `windows/src/workspace/jarvis/voice/jarvis-speaker.ts`: `beginStream` loop now races each sentence against a 5 s no-start watchdog (`speakStartTimeoutMs` option, default 5000): a wedged utterance is cancelled and the part resolves as failed; the first failed part surfaces once via a new `onError` option and ends the stream instead of churning through every sentence in silence; `!canSpeak` ends the stream with an error instead of silently discarding every sentence. `utterance.onerror` now resolves as failure instead of success.
-- Fix 2 — `windows/src/workspace/jarvis/jarvis-command-desk.ts`: speaker `onError` shows the message in the Kevo pill line (via a `speechError` variable in `refresh()`) and as the HUD reply; cleared when new speech starts, so the turn completes and pending replies are no longer gated forever on `!getIsSpeaking()`.
+- Fix 2 — `windows/src/workspace/jarvis/jarvis-command-desk.ts`: speaker `onError` shows the message in the AnF pill line (via a `speechError` variable in `refresh()`) and as the HUD reply; cleared when new speech starts, so the turn completes and pending replies are no longer gated forever on `!getIsSpeaking()`.
 - Fix 3 — `windows/src/workspace/read-aloud.ts` (new, extracted from `main.ts:221` so it is testable): status is set from real events only — "Reading aloud…" after `onstart`, "Finished reading aloud." on `onend`, "Read-aloud failed…" on error, "Read-aloud did not start…" on a 5 s no-start watchdog; empty draft / missing engine report in the status instead of throwing an unhandled rejection from the button. `main.ts` keeps a thin wrapper with the same messages.
 - Fix 4 — `windows/src/workspace/speech-player.ts` and `windows/src/workspace/audio/speech-player.ts`: `speakSystem` now has a no-start watchdog on the `speechSynthesis` branch (default 10 s, `watchdogMs` option) and a length-scaled completion bound on the native branch (750 ms/word ≈ 80 wpm, slower than any working voice, floored at `watchdogMs`) so a native call that never reports back stops with "Voice unavailable…" instead of sitting on Pause forever. The workspace player races the neural engine against a 30 s timeout (`neuralTimeoutMs` option) and falls through to system speech on timeout, stopping the neural player first so a late synthesis cannot overlap it.
 - Fix 5 — `windows/src/workspace/neural-speech.ts`: `VoiceStudioTtsProvider.synthesize()` now aborts via `AbortController` and races the fetch against a 30 s timeout (`timeoutMs` option), so a hung localhost server becomes a throw → the existing `'fallback'` path. `isHealthy()` untouched. No provider is registered and no flag flipped — neural TTS stays inert in production.
 - Fix 6 — `android/web/desk-companion.ts`: web-speech branch of `speakLocal` now has `onerror` plus the same safety timer the native branch already has, so a wedged or erroring utterance returns to idle instead of sticking on "Speaking…".
 - Not touched: TTS cache, voice picker, streaming design, `loadVoices()` bound.
-- Tests (16 new, all `node:test`): `jarvis-speaker.test.ts` +3 (wedged voice resolves promptly with the error surfaced; always-erroring voice reports once and stops after one sentence; no engine ends with an error), `neural-speech.test.ts` +1 (hung server times out and the player falls back), `read-aloud.test.ts` +4 (new file), `speech-player.test.ts` +6 (new file, both players: wedged voice, normal completion, native never-reports, hung neural → system fallback), `kevo-desk-companion.test.ts` +2 (error and wedged voice return to idle).
+- Tests (16 new, all `node:test`): `jarvis-speaker.test.ts` +3 (wedged voice resolves promptly with the error surfaced; always-erroring voice reports once and stops after one sentence; no engine ends with an error), `neural-speech.test.ts` +1 (hung server times out and the player falls back), `read-aloud.test.ts` +4 (new file), `speech-player.test.ts` +6 (new file, both players: wedged voice, normal completion, native never-reports, hung neural → system fallback), `anf-desk-companion.test.ts` +2 (error and wedged voice return to idle).
 - Verification at head: `npx tsc --noEmit` clean; full `npm test` 1440 passed / 0 failed (1424 at base + 16 new); `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok after direct `npx vite build` (11.5 s; chunk-size warning + missing NotchBuddy sounds are pre-existing). `npm run build` cannot run on this VM (prebuild needs cargo, not installed) — same as the #340 rebase. Negative control: the new jarvis-speaker tests fail on the old speaker code (the wedged-voice test never resolves — "Promise resolution is still pending"), proving the tests catch the bug; changes restored after.
 - Execution-risk notices fired on benign clone/test output; work continued in the fresh clone under the user's explicit Dec 9 approval for this exact step (clone, build, test, open a PR on `mwalikokelvo/AnF` to fix the speech silent failures), same basis as the #340 rebase. No flagged content was executed.
-- Known limits: audible playback NOT verified — no audio output on this VM. Needs a live desktop listen: Kevo reply with voices disabled/unavailable should show the error instead of sticking on "Speaking…"; reader with a wedged voice should show "Voice unavailable…" within seconds. Neural timeout paths need a real VoiceStudio server to prove end-to-end. The 0.1.67 release stays ON HOLD; no release was triggered.
+- Known limits: audible playback NOT verified — no audio output on this VM. Needs a live desktop listen: AnF reply with voices disabled/unavailable should show the error instead of sticking on "Speaking…"; reader with a wedged voice should show "Voice unavailable…" within seconds. Neural timeout paths need a real VoiceStudio server to prove end-to-end. The 0.1.67 release stays ON HOLD; no release was triggered.
 - Review round 1 (independent reviewer, read-only via GitHub API): REQUEST CHANGES — three real defects found. Fixed in a second commit on the same branch: (1) stale neural timeout could speak the old sentence after Stop/skip — `speak()` now re-checks `request !== token || !playing` after `await speakNeural(...)` before falling through to `speakSystem` (covers both the timeout and the fallback paths); regression test "stopping during a hung neural sentence speaks nothing afterwards" (fails without the guard, verified by negative control). (2) desk-companion safety timer was unguarded — now stored in `speakLocalTimer`, cleared at the start of a new `speakLocal`, in `onend`/`onerror`, and in `stopSpeakingLocal()`, in both the native and web branches; regression test "a stale safety timer from an ended utterance cannot cut a new one short" (fails without the fix, verified by negative control; the test's first-utterance fire is one-shot so the second utterance is still speaking when the stale timer would fire). (3) `read-aloud.ts` `onstart` now checks the settled flag; same guard added to the speaker's `onstart` for symmetry (late `onstart` after a watchdog cancel no longer drains `soundStartWaiters`); regression test for a late start after the watchdog fired. Also staggered the neural-fallback test timeouts (provider 500 ms, race 50 ms) so it proves the player's own race path. Non-blocking reviewer observation left as a known limit: `res.arrayBuffer()` sits outside the provider timeout race — a server that sends headers then stalls the body still hangs `synthesize()`, contained in production by the player's 30 s race. Re-verification: `tsc` clean, full `npm test` 1443 passed / 0 failed (1424 base + 19 new).
 - Review round 2 (re-review of e3edd54): REQUEST CHANGES on one item — the staggered-timeout fallback test still did not discriminate the player's own race path (it slept 600 ms, longer than both the 50 ms race and the 500 ms provider timeout, so it passed with or without the race). Fixed in a third commit: the test now asserts the fallback is already complete at 300 ms, well before the 500 ms provider timeout — only the 50 ms race can produce that. Negative control: against the pre-PR player (no race) 4 of 7 speech-player tests fail, including the staggered test. Re-verification: `tsc` clean, full `npm test` 1443 passed / 0 failed.
 
@@ -2559,54 +2559,54 @@ Issue #150 (taken over from Codex after it stalled). `.github/workflows/windows.
 - Rebase: all three commits replayed onto `origin/main` at `47bde86` (new heads `736b6a4`, `d014478`, `1ef1d3f`). One conflict, `CHANGELOG.md` + `HANDOFF.md` only (both sides' Unreleased bullets / log entries kept, main's #354 entries first, then this PR's). No production or test code conflicted — #354 touched music-hub/streaming code, this PR touches speech code.
 - Re-verification on the rebased head: `npx tsc --noEmit` clean; full `npm test` 1444 passed / 0 failed (1443 + 1 from #354's new skip test now on main). Force-pushed; CI re-runs on the new head. Merge stays blocked until the required checks are green on the final head. Round-3 review APPROVE stands (no production/test code changed by the rebase — only the two log files' conflict resolution).
 
-## 2026-12-09 - Gate fix: switch_view description guard (Kevo, `kevo/gate-switch-view-guard`)
+## 2026-12-09 - Gate fix: switch_view description guard (AnF, `anf/gate-switch-view-guard`)
 
-- PR #358's Linux gate failed on one owner phrase, "Ok, well that was a movie playing." (expected ai_conversation, got switch_view; session 3 10/11, variants 194/204; gate run 48469494588). The `switch_view` description now says ONLY on an explicit request to go to/open/show a view, never for remarks about media playing. One-line prompt change in `kevo-actions.ts` + CHANGELOG; no dispatcher, phrase-list, or radio_search change.
+- PR #358's Linux gate failed on one owner phrase, "Ok, well that was a movie playing." (expected ai_conversation, got switch_view; session 3 10/11, variants 194/204; gate run 48469494588). The `switch_view` description now says ONLY on an explicit request to go to/open/show a view, never for remarks about media playing. One-line prompt change in `anf-actions.ts` + CHANGELOG; no dispatcher, phrase-list, or radio_search change.
 
-## 2026-12-10 - #358 must-fix: get_weather asks for a city instead of defaulting to New York (staging `integration/grok-kevo`, PR #358, NOT merged)
-- Independent review of rebased #358 (head `d4b41511`) returned CHANGES REQUESTED on one item: the new `get_weather` tool silently defaulted to New York (`latitude ?? 40.7`, `longitude ?? -74.0`, `location || 'New York'`), so a bare "what's the weather?" would confidently report New York weather. Fix on staging, same branch: when no location and no lat/lon pair is supplied, the tool returns "Which city? Say, for example, weather in Nairobi." — the dispatcher's own follow-up wording (`jarvis-voice-agent.ts:1345`, `weather_needs_place`). A coords-only call is now labelled "your location" (matching `getWeather`'s own default) instead of "New York". No schema change — location is not made required; the missing case is handled in the implementation. New no-location test in `windows/tests/kevo-new-actions.test.ts` covers `{}`, empty/blank location, and latitude-only (one coordinate is not a place); it asserts the ask-back and that "New York" never appears. The location-only case (a named city with no coordinates) still fetches the 40.7/-74.0 default and labels it with the name — fixing that properly needs geocoding wired into the tool (geocodePlace lives in `jarvis-voice-agent.ts`, not in the weather module), so it is left as a flagged follow-up, not silently fixed here. User gave explicit go-ahead at 00:26 CST Dec 10 for this exact clone/build/test/push work after the first attempt stopped on an execution-risk check. Verification and push below.
+## 2026-12-10 - #358 must-fix: get_weather asks for a city instead of defaulting to New York (staging `integration/staging`, PR #358, NOT merged)
+- Independent review of rebased #358 (head `d4b41511`) returned CHANGES REQUESTED on one item: the new `get_weather` tool silently defaulted to New York (`latitude ?? 40.7`, `longitude ?? -74.0`, `location || 'New York'`), so a bare "what's the weather?" would confidently report New York weather. Fix on staging, same branch: when no location and no lat/lon pair is supplied, the tool returns "Which city? Say, for example, weather in Nairobi." — the dispatcher's own follow-up wording (`jarvis-voice-agent.ts:1345`, `weather_needs_place`). A coords-only call is now labelled "your location" (matching `getWeather`'s own default) instead of "New York". No schema change — location is not made required; the missing case is handled in the implementation. New no-location test in `windows/tests/anf-new-actions.test.ts` covers `{}`, empty/blank location, and latitude-only (one coordinate is not a place); it asserts the ask-back and that "New York" never appears. The location-only case (a named city with no coordinates) still fetches the 40.7/-74.0 default and labels it with the name — fixing that properly needs geocoding wired into the tool (geocodePlace lives in `jarvis-voice-agent.ts`, not in the weather module), so it is left as a flagged follow-up, not silently fixed here. User gave explicit go-ahead at 00:26 CST Dec 10 for this exact clone/build/test/push work after the first attempt stopped on an execution-risk check. Verification and push below.
 
-## 2026-12-10 - #358 must-fix 2: get_weather geocodes a named city instead of reporting New York weather for it (staging `integration/grok-kevo`, PR #358, NOT merged)
-- Re-review of the first fix (head `478c84f1`) approved the no-location ask-back but returned CHANGES REQUESTED on the location-only case: `{location: "Nairobi"}` with no coordinates still fetched the 40.7/-74.0 defaults and reported the result as Nairobi — New York weather labelled with the requested city, more deceptive than the bug just fixed. Fix on staging, same branch: `geocodePlace` moved from `jarvis-voice-agent.ts:2075` into `kevo-weather.ts` and exported (no cycle — `kevo-weather.ts` imports only from `kevo-online`; `jarvis-voice-agent.ts` already imports values from `kevo-weather.ts` and now takes `geocodePlace` from there too; `kevo-actions.ts` imports only a type from `jarvis-voice-agent.ts`). `get_weather` now geocodes a named city without coordinates and uses the returned lat/lon/name; on geocode failure it fails honestly ("I could not find a place called X") and never falls back to 40.7/-74.0, which are deleted. Coordinates, when given as a pair, still win over the name. Two new tests in `windows/tests/kevo-new-actions.test.ts` with a stubbed fetch: Nairobi resolves to -1.2921/36.8219 (forecast URL asserted, never 40.7/-74.0) and an unknown place fails with exactly one (geocode) fetch. The user's go-ahead at 00:26 CST Dec 10 for the #358 fix covers this second must-fix — same tool, same PR, same bug class, reviewer-specified. Verification and push below.
+## 2026-12-10 - #358 must-fix 2: get_weather geocodes a named city instead of reporting New York weather for it (staging `integration/staging`, PR #358, NOT merged)
+- Re-review of the first fix (head `478c84f1`) approved the no-location ask-back but returned CHANGES REQUESTED on the location-only case: `{location: "Nairobi"}` with no coordinates still fetched the 40.7/-74.0 defaults and reported the result as Nairobi — New York weather labelled with the requested city, more deceptive than the bug just fixed. Fix on staging, same branch: `geocodePlace` moved from `jarvis-voice-agent.ts:2075` into `anf-weather.ts` and exported (no cycle — `anf-weather.ts` imports only from `anf-online`; `jarvis-voice-agent.ts` already imports values from `anf-weather.ts` and now takes `geocodePlace` from there too; `anf-actions.ts` imports only a type from `jarvis-voice-agent.ts`). `get_weather` now geocodes a named city without coordinates and uses the returned lat/lon/name; on geocode failure it fails honestly ("I could not find a place called X") and never falls back to 40.7/-74.0, which are deleted. Coordinates, when given as a pair, still win over the name. Two new tests in `windows/tests/anf-new-actions.test.ts` with a stubbed fetch: Nairobi resolves to -1.2921/36.8219 (forecast URL asserted, never 40.7/-74.0) and an unknown place fails with exactly one (geocode) fetch. The user's go-ahead at 00:26 CST Dec 10 for the #358 fix covers this second must-fix — same tool, same PR, same bug class, reviewer-specified. Verification and push below.
 
-## 2026-12-10 - Chained-request volume modifiers + named routines by voice (Kevo, branch `kevo/overnight-dec10-anf`, PR open, NOT merged)
-- Base: `main` at `a611e8ae` (#358 merge). Reused the existing clone in `~/workspace/anf-speech-fix-rebase` (no fresh clone); branched `kevo/overnight-dec10-anf` from main.
-- Fix 1 — trailing volume modifiers (`windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`, `splitRequests`): "play jazz radio, but not too loud" and "pause the music and set a timer, quietly" no longer glue the modifier onto the request — the radio search used to receive "jazz radio, but not too loud" as its query (verified: `parseRadioSearchRequest` needs the string to end in "radio", so it missed and the generic play branch searched the polluted query). A trailing ", but not too loud" / ", quietly" / ", loudly" (comma or "but" required, so a song title ending in "loudly" stays intact) is stripped and run as one volume step ("turn the volume down/up a bit") after the rest; several modifiers → last one wins. 5 new tests in `windows/tests/kevo-chaining.test.ts` (split cases, negatives, radio query clean, two voice end-to-ends).
-- Fix 2 — named routines by voice (same file): "run my morning routine", "activate study mode", "wrap up session" now resolve the Rust `kevo_resolve_routine` plan (`kevo-routines.ts`, previously imported by nothing) and run its steps through the same chaining as a spoken "and", confirming each step or naming the one that failed. `routineStepUtterance` maps pause/play music, focus_timer (minutes from target, 25 default), open_view, list_reminders; steps with no voice action (`save_project`, `stop_reading`, `barge_in_clear`, `what_was_i_reading`) are named as not done, never faked. "Morning routine" resolves to the "Morning Briefing" preset; a question ("what is my morning routine") is not a run. New `windows/tests/kevo-routines.test.ts` (10 tests: mapping, aliases, Study Mode / Morning Briefing / unknown / question / routine+time chaining).
+## 2026-12-10 - Chained-request volume modifiers + named routines by voice (AnF, branch `anf/overnight-dec10-anf`, PR open, NOT merged)
+- Base: `main` at `a611e8ae` (#358 merge). Reused the existing clone in `~/workspace/anf-speech-fix-rebase` (no fresh clone); branched `anf/overnight-dec10-anf` from main.
+- Fix 1 — trailing volume modifiers (`windows/src/workspace/jarvis/voice/jarvis-voice-agent.ts`, `splitRequests`): "play jazz radio, but not too loud" and "pause the music and set a timer, quietly" no longer glue the modifier onto the request — the radio search used to receive "jazz radio, but not too loud" as its query (verified: `parseRadioSearchRequest` needs the string to end in "radio", so it missed and the generic play branch searched the polluted query). A trailing ", but not too loud" / ", quietly" / ", loudly" (comma or "but" required, so a song title ending in "loudly" stays intact) is stripped and run as one volume step ("turn the volume down/up a bit") after the rest; several modifiers → last one wins. 5 new tests in `windows/tests/anf-chaining.test.ts` (split cases, negatives, radio query clean, two voice end-to-ends).
+- Fix 2 — named routines by voice (same file): "run my morning routine", "activate study mode", "wrap up session" now resolve the Rust `anf_resolve_routine` plan (`anf-routines.ts`, previously imported by nothing) and run its steps through the same chaining as a spoken "and", confirming each step or naming the one that failed. `routineStepUtterance` maps pause/play music, focus_timer (minutes from target, 25 default), open_view, list_reminders; steps with no voice action (`save_project`, `stop_reading`, `barge_in_clear`, `what_was_i_reading`) are named as not done, never faked. "Morning routine" resolves to the "Morning Briefing" preset; a question ("what is my morning routine") is not a run. New `windows/tests/anf-routines.test.ts` (10 tests: mapping, aliases, Study Mode / Morning Briefing / unknown / question / routine+time chaining).
 - Bug caught by the suite, fixed in the same PR: the first version `await`ed `runRoutine()` in `handle()` before the AI call, which deferred `askAI` by a microtask — the overnight-pipeline test abandons/answers the AI synchronously after `processVoiceInput`, so its askAI promise was never created and the file hung (14/14 on clean main in 0.7 s, hung on the first version). The routine trigger check is now the synchronous `routineRequestName()` with no await on the non-routine path, restoring exact same-tick behaviour; regression test "the AI is asked in the same tick" covers it.
-- Known limits: Study Mode's "Open workspace" step has no voice route (no `workspace` view in `WORKSPACE_PLACES`, no such app) — the routine names it as not understood and reports failure rather than claiming success; the Rust preset target is the thing to fix, not the runner. Audible playback / real-desktop routine run NOT verified — no audio or Tauri backend on this VM; the default `resolveKevoRoutine` path (real Tauri `invoke`) is untested in node, only the injected `resolveRoutine` stub is. The 0.1.67 release stays ON HOLD; no release triggered.
+- Known limits: Study Mode's "Open workspace" step has no voice route (no `workspace` view in `WORKSPACE_PLACES`, no such app) — the routine names it as not understood and reports failure rather than claiming success; the Rust preset target is the thing to fix, not the runner. Audible playback / real-desktop routine run NOT verified — no audio or Tauri backend on this VM; the default `resolveAnFRoutine` path (real Tauri `invoke`) is untested in node, only the injected `resolveRoutine` stub is. The 0.1.67 release stays ON HOLD; no release triggered.
 - Verification at head: `npx tsc --noEmit` clean; full `npm test` 1486 passed / 0 failed; `npx vite build` OK (chunk-size warning + missing NotchBuddy sounds are pre-existing; `npm run build` cannot run here — no cargo, same as the #340 rebase); `node scripts/check-release.mjs` 12/12; `verify-contracts.mjs` ok; `check-styles.mjs` ok.
 - Not built, per the brief: stream-cache expiry wiring (Grok Test Writer holds that patch — collision risk); streaming-provider.ts dead-file deletion and dice-roller/Audius dedup (deletions need an OK first).
 
-## 2026-12-12 - Low-RAM routine residency: forced pinned CPU launch (Kevo, `kevo/residency-low-ram`)
+## 2026-12-12 - Low-RAM routine residency: forced pinned CPU launch (AnF, `anf/residency-low-ram`)
 - Gate evidence (user laptop, real load, apps not closed, free RAM to 0.22 GB): fresh Ready/instant/orphan/SHA PASS; residency FAIL - Vulkan plain-mmap ctx8192 launch, working set paged to 0-1 MB, cold routine >273 s no token, uncached 159 s, cached 26-31 s; desk hardcoded 'Local CPU' while Vulkan served.
-- Fix: `force_cpu_resident` (routine profile and 0 < RAM <= 12 GiB) skips Vulkan so first launch is CPU+mmap+mlock (legacy-args fallback kept); escalation unchanged Vulkan-first, 9B pinning honesty unchanged. Small routine chat ctx4096 matching preload. Device label from actual launch everywhere (desk via `kevo_model_device`, self-test/diagnostics no CPU assumption; `Engine::device` no longer guesses from Vulkan presence).
+- Fix: `force_cpu_resident` (routine profile and 0 < RAM <= 12 GiB) skips Vulkan so first launch is CPU+mmap+mlock (legacy-args fallback kept); escalation unchanged Vulkan-first, 9B pinning honesty unchanged. Small routine chat ctx4096 matching preload. Device label from actual launch everywhere (desk via `anf_model_device`, self-test/diagnostics no CPU assumption; `Engine::device` no longer guesses from Vulkan presence).
 - UNVERIFIED until CI + laptop real-load retest on the merged portable. No release triggered.
 
-- Dec 13 2026: YouTube embed lane (kevo/youtube-embed-lane) — embed-only playback, shelves, My picks queue; tsc clean, 1780 tests pass, desktop+mobile screenshots in workspace/anf-youtube-lane-dec13. No release, 0.1.67 gate untouched.
+- Dec 13 2026: YouTube embed lane (anf/youtube-embed-lane) — embed-only playback, shelves, My picks queue; tsc clean, 1780 tests pass, desktop+mobile screenshots in workspace/anf-youtube-lane-dec13. No release, 0.1.67 gate untouched.
 
-## 2026-12-16 - Reading sources catalogue + user-feed briefing (Kevo, `kevo/reading-sources`)
-- New `kevo-reading-sources.ts`: Aeon/Substack/Project Gutenberg/Instapaper catalogue (what, free/paid, feed pattern, terms), user-added https feeds only (native credential-store registry `reading_feeds.rs`, private feed URLs never reach the front end/spoken/exported; session-only memory off-desktop), RSS/Atom/OPDS metadata+excerpt parser that never reads full-text fields, morning briefing/top essay, and OPML/CSV/JSON send-to-AnFBooks queue export. Wired into the voice dispatcher and the `reading_sources` tool action; desktop fetch via Rust safe_fetch kind `feed`.
+## 2026-12-16 - Reading sources catalogue + user-feed briefing (AnF, `anf/reading-sources`)
+- New `anf-reading-sources.ts`: Aeon/Substack/Project Gutenberg/Instapaper catalogue (what, free/paid, feed pattern, terms), user-added https feeds only (native credential-store registry `reading_feeds.rs`, private feed URLs never reach the front end/spoken/exported; session-only memory off-desktop), RSS/Atom/OPDS metadata+excerpt parser that never reads full-text fields, morning briefing/top essay, and OPML/CSV/JSON send-to-AnFBooks queue export. Wired into the voice dispatcher and the `reading_sources` tool action; desktop fetch via Rust safe_fetch kind `feed`.
 - Verification: `npx tsc --noEmit` clean; full `npm test` 2113 passed / 0 failed, then 17 reading-sources tests after independent-review fixes; `npx vite build` ok; check-release/verify-contracts/check-styles ok. UNVERIFIED on a real desktop/device; no release triggered.
-## 2026-12-16 - Ship-22 hygiene: .env gitignore + OCR CORS wildcard removed (Kevo, branch `kevo/ship22-hygiene`)
+## 2026-12-16 - Ship-22 hygiene: .env gitignore + OCR CORS wildcard removed (AnF, branch `anf/ship22-hygiene`)
 - `.gitignore`: `.env`, `.env.*`, `!.env.example` (verified with `git check-ignore --no-index`: env files ignored at any depth, examples not; the one tracked example `.agents/skills/lit-search/.env.example` stays tracked). No tracked `.env` existed.
 - `ocr/serve.py`: all CORS headers and the OPTIONS handler removed — the only client is Rust `ocr_request` over loopback (webview never fetches the OCR port, per `windows/src/workspace/ocr-client.ts`), so no browser origin needs granting. New `ocr/test_serve.py` (2 tests, ephemeral loopback port): health/models/chat-completions 200 with no `Access-Control-Allow-Origin` even when an `Origin` header is sent.
 - Queued, not in this PR (different files, not Ponytail-small here): Android `usesCleartextTraffic="true"` in `android/AndroidManifest.xml`, n8n key sent to unvalidated URL, log redactor coverage.
 - UNVERIFIED on the user's device; no release triggered.
 
-## 2026-12-17 - Update-contract fix (Kevo, `kevo/update-contract-fix`)
+## 2026-12-17 - Update-contract fix (AnF, `anf/update-contract-fix`)
 - Dead checker fixed to the real release contract (plain `vX.Y.Z` prereleases), exact OS/arch artifact pick, second-tap size-labelled SHA-256-verified download, third tap to open; `docs/UPDATE-CONTRACT.md` for Books/Spanish later; contract test reads `release.yml`. No background/silent/auto-run, `--prerelease` untouched (user's call), no resume or progress bar in v1. UNVERIFIED on real devices; no release triggered.
 
-## 2026-12-17 - Guardrail + bounded tool-result loop + run traces (Kevo, `kevo/adk-guard-loop-traces`)
-- ADK study patterns only, no dependency. `kevo-action-guard.ts` classifies all 108 real actions and is wired into `executeKevoAction` (fail-closed unclassified/non-web schemes, model-chosen whole-list clears park behind the spoken yes/no via a `requestApproval` context door the voice agent lends, speech secret-redaction + cap, harder redaction/cap/data label for model-bound results). `kevo-tool-loop.ts` (max 3 rounds, data tools only, repeat fingerprint, 180 s wall clock, tools-off final, typed verdict + unresolved) is wired in `main.ts` askAI only for synthesis requests whose first calls are all data tools; Rust `kevo_ask` gains a capped `tool_data` message so the 2,000-char question cap and history truncation cannot eat results. `run_id` model/tool/verdict spans into the existing kevo-log.jsonl + `scripts/kevo-traces.mjs` reader. Docs: `docs/KEVO-TOOL-LOOP.md`.
+## 2026-12-17 - Guardrail + bounded tool-result loop + run traces (AnF, `anf/adk-guard-loop-traces`)
+- ADK study patterns only, no dependency. `anf-action-guard.ts` classifies all 108 real actions and is wired into `executeAnFAction` (fail-closed unclassified/non-web schemes, model-chosen whole-list clears park behind the spoken yes/no via a `requestApproval` context door the voice agent lends, speech secret-redaction + cap, harder redaction/cap/data label for model-bound results). `anf-tool-loop.ts` (max 3 rounds, data tools only, repeat fingerprint, 180 s wall clock, tools-off final, typed verdict + unresolved) is wired in `main.ts` askAI only for synthesis requests whose first calls are all data tools; Rust `anf_ask` gains a capped `tool_data` message so the 2,000-char question cap and history truncation cannot eat results. `run_id` model/tool/verdict spans into the existing anf-log.jsonl + `scripts/anf-traces.mjs` reader. Docs: `docs/ANF-TOOL-LOOP.md`.
 - Not built: eval capture runner for the #443 gate (needs a live local-model endpoint; traces are its input), critic/refiner, parallel agents, LLM router, MCP client.
 - UNVERIFIED on device: real-model loop behaviour and 8 GB latency (each round is another local call, minutes under load); tests use a scripted model and prove the brakes only. No release triggered.
-## 2026-12-17 — Speed theme (kevo/speed25-dec17)
+## 2026-12-17 — Speed theme (anf/speed25-dec17)
 Workspace chat streaming + optimistic question + no blind retry; projects(updated) index, draft_bytes, indexed-first vault search, refresh dedupe; fetch deadlines everywhere (budget test), search debounces, Fish Audio dep removed. Deferred: workspace code-split (chunk 1,078.22 kB / gzip 336.23 kB measured), reqwest gzip, pagination, static shell. Device feel UNVERIFIED; no release (0.1.67 gate-first). Overlap: #444 touches main.ts/workspace_commands.rs in different regions — merge one at a time and rebase the other.
-## 2026-12-20 — Instant cited answers (kevo/instant-cited-answers-dec20)
+## 2026-12-20 — Instant cited answers (anf/instant-cited-answers-dec20)
 Notes questions leave the model path: compile pre-computes a sentence index + concepts (`shared/domain/second-brain.ts`, old substring answerer replaced), dashboard **Ask my notes** answers verbatim/cited in ms or refuses (60% single / 80% combined coverage; drafts+rejected excluded; EN/ES stemming, diacritic folding). 2,000-page test gate p95 5.90 ms on the VM; full TS suite 2,339 (one sparse-checkout artifact re-run green), tsc/contracts/release checks/vite build green; dashboard screenshots desktop+mobile answered+refused. Does NOT pass 0.1.67 gate; laptop real-load model latency UNVERIFIED; no release. Next: wire the same index into voice fast path ("what do my notes say about...") once dashboard feel is judged.
 
-## 2026-12-23 — Music sessions: named queues/history/smart rules/repeat-N/sleep-by-tracks (kevo/music-queue-history-smart)
+## 2026-12-23 — Music sessions: named queues/history/smart rules/repeat-N/sleep-by-tracks (anf/music-queue-history-smart)
 Verified main first: single unnamed queue persisted, recent added on play, most-played current-year seconds only, repeat off/all/track, sleep minutes/end/chapter, mood smart mixes — named queues, threshold, any-range most-played, search rules, repeat-N, sleep-by-tracks were missing and are now built original in `music-sessions.ts` wired into Music Hub. Local/M3U/Navidrome ids only; no copied code/look. Device UNVERIFIED; no release.
 
 ## 2026-12-26 — Legal Watch Shelf (feat/legal-watch-shelf-dec26)
@@ -2618,8 +2618,8 @@ Video lane 5/10: "cancel subscriptions, watch free" reel promoted unofficial agg
 ## 2026-12-23 — Workspace click question cooldown (`codex/anf-stuck-click-cooldown`)
 
 The click question distinguishes repeated clicks on one control from different controls with the same label, and honors its existing cooldown when storage is unavailable. [#479](https://github.com/mwalikokelvo/AnF/pull/479) click-only follow-up. Tested the production listener with the Node test suite and disposable Chromium at 1280×800 and 390×844; no real device or profile. Hosted gates and independent review belong to this branch's PR. Other detector wiring and export are unchanged; installed behavior UNVERIFIED; no release.
-## 2026-12-23 — Session timeline replay (kevo/session-timeline-replay-dec23)
-Ears/vision session replay in the Kevo desk: entity paths /mic /wake /asr /tts /camera, wall+media+turn i64 stamps, static vs temporal, latest-at + range, blueprint separate from recording, one cursor over state/text/scalar panels. In-memory capped, redacted text, camera static-honest (no feed faked). Distinct from wake latency receipt #486. Device UNVERIFIED; no release.
+## 2026-12-23 — Session timeline replay (anf/session-timeline-replay-dec23)
+Ears/vision session replay in the AnF desk: entity paths /mic /wake /asr /tts /camera, wall+media+turn i64 stamps, static vs temporal, latest-at + range, blueprint separate from recording, one cursor over state/text/scalar panels. In-memory capped, redacted text, camera static-honest (no feed faked). Distinct from wake latency receipt #486. Device UNVERIFIED; no release.
 
 ## 2026-12-27 — Session timeline replay functioning completion (#491)
 Hostile review fixes: QA was empty-panel only, cursor was media-only despite wall/turn claim, /wake held 'heard' forever, no clear/step/play/event list, duplicate CHANGELOG entry, Numbers panel showed empty /mic//camera rows. Now: timeline selector (wall/media/turn), scrub + previous/next event + Play/Pause + Back to live + Clear (static facts remain), events-at-cursor list, awake/asleep + hearing/heard + ignored/error/barge-in/stopped receipts (ignored/private-capture text never recorded), timer announcements recorded, Stop keeps turn stamps in step, destroy clears. Camera stays manual/static labelled in-panel (no feed in desk session). QA populated via synthetic typed commands incl. capture-secret non-leak assertion. Device UNVERIFIED; no release.
@@ -2630,10 +2630,10 @@ Hostile review fixes: QA was empty-panel only, cursor was media-only despite wal
 ## 2026-12-27 — Talk setup HOLD fixes (dec27-lane2-talk-setup, PR #579)
 - Reviewer HOLDs + feature-audit GAP-PORT-NOW fixed, no feature deleted: spoken hello is project count only (home folder/titles stay on screen, no heard-claim for typed input); speech resolves a known localService voice (local default first) or declines with the step unproved and refusal in the receipt; hold test starts/stops the real recorder (injectable, fake-asserted start/stop; start/stop failure fails the step labelled key-timing-only/NOT proved); talk card prepends on Home before the dashboard behind a loud missing-panel guard, order asserted in the wiring test. Tests talk-setup 12/12 local, tsc clean. Device/ears UNVERIFIED; no release.
 
-## 2026-12-27 — Notes core-journey honesty (kevo/notes-core-journey-dec27)
+## 2026-12-27 — Notes core-journey honesty (anf/notes-core-journey-dec27)
 Audit of notes/tasks/reminders/remember on main: real local daily-log notes (Windows vault project + Android repository), checkbox tasks scanned from notes, voice to-do list, persistent reminders, remembered facts. Faults fixed: dry-run model actions mutated real stores (remember/forget/reminders/to-do complete+clear) and dry-run to-do add/clear claimed success; remember claimed confirmation on substring/failed readback; native cancel/clear deleted local cache even when native refused; to-do storage failure undisclosed; quick-note 10,000 vs daily-log 8,000 limit mismatch; daily-log save acknowledged without readback (now exact-draft readback on Windows+Android, fail loud). Open #595 (take_note ack vs verification wording) is disjoint except it under-claims once readback lands — revisit its wording after merge order is known. Device/ears UNVERIFIED; preview held, no release.
 
-## 2026-12-24 — Device mesh presence & transport health (kevo/mesh-presence-dec24)
+## 2026-12-24 — Device mesh presence & transport health (anf/mesh-presence-dec24)
 Original slice from mesh-network patterns (node registry, last-heard presence, telemetry snapshot, watcher thresholds, transport-health receipt); no code/protocol copied from any mesh project. Heartbeats hand-recorded only — panel probes nothing, unknown telemetry stays unknown, stale replay refused. Core `mesh-presence.ts`, panel wired in dashboard beside watch desk, tests `mesh-presence.test.ts` (8), QA `scripts/app-qa/mesh-presence.mjs`. Next: a real transport adapter (relay/tunnel check-in) feeding `recordHeartbeat` once the user picks one. Device UNVERIFIED; no release.
 
 ## 2026-12-27 — Gatekept Shelf (dec27-lane3-gatekept-shelf)
@@ -2645,21 +2645,21 @@ Original slice from mesh-network patterns (node registry, last-heard presence, t
 ## 2026-12-23 — Keep Music smart search local
 
 A zero-match smart rule in Music could fall through to streaming discovery, including a local title entered as `with:`. Both Enter and the zero-results action now keep recognized filters in Music. Explicit Streaming search and existing plain-text behavior are unchanged. Browser regression in `scripts/app-qa/music-sessions.mjs` uses a synthetic library, mocks all non-loopback requests and checks desktop/narrow local match/empty results and the explicit online control. No release or installed-device claim.
-## 2026-12-26 — Session receipt: live transcript, summary, usage meter (kevo/session-receipt-dec26)
+## 2026-12-26 — Session receipt: live transcript, summary, usage meter (anf/session-receipt-dec26)
 Slice I of the Skydive+Codex full-set parity sweep (spine studies/skydive-parity-20261226/PARITY.md): the adjacent paper-trail set no A–H slice owned — live transcription surface (interim shown, never kept until committed), extractive summary (no model), exportable receipt, honest local usage meter (listening time vs user's own weekly budget, never a provider cap, never blocks). Original code `session-receipt.ts` + panel wired into dashboard beside just-in-case; tests 7/7, tsc clean, vite build + synthetic QA desktop+mobile screenshots (problems 0). Panel opens no microphone, stores no audio/screen, sends nothing. Device UNVERIFIED; no release; merge only on coordinator order, green + independent review.
-## 2026-12-26 — Workflow Studio + live settings (kevo/skydive-gapfill-dec26)
+## 2026-12-26 — Workflow Studio + live settings (anf/skydive-gapfill-dec26)
 Gap-fill from the Skydive parity audit: creator-catalog workflow families (coding, agents-for-teams, marketing automation) and small live-loop settings (overlay colours by command, cursor speed, guide/do mode, Esc-twice, mute/stop/minimize) built original, dashboard-wired, gated runs with honest receipts. Device UNVERIFIED; no release.
 
 - Dec 27 lane 5: Workflow Path section (branch dec27-lane5-workflow-path) — agent-goal reframe, connected-files steps with verb arrows, intake gap-check + owner review, 20/80 audit, walk test, persona-to-steps, pack export. Local: 10/10 tests, tsc clean, desktop+mobile screenshots + click-path receipt. Device UNVERIFIED; Actions stalled to Jan 1, PR open awaiting green + independent review.
 
-## 2026-12-28 — One-tap in-app downloads everywhere (kevo/download-ux-dec28)
+## 2026-12-28 — One-tap in-app downloads everywhere (anf/download-ux-dec28)
 - User rule Dec 28: one click, download starts in-app; never reroute to Hugging Face/browser for a model/voice/pack/update. Audit of every download/install surface (desktop first-run + offline models, ears pack, updates panel+popup, OPDS books, addons, apps catalog, podcast offline; Android phone brain, update popup, addons): reroutes found were Android update -> browser APK (unverified), OPDS non-desktop fallback -> browser, apps-catalog "Get it" -> browser releases, desktop update no progress/resume, ears install had no UI caller.
 - Fixed: Android update downloads in-app (UpdateDownloader: contract-only URL, Range resume, Pause, free-space check, SHA-256 vs release digest) then hands verified APK to Android installer via own ApkProvider + REQUEST_INSTALL_PACKAGES (OS step labelled); browser route deleted. Desktop update: progress events, Pause/Resume (.part re-hashed, Range, whole-file SHA), free-space precheck. Desktop models/ears: progress bars, Pause/Resume labels, size+licence before tap, ears row wired (81 MB), Rust free-space precheck for all model downloads. Phone brain: size+licence, bar, Pause. OPDS EPUB/PDF "Download book in AnF", other formats honest manual label. Apps catalog honest manual label (third-party, AnF does not install). Addons "Install in AnF". Podcast size/retry labels.
 - Tests: download-ux 7/7, update 14/14 (one pre-existing red fixed: endpoint lives in Java), opds 33, first-run 10, local-ai 11, apps-catalog 5, addons 10, android/test-update-check.mjs in-app flow; Java UpdateDownloaderCheck wired into android workflows. Rust cargo check UNVERIFIED locally (no gdk-3.0 on VM) — CI gates. Device UNVERIFIED; no release.
 
-## 2026-12-28 — Process folders (kevo/process-folder-dec28)
+## 2026-12-28 — Process folders (anf/process-folder-dec28)
 - Video study (folders/files replace agent-per-process; second brain/wiki): claim narrowed by primary sources — folders replace per-process config, not runtime/tools/permissions; context files raise cost, so bloat budget + budgeted packet. Built shared/domain/process-folder.ts + dashboard panel (lint, packet preview, save on device, one-click .zip download), tests windows/tests/process-folder.test.ts. Spine twin: tools/process_folder.py. Device UNVERIFIED; no release.
-## 2026-12-28 — Thumb test: 48px hit areas everywhere (kevo/thumb-hit-areas-dec28)
+## 2026-12-28 — Thumb test: 48px hit areas everywhere (anf/thumb-hit-areas-dec28)
 - Audit: Chromium harness over island/workspace(7 sections)/settings/companion/float, desktop+mobile, details opened: 2,857 tappable instances, 1,900 under 48 (mostly the old 44 floor), 194 under 44, 182 overlaps (mostly sticky/fixed). Static scan: 426 files, 2,063 tappable CSS rules.
 - Fix: shared 48px floor in form-ux.css (all six entries incl. Android), switch overlay, label-wrapped checks, 48px slider rows, island compact 48 tall + view heights +48, float 48x48 hit window, companion window sizes, mobile topbar two rows, audio queue grid 48, EQ vertical sliders 48 wide, upload hit buttons centred 48. Remaining labelled exceptions: island 6px wake strip (desktop hover edge, taller would block apps beneath), float pill visual 28 inside 48 hit area, segmented radio glyph hidden inside 48 label. No 44px floors needed.
 - Proof: thumb-targets harness PASS audited=2,883 under48=0 under44=0 overlaps=0 (floating sticky/fixed overlaps counted separately, pre-existing); Android bundle audited bad=0; check-thumb-targets gate + 5 seeded tests; controls-a11y at 48 PASS. Fixed main syntax break in android/web/native-media.ts. Device UNVERIFIED; no release, preview held.

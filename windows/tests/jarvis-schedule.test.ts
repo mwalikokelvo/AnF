@@ -14,11 +14,11 @@ import {
   cancelDailyBriefingSchedule,
   triggerReminderAlert,
   playWebAlertChime,
-  type KevoReminder,
+  type AnFReminder,
 } from '../src/workspace/jarvis/voice/jarvis-schedule.js';
 import { Bridge } from '../src/core/bridge.js';
 
-describe('Kevo persistent schedule store', () => {
+describe('AnF persistent schedule store', () => {
   beforeEach(async () => {
     await clearReminders();
   });
@@ -87,13 +87,13 @@ describe('Kevo persistent schedule store', () => {
   });
 
   it('syncs with native Bridge when available and recovers gracefully on error', async () => {
-    const orig = Bridge.kevoScheduleListReminders;
+    const orig = Bridge.anfScheduleListReminders;
     const origWindow = (globalThis as any).window;
     try {
       (globalThis as any).window = {
         __TAURI__: { core: { invoke: async () => {} } },
       };
-      Bridge.kevoScheduleListReminders = async () => [
+      Bridge.anfScheduleListReminders = async () => [
         { id: 'rem_bridge_1', message: 'Bridge task', trigger_at: 12345, created_at: 1000, fired: false },
       ];
       const res = await listReminders();
@@ -101,13 +101,13 @@ describe('Kevo persistent schedule store', () => {
       assert.strictEqual(res[0].id, 'rem_bridge_1');
 
       // Bridge throws error: should fall back without crashing
-      Bridge.kevoScheduleListReminders = async () => {
+      Bridge.anfScheduleListReminders = async () => {
         throw new Error('Bridge error');
       };
       const fallback = await listReminders();
       assert.ok(Array.isArray(fallback));
     } finally {
-      Bridge.kevoScheduleListReminders = orig;
+      Bridge.anfScheduleListReminders = orig;
       (globalThis as any).window = origWindow;
     }
   });
@@ -182,22 +182,22 @@ describe('Kevo persistent schedule store', () => {
     it('executes triggerReminderAlert invoking Bridge and desktop notification gracefully', async () => {
       let alertedTitle = '';
       let alertedMessage = '';
-      const orig = Bridge.kevoScheduleTriggerAlert;
+      const orig = Bridge.anfScheduleTriggerAlert;
       const origWindow = (globalThis as any).window;
       try {
         (globalThis as any).window = {
           __TAURI__: { core: { invoke: async () => {} } },
         };
-        Bridge.kevoScheduleTriggerAlert = async (title: string, msg: string) => {
+        Bridge.anfScheduleTriggerAlert = async (title: string, msg: string) => {
           alertedTitle = title;
           alertedMessage = msg;
         };
 
-        await triggerReminderAlert('Kevo Reminder', 'Check the server logs');
-        assert.strictEqual(alertedTitle, 'Kevo Reminder');
+        await triggerReminderAlert('AnF Reminder', 'Check the server logs');
+        assert.strictEqual(alertedTitle, 'AnF Reminder');
         assert.strictEqual(alertedMessage, 'Check the server logs');
       } finally {
-        Bridge.kevoScheduleTriggerAlert = orig;
+        Bridge.anfScheduleTriggerAlert = orig;
         (globalThis as any).window = origWindow;
       }
     });

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { start, go } from './fixture.mjs';
 
-// Session timeline replay in the real Kevo desk, populated through the real
+// Session timeline replay in the real AnF desk, populated through the real
 // typed-command path (synthetic fixture session, labelled as such: no mic,
 // no wake word, typed text must NOT appear as heard). A capture-shaped
 // synthetic secret must never enter the replay. Then the click-path:

@@ -45,7 +45,7 @@ test('checking is automatic; downloading and opening stay explicit taps', () => 
   }
   assert.doesNotMatch(panel, /setInterval/);
   assert.match(panel, /startDesktopUpdatePopup/);
-  assert.match(panel, /checks GitHub on launch and every 6 hours/);
+  assert.match(panel, /checks GitHub on launch, on close and every 6 hours/);
   assert.doesNotMatch(rust, /windows-v\{|strip_prefix\("windows-/);
   assert.match(rust, /docs\/UPDATE-CONTRACT\.md/);
   // Keep-previous is not gated on a newer release existing.

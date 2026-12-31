@@ -2,7 +2,7 @@
    Dark: three surface tiers, #0D0F14 canvas -> #13161F card -> #1A1E2A control, hairline borders and a top highlight.
    Light: a deep forest rail (#142423) beside a warm paper canvas (#F7F8F6) with white cards.
    One accent for primary actions; neutral translucent pills for secondary ones. No blur on page panels
-   (blur is kept for small floating overlays: the Ctrl+K palette and Kevo's float). Hover motion is transform-only, 180 ms.
+   (blur is kept for small floating overlays: the Ctrl+K palette and AnF's float). Hover motion is transform-only, 180 ms.
    Loaded after anf-color.css and scoped to html:not([data-theme-pack]), so a marketplace theme keeps full control. */
 
 /* ---- Tokens ---------------------------------------------------------------------------------- */

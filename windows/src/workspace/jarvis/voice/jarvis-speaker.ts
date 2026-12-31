@@ -1,5 +1,5 @@
 /**
- * Kevo Speech Synthesis (Text-to-Speech)
+ * AnF Speech Synthesis (Text-to-Speech)
  * Plays spoken replies using Web Speech API, with an optional voice-pack MP3
  * identity cue (~1s) before speech. Falls back to a Web Audio chirp when the
  * MP3 is missing. Destructive single speaker — no V2 stack.
@@ -148,16 +148,16 @@ export interface JarvisSpeakerOptions {
   /** Sound actually started playing (speech engine start / audio playing),
    *  as opposed to onStart, which fires when a reply is queued. */
   onSoundStart?: () => void;
-  /** Called once per reply when Kevo cannot be heard: a sentence wedged, errored, or speech is unavailable. */
+  /** Called once per reply when AnF cannot be heard: a sentence wedged, errored, or speech is unavailable. */
   onError?: (message: string) => void;
   /** ms to wait for a sentence to start sounding before the voice is treated as wedged. Default 5000. */
   speakStartTimeoutMs?: number;
   duckAudio?: (duck: boolean) => void;
   /** Play ~1s identity cue before every reply. Default false: the cue plays on the wake word instead. */
   identityCue?: boolean;
-  /** Push reference audio samples to echo canceller. Defaults to Bridge.kevoEarsPushReference. */
+  /** Push reference audio samples to echo canceller. Defaults to Bridge.anfEarsPushReference. */
   onPushReference?: (samples: number[]) => void | Promise<void>;
-  /** Clear reference audio on echo canceller. Defaults to Bridge.kevoEarsClearReference. */
+  /** Clear reference audio on echo canceller. Defaults to Bridge.anfEarsClearReference. */
   onClearReference?: () => void | Promise<void>;
 }
 
@@ -195,8 +195,8 @@ export class JarvisSpeaker {
     try {
       if (this.onPushReference) {
         await this.onPushReference(samples);
-      } else if (typeof Bridge !== 'undefined' && Bridge.kevoEarsPushReference) {
-        await Bridge.kevoEarsPushReference(samples);
+      } else if (typeof Bridge !== 'undefined' && Bridge.anfEarsPushReference) {
+        await Bridge.anfEarsPushReference(samples);
       }
     } catch {
       /* ignore reference push failure */
@@ -207,8 +207,8 @@ export class JarvisSpeaker {
     try {
       if (this.onClearReference) {
         await this.onClearReference();
-      } else if (typeof Bridge !== 'undefined' && Bridge.kevoEarsClearReference) {
-        await Bridge.kevoEarsClearReference();
+      } else if (typeof Bridge !== 'undefined' && Bridge.anfEarsClearReference) {
+        await Bridge.anfEarsClearReference();
       }
     } catch {
       /* ignore */
@@ -273,7 +273,7 @@ export class JarvisSpeaker {
           await new Promise<void>((resolve) => { this.streamWake = resolve; }); // the next sentence, the end, or stop()
           continue;
         }
-        if (!canSpeak) { allSpoken = false; this.onError?.("Kevo couldn't speak — speech is unavailable on this device."); break; }
+        if (!canSpeak) { allSpoken = false; this.onError?.("AnF couldn't speak — speech is unavailable on this device."); break; }
         const spoken = await new Promise<boolean>((resolve) => {
           let settled = false;
           let watchdog: ReturnType<typeof setTimeout> | undefined;
@@ -292,7 +292,7 @@ export class JarvisSpeaker {
           watchdog = setTimeout(() => { cancelSpeech(); finish(false); }, this.speakStartTimeoutMs);
           try { window.speechSynthesis.speak(utterance); } catch { finish(false); }
         });
-        if (!spoken) { allSpoken = false; this.onError?.("Kevo couldn't speak — check installed voices."); break; }
+        if (!spoken) { allSpoken = false; this.onError?.("AnF couldn't speak — check installed voices."); break; }
       }
       if (token === this.utteranceToken) this.finishSpeaking();
       return allSpoken && token === this.utteranceToken;
@@ -421,7 +421,7 @@ export class JarvisSpeaker {
     });
   }
 
-  /** The short tone Kevo plays when it hears its name. A tone, not a clip of a voice, which sounded like a glitch. */
+  /** The short tone AnF plays when it hears its name. A tone, not a clip of a voice, which sounded like a glitch. */
   playWakeTone(): Promise<void> {
     this.cue = this.playChirpCue();
     return this.cue;
