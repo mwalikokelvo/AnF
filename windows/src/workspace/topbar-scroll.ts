@@ -215,8 +215,19 @@ export function attachTopbarScrollHide(options: {
     measure();
   };
 
+  // Hiding expands the panel by the bar's height, which lowers the
+  // maximum scroll offset: near the bottom the browser clamps scrollTop
+  // upward during the transition. Those layout-generated samples are
+  // not the user scrolling up, so they must not re-show the bar.
+  let layoutClampBudget = 0;
+  let layoutClampUntil = 0;
   const setVisibility = (visibility: TopbarVisibility) => {
     if (visibility === 'hidden' && blocked()) return;
+    if (visibility === 'hidden' && !hostScrolls) {
+      const maxAfter = scroller.scrollHeight - scroller.clientHeight - header.offsetHeight;
+      layoutClampBudget = Math.max(0, Math.min(header.offsetHeight, scroller.scrollTop - maxAfter));
+      layoutClampUntil = performance.now() + 500;
+    }
     state = { ...state, visibility, fastDown: 0, up: 0 };
     apply();
   };
@@ -230,8 +241,24 @@ export function attachTopbarScrollHide(options: {
       apply();
       return;
     }
+    let top = source.scrollTop;
+    if (
+      layoutClampBudget > 0 &&
+      performance.now() <= layoutClampUntil &&
+      state.lastTop !== null &&
+      top < state.lastTop
+    ) {
+      const upward = state.lastTop - top;
+      const consumed = Math.min(layoutClampBudget, upward);
+      layoutClampBudget -= consumed;
+      if (consumed === upward) {
+        state = { ...state, lastTop: top, lastTime: performance.now() };
+        return;
+      }
+      top = state.lastTop - (upward - consumed);
+    }
     const next = nextTopbarScrollState(state, {
-      top: source.scrollTop,
+      top,
       time: performance.now(),
       blocked: blocked(),
     });
