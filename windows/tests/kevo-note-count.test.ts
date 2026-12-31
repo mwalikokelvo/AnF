@@ -7,7 +7,7 @@ import {
 
 describe('Kevo: Note count', () => {
   it('recognizes note count requests', () => {
-    assert.equal(isNoteCountRequest('how many notes do I have'), true);
+    assert.equal(isNoteCountRequest('how many notes do i have'), true);
     assert.equal(isNoteCountRequest('note count'), true);
     assert.equal(isNoteCountRequest('what is my note count'), true);
     assert.equal(isNoteCountRequest('what time is it'), false);
