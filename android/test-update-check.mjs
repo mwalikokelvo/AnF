@@ -34,7 +34,13 @@ const release = {
 
 function mount(onCheck, downloadError='') {
   const window = {}, downloads = [], context = {window, root:{}, androidVersion:'0.1.66', androidBuildStamp:'', localStorage:{getItem:()=>null,setItem:()=>{}},
-    setTimeout, clearTimeout, startUpdatePopup:(_root, check)=>{context.check=check;}};
+    setTimeout, clearTimeout, startUpdatePopup:(_root, check)=>{context.check=check;},
+    // Manual-check panel stubs: the fixture slices main.ts from the update
+    // section, so the DOM helpers it uses are provided here.
+    h:(_tag,props)=>({textContent:props?.text??'',disabled:false}),
+    button:(label,action)=>({textContent:label,disabled:false,onclick:action}),
+    panels:new Map([['settings',{append:()=>{}}]]),
+    runManualUpdateCheck:async()=> 'none'};
   // In-app download bridge (Dec 28, 2026): no browser route exists.
   context.native = {
     downloadUpdate:(id,url,size,digest)=>{
@@ -73,13 +79,17 @@ assert.equal(result.next.label,'Install update (Android installer)');
 assert.match(await result.next.run(),/Android installer opened/);
 assert.equal(typeof offer.pause,'function', 'Pause is wired');
 
-for(const raw of ['', 'not JSON', JSON.stringify([{...release,assets:[]}])]){
+for(const raw of ['not JSON', JSON.stringify([{...release,assets:[]}])]){
   const bad = mount((window,id)=>window.anfUpdateResult(id,raw));
   assert.equal(await bad.check(),null);
   assert.deepEqual(bad.downloads,[]);
 }
-assert.equal(await mount(()=>{throw Error('offline fixture');}).check(),null);
-assert.equal(await mount().check(),null);
+// Unreachable release list / missing bridge throw, so a manual check can
+// answer "could not check" instead of claiming the latest version; the
+// automatic check swallows the throw and stays silent.
+await assert.rejects(()=>mount((window,id)=>window.anfUpdateResult(id,'')).check(),/release list/);
+await assert.rejects(()=>mount(()=>{throw Error('offline fixture');}).check(),/release list/);
+await assert.rejects(()=>mount().check(),/installed Android app/);
 console.log('Android bridge, release picker and in-app download checks passed.');
 
 // Hostile: a paused native download throws plainly; no install step offered.
