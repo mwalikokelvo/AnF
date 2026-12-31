@@ -1,19 +1,22 @@
-✔ catalogue ships >=48 legit entries across every category (3.245226ms)
-✔ banned piracy domains never ship, subdomains included (1.111537ms)
-✔ honest labels: https, cost truth, download only PD/CC/OSS (0.356905ms)
-✔ search + category/licence/cost filters + sort work (15.76676ms)
-✔ stale flag after 45 days, fresh before (0.325969ms)
-✔ link checker never fakes green (0.288302ms)
-✔ bookmarks: add validates, duplicates and scripts rejected (0.514191ms)
-✔ bookmark export/import round-trips and re-validates (0.641512ms)
-✔ bookmark ids unique under hash collision (Aa vs BB) (0.34ms)
-✔ max-size bookmark collection survives export/import reload (57.194606ms)
-✔ CSP-closed hosts report unknown, never false unreachable (0.379549ms)
-ℹ tests 11
+✔ catalogue ships 500-800 legit entries across every category (62.614333ms)
+✔ banned piracy domains never ship, subdomains included (15.47912ms)
+✔ honest labels: https, cost truth, download only PD/CC/OSS (1.002151ms)
+✔ search + category/licence/cost filters + sort work (16.256073ms)
+✔ stale flag after 45 days, fresh before (0.439388ms)
+✔ link checker never fakes green (0.355843ms)
+✔ bookmarks: add validates, duplicates and scripts rejected (0.704205ms)
+✔ bookmark export/import round-trips and re-validates (0.858246ms)
+✔ bookmark ids unique under hash collision (Aa vs BB) (0.481952ms)
+✔ max-size bookmark collection survives export/import reload (92.917792ms)
+✔ CSP-closed hosts report unknown, never false unreachable (0.355713ms)
+✔ verify-on-site/check honesty: unknown never dressed as free (2.284061ms)
+✔ no junk names, no duplicate urls, poison caught (7.673611ms)
+✔ pagination renders one 50-row slice, clamped (60.558525ms)
+ℹ tests 14
 ℹ suites 0
-ℹ pass 11
+ℹ pass 14
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 285.729995
+ℹ duration_ms 740.516498

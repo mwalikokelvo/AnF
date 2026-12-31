@@ -1,9 +1,18 @@
 {
-  "journey": "Open the dashboard Free Shelf: search/filter/sort 59 legit free resources, open official site labelled leaves-app, honest dead-link check, personal bookmarks local only",
+  "journey": "Open the dashboard Free Shelf: search/filter/sort 746 legit free resources (50 per page), open official site labelled leaves-app, honest dead-link check scoped to the visible page, personal bookmarks local only",
   "artifacts": [
-    {"path": "proof-pack/anf-free-shelf-desktop.png", "kind": "screenshot"},
-    {"path": "proof-pack/anf-free-shelf-mobile.png", "kind": "screenshot"},
-    {"path": "proof-pack/free-shelf-test-output.txt", "kind": "test-output"}
+    {
+      "path": "proof-pack/anf-free-shelf-desktop.png",
+      "kind": "screenshot"
+    },
+    {
+      "path": "proof-pack/anf-free-shelf-mobile.png",
+      "kind": "screenshot"
+    },
+    {
+      "path": "proof-pack/free-shelf-test-output.txt",
+      "kind": "test-output"
+    }
   ],
-  "note": "Screenshots are harness-labelled: standalone authored replica of the panel rendered in headless Chromium, not the installed app. Test output is the authored domain test run locally (8/8); CI runs the full suite. Device UNVERIFIED."
+  "note": "Screenshots are harness-labelled: real panel code + shipped catalogue bundled and rendered in headless Chromium, not the installed app; they show 746 of 746, page 1 of 15, showing 50. Test output is the authored domain test run locally (14/14) plus tsc --noEmit clean; CI runs the full suite. Device UNVERIFIED."
 }

@@ -4,7 +4,7 @@ import {
   SHELF_CATEGORIES, SHELF_COSTS, SHELF_LICENCES,
   classifyLinkStatus, exportBookmarks, importBookmarks, isStale,
   linkCheckBlocked,
-  linkStatusLabel, makeBookmark, searchShelf,
+  linkStatusLabel, makeBookmark, paginateShelf, searchShelf,
 } from '../../../shared/domain/free-shelf';
 import type {
   LinkStatus, ShelfBookmark, ShelfCategory, ShelfCost, ShelfEntry,
@@ -35,6 +35,8 @@ function loadBookmarks(): ShelfBookmark[] {
 export function createFreeShelfPanel() {
   const today = new Date().toISOString().slice(0, 10);
   let bookmarks = loadBookmarks();
+  let page = 1;
+  const linkResults = new Map<string, LinkStatus>();
   const status = h('p', {class: 'hint', 'aria-live': 'polite'});
   const list = h('div', {'aria-label': 'Free Shelf results'});
   const detail = h('p', {class: 'hint', 'aria-live': 'polite'});
@@ -50,14 +52,20 @@ export function createFreeShelfPanel() {
     const s = h('select', {'aria-label': label, style: 'min-height:44px'});
     s.append(h('option', {value: 'all', text: `${label}: all`}));
     for (const v of values) s.append(h('option', {value: v, text: v}));
-    s.addEventListener('change', render);
+    s.addEventListener('change', () => { page = 1; render(); });
     return s;
   };
 
   const search = h('input', {type: 'search', 'aria-label': 'Search shelf',
     placeholder: 'Search name, blurb, category…',
     style: 'min-height:44px;width:100%;box-sizing:border-box'});
-  search.addEventListener('input', render);
+  // Debounced: typing re-renders once, not per keystroke, and the
+  // render itself is one 50-row page slice of the catalogue.
+  let debounce: ReturnType<typeof setTimeout> | undefined;
+  search.addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => { page = 1; render(); }, 200);
+  });
   const catSel = select('Category', SHELF_CATEGORIES);
   const licSel = select('Licence', SHELF_LICENCES);
   const costSel = select('Cost', SHELF_COSTS);
@@ -68,7 +76,7 @@ export function createFreeShelfPanel() {
     h('option', {value: 'category', text: 'Sort: category'}),
     h('option', {value: 'checked-newest',
       text: 'Sort: recently checked'}));
-  sortSel.addEventListener('change', render);
+  sortSel.addEventListener('change', () => { page = 1; render(); });
 
   async function checkLink(e: ShelfEntry): Promise<LinkStatus> {
     try {
@@ -108,7 +116,9 @@ export function createFreeShelfPanel() {
       detail.textContent =
         `${e.name} — ${e.blurb} Category ${e.category}, licence ` +
         `${e.licence}, cost ${e.cost}` +
-        `${e.accountNeeded ? ', account needed' : ', no account'}. ` +
+        (e.cost === 'check'
+          ? ', licence/cost not verified — check on the site. '
+          : `${e.accountNeeded ? ', account needed' : ', no account'}. `) +
         (e.downloadAllowed
           ? 'Licence allows downloads; get the file on the official ' +
             'site (no in-app copy is bundled). '
@@ -123,7 +133,10 @@ export function createFreeShelfPanel() {
       h('span', {text: ` · ${e.category} · ${e.licence} · ${e.cost}` +
         `${e.accountNeeded ? ' · account' : ''}` +
         `${stale ? ' · stale check' : ''}`}),
-      h('div', {text: e.blurb}),
+      h('div', {text: e.blurb +
+        (linkResults.has(e.id)
+          ? ` Link: ${linkStatusLabel(linkResults.get(e.id)!)}.`
+          : '')}),
       h('div', {}, open, show, check));
   }
 
@@ -139,11 +152,50 @@ export function createFreeShelfPanel() {
         ['name', 'category', 'checked-newest']) === 'all'
         ? 'name' : sortSel.value as ShelfSort,
     });
+    const pg = paginateShelf(rows, page);
+    page = pg.page;
+    const pager = () => {
+      const prev = btn('Previous page', () => { page--; render(); });
+      prev.disabled = pg.page <= 1;
+      const next = btn('Next page', () => { page++; render(); });
+      next.disabled = pg.page >= pg.pages;
+      return h('div', {}, prev,
+        h('span', {text: `Page ${pg.page} of ${pg.pages} `}), next);
+    };
+    // Dead-link check is page-scoped: only the visible 50 rows are
+    // probed (5 at a time), never the whole catalogue at once.
+    const checkPage = btn(
+      `Check links on this page (${pg.slice.length})`, () => {
+        status.textContent = 'Checking this page\'s links…';
+        void (async () => {
+          const queue = [...pg.slice];
+          const worker = async () => {
+            for (let e = queue.shift(); e; e = queue.shift())
+              linkResults.set(e.id, linkCheckBlocked(e.url)
+                ? 'unknown' : await checkLink(e));
+          };
+          await Promise.all([worker(), worker(), worker(),
+            worker(), worker()]);
+          const counts = new Map<LinkStatus, number>();
+          for (const e of pg.slice) {
+            const r = linkResults.get(e.id)!;
+            counts.set(r, (counts.get(r) ?? 0) + 1);
+          }
+          status.textContent = 'Page link check: ' +
+            [...counts].map(([k, v]) => `${v} ${k}`).join(', ') +
+            ` (checked ${today}). Unknown is not dead — bot walls ` +
+            'and CORS hide the real status.';
+          render();
+        })();
+      });
     list.replaceChildren(
       h('p', {class: 'hint',
         text: `${rows.length} of ${FREE_SHELF.length} legit free ` +
-          'resources.'}),
-      ...rows.map(entryRow));
+          `resources · page ${pg.page} of ${pg.pages} · ` +
+          `showing ${pg.slice.length}.`}),
+      pager(), h('div', {}, checkPage),
+      ...pg.slice.map(entryRow),
+      pager());
   }
 
   function saveBookmarks(note: string) {

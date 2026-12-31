@@ -4,12 +4,14 @@ import {
   BANNED_DOMAINS, BOOKMARKS_LABEL, FREE_SHELF, FREE_SHELF_DISCLAIMER,
   SHELF_CATEGORIES, classifyLinkStatus, exportBookmarks,
   importBookmarks, isBannedUrl, isStale, linkCheckBlocked,
-  linkStatusLabel,
-  makeBookmark, searchShelf, validateBookmarkUrl, validateCatalogue,
+  JUNK_NAMES, SHELF_PAGE_SIZE, linkStatusLabel,
+  makeBookmark, paginateShelf, searchShelf, validateBookmarkUrl,
+  validateCatalogue,
 } from '../../shared/domain/free-shelf';
 
-test('catalogue ships >=48 legit entries across every category', () => {
-  assert.ok(FREE_SHELF.length >= 48, String(FREE_SHELF.length));
+test('catalogue ships 500-800 legit entries across every category', () => {
+  assert.ok(FREE_SHELF.length >= 500 && FREE_SHELF.length <= 800,
+    String(FREE_SHELF.length));
   assert.deepEqual(validateCatalogue(), []);
   for (const c of SHELF_CATEGORIES)
     assert.ok(FREE_SHELF.some((e) => e.category === c), c);
@@ -23,6 +25,18 @@ test('banned piracy domains never ship, subdomains included', () => {
   assert.equal(isBannedUrl('https://mirror.annas-archive.org/x'), true);
   assert.equal(isBannedUrl('https://www.z-lib.org/'), true);
   assert.equal(isBannedUrl('not a url'), true);
+  // The free-resource index itself never ships: it mixes legit
+  // free with piracy, so only curated official sites are listed.
+  assert.ok(BANNED_DOMAINS.includes('fmhy.net'));
+  assert.equal(isBannedUrl('https://fmhy.net/'), true);
+  assert.equal(isBannedUrl('https://www.fmhy.net/video'), true);
+  assert.equal(isBannedUrl('https://beginners.fmhy.net/'), true);
+  for (const e of FREE_SHELF)
+    assert.ok(!/fmhy/i.test(e.url + e.blurb), e.id);
+  const indexPoison = [...FREE_SHELF, {...FREE_SHELF[0],
+    id: 'poison-index', url: 'https://fmhy.net/'}];
+  assert.ok(validateCatalogue(indexPoison)
+    .some((p) => p.includes('banned piracy-class')));
   const poisoned = [...FREE_SHELF, {...FREE_SHELF[0],
     id: 'poison', url: 'https://sci-hub.se/10.1/x'}];
   assert.ok(validateCatalogue(poisoned)
@@ -137,4 +151,56 @@ test('max-size bookmark collection survives export/import reload', () => {
 test('CSP-closed hosts report unknown, never false unreachable', () => {
   assert.equal(linkCheckBlocked('https://huggingface.co/'), true);
   assert.equal(linkCheckBlocked('https://www.gutenberg.org/'), false);
+});
+
+test('verify-on-site/check honesty: unknown never dressed as free', () => {
+  const unknown = FREE_SHELF.filter((e) => e.licence === 'verify-on-site');
+  assert.ok(unknown.length > 100, String(unknown.length));
+  for (const e of unknown) {
+    assert.equal(e.cost, 'check', e.id);
+    assert.equal(e.downloadAllowed, false, e.id);
+    assert.match(e.blurb, /not verified/, e.id);
+  }
+  for (const e of FREE_SHELF)
+    if (e.cost === 'check') assert.equal(e.licence, 'verify-on-site', e.id);
+  const dressed = [{...FREE_SHELF[0], id: 'x',
+    licence: 'verify-on-site' as const, cost: 'free' as const}];
+  assert.ok(validateCatalogue(dressed)
+    .some((p) => p.includes('go together')));
+});
+
+test('no junk names, no duplicate urls, poison caught', () => {
+  for (const e of FREE_SHELF)
+    assert.ok(!JUNK_NAMES.includes(e.name.trim().toLowerCase()), e.id);
+  const urls = FREE_SHELF.map((e) => e.url.toLowerCase()
+    .replace('://www.', '://').replace(/\/$/, ''));
+  assert.equal(new Set(urls).size, urls.length);
+  const dup = [...FREE_SHELF, {...FREE_SHELF[0], id: 'dup-url'}];
+  assert.ok(validateCatalogue(dup)
+    .some((p) => p.includes('duplicate url')));
+  const junk = [{...FREE_SHELF[0], id: 'junk', name: 'Demo'}];
+  assert.ok(validateCatalogue(junk)
+    .some((p) => p.includes('junk/generic name')));
+});
+
+test('pagination renders one 50-row slice, clamped', () => {
+  assert.equal(SHELF_PAGE_SIZE, 50);
+  const all = searchShelf({});
+  const p1 = paginateShelf(all, 1);
+  assert.equal(p1.slice.length, 50);
+  assert.equal(p1.total, FREE_SHELF.length);
+  assert.equal(p1.pages, Math.ceil(FREE_SHELF.length / 50));
+  const last = paginateShelf(all, 9999);
+  assert.equal(last.page, last.pages);
+  assert.ok(last.slice.length >= 1 && last.slice.length <= 50);
+  assert.equal(paginateShelf(all, 0).page, 1);
+  assert.equal(paginateShelf([], 3).pages, 1);
+  assert.deepEqual(paginateShelf([], 3).slice, []);
+  const seen = new Set<string>();
+  for (let p = 1; p <= p1.pages; p++)
+    for (const e of paginateShelf(all, p).slice) {
+      assert.ok(!seen.has(e.id), e.id);
+      seen.add(e.id);
+    }
+  assert.equal(seen.size, FREE_SHELF.length);
 });
