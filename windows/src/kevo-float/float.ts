@@ -1,6 +1,6 @@
 /**
  * Kevo float micro-pill and telemetry pill (H.2 & H.3).
- * State 1 (micro-pill): 48 × 28 px.
+ * State 1 (micro-pill): 48 × 48 px hit area, 48 × 28 visual pill (thumb test).
  * State 2 (telemetry pill): 420 × 110 px.
  * Grows on wake, on hover, and while an action runs.
  * Folds back to State 1 after 4 s of quiet.

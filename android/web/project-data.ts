@@ -1,6 +1,6 @@
 import {readingState,type ReadingState} from '../../windows/src/workspace/reader-data';
 import type {SyncMeta} from './sync';
-export type Source={reading?:ReadingState|null;name:string;text:string;pages?:{number:number;text:string;ocr:boolean}[]};
+export type Source={reading?:ReadingState|null;name:string;title?:string;authors?:string[];chapters?:string[];hash?:string;text:string;pages?:{number:number;text:string;ocr:boolean}[]};
 export type Note={role:string;text:string};
 export type Project={id:string;name:string;draft:string;prompt:string;notes:Note[];sources:Source[];updated:number;pendingReply?:string;responseLength?:string;replyPlacement?:string;sync?:SyncMeta};
 function text(value:unknown,limit:number):value is string{return typeof value==='string'&&value.length<=limit;}
@@ -19,7 +19,10 @@ function copyPages(pages:Source['pages']):Source['pages']{
 }
 function copySource(source:Source):Source{
   const pages=copyPages(source.pages);
-  return {name:source.name,text:source.text,...(pages?{pages}:{}),...(source.reading?{reading:readingState(source.reading,source.text)}:{})};
+  const clean=(v:unknown)=>typeof v==='string'&&v.length<=300?v:undefined;
+  const cleanList=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'&&x.length<=300).slice(0,1000):undefined;
+  const title=clean(source.title),authors=cleanList(source.authors),chapters=cleanList(source.chapters),hash=clean(source.hash);
+  return {name:source.name,text:source.text,...(title?{title}:{}),...(authors?.length?{authors}:{}),...(chapters?.length?{chapters}:{}),...(hash?{hash}:{}),...(pages?{pages}:{}),...(source.reading?{reading:readingState(source.reading,source.text)}:{})};
 }
 /** Validate restore input and explicitly copy known fields; old backups stay compatible. File restore uses a new id so it does not overwrite the Windows twin. */
 export function restoreProjects(value:any,newId:()=>string,now=Date.now()):Project[]{

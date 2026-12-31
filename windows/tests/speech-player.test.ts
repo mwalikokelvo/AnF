@@ -34,6 +34,7 @@ class FakeEl {
   append(...items: (FakeEl | FakeNode)[]) { this.children.push(...items); }
   setAttribute(k: string, v: string) { this.attributes[k] = v; }
   addEventListener(type: string, fn: (e: any) => void) { (this.listeners[type] ??= []).push(fn); }
+  click() { for (const fn of this.listeners.click ?? []) fn({ preventDefault() {} }); }
 }
 
 class FakeUtterance {

@@ -7,6 +7,17 @@ after editing a theme run `sha256sum marketplace/sample-theme/theme.css` and upd
 Themes and varieties are plain CSS that override AnF's variables on `#workspace-root`. They may not use
 `@import`, `@font-face`, backslash escapes, or `url()` except `url(data:…)`.
 
+Fonts (`type: "font"`, folders `font-*/`) are the one `@font-face` exception: each `theme.css` embeds
+Regular/Bold/Italic WOFF2 as `url(data:font/woff2;base64,…)` — self-hosted, never a font CDN, no
+tracking — and sets `--font`/`font-family` so it composes with the active theme (separate active slot).
+Every font is SIL OFL-1.1 (Public Sans also CC0 for the GSA modifications); the verbatim licence is
+`OFL.txt` beside each CSS and the registry entry carries `licence`, `licenceUrl` (same marketplace
+prefix) and `fontFamily`, all three required and checked natively. Font CSS cap is 700 KB (themes stay
+200 KB), at most 4 `@font-face` blocks, and every `url()` in a font file must be an embedded WOFF2.
+Reserved Font Name families (Source Serif 4, IBM Plex) ship as full-font WOFF2 conversion only, never
+subset under the reserved name; the rest are subset to Latin + Spanish. Regenerate with
+`marketplace/tools/build-fonts.py` from the house font package, then update the registry sha256 values.
+
 Skills, connectors and agents are declarative JSON packs (`pack.json`): data only, never code.
 A pack's `id`/`kind` must match its registry entry; secret-shaped or executable fields
 (password/token/script/command/…) are refused; connector `endpointTemplate` must be https.
