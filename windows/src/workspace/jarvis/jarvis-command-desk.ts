@@ -1152,7 +1152,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   const listenerOptions: VoiceListenerOptions = {
     onAwakeChange: (awake) => { recordSession('/wake', 'state', awake ? 'awake' : 'asleep'); refresh(); },
     onListeningStateChange: (listening) => {
-      publishAmbient(listening ? { kind: 'mic', label: '🎙 Listening' } : { kind: 'clear', of: 'mic' });
+      publishAmbient(listening ? { kind: 'mic', label: '🎙 Mic open — listening' } : { kind: 'clear', of: 'mic' });
       log('mic', { on: listening });
       recordSession('/mic', 'state', listening ? 'on' : 'off');
       // Ears are ready only when they actually opened the microphone.

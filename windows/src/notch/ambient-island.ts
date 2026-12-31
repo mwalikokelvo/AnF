@@ -54,6 +54,7 @@ export interface BudgetReceipt {
   inputEvents: number;
   idleRearms: number;
   awaySuppressedForPlayback: number;
+  notificationsDeduped: number;
   notificationsRefusedWhileOff: number;
   awayEntries: number;
   budget: string;
@@ -87,6 +88,8 @@ export class AmbientIslandCore {
   private dwellEndsAt = 0;
   private dwellRemainingMs: number | null = null;
   private heldLive = new Map<LiveItem['kind'], LiveItem | null>();
+  private seenIds = new Set<string>();
+  private deduped = 0;
   private seq = 0;
   private destroyed = false;
 
@@ -156,6 +159,11 @@ export class AmbientIslandCore {
   notify(n: Omit<AmbientNotification, 'id'> & { id?: string }): boolean {
     if (!this.enabled.notifications || this.destroyed) { this.refused++; return false; }
     const item: AmbientNotification = { ...n, id: n.id ?? `n${++this.seq}` };
+    // Same signal can arrive twice (same-window event + cross-window event);
+    // an id is shown at most once.
+    if (this.seenIds.has(item.id)) { this.deduped++; return false; }
+    this.seenIds.add(item.id);
+    if (this.seenIds.size > 200) this.seenIds.delete(this.seenIds.values().next().value as string);
     if (this.away) { this.queue.push(item); return true; } // paused: takes its turn after away
     if (this.current) { this.queue.push(item); this.emit('notifications'); return true; }
     this.show(item);
@@ -224,8 +232,9 @@ export class AmbientIslandCore {
   }
   enterAway(): void {
     if (!this.enabled.away || this.away || this.destroyed) return;
-    if (this.live.has('music')) {
-      // Never blank the screen mid-playback; check again after another idle span.
+    if (this.live.has('music') || this.live.has('mic')) {
+      // Never blank the screen mid-playback or with the mic open (user present);
+      // check again after another idle span.
       this.awaySuppressed++;
       this.armIdle();
       return;
@@ -293,6 +302,7 @@ export class AmbientIslandCore {
       inputEvents: this.inputEvents,
       idleRearms: this.idleRearms,
       awaySuppressedForPlayback: this.awaySuppressed,
+      notificationsDeduped: this.deduped,
       notificationsRefusedWhileOff: this.refused,
       awayEntries: this.awayEntries,
       budget: REST_BUDGET,

@@ -78,7 +78,7 @@ test('away mode: enters on idle, first input restores exact prior state', () => 
   const { scheduler, advance } = fakeClock();
   const core = new AmbientIslandCore(scheduler, () => {}, { idleMs: 5000 });
   core.setLive({ kind: 'calendar', label: 'Next: Standup 9:30' });
-  core.setLive({ kind: 'mic', label: '🎙 Listening' });
+  core.setLive({ kind: 'download', label: 'Pack… 40%', progress: 0.4 });
   core.setExpanded(true);
   const prior = core.state();
   advance(5000);
@@ -207,4 +207,28 @@ test('real producers are wired (regression: no planner-only pill)', async () => 
   assert.match(hooks, /publishAmbient\(\{ kind: "notification"/, 'agent hook notices notify');
   assert.match(cal, /publishAmbient\(\{kind: 'calendar'/, 'bookings feed next-up');
   assert.match(desk, /publishAmbient\(listening \? \{ kind: 'mic'/, 'mic state feeds the pill');
+});
+
+test('duplicate notification id shown once (same-window + cross-window copies)', () => {
+  const { scheduler, advance } = fakeClock();
+  const core = new AmbientIslandCore(scheduler, () => {}, { defaultDwellMs: 1000 });
+  assert.equal(core.notify({ id: 'amb-1', title: 'Deploy finished' }), true);
+  assert.equal(core.notify({ id: 'amb-1', title: 'Deploy finished' }), false, 'second copy deduped');
+  assert.equal(core.notify({ id: 'amb-2', title: 'Other' }), true);
+  advance(3000);
+  assert.equal(core.receipt().notificationsShown, 2);
+  assert.equal(core.receipt().notificationsDeduped, 1);
+  core.destroy();
+});
+
+test('away suppressed while mic is open', () => {
+  const { scheduler, advance } = fakeClock();
+  const core = new AmbientIslandCore(scheduler, () => {}, { idleMs: 5000 });
+  core.setLive({ kind: 'mic', label: '🎙 Mic open — listening' });
+  advance(5000);
+  assert.equal(core.state().away, false);
+  core.setLive(null, 'mic');
+  advance(5000);
+  assert.equal(core.state().away, true);
+  core.destroy();
 });

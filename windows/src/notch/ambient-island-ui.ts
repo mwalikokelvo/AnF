@@ -51,22 +51,43 @@ export function mountAmbientIsland(parent: HTMLElement = document.body): Ambient
   let switchesBuilt = false;
   let lastLiveHtml = '';
   const paint = (s: AmbientState) => {
+    // Honest DOM-write count: every mutation below goes through these
+    // helpers and is counted only when it actually changes the DOM.
     let writes = 0;
     const write = (fn: () => void) => { writes++; fn(); };
+    const setText = (sel: string, text: string) => {
+      const node = el(sel);
+      if (node.textContent !== text) write(() => { node.textContent = text; });
+    };
+    const setHidden = (sel: string, hidden: boolean) => {
+      const node = el(sel);
+      if (node.hidden !== hidden) write(() => { node.hidden = hidden; });
+    };
+    const setClass = (sel: string, cls: string, on: boolean) => {
+      const node = el(sel);
+      if (node.classList.contains(cls) !== on) write(() => node.classList.toggle(cls, on));
+    };
     const now = new Date();
     const clock = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const download = s.live.find((i) => i.kind === 'download');
     const face = s.current ? s.current.title
       : s.live[0]?.label
       ?? (s.enabled.clock ? clock : 'AnF');
-    el('[data-face-text]').textContent = face;
-    el('[data-pill]').classList.toggle('is-live', Boolean(s.current || s.live.length));
-    el('[data-pill]').classList.toggle('is-rest', !s.current && !s.live.length && !s.expanded);
-    const ring = el('[data-ring]');
-    ring.hidden = !(download && typeof download.progress === 'number');
-    if (!ring.hidden) ring.style.setProperty('--p', String(Math.round((download!.progress ?? 0) * 100)));
-    el('[data-face]').setAttribute('aria-expanded', String(s.expanded));
-    el('[data-panel]').hidden = !s.expanded;
+    setText('[data-face-text]', face);
+    setClass('[data-pill]', 'is-live', Boolean(s.current || s.live.length));
+    setClass('[data-pill]', 'is-rest', !s.current && !s.live.length && !s.expanded);
+    const ringHidden = !(download && typeof download.progress === 'number');
+    setHidden('[data-ring]', ringHidden);
+    if (!ringHidden) {
+      const pct = String(Math.round((download!.progress ?? 0) * 100));
+      const ring = el('[data-ring]');
+      if (ring.style.getPropertyValue('--p') !== pct) write(() => ring.style.setProperty('--p', pct));
+    }
+    const faceBtn = el('[data-face]');
+    if (faceBtn.getAttribute('aria-expanded') !== String(s.expanded)) {
+      write(() => faceBtn.setAttribute('aria-expanded', String(s.expanded)));
+    }
+    setHidden('[data-panel]', !s.expanded);
     const liveHtml = s.current
       ? `<strong>${escapeHtml(s.current.title)}</strong>${s.current.body ? `<p>${escapeHtml(s.current.body)}</p>` : ''}${s.queued ? `<p>${s.queued} more waiting their turn</p>` : ''}<button type="button" data-dismiss>Done</button>`
       : s.live.map((i) => `<p>${escapeHtml(i.label)}</p>`).join('') || '<p>Nothing live right now.</p>';
@@ -95,12 +116,12 @@ export function mountAmbientIsland(parent: HTMLElement = document.body): Ambient
       if (box.checked !== on) write(() => { box.checked = on; });
     }
     const r = core.receipt();
-    el('[data-receipt]').textContent =
-      `Cost receipt: ${r.totalActiveTimers} timer(s), ${r.totalRenders} render(s), ${r.paints} paint(s)/${r.domWrites} DOM write(s), idle rearms ${r.idleRearms}/${r.inputEvents} input(s). Off modules run nothing — no timer, no listener. Sources: agent/integration notices, in-app downloads, bookings next-up, mic state, now playing.`;
-    el('[data-away]').hidden = !s.away;
-    el('[data-away-clock]').textContent = clock;
+    setText('[data-receipt]',
+      `Cost receipt: ${r.totalActiveTimers} timer(s), ${r.totalRenders} render(s), ${r.paints} paint(s)/${r.domWrites} DOM write(s), idle rearms ${r.idleRearms}/${r.inputEvents} input(s). Off modules run nothing — no timer, their listeners detached (the pill's own tap handler stays). Sources: agent/integration notices, in-app downloads, bookings next-up, mic state, now playing.`);
+    setHidden('[data-away]', !s.away);
+    setText('[data-away-clock]', clock);
     const next = s.live.find((i) => i.kind === 'calendar');
-    el('[data-away-next]').textContent = next ? next.label : '';
+    setText('[data-away-next]', next ? next.label : '');
     core.recordPaint(writes);
   };
   core = new AmbientIslandCore(undefined, paint, { initiallyEnabled: loadEnabled() });
@@ -117,7 +138,7 @@ export function mountAmbientIsland(parent: HTMLElement = document.body): Ambient
   const handleSignal = (d: Record<string, unknown> | undefined) => {
     if (!d || typeof d.kind !== 'string') return;
     if (d.kind === 'notification' && typeof d.title === 'string') {
-      core.notify({ title: d.title, body: typeof d.body === 'string' ? d.body : undefined });
+      core.notify({ title: d.title, body: typeof d.body === 'string' ? d.body : undefined, id: typeof d.id === 'string' ? d.id : undefined });
     } else if ((d.kind === 'download' || d.kind === 'calendar' || d.kind === 'mic') && typeof d.label === 'string') {
       core.setLive({ kind: d.kind, label: d.label, progress: typeof d.progress === 'number' ? Math.min(1, Math.max(0, d.progress)) : undefined });
     } else if (d.kind === 'clear' && typeof d.of === 'string') {

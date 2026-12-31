@@ -4,11 +4,16 @@
 // island window). Publishing is fire-and-forget and never throws into the
 // producer: a missing pill must not break a download or a booking.
 export type AmbientSignal =
-  | { kind: 'notification'; title: string; body?: string }
+  | { kind: 'notification'; title: string; body?: string; id?: string }
   | { kind: 'download' | 'calendar' | 'mic'; label: string; progress?: number }
   | { kind: 'clear'; of: 'download' | 'calendar' | 'mic' | 'music' };
 
+let seq = 0;
 export function publishAmbient(signal: AmbientSignal): void {
+  // One id per signal: the pill dedupes the same-window + cross-window copies.
+  if (signal.kind === 'notification' && !signal.id) {
+    signal = { ...signal, id: `amb-${Date.now()}-${++seq}` };
+  }
   try {
     window.dispatchEvent(new CustomEvent('anf:ambient', { detail: signal }));
   } catch { /* no window (tests) */ }
