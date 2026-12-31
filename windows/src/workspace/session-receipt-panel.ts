@@ -19,7 +19,6 @@ export function createSessionReceiptPanel() {
     session = loadSession(localStorage, new Date(Date.now()).toISOString());
     week = loadWeek(localStorage);
   } catch { session = emptySession(new Date(Date.now()).toISOString()); }
-  let sessionStartMs = Date.now() - session.listeningSec * 1000;
   let listening = false;
   let listeningSinceMs = 0;
   let tick: ReturnType<typeof setInterval> | undefined;
@@ -132,23 +131,6 @@ export function createSessionReceiptPanel() {
       }
       refresh();
     }});
-
-  // Elapsed listening must survive the tab closing: fold it into the
-  // stored session on hide/pagehide, without double counting.
-  const flushListening = () => {
-    if (!listening) return;
-    const now = Date.now();
-    session = addListening(session,
-      Math.floor((now - listeningSinceMs) / 1000));
-    listeningSinceMs = now;
-    persist();
-  };
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) flushListening();
-  });
-  if (typeof addEventListener === 'function') {
-    addEventListener('pagehide', flushListening);
-  }
 
   const budget = h('input', {type: 'number', min: 1, max: 10080,
     'aria-label': 'Weekly budget in minutes'});
