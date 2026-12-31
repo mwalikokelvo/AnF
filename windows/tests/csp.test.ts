@@ -17,7 +17,10 @@ test('CSP has no scheme-wide or wildcard sources', () => {
 test('CSP has no loopback connect-src: OCR goes through the Rust ocr_request command', () => {
   for (const key of ['csp', 'devCsp']) {
     const text: string = conf.app.security[key];
-    assert.ok(!/127\.0\.0\.1|localhost:(8000|3900)|\[::1\]/.test(text), `${key} must not allow OCR loopback ports`);
+    // Sole loopback exception: the user's own local Ollama on
+    // 127.0.0.1:11434 (Writing Desk local route, enumerated exactly).
+    const scrubbed = text.replaceAll('http://127.0.0.1:11434', '');
+    assert.ok(!/127\.0\.0\.1|localhost:(8000|3900)|\[::1\]/.test(scrubbed), `${key} must not allow OCR loopback ports`);
     for (const part of text.split(/[\s;]+/)) assert.ok(!['https:', 'http:', '*', 'wss:'].includes(part), `${key} bare source ${part}`);
   }
 });
@@ -29,7 +32,9 @@ test('CSP keeps the main-branch baseline and enumerates network hosts', () => {
   }
   const connect = new Set(directive('connect-src'));
   assert.ok(connect.has('ipc:') && connect.has('http://ipc.localhost'));
-  const allowed = new Set(['http://ipc.localhost']);
+  const allowed = new Set(['http://ipc.localhost',
+    // User's own local Ollama (Writing Desk local route).
+    'http://127.0.0.1:11434']);
   for (const src of connect) {
     if (!/^https?:\/\//.test(src) || allowed.has(src)) continue;
     const u = new URL(src.replace('*.', 'wild.'));
