@@ -47,8 +47,10 @@ import { describeCaptureInbox } from './voice/kevo-capture-inbox';
 import { Bridge } from '../../core/bridge';
 import { runKevoSelfTest } from './kevo-selftest';
 import { createSafeDiagnosticExport } from './safe-diagnostic-export';
+import { SessionClock, SessionTimeline, createSessionReplayPanel } from './session-timeline';
 import { loadReadingQueue } from '../article-publishing';
 import { createUserMicFence, type LiveSessionEventDetail } from '../../../../shared/domain/live-settings';
+import { searchCapabilities } from '../../../../shared/domain/desk-capabilities';
 
 export interface JarvisCommandDeskOptions {
   onNotify?: (msg: string) => void;
@@ -444,6 +446,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     lastReply = text;
     voiceLoop.noteSpeaking(text);
     hud.setReply(text);
+    recordSession('/tts', 'text', redactReadingFeedAddress(text));
+    recordSession('/tts', 'scalar', text.length);
     // A timer that went off while this was being said is said next.
     void speaker.speak(text).then(() => { if (pending.length && !(thinking || isThinking()) && !speaker.getIsSpeaking()) sayPending(); });
   }
@@ -462,8 +466,20 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       line: state === 'listening' ? 'Listening…' : state === 'thinking' ? 'Thinking…' : state === 'speaking' ? 'Speaking…' : speechError ?? 'Kevo Online',
     });
   };
+  // Session timeline replay: in-memory ears/vision record, one cursor over
+  // /mic /wake /asr /tts /camera on wall+media+turn stamps. Camera has no
+  // feed in this session, said plainly as a static fact, never faked.
+  const sessionTimeline = new SessionTimeline();
+  const sessionClock = new SessionClock();
+  sessionTimeline.logStatic('/camera', 'state', 'not connected in this session');
+  sessionTimeline.logStatic('/mic', 'state', 'off');
+  const replayPanel = createSessionReplayPanel(sessionTimeline);
+  const recordSession = (entity: '/mic' | '/wake' | '/asr' | '/tts', kind: 'state' | 'text' | 'scalar', value: string | number) => {
+    try { sessionTimeline.log(entity, kind, value, sessionClock.stamps()); replayPanel.refresh(); } catch { /* replay never breaks Kevo */ }
+  };
   const speaker = new JarvisSpeaker({
     onStart: () => {
+      recordSession('/tts', 'state', 'speaking');
       speechError = null;
       markSpoken?.();
       refresh();
@@ -480,6 +496,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       if (activeJobToken && activeJobToken === turn) voiceLoop.latency.mark('first-sound');
     },
     onEnd: () => {
+      recordSession('/tts', 'state', 'idle');
       refresh();
       // A short pause lets the room echo die down; then a follow-up needs no wake word.
       // The generation fence means a user Mute/Stop during the pause wins.
@@ -497,6 +514,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       }, 400);
     },
     onError: (message) => {
+      recordSession('/tts', 'state', 'error');
       speechError = message;
       hud.setReply(message);
       refresh();
@@ -532,6 +550,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     playLikedMix: options?.voiceActionContext?.playLikedMix,
     setCurrentTrackLiked: options?.voiceActionContext?.setCurrentTrackLiked,
     getLikedCount: options?.voiceActionContext?.getLikedCount,
+    setCurrentTrackHidden: options?.voiceActionContext?.setCurrentTrackHidden,
+    getHiddenCount: options?.voiceActionContext?.getHiddenCount,
     getPreviousTrack: options?.voiceActionContext?.getPreviousTrack,
     getWeather: options?.voiceActionContext?.getWeather,
     getAirQuality: options?.voiceActionContext?.getAirQuality,
@@ -615,6 +635,12 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     const asked = turnGate.begin();
     const job = jobs.begin();
     turn = job;
+    sessionClock.nextTurn();
+    if (!typed) {
+      recordSession('/asr', 'state', 'heard');
+      recordSession('/asr', 'text', diagnosticRequest(request)); // typed text was not heard
+      recordSession('/asr', 'scalar', diagnosticRequest(request).length);
+    }
     const heardAt = Date.now();
     let spokenAt = 0;
     markSpoken = () => { spokenAt ||= Date.now(); };
@@ -704,6 +730,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       recordTtfs();
       shown = shown ? `${shown} ${part}` : part;
       hud.setReply(shown);
+      // Record as it is spoken, not only when generation completes: a
+      // stopped stream still said these sentences.
+      recordSession('/tts', 'text', privateCapture ? 'Capture inbox reply' : redactReadingFeedAddress(shown));
+      recordSession('/tts', 'scalar', shown.length);
       // Speak each finished sentence while the rest is still being written.
       for (const sentence of sentences.push(part.endsWith(' ') ? part : `${part} `)) {
         // Registered as the echo reference before it is spoken.
@@ -774,6 +804,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       captureInbox.hidden = false;
     }
     lastReply = reply;
+    recordSession('/tts', 'text', privateCapture ? 'Capture inbox reply' : redactReadingFeedAddress(reply));
+    recordSession('/tts', 'scalar', reply.length);
     if (reply) {
       hud.setReply(reply);
       hud.pulseMessage(`Kevo: ${reply}`);
@@ -893,6 +925,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     turn = jobs.supersede();
     activeJobToken = 0;
     clarifyGate.cancel();
+    sessionClock.nextTurn(); // keep replay turn stamps in step with the desk
+    recordSession('/tts', 'state', 'stopped');
     thinking = false;
     kevoRunStatus.finish('cancelled');
     voiceAgent.abandon();
@@ -1115,9 +1149,10 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   speechStatusEl.setAttribute('role', 'status');
 
   const listenerOptions: VoiceListenerOptions = {
-    onAwakeChange: () => refresh(),
+    onAwakeChange: (awake) => { recordSession('/wake', 'state', awake ? 'awake' : 'asleep'); refresh(); },
     onListeningStateChange: (listening) => {
       log('mic', { on: listening });
+      recordSession('/mic', 'state', listening ? 'on' : 'off');
       // Ears are ready only when they actually opened the microphone.
       if (tauriShell) voiceLoop.setSttPath(listening ? 'local-ears' : 'local-pending');
       showLoop();
@@ -1130,10 +1165,16 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     onInterimSpeech: (transcript) => {
       voiceLoop.noteInterim(diagnosticRequest(transcript));
       showTranscript();
-      if (listener.isAwake()) hud.setHeard(diagnosticRequest(transcript));
+      if (listener.isAwake()) {
+        hud.setHeard(diagnosticRequest(transcript));
+        recordSession('/asr', 'state', 'hearing');
+        recordSession('/asr', 'text', diagnosticRequest(transcript));
+      }
     },
     onWakeWord: (word) => {
       log('wake', { word });
+      recordSession('/wake', 'state', 'heard');
+      recordSession('/wake', 'text', word);
       hud.setWakeActive(true);
       // The microphone rests while the tone plays, so the tone is not heard as speech.
       micFence.autoMute();
@@ -1216,6 +1257,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       // as stop / correction / new intent by onFinalSpeech above.
       voiceLoop.bargeIn();
       log('barge_in', {});
+      recordSession('/asr', 'state', 'barge-in');
+      recordSession('/tts', 'state', 'stopped');
       if (speaker.getIsSpeaking()) {
         speaker.stop();
         voiceLoop.speechStopped();
@@ -1227,9 +1270,14 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
       showLoop();
       refresh();
     },
-    onIgnored: (text, reason) => log('ignored', { text: diagnosticRequest(text), reason }),
+    // Neutral receipt only: ignored speech text never enters replay.
+    onIgnored: (text, reason) => {
+      log('ignored', { text: diagnosticRequest(text), reason });
+      recordSession('/asr', 'state', `ignored:${reason}`);
+    },
     onError: (err, code) => {
       log('recognition_error', { code: code ?? null, message: err });
+      recordSession('/asr', 'state', 'error');
       speechStatusEl.textContent = err;
     },
   };
@@ -1726,8 +1774,45 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   teamTitle.textContent = 'Team';
   team.append(teamTitle, agentRow, briefingPanel, toolbar);
 
+  // Read-only capability list: search + copy a phrase; tapping never runs it.
+  const capSection = document.createElement('section');
+  capSection.className = 'jarvis-capabilities';
+  capSection.setAttribute('aria-label', 'What Kevo can do');
+  const capTitle = document.createElement('h3');
+  capTitle.className = 'jarvis-panel-title';
+  capTitle.textContent = 'What Kevo can do';
+  const capHint = document.createElement('p');
+  capHint.textContent = 'Phrases the voice agent and palette handle today. Copy one, then say or type it — this list itself runs nothing.';
+  const capSearch = document.createElement('input');
+  capSearch.type = 'search';
+  capSearch.placeholder = 'Search commands…';
+  capSearch.setAttribute('aria-label', 'Search what Kevo can do');
+  const capList = document.createElement('ul');
+  const capStatus = document.createElement('p');
+  capStatus.setAttribute('role', 'status');
+  const renderCaps = () => {
+    const found = searchCapabilities(capSearch.value);
+    capList.replaceChildren(...found.map((c) => {
+      const li = document.createElement('li');
+      const say = document.createElement('strong');
+      say.textContent = '\u201c' + c.say + '\u201d';
+      const does = document.createElement('span');
+      does.textContent = ' — ' + c.does + (c.needs ? ' (needs ' + c.needs + ')' : '');
+      const copy = makeBtn('Copy phrase', '', async () => {
+        try { await navigator.clipboard.writeText(c.say); capStatus.textContent = 'Copied: ' + c.say; }
+        catch { capStatus.textContent = 'Copy was blocked — type it by hand: ' + c.say; }
+      });
+      li.append(say, does, copy);
+      return li;
+    }));
+    if (!found.length) capStatus.textContent = 'No command matches that search.';
+  };
+  capSearch.addEventListener('input', renderCaps);
+  renderCaps();
+  capSection.append(capTitle, capHint, capSearch, capList, capStatus);
+
   // The page already shows "Kevo" as its title, so the desk does not repeat it.
-  root.append(hud.root, typeBox, queuePanel.root, voiceBar, captureInbox, actionSection, memorySection, scheduleSection, team);
+  root.append(hud.root, typeBox, queuePanel.root, voiceBar, captureInbox, actionSection, capSection, replayPanel.root, memorySection, scheduleSection, team);
 
   function destroy(): void {
     safeDiagnostic.dispose();
@@ -1737,6 +1822,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     speaker.stop();
     clearTimeout(unmuteTimer);
     voiceAgent.dispose();
+    replayPanel.destroy();
+    sessionTimeline.clear();
     hud.destroy();
   }
 

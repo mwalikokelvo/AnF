@@ -1,6 +1,10 @@
 /**
  * Kiwix-style OpenZIM offline knowledge archive reader and virtual zim:// protocol handler.
+ * Real .zim bytes go through the real parser in ./zim-archive (header,
+ * dirents, metadata, uncompressed clusters; compressed clusters labelled).
+ * The JSON-envelope mock below exists only for tests/fixtures.
  */
+import {ZimArchive} from './zim-archive';
 
 export interface ZimEntryHeader {
   url: string;
@@ -16,7 +20,7 @@ export interface ZimReader {
   searchTitles(query: string, limit?: number): Promise<ZimEntryHeader[]>;
 }
 
-export const ZIM_MAGIC = 0x0444495a; // 'ZIM\x04' in little endian
+export const ZIM_MAGIC = 0x044d495a; // 'ZIM\x04' in little endian
 
 /**
  * Parses and routes virtual zim:// protocol URLs (e.g. zim://wikipedia/A/Thermodynamics)
@@ -121,6 +125,7 @@ export function createMockZimArchive(options: {
  */
 export function createZimReader(): ZimReader {
   let archiveMetadata: { uuid: string; articleCount: number; mainPageUrl?: string } | null = null;
+  let real: ZimArchive | null = null;
   const entries = new Map<string, { url: string; title: string; mimeType: string; data: Uint8Array }>();
   const aliases = new Map<string, string>();
 
@@ -128,73 +133,52 @@ export function createZimReader(): ZimReader {
     async openArchive(archivePathOrBytes: string | Uint8Array | ArrayBuffer) {
       entries.clear();
       aliases.clear();
-      let rawBytes: Uint8Array;
-
+      real = null;
       if (typeof archivePathOrBytes === 'string') {
-        const fallbackText = `Archive ${archivePathOrBytes} loaded for offline knowledge reading.`;
-        rawBytes = createMockZimArchive({
-          uuid: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
-          mainPage: 'A/Main_Page',
-          articles: [
-            {
-              url: 'A/Main_Page',
-              title: 'Main Page',
-              mimeType: 'text/html',
-              content: `<html><body><h1>Welcome to ${archivePathOrBytes}</h1><p>${fallbackText}</p></body></html>`,
-            },
-          ],
-        });
-      } else if (archivePathOrBytes instanceof Uint8Array) {
-        rawBytes = archivePathOrBytes;
-      } else {
-        rawBytes = new Uint8Array(archivePathOrBytes);
+        // Never fabricate an archive from a path name.
+        throw new Error('Open the .zim file itself (Settings \u2192 Offline library, or add it as a document); AnF cannot read a pack from its path name alone.');
       }
-
+      const rawBytes = archivePathOrBytes instanceof Uint8Array
+        ? archivePathOrBytes : new Uint8Array(archivePathOrBytes);
       if (rawBytes.length < 80) {
         throw new Error('Invalid ZIM archive: File size less than 80-byte header.');
       }
-
       const view = new DataView(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength);
       const magic = view.getUint32(0, true);
       if (magic !== ZIM_MAGIC) {
         throw new Error(`Invalid ZIM magic bytes: expected 0x${ZIM_MAGIC.toString(16)}, got 0x${magic.toString(16)}`);
       }
-
-      const articleCount = view.getUint32(24, true);
-
-      // Parse JSON envelope if present after header
-      try {
-        const jsonText = new TextDecoder('utf-8').decode(rawBytes.subarray(80));
-        const parsed = JSON.parse(jsonText);
+      // Test-fixture JSON envelope (createMockZimArchive) vs a real ZIM.
+      let isMock = false;
+      try { isMock = JSON.parse(new TextDecoder().decode(rawBytes.subarray(80))).magic === ZIM_MAGIC; } catch { isMock = false; }
+      if (!isMock) {
+        real = ZimArchive.open(rawBytes);
+        const main = real.mainPage();
         archiveMetadata = {
-          uuid: parsed.uuid || '00000000000000000000000000000000',
-          articleCount: parsed.articles?.length || articleCount,
-          mainPageUrl: parsed.mainPage,
+          uuid: real.header.uuid,
+          articleCount: real.header.articleCount,
+          mainPageUrl: main ? `${main.namespace}/${main.url}` : undefined,
         };
-
-        if (Array.isArray(parsed.articles)) {
-          for (const item of parsed.articles) {
-            const canonicalKey = item.url.toLowerCase();
-            entries.set(canonicalKey, {
-              url: item.url,
-              title: item.title,
-              mimeType: item.mimeType,
-              data: new Uint8Array(item.data),
-            });
-            const normTitle = `a/${item.title.replace(/\s+/g, '_')}`.toLowerCase();
-            if (normTitle !== canonicalKey) {
-              aliases.set(normTitle, canonicalKey);
-            }
-          }
-        }
-      } catch {
-        archiveMetadata = {
-          uuid: '00112233445566778899aabbccddeeff',
-          articleCount,
-          mainPageUrl: 'A/Main_Page',
-        };
+        return archiveMetadata;
       }
-
+      const articleCount = view.getUint32(24, true);
+      const parsed = JSON.parse(new TextDecoder().decode(rawBytes.subarray(80)));
+      archiveMetadata = {
+        uuid: parsed.uuid || '00000000000000000000000000000000',
+        articleCount: parsed.articles?.length || articleCount,
+        mainPageUrl: parsed.mainPage,
+      };
+      if (Array.isArray(parsed.articles)) {
+        for (const item of parsed.articles) {
+          const canonicalKey = item.url.toLowerCase();
+          entries.set(canonicalKey, {
+            url: item.url, title: item.title, mimeType: item.mimeType,
+            data: new Uint8Array(item.data),
+          });
+          const normTitle = `a/${item.title.replace(/\s+/g, '_')}`.toLowerCase();
+          if (normTitle !== canonicalKey) aliases.set(normTitle, canonicalKey);
+        }
+      }
       return archiveMetadata;
     },
 
@@ -202,58 +186,48 @@ export function createZimReader(): ZimReader {
       if (!archiveMetadata) {
         throw new Error('No ZIM archive currently opened. Call openArchive() first.');
       }
-
       let cleanUrl = url.trim();
       if (cleanUrl.startsWith('zim://')) {
         const resolved = resolveZimProtocolUrl(cleanUrl);
         cleanUrl = resolved?.entryPath || cleanUrl;
       }
       cleanUrl = cleanUrl.replace(/^\/+/, '');
-
-      let key = cleanUrl.toLowerCase();
-      if (!entries.has(key) && aliases.has(key)) {
-        key = aliases.get(key)!;
+      if (real) {
+        const dirent = real.findByUrl(cleanUrl) ?? real.searchTitles(cleanUrl.replace(/_/g, ' '), 1).hits[0];
+        if (!dirent) throw new Error(`Article not found in ZIM archive: ${url}`);
+        const target = real.resolveRedirect(dirent);
+        // Throws ZimCompressedError with Kiwix-reader steps when compressed.
+        return {title: target.title, mimeType: target.mimeType, data: real.readBlob(target)};
       }
-
+      let key = cleanUrl.toLowerCase();
+      if (!entries.has(key) && aliases.has(key)) key = aliases.get(key)!;
       let match = entries.get(key);
       if (!match) {
-        // Try with or without a/ prefix
         const altKey = key.startsWith('a/') ? key.slice(2) : `a/${key}`;
-        if (entries.has(altKey)) {
-          match = entries.get(altKey);
-        } else if (aliases.has(altKey)) {
-          match = entries.get(aliases.get(altKey)!);
-        }
+        if (entries.has(altKey)) match = entries.get(altKey);
+        else if (aliases.has(altKey)) match = entries.get(aliases.get(altKey)!);
       }
-
       if (!match) {
         throw new Error(`Article not found in ZIM archive: ${url}`);
       }
-
-      return {
-        title: match.title,
-        mimeType: match.mimeType,
-        data: match.data,
-      };
+      return {title: match.title, mimeType: match.mimeType, data: match.data};
     },
 
     async searchTitles(query: string, limit = 20) {
       if (!archiveMetadata) return [];
+      if (real) {
+        return real.searchTitles(query, limit).hits.map((d) => ({
+          url: `${d.namespace}/${d.url}`, title: d.title, mimeType: d.mimeType, sizeBytes: 0,
+        }));
+      }
       const q = query.trim().toLowerCase();
       const results: ZimEntryHeader[] = [];
-
       for (const item of entries.values()) {
         if (!q || item.title.toLowerCase().includes(q) || item.url.toLowerCase().includes(q)) {
-          results.push({
-            url: item.url,
-            title: item.title,
-            mimeType: item.mimeType,
-            sizeBytes: item.data.byteLength,
-          });
+          results.push({url: item.url, title: item.title, mimeType: item.mimeType, sizeBytes: item.data.byteLength});
           if (results.length >= limit) break;
         }
       }
-
       return results;
     },
   };
