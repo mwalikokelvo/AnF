@@ -23,6 +23,7 @@ import {
   type Approval, type Observation, type ProposedCall,
 } from "../../../shared/domain/open-agent-guard";
 import { createMorningRoutine } from "./morning-routine";
+import { AI_FEATURES_KEY, aiFeaturesEnabled } from "../workspace/radar-core";
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
@@ -274,6 +275,17 @@ function apiSection(hasKey: boolean, provider: "claude" | "openai" | "gemini" = 
     h("div", { class: "row" }, h("label", { text: "Model" }), model),
     feedback,
   );
+}
+
+function aiFeaturesSection(): HTMLElement {
+  const aiOn = (() => { try { return aiFeaturesEnabled(localStorage.getItem(AI_FEATURES_KEY)); } catch { return true; } })();
+  const status = h("span", { class: "hint", text: aiOn ? "On." : "Off — Ask and AI writing help refuse before anything is sent to a model." });
+  return h("section", {}, h("h2", { text: "AI features" }),
+    h("div", { class: "row" }, h("label", { text: "AI features and AI-generated content" }),
+      toggle(aiOn, value => {
+        try { localStorage.setItem(AI_FEATURES_KEY, value ? "on" : "off"); } catch { /* toggle still applies this session */ }
+        status.textContent = value ? "On." : "Off — Ask and AI writing help refuse before anything is sent to a model; documents, music and notes keep working.";
+      }), status));
 }
 
 function aiSection(): HTMLElement {
@@ -888,6 +900,7 @@ async function main() {
     h("h1", {}, h("span", { text: "AnF" }), h("span", { class: "version", text: version })),
     h("section", {}, h("h2", {text:"Key-free workspace"}), h("p", {class:"hint",text:"Start here: saved projects, local chat, scanned PDFs, source excerpts, Word drafts, and previewed file actions. No API key required."}), (()=>{ const b=h("button",{text:"Open workspace"}); b.addEventListener("click",()=>void Bridge.openWorkspaceWindow()); return b; })()),
     generalSection(),
+    aiFeaturesSection(),
     h("section", {}, createMorningRoutine()),
     h("details", location.hash === "#advanced" ? { open: true } : {},h("summary",{text:"Advanced · optional AI accounts, integrations, and coding hooks"}),
       h("p",{class:"hint",text:"These optional connections are independent of the key-free workspace. Cloud services keep their own charges and limits."}),

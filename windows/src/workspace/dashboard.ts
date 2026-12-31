@@ -65,6 +65,9 @@ import {AppFlowyManager, createAppFlowyBoard} from './appflowy-workspace';
 import {CalDeskManager, createCalDeskPanel} from './cal-desk';
 import {createSemesterDeskPanel} from './semester-desk';
 import './dashboard.css';
+import {FEED_HIDDEN_KEY,parseHiddenCards,toggleHiddenCard} from './radar-core';
+import {shareCardPng} from './share-card';
+import {QUOTES} from './jarvis/voice/kevo-quote';
 
 type Source=import('./reader-data').ReadingSource;
 type Draft={id:string;name:string;draft:string;sources:Source[]};
@@ -732,12 +735,21 @@ export function createDashboard(a:Adapter){
     // Attached source names are counted by panels; source text is not passed.
     return {notes,totalNotes:Math.max(entries.length,notes.length)};
   };
+  const hiddenCards=()=>parseHiddenCards((()=>{try{return localStorage.getItem(FEED_HIDDEN_KEY);}catch{return null;}})());
+  const setHidden=(id:string,hide:boolean)=>{try{localStorage.setItem(FEED_HIDDEN_KEY,JSON.stringify(toggleHiddenCard(hiddenCards(),id,hide)));}catch{}void refresh();};
+  const quoteDay=Math.floor(Date.UTC(new Date().getFullYear(),new Date().getMonth(),new Date().getDate())/86400000);
+  const quote=QUOTES[quoteDay%QUOTES.length];
+  const quoteCard=h('article',{class:'resume-card quote-card'},h('span',{class:'eyebrow',text:'QUOTE OF THE DAY'}),h('h3',{text:'“'+quote.text+'”'}),h('p',{text:'— '+quote.from}),button('Share quote card',()=>{void shareCardPng({eyebrow:'Quote of the day',title:quote.text,lines:['— '+quote.from],footer:'Made locally in AnF',fileName:'anf-quote-card.png'}).then(how=>a.notify(how==='shared'?'Quote card shared.':'Quote card downloaded as a PNG.')).catch(e=>a.notify(String(e)));}),button('Not interested',()=>setHidden('quote',true)));
+  const feedControls=h('div',{class:'row'});
+  const paintFeedControls=()=>{const hidden=hiddenCards();feedControls.replaceChildren(...(hidden.length?[button('Show hidden home cards ('+hidden.length+')',()=>{try{localStorage.removeItem(FEED_HIDDEN_KEY);}catch{}void refresh();})]:[]));quoteCard.hidden=hidden.includes('quote');};
   const root=h('div',{class:'dashboard'},
     h('div',{class:'dashboard-heading'},
       h('p',{class:'eyebrow',text:'YOUR DAY, YOUR SPACE'}),
       h('h2',{text:'A little space.\nA lot of possibility.'}),
       h('p',{class:'dashboard-subtitle',text:'Read, write and make something yours. Your ideas stay on your devices.'})
     ),
+    quoteCard,
+    feedControls,
     jump,
     companionStudioCard,
     captureCard,
@@ -800,7 +812,7 @@ export function createDashboard(a:Adapter){
     taskDrawer
   );
 
-  async function refresh(){const request=++epoch;const current=a.current(),source=current.sources[0];jump.replaceChildren(h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'READING'}),h('h3',{text:source?.name||'No document open'}),source?h('progress',{max:Math.max(1,source.text.length),value:source.reading?.offset||0,'aria-label':'Saved reading progress'}):h('p',{text:'Add a document in Documents.'}),...(source?[button('Resume reading',()=>a.read(source))]:[])),h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'WRITING'}),h('h3',{text:current.name}),h('p',{class:'draft-snippet',text:current.draft.slice(0,180).replace(/^#{1,6} /gm,'').replace(/\*\*/g,'')||'Empty draft'}),button('Continue writing',a.write)));
+  async function refresh(){const request=++epoch;const current=a.current(),source=current.sources[0];paintFeedControls();const hiddenNow=hiddenCards();jump.replaceChildren(...(hiddenNow.includes('reading')?[]:[h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'READING'}),h('h3',{text:source?.name||'No document open'}),source?h('progress',{max:Math.max(1,source.text.length),value:source.reading?.offset||0,'aria-label':'Saved reading progress'}):h('p',{text:'Add a document in Documents.'}),...(source?[button('Resume reading',()=>a.read(source))]:[]),button('Remove',()=>setHidden('reading',true)),button('Not interested',()=>setHidden('reading',true)))]),...(hiddenNow.includes('writing')?[]:[h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'WRITING'}),h('h3',{text:current.name}),h('p',{class:'draft-snippet',text:current.draft.slice(0,180).replace(/^#{1,6} /gm,'').replace(/\*\*/g,'')||'Empty draft'}),button('Continue writing',a.write),button('Remove',()=>setHidden('writing',true)),button('Not interested',()=>setHidden('writing',true)))]));
     scanState='scanning';scanCoverage='';taskCount.textContent='Reading saved drafts…';tasks.replaceChildren();currentOpenTasks=[];allOpenTasks=[];allDoneTasks=[];let count=0,scanned=0;const daily=new Map<string,Record<string,boolean>>();
     const cardsTodo=colTodo.querySelector('.kanban-cards')!,cardsProgress=colProgress.querySelector('.kanban-cards')!,cardsDone=colDone.querySelector('.kanban-cards')!;
     cardsTodo.replaceChildren();cardsProgress.replaceChildren();cardsDone.replaceChildren();

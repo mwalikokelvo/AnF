@@ -7,6 +7,7 @@ import {
   type NeuralSpeakOutcome,
   type NeuralUtterancePlayer,
 } from './neural-speech';
+import {NARRATION_PRESETS,narrationPreset,pickHqVoice} from './radar-core';
 export function sentences(text:string){return(text.match(/[^.!?\n]+(?:[.!?]+["”’']*|\n|$)/gu)||[text]).flatMap(s=>{const parts:string[]=[];for(let start=0;start<s.length;){let end=Math.min(s.length,start+1800);if(end<s.length&&/[\uD800-\uDBFF]/.test(s[end-1]))end--;parts.push(s.slice(start,end));start=end;}return parts;}).filter(s=>s.trim());}
 export type SpeechPlayerNeuralOptions = Partial<Pick<NeuralSpeechRegistration, 'disk' | 'provider' | 'config'>> & {
   /** ms to wait for system speech to start; floor for the native completion bound. Default 10000. */
@@ -20,11 +21,11 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
  const neuralTimeoutMs = neural?.neuralTimeoutMs ?? 30000;
  let neuralPlayer:ReturnType<typeof createNeuralUtterancePlayer>|undefined;
  const native=(window as unknown as {AnFAndroid?:{speakPart?:(text:string,rate:number,id:string)=>void;stopSpeaking?:()=>void;voicesJson?:()=>string;setVoice?:(name:string,pitch:number)=>void}}).AnFAndroid;
- const progress=h('input',{type:'range',min:0,max:0,value:0,'aria-label':'Read-aloud sentence'}),info=h('span',{role:'status',text:'Read aloud'}),rate=h('select',{'aria-label':'Reading speed'},...[.75,1,1.25,1.5,1.75,2,2.5].map(n=>h('option',{value:n,text:n+'×'})));rate.value='1';
+ const progress=h('input',{type:'range',min:0,max:0,value:0,'aria-label':'Read-aloud sentence'}),info=h('span',{role:'status',text:'Read aloud'}),rate=h('select',{'aria-label':'Reading speed'},...[.75,.8,.92,1,1.25,1.5,1.75,2,2.5].map(n=>h('option',{value:n,text:n+'×'})));rate.value='1';
  // Voice picker: real system/native voices only. The voice pack is
  // preview-only in this build and is never labelled as a system voice.
  const voiceSelect=h('select',{'aria-label':'Reading voice'});
- const pitch=h('select',{'aria-label':'Voice pitch'},...[['0.8','Lower pitch'],['1','Normal pitch'],['1.2','Higher pitch']].map(([value,text])=>h('option',{value,text})));
+ const pitch=h('select',{'aria-label':'Voice pitch'},...[['0.8','Lower pitch'],['0.9','Slightly lower pitch'],['1','Normal pitch'],['1.2','Higher pitch']].map(([value,text])=>h('option',{value,text})));
  const stored=(key:string)=>{try{return localStorage.getItem(key)||'';}catch{return '';}};
  const store=(key:string,value:string)=>{try{localStorage.setItem(key,value);}catch{}};
  if(stored('anf-reader-rate'))rate.value=stored('anf-reader-rate');
@@ -71,8 +72,11 @@ export function createSpeechPlayer(neural?: SpeechPlayerNeuralOptions){
    void (async()=>{const engine=neuralEngine();if(engine){const outcome=await speakNeural(engine,request);if(request!==token||!playing)return;if(outcome==='ok'){done();return;}if(outcome==='cancelled')return;if(outcome==='timeout')neuralPlayer?.stop();}speakSystem(request,done);})();}
  const play=button('Play',()=>playing?stop():speak());
  const preview=button('Preview voice',()=>{stop();const text='Hello, this is the voice that will read to you.';applyNativeVoice();info.textContent='Previewing voice…';if(native?.speakPart){(window as unknown as {coucouSpeechError:(id:string)=>void}).coucouSpeechError=id=>{if(id==='voice-preview')info.textContent='Voice unavailable. Check installed speech data.';};(window as unknown as {coucouSpeechDone:(id:string)=>void}).coucouSpeechDone=id=>{if(id==='voice-preview')info.textContent='Voice preview finished.';};native.speakPart(text,Number(rate.value),'voice-preview');}else if(window.speechSynthesis){window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=Number(rate.value);u.pitch=Number(pitch.value)||1;const voice=chosenVoice();if(voice){u.voice=voice;u.lang=voice.lang;}u.onend=()=>{info.textContent='Voice preview finished.';};u.onerror=()=>{info.textContent='Voice unavailable. Check installed speech data.';};window.speechSynthesis.speak(u);}else{info.textContent='Read-aloud is unavailable on this device.';}});
+ const preset=h('select',{'aria-label':'Narration preset'},h('option',{value:'',text:'Narration preset…'}),...NARRATION_PRESETS.map(pr=>h('option',{value:pr.id,text:pr.label})));
+ if(stored('anf-reader-preset'))preset.value=stored('anf-reader-preset');
+ preset.addEventListener('change',()=>{const pr=narrationPreset(preset.value);if(!pr)return;rate.value=String(pr.rate);pitch.value=String(pr.pitch);store('anf-reader-rate',rate.value);store('anf-reader-pitch',pitch.value);store('anf-reader-preset',pr.id);let voiceNote='';if(pr.preferHqVoice){populateVoices();const listed=Array.from(voiceSelect.options).filter(o=>o.value).map(o=>({name:o.textContent||o.value,value:o.value,localService:/offline voice/.test(o.textContent||'')}));const hq=pickHqVoice(listed);if(hq){voiceSelect.value=hq.value;store('anf-reader-voice',voiceSelect.value);voiceNote=' Voice: '+hq.name+'.';}else voiceNote=' No HQ voice is installed, so the current voice stays.';}applyNativeVoice();info.textContent=pr.label+' — '+pr.note+voiceNote;if(playing)speak();});
  const packNote=h('p',{class:'speech-voice-note',text:'Voice pack: pack samples are preview-only in this build and cannot read books yet. The voices above are system voices, not pack voices.'});
- const root=h('div',{class:'speech-player',hidden:true},info,button('Previous sentence',()=>{index=Math.max(0,index-1);if(playing)speak();else update();}),play,button('Next sentence',next),progress,rate,button('Close audio',()=>{stop();root.hidden=true;}),voiceSelect,pitch,preview,packNote);
+ const root=h('div',{class:'speech-player',hidden:true},info,button('Previous sentence',()=>{index=Math.max(0,index-1);if(playing)speak();else update();}),play,button('Next sentence',next),progress,rate,button('Close audio',()=>{stop();root.hidden=true;}),voiceSelect,pitch,preset,preview,packNote);
  progress.addEventListener('input',()=>{index=Number(progress.value);if(playing)speak();else update();});rate.addEventListener('change',()=>{store('anf-reader-rate',rate.value);if(playing)speak();});
  voiceSelect.addEventListener('change',()=>{store('anf-reader-voice',voiceSelect.value);applyNativeVoice();if(playing)speak();});
  pitch.addEventListener('change',()=>{store('anf-reader-pitch',pitch.value);applyNativeVoice();if(playing)speak();});

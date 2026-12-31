@@ -27,9 +27,11 @@ export function drawShareCard(card: ShareCard): HTMLCanvasElement {
   ctx.font = '600 34px system-ui, sans-serif';
   ctx.fillText(card.eyebrow.toUpperCase().slice(0, 40), 96, 150);
   ctx.fillStyle = '#f5efe2';
-  ctx.font = '700 64px system-ui, sans-serif';
+  const titleLines = wrapCardText(card.title, 24, 6);
+  const titleSize = titleLines.length <= 3 ? 64 : 46;
+  ctx.font = '700 ' + titleSize + 'px system-ui, sans-serif';
   let y = 250;
-  for (const line of wrapCardText(card.title, 24, 3)) { ctx.fillText(line, 96, y); y += 78; }
+  for (const line of titleLines) { ctx.fillText(line, 96, y); y += titleSize + 14; }
   ctx.font = '400 42px system-ui, sans-serif';
   ctx.fillStyle = '#e8dfca';
   y += 30;
