@@ -109,6 +109,30 @@ export function currentWeek(meter: WeekMeter | null, now: Date = new Date()): We
   return meter && meter.weekKey === isoWeekKey(now) ? meter : null;
 }
 
+/** Undated or cross-week session time is unallocated, not guessed. */
+export function receiptAllocation(s: SessionState, week: WeekMeter | null, now: Date = new Date()) {
+  const start = new Date(s.startedAt);
+  const dated = Number.isFinite(start.getTime()) && start.getTime() <= now.getTime() &&
+    isoWeekKey(start) === isoWeekKey(now);
+  const seconds = Math.max(0, s.listeningSec);
+  return {recorded: currentWeek(week, now)?.listeningSec ?? 0,
+    allocated: dated ? seconds : 0, unallocated: dated ? 0 : seconds};
+}
+
+export function receiptMeterLabel(s: SessionState, week: WeekMeter | null, now: Date = new Date()): string {
+  const a = receiptAllocation(s, week, now);
+  return meterView(a.recorded + a.allocated, s.budgetMinWeek).label +
+    ' Finished sessions count in the week they finish; the recorded total is not verified listening time within that calendar week.' +
+    (a.unallocated > 0 ? ' ' + Math.round(a.unallocated / 60 * 10) / 10 +
+      ' session min unallocated until Finish (start outside current week or unknown).' : '');
+}
+
+export function sessionElapsedSec(s: SessionState, nowMs: number): number {
+  const started = Date.parse(s.startedAt);
+  const elapsed = Number.isFinite(started) ? Math.max(0, Math.floor((nowMs - started) / 1000)) : 0;
+  return Math.max(elapsed, ...s.lines.map(l => l.atSec));
+}
+
 export function meterView(weekListeningSec: number, budgetMinWeek: number): MeterView {
   const usedMin = Math.round((weekListeningSec / 60) * 10) / 10;
   const percent = budgetMinWeek > 0
@@ -159,13 +183,12 @@ export function renderReceipt(
 ): string {
   const sum = summarize(s);
   const current = currentWeek(week, now);
-  const meter = meterView(
-    (current?.listeningSec ?? 0) + s.listeningSec, s.budgetMinWeek);
+  const meter = receiptMeterLabel(s, week, now);
   const out: string[] = [
     'SESSION RECEIPT — local only',
     `Started: ${s.startedAt}`,
     `Listening this session: ${Math.round(s.listeningSec / 60 * 10) / 10} min`,
-    `Week meter: ${meter.label}`,
+    `Week meter: ${meter}`,
     ...(week && !current
       ? [`(Stored meter was for ${week.weekKey}, a previous week — not counted above; this week starts fresh.)`]
       : []),

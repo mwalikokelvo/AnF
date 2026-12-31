@@ -29,7 +29,7 @@ export function createAiConsentPanel(
   const cap = h('input', {
     type: 'number', min: 0, max: 100000, class: 'review-input',
     placeholder: 'cents — you set it',
-    'aria-label': 'Monthly cap in cents (a cap you set; nothing is spent here)',
+    'aria-label': 'Session-only cap in cents (a simulated limit; nothing is spent here)',
   });
 
   const render = (note: string) => {
@@ -42,16 +42,16 @@ export function createAiConsentPanel(
   };
 
   const turnOn = h('button', { text: 'Turn on with this scope (records consent)', type: 'button', onclick: () => {
-    if (cap.value.trim() === '') { render('Type a monthly cap in cents first — none is prefilled for you. Nothing is spent here either way.'); return; }
+    if (cap.value.trim() === '') { render('Type a session-only cap in cents first — none is prefilled for you. Nothing is spent here either way.'); return; }
     const capCents = Number(cap.value);
     if (!Number.isInteger(capCents) || capCents < 0 || capCents > 100_000) {
-      render('Monthly cap must be a whole number of cents from 0 to 100000 — it was not recorded.'); return;
+      render('Session-only cap must be a whole number of cents from 0 to 100000 — it was not recorded.'); return;
     }
     // Cap applies only if consent is actually granted: a refused
     // whole-document ack must not silently change the recorded cap.
     const r = grantConsent({ ...state, monthlyCapCents: capCents }, scope.value as AiScope, new Date().toISOString().slice(0, 10), ack.checked);
     if (r.ok) state = r.state;
-    render(`${r.reason} Not connected: no provider is wired in, so nothing can be sent or spent from here yet. Consent is held in this session unless you save the receipt.`);
+    render(`${r.reason} Not connected: no provider is wired in, so nothing can be sent or spent from here yet. Consent and cap reset on reload; saving a receipt does not persist them.`);
   } });
   const turnOff = h('button', { text: 'Turn off (revokes consent)', type: 'button', onclick: () => {
     state = revokeConsent(state);
@@ -76,10 +76,10 @@ export function createAiConsentPanel(
   return h('details', { class: 'dashboard-task-drawer review-panel ai-consent-panel' },
     h('summary', { text: 'AI consent, budget & health — off by default, not connected' }),
     h('p', { class: 'hint ai-consent-limits', text: AI_CONSENT_LIMITS }),
-    h('p', { class: 'hint', text: 'Example data — not connected: there is none here. The cap below is a limit you set, not money spent; spent and reserved stay at a real 0c until a provider is connected and a job you approve reserves against it.' }),
+    h('p', { class: 'hint', text: 'Example data — not connected: there is none here. The session-only cap below is a simulated limit you set, not a billing-period ledger or money spent; spent and reserved stay at a real 0c until a provider is connected and a job you approve reserves against it.' }),
     h('h3', { text: 'Scope' }), scope,
     h('label', { class: 'hint' }, ack, ' Whole-document only: I understand the full text would leave this device.'),
-    h('h3', { text: 'Monthly cap (cents) — a limit you set' }), cap,
+    h('h3', { text: 'Session-only cap (cents) — simulated limit' }), cap,
     h('div', { class: 'row' }, turnOn, turnOff),
     h('div', { class: 'row' }, resumeBtn, saveBtn),
     status, out);

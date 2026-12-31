@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   AI_VERIFY_STEPS, MAP_MANUAL_STEPS, MESH_LIMITS, PHRASES, REGION_PACKS,
   STARTER_ARTICLES, ackMesh, addArticle, composeMesh, deleteArticle,
-  emptyJourneys, exportLibrary, exportMeshBundle, importLibrary,
+  emptyJourneys, openJourneysSession, exportLibrary, exportMeshBundle, importLibrary,
   importMeshBundle, librarySizeKb, libraryTags, loadJourneys, packExpiry,
   phoneBrainCheck, planMapPacks, relayMesh, saveJourneys, searchLibrary,
   sweepMesh, translateOffline,
@@ -187,4 +187,62 @@ test('corrupt stored rows are sanitized, not crashed on', () => {
   assert.equal(s.places.length, 1);
   assert.deepEqual(s.mapPacks, ['home-city']);
   assert.equal(searchLibrary(s.library, 'text').length, 1);
+});
+
+test('journeys: denied or malformed read never becomes writable empty', () => {
+  for (const initial of ['{broken', '', JSON.stringify({...emptyJourneys(), places: [{}]}),
+    JSON.stringify({...emptyJourneys(), mesh: [{id: 'm', from: 'synthetic', to: 'synthetic', body: 'fixture',
+      createdAt: '2026-01-01T00:00:00Z', ttlHours: 1, hopsLeft: 1, state: ['queued']}]})]) {
+    let raw: string | null = initial, writes = 0;
+    const store = {getItem: () => raw, setItem: (_k: string, v: string) => { writes++; raw = v; }};
+    const session = openJourneysSession(store);
+    assert.ok(session.problem);
+    assert.equal(session.commit({...emptyJourneys(), mapPacks: ['new']}), false);
+    assert.equal(writes, 0); assert.equal(raw, initial);
+  }
+  let denied = true, writes = 0;
+  const store = {getItem: () => { if (denied) throw Error('denied'); return null; },
+    setItem: () => { writes++; }};
+  const session = openJourneysSession(store);
+  denied = false;
+  assert.ok(session.problem); assert.equal(session.commit(emptyJourneys()), false); assert.equal(writes, 0);
+});
+
+test('journeys: failed write leaves previous state and permits explicit retry', () => {
+  const prior = {...emptyJourneys(), mapPacks: ['home-city'], extra: 'retained'};
+  let raw: string | null = JSON.stringify(prior), fail = false, writes = 0;
+  const store = {getItem: () => raw, setItem: (_k: string, v: string) => {
+    if (fail) throw Error('quota'); raw = v; writes++;
+  }};
+  const session = openJourneysSession(store);
+  let current = session.state;
+  const article = addArticle(current.library, {title: 'Synthetic guide', body: 'synthetic test'}, TODAY).library;
+  const rejected = {...current, library: article};
+  const initialRaw = raw;
+  fail = true;
+  assert.equal(session.commit(rejected), false); assert.equal(raw, initialRaw); assert.equal(writes, 0);
+  assert.deepEqual(current.library, []);
+  fail = false;
+  const next = {...current, places: [{name: 'Synthetic place', note: '', packId: 'home-city'}]};
+  if (session.commit(next)) current = next;
+  assert.deepEqual(JSON.parse(raw!).library, []);
+  assert.equal(JSON.parse(raw!).extra, 'retained');
+  assert.equal(JSON.parse(raw!).places[0].name, 'Synthetic place');
+  const retry = {...current, library: article};
+  assert.equal(session.commit(retry), true);
+  assert.equal(JSON.parse(raw!).library[0].title, 'Synthetic guide');
+  assert.equal(writes, 2);
+});
+
+test('journeys: stale session refuses overwrite and empty installation works', () => {
+  let raw: string | null = null, writes = 0;
+  const store = {getItem: () => raw, setItem: (_k: string, v: string) => { raw = v; writes++; }};
+  const a = openJourneysSession(store), b = openJourneysSession(store);
+  assert.equal(a.problem, undefined);
+  assert.equal(a.commit({...a.state, places: [{name: 'Synthetic'}]} as unknown as Parameters<typeof a.commit>[0]), false);
+  assert.equal(raw, null); assert.equal(writes, 0);
+  assert.equal(a.commit({...a.state, mapPacks: ['home-city']}), true);
+  const saved = raw;
+  assert.equal(b.commit({...b.state, places: [{name: 'Synthetic', note: '', packId: ''}]}), false);
+  assert.equal(raw, saved); assert.equal(writes, 1);
 });
