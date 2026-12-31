@@ -68,3 +68,108 @@ describe('reactive onboarding companion', () => {
     assert.match(css, /data-look-away="true"/);
   });
 });
+
+// --- Settle-timer race regressions (review FAIL on PR #675) ---
+// A pending settle (typing->attentive, success/error->idle) must never
+// clobber a newer mood — above all the secret look-away.
+import {mock} from 'node:test';
+import {createReactiveCompanion} from '../src/workspace/reactive-companion.js';
+
+class FakeEl {
+  children: FakeEl[] = [];
+  attrs = new Map<string, string>();
+  listeners = new Map<string, ((e: unknown) => void)[]>();
+  dataset: Record<string, string> = {};
+  className = '';
+  id = '';
+  type = '';
+  text = '';
+  innerHTML = '';
+  style = {setProperty() {}};
+  classList = {
+    set: new Set<string>(),
+    add(c: string) { this.set.add(c); },
+    toggle(c: string, on?: boolean) { if (on) this.set.add(c); else this.set.delete(c); },
+    contains(c: string) { return this.set.has(c); },
+  };
+  constructor(public tagName: string) {}
+  get textContent(): string { return this.text + this.children.map(c => c.textContent).join(''); }
+  set textContent(t: string) { this.text = t; this.children = []; }
+  setAttribute(k: string, v: string) { this.attrs.set(k, v); if (k === 'id') this.id = v; }
+  getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+  append(...kids: FakeEl[]) { this.children.push(...kids); }
+  addEventListener(name: string, fn: (e: unknown) => void) {
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), fn]);
+  }
+  removeEventListener(name: string, fn: (e: unknown) => void) {
+    this.listeners.set(name, (this.listeners.get(name) ?? []).filter(f => f !== fn));
+  }
+  emit(name: string, event: unknown) { for (const f of this.listeners.get(name) ?? []) f(event); }
+  contains(node: unknown): boolean {
+    return this.children.some(c => c === node || c.contains(node));
+  }
+  getBoundingClientRect() { return {left: 0, top: 0, width: 72, height: 72}; }
+  remove() {}
+}
+
+function companionFixture() {
+  Object.assign(globalThis, {
+    HTMLElement: FakeEl,
+    document: {
+      createElement: (tag: string) => new FakeEl(tag.toUpperCase()),
+      createTextNode: (s: string) => { const e = new FakeEl('#text'); e.text = s; return e; },
+    },
+  });
+  const companion = createReactiveCompanion({reducedMotion: false});
+  const scope = new FakeEl('FORM');
+  const ordinary = new FakeEl('INPUT'); ordinary.type = 'text';
+  ordinary.setAttribute('aria-label', 'Bucket name');
+  const secret = new FakeEl('INPUT'); secret.type = 'password';
+  secret.setAttribute('aria-label', 'Secret access key');
+  scope.append(ordinary, secret);
+  companion.watch(scope as unknown as HTMLElement);
+  return {companion, scope, ordinary, secret};
+}
+
+describe('reactive companion settle timer', () => {
+  it('rapid ordinary typing -> secret field: pending settle never clobbers look-away', () => {
+    mock.timers.enable({apis: ['setTimeout']});
+    try {
+      const {companion, scope, ordinary, secret} = companionFixture();
+      scope.emit('input', {target: ordinary});
+      assert.equal(companion.mood(), 'typing');
+      scope.emit('focusin', {target: secret});
+      assert.equal(companion.mood(), 'secret');
+      mock.timers.tick(10_000);
+      assert.equal(companion.mood(), 'secret', 'stale typing settle must not fire');
+      assert.equal((companion.root as unknown as FakeEl).dataset.lookAway, 'true');
+    } finally { mock.timers.reset(); }
+  });
+
+  it('error -> secret field: pending idle settle never clobbers look-away', () => {
+    mock.timers.enable({apis: ['setTimeout']});
+    try {
+      const {companion, scope, secret} = companionFixture();
+      companion.setMood('error');
+      assert.equal(companion.mood(), 'error');
+      scope.emit('focusin', {target: secret});
+      assert.equal(companion.mood(), 'secret');
+      mock.timers.tick(10_000);
+      assert.equal(companion.mood(), 'secret', 'stale error settle must not fire');
+      assert.equal((companion.root as unknown as FakeEl).dataset.lookAway, 'true');
+    } finally { mock.timers.reset(); }
+  });
+
+  it('settle still fires when nothing newer happens', () => {
+    mock.timers.enable({apis: ['setTimeout']});
+    try {
+      const {companion, scope, ordinary} = companionFixture();
+      scope.emit('input', {target: ordinary});
+      mock.timers.tick(1_200);
+      assert.equal(companion.mood(), 'attentive');
+      companion.setMood('success');
+      mock.timers.tick(2_700);
+      assert.equal(companion.mood(), 'idle');
+    } finally { mock.timers.reset(); }
+  });
+});

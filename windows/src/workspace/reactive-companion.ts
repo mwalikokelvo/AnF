@@ -129,6 +129,9 @@ export function createReactiveCompanion(options?: {reducedMotion?: boolean}): Re
     root.classList.toggle('is-still', !pose.animated);
   };
   const setMood = (next: CompanionMood, text?: string) => {
+    // Any newer mood cancels a pending settle, so a stale timer can never
+    // clobber it — above all the secret look-away (PR #675 review).
+    if (settle) { clearTimeout(settle); settle = undefined; }
     if (next === mood && !text) return;
     mood = next;
     caption.textContent = text ?? COMPANION_CAPTIONS[next];
