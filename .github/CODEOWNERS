@@ -15,3 +15,5 @@ scripts/audit-workaround-comments.test.mjs @mwalikokelvo
 scripts/workaround-baseline.json @mwalikokelvo
 scripts/verification-budget.mjs @mwalikokelvo
 scripts/verification-budget.test.mjs @mwalikokelvo
+scripts/check-name-scrub.mjs @mwalikokelvo
+scripts/check-name-scrub.test.mjs @mwalikokelvo

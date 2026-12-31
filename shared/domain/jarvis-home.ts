@@ -135,7 +135,7 @@ export function ambientStatus(input: AmbientInput): { line: string; level: 'ok' 
 
 // --- Personality + continuity ---
 export interface Personality {
-  addressForm: string; // how Kevo addresses the user, e.g. "sir" or "" for none
+  addressForm: string; // how AnF addresses the user, e.g. "sir" or "" for none
   verbosity: 'brief' | 'normal' | 'detailed';
   tone: 'warm' | 'plain' | 'playful';
 }

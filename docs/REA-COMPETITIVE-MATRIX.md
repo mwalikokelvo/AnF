@@ -4,9 +4,9 @@
 
 ---
 
-## Domain A — Voice Assistant (AnF → Kevo)
+## Domain A — Voice Assistant (AnF → AnF)
 
-| Target | Interaction Model | Command Dispatch Flow | Shortcuts | State Persistence | Failure Recovery | Key Delta for Kevo |
+| Target | Interaction Model | Command Dispatch Flow | Shortcuts | State Persistence | Failure Recovery | Key Delta for AnF |
 |--------|-------------------|------------------------|-----------|-------------------|------------------|---------------------|
 | **Siri / App Intents** | Hey Siri → INIntent resolution → app extension handle(intent:completion:) | INIntentHandler resolves → handle → INIntentResponse | App Intents (Swift-native), Shortcuts donations via INInteraction.donate() | Intent donations in system DB; app state in UserDefaults | Exception → "Something went wrong"; retry on next launch | **Compile-time intent schemas; async/await; auto confirmation UI** vs legacy callback-based |
 | **Google Assistant** | Hey Google → Built-in Intent (BII) → App Action fulfillment | NLU maps BII → App Action via actions.intent.* deep-link | actions.xml BII mapping; Dynamic Shortcuts via ShortcutManager | BII params via Intent extras; Conversational Actions deprecated (2023) | Unhandled → web search fallback | **No custom session state** — logic client-side only; new model is purely App Actions + BIIs |
@@ -37,7 +37,7 @@
 ## Cross-Cutting Patterns
 
 1. **Cloud-first state** vs **local-first**: Spotify, ElevenReader, Readwise, Apple Books = cloud-authoritative; KOReader, Audacity = local-first. AnF already adopts local-first (offline-first mandate).
-2. **Shortcut/Intent fragmentation**: Every platform invents its own paradigm — no universal standard. Kevo's typed Rust commands + voice intents are a genuinely differentiated design.
+2. **Shortcut/Intent fragmentation**: Every platform invents its own paradigm — no universal standard. AnF's typed Rust commands + voice intents are a genuinely differentiated design.
 3. **Failure recovery**: Cloud = retry/backoff + toast; local = raw errors/crash recovery. AnF should adopt structured error taxonomy end-to-end.
 4. **Observability**: Only Raycast & Copilot expose structured logging. AnF's structured Rust logs (`log.rs`) + tests are stronger.
 

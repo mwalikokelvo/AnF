@@ -2,7 +2,7 @@
 // requests panel (position, source, honest steer note), edit/reorder/remove
 // act on the real queue, steer queues instead of pretending to inject, and
 // interrupt abandons the running turn and runs next. The model call
-// (kevo_ask) is held by the fixture so "busy" is deterministic.
+// (anf_ask) is held by the fixture so "busy" is deterministic.
 // Browser fixture only, synthetic data. Run `npx vite build` in windows/ first.
 import assert from 'node:assert/strict';
 import {start, go} from './fixture.mjs';
@@ -20,9 +20,9 @@ try {
       };
       window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
       window.__ipc = {
-        kevo_log_append: () => {},
-        kevo_cancel: () => {},
-        kevo_ask: ({query}) => {
+        anf_log_append: () => {},
+        anf_cancel: () => {},
+        anf_ask: ({query}) => {
           window.__queries.push(query);
           return new Promise(resolve => window.__held.push({query, resolve}));
         },
@@ -38,8 +38,8 @@ try {
     });
     await fx.reload(page);
     await go(page, 'jarvis');
-    const input = page.getByRole('textbox', {name: 'Type a request for Kevo'});
-    const mode = page.getByLabel('If Kevo is busy when you send');
+    const input = page.getByRole('textbox', {name: 'Type a request for AnF'});
+    const mode = page.getByLabel('If AnF is busy when you send');
     const panel = page.locator('.jarvis-queue-panel');
     const rows = () => panel.locator('.jarvis-queue-item .jarvis-queue-text').allInnerTexts();
     async function submit(request) {

@@ -35,8 +35,8 @@ try {
     await panel.getByRole('button', { name: /Run scene: All off/ }).click();
     status = await panel.locator('.jarvis-home-status').innerText();
     assert.match(status, /manual/);
-    await panel.getByLabel('How Kevo addresses you').fill('sir');
-    await panel.getByLabel('How Kevo addresses you').dispatchEvent('change');
+    await panel.getByLabel('How AnF addresses you').fill('sir');
+    await panel.getByLabel('How AnF addresses you').dispatchEvent('change');
     const greeting = await panel.locator('.jarvis-home-greeting').textContent();
     assert.match(greeting, /, sir\./);
     await panel.getByRole('button', { name: /Show home summary/ }).click();

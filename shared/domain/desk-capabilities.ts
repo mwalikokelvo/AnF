@@ -1,4 +1,4 @@
-// Read-only "what Kevo can do" list for the command desk. Every phrase
+// Read-only "what AnF can do" list for the command desk. Every phrase
 // here is one the voice agent / palette actually handles today; `needs`
 // names the surface that must be available, so the list never promises
 // a command whose backing hub is absent. Search + copy only — tapping a
@@ -17,7 +17,7 @@ export const DESK_CAPABILITIES: DeskCapability[] = [
   { group: 'Music', say: 'unhide this song', does: 'Brings a hidden song back early (panel list also unhides)', needs: 'Music Hub' },
   { group: 'Music', say: 'how many songs are hidden', does: 'Counts songs currently hidden', needs: 'Music Hub' },
   { group: 'Views', say: 'open Music Hub', does: 'Switches to the Music view (palette)' },
-  { group: 'Views', say: 'open Kevo desk', does: 'Switches to this desk (palette)' },
+  { group: 'Views', say: 'open AnF desk', does: 'Switches to this desk (palette)' },
 ];
 export function searchCapabilities(query: string, list: DeskCapability[] = DESK_CAPABILITIES): DeskCapability[] {
   const q = query.trim().toLowerCase().slice(0, 100);

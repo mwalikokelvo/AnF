@@ -48,7 +48,7 @@ test('connection badge defaults to not connected, not PC Connected', () => {
 
 test('home opens with an honest Start here card before the dashboard', () => {
   assert.ok(main.includes("text:'Start here'"));
-  assert.ok(main.includes("'Talk to Kevo'"));
+  assert.ok(main.includes("'Talk to AnF'"));
   assert.ok(main.includes("'Connect my PC'"));
   assert.ok(main.includes('chat offline with the phone brain'));
   assert.ok(main.includes('once its model is downloaded in Chat'));

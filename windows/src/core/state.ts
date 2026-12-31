@@ -98,13 +98,13 @@ export interface Settings {
   chatMode: "api" | "browser";
   browserProvider: "claude" | "openai" | "gemini" | "notebook";
   localFallback: boolean;
-  kevoHearing: "pc" | "browser";
-  kevoAutoTest: boolean;
+  anfHearing: "pc" | "browser";
+  anfAutoTest: boolean;
   /** Custom model directory (e.g. on external drive). */
   modelFolder?: string;
-  kevoVoiceId?: string;
-  kevoRealWorkspaceDataOnly?: boolean;
-  kevoOnlineVoices?: boolean;
+  anfVoiceId?: string;
+  anfRealWorkspaceDataOnly?: boolean;
+  anfOnlineVoices?: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -125,12 +125,12 @@ export const DEFAULT_SETTINGS: Settings = {
   chatMode: "api",
   browserProvider: "claude",
   localFallback: true,
-  kevoHearing: "pc",
-  kevoAutoTest: false,
+  anfHearing: "pc",
+  anfAutoTest: false,
   modelFolder: "",
-  kevoVoiceId: "kelvin-mwamburi",
-  kevoRealWorkspaceDataOnly: true,
-  kevoOnlineVoices: true,
+  anfVoiceId: "anf-gentle-bass",
+  anfRealWorkspaceDataOnly: true,
+  anfOnlineVoices: true,
 };
 
 type Listener = () => void;

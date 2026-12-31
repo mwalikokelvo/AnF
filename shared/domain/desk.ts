@@ -1,4 +1,4 @@
-// Desk contract: AnF side of the KevoRoom desk/pill/numbered contracts.
+// Desk contract: AnF side of the AnFRoom desk/pill/numbered contracts.
 // Accessibility tree first, screenshot only as fallback. Dry-run is the
 // default; nothing acts without explicit approval, and expiry is never
 // consent. Password/editable/disabled controls are never numbered or invoked.

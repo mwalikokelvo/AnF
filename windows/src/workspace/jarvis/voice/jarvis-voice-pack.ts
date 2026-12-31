@@ -1,5 +1,5 @@
 /**
- * Kevo Voice Pack & Speech Synthesis Profile Registry
+ * AnF Voice Pack & Speech Synthesis Profile Registry
  * Manages custom reference voice audio samples (cloned voices) and Web Speech / Neural TTS synthesis.
  */
 
@@ -18,7 +18,7 @@ export interface VoiceProfile {
 export const JARVIS_VOICE_PACK: readonly VoiceProfile[] = [
   {
     id: 'nath-british-calm',
-    name: 'Nath (British & Calm - Classic Kevo)',
+    name: 'Nath (British & Calm - Classic AnF)',
     description: 'Engaging, British, polished and calm. True AI butler feel.',
     filename: 'Nath - engaging, british and calm.mp3',
     isPersonaVoice: true,
@@ -36,11 +36,11 @@ export const JARVIS_VOICE_PACK: readonly VoiceProfile[] = [
     style: 'authoritative',
   },
   {
-    id: 'kelvin-mwamburi',
-    // The id is a stored preference and stays; the voice is shown as Kevo.
-    name: 'Kevo (Gentle Bass)',
-    description: 'Gentle, warm bass voice: the voice of Kevo.',
-    filename: 'Kevo - gentle bass.mp3',
+    id: 'anf-gentle-bass',
+    // The id is a stored preference and stays; the voice is shown as AnF.
+    name: 'AnF (Gentle Bass)',
+    description: 'Gentle, warm bass voice: the voice of AnF.',
+    filename: 'AnF - gentle bass.mp3',
     accent: 'en',
     gender: 'male',
     style: 'comforting',
@@ -140,13 +140,16 @@ export const JARVIS_VOICE_PACK: readonly VoiceProfile[] = [
 const PREF_VOICE_KEY = 'jarvis-active-voice-id';
 let _memVoiceId: string | null = null;
 
-/** Kevo speaks as Kevo unless the owner picks another voice. */
-const DEFAULT_VOICE_ID = 'kelvin-mwamburi';
+/** AnF speaks as AnF unless the owner picks another voice. */
+const DEFAULT_VOICE_ID = 'anf-gentle-bass';
 
 export function getSelectedVoiceId(): string {
   if (_memVoiceId !== null) return _memVoiceId;
   try {
-    return (typeof localStorage !== 'undefined' && localStorage.getItem(PREF_VOICE_KEY)) || DEFAULT_VOICE_ID;
+    const stored = (typeof localStorage !== 'undefined' && localStorage.getItem(PREF_VOICE_KEY)) || DEFAULT_VOICE_ID;
+    // A stored id from before the Dec 31, 2026 rename is not in the pack;
+    // it meant this same default voice, so resolve to it, never to nothing.
+    return JARVIS_VOICE_PACK.some(v => v.id === stored) ? stored : DEFAULT_VOICE_ID;
   } catch {
     return DEFAULT_VOICE_ID;
   }

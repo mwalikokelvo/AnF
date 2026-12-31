@@ -1,8 +1,8 @@
 /**
- * Kevo Android Desk Companion View (Phase 8 Step 8.1 / HUD Step H.7)
+ * AnF Android Desk Companion View (Phase 8 Step 8.1 / HUD Step H.7)
  *
- * Turns Android phone into a tactile desk companion dock for PC Kevo:
- * - Animated glowing Kevo orb / eyes with state-driven CSS transitions
+ * Turns Android phone into a tactile desk companion dock for PC AnF:
+ * - Animated glowing AnF orb / eyes with state-driven CSS transitions
  * - Speech loudness level waveform animation (0 to 1)
  * - Ergonomic Hold-to-Talk button with native haptic feedback
  * - Remote Action Approval Card (HUD H.4)
@@ -41,7 +41,7 @@ export interface DeskCompanionOptions {
 }
 
 const STATE_MESSAGES: Record<DeskCompanionState, string> = {
-  off: 'Kevo is offline',
+  off: 'AnF is offline',
   idle: 'Hold to talk',
   listening: 'Listening…',
   thinking: 'Thinking…',
@@ -75,19 +75,19 @@ export class DeskCompanionView {
 
   constructor(private readonly options: DeskCompanionOptions = {}) {
     // ── Build Orb
-    this.coreEl = h('div', { class: 'desk-kevo-core' },
-      h('div', { class: 'desk-kevo-eye left' }),
-      h('div', { class: 'desk-kevo-eye right' }),
+    this.coreEl = h('div', { class: 'desk-anf-core' },
+      h('div', { class: 'desk-anf-eye left' }),
+      h('div', { class: 'desk-anf-eye right' }),
     );
 
-    this.orbEl = h('div', { class: 'desk-kevo-orb', 'data-state': 'idle' },
-      h('div', { class: 'desk-kevo-ring outer' }),
-      h('div', { class: 'desk-kevo-ring inner' }),
+    this.orbEl = h('div', { class: 'desk-anf-orb', 'data-state': 'idle' },
+      h('div', { class: 'desk-anf-ring outer' }),
+      h('div', { class: 'desk-anf-ring inner' }),
       this.coreEl,
     );
 
     // ── Build Waveform Visualizer
-    const waveformEl = h('div', { class: 'desk-kevo-waveform', 'aria-hidden': 'true' });
+    const waveformEl = h('div', { class: 'desk-anf-waveform', 'aria-hidden': 'true' });
     for (let i = 0; i < 7; i++) {
       const bar = h('span', { class: 'desk-waveform-bar' });
       this.waveformBars.push(bar);
@@ -95,8 +95,8 @@ export class DeskCompanionView {
     }
 
     // ── Build Status Display
-    this.statusLineEl = h('h2', { class: 'desk-kevo-status', text: STATE_MESSAGES.idle });
-    this.subtitleEl = h('p', { class: 'desk-kevo-sub', text: 'Desk Companion · PC not connected yet' });
+    this.statusLineEl = h('h2', { class: 'desk-anf-status', text: STATE_MESSAGES.idle });
+    this.subtitleEl = h('p', { class: 'desk-anf-sub', text: 'Desk Companion · PC not connected yet' });
 
     // Truthful default: nothing has verified a PC link yet. setConnected(true)
     // is called only after the paired PC actually responds.
@@ -397,7 +397,7 @@ export class DeskCompanionView {
     document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
   }
 
-  /** Update Kevo state (idle, listening, thinking, speaking, alert, off) */
+  /** Update AnF state (idle, listening, thinking, speaking, alert, off) */
   setState(newState: DeskCompanionState, subtitle?: string): void {
     this.state = newState;
     this.applyState(newState, subtitle);
@@ -451,7 +451,7 @@ export class DeskCompanionView {
       : 'Desk Companion · PC not connected yet';
   }
 
-  /** Display an approval request from PC Kevo (HUD Step H.4 / Step 8.3) */
+  /** Display an approval request from PC AnF (HUD Step H.4 / Step 8.3) */
   showApprovalRequest(request: DeskCompanionApprovalRequest, timeoutMs?: number): void {
     clearTimeout(this.approvalTimeoutTimer);
     this.approvalTimeoutTimer = undefined;
