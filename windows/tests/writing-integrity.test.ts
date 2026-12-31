@@ -25,9 +25,13 @@ describe('writing integrity evidence', () => {
     }
   });
 
-  test('citation in the next sentence covers the claim', () => {
-    const r = checkDraft('Recall rose by 12% in the trial. The result is reported in full (Okafor, 2021).');
+  test('only standalone citation marker after the claim can cover it', () => {
+    const r = checkDraft('Recall rose by 12% in the trial. (Okafor, 2021).');
     assert.ok(!r.flags.some((f) => f.kind === 'uncited-claim'));
+    const unrelated = checkDraft('Recall rose by 12% in the trial. An unrelated link is https://example.invalid/contact.');
+    assert.ok(unrelated.flags.some((f) => f.kind === 'uncited-claim'));
+    const separate = checkDraft('Recall rose by 12% in the trial. A separate finding appears in (Example, 2021).');
+    assert.ok(separate.flags.some((f) => f.kind === 'uncited-claim'));
   });
 
   test('phrase repeated word-for-word from own notes is flagged with the run', () => {
@@ -49,11 +53,59 @@ describe('writing integrity evidence', () => {
     assert.match(checkReference('doi:10.1234/abcd.2021').reason, /Existence not checked/);
   });
 
+  test('malformed explicit IDs do not fall back to a generic year or link', () => {
+    for (const ref of ['Example (2021). doi:NOT-AN-ID', 'https://doi.org/not-an-id',
+      'https://arxiv.org/abs/2413.00001', 'Example (2021). arXiv:']) {
+      assert.equal(checkReference(ref).ok, false, ref);
+    }
+    assert.equal(checkReference('https://doi.org/10.1234/example').ok, true);
+    assert.equal(checkReference('https://arxiv.org/pdf/2401.01234.pdf').ok, true);
+    for (const ref of ['doi:10.1234/good; arXiv:NOT-AN-ID',
+      'https://doi.org/10.1234/good + https://arxiv.org/abs/2413.00001',
+      'doi:10.1234/good; doi:NOT-AN-ID', 'arXiv:2401.01234;doi:invalid',
+      'arXiv:hep-th/9901001; arXiv:2413.00001']) {
+      const result = checkReference(ref);
+      assert.equal(result.ok, false, ref);
+      assert.equal(result.unsupported, undefined, ref);
+    }
+    assert.equal(checkReference('doi:10.1234/good; arXiv:2401.01234').ok, true);
+    assert.equal(checkReference('doi: https://doi.org/10.1234/good; arXiv: https://arxiv.org/abs/2401.01234').ok, true);
+    assert.equal(checkReference('doi:10.1234/good; arXiv:hep-th/9901001').unsupported, true);
+    assert.equal(checkDraft('A sentence.', '', 'doi:10.1234/good; arXiv:NOT-AN-ID').referencesOk.length, 0);
+
+    const legacy = checkReference('arXiv:hep-th/9901001');
+    assert.equal(legacy.ok, false);
+    assert.equal(legacy.unsupported, true);
+    assert.match(legacy.reason, /not an invalid-ID finding/);
+    const flag = checkDraft('A sentence.', '', 'arXiv:hep-th/9901001').flags[0];
+    assert.equal(flag.confidence, 'low');
+    assert.equal(checkDraft('A sentence.', '', 'https://doi.org/not-an-id').referencesOk.length, 0);
+  });
+
+  test('broad wording cue does not claim an absent example or judge an unknown rubric', () => {
+    const r = checkDraft('Many people at River School build bridges, for example a blue cardboard model.');
+    const flag = r.flags.find(f => f.kind === 'vague-claim');
+    assert.ok(flag);
+    assert.match(flag.reason, /broad wording cue/);
+    assert.doesNotMatch(flag.reason, /no number, name, or example|marks this down/);
+  });
+
+  test('note index handles many short sentences and still finds a repeated run', () => {
+    const draft = 'A B. '.repeat(1000) + 'The lantern shone over the harbour every night of winter.';
+    const notes = Array.from({length: 2000}, (_, i) => 'note' + i).join(' ') +
+      ' The lantern shone over the harbour every night of winter.';
+    const r = checkDraft(draft, notes);
+    assert.equal(r.sentences.length, 1001);
+    assert.equal(r.flags.filter(f => f.kind === 'repeated-phrase').length, 1);
+    assert.match(r.flags.find(f => f.kind === 'repeated-phrase')!.reason, /lantern shone over the harbour/);
+  });
+
   test('receipt leads with limits, never a score or authorship verdict', () => {
     const md = integrityReceipt(checkDraft(DRAFT, '', 'doi:10.12/nope'), '2026-12-23');
     assert.match(md, /Not proof of anything/);
     assert.match(md, /English cues only/);
     assert.match(md, /reference-format/);
+    assert.match(md, /Saving copies them to the local daily log/);
     assert.doesNotMatch(md, /\b(AI-generated|human-written|plagiar|cheat)/i);
     assert.doesNotMatch(md, /\d+\s?%\s*(AI|human)/i);
   });

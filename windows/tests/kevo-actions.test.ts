@@ -199,10 +199,12 @@ describe('Kevo Actions (Step 2.1: One action list)', () => {
     let remembered = '';
     let category = '';
     const ctx = mockContext({
+      dryRun: false,
       rememberFact: async (f, c) => {
         remembered = f;
         category = c || '';
       },
+      listFacts: async () => [{ id: 'f9', fact: 'I like jazz', category: 'music', created_at: 1, updated_at: 1 }],
     });
 
     const res = await executeKevoAction('remember_fact', { fact: 'I like jazz', category: 'music' }, ctx);
@@ -245,6 +247,7 @@ describe('Kevo Actions (Step 2.1: One action list)', () => {
     let deletedId = '';
     const mockFacts = [{ id: 'f1', fact: 'User likes dark chocolate', category: 'diet' }];
     const ctx = mockContext({
+      dryRun: false,
       listFacts: async (q) => {
         if (!q) return mockFacts;
         return mockFacts.filter((f) => f.fact.toLowerCase().includes(q.toLowerCase()));
@@ -274,6 +277,7 @@ describe('Kevo Actions (Step 2.1: One action list)', () => {
       { id: 'rem1', message: 'Take medicine', trigger_at: Date.now() + 60000, created_at: Date.now(), fired: false },
     ];
     const ctx = mockContext({
+      dryRun: false,
       createReminder: async (msg, triggerAt) => {
         createdMsg = msg;
         createdTriggerAt = triggerAt;

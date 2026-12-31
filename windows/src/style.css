@@ -4,7 +4,7 @@
 :root {
   color-scheme: dark;
 
-  --font: system-ui, "Segoe UI Variable Text", "Segoe UI", "Segoe UI Emoji", sans-serif;
+  --font: "Always Forever Sans",system-ui,"Segoe UI Variable Text","Segoe UI","Segoe UI Emoji",sans-serif;
   --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
 
   --ink: #f5f6f8;        /* primary text */
@@ -193,8 +193,9 @@ body {
 }
 
 #header {
-  height: 34px;
-  flex: 0 0 34px;
+  /* Thumb test: tabs/actions are 48px hit areas (glyphs stay small). */
+  height: 48px;
+  flex: 0 0 48px;
   display: flex;
   align-items: center;
   margin: 0 -10px;
