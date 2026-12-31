@@ -5,7 +5,7 @@
 
 import { onlineGet, type LookupFetch } from './anf-online';
 
-/** "Tell me a joke", "joke", "make me laugh", "say something funny", with or without "please" or "kevo". */
+/** "Tell me a joke", "joke", "make me laugh", "say something funny", with or without "please" or "anf". */
 export function isJokeRequest(lower: string): boolean {
   const said = lower
     .replace(/[.!?]+$/, '')

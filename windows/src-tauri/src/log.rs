@@ -32,7 +32,8 @@ pub fn line(message: impl AsRef<str>) {
 }
 
 // ── AnF's log ────────────────────────────────────────────────────────────────
-// One JSON line per AnF event in `anf/anf-log.jsonl` next to coucou.log, for
+// One JSON line per AnF event in the event log next to coucou.log
+// (pre-rename on-device path retained so existing logs are kept), for
 // the owner's test runs and the self-test. It stays on this PC: nothing sends it
 // anywhere, and only "Save log" copies it (to the owner's Downloads folder).
 

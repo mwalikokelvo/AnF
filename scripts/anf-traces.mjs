@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read AnF's run traces out of the existing log, with no build step:
 //
-//   node scripts/anf-traces.mjs <anf-log.jsonl> [runs]
+//   node scripts/anf-traces.mjs <event-log.jsonl> [runs]
 //
 // One `run_id` per model request joins what used to be three unjoined logs:
 // `trace` spans for each model call (attempt, tools offered, milliseconds),
@@ -45,7 +45,7 @@ export function summarizeAnFTraces(lines, limit = 20) {
 if (process.argv[1]?.endsWith('anf-traces.mjs') && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [file, limit] = process.argv.slice(2);
   if (!file) {
-    console.error('usage: node scripts/anf-traces.mjs <anf-log.jsonl> [runs]');
+    console.error('usage: node scripts/anf-traces.mjs <event-log.jsonl> [runs]');
     process.exit(2);
   }
   const runs = summarizeAnFTraces(readFileSync(file, 'utf8').split('\n'), Number(limit) || 20);

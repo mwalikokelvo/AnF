@@ -165,7 +165,7 @@ Ready on the user's 8 GB laptop cannot run in CI and stays a manual gate
 
 ### Local error monitoring (the route, not a dashboard)
 
-- `coucou.log` and `anf/anf-log.jsonl` in the OS app-data directory
+- `coucou.log` and AnF's event log in the OS app-data directory (the event log keeps its pre-rename on-device path so existing logs are kept)
   (`log.rs`): append-only, size/line capped, owner-only permissions on Unix,
   nothing leaves the machine; "Save log" copies it only when the user asks.
 - Diagnosis flow: reproduce → read the local log lines around the timestamp →

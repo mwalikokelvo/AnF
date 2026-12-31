@@ -22,7 +22,7 @@ Where AnF lives, how to check it, and what Phase 0 taught. Plan and phases: `doc
 | `src-tauri/src/anf_approval.rs` | Approval gate: `ask` emits `anf://approve` `{id, action, summary}` and waits for `anf_hud_answer(id, approved)`; 60 s without an answer is deny, one request at a time, unknown ids refused. Risky actions (send to another device, delete, run a script) must go through it |
 | `src-tauri/src/anf_autotest.rs` | Autotest prerelease checker, SHA-256 and `github-actions[bot]` check, detached helper runner, self-test clip reader and result saver |
 | `src/workspace/jarvis/anf-selftest.ts` | Self-test runner in dry-run mode evaluating clips, recording wake/lookalike counts, request timings, and generating `selftest-<version>.json` |
-| `src-tauri/src/log.rs` | `anf_log_append` / `anf_log_save` / `anf_log_open_folder`: `anf/anf-log.jsonl` in AnF's data folder, cut to the newest 2,000 lines past 3,000; never sent anywhere |
+| `src-tauri/src/log.rs` | `anf_log_append` / `anf_log_save` / `anf_log_open_folder`: the log file in AnF's data folder (pre-rename on-device path retained so existing logs are kept; see `log.rs`), cut to the newest 2,000 lines past 3,000; never sent anywhere |
 | `src-tauri/src/workspace_commands.rs` | `anf_ask` / `anf_cancel`: the local AI call and its system prompt (`ANF_SYSTEM`) |
 | `src-tauri/src/model_download/policy.rs` | Policy for local model weights: single verified entry DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf (5.78 GB), maps legacy profile aliases to it |
 | `src-tauri/src/local_ai.rs` | Local AI runner (llama-server), dual Vulkan GPU / CPU detection (-ngl 99 with Vulkan device, CPU otherwise), single model execution, chat-template.jinja support |

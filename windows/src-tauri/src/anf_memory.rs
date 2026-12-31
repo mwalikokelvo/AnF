@@ -1,5 +1,7 @@
 //! AnF persistent memory store (Phase 3 Step 3.1).
-//! Stores structured facts and bounded conversation turn history in `settings::local_dir()/anf/anf-memory.json`.
+//! Stores structured facts and bounded conversation turn history under
+//! `settings::local_dir()` (pre-rename on-device path retained so
+//! existing memory is kept).
 
 use crate::{platform, settings};
 use serde::{Deserialize, Serialize};

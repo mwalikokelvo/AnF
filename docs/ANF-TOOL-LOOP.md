@@ -33,7 +33,7 @@ no run id joining a model call to its tools and verdict.
    / `time-capped` / `cancelled` / `model-failed`) with a named unresolved
    list. It opens only for a synthesis request ("search my notes and
    summarise…") whose first calls are all data tools.
-3. **Run traces** into the existing `anf-log.jsonl`: one `run_id` per model
+3. **Run traces** into the existing event log: one `run_id` per model
    request, `model` / `tool` / `verdict` spans with timings and names only —
    never the question, arguments or results. `scripts/anf-traces.mjs`
    prints the last runs and the slowest step.

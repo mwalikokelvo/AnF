@@ -13,7 +13,7 @@ Phase 4 is done when:
 
 ## 4.1 Persistent schedule and reminder store
 
-Add `windows/src-tauri/src/anf_schedule.rs` providing structured, thread-safe, atomic disk storage in `settings::local_dir()/anf/anf-schedule.json`:
+Add `windows/src-tauri/src/anf_schedule.rs` providing structured, thread-safe, atomic disk storage under `settings::local_dir()` (pre-rename on-device path retained so existing reminders are kept):
 - `AnFReminder`: `{ id: string, message: string, trigger_at: number, created_at: number, fired: boolean, recurring?: "daily" | null }`
 - Enforce size bounds (max 200 reminders; prune fired ones older than 7 days).
 - Background scheduler loop in Rust running every 5 seconds:

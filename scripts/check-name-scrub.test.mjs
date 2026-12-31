@@ -23,4 +23,13 @@ test("named functional exceptions are stripped, nothing else", () => {
   assert.equal(stripExceptions(`https://github.com/${word([109,119,97,108,105,107,111])}${word([107,101,108,118,111])}/AnF`), "https://github.com//AnF");
   assert.equal(stripExceptions(`'anf-${ASSISTANT}-todo-list'`), "''");
   assert.ok(stripExceptions(`say ${ASSISTANT}`).includes(ASSISTANT));
+  // Hostile-review narrowing: a bare quoted trace in prose is NOT an
+  // exception; only the on-device data-path join form is.
+  assert.ok(stripExceptions(`or "${ASSISTANT}"`).includes(ASSISTANT));
+  assert.equal(stripExceptions(`join("${ASSISTANT}")`), "");
+  assert.equal(stripExceptions(`join("${ASSISTANT}-log.jsonl")`), "");
+  // The sync namespace is excepted only as a quoted key, not as a path
+  // or prose mention.
+  assert.equal(stripExceptions(`'${ASSISTANT}room-relay'`), "");
+  assert.ok(stripExceptions(`${ASSISTANT}room/stagefolders.py`).includes(ASSISTANT));
 });

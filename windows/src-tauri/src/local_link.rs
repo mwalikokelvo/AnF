@@ -183,6 +183,15 @@ fn serve(mut stream:TcpStream,s:&Session,store:&projects::Store,app:Option<&taur
         assert_eq!(state["state"], "idle");
         assert_eq!(state["line"], "AnF Online");
 
+        // Dual-read: an older phone build still calls the pre-rename
+        // route spellings; they must keep answering.
+        let old_state = dispatch("/v1/kevo/state", json!({}), &store).unwrap();
+        assert_eq!(old_state["line"], "AnF Online");
+        let old_cmd = dispatch("/v1/kevo/command", json!({"query": "show me notes"}), &store).unwrap();
+        assert_eq!(old_cmd["received"], "show me notes");
+        let old_approve = dispatch("/v1/kevo/approve", json!({"id": "action-123", "approved": true}), &store).unwrap();
+        assert_eq!(old_approve["approved"], true);
+
         let cmd = dispatch("/v1/anf/command", json!({"query": "show me notes"}), &store).unwrap();
         assert_eq!(cmd["ok"], true);
         assert_eq!(cmd["received"], "show me notes");

@@ -1,6 +1,8 @@
 /**
  * AnF's log: one JSON line per event (microphone, phrases heard or ignored, requests, timers, Stop) in
- * `anf/anf-log.jsonl` in AnF's data folder, written by the `anf_log_append` command. Nothing leaves the PC.
+ * The event log in AnF's data folder (pre-rename on-device path
+ * retained so existing logs are kept), written by `anf_log_append`.
+ * Nothing leaves the PC.
  * Every string field passes through the reading-feed redaction first, so a
  * private feed address in any heard/ignored/request phrase never reaches disk.
  * A fetched price never reaches it either: any field carrying the

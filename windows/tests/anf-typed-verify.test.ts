@@ -312,6 +312,33 @@ describe('deterministic fast paths refuse self-doubled dictation', () => {
     assert.deepEqual(saved, ['buy milk']);
   });
 
+  it('quick note receipts distinguish acknowledged writes from readback and dry-run', async () => {
+    const writes: string[] = [];
+    const saveQuickNote = async (text: string) => { writes.push(text); };
+    const phrase = 'Ha ha,  Funny';
+    const agent = new JarvisVoiceAgent({ switchView: () => {}, saveQuickNote });
+    const model = await executeAnFAction('take_note', { text: phrase }, { saveQuickNote } as never);
+    const voice = await agent.processVoiceInput(`take a note ${phrase}`);
+    for (const reply of [model, voice]) {
+      assert.equal(reply.status, 'success');
+      assert.equal(reply.verified, false);
+      assert.match(reply.speechReply, /save acknowledged/i);
+      assert.match(reply.verificationDetails ?? '', /without a stored-text readback/);
+      assert.ok(!reply.speechReply.includes(phrase));
+    }
+    assert.deepEqual(writes, [phrase, phrase]);
+
+    const dry = new JarvisVoiceAgent({ switchView: () => {}, saveQuickNote, dryRun: true });
+    const modelDry = await executeAnFAction('take_note', { text: phrase }, { saveQuickNote, dryRun: true } as never);
+    const voiceDry = await dry.processVoiceInput(`take a note ${phrase}`);
+    for (const reply of [modelDry, voiceDry]) {
+      assert.equal(reply.status, 'unverified');
+      assert.equal(reply.verified, false);
+      assert.match(reply.speechReply, /nothing was written/i);
+    }
+    assert.deepEqual(writes, [phrase, phrase]);
+  });
+
   it('remember refuses a doubled fact and saves nothing; a normal fact saves', async () => {
     const facts: string[] = [];
     const agent = new JarvisVoiceAgent({

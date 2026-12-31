@@ -1,5 +1,7 @@
 //! AnF persistent schedule and reminder store (Phase 4 Step 4.1).
-//! Stores structured reminders and scheduled jobs in `settings::local_dir()/anf/anf-schedule.json`.
+//! Stores structured reminders and scheduled jobs under
+//! `settings::local_dir()` (pre-rename on-device path retained so
+//! existing reminders are kept).
 
 use crate::{platform, settings};
 use serde::{Deserialize, Serialize};

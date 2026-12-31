@@ -17,7 +17,7 @@ Phase 0 is done when the self-test on the owner's PC passes all five Phase 0 che
 
 ## 0.1 AnF's log
 
-Every event is one JSON line, appended through a new Tauri command `anf_log_append` to `anf/anf-log.jsonl` in AnF's app data folder. The file is cut back to the newest 2,000 lines when it passes 3,000. Nothing leaves the PC.
+Every event is one JSON line, appended through a new Tauri command `anf_log_append` to the event log in AnF's app data folder (its pre-rename on-device path is retained so existing logs are kept). The file is cut back to the newest 2,000 lines when it passes 3,000. Nothing leaves the PC.
 
 Record:
 - microphone on or off; recognition errors with their code

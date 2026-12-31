@@ -16,8 +16,12 @@
  * - the temperature-unit word in unit conversion and in vendored
  *   dictionary/icon-tag word lists (dictionary use, not a person);
  * - long base64 runs (embedded font data), which are not name traces.
- * Signing identity and git history are untouched.
- * Editing this gate needs independent (non-author) review: CODEOWNERS.
+ * Signing identity and git history are untouched. Build-output
+ * directories (node_modules, target, dist) are skipped; every other
+ * text file is scanned, whatever its size.
+ * This gate is CODEOWNERS-listed for visibility. Branch protection
+ * does not require code-owner approval, so independent review of a
+ * gate edit is a process rule, not a GitHub-enforced one.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -32,10 +36,10 @@ const BANNED = new RegExp(WORDS.join("|"), "i");
 
 const EXCEPTIONS = [
   new RegExp(SURNAME + ASSISTANT_ALT, "gi"),            // account username
-  new RegExp(ASSISTANT + "room(-relay)?", "gi"),        // sync namespace / relay
+  new RegExp(`['"`]${ASSISTANT}room(-relay)?['"`]`, "g"), // quoted sync namespace / relay key only
   new RegExp(`anf-${ASSISTANT}-(todo-list|temperature-unit|shopping-list|habits|capture-inbox|weather-place)`, "g"),
   new RegExp(`${ASSISTANT}_(briefing_real_workspace_data_only|schedule_reminders)`, "g"),
-  new RegExp(`"${ASSISTANT}(-log\\.jsonl|-memory\\.json|-schedule\\.json)?"`, "g"),
+  new RegExp(`join\\("${ASSISTANT}(-log\\.jsonl|-memory\\.json|-schedule\\.json)?"\\)`, "g"), // on-device data paths only
   new RegExp(`join\\("${ASSISTANT}-ears"\\)`, "g"),     // on-device models folder
   new RegExp(`/${ASSISTANT}-wake-model/`, "g"),         // hosted model folder
   new RegExp(`/v1/${ASSISTANT}/`, "g"),                 // dual-read route aliases
@@ -45,8 +49,9 @@ const ALLOW_PATHS = [".cursor/skills/scientific-agent-skills/",
   ".agents/skills/modern-web-guidance/gen/query-words.json",
   ".claude/skills/modern-web-guidance/gen/query-words.json",
   ".cursor/skills/modern-web-guidance/gen/query-words.json",
-  ".cursor/skills/ui-ux-pro-max/ui-ux-pro-max/data/phosphor-icons-upstream.json"];
-const BINARY = /\.(mp3|wav|ogg|png|jpe?g|gif|webp|ico|pdf|zip|gz|xz|woff2?|ttf|otf|eot|wasm|bin|exe|dll|so|dylib|apk|jar|class|pyc|node|onnx|gguf|pt|pth|npy|npz|rten|lock)$/i;
+  ".cursor/skills/ui-ux-pro-max/ui-ux-pro-max/data/phosphor-icons-upstream.json",
+  "build-loop/vendor/ui-ux-pro-max.md"];
+const BINARY = /\.(mp3|wav|ogg|png|jpe?g|gif|webp|ico|pdf|zip|gz|xz|woff2?|ttf|otf|eot|wasm|bin|exe|dll|so|dylib|apk|jar|class|pyc|node|onnx|gguf|pt|pth|npy|npz|rten|lock|mp4|mov|webm)$/i;
 const SKIP_DIRS = new Set([".git", "node_modules", "target", "dist"]);
 
 export function stripExceptions(text) {
@@ -67,7 +72,7 @@ export function findNameTraces(root) {
       if (BANNED.test(stripExceptions(name))) bad.push(`${r} (filename)`);
       const st = statSync(full);
       if (st.isDirectory()) walk(full, r);
-      else if (!BINARY.test(name) && st.size < 2 * 1024 * 1024
+      else if (!BINARY.test(name)
           && !ALLOW_PATHS.some((a) => r.startsWith(a))) {
         let text;
         try { text = readFileSync(full, "utf8"); } catch { continue; }

@@ -160,3 +160,56 @@ test('revoke/opt-out/ceiling-cut/expiry after planning stops confirm and authori
   assert.equal(g5.confirm(p5.id, p5.confirmToken!, 'tap', 1000 + 121_000).ok, false,
     'mutated expiry ignored');
 });
+
+test('a revoked, reduced or replaced grant never revives an old pending/confirmed/read plan', () => {
+  const variants = [
+    (g: ConnectorGateway) => g.revoke('mail'),
+    (g: ConnectorGateway) => g.setGrant({...defaultGrant('mail'), maxRisk: 'read', privateData: true}),
+    (g: ConnectorGateway) => g.setGrant({...defaultGrant('mail'), maxRisk: 'delete', privateData: false}),
+    (g: ConnectorGateway) => g.setGrant({...defaultGrant('mail'), maxRisk: 'delete', privateData: true, sources: ['voice']}),
+    (g: ConnectorGateway) => grantAll(g, 'mail'), // deliberate replacement, even same values
+  ];
+  for (const replace of variants) {
+    const g = gw(); grantAll(g, 'mail');
+    const pending = g.plan({connectorId: 'mail', actionId: 'send', source: 'typed', now: 1000});
+    const tapped = g.plan({connectorId: 'mail', actionId: 'send', source: 'typed', now: 1000});
+    const read = g.plan({connectorId: 'mail', actionId: 'search', source: 'typed', now: 1000});
+    const other = g.plan({connectorId: 'notes', actionId: 'search', source: 'typed', now: 1000});
+    assert.equal(g.confirm(tapped.id, tapped.confirmToken!, 'tap', 1001).ok, true);
+    replace(g);
+    grantAll(g, 'mail');
+    assert.equal(g.authorize(tapped, false, 1002), false);
+    assert.equal(g.confirm(pending.id, pending.confirmToken!, 'tap', 1002).ok, false);
+    assert.equal(g.authorize(read, false, 1002), false);
+    assert.equal(g.authorize(other, false, 1002), true, 'other connector unaffected');
+    const fresh = g.plan({connectorId: 'mail', actionId: 'send', source: 'typed', now: 1002});
+    assert.equal(g.confirm(fresh.id, fresh.confirmToken!, 'tap', 1003).ok, true);
+    assert.equal(g.authorize(fresh, false, 1004), true);
+    assert.equal(g.authorize(fresh, false, 1004), false, 'fresh tap also single-use');
+  }
+});
+
+test('a tap never extends the issued deadline or revives an expired authorization', () => {
+  const g = gw(); grantAll(g, 'mail');
+  const p = g.plan({connectorId: 'mail', actionId: 'send', source: 'typed', now: 1000});
+  const deadline = p.confirmExpiresAt!;
+  assert.equal(g.confirm(p.id, p.confirmToken!, 'tap', deadline - 1).ok, true);
+  assert.equal(g.authorize({...p, confirmExpiresAt: Number.MAX_SAFE_INTEGER}, false, deadline + 1), false);
+  assert.equal(g.authorize(p, false, deadline - 1), false, 'expired plan cannot revive');
+  const fresh = g.plan({connectorId: 'mail', actionId: 'send', source: 'typed', now: 1000});
+  assert.equal(g.confirm(fresh.id, fresh.confirmToken!, 'tap', deadline).ok, true);
+  assert.equal(g.authorize(fresh, false, deadline), true, 'exact deadline is still valid');
+});
+
+test('invalid clock and changed privacy classification cannot authorize a plan', () => {
+  const g = gw();
+  const p = g.plan({connectorId: 'mail', actionId: 'search', source: 'typed', private: false});
+  assert.equal(g.authorize({...p, private: true}), false, 'public plan is not a private grant');
+  assert.equal(g.authorize(p), true);
+  grantAll(g, 'mail');
+  const tapped = g.plan({connectorId: 'mail', actionId: 'send', source: 'typed', now: 1000});
+  assert.equal(g.confirm(tapped.id, tapped.confirmToken!, 'tap', 1001).ok, true);
+  assert.equal(g.authorize(tapped, false, Number.NaN), false);
+  const invalidClock = g.plan({connectorId: 'mail', actionId: 'send', source: 'typed', now: 1000});
+  assert.equal(g.confirm(invalidClock.id, invalidClock.confirmToken!, 'tap', Number.NaN).ok, false);
+});
