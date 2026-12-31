@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "anf-float",
+  "description": "The AnF float window may only drag itself; everything else goes through AnF's own commands.",
+  "windows": ["anf-float"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}

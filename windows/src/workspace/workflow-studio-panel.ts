@@ -196,7 +196,7 @@ export function createWorkflowStudioPanel() {
       }
       const detail = dispatchSession(action);
       if (!detail.handled) {
-        settingsStatus.textContent = 'Voice desk is not open yet — open Talk to Kevo first. Nothing was muted or stopped.';
+        settingsStatus.textContent = 'Voice desk is not open yet — open Talk to AnF first. Nothing was muted or stopped.';
         return;
       }
       session = sessionFromMic(detail, r.state);

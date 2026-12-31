@@ -6,16 +6,16 @@ import {
   MutePolicy, SentenceStreamer, VoiceLoopSession,
   amendRequest, classifyMidFlight, renewWhileActive, stripMentionSuffix,
 } from '../src/workspace/jarvis/voice/voice-live-loop.js';
-import { KevoEarsListener } from '../src/workspace/jarvis/voice/kevo-ears-listener.js';
+import { AnFEarsListener } from '../src/workspace/jarvis/voice/anf-ears-listener.js';
 
 // Synthetic voice-command fixtures, transcript-level: the exact words a
-// recogniser would hand the desk, heard while Kevo works or speaks.
+// recogniser would hand the desk, heard while AnF works or speaks.
 const working = { working: true, speaking: false, currentRequest: 'Draft an email to Andrew', lastReply: '' };
 const speaking = { working: false, speaking: true, currentRequest: 'Draft an email to Andrew', lastReply: 'Drafting your email to Andrew now.' };
 
 test('stop mid-flight stops; "stop the music" is a new intent, not swallowed', () => {
   assert.equal(classifyMidFlight('stop', working).kind, 'stop');
-  assert.equal(classifyMidFlight('Kevo, stop please', speaking).kind, 'stop');
+  assert.equal(classifyMidFlight('AnF, stop please', speaking).kind, 'stop');
   assert.equal(classifyMidFlight('never mind', working).kind, 'stop');
   assert.equal(classifyMidFlight('stop the music', working).kind, 'new-intent');
 });
@@ -110,7 +110,7 @@ test('synthetic ears events: barge-in, then "stop" final, routed mid-flight', as
   const session = new VoiceLoopSession('local-ears');
   session.beginWork('Draft an email to Andrew');
   session.beginSpeaking();
-  const listener = new KevoEarsListener({
+  const listener = new AnFEarsListener({
     requireWakeWord: false, settleMs: 0, followUpMs: 5000,
     eventSource: {
       onEvent: (name, handler) => { handlers[name] = handler as never; return () => {}; },
@@ -125,9 +125,9 @@ test('synthetic ears events: barge-in, then "stop" final, routed mid-flight', as
   });
   assert.equal(listener.start(), true);
   await listener.whenStarted();
-  handlers['kevo-ears-barge-in'](undefined as never);
-  handlers['kevo-ears-partial']('sto' as never);
-  handlers['kevo-ears-final']('stop' as never);
+  handlers['anf-ears-barge-in'](undefined as never);
+  handlers['anf-ears-partial']('sto' as never);
+  handlers['anf-ears-final']('stop' as never);
   assert.equal(barged, 1);
   assert.deepEqual(finals, ['stop']);
   assert.equal(session.state, 'stopped');
@@ -178,14 +178,14 @@ test('keepAwake(ms) holds a long live-loop window, default resets it', async () 
 });
 
 test('self-echo stop: own spoken "stop" never self-commands; real stop still stops', () => {
-  // Kevo is speaking a sentence containing "stop"; the mic hears it back.
+  // AnF is speaking a sentence containing "stop"; the mic hears it back.
   const echoCtx = {
     working: true, speaking: true, currentRequest: 'Draft an email',
     speakingReference: 'I will stop the music and draft your email now.',
   };
   assert.equal(classifyMidFlight('stop', echoCtx).kind, 'echo');
   assert.equal(classifyMidFlight('stop the music', echoCtx).kind, 'echo');
-  // A stop that is not in what Kevo is saying is the user's stop.
+  // A stop that is not in what AnF is saying is the user's stop.
   assert.equal(classifyMidFlight('stop', {
     ...echoCtx, speakingReference: 'Drafting your email to Andrew now.',
   }).kind, 'stop');

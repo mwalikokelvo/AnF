@@ -8,9 +8,9 @@ license.workspace = true
 
 [features]
 embedded-music = []
-# Kevo's ears (Phase 1): on-PC hearing with sherpa-onnx, linked statically.
+# AnF's ears (Phase 1): on-PC hearing with sherpa-onnx, linked statically.
 # On in release builds (`npm run pack`) and in the Windows and Linux CI tests.
-kevo-ears = ["dep:sherpa-onnx", "dep:cpal"]
+anf-ears = ["dep:sherpa-onnx", "dep:cpal"]
 
 [lib]
 name = "coucou_lib"
@@ -44,12 +44,12 @@ sha2 = "0.11"
 md-5 = "0.10"
 ring = "0.17"
 # Exact pin: its build script downloads the matching prebuilt static libraries
-# from github.com/k2-fsa/sherpa-onnx/releases (see src/kevo_ears.rs).
+# from github.com/k2-fsa/sherpa-onnx/releases (see src/anf_ears.rs).
 sherpa-onnx = { version = "=2.0.4", optional = true }
 cpal = { version = "0.15", optional = true }
 
 [dev-dependencies]
-# Paused test clock for the approval gate's 60 s timeout (kevo_approval tests).
+# Paused test clock for the approval gate's 60 s timeout (anf_approval tests).
 tokio = { version = "1", features = ["test-util"] }
 
 [target.'cfg(windows)'.dependencies]

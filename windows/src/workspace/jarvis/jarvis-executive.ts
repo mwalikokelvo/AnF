@@ -1,5 +1,5 @@
 /**
- * Kevo Executive Orchestrator
+ * AnF Executive Orchestrator
  * Generates comprehensive morning briefings from verified workspace telemetry and agents.
  * Speaks the briefing via TTS (ducking music when active).
  * "What would you like me to handle first, sir?" — Cindy Zhu video
@@ -25,7 +25,7 @@ export interface AgentBriefingChunk {
 export interface ExecutiveBriefing {
   timestamp: number;
   date: string;
-  greeting: string;           // Top-level Kevo greeting
+  greeting: string;           // Top-level AnF greeting
   chunks: AgentBriefingChunk[];
   fullText: string;           // Complete spoken text for TTS
   summary: string;            // One-liner summary for UI
@@ -49,7 +49,7 @@ export interface BriefingOptions {
 const REAL_DATA_KEY = 'kevo_briefing_real_workspace_data_only';
 let inMemoryRealDataOnly = false;
 
-/** Returns whether Kevo executive briefings are restricted to verified real workspace data only */
+/** Returns whether AnF executive briefings are restricted to verified real workspace data only */
 export function isRealWorkspaceDataOnly(): boolean {
   if (typeof localStorage !== 'undefined') {
     try {
@@ -60,7 +60,7 @@ export function isRealWorkspaceDataOnly(): boolean {
   return inMemoryRealDataOnly;
 }
 
-/** Configures whether Kevo executive briefings are restricted to verified real workspace data only */
+/** Configures whether AnF executive briefings are restricted to verified real workspace data only */
 export function setRealWorkspaceDataOnly(enabled: boolean): void {
   inMemoryRealDataOnly = enabled;
   if (typeof localStorage !== 'undefined') {
@@ -110,7 +110,7 @@ function whenLabel(at: number, now: number): string {
 /**
  * The schedule part of a briefing, measured from the reminders actually
  * read — alarms included (a reminder whose message starts with "Alarm: ",
- * see kevo-alarm.ts) and the daily briefing from the same read, so there is
+ * see anf-alarm.ts) and the daily briefing from the same read, so there is
  * no second read to fail quietly into "not scheduled". `null` in means the
  * read failed or was stale: no schedule at all, never a measured zero.
  */
@@ -249,7 +249,7 @@ export class JarvisExecutive {
       voiceEnabled: options?.voiceEnabled ?? false,
     };
 
-    const greeting = `${formatTime()}, sir. Kevo online. Today is ${formatDate()}.`;
+    const greeting = `${formatTime()}, sir. AnF online. Today is ${formatDate()}.`;
     const chunks: AgentBriefingChunk[] = [];
 
     // 1. Knowledge & Vault Chunk (Verified Local Workspace Capability)

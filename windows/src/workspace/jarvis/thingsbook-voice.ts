@@ -371,7 +371,7 @@ export function exportVoicePackage(pkg: ThingsBookVoicePackage): {
 } {
   const data = serializeThingsBookVoicePackage(pkg);
   const dateStr = new Date(pkg.exportedAt).toISOString().slice(0, 10);
-  const filename = `kevo-voice-${pkg.deviceId}-${dateStr}.anfvoice`;
+  const filename = `anf-voice-${pkg.deviceId}-${dateStr}.anfvoice`;
   return {
     filename,
     mime: 'application/vnd.thingsbook.voice+json',

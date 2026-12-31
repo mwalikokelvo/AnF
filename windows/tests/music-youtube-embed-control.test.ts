@@ -10,7 +10,7 @@ import {
 } from '../src/workspace/youtube-lane';
 import { streamService, streamMetadataToAudioTrack } from '../src/workspace/streaming-provider';
 import { JarvisVoiceAgent, type JarvisActionContext } from '../src/workspace/jarvis/voice/jarvis-voice-agent';
-import { executeKevoAction } from '../src/workspace/jarvis/voice/kevo-actions';
+import { executeAnFAction } from '../src/workspace/jarvis/voice/anf-actions';
 
 const ID = 'dQw4w9WgXcQ';
 const hub = readFileSync(new URL('../src/workspace/music-hub.ts', import.meta.url), 'utf8');
@@ -179,7 +179,7 @@ test('the youtube_search action plays in Music Hub when the hub is there', async
   const played: (string | undefined)[] = [];
   const urls: string[] = [];
   const ctx = { switchView: () => {}, openUrl: async (u: string) => { urls.push(u); }, playYouTube: async (q?: string) => { played.push(q); return { ok: true, title: 'Jazz Piano Mix' }; } } as unknown as JarvisActionContext;
-  const r = await executeKevoAction('youtube_search', { query: 'jazz piano' }, ctx);
+  const r = await executeAnFAction('youtube_search', { query: 'jazz piano' }, ctx);
   assert.equal(r.status, 'success');
   assert.match(r.speechReply, /Jazz Piano Mix/);
   assert.deepEqual(played, ['jazz piano']);
