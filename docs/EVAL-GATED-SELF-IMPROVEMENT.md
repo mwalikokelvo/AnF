@@ -28,7 +28,7 @@ Gate: `scripts/eval-gate.mjs`. Tests:
 So there is no runtime self-modification path to wire into, and this change
 does not pretend otherwise: it gives the real `.learn` path a gate it must
 run, and a core the app can import unchanged when a runtime proposer
-exists. Explicit facts the user asks Kevo to remember are untouched — the
+exists. Explicit facts the user asks AnF to remember are untouched — the
 vetoes govern model-proposed memory, and the user's explicit word wins over
 every content veto except the credential one.
 

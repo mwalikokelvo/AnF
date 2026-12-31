@@ -1,4 +1,4 @@
-// Regression: in a window that is not maximized the Kevo desk overflowed sideways (agent cards cut off,
+// Regression: in a window that is not maximized the AnF desk overflowed sideways (agent cards cut off,
 // a horizontal scrollbar) and the HUD squeezed its panels, with the sixth panel spilling into a stray row.
 // Every panel and card must stay inside the desk, with usable widths, at common window sizes.
 // Browser fixture only. Run `npm run build` in windows/ first.
@@ -22,15 +22,15 @@ try{
     }
     // The orb shows each state, and its motion stops for people who ask for reduced motion.
     for(const state of ['listening','thinking','speaking']){
-      const moving=await page.evaluate(s=>{const r=document.querySelector('.jarvis-hud');r.dataset.state=s;return getComputedStyle(r.querySelector(s==='thinking'?'.kevo-arc':s==='speaking'?'.kevo-bar':'.kevo-ring')).animationName;},state);
+      const moving=await page.evaluate(s=>{const r=document.querySelector('.jarvis-hud');r.dataset.state=s;return getComputedStyle(r.querySelector(s==='thinking'?'.anf-arc':s==='speaking'?'.anf-bar':'.anf-ring')).animationName;},state);
       assert.notEqual(moving,'none',`the orb does not animate while ${state}`);
     }
     await page.emulateMedia({reducedMotion:'reduce'});
-    assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.kevo-bar')).animationName),'none','reduced motion is not respected');
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.anf-bar')).animationName),'none','reduced motion is not respected');
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.screenshot({path:`${process.env.SHOT_DIR||'/tmp'}/jarvis-${width}x${height}.png`});
     await context.close();
   }
   assert.deepEqual(fx.problems,[]);
-  console.log('PASS: the Kevo desk fits at 1920, 1280, 1000, 760 and 600 px wide with no sideways scroll and no squeezed panels. Browser fixture, not the installed app.');
+  console.log('PASS: the AnF desk fits at 1920, 1280, 1000, 760 and 600 px wide with no sideways scroll and no squeezed panels. Browser fixture, not the installed app.');
 }finally{await fx.close();}

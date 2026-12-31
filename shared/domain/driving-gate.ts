@@ -71,7 +71,7 @@ export function hashPassphrase(normalized: string): string {
 }
 
 const WEAK = new Set([
-  'yes', 'no', 'ok', 'okay', 'kevo', 'hello', 'hey kevo', 'confirm',
+  'yes', 'no', 'ok', 'okay', 'anf', 'hello', 'hey anf', 'confirm',
   'call', 'music', 'note', 'stop', 'go', 'please', 'thank you',
 ]);
 

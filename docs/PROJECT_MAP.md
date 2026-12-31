@@ -17,11 +17,11 @@ available, so it is not assessed.
 
 | Item | Status | Evidence / reason |
 | --- | --- | --- |
-| Product requirements | Covered | `PROJECT.md` (feature inventory, milestones, interface contracts), `docs/AF-Master-Plan.md`, `docs/KEVO-PLAN.md` |
+| Product requirements | Covered | `PROJECT.md` (feature inventory, milestones, interface contracts), `docs/AF-Master-Plan.md`, `docs/ANF-PLAN.md` |
 | Design | Covered | `docs/SPEC.md`, `docs/notch-island.md`, `design/` (captures, prototype, animations). UI is not "done" without screenshot proof and the user's real-device judgement |
 | Tech stack | Filled here | See [Tech stack](#tech-stack) below; sources of truth stay `windows/package.json`, `windows/src-tauri/Cargo.toml`, `windows/src-tauri/tauri.conf.json` |
 | Tasks | Covered | `COORDINATION.md` (gated queue: proposed / queued / in flight / done), `HANDOFF.md` |
-| Architecture | Covered | `ARCHITECTURE.md`, `docs/KEVO-MAP.md`, `docs/PROJECT-BOUNDARIES.md` |
+| Architecture | Covered | `ARCHITECTURE.md`, `docs/ANF-MAP.md`, `docs/PROJECT-BOUNDARIES.md` |
 | Database schema | Covered | `docs/contracts/vault-v1.md` (SQLCipher tables, FTS5, limits), `docs/contracts/sync-v1.md`, `crates/anf-vault/`, fixtures in `contracts/fixtures/` |
 | API documentation | Covered | `docs/INTEGRATIONS.md`, `docs/contracts/*.md`, `PROJECT.md` interface contracts. The Tauri IPC surface is the `#[tauri::command]` set in `windows/src-tauri/src/`; a generated IPC reference is only worth adding if an external client ever exists |
 | User flows | Filled here | See [Core user flows](#core-user-flows) |
@@ -37,7 +37,7 @@ available, so it is not assessed.
 - **Frontend:** TypeScript + Vite, no UI framework; views in `windows/src/`
   (`core/`, `views/`, `workspace/`, `island/`, `notch/`, `companion/`).
 - **Native:** Rust — local AI (`local_ai.rs`, `ai_tiers.rs`), vault, OCR
-  (`ocrs`/`rten`), speech (`kevo_ears.rs`, sherpa-onnx behind a feature),
+  (`ocrs`/`rten`), speech (`anf_ears.rs`, sherpa-onnx behind a feature),
   safe fetching (`safe_fetch/`), tray/hooks/pipe.
 - **Data:** SQLCipher via `rusqlite` (bundled), OS credential store via
   `keyring`, local files under the OS app-data directory. Each install starts
@@ -56,11 +56,11 @@ available, so it is not assessed.
    → SHA-256-verified, resumable download → self-test (runtime, model, real
    reply, OCR) → Ready only when required checks pass. Repair re-downloads
    only the missing/corrupt piece.
-2. **Ask Kevo:** type or speak → local model answers on-device → only if the
+2. **Ask AnF:** type or speak → local model answers on-device → only if the
    user enabled a cloud tier and the task qualifies does it escalate, with the
-   tier stated honestly. The approval card is built, not yet wired to Kevo
-   actions (`kevo_approval.rs`: no answer in 60 s means deny; its own header
-   says no Kevo action uses it yet, and Phase 5 verified actions must go
+   tier stated honestly. The approval card is built, not yet wired to AnF
+   actions (`anf_approval.rs`: no answer in 60 s means deny; its own header
+   says no AnF action uses it yet, and Phase 5 verified actions must go
    through it). Its only current caller is `desk_invoke` (`desk.rs`, HUD
    approval before a desk UI invoke) — do not assume other risky actions
    are gated by it today.
@@ -97,7 +97,7 @@ measured traces, not estimates.
 | Item | Status | Evidence / reason |
 | --- | --- | --- |
 | Responsive | Covered | Narrow-window and layout probes in `scripts/app-qa/` (e.g. `narrow-window.mjs`, `music-layout.mjs`), `windows/src/core/layout.ts` |
-| Components | Covered | `windows/src/views/`, `workspace/`, `island/`, `notch/`, `companion/`, `kevo-float/` — small modules, no framework lock-in |
+| Components | Covered | `windows/src/views/`, `workspace/`, `island/`, `notch/`, `companion/`, `anf-float/` — small modules, no framework lock-in |
 | State | Covered | `windows/src/core/state.ts`, `windows/src/island/fsm.ts`; durable state lives native-side in the vault, not in webview storage alone |
 | UI/UX | Covered | Original Always&Forever identity, `design/captures/`, accessibility probes (`controls-a11y.mjs`, `focus-visible.mjs`, `reduced-motion.mjs`, `contrast.mjs`). Real-device judgement stays the user's |
 
@@ -110,7 +110,7 @@ user's own machine; that is the privacy design, not a missing layer.
 | --- | --- | --- |
 | Schema | Covered | `docs/contracts/vault-v1.md`; unsupported schema fails open with a clear error, never auto-migrates by inventing a key |
 | CRUD | Covered | `windows/src-tauri/src/vault.rs`, `projects.rs`, `workspace_commands.rs`; validation failures reject the write and leave the previous row intact |
-| Auth / authz | N/A | Single user, no accounts. The real boundaries are the OS user account, the SQLCipher key in the OS credential store, Tauri capabilities (`windows/src-tauri/capabilities/`), plus the approval gate for `desk_invoke` only so far (built, not yet wired to Kevo actions — see Core user flows) |
+| Auth / authz | N/A | Single user, no accounts. The real boundaries are the OS user account, the SQLCipher key in the OS credential store, Tauri capabilities (`windows/src-tauri/capabilities/`), plus the approval gate for `desk_invoke` only so far (built, not yet wired to AnF actions — see Core user flows) |
 | Row-level security | N/A | No multi-tenant database exists to apply it to. Adding a cloud database to get RLS would create the risk RLS mitigates |
 
 ## 5. APIs and integrations
@@ -138,7 +138,7 @@ and Playwright-core browser QA.
 | E2E | Covered | `windows/tests/e2e/` (feature coverage, boundary, pairwise, real-world workloads), `TEST_INFRA.md`, `TEST_READY.md`, `npm run test:e2e`; Android emulator smoke workflow |
 | Playwright / Vitest | Covered | Playwright-core is already the browser QA driver (`scripts/app-qa/`, 38 probes). Vitest is not used; the existing Node test runner covers the same ground without another dependency |
 | API tests | Covered | `safe_fetch` policy is pure and unit-tested; contract fixtures verified in CI (`contracts.yml`); `tests/fake_local_llm.py` for model-path tests |
-| Auth tests | Covered | Equivalent boundaries are tested: approval-gate timeout/deny (the gate itself; Kevo actions are not wired through it yet), CSP (`csp.test.ts`), secret allowlist. There is no login to test |
+| Auth tests | Covered | Equivalent boundaries are tested: approval-gate timeout/deny (the gate itself; AnF actions are not wired through it yet), CSP (`csp.test.ts`), secret allowlist. There is no login to test |
 | Edge cases | Covered | E2E tier 2 (boundary/corrupt/stress), first-run fresh-profile walks (`first-run-setup.test.ts`) |
 | DevTools / manual QA | Covered | `scripts/app-qa/` probes plus screenshot proof; `docs/verifier-browser-guide.md` |
 | AI review | Covered | Independent review before merge is a standing rule (§2); CodeQL (`codeql.yml`) and `audit.yml` run in CI |
@@ -165,7 +165,7 @@ Ready on the user's 8 GB laptop cannot run in CI and stays a manual gate
 
 ### Local error monitoring (the route, not a dashboard)
 
-- `coucou.log` and `kevo/kevo-log.jsonl` in the OS app-data directory
+- `coucou.log` and `anf/anf-log.jsonl` in the OS app-data directory
   (`log.rs`): append-only, size/line capped, owner-only permissions on Unix,
   nothing leaves the machine; "Save log" copies it only when the user asks.
 - Diagnosis flow: reproduce → read the local log lines around the timestamp →
@@ -213,7 +213,7 @@ Ready on the user's 8 GB laptop cannot run in CI and stays a manual gate
 | Item | Status | Evidence / reason |
 | --- | --- | --- |
 | Resume SaaS | N/A | Not built, deliberately. A hosted SaaS would need accounts, billing, and a server — the opposite of this project's rules |
-| Support chatbot | Covered | In real form: AnF itself is a local AI companion with tiers, memory and voice, with an approval gate built but not yet wired to Kevo actions — harder and more honest than a demo chatbot |
+| Support chatbot | Covered | In real form: AnF itself is a local AI companion with tiers, memory and voice, with an approval gate built but not yet wired to AnF actions — harder and more honest than a demo chatbot |
 | E-commerce | N/A | No store, no premium upsell, no spending. The theme/addon marketplace is checksum-verified and free (`marketplace/`, `SECURITY.md`) |
 | Finance tracker | N/A | Not a user need here; bolting one on for a checklist would be dead weight in a private app |
 

@@ -30,14 +30,14 @@ import { fileURLToPath } from "node:url";
 const APP_DIRS = ["android/web", "windows/src", "shared"];
 const APP_FILES = [
   "windows/index.html", "windows/settings.html", "windows/companion.html",
-  "windows/kevo-float.html", "windows/workspace.html",
+  "windows/anf-float.html", "windows/workspace.html",
 ];
 const ENTRIES = [
   "android/web/main.ts",
   "windows/src/main.ts",
   "windows/src/settings/main.ts",
   "windows/src/companion/main.ts",
-  "windows/src/kevo-float/main.ts",
+  "windows/src/anf-float/main.ts",
   "windows/src/workspace/main.ts",
 ];
 const SOURCE_RE = /\.(ts|tsx|js|jsx|html|css)$/;

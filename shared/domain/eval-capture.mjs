@@ -422,7 +422,7 @@ export function scoreTraces(lines = [], at = null) {
     runs.set(entry.run_id, run);
   }
   // Only 'answered' is a completion. Every other verdict the loop can
-  // emit (kevo-tool-loop KevoLoopVerdict), any verdict this code does not
+  // emit (anf-tool-loop AnFLoopVerdict), any verdict this code does not
   // know, and a run that never finished all stay in the denominator as
   // not-answered: unknown is not success, and cancelled-plus-unfinished
   // used to read 1.0. Cancelled alone leaves the denominator, because

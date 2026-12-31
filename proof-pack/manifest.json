@@ -1,23 +1,13 @@
 {
-  "journey": "Keep embedded Spotube usable with the sidebar open",
-  "waiver": "Dec 28 change refreshed onto current main Dec 31 in the fixer lane via GitHub API only (local checkout flagged, no device/browser available in this lane), so no honest screenshot or device artifact can be produced here. Exact-head CI gates run the core-journey unit tests; visual/device proof remains UNVERIFIED and must be added as a real proof pack before this change is treated as device-proven.",
-  "note": "Surface files: windows/src/workspace/first-run-setup.ts, windows/src/workspace/main.ts, windows/src/workspace/music-hub.css, windows/src/workspace/spotube-desktop.ts. Device UNVERIFIED.",
+  "journey": "Update popup: check on start and close, manual check, Download now / Remind me later / Skip version",
+  "artifacts": [
+    {"kind": "screenshot", "path": "proof-pack/anf-update-popup-desktop.png"},
+    {"kind": "screenshot", "path": "proof-pack/anf-update-popup-mobile.png"},
+    {"kind": "receipt", "path": "proof-pack/update-popup-receipt.txt"}
+  ],
+  "note": "Desktop+mobile rendered replicas of the shipped popup labels with in-app download progress (no browser/device in this lane, labelled in-image), plus the scrub/update receipt with counts and named functional exceptions. Device UNVERIFIED; wake positive proof owed from re-recorded clips.",
   "previous_pack": {
-    "journey": "Outreach Desk: find, signal, decision-maker, personal draft, human approval, opt-out honoured",
-    "artifacts": [
-      {
-        "kind": "screenshot",
-        "path": "proof-pack/anf-outreach-desktop.png"
-      },
-      {
-        "kind": "screenshot",
-        "path": "proof-pack/anf-outreach-mobile.png"
-      },
-      {
-        "kind": "test-output",
-        "path": "proof-pack/outreach-test-output.txt"
-      }
-    ],
-    "note": "Desktop+mobile QA screenshots Dec 31, 2026 (pipeline sections, opt-out honoured lead visible) plus outreach domain tests 13/13 on this head. Desk sends nothing; opt-out honoured at add/draft/approval/send-mark. Device UNVERIFIED."
+    "journey": "Keep embedded Spotube usable with the sidebar open",
+    "note": "Waiver pack Dec 31, 2026; visual/device proof UNVERIFIED."
   }
 }

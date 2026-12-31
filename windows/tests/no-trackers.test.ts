@@ -17,7 +17,7 @@ const TRACKERS = [
 ];
 const SURFACES = [
   '../index.html', '../workspace.html', '../settings.html', '../companion.html',
-  '../kevo-float.html', '../package.json', '../src-tauri/tauri.conf.json',
+  '../anf-float.html', '../package.json', '../src-tauri/tauri.conf.json',
   '../../android/web/index.html', '../../android/package.json', '../../docs/index.html',
 ];
 

@@ -59,7 +59,7 @@ const good = mount((window,id)=>{
 const offer = await good.check();
 assert.match(requestId,/^[0-9]{1,12}$/);
 assert.equal(offer.offer.latest,'0.1.80');
-assert.equal(offer.offer.actionLabel,'Update now (34 MB)');
+assert.equal(offer.offer.actionLabel,'Download now');
 assert.deepEqual(good.downloads,[], 'nothing downloads before the tap');
 const seen = [];
 const result = await offer.update(p=>seen.push(p));

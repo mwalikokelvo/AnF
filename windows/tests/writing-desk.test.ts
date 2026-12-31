@@ -130,7 +130,7 @@ test('review regressions: fact check has no false PASS', () => {
     'On May 5, 2026, cats and dogs came.').ok, false);
   assert.equal(factCheck('He paid 50 then 50 again.',
     'He paid 50 once.').ok, false);
-  assert.equal(factCheck('Kelvin went home early.',
+  assert.equal(factCheck('the owner went home early.',
     'John went home early.').ok, false);
   assert.equal(factCheck('Five people died.', 'Six people died.').ok,
     false);

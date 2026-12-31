@@ -4,7 +4,7 @@
 
 # AnF
 
-**A private workspace for writing, reading, music and audio, with Kevo, a voice assistant, on Windows. Android and Linux builds share the same workspace.**
+**A private workspace for writing, reading, music and audio, with AnF, a voice assistant, on Windows. Android and Linux builds share the same workspace.**
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-0078D4?logo=windows&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&logoColor=white)
@@ -20,21 +20,21 @@ AnF keeps your documents, notes, books and audio on your own devices. There is n
 
 ## What's in it
 
-### Kevo (Windows)
+### AnF (Windows)
 
-Kevo is AnF's voice assistant, formerly called JARVIS. Say "Kevo" or "Hey Kevo", or type a request in its box.
+AnF is AnF's voice assistant, formerly called JARVIS. Say "AnF" or "Hey AnF", or type a request in its box.
 
 - **Instant commands:** the time and date, sums, timers and reminders ("remind me in 10 minutes to call Mum"), play music, what's playing, today in history, random advice, take a note, search your notes, open apps and places, search the web, "say that again", "stop".
 - **Everyday helpers by voice:** Pomodoro, alarms, a to-do list, habits with streaks, a stopwatch, days-until date math, weather for the week with rain chance, sunrise and sunset, air quality, holidays, crypto and stock prices, football scores, Hacker News top stories, battery and system status, an advanced calculator, and the clipboard. One sentence can chain two actions, for example "pause the music and tell me the time". Online answers use no-key public services and say so honestly when a service is unreachable.
 - **Questions:** anything else goes to the unified offline local model on your PC. The answer is shown and spoken sentence by sentence as it is written, and a Stop button ends it.
-- **Voice pack:** 13 voices ship with every build, including Kevo's own gentle bass voice. Pick one from the voice list in Kevo's panel and press "Hear this voice" to play its recording. Kevo's replies are spoken by the Windows voice that best matches the chosen voice's accent and gender; the recordings are not a speech engine. The first second of the chosen recording is the chime Kevo plays when it hears its name.
-- **Offline Hearing & Speech:** Kevo's hearing engine runs fully offline on your PC using sherpa-onnx streaming wake-word and speech-to-text models in native Rust, with zero audio sent over the network.
+- **Voice pack:** 13 voices ship with every build, including AnF's own gentle bass voice. Pick one from the voice list in AnF's panel and press "Hear this voice" to play its recording. AnF's replies are spoken by the Windows voice that best matches the chosen voice's accent and gender; the recordings are not a speech engine. The first second of the chosen recording is the chime AnF plays when it hears its name.
+- **Offline Hearing & Speech:** AnF's hearing engine runs fully offline on your PC using sherpa-onnx streaming wake-word and speech-to-text models in native Rust, with zero audio sent over the network.
 
 ### Music Hub
 
 - Your local music, audiobooks and RSS podcasts in one library, with playlists, favourites, listening history and a player that stays open while you work elsewhere in AnF.
 - Streams from open sources: Audius, Internet Archive and LibriVox, and your own Subsonic or Navidrome server. One search covers all of them.
-- Live internet radio streams chunk by chunk in the desktop app; the next queued stream track is warmed while the current one plays. Kevo can also build playlists, shuffle and repeat, show listening stats, find lyrics and podcasts, queue a mood mix, or start a local artist radio by voice. Playback is covered by automated tests but has not yet been heard on a real desktop. Streamed tracks stay full-length: 30-second preview clips are never played.
+- Live internet radio streams chunk by chunk in the desktop app; the next queued stream track is warmed while the current one plays. AnF can also build playlists, shuffle and repeat, show listening stats, find lyrics and podcasts, queue a mood mix, or start a local artist radio by voice. Playback is covered by automated tests but has not yet been heard on a real desktop. Streamed tracks stay full-length: 30-second preview clips are never played.
 - Crossfade (off to 12 s), an equaliser with presets, loudness levelling, playback speed and a sleep timer (minutes, end of track or end of chapter).
 - **Track cards** show what the file holds: artist, album, album artist, composer, track and disc, year, genre, format and source, duration and size, bitrate, sample rate, bit depth, channels, BPM, chapters, lyrics and cover art.
 - An embedded Spotube player is available as an opt-in review build only; standard builds don't include it.
@@ -71,9 +71,9 @@ The Windows and Linux app keeps the upstream Coucou island at the top of the scr
 
 | Platform | What you get |
 |---|---|
-| **Windows 10/11** | The full app, including Kevo and the offline models. |
+| **Windows 10/11** | The full app, including AnF and the offline models. |
 | **Android 9+ (64-bit)** | Documents, reader with read-aloud, writing, Music Hub, Audio Studio, encrypted backups and the link to your PC. Chat can answer fully offline with an on-device Gemma 3 model (downloaded once in Chat, SHA-256 verified, never bundled); AI questions can also open in your own browser accounts or go to your PC. |
-| **Linux** | The same app as Windows (Kevo is made for Windows and isn't tested on Linux), as AppImage, .deb and .rpm (x86_64). The island sits on the top edge on layer-shell compositors (KDE Plasma, COSMIC, Hyprland, Sway); on GNOME it opens as a normal window. |
+| **Linux** | The same app as Windows (AnF is made for Windows and isn't tested on Linux), as AppImage, .deb and .rpm (x86_64). The island sits on the top edge on layer-shell compositors (KDE Plasma, COSMIC, Hyprland, Sway); on GNOME it opens as a normal window. |
 | **macOS 11+ (Apple Silicon)** | The same Tauri app as Windows/Linux, built unsigned (ad-hoc, not notarized — no Apple Developer account) by the `macOS` workflow as a review artifact. First launch needs right-click > Open (Gatekeeper). Limits: regular always-on-top island window (no notch/click-through), no bundled local-AI sidecar, audio conversion needs a system `ffmpeg`. UNVERIFIED until a workflow run is green and opened on a real Mac. The archived upstream notch companion lives in `archive/NotchBuddy/`. |
 
 Updating keeps your existing data: storage and app identities from the Coucou days (`coucou.db`, the Android package `com.coucou.workspace`) stay the same on purpose.

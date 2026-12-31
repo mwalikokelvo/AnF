@@ -7,7 +7,7 @@ const MAX_DRAFT_LENGTH = 2400;
 export function createMorningRoutine(): HTMLElement {
   const details = h("details", { class: "morning-routine" });
   const summary = h("summary", { text: "Teach my morning" });
-  const note = h("p", { class: "hint", text: "Write your own steps, preview them, then try them yourself. Nothing is saved or run by Kevo. Close this panel or reload to clear it; hiding Settings may keep this session." });
+  const note = h("p", { class: "hint", text: "Write your own steps, preview them, then try them yourself. Nothing is saved or run by AnF. Close this panel or reload to clear it; hiding Settings may keep this session." });
   const label = h("label", { for: "morning-steps", text: "Morning steps (one per line)" });
   const input = h("textarea", { id: "morning-steps", rows: 5, maxlength: MAX_DRAFT_LENGTH, autocomplete: "off", spellcheck: "false", "aria-label": "Morning steps", placeholder: "Open calendar\nReview my list" });
   const status = h("p", { class: "hint", role: "status", "aria-live": "polite" });
@@ -71,7 +71,7 @@ export function createMorningRoutine(): HTMLElement {
     const update = () => {
       if (!details.open || !details.isConnected || generation !== current) return;
       const done = checks.filter(({ check }) => check.checked).length;
-      status.textContent = `${done} of ${checks.length} steps marked by you. Kevo ran nothing.`;
+      status.textContent = `${done} of ${checks.length} steps marked by you. AnF ran nothing.`;
     };
     for (const { check } of checks) check.addEventListener("change", update);
     list.replaceChildren(...checks.map(({ item }) => item));
