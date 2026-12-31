@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { start } from './fixture.mjs';
 
 // Synthetic only: consent refusal first, then a told-the-room session with
-// a question line, visible Listening banner, suggestion cards, pause refusal.
+// a question line, visible typed/pasted-ready banner, suggestion cards, pause refusal.
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = process.env.QA_OUTPUT || path.join(root, 'releases/meeting-copilot-previews');
 await mkdir(output, { recursive: true });
@@ -24,7 +24,7 @@ try {
     await panel.getByLabel('Everyone in the meeting has been told').check();
     await panel.getByLabel('My goal for this meeting').fill('agree the plan');
     await panel.getByRole('button', { name: /Start \(visible/ }).click();
-    assert.match(await panel.locator('.copilot-banner').innerText(), /Listening/);
+    assert.match(await panel.locator('.copilot-banner').innerText(), /Ready for typed\/pasted lines/);
     await panel.getByLabel('Speaker name').fill('Ana');
     await panel.getByLabel('Transcript line').fill('When will the report be ready?');
     await panel.getByRole('button', { name: /Add line/ }).click();
@@ -36,7 +36,7 @@ try {
     assert.ok(!(await panel.innerText()).includes('aside that must not be kept\nAna'), 'paused line refused');
     assert.match(await panel.innerText(), /refused, nothing kept/);
     await panel.getByRole('button', { name: 'Resume', exact: true }).click();
-    assert.match(await panel.locator('.copilot-banner').innerText(), /Listening/);
+    assert.match(await panel.locator('.copilot-banner').innerText(), /Ready for typed\/pasted lines/);
     await panel.locator('.copilot-banner').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, name + '-meeting-copilot.png') });
     await fx.closeContext(context);
