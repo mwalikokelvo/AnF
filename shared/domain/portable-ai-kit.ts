@@ -124,16 +124,29 @@ export function planPortableKit(input: KitInput): KitPlan {
     );
   }
 
+  const rawWeights = /\.gguf$/i.test(input.modelFileName);
+  const bundled = /\.llamafile$/i.test(input.modelFileName)
+    || (input.os === 'windows' && /\.llamafile\.exe$/i.test(input.modelFileName));
+  if (!rawWeights && !bundled) {
+    blockers.push('Choose a supported bundled .llamafile or separate .gguf weights; the extension alone is not device proof.');
+  }
+  if (rawWeights && input.weightsFileName && input.weightsFileName !== input.modelFileName) {
+    blockers.push('Use the same .gguf file name for the planned weights and its stated size.');
+  }
   const windowsTooBig =
-    input.os === 'windows' && input.modelFileGb >= WINDOWS_EXE_LIMIT_GB;
-  const mode: KitMode = windowsTooBig ? 'split' : 'single-file';
+    bundled && input.os === 'windows' && input.modelFileGb >= WINDOWS_EXE_LIMIT_GB;
   if (windowsTooBig) {
+    blockers.push('Windows cannot run this bundled file at its stated size. Supply the actual separate .gguf file name, size and independent listing hash if available; do not reuse the bundled file metadata.');
+  }
+  if (!['windows', 'macos', 'linux'].includes(input.os)) {
+    blockers.push('Choose a supported host OS: Windows, macOS or Linux.');
+  }
+  const mode: KitMode = rawWeights ? 'split' : 'single-file';
+  if (rawWeights) {
+    reasons.push('A .gguf file contains model weights, not a program. The selected host needs a separate compatible runner. Never rename the weights to .exe.');
+  } else if (bundled && !windowsTooBig) {
     reasons.push(
-      `Windows will not run a program file of ${WINDOWS_EXE_LIMIT_GB} GB or more, and this model file is ${input.modelFileGb} GB — so the kit splits into a small runner plus the weights as a separate file. Same stick, two files.`,
-    );
-  } else {
-    reasons.push(
-      'One file carries both the program and the model. Copy it to the stick, add the launcher, done.',
+      'A bundled .llamafile is intended to carry both program and model; confirm the trusted listing supports the selected host. Actual execution remains UNVERIFIED.',
     );
   }
 
@@ -156,7 +169,7 @@ export function planPortableKit(input: KitInput): KitPlan {
       : [
           {
             name:
-              input.os === 'windows' && !input.modelFileName.endsWith('.exe')
+              input.os === 'windows' && !/\.exe$/i.test(input.modelFileName)
                 ? `${input.modelFileName}.exe`
                 : input.modelFileName,
             gb: input.modelFileGb,
@@ -172,8 +185,8 @@ export function planPortableKit(input: KitInput): KitPlan {
   warnings.push(
     'The stick only stores the files — the computer you plug into does the work, so speed depends on that machine.',
     'Nothing starts by itself when you plug the stick in. You double-click the launcher each time.',
-    'FAT32 sticks refuse files of 4 GB or more — use exFAT for this kit.',
-    'A model file that runs is a program. Only carry one downloaded from a source you trust, and check the file size matches the listing.',
+    'FAT32 sticks refuse files of 4 GB or more. Check existing filesystem and free space; use a suitable existing filesystem such as exFAT where possible.',
+    'A model file that runs is a program. Only carry one downloaded from a source you trust, and check the file size matches the listing. Host execution and compatibility remain UNVERIFIED.',
   );
 
   if (blockers.length > 0) {
@@ -185,7 +198,7 @@ export function planPortableKit(input: KitInput): KitPlan {
       steps: [],
       launcher: null,
       chatUrl: `http://127.0.0.1:${port}`,
-      stickFiles,
+      stickFiles: windowsTooBig || (!rawWeights && !bundled) ? [] : stickFiles,
     };
   }
 
@@ -206,7 +219,7 @@ export function planPortableKit(input: KitInput): KitPlan {
         };
 
   const steps: string[] = [
-    'Format the stick as exFAT so Windows, macOS, and Linux can all read it. Formatting erases the stick — copy anything you need off it first.',
+    'Check the existing stick filesystem and free space first. An existing compatible exFAT stick needs no format; formatting erases data and is not part of this plan.',
     ...stickFiles.map(
       (f) => `Copy ${f.name} (${f.gb} GB) onto the stick.`,
     ),
@@ -308,42 +321,36 @@ export function evaluateUsbCopy(plan: KitPlan, freeBytes: number): {
 }
 
 /**
- * Build every text file of a working kit: launchers for Windows, macOS and
- * Linux, SHA-256 verify scripts, README, and a machine-readable manifest.
+ * Build text files for the selected host: its launcher, SHA-256 verify
+ * script, README, and a machine-readable manifest. Execution is unverified.
  * The user adds only the model/runner binaries named in the manifest.
  * Manual by necessity, labelled: downloading the model (size + trust),
- * formatting/copying to a physical stick, and double-clicking on the host.
+ * copying to a compatible physical stick, and double-clicking on the host.
  * AnF cannot do those for a stick it cannot see; everything else is built.
  */
 export function buildKitFiles(input: KitInput): { plan: KitPlan; files: KitFile[] } {
   const plan = planPortableKit(input);
   if (plan.mode === 'blocked' || !plan.launcher) return { plan, files: [] };
-  const port = input.port ?? 8080;
-  const args = plan.mode === 'split'
-    ? `--server --host 127.0.0.1 --port ${port} -m ${plan.stickFiles[1].name}`
-    : `--server --host 127.0.0.1 --port ${port}`;
-  const winTarget = plan.mode === 'split' ? 'llamafile.exe'
-    : plan.stickFiles[0].name.endsWith('.exe') ? plan.stickFiles[0].name : `${plan.stickFiles[0].name}.exe`;
-  const unixTarget = plan.mode === 'split' ? 'llamafile' : plan.stickFiles[0].name.replace(/\.exe$/, '');
   const sums: string[] = [];
   if (input.sha256) {
     sums.push(`${input.sha256.toLowerCase()}  ${plan.mode === 'split' ? plan.stickFiles[1].name : plan.stickFiles[0].name}`);
   }
   if (input.runnerSha256 && plan.mode === 'split') {
-    sums.push(`${input.runnerSha256.toLowerCase()}  llamafile.exe`);
+    sums.push(`${input.runnerSha256.toLowerCase()}  ${plan.stickFiles[0].name}`);
   }
   const manifest = {
-    format: 'anf-portable-ai-kit/1', mode: plan.mode, chatUrl: plan.chatUrl,
+    format: 'anf-portable-ai-kit/1', os: input.os, mode: plan.mode, chatUrl: plan.chatUrl, deviceVerified: false,
     loopbackOnly: true, binariesToAdd: plan.stickFiles,
     sha256Recorded: sums.length > 0,
-    manualSteps: ['download binaries from a trusted listing', 'copy kit + binaries to exFAT stick', 'double-click launcher on host'],
+    manualSteps: ['download binaries from a trusted listing', 'copy kit + binaries to a compatible existing stick', 'double-click launcher on host'],
   };
   const files: KitFile[] = [
-    { name: 'start.bat', content: `@echo off\r\ncd /d %~dp0\r\necho Pocket AI starting at ${plan.chatUrl} - close this window to stop.\r\n.\\${winTarget} ${args}\r\npause\r\n` },
-    { name: 'start.command', executable: true, content: `#!/bin/sh\ncd "$(dirname "$0")"\nchmod +x ./${unixTarget} 2>/dev/null\necho "Pocket AI starting at ${plan.chatUrl} - close this window to stop."\nexec ./${unixTarget} ${args}\n` },
-    { name: 'start.sh', executable: true, content: `#!/bin/sh\ncd "$(dirname "$0")"\nchmod +x ./${unixTarget} 2>/dev/null\necho "Pocket AI starting at ${plan.chatUrl} - Ctrl+C to stop."\nexec ./${unixTarget} ${args}\n` },
+    { name: plan.launcher.fileName, content: plan.launcher.content, ...(input.os !== 'windows' ? { executable: true } : {}) },
+    ...(input.os === 'windows' ? [
     { name: 'verify.bat', content: `@echo off\r\ncd /d %~dp0\r\n${sums.length ? sums.map((l) => { const [h, n] = l.split('  '); return `certutil -hashfile "${n}" SHA256 | findstr /i "${h}" >nul && echo OK ${n} || echo MISMATCH ${n} - do not run, re-download`; }).join('\r\n') : 'echo No SHA-256 was recorded for this kit. Compare file sizes with the official listing before running.'}\r\npause\r\n` },
+    ] : [
     { name: 'verify.sh', executable: true, content: `#!/bin/sh\ncd "$(dirname "$0")"\n${sums.length ? `sha256sum -c SHA256SUMS.txt || shasum -a 256 -c SHA256SUMS.txt` : 'echo "No SHA-256 was recorded for this kit. Compare file sizes with the official listing before running."'}\n` },
+    ]),
     { name: 'SHA256SUMS.txt', content: sums.length ? `${sums.join('\n')}\n` : '# No SHA-256 recorded. Add the official listing hash before trusting this kit.\n' },
     { name: 'kit.json', content: `${JSON.stringify(manifest, null, 2)}\n` },
     { name: 'README.txt', content: [
@@ -351,9 +358,9 @@ export function buildKitFiles(input: KitInput): { plan: KitPlan; files: KitFile[
       `Layout: ${plan.mode}. Chat page: ${plan.chatUrl} (this computer only, offline).`, '',
       '1. Add these binaries beside this file (download from a trusted listing):',
       ...plan.stickFiles.map((f) => `   - ${f.name} (${f.gb} GB)`),
-      '2. Run verify.bat (Windows) or ./verify.sh (macOS/Linux). MISMATCH means do not run.',
-      '3. Copy everything to an exFAT USB stick. FAT32 refuses files of 4 GB or more.',
-      '4. On the host computer, double-click start.bat / start.command / start.sh.',
+      `2. Run ${input.os === 'windows' ? 'verify.bat' : './verify.sh'}. MISMATCH means do not run.`,
+      '3. Check the existing stick filesystem and capacity. Copy to a compatible existing stick (e.g. exFAT); no formatting or erasure is performed. FAT32 refuses files of 4 GB or more.',
+      `4. On the selected host computer, use ${plan.launcher.fileName}. Actual execution remains UNVERIFIED.`,
       `5. Open ${plan.chatUrl} and chat. Close the launcher window to stop; eject before unplugging.`, '',
       'Honest limits: the stick only stores files - the host computer does the work,',
       'so speed and RAM are the host\'s. Nothing auto-starts on plug-in. A model file',

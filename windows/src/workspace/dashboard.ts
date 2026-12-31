@@ -4,6 +4,7 @@ import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {createReviewPanel} from './review-panel';
 import {createWikiPreviewPanel} from './wiki-preview-panel';
+import {createCommitmentPanel} from './commitment-panel';
 import {createWritingIntegrityPanel} from './writing-integrity-panel';
 import {createAiConsentPanel} from './ai-consent-panel';
 import {createResearchLoopPanel} from './research-loop-panel';
@@ -15,6 +16,7 @@ import {createLegalWatchPanel} from './legal-watch-panel';
 import {createEverydayToolsPanel} from './everyday-tools-panel';
 import {createStrandedToolsPanel} from './stranded-tools-panel';
 import {createStudySprintPanel} from './study-sprint-panel';
+import {createStudyOpeningPanel} from './study-opening-panel';
 import {createJarvisHomePanel} from './jarvis-home-panel';
 import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
@@ -35,6 +37,7 @@ import {createSelfHostPanel} from './self-host-panel';
 import {createSevenLayersPanel} from './seven-layers-panel';
 import {createStackDeskPanel} from './stack-desk-panel';
 import {createMoneyDeskPanel} from './money-desk-panel';
+import {createOutreachDeskPanel} from './outreach-desk-panel';
 import {createOneMinuteResetPanel} from './one-minute-reset-panel';
 import {createWritingDeskPanel} from './writing-desk-panel';
 import {createMigrationZeroBillPanel} from './migration-zero-bill-panel';
@@ -715,7 +718,6 @@ export function createDashboard(a:Adapter){
   });
   let nudgeStorage:Storage|null=null;try{nudgeStorage=localStorage;}catch{}
   const captureCard=createCaptureBoundary({scratch,state,storage:nudgeStorage,allowed:a.allowed,capture:a.capture,list:a.list,open:a.open,notify:a.notify,dayName,refresh});
-  const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
   // Real local notes for the watch desk / piles: the user's own drafts,
   // attached sources and daily-log history, exactly as stored here.
   const loadLocalNotes=async()=>{
@@ -732,6 +734,7 @@ export function createDashboard(a:Adapter){
     // Attached source names are counted by panels; source text is not passed.
     return {notes,totalNotes:Math.max(entries.length,notes.length)};
   };
+  const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),createCommitmentPanel(a),tasks,kanban);
   const root=h('div',{class:'dashboard'},
     h('div',{class:'dashboard-heading'},
       h('p',{class:'eyebrow',text:'YOUR DAY, YOUR SPACE'}),
@@ -749,6 +752,7 @@ export function createDashboard(a:Adapter){
     createResearchLoopPanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
+    createStudyOpeningPanel((md)=>a.capture(md),a.notify),
     createStudySprintPanel((md)=>a.capture(md),a.notify),
     createJustInCasePanel(),
     createLegalWatchPanel(),
@@ -774,6 +778,7 @@ export function createDashboard(a:Adapter){
     createSevenLayersPanel(),
     createStackDeskPanel(),
     createMoneyDeskPanel(),
+    createOutreachDeskPanel(),
     createOneMinuteResetPanel(),
     createWritingDeskPanel(),
     createMigrationZeroBillPanel(),

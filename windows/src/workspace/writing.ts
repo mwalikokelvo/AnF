@@ -1,6 +1,7 @@
 import './writing-layout.css';
 import {h} from '../views/dom';
 import {openTextCleanup} from './text-cleanup';
+import {openImageResize} from './image-resize';
 import {createOcrStatusIndicator} from './ocr-client';
 import {deleteAllEvalRecords,evalRecordCount,evalRecordDrops,exportEvalRecordsJson,recordDraftDecision} from './eval-case-store';
 
@@ -335,6 +336,7 @@ export function createWritingEditor(draft:HTMLTextAreaElement,changed:()=>void,n
   const ocrStatus=createOcrStatusIndicator({notify});
   secondaryTool('Scan/OCR',()=>ocrInput.click());
   secondaryTool('Plain-text cleanup',()=>openTextCleanup(root,()=>toolsTrigger.focus()));
+  secondaryTool('Resize image copy',()=>openImageResize(root,()=>toolsTrigger.focus()));
   const undoButton=secondaryTool('Undo',()=>{if(!undo.length)return;redo.push(draft.value);draft.value=undo.pop()!;previous=draft.value;refresh();changed();});
   const redoButton=secondaryTool('Redo',()=>{if(!redo.length)return;undo.push(draft.value);draft.value=redo.pop()!;previous=draft.value;refresh();changed();});
   // Eval evidence stays on this device: export is the user's tap, delete is beside it.

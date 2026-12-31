@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addListening, commitLine, deleteSession, emptySession, foldWeek,
-  isoWeekKey, loadSession, loadWeek, meterView, renderReceipt,
+  isoWeekKey, loadSession, loadWeek, meterView, renderReceipt, receiptAllocation, sessionElapsedSec,
   saveSession, saveWeek, SESSION_KEY, setBudget, setInterim, summarize, WEEK_KEY,
   type ReceiptStore,
 } from '../src/workspace/session-receipt.js';
@@ -71,7 +71,7 @@ test('week meter folds sessions and resets on a new ISO week', () => {
   const w2 = foldWeek(w1, s, sat);
   assert.equal(w2.listeningSec, 1200);
   assert.equal(w2.sessions, 2);
-  const later = foldWeek(w2, s, new Date(2027, 0, 20));
+  const later = foldWeek(w2, s, new Date(2027, 0, 20, 12));
   assert.notEqual(later.weekKey, w2.weekKey);
   assert.equal(later.listeningSec, 600);
   assert.equal(later.sessions, 1);
@@ -157,12 +157,39 @@ test('P1: save/delete receipts are verified, throwing storage is honest', () => 
 });
 
 test('previous-week meter is never exported as this week', () => {
-  const s = addListening(emptySession('2027-01-20T10:00:00Z'), 600); // 10 min
+  const s = addListening(emptySession(new Date(2027, 0, 20, 10).toISOString()), 600); // 10 min
   const stale = { weekKey: '2026-W52', listeningSec: 999 * 60, sessions: 9 };
-  const receipt = renderReceipt(s, stale, new Date(2027, 0, 20));
+  const receipt = renderReceipt(s, stale, new Date(2027, 0, 20, 12));
   assert.match(receipt, /Week meter: 10 of 300 min this week/);
   assert.doesNotMatch(receipt, /1009 of 300/);
   assert.match(receipt, /previous week — not counted/);
-  const fresh = { weekKey: isoWeekKey(new Date(2027, 0, 20)), listeningSec: 600, sessions: 1 };
-  assert.match(renderReceipt(s, fresh, new Date(2027, 0, 20)), /Week meter: 20 of 300/);
+  const fresh = { weekKey: isoWeekKey(new Date(2027, 0, 20, 12)), listeningSec: 600, sessions: 1 };
+  assert.match(renderReceipt(s, fresh, new Date(2027, 0, 20, 12)), /Week meter: 20 of 300/);
+});
+
+test('cross-week and unknown active-session minutes remain unallocated; same-week meter is dated', () => {
+  const now = new Date(2027, 0, 4, 0, 10);
+  const s = addListening(emptySession(new Date(2027, 0, 3, 23, 50).toISOString()), 600);
+  const stale = {weekKey: isoWeekKey(new Date(2027, 0, 3)), listeningSec: 600, sessions: 1};
+  assert.deepEqual(receiptAllocation(s, stale, now), {recorded: 0, allocated: 0, unallocated: 600});
+  assert.match(renderReceipt(s, stale, now), /Week meter: 0 of 300 min this week/);
+  assert.match(renderReceipt(s, stale, now), /10 session min unallocated/);
+  assert.match(renderReceipt(s, stale, now), /Finished sessions count in the week they finish/);
+  const folded = foldWeek(stale, s, now);
+  assert.match(renderReceipt(emptySession(now.toISOString()), folded, now), /Week meter: 10 of 300 min this week/);
+  assert.match(renderReceipt(emptySession(now.toISOString()), folded, now), /recorded total is not verified listening time within that calendar week/);
+  const unknown = {...s, startedAt: 'unknown'};
+  assert.equal(receiptAllocation(unknown, null, now).unallocated, 600);
+  const future = {...s, startedAt: new Date(2027, 0, 4, 1).toISOString()};
+  assert.equal(receiptAllocation(future, null, now).unallocated, 600);
+  const current = {...s, startedAt: new Date(2027, 0, 4, 0).toISOString()};
+  assert.deepEqual(receiptAllocation(current, null, now), {recorded: 0, allocated: 600, unallocated: 0});
+});
+test('elapsed transcript time uses session start, never listening duration or a negative clock', () => {
+  const now = new Date(2027, 0, 4, 12).getTime();
+  const s = emptySession(new Date(now - 60000).toISOString());
+  assert.equal(sessionElapsedSec(s, now), 60);
+  assert.equal(sessionElapsedSec(emptySession(new Date(now).toISOString()), now), 0);
+  const retained = {...s, startedAt: 'unknown', lines: [{atSec: 21, source: 'typed' as const, text: 'agenda'}, {atSec: 12, source: 'typed' as const, text: 'topic'}]};
+  assert.equal(sessionElapsedSec(retained, now), 21);
 });

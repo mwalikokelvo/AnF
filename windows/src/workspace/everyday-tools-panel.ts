@@ -43,10 +43,12 @@ function cleanLinkSection() {
     const result = cleanLink(input.value);
     if (!result.ok) {
       output.value = '';
+      copy.disabled = true;
       status.textContent = result.error;
       return;
     }
     output.value = result.cleaned;
+    copy.disabled = !output.value;
     const removed = result.removed.length
       ? `Removed ${result.removed.length} tracking parameter` +
         `${result.removed.length === 1 ? '' : 's'}: ${result.removed.join(', ')}.`
@@ -58,7 +60,7 @@ function cleanLinkSection() {
       ? ' https:// was assumed for the bare domain.' : '';
     status.textContent = removed + kept + assumed;
   }});
-  const copy = h('button', {type: 'button', text: 'Copy cleaned link',
+  const copy = h('button', {type: 'button', text: 'Copy cleaned link', disabled: true,
     onclick: () => {
       if (!output.value) {
         status.textContent = 'Clean a link first — nothing to copy yet.';
@@ -66,6 +68,11 @@ function cleanLinkSection() {
       }
       void copyText(output.value, status, output);
     }});
+  input.addEventListener('input', () => {
+    output.value = '';
+    copy.disabled = true;
+    status.textContent = 'Link changed — clean again for a current preview.';
+  });
   return h('section', {},
     h('h3', {text: 'Clean link — works in-app, local only'}),
     h('p', {class: 'hint', text:
@@ -101,20 +108,23 @@ function dictationSection() {
   toggles.fillers.checked = true;
   toggles.like.checked = true;
   toggles.repeats.checked = true;
-  let undoText: string | null = null;
+  function invalidate(message: string) {
+    undo.disabled = true;
+    output.value = '';
+    copy.disabled = true;
+    status.textContent = message;
+  }
   const undo = h('button', {type: 'button', text: 'Undo cleanup',
     disabled: true, onclick: () => {
-      if (undoText === null) return;
-      input.value = undoText;
-      undoText = null;
-      undo.disabled = true;
-      output.value = '';
-      status.textContent = 'Original text restored.';
+      if (undo.disabled) return;
+      // The input was never replaced by the preview. Discard it only;
+      // never write older text back over an edit.
+      invalidate('Preview discarded. Current text kept.');
     }});
   const clean = h('button', {type: 'button', text: 'Clean dictation',
     onclick: () => {
       if (!input.value.trim()) {
-        status.textContent = 'Paste some dictated text first.';
+        invalidate('Paste some dictated text first.');
         return;
       }
       const result = cleanDictation(input.value, {
@@ -123,17 +133,17 @@ function dictationSection() {
         youKnow: toggles.youKnow.checked,
         repeats: toggles.repeats.checked,
       });
-      undoText = input.value;
       undo.disabled = false;
       output.value = result.cleaned;
+      copy.disabled = !output.value;
       const c = result.counts;
       status.textContent = result.total === 0
         ? 'Nothing to remove — the text is already clean by these rules.'
         : `Removed ${result.total}: ${c.fillers} filler, ${c.like} like, ` +
           `${c.youKnow} you-know, ${c.repeats} repeat. ` +
-          'Original kept above; Undo restores it.';
+          'Original kept above; Undo discards the preview.';
     }});
-  const copy = h('button', {type: 'button', text: 'Copy cleaned text',
+  const copy = h('button', {type: 'button', text: 'Copy cleaned text', disabled: true,
     onclick: () => {
       if (!output.value) {
         status.textContent = 'Clean some text first — nothing to copy yet.';
@@ -141,6 +151,10 @@ function dictationSection() {
       }
       void copyText(output.value, status, output);
     }});
+  input.addEventListener('input', () => invalidate('Text changed — clean again for a current preview.'));
+  for (const box of Object.values(toggles)) {
+    box.addEventListener('change', () => invalidate('Rules changed — clean again for a current preview.'));
+  }
   const label = (box: HTMLInputElement, text: string) =>
     h('label', {}, box, ' ' + text);
   return h('section', {},
