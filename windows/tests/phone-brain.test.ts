@@ -355,7 +355,7 @@ test('actual Desk voice route verifies local first and never falls back from inv
   // give the eval slice the same imports main.ts has, plus inert
   // storage/capture seams the study branch would use.
   const route=new Function('brainStatus','brainAskModel','brainCanUsePcFallback','deskCompanion','notify','brainAsk','boundedBrainHistory','deskReplyState','refreshBrainPanel','BrainStoppedError','prompt','show','autosave','pairing','linkCall','speakSentence','studyCommand','loadSprint','saveSprint','emptySprint','completeDayWithProof','currentDay','todayLine','captureDaily','localStorage',
-    stripTypeScriptTypes(code)+'return routeVoiceQuestion;')(
+    'let voiceGeneration=0,pairingGeneration=0,viewGeneration=0,project={};class PairingChanged extends Error{};'+stripTypeScriptTypes(code)+'return routeVoiceQuestion;')(
     brainStatus,brainAskModel,brainCanUsePcFallback,{setState:()=>{}},()=>{},
     async(_query:string,options:{modelId:string})=>{calls.push('local:'+options.modelId);return {text:'ok'};},()=>[],()=>{},()=>{},BrainStoppedError,{value:''},()=>{},()=>{},{value:'paired'},
     async()=>{calls.push('pc');return {text:'ok'};},()=>({spoken:false,refused:false}),

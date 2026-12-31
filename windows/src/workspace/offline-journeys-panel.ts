@@ -3,8 +3,8 @@ import {
   AI_VERIFY_STEPS, MAP_MANUAL_STEPS, MESH_LIMITS, PHRASES, REGION_PACKS,
   STARTER_ARTICLES, ackMesh, addArticle, composeMesh, deleteArticle,
   exportLibrary, exportMeshBundle, importLibrary, importMeshBundle,
-  librarySizeKb, libraryTags, loadJourneys, packExpiry, phoneBrainCheck,
-  planMapPacks, relayMesh, saveJourneys, searchLibrary, sweepMesh,
+  librarySizeKb, libraryTags, openJourneysSession, packExpiry, phoneBrainCheck,
+  planMapPacks, relayMesh, searchLibrary, sweepMesh,
   translateOffline, type JourneysState,
 } from '../../../shared/domain/offline-journeys';
 
@@ -13,14 +13,25 @@ import {
 // map region packs, translate ES<->EN, and queue mesh messages that
 // relay by bundle. Everything is local; nothing downloads itself.
 export function createOfflineJourneysPanel() {
-  let state: JourneysState;
-  try { state = loadJourneys(localStorage); } catch {
-    state = {library: [], mapPacks: [], downloaded: [], places: [], mesh: []};
-  }
+  const session = openJourneysSession({getItem: (k) => localStorage.getItem(k),
+    setItem: (k, v) => localStorage.setItem(k, v)});
+  let state: JourneysState = session.state;
   const today = () => new Date().toISOString().slice(0, 10);
   const now = () => new Date().toISOString();
-  const persist = () => { try { saveJourneys(localStorage, state); } catch { /* full/blocked: keep in-memory */ } };
   const out = (cls: string) => h('p', {class: `hint ${cls}`, role: 'status'});
+  const storageOut = out('offline-storage-out');
+  storageOut.textContent = session.problem ?? '';
+  const persist = (next: JourneysState, status: HTMLElement) => {
+    if (!session.commit(next)) {
+      const msg = session.problem ?? 'Not saved. Your existing saved journeys are unchanged. Retry, or reopen if another view changed the stored journeys.';
+      storageOut.textContent = msg;
+      status.textContent = msg;
+      return false;
+    }
+    state = next;
+    storageOut.textContent = '';
+    return true;
+  };
 
   // 1. Library
   const libTitle = h('input', {type: 'text', placeholder: 'Article title',
@@ -36,6 +47,7 @@ export function createOfflineJourneysPanel() {
   let activeTag = '';
   const libReader = h('div', {class: 'offline-library-reader'});
   const renderLibrary = () => {
+    if (session.problem) { libOut.textContent = session.problem; libList.replaceChildren(); return; }
     const hits = searchLibrary(state.library, libSearch.value, activeTag || undefined);
     libList.replaceChildren(
       ...libraryTags(state.library).map((t) => h('button', {
@@ -54,35 +66,48 @@ export function createOfflineJourneysPanel() {
         h('span', {class: 'hint', text: hit.snippet}),
         h('button', {type: 'button', class: 'secondary',
           text: `Delete ${hit.article.title}`,
-          onclick: () => { state.library = deleteArticle(state.library, hit.article.id);
-            persist(); libReader.replaceChildren(); renderLibrary(); }}))));
-    libOut.textContent = state.library.length
+          onclick: () => {
+            if (!persist({...state, library: deleteArticle(state.library, hit.article.id)}, libOut)) return;
+            libReader.replaceChildren(); renderLibrary(); }}))));
+    libOut.textContent = session.problem ?? (state.library.length
       ? `${state.library.length} article(s), about ${librarySizeKb(state.library)} KB on this device${activeTag ? `, filtered by tag "${activeTag}" (${hits.length} shown)` : ''}. Full text reads in airplane mode — tap Read.`
-      : 'No articles yet. Add the original starter guides below, paste guides you own, or import a text file; big packs (Gutenberg, Wikipedia, Khan, medicine, farming) download in-app in Settings → Offline library.';
+      : 'No articles yet. Add the original starter guides below, paste guides you own, or import a text file; big packs (Gutenberg, Wikipedia, Khan, medicine, farming) download in-app in Settings → Offline library.');
   };
   libSearch.addEventListener('input', renderLibrary);
   const libFile = h('input', {type: 'file', accept: '.txt,.md,.markdown,text/plain',
     'aria-label': 'Import a text or markdown file into the offline library'});
-  libFile.addEventListener('change', async () => {
+  let readingFile = false;
+  const importFile = async () => {
     const file = libFile.files?.[0];
     if (!file) return;
+    if (readingFile) { libOut.textContent = 'Another file read is still pending. Choose Retry file import when it finishes.'; return; }
+    readingFile = true;
     try {
       const text = await file.text();
+      if (libFile.files?.[0] !== file) {
+        libOut.textContent = 'File selection changed. Select Retry file import to use the new file.';
+        return;
+      }
       const r = addArticle(state.library, {
         title: file.name.replace(/\.(txt|md|markdown)$/i, ''),
         body: text, source: 'imported file'}, today());
-      state.library = r.library; persist(); renderLibrary();
-      libOut.textContent = r.note;
+      if (!persist({...state, library: r.library}, libOut)) return;
+      renderLibrary(); libOut.textContent = r.note;
+      libFile.value = '';
     } catch (e) { libOut.textContent = (e as Error).message; }
-    libFile.value = '';
-  });
+    finally { readingFile = false; }
+  };
+  libFile.addEventListener('change', importFile);
+  const libRetry = h('button', {type: 'button', class: 'secondary',
+    text: 'Retry file import', onclick: () => { void importFile(); }});
   const libAdd = h('button', {type: 'button', text: 'Save to offline library',
     onclick: () => {
       try {
         const r = addArticle(state.library, {title: libTitle.value,
           body: libBody.value,
           tags: libTags.value.split(',')}, today());
-        state.library = r.library; persist(); renderLibrary();
+        if (!persist({...state, library: r.library}, libOut)) return;
+        renderLibrary();
         libOut.textContent = r.note;
         if (r.added) { libTitle.value = ''; libBody.value = ''; libTags.value = ''; }
       } catch (e) { libOut.textContent = (e as Error).message; }
@@ -93,20 +118,25 @@ export function createOfflineJourneysPanel() {
   const libStarter = h('button', {type: 'button', class: 'secondary',
     text: 'Add starter guides (original)', onclick: () => {
       let added = 0;
+      let library = state.library;
       for (const s of STARTER_ARTICLES) {
-        const r = addArticle(state.library, {...s, source: 'AnF starter (original)'}, today());
-        state.library = r.library; if (r.added) added++;
+        const r = addArticle(library, {...s, source: 'AnF starter (original)'}, today());
+        library = r.library; if (r.added) added++;
       }
-      persist(); renderLibrary();
+      if (!persist({...state, library}, libOut)) return;
+      renderLibrary();
       libOut.textContent = added ? `${added} starter guide(s) saved offline.` : 'Starter guides already in your library.';
     }});
   const libExport = h('button', {type: 'button', class: 'secondary',
-    text: 'Export library', onclick: () => { libBundle.value = exportLibrary(state.library); }});
+    text: 'Export library', onclick: () => {
+      if (session.problem) { libOut.textContent = session.problem; return; }
+      libBundle.value = exportLibrary(state.library); }});
   const libImport = h('button', {type: 'button', class: 'secondary',
     text: 'Import library', onclick: () => {
       try {
         const r = importLibrary(state.library, libBundle.value, today());
-        state.library = r.library; persist(); renderLibrary();
+        if (!persist({...state, library: r.library}, libOut)) return;
+        renderLibrary();
         libOut.textContent = `Imported ${r.added} article(s), skipped ${r.skipped}.`;
       } catch (e) { libOut.textContent = (e as Error).message; }
     }});
@@ -135,6 +165,7 @@ export function createOfflineJourneysPanel() {
   const mapOut = out('offline-maps-out');
   const mapRows = h('div', {class: 'offline-maps-packs'});
   const renderMaps = () => {
+    if (session.problem) { mapOut.textContent = session.problem; return; }
     mapOut.textContent = MAP_MANUAL_STEPS + ' ' + planMapPacks(state.mapPacks, Number(mapFree.value)).headline;
     const expiry = packExpiry(state.downloaded, today());
     if (expiry.length) {
@@ -147,16 +178,18 @@ export function createOfflineJourneysPanel() {
       'aria-label': `${pack.label} map pack`});
     box.checked = state.mapPacks.includes(pack.id);
     box.addEventListener('change', () => {
-      state.mapPacks = box.checked
+      const mapPacks = box.checked
         ? [...new Set([...state.mapPacks, pack.id])]
         : state.mapPacks.filter((id) => id !== pack.id);
-      persist(); renderMaps();
+      if (!persist({...state, mapPacks}, mapOut)) { box.checked = state.mapPacks.includes(pack.id); return; }
+      renderMaps();
     });
     const done = h('button', {type: 'button', class: 'secondary',
       text: 'Downloaded + opened offline', onclick: () => {
-        state.downloaded = [...state.downloaded.filter((d) => d.packId !== pack.id),
+        const downloaded = [...state.downloaded.filter((d) => d.packId !== pack.id),
           {packId: pack.id, downloadedAt: today(), openedOffline: true}];
-        persist(); renderMaps();
+        if (!persist({...state, downloaded}, mapOut)) return;
+        renderMaps();
       }});
     mapRows.append(h('div', {class: 'row'}, box,
       h('span', {text: `${pack.label} (~${pack.estGb} GB est.) — ${pack.note}`}), done));
@@ -168,19 +201,22 @@ export function createOfflineJourneysPanel() {
     'aria-label': 'Saved place note'});
   const placeList = h('div', {class: 'offline-maps-places'});
   const renderPlaces = () => {
+    if (session.problem) { mapOut.textContent = session.problem; placeList.replaceChildren(); return; }
     placeList.replaceChildren(...state.places.map((pl) => h('div', {class: 'row'},
       h('span', {class: 'hint', text: `${pl.name}${pl.note ? ' — ' + pl.note : ''}`}),
       h('button', {type: 'button', class: 'secondary', text: `Delete place ${pl.name}`,
-        onclick: () => { state.places = state.places.filter((x) => x.name !== pl.name);
-          persist(); renderPlaces(); }}))));
+        onclick: () => {
+          if (!persist({...state, places: state.places.filter((x) => x.name !== pl.name)}, mapOut)) return;
+          renderPlaces(); }}))));
   };
   const placeAdd = h('button', {type: 'button', class: 'secondary',
     text: 'Save place offline', onclick: () => {
       const name = placeName.value.trim();
       if (!name) return;
-      state.places = [...state.places.filter((pl) => pl.name !== name),
+      const places = [...state.places.filter((pl) => pl.name !== name),
         {name, note: placeNote.value.trim(), packId: state.mapPacks[0] ?? ''}];
-      persist(); renderPlaces(); placeName.value = ''; placeNote.value = '';
+      if (!persist({...state, places}, mapOut)) return;
+      renderPlaces(); placeName.value = ''; placeNote.value = '';
     }});
   renderPlaces();
   renderMaps();
@@ -192,31 +228,80 @@ export function createOfflineJourneysPanel() {
     h('option', {value: 'es', text: 'English → Spanish'}),
     h('option', {value: 'en', text: 'Spanish → English'}));
   const trOut = out('offline-translate-out');
-  let lastTranslation = '';
+  type TranslationResult = {input: string; direction: 'es' | 'en'; text: string; note: string};
+  let lastTranslation: TranslationResult | null = null;
+  let activeSpeech: SpeechSynthesisUtterance | null = null;
+  const priorNotice = () => activeSpeech
+    ? ' A previously requested local voice may finish. Wait before requesting another.' : '';
+  const invalidateTranslation = () => {
+    lastTranslation = null;
+    trOut.textContent = 'Translate the current phrase before speaking.' + priorNotice();
+  };
+  trInput.addEventListener('input', invalidateTranslation);
+  trDir.addEventListener('change', invalidateTranslation);
   const trBtn = h('button', {type: 'button', text: 'Translate offline',
     onclick: () => {
-      const r = translateOffline(trInput.value, trDir.value as 'es' | 'en');
-      lastTranslation = r.unknown.length ? '' : r.result;
-      trOut.textContent = r.result ? `${r.result} — ${r.note}` : r.note;
+      const direction = trDir.value as 'es' | 'en';
+      const r = translateOffline(trInput.value, direction);
+      lastTranslation = !r.unknown.length && r.result
+        ? {input: trInput.value, direction, text: r.result, note: r.note} : null;
+      trOut.textContent = (r.result ? `${r.result} — ${r.note}` : r.note) + priorNotice();
     }});
   const trSpeak = h('button', {type: 'button', class: 'secondary',
     text: 'Speak translation', onclick: () => {
-      const text = lastTranslation || trInput.value.trim();
-      const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
-      if (!text) { trOut.textContent = 'Translate something first, then speak it.'; return; }
-      if (!synth) {
-        trOut.textContent = 'No device text-to-speech in this build — show the screen instead. Nothing was spoken.';
+      const current = lastTranslation;
+      if (!current || current.input !== trInput.value || current.direction !== trDir.value) {
+        invalidateTranslation();
         return;
       }
-      const voice = synth.getVoices().find((v) =>
-        v.lang.toLowerCase().startsWith(trDir.value === 'es' ? 'es' : 'en'));
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = trDir.value === 'es' ? 'es-ES' : 'en-US';
-      if (voice) u.voice = voice;
-      synth.cancel(); synth.speak(u);
-      trOut.textContent = voice
-        ? `Speaking with device voice ${voice.name} (${voice.lang})${voice.localService ? ' — offline voice' : ' — this voice may need network'}.`
-        : 'Speaking with the default device voice — no matching-language voice installed, so it may sound wrong. Show the screen too.';
+      const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+      const receipt = (status: string) => { trOut.textContent = `${current.text} — ${current.note} ${status}`; };
+      if (activeSpeech) { receipt(priorNotice().trim()); return; }
+      const unavailable = 'No confirmed local device voice for this language — show the screen instead. Nothing was requested.';
+      if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
+        receipt(unavailable);
+        return;
+      }
+      // Local browser-advertised voices only; prefer the phrasebook locale.
+      // An unknown or network-backed voice is never selected as a fallback.
+      const locale = current.direction === 'es' ? 'es-ES' : 'en-US';
+      try {
+        // Do not join or cancel the browser's shared speech queue.
+        if (synth.speaking || synth.pending) {
+          receipt('The device speech queue is busy. No new voice was requested.');
+          return;
+        }
+        const local = synth.getVoices().filter((v) => v.localService === true);
+        const voice = local.find((v) => v.lang.toLowerCase() === locale.toLowerCase());
+        if (!voice) {
+          receipt(unavailable);
+          return;
+        }
+        const u = new SpeechSynthesisUtterance(current.text);
+        u.lang = voice.lang;
+        u.voice = voice;
+        activeSpeech = u;
+        const isCurrent = () => lastTranslation === current
+          && current.input === trInput.value && current.direction === trDir.value;
+        receipt(`Requested local device voice ${voice.name} (${voice.lang}). Playback is not yet verified.`);
+        u.onstart = () => {
+          if (activeSpeech === u && isCurrent()) receipt('Local voice started; offline playback is not independently verified.');
+        };
+        u.onend = () => {
+          if (activeSpeech !== u) return;
+          activeSpeech = null;
+          if (isCurrent()) receipt('Local voice finished; offline playback is not independently verified.');
+        };
+        u.onerror = () => {
+          if (activeSpeech !== u) return;
+          activeSpeech = null;
+          if (isCurrent()) receipt('Local voice playback failed. Show the screen instead; no fallback was requested.');
+        };
+        synth.speak(u);
+      } catch {
+        activeSpeech = null;
+        receipt('Local voice request failed. Show the screen instead; no fallback was requested.');
+      }
     }});
   const phraseBook = h('details', {class: 'offline-phrasebook'},
     h('summary', {text: `Browse phrasebook (${PHRASES.length} phrases, works offline)`}),
@@ -235,31 +320,34 @@ export function createOfflineJourneysPanel() {
     placeholder: 'Mesh bundle (export here, paste a received bundle to import)',
     'aria-label': 'Mesh bundle'});
   const renderMesh = () => {
-    state.mesh = sweepMesh(state.mesh, now());
-    meshList.replaceChildren(...state.mesh.slice(-8).map((m) => {
+    if (session.problem) { meshOut.textContent = session.problem; meshList.replaceChildren(); return; }
+    const visible = sweepMesh(state.mesh, now());
+    meshList.replaceChildren(...visible.slice(-8).map((m) => {
       const relay = h('button', {type: 'button', class: 'secondary',
         text: 'Relay', onclick: () => {
-          state.mesh = relayMesh(state.mesh, m.id, now());
-          persist(); renderMesh();
+          if (!persist({...state, mesh: relayMesh(state.mesh, m.id, now())}, meshOut)) return;
+          renderMesh();
         }});
       const ack = h('button', {type: 'button', class: 'secondary',
         text: 'Delivered', onclick: () => {
-          state.mesh = ackMesh(state.mesh, m.id); persist(); renderMesh();
+          if (!persist({...state, mesh: ackMesh(sweepMesh(state.mesh, now()), m.id)}, meshOut)) return;
+          renderMesh();
         }});
       return h('div', {class: 'row'},
         h('span', {text: `${m.from} → ${m.to}: ${m.body} [${m.state}, ${m.hopsLeft} hops left]`}),
         relay, ack);
     }));
-    meshOut.textContent = state.mesh.length
-      ? `${state.mesh.filter((m) => m.state === 'queued' || m.state === 'relayed').length} message(s) waiting to relay. ${MESH_LIMITS}`
-      : MESH_LIMITS;
+    meshOut.textContent = session.problem ?? (visible.length
+      ? `${visible.filter((m) => m.state === 'queued' || m.state === 'relayed').length} message(s) waiting to relay. ${MESH_LIMITS}`
+      : MESH_LIMITS);
   };
   const meshSend = h('button', {type: 'button', text: 'Queue mesh message',
     onclick: () => {
       try {
-        const r = composeMesh(state.mesh, {from: 'me', to: meshTo.value,
+        const r = composeMesh(sweepMesh(state.mesh, now()), {from: 'me', to: meshTo.value,
           body: meshBody.value}, now());
-        state.mesh = r.queue; persist(); renderMesh();
+        if (!persist({...state, mesh: r.queue}, meshOut)) return;
+        renderMesh();
         meshOut.textContent = r.deduped
           ? 'Already queued — not duplicated.' : meshOut.textContent;
         if (!r.deduped) meshBody.value = '';
@@ -267,23 +355,25 @@ export function createOfflineJourneysPanel() {
     }});
   const meshExport = h('button', {type: 'button', class: 'secondary',
     text: 'Export bundle', onclick: () => {
-      bundleBox.value = exportMeshBundle(state.mesh);
+      if (session.problem) { meshOut.textContent = session.problem; return; }
+      bundleBox.value = exportMeshBundle(sweepMesh(state.mesh, now()));
     }});
   const meshImport = h('button', {type: 'button', class: 'secondary',
     text: 'Import bundle', onclick: () => {
       try {
-        const r = importMeshBundle(state.mesh, bundleBox.value, now());
-        state.mesh = r.queue; persist(); renderMesh();
+        const r = importMeshBundle(sweepMesh(state.mesh, now()), bundleBox.value, now());
+        if (!persist({...state, mesh: r.queue}, meshOut)) return;
+        renderMesh();
         meshOut.textContent = `Imported ${r.added} new message(s), skipped ${r.skipped} already seen.`;
       } catch (e) { meshOut.textContent = (e as Error).message; }
     }});
   renderMesh();
 
   return h('div', {class: 'offline-journeys'},
-    h('h3', {text: 'Use it offline — the five journeys'}),
+    h('h3', {text: 'Use it offline — the five journeys'}), storageOut,
     h('h4', {text: '1 · Offline library — works in-app (read, search, tags, export)'}),
     libTitle, libTags, libBody,
-    h('div', {class: 'row'}, libAdd, libStarter, libFile), libSearch, libOut, libList, libReader,
+    h('div', {class: 'row'}, libAdd, libStarter, libFile, libRetry), libSearch, libOut, libList, libReader,
     libBundle, h('div', {class: 'row'}, libExport, libImport),
     h('h4', {text: '2 · On-device AI — manual verify (this panel cannot inspect the phone brain)'}),
     h('label', {}, 'Model downloaded on this device ', aiModel),
