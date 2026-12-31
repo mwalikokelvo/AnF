@@ -4,7 +4,7 @@ import { buildDailySignal, validSourceUrl, RANKING_CRITERIA, type SignalItem } f
 import { readFileSync } from 'node:fs';
 import { buildLocalDailySignalPreview, isoWithLocalOffset, localSignalItems } from '../src/workspace/jarvis/daily-signal-preview.js';
 import { listRemindersWithHealth } from '../src/workspace/jarvis/voice/jarvis-schedule.js';
-import { getTodoItemsWithHealth } from '../src/workspace/jarvis/voice/kevo-todo-list.js';
+import { getTodoItemsWithHealth } from '../src/workspace/jarvis/voice/anf-todo-list.js';
 import { Bridge } from '../src/core/bridge.js';
 
 const base: SignalItem[] = [
@@ -306,9 +306,9 @@ test('local preview adapter: real reminder/to-do shapes, honest gaps, no send', 
   assert.equal(isoWithLocalOffset(Number.NaN), undefined);
   // Empty device is an empty day; an unread source is named, not hidden.
   assert.equal(buildLocalDailySignalPreview([], [], [], now).state, 'no-material');
-  const partial = buildLocalDailySignalPreview([], todos, ['Kevo reminders'], now);
+  const partial = buildLocalDailySignalPreview([], todos, ['AnF reminders'], now);
   assert.equal(partial.state, 'partial');
-  assert.match(partial.text, /Sources not checked: Kevo reminders\./);
+  assert.match(partial.text, /Sources not checked: AnF reminders\./);
 });
 
 test('wired in: the command desk preview button calls the local adapter', () => {
@@ -350,25 +350,25 @@ test('impossible zoned date-times are unsortable text, never rolled over', () =>
 
 test('wired path names failed/stale sources: throwing bridge, corrupt store', async () => {
   const g = globalThis as any;
-  const origWindow = g.window, origStorage = g.localStorage, origList = Bridge.kevoScheduleListReminders;
+  const origWindow = g.window, origStorage = g.localStorage, origList = Bridge.anfScheduleListReminders;
   const now = Date.parse('2026-12-17T12:00:00Z');
   try {
     // Reminders: a clean native read, then the native read throws and
     // then returns null (Bridge.call swallows IPC failures into null).
     // Both must come back as the stale cache, labelled — never clean.
     g.window = { __TAURI__: {} };
-    Bridge.kevoScheduleListReminders = async () => [
+    Bridge.anfScheduleListReminders = async () => [
       { id: 'r1', message: 'Cached reminder', trigger_at: now + 3_600_000, created_at: now, fired: false },
     ];
     assert.equal((await listRemindersWithHealth()).problem, undefined);
     for (const fail of [async () => { throw new Error('IPC down'); }, async () => null]) {
-      Bridge.kevoScheduleListReminders = fail as typeof origList;
+      Bridge.anfScheduleListReminders = fail as typeof origList;
       const stale = await listRemindersWithHealth();
-      assert.equal(stale.problem, 'Kevo reminders (native failed; stale cache shown)');
+      assert.equal(stale.problem, 'AnF reminders (native failed; stale cache shown)');
       assert.deepEqual(stale.items.map((r) => r.message), ['Cached reminder']);
       const brief = buildLocalDailySignalPreview(stale.items, [], [stale.problem as string], now);
       assert.equal(brief.state, 'partial');
-      assert.match(brief.text, /Sources not checked: Kevo reminders \(native failed; stale cache shown\)\./);
+      assert.match(brief.text, /Sources not checked: AnF reminders \(native failed; stale cache shown\)\./);
       assert.match(brief.text, /truncated: yes, items may be missing/);
       assert.equal(brief.text.includes('truncated: no'), false);
     }
@@ -378,11 +378,11 @@ test('wired path names failed/stale sources: throwing bridge, corrupt store', as
     // named failure, not an empty day; missing and valid stores are clean.
     const store = (getItem: () => string | null) => { g.localStorage = { getItem, setItem: () => {} }; };
     store(() => '{not json');
-    assert.equal(getTodoItemsWithHealth().problem, 'Kevo to-do list (stored list corrupt)');
+    assert.equal(getTodoItemsWithHealth().problem, 'AnF to-do list (stored list corrupt)');
     store(() => JSON.stringify([{ id: 7, task: 'x' }]));
-    assert.equal(getTodoItemsWithHealth().problem, 'Kevo to-do list (stored list corrupt)');
+    assert.equal(getTodoItemsWithHealth().problem, 'AnF to-do list (stored list corrupt)');
     store(() => { throw new Error('denied'); });
-    assert.equal(getTodoItemsWithHealth().problem, 'Kevo to-do list (storage unreadable)');
+    assert.equal(getTodoItemsWithHealth().problem, 'AnF to-do list (storage unreadable)');
     store(() => null);
     assert.deepEqual(getTodoItemsWithHealth(), { items: [], problem: undefined });
     store(() => JSON.stringify([{ id: 't1', task: 'Real task', done: false, createdAt: now }]));
@@ -397,16 +397,16 @@ test('wired path names failed/stale sources: throwing bridge, corrupt store', as
     const corrupt = getTodoItemsWithHealth();
     const failed = buildLocalDailySignalPreview([], corrupt.items, [corrupt.problem as string], now);
     assert.equal(failed.state, 'error');
-    assert.match(failed.text, /Kevo to-do list \(stored list corrupt\)/);
+    assert.match(failed.text, /AnF to-do list \(stored list corrupt\)/);
     assert.equal(failed.text.includes('No material updates'), false);
     assert.equal(failed.text.includes('truncated: no'), false);
     // Both sources failed: still never "truncated: no".
-    const both = buildLocalDailySignalPreview([], [], ['Kevo reminders (native and cache unreadable)', corrupt.problem as string], now);
+    const both = buildLocalDailySignalPreview([], [], ['AnF reminders (native and cache unreadable)', corrupt.problem as string], now);
     assert.equal(both.state, 'error');
     assert.match(both.text, /0 sources/);
     assert.match(both.text, /truncated: yes, items may be missing/);
   } finally {
-    Bridge.kevoScheduleListReminders = origList;
+    Bridge.anfScheduleListReminders = origList;
     if (origWindow === undefined) delete g.window; else g.window = origWindow;
     if (origStorage === undefined) delete g.localStorage; else g.localStorage = origStorage;
   }

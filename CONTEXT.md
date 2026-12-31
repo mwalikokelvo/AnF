@@ -15,6 +15,6 @@ the tree you touch.
 Stage-folder workspaces (numbered stages, per-stage `CONTEXT.md`
 contracts with working/reference inputs, outputs, check, human
 gate; walk-test validator; context router) are the shared core in
-KevoRoom `kevoroom/stagefolders.py` — AnF consumes that contract,
+AnFRoom's stage-folders module — AnF consumes that contract,
 never a copied fork. In-app scaffold surface: spine queue card
 `shared-stagefolders-anf-slice`, device UNVERIFIED until proven.

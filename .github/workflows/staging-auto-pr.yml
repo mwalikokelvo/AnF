@@ -1,9 +1,9 @@
 # Staging auto-PR — AnF
 #
-# Opens a DRAFT pull request from integration/grok-kevo to main when the
+# Opens a DRAFT pull request from integration/staging to main when the
 # staging branch is big enough. It never merges anything.
 #
-# Triggers: daily at 08:00 UTC, on every push to integration/grok-kevo,
+# Triggers: daily at 08:00 UTC, on every push to integration/staging,
 # and manually (workflow_dispatch).
 #
 # Threshold (whichever comes first):
@@ -22,7 +22,7 @@ on:
     - cron: "0 8 * * *"
   push:
     branches:
-      - integration/grok-kevo
+      - integration/staging
   workflow_dispatch:
 
 permissions:
@@ -47,19 +47,19 @@ jobs:
       - name: Check out staging with full history
         uses: actions/checkout@v7
         with:
-          ref: integration/grok-kevo
+          ref: integration/staging
           fetch-depth: 0
 
       - name: Fetch main
-        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main +refs/heads/integration/grok-kevo:refs/remotes/origin/integration/grok-kevo
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main +refs/heads/integration/staging:refs/remotes/origin/integration/staging
 
       - name: Measure staging vs main
         id: measure
         run: |
           set -euo pipefail
-          COMMITS=$(git rev-list --count origin/main..integration/grok-kevo)
-          ADDED=$(git diff --numstat origin/main...integration/grok-kevo | awk '{s+=$1} END {print s+0}')
-          OLDEST=$(git log origin/main..integration/grok-kevo --reverse --format=%ct | head -n 1 || true)
+          COMMITS=$(git rev-list --count origin/main..integration/staging)
+          ADDED=$(git diff --numstat origin/main...integration/staging | awk '{s+=$1} END {print s+0}')
+          OLDEST=$(git log origin/main..integration/staging --reverse --format=%ct | head -n 1 || true)
           NOW=$(date +%s)
           if [ -z "$OLDEST" ]; then
             AGE_DAYS=0
@@ -86,7 +86,7 @@ jobs:
         id: existing
         run: |
           set -euo pipefail
-          OPEN=$(gh pr list --head integration/grok-kevo --base main --state open --json number --jq 'length')
+          OPEN=$(gh pr list --head integration/staging --base main --state open --json number --jq 'length')
           echo "open=$OPEN" >> "$GITHUB_OUTPUT"
           echo "Open staging PRs: $OPEN"
 
@@ -98,9 +98,9 @@ jobs:
           ADDED="${{ steps.measure.outputs.added }}"
           AGE="${{ steps.measure.outputs.age_days }}"
           TODAY=$(date +%Y-%m-%d)
-          git log origin/main..integration/grok-kevo --format='- %h %s' > /tmp/staging-commits.txt
+          git log origin/main..integration/staging --format='- %h %s' > /tmp/staging-commits.txt
           {
-            echo "## Staging batch — Grok/Kevo additions"
+            echo "## Staging batch — Grok/AnF additions"
             echo
             echo "Opened automatically: staging is $COMMITS commits ahead of main, $ADDED added lines, oldest commit $AGE days old."
             echo "Threshold: 5 commits, or 400 added lines, or 7 days — whichever comes first."
@@ -117,8 +117,8 @@ jobs:
             echo
             echo "### After this merges"
             echo
-            echo "Delete \`integration/grok-kevo\` and recreate it from the new \`main\` (same name), so the next cycle collects from a clean base. If staging conflicts with \`main\`, rebase staging onto \`main\`; never force-push \`main\`."
+            echo "Delete \`integration/staging\` and recreate it from the new \`main\` (same name), so the next cycle collects from a clean base. If staging conflicts with \`main\`, rebase staging onto \`main\`; never force-push \`main\`."
           } > /tmp/staging-pr-body.txt
-          gh pr create --base main --head integration/grok-kevo --draft \
-            --title "chore(staging): Grok/Kevo batch $TODAY ($COMMITS commits)" \
+          gh pr create --base main --head integration/staging --draft \
+            --title "chore(staging): Grok/AnF batch $TODAY ($COMMITS commits)" \
             --body-file /tmp/staging-pr-body.txt

@@ -1,7 +1,7 @@
 /**
  * Daily Signal preview adapter: the one real local data slice wired into
- * the Kevo command desk. Open reminders (jarvis-schedule) and open
- * to-do items (kevo-todo-list) already on this device become structured
+ * the AnF command desk. Open reminders (jarvis-schedule) and open
+ * to-do items (anf-todo-list) already on this device become structured
  * items for the pure core in shared/domain/daily-signal. Preview only:
  * nothing is sent, scheduled, or fetched, and no mail/calendar/room
  * sync is implied — those adapters do not exist yet and are not faked.
@@ -10,8 +10,8 @@
  */
 
 import { buildDailySignal, type DailySignal, type SignalItem } from '../../../../shared/domain/daily-signal';
-import type { KevoReminder } from './voice/jarvis-schedule';
-import type { TodoItem } from './voice/kevo-todo-list';
+import type { AnFReminder } from './voice/jarvis-schedule';
+import type { TodoItem } from './voice/anf-todo-list';
 
 /**
  * A stored epoch as ISO with this device's explicit offset, so the core
@@ -31,7 +31,7 @@ export function isoWithLocalOffset(epochMs: number): string | undefined {
 }
 
 export function localSignalItems(
-  reminders: KevoReminder[],
+  reminders: AnFReminder[],
   todos: TodoItem[],
   nowMs = Date.now(),
 ): SignalItem[] {
@@ -44,7 +44,7 @@ export function localSignalItems(
       title: r.message,
       deadline: isoWithLocalOffset(r.trigger_at),
       status: r.recurring ? `${base}, recurring ${r.recurring}` : base,
-      sourceLabel: 'Kevo reminders',
+      sourceLabel: 'AnF reminders',
       sourceId: `reminder:${r.id}`,
     });
   }
@@ -54,7 +54,7 @@ export function localSignalItems(
       kind: 'action',
       title: t.task,
       status: 'open',
-      sourceLabel: 'Kevo to-do list',
+      sourceLabel: 'AnF to-do list',
       sourceId: `todo:${t.id}`,
     });
   }
@@ -66,7 +66,7 @@ export function localSignalItems(
  * so a partial brief says so instead of looking complete.
  */
 export function buildLocalDailySignalPreview(
-  reminders: KevoReminder[],
+  reminders: AnFReminder[],
   todos: TodoItem[],
   errors: string[] = [],
   nowMs = Date.now(),

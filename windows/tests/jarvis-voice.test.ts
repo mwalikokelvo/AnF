@@ -7,12 +7,12 @@ import { JarvisVoiceListener } from '../src/workspace/jarvis/voice/jarvis-voice-
 import { appendJarvisTurn, clearJarvisHistory, getJarvisHistory, JARVIS_SESSION_IDLE_MS, type JarvisTurn } from '../src/workspace/jarvis/voice/jarvis-memory';
 import { evalRecordCount, exportEvalRecordsJson } from '../src/workspace/eval-case-store';
 
-describe('Kevo Voice Pack & Profiles', () => {
+describe('AnF Voice Pack & Profiles', () => {
   it('loads voice pack items including all user provided voices', () => {
     assert.ok(JARVIS_VOICE_PACK.length >= 12, 'contains all voice files');
     const ids = JARVIS_VOICE_PACK.map(v => v.id);
     assert.ok(ids.includes('nath-british-calm'));
-    assert.ok(ids.includes('kelvin-mwamburi'));
+    assert.ok(ids.includes('anf-gentle-bass'));
     assert.ok(ids.includes('burt-deep-smooth'));
     assert.ok(ids.includes('dav-movie-trailer'));
   });
@@ -34,7 +34,7 @@ describe('JarvisVoiceAgent Intent & Action Processing', () => {
       switchView: () => {},
       pauseMusic: () => { paused = true; },
     });
-    const res = await agent.processVoiceInput('Kevo, please pause the music');
+    const res = await agent.processVoiceInput('AnF, please pause the music');
     assert.ok(res.handled);
     assert.strictEqual(res.actionName, 'pause_music');
     assert.strictEqual(paused, true);
@@ -69,7 +69,7 @@ describe('JarvisVoiceAgent Intent & Action Processing', () => {
       switchView: () => {},
       saveQuickNote: async (text) => { capturedNote = text; },
     });
-    const res = await agent.processVoiceInput('Kevo, capture claim: Distributed consensus requires quorum intersection');
+    const res = await agent.processVoiceInput('AnF, capture claim: Distributed consensus requires quorum intersection');
     assert.ok(res.handled);
     assert.strictEqual(res.actionName, 'capture_socratic_claim');
     assert.ok(capturedNote.includes('Socratic Capture'));
@@ -190,7 +190,7 @@ describe('JarvisVoiceAgent Intent & Action Processing', () => {
   });
 });
 
-describe('Kevo music volume', () => {
+describe('AnF music volume', () => {
   it('reads whole volume requests and nothing inside other words', () => {
     assert.deepEqual(parseVolumeRequest('turn it up'), { kind: 'up' });
     assert.deepEqual(parseVolumeRequest('turn the music up a bit'), { kind: 'up' });
@@ -227,7 +227,7 @@ describe('Kevo music volume', () => {
         return level;
       },
     });
-    assert.deepEqual(await agent.processVoiceInput('Kevo, turn it up.'), { handled: true, actionName: 'volume_up', speechReply: 'Music volume 80 percent.' });
+    assert.deepEqual(await agent.processVoiceInput('AnF, turn it up.'), { handled: true, actionName: 'volume_up', speechReply: 'Music volume 80 percent.' });
     assert.equal((await agent.processVoiceInput('Set the volume to 30.')).speechReply, 'Music volume 30 percent.');
     assert.equal((await agent.processVoiceInput('Mute.')).actionName, 'volume_mute');
     assert.deepEqual(asked.map((c) => c.kind), ['up', 'set', 'mute']);
@@ -243,7 +243,7 @@ describe('Kevo music volume', () => {
   });
 });
 
-describe('Kevo weather', () => {
+describe('AnF weather', () => {
   it('tells weather requests from the Weather app and songs', () => {
     for (const yes of ["what's the weather", 'how is the weather in nairobi today', 'weather in haubstadt', 'tell me the weather', 'check the weather for new york']) assert.ok(isWeatherRequest(yes), yes);
     for (const yes of ["what’s the weather like in paris", 'can you tell me the weather please', "what's the weather tomorrow in nairobi", 'weather']) assert.ok(isWeatherRequest(yes), yes);
@@ -357,7 +357,7 @@ describe('Kevo weather', () => {
   });
 });
 
-describe('Kevo 0.2 fix 4: follow-up questions expire (#160)', () => {
+describe('AnF 0.2 fix 4: follow-up questions expire (#160)', () => {
   it('expires follow-up state (timer prompt) past the limit so "five minutes" goes to the AI, but sets timer inside limit', async () => {
     let fakeNow = 1_000_000;
     let aiCalled = false;
@@ -436,7 +436,7 @@ describe('Kevo 0.2 fix 4: follow-up questions expire (#160)', () => {
   });
 });
 
-describe('Kevo 0.2 fix 2: Calvo and Kalvo wake words in listener (#158)', () => {
+describe('AnF 0.2 fix 2: Aenf and Enf wake-word spellings in listener (#158)', () => {
   function fakeRecogniser() {
     const g = globalThis as any;
     const prev = g.window;
@@ -461,7 +461,7 @@ describe('Kevo 0.2 fix 2: Calvo and Kalvo wake words in listener (#158)', () => 
 
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  it('drives listener with "Calvo, what is 12 times 8?" while not awake and checks request comes through', async () => {
+  it('drives listener with "Aenf, what is 12 times 8?" while not awake and checks request comes through', async () => {
     const { box, restore } = fakeRecogniser();
     try {
       const heard: string[] = [];
@@ -485,20 +485,20 @@ describe('Kevo 0.2 fix 2: Calvo and Kalvo wake words in listener (#158)', () => 
       box.rec.onresult(final('Dave, what is 12 times 8?'));
       assert.deepEqual(heard, [], 'unrecognized name while not awake must be dropped');
 
-      // 2. "Calvo, what is 12 times 8?" while not awake wakes listener and passes command through
-      box.rec.onresult(final('Calvo, what is 12 times 8?'));
+      // 2. "Aenf, what is 12 times 8?" while not awake wakes listener and passes command through
+      box.rec.onresult(final('Aenf, what is 12 times 8?'));
       assert.deepEqual(heard, ['what is 12 times 8?']);
-      assert.ok(wakeWordsDetected.includes('calvo'));
+      assert.ok(wakeWordsDetected.includes('aenf'));
 
       // Wait again for awake window to expire
       heard.length = 0;
       await wait(30);
       assert.equal(listener.isAwake(), false);
 
-      // 3. "Kalvo, what is 12 times 8?" also wakes listener and passes command through
-      box.rec.onresult(final('Kalvo, what is 12 times 8?'));
+      // 3. "Enf, what is 12 times 8?" also wakes listener and passes command through
+      box.rec.onresult(final('Enf, what is 12 times 8?'));
       assert.deepEqual(heard, ['what is 12 times 8?']);
-      assert.ok(wakeWordsDetected.includes('kalvo'));
+      assert.ok(wakeWordsDetected.includes('enf'));
 
       listener.stop();
     } finally {
@@ -507,7 +507,7 @@ describe('Kevo 0.2 fix 2: Calvo and Kalvo wake words in listener (#158)', () => 
   });
 });
 
-describe('Kevo approval voice answers (H.4b)', () => {
+describe('AnF approval voice answers (H.4b)', () => {
   it('answers pending approval with yes/approve/sure (true) and cancel/no/deny (false) only while a card is open', async () => {
     let answeredId: number | null = null;
     let answeredApproved: boolean | null = null;
