@@ -99,14 +99,14 @@ pub fn start(app: AppHandle) {
     });
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn start(app: AppHandle) {
     use std::os::unix::fs::PermissionsExt;
     use tokio::net::UnixListener;
 
     tauri::async_runtime::spawn(async move {
         let Some(path) = crate::platform::relay_socket_path() else {
-            log::line("no private runtime directory ($XDG_RUNTIME_DIR) — Claude Code hooks are inactive");
+            log::line("no private runtime directory — Claude Code hooks are inactive");
             return;
         };
         // A socket file left behind by a crash answers nothing and can go. One
@@ -138,7 +138,22 @@ pub fn start(app: AppHandle) {
                 }
             };
             // Only the relay run by our own user may drive the island.
-            if !matches!(stream.peer_cred(), Ok(c) if c.uid() == uid) {
+            #[cfg(target_os = "linux")]
+            let same_user = matches!(stream.peer_cred(), Ok(c) if c.uid() == uid);
+            #[cfg(target_os = "macos")]
+            let same_user = {
+                use std::os::unix::io::AsRawFd;
+                let mut peer_uid: libc::uid_t = 0;
+                let mut peer_gid: libc::gid_t = 0;
+                // Bind first: a bare unsafe block in statement position
+                // would swallow the && (this cfg never compiled while
+                // the macos-14 runner label was retired).
+                let ok = unsafe {
+                    libc::getpeereid(stream.as_raw_fd(), &mut peer_uid, &mut peer_gid) == 0
+                };
+                ok && peer_uid == uid
+            };
+            if !same_user {
                 log::line("refused a relay connection from another user");
                 continue;
             }
@@ -162,7 +177,7 @@ impl Relay for NamedPipeServer {
 }
 
 /// Dropping the stream closes it; the relay reads up to our newline first.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Relay for tokio::net::UnixStream {}
 
 async fn handle(app: AppHandle, mut pipe: impl Relay) {

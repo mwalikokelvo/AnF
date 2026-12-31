@@ -270,10 +270,20 @@ export type BridgeEvent =
   | { name: "hook"; payload: Record<string, unknown> }
   | { name: "screen-changed"; payload: null };
 
+export interface DroppedEntry {
+  name: string;
+  size: number;
+  ingest: () => Promise<DroppedFile>;
+  /** The dropped bytes, so surfaces can parse and show a truthful
+   *  receipt before claiming anything was imported. */
+  bytes: () => Promise<Uint8Array>;
+}
 export interface DragDropPayload {
   type: "enter" | "over" | "drop" | "leave";
   /** On drop: the first file, already on its way into the inbox. */
-  file?: { name: string; ingest: () => Promise<DroppedFile> };
+  file?: DroppedEntry;
+  /** On drop: every file, in drop order. */
+  files?: DroppedEntry[];
 }
 
 /** Bigger than this and the bytes are not worth pushing through the IPC. */
@@ -313,11 +323,19 @@ export async function onDragDrop(handler: (e: DragDropPayload) => void) {
     if (!hasFiles(e)) return;
     e.preventDefault();
     depth = 0;
-    const file = e.dataTransfer!.files[0];
-    const item = e.dataTransfer!.items[0];
-    const folder = item?.webkitGetAsEntry?.()?.isDirectory;
-    handler(file ? { type: "drop", file: { name: file.name, ingest: () => folder
-      ? Promise.reject(new Error("Folders can't be dropped yet.")) : ingestDropped(file) } } : { type: "drop" });
+    const dropped = Array.from(e.dataTransfer!.files);
+    const files = dropped.map((file, index) => {
+      const folder = e.dataTransfer!.items[index]?.webkitGetAsEntry?.()?.isDirectory;
+      return { name: file.name, size: file.size,
+        ingest: () => folder
+          ? Promise.reject(new Error("Folders can't be dropped yet.")) : ingestDropped(file),
+        bytes: async () => {
+          if (folder) throw new Error("Folders can't be dropped yet.");
+          try { return new Uint8Array(await file.arrayBuffer()); }
+          catch { throw new Error("Folders can't be dropped yet."); }
+        } };
+    });
+    handler(files.length ? { type: "drop", file: files[0], files } : { type: "drop" });
   };
 
   window.addEventListener("dragenter", enter);
