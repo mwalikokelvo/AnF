@@ -1,0 +1,18 @@
+/* Always Forever Sans — Always&Forever house type, OFL 1.1 (see assets/fonts/OFL.txt).
+   Self-hosted WOFF2 only: no external font requests, ever. Imported first by every
+   entry (island, workspace, settings, companion, kevo-float, Android WebView).
+   Display is for large headings only — hostile check Dec 28: at 9-11px its chunky
+   forms and floating accents lose legibility, so small labels stay in Regular/Bold.
+   Weights 500/550 map to Regular, 600+ map to Bold (only 400/700/800 faces exist);
+   italics are browser-synthesised oblique until an Italic face is adopted. */
+@font-face{font-family:"Always Forever Sans";src:url("./assets/fonts/AlwaysForeverSans-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Always Forever Sans";src:url("./assets/fonts/AlwaysForeverSans-Bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:"Always Forever Sans Display";src:url("./assets/fonts/AlwaysForeverSans-Display.woff2") format("woff2");font-weight:800;font-style:normal;font-display:swap}
+:root{
+  --font-house:"Always Forever Sans",system-ui,"Segoe UI Variable Text","Segoe UI","Segoe UI Emoji",sans-serif;
+  --font-display:"Always Forever Sans Display","Always Forever Sans",system-ui,"Segoe UI",sans-serif;
+  --font-mono:"Cascadia Mono","Cascadia Code",Consolas,ui-monospace,monospace;
+}
+body{font-family:var(--font-house)}
+h1,h2{font-family:var(--font-display)}
+code,kbd,pre,samp{font-family:var(--font-mono)}
