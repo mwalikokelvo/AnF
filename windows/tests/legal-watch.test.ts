@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  WATCH_PROVIDERS, addWatchItem, archiveSearchApiUrl, auditSubscriptions,
-  cleanTitle, filterWatchlist, loadOwned, loadWatchlist, loadSubscriptions,
-  matchOwned, normalizeWatchlist, parseArchiveHits, routesFor, saveOwned,
-  saveSubscriptions, saveWatchlist, validateWhereToWatch, watchlistCounts,
-  type WatchStore,
+  WATCHLIST_CAP, WATCH_PROVIDERS, addWatchItem, archiveSearchApiUrl,
+  auditSubscriptions, cleanTitle, clearWatchLink, cycleWatchStatus,
+  filterWatchlist, loadOwned, loadWatchlist, loadSubscriptions, matchOwned,
+  normalizeWatchlist, parseArchiveHits, removeWatchItem, routesFor, saveOwned,
+  saveSubscriptions, saveWatchlist, setWatchBasis, setWatchStatus,
+  validateWhereToWatch, watchKey, watchlistCounts,
+  type WatchItem, type WatchStore,
 } from '../../shared/domain/legal-watch.js';
 
 test('movie routes rank free-ads, library, public-domain; official hosts only', () => {
@@ -151,7 +153,10 @@ test('where-to-watch links: official hosts only, everything else refused', () =>
   const ok = validateWhereToWatch('https://www.netflix.com/title/123');
   assert.equal(ok.ok, true);
   assert.equal(ok.providerName, 'Netflix (your subscription)');
-  assert.equal(validateWhereToWatch('https://netflix.com/title/123').ok, true);
+  // Exact host only: bare-domain and subdomain variants are refused.
+  assert.equal(validateWhereToWatch('https://netflix.com/title/123').ok, false);
+  assert.equal(validateWhereToWatch('https://help.netflix.com/title/123').ok, false);
+  assert.equal(validateWhereToWatch('https://www.youtube.com/watch?v=x').ok, true);
   assert.equal(validateWhereToWatch('https://archive.org/details/example').ok, true);
   assert.equal(validateWhereToWatch('').ok, true);
   assert.equal(validateWhereToWatch('').url, '');
@@ -160,6 +165,9 @@ test('where-to-watch links: official hosts only, everything else refused', () =>
     'https://example.com/watch/123',
     'https://netflix.com.evil.example/title/123',
     'https://user:pass@www.netflix.com/title/123',
+    'https://www.netflix.com:8443/title/123',
+    'https://www.netflix.com/title/123?next=https://example.com/',
+    'https://www.netflix.com/title/123?redirect_to=/elsewhere',
     'javascript:alert(1)',
     'not a link',
   ]) {
@@ -189,7 +197,7 @@ test('watchlist basis + link: add, dedupe-update, refuse, filter, counts', () =>
     basis: 'licensed', link: 'https://example.org/watch'});
   assert.equal(refused.added, false);
   assert.equal(JSON.stringify(refused.items), before);
-  assert.match(refused.reason, /not one of the official services/);
+  assert.match(refused.reason, /not exactly one of the official service hosts/);
   assert.deepEqual(watchlistCounts(r.items),
     {total: 2, own: 0, licensed: 2, undecided: 0, withLink: 2});
   assert.equal(filterWatchlist(r.items, {basis: 'own'}).length, 0);
@@ -206,4 +214,58 @@ test('old watchlist rows migrate; stored bad links are dropped, never kept', () 
     status: 'done', basis: 'undecided', link: ''});
   assert.equal(migrated[1].basis, 'undecided');
   assert.equal(migrated[1].link, '');
+});
+
+test('UGC hosts are labelled honestly; licensed hosts are not', () => {
+  const yt = validateWhereToWatch('https://www.youtube.com/watch?v=example');
+  assert.equal(yt.ok, true);
+  assert.equal(yt.ugc, true);
+  assert.match(yt.reason, /user uploads/);
+  assert.match(yt.reason, /does not prove/);
+  assert.equal(validateWhereToWatch('https://archive.org/details/example').ugc, true);
+  assert.equal(validateWhereToWatch('https://www.netflix.com/title/123').ugc, false);
+  const r = addWatchItem([], {title: 'Upload', kind: 'tv', basis: 'licensed',
+    link: 'https://www.youtube.com/watch?v=example'});
+  assert.match(r.reason, /user uploads possible/);
+});
+
+test('full watchlist refuses new entries instead of claiming success', () => {
+  const full: WatchItem[] = Array.from({length: WATCHLIST_CAP}, (_, i) => ({
+    title: `Title ${i}`, kind: 'movie', done: false, status: 'want',
+    basis: 'undecided', link: '',
+  }));
+  const r = addWatchItem(full, {title: 'One More', kind: 'movie', basis: 'own'});
+  assert.equal(r.added, false);
+  assert.equal(r.updated, false);
+  assert.equal(r.items.length, WATCHLIST_CAP);
+  assert.ok(!r.items.some((i) => i.title === 'One More'));
+  assert.match(r.reason, /full/);
+  // Updating an existing row at the cap still works.
+  const u = addWatchItem(full, {title: 'Title 0', kind: 'movie', basis: 'own'});
+  assert.equal(u.updated, true);
+  assert.equal(u.items[0].basis, 'own');
+});
+
+test('row actions address rows by key, not object identity', () => {
+  // Filtered lists hold copies; acting on a copy's key must still hit
+  // the stored row (the identity-based remove/status bug).
+  let items = addWatchItem([], {title: 'Casablanca', kind: 'movie',
+    basis: 'own', link: 'https://tubitv.com/movies/example'}).items;
+  items = addWatchItem(items, {title: 'Vertigo', kind: 'movie',
+    basis: 'licensed'}).items;
+  const copy = filterWatchlist(items, {basis: 'own'})[0];
+  assert.notEqual(copy, items[0]);
+  let r = cycleWatchStatus(items, watchKey(copy));
+  assert.equal(r.changed, true);
+  assert.equal(r.items[0].status, 'watching');
+  r = setWatchStatus(r.items, watchKey(copy), 'done');
+  assert.equal(r.items[0].done, true);
+  r = setWatchBasis(r.items, watchKey(copy), 'licensed');
+  assert.equal(r.items[0].basis, 'licensed');
+  r = clearWatchLink(r.items, watchKey(copy));
+  assert.equal(r.items[0].link, '');
+  const removed = removeWatchItem(r.items, watchKey(copy));
+  assert.equal(removed.changed, true);
+  assert.deepEqual(removed.items.map((i) => i.title), ['Vertigo']);
+  assert.equal(removeWatchItem(removed.items, watchKey(copy)).changed, false);
 });
