@@ -8,6 +8,7 @@ import { renderPhoneBrainPanel } from '../src/workspace/phone-brain-panel.js';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { SentenceStream, readyBrainModel, brainAskModel, brainCanUsePcFallback, BrainStoppedError, brainStatus, modelFitsPhone, benchmarkLine, lowRamPreselect, lowRamAdvice, type BrainStatus } from '../../android/web/phone-brain.ts';
+import { studyCommand, loadSprint, saveSprint, emptySprint, completeDayWithProof, currentDay, todayLine } from '../../shared/domain/study-sprint.js';
 
 // Pure phone-brain client rules: sentence streaming for speech, which
 // downloaded model answers, and the benchmark receipt wording. The
@@ -350,11 +351,16 @@ test('actual Desk voice route verifies local first and never falls back from inv
   const env=fakeSpeechEnv({});
   const native=(globalThis as unknown as {window:{AnFAndroid:{brainStatus:()=>string}}}).window.AnFAndroid;
   native.brainStatus=()=>JSON.stringify(raw);
-  const route=new Function('brainStatus','brainAskModel','brainCanUsePcFallback','deskCompanion','notify','brainAsk','boundedBrainHistory','deskReplyState','refreshBrainPanel','BrainStoppedError','prompt','show','autosave','pairing','linkCall','speakSentence',
+  // routeVoiceQuestion first checks the real study-sprint commands;
+  // give the eval slice the same imports main.ts has, plus inert
+  // storage/capture seams the study branch would use.
+  const route=new Function('brainStatus','brainAskModel','brainCanUsePcFallback','deskCompanion','notify','brainAsk','boundedBrainHistory','deskReplyState','refreshBrainPanel','BrainStoppedError','prompt','show','autosave','pairing','linkCall','speakSentence','studyCommand','loadSprint','saveSprint','emptySprint','completeDayWithProof','currentDay','todayLine','captureDaily','localStorage',
     stripTypeScriptTypes(code)+'return routeVoiceQuestion;')(
     brainStatus,brainAskModel,brainCanUsePcFallback,{setState:()=>{}},()=>{},
     async(_query:string,options:{modelId:string})=>{calls.push('local:'+options.modelId);return {text:'ok'};},()=>[],()=>{},()=>{},BrainStoppedError,{value:''},()=>{},()=>{},{value:'paired'},
-    async()=>{calls.push('pc');return {text:'ok'};},()=>({spoken:false,refused:false}));
+    async()=>{calls.push('pc');return {text:'ok'};},()=>({spoken:false,refused:false}),
+    studyCommand,loadSprint,saveSprint,emptySprint,completeDayWithProof,currentDay,todayLine,
+    async()=>{},(()=>{const m=new Map<string,string>();return {getItem:(k:string)=>m.get(k)??null,setItem:(k:string,v:string)=>{m.set(k,v);}};})());
   const run=async(s:unknown)=>{calls.length=0;raw=s;route('synthetic question');await Promise.resolve();await Promise.resolve();return [...calls];};
   try {
   assert.deepEqual(await run(status([model('gemma3-4b-q4km',true,false)])),['local:gemma3-4b-q4km']);
@@ -415,11 +421,13 @@ test('actual phone panel does not present another model as the selected one', ()
   let current={...status([qwen,gemma]),totalMemMb:3400};
   const output={textContent:''}, download={disabled:false}, remove={disabled:false};
   const modelSelect={value:qwen.id,replaceChildren(...options:{value:string}[]){this.value=options[0]?.value??'';},set selectedIndex(n:number){if(n===-1)this.value='';}};
+  const licence={textContent:''};
   const refresh=new Function('brainStatus','brainAskModel','modelFitsPhone','lowRamPreselect','lowRamAdvice','benchmarkLine',
-    'brainModelSelect','brainStatusText','brainDownloadBtn','brainDeleteBtn','brainBenchmarkText','h',
+    'brainModelSelect','brainStatusText','brainDownloadBtn','brainDeleteBtn','brainBenchmarkText','brainLicenceText','h',
     'let busy=false,brainBusy=false,brainModelChosen=true,brainPoll;'+stripTypeScriptTypes(code)+'return refreshBrainPanel;')(
-    ()=>current,brainAskModel,modelFitsPhone,lowRamPreselect,lowRamAdvice,benchmarkLine,modelSelect,output,download,remove,{},(_tag:string,attrs:unknown)=>attrs);
+    ()=>current,brainAskModel,modelFitsPhone,lowRamPreselect,lowRamAdvice,benchmarkLine,modelSelect,output,download,remove,{},licence,(_tag:string,attrs:unknown)=>attrs);
   refresh(); assert.match(output.textContent,/Awaiting verification: qwen3/); assert.equal(download.disabled,false);
+  assert.match(licence.textContent,/Licence: see model terms\. One tap downloads inside AnF/);
   current={...current,totalMemMb:3399}; refresh(); assert.match(output.textContent,/Selected model is not usable/); assert.equal(download.disabled,true);
   current={...status([gemma]),totalMemMb:3399}; refresh(); assert.equal(modelSelect.value,''); assert.match(output.textContent,/Selected model is not usable/);
   modelSelect.value=gemma.id; refresh(); assert.match(output.textContent,/Ready offline: gemma3/);

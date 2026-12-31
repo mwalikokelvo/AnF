@@ -6,6 +6,19 @@ Every assistant (Claude, Gemini/Antigravity, Codex, others) MUST read this file 
 
 Last updated: 2026-12-03 by Antigravity (Harness² pattern extraction on `agy/harness2-patterns`).
 
+## 2026-12-28 - Key Shield (broker upgrade)
+
+- TTL auto-expire (default 15 min) + countdown + delete receipts, private substitution (no public value), redacted audit export, fake-key DEMO with scramble animation on isolated registry, honest memory-only/keychain-not-wired label. Tests key-shield 11/11 + overnight-lane2 9/9; synthetic QA desktop+mobile. Device UNVERIFIED; no release.
+
+## 2026-12-27 - Overnight lane 2 stranded + registry
+
+- Hide-song-for-a-month voice + hub filter/queue/advance, desk capability list, soft pairing guide, transcript miner, secret-placeholder broker, setPositionState, BYOM honesty, call ledger. Tests 8/8, tsc clean, synthetic QA desktop+mobile. Device/ears UNVERIFIED; no release.
+
+## 2026-12-27 - Voice Studio (free-TTS reel lane 8 replacement)
+
+- Dashboard Voice Studio panel + `shared/domain/voice-studio.ts`: chunk/pause/dialogue script queue over device voices, claim-truth table, clone gate, design/job packets, receipt+SRT export. Tests 16 pass locally; synthetic click-path 6/6 desktop+mobile screenshots. Device/ears UNVERIFIED; no release.
+- Dec 27 review HOLD fix: local-only now governs synthesis per utterance (`resolveLocalVoice` — network/unknown/stale voice refused, nothing spoken, no silent fallback; network voices listed but never used), Play snapshots queue+voice+rate/pitch, utterance error stops queue truthfully (`playbackStep`). Tests 25/25 local + tsc clean; device/ears still UNVERIFIED.
+
 ## 2026-12-03 - Harness² patterns: `harness2-reflect` skill, `cue/lesson/evidence` memory, and channel validation (Antigravity, `agy/harness2-patterns`)
 
 - Extracted the high-leverage patterns from [google-research/harness2](https://github.com/google-research/harness2) (arXiv:2610.14224) into AnF's agent workflow and Kevo runtime without altering model weights or adding runtime dependencies:
@@ -2632,3 +2645,15 @@ Slice I of the Skydive+Codex full-set parity sweep (spine studies/skydive-parity
 Gap-fill from the Skydive parity audit: creator-catalog workflow families (coding, agents-for-teams, marketing automation) and small live-loop settings (overlay colours by command, cursor speed, guide/do mode, Esc-twice, mute/stop/minimize) built original, dashboard-wired, gated runs with honest receipts. Device UNVERIFIED; no release.
 
 - Dec 27 lane 5: Workflow Path section (branch dec27-lane5-workflow-path) — agent-goal reframe, connected-files steps with verb arrows, intake gap-check + owner review, 20/80 audit, walk test, persona-to-steps, pack export. Local: 10/10 tests, tsc clean, desktop+mobile screenshots + click-path receipt. Device UNVERIFIED; Actions stalled to Jan 1, PR open awaiting green + independent review.
+
+## 2026-12-28 — One-tap in-app downloads everywhere (kevo/download-ux-dec28)
+- User rule Dec 28: one click, download starts in-app; never reroute to Hugging Face/browser for a model/voice/pack/update. Audit of every download/install surface (desktop first-run + offline models, ears pack, updates panel+popup, OPDS books, addons, apps catalog, podcast offline; Android phone brain, update popup, addons): reroutes found were Android update -> browser APK (unverified), OPDS non-desktop fallback -> browser, apps-catalog "Get it" -> browser releases, desktop update no progress/resume, ears install had no UI caller.
+- Fixed: Android update downloads in-app (UpdateDownloader: contract-only URL, Range resume, Pause, free-space check, SHA-256 vs release digest) then hands verified APK to Android installer via own ApkProvider + REQUEST_INSTALL_PACKAGES (OS step labelled); browser route deleted. Desktop update: progress events, Pause/Resume (.part re-hashed, Range, whole-file SHA), free-space precheck. Desktop models/ears: progress bars, Pause/Resume labels, size+licence before tap, ears row wired (81 MB), Rust free-space precheck for all model downloads. Phone brain: size+licence, bar, Pause. OPDS EPUB/PDF "Download book in AnF", other formats honest manual label. Apps catalog honest manual label (third-party, AnF does not install). Addons "Install in AnF". Podcast size/retry labels.
+- Tests: download-ux 7/7, update 14/14 (one pre-existing red fixed: endpoint lives in Java), opds 33, first-run 10, local-ai 11, apps-catalog 5, addons 10, android/test-update-check.mjs in-app flow; Java UpdateDownloaderCheck wired into android workflows. Rust cargo check UNVERIFIED locally (no gdk-3.0 on VM) — CI gates. Device UNVERIFIED; no release.
+
+## 2026-12-28 — Process folders (kevo/process-folder-dec28)
+- Video study (folders/files replace agent-per-process; second brain/wiki): claim narrowed by primary sources — folders replace per-process config, not runtime/tools/permissions; context files raise cost, so bloat budget + budgeted packet. Built shared/domain/process-folder.ts + dashboard panel (lint, packet preview, save on device, one-click .zip download), tests windows/tests/process-folder.test.ts. Spine twin: tools/process_folder.py. Device UNVERIFIED; no release.
+## 2026-12-28 — Thumb test: 48px hit areas everywhere (kevo/thumb-hit-areas-dec28)
+- Audit: Chromium harness over island/workspace(7 sections)/settings/companion/float, desktop+mobile, details opened: 2,857 tappable instances, 1,900 under 48 (mostly the old 44 floor), 194 under 44, 182 overlaps (mostly sticky/fixed). Static scan: 426 files, 2,063 tappable CSS rules.
+- Fix: shared 48px floor in form-ux.css (all six entries incl. Android), switch overlay, label-wrapped checks, 48px slider rows, island compact 48 tall + view heights +48, float 48x48 hit window, companion window sizes, mobile topbar two rows, audio queue grid 48, EQ vertical sliders 48 wide, upload hit buttons centred 48. Remaining labelled exceptions: island 6px wake strip (desktop hover edge, taller would block apps beneath), float pill visual 28 inside 48 hit area, segmented radio glyph hidden inside 48 label. No 44px floors needed.
+- Proof: thumb-targets harness PASS audited=2,883 under48=0 under44=0 overlaps=0 (floating sticky/fixed overlaps counted separately, pre-existing); Android bundle audited bad=0; check-thumb-targets gate + 5 seeded tests; controls-a11y at 48 PASS. Fixed main syntax break in android/web/native-media.ts. Device UNVERIFIED; no release, preview held.

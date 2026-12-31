@@ -1,7 +1,7 @@
 import {createNativeMusicPlayer} from '../../windows/src/workspace/native-music-player';
 import {spotubeAvailable,spotubeRequest} from './spotube';
 import {nativeMediaPanel,phoneMusicPanel} from './native-media';
-import {marketplacePanel,restoreTheme} from './addons';
+import {marketplacePanel,restoreTheme,restoreFont} from './addons';
 import {snapshotPanel,type SavedVersion} from '../../windows/src/workspace/snapshot-panel';
 import {createRepository,vaultCall} from './native-vault';
 import {vaultPanel} from '../../windows/src/workspace/vault-panel';
@@ -23,15 +23,20 @@ import {newSyncId,toWire,fromWire,syncFailureKind,utf8Prefix,restoreEitherHost,t
 import {androidBuildStamp,androidVersion,androidVersionLabel} from './app-version';
 import {pickAndroidRelease,resolveBuildIdentity,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
 import {decryptPack,encryptPack} from '../../windows/src/workspace/encrypted-pack';
+import '../../windows/src/always-forever-sans.css';
 import './style.css';
 import '../../windows/src/workspace/anf-design.css';
 import '../../windows/src/workspace/anf-color.css';
 import './anf-color.css';
 import '../../windows/src/workspace/anf-glass.css';
+import '../../windows/src/workspace/form-ux.css';
+import {installFormUx} from '../../windows/src/workspace/form-ux';
+installFormUx();
 import {sectionIcon,wordmark} from '../../windows/src/workspace/anf-brand';
 import {h} from '../../windows/src/views/dom';
 import {createWritingEditor,renderWriting} from '../../windows/src/workspace/writing';
-import {readDocument} from './documents';
+import {readDocumentReceipt} from './documents';
+import {receiptLine} from '../../shared/domain/document-intake';
 import {paginatedResponse} from '../../windows/src/workspace/response-pages';
 import {followups,needsClarification,documentQuestion} from '../../windows/src/workspace/followups';
 import {restoreInPlace,mergeReply,type Project} from './project-data';
@@ -40,7 +45,7 @@ import {brainAsk,brainCancel,brainDelete,brainDownload,brainStatus,brainAskModel
 import {createWakeCard} from './wake';
 import {accountSyncPanel} from './account-sync';
 import {studyCommand,loadSprint,saveSprint,emptySprint,completeDayWithProof,currentDay,todayLine} from '../../shared/domain/study-sprint';
-declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;checkUpdate?(id:string):void;openUpdate?(url:string):void;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};anfUpdateResult?:(id:string,value:string)=>void;linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
+declare global {interface Window {AnFAndroid?:{spotubeAvailable?():boolean;spotubeRequest?(id:string,operation:string):void;openSpotify?():void;mediaRequest?(id:string,operation:string,json:string):void;addonRequest?(id:string,operation:string,json:string):void;vaultRequest?(id:string,operation:string,json:string):void;exportAudio?(name:string,base64:string):void;quickCaptureReady?():void;haptic?():void;linkRequest(id:string,code:string,path:string,json:string):void;openProvider(id:string):void;checkUpdate?(id:string):void;downloadUpdate?(id:string,url:string,size:string,digest:string):void;cancelUpdateDownload?():void;installUpdate?():string;searchWeb(query:string,enabled:boolean):void;copy(text:string):void;export(name:string,text:string,mime:string):void;speak(text:string):void;speakQueued?(text:string,token:string,rate:number,voiceName:string,pitch:number):boolean;stopSpeaking():void;brainStatus?():string;brainDownload?(id:string,modelId:string,token:string):void;brainAsk?(id:string,modelId:string,prompt:string,historyJson:string,token:string):void;brainCancel?(token:string):void;brainCancelKind?(token:string,kind:string):void;brainDelete?(id:string,modelId:string,token:string):void;wakeSet?(json:string):string;wakeCancel?(session:string):string;wakeStatus?():string;wakeOpenExactAlarmSettings?():void;wakeOpenFullScreenSettings?():void;wakeOpenNotificationSettings?():void;wakeOpenBatterySettings?():void;};anfUpdateResult?:(id:string,value:string)=>void;anfUpdateDownloadResult?:(id:string,error:string)=>void;anfUpdateProgress?:(phase:string,done:number,total:number)=>void;linkResult:(id:string,value:string,error:string)=>void;nativeNotice:(s:string)=>void;nativeBack:()=>boolean;nativeKeyboard:(visible:boolean)=>void;}}
 const native=window.AnFAndroid;
 const root=document.getElementById('app')!;
 const status=h('p',{role:'status',class:'status',text:'Opening your workspace…'});
@@ -88,8 +93,55 @@ function paintModes(){for(const b of modeRail.querySelectorAll('button'))b.setAt
 function show(id:string){const leavingHome=active==='home'&&id!=='home';if(active==='audio'&&id!=='audio')audioStudio.clearLectureCard();const group=modeOf[id];if(group&&group!=='keep'&&group!==workspaceMode){workspaceMode=group;paintModes();}document.body.classList.toggle('music-view',id==='music');active=id;if(id==='home'){void dashboard.refresh();homeWake.refresh();}if(id==='companion'){deskWake.refresh();void syncCompanionState();}if(id==='chat')refreshBrainPanel();for(const [key,panel]of panels)panel.hidden=key!==id;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===id?'page':'false'));host.scrollTop=0;if(leavingHome)document.dispatchEvent(new Event('anf-home-left'));}
 function section(id:string,label:string,...children:Node[]){const p=h('section',{'aria-label':label,class:'panel'},...children);panels.set(id,p);host.append(p);const b=button(label,()=>show(id));b.replaceChildren(sectionIcon(id),h('span',{text:label}));b.dataset.view=id;b.dataset.mode=modeOf[id]||'keep';nav.append(b);paintModes();}
 for(const id of ['read','ask','listen'] as const){const tab=h('button',{type:'button',role:'tab',text:modeLabels[id],'data-mode':id,'aria-selected':id==='read'?'true':'false'});tab.addEventListener('click',()=>show(id==='read'?'documents':id==='ask'?'chat':'music'));modeRail.append(tab);}
-const file=h('input',{type:'file',accept:'.pdf,.epub,.docx,.txt,.md,.csv,.json,.log','aria-label':'Choose a document'});
-file.addEventListener('change',()=>void run(async()=>{try{const selected=file.files?.[0];if(!selected)return;if(project.sources.length>=4)throw Error('Keep up to four documents per conversation.');notify('Reading '+selected.name+'…');const text=await readDocument(selected,notify);if(!text.trim())throw Error('No readable text found.');project.sources.push({name:selected.name,text});renderSources();await save();show('documents');notify('Document added. Read it here or use its text in Writing.');}finally{file.value='';}}));
+const documentMedia=h('div',{'aria-label':'Document preview or audio player'});
+let documentMediaUrl='';
+const file=h('input',{type:'file',multiple:'true',accept:'.pdf,.mobi,.azw3,.azw,.prc,.txt,.epub,.rtf,.fb2,.docx,.odt,.html,.htm,.md,.markdown,.cbz,.djvu,.zip,.m4b,.mp3,.m4a,.ogg,.opus,.wav,.flac,.jpg,.jpeg,.png,.webp,.csv,.json,.log','aria-label':'Choose books, documents, archives, audio or images'});
+async function addDocumentFiles(chosen:File[]){
+  // Queue with per-file receipts: one bad file or the four-source cap
+  // never blocks the rest, and every file reports its own outcome.
+  const outcomes:string[]=[];
+  for(const selected of chosen){
+    try{
+      if(project.sources.length>=4)throw Error('Keep up to four documents per conversation. Remove one, then choose it again.');
+      notify('Reading '+selected.name+' locally…');
+      const doc=await readDocumentReceipt(selected,notify);
+      if(project.sources.some(s=>s.hash===doc.contentHash)){
+        outcomes.push(selected.name+': already in your library — not added twice.');
+        continue;
+      }
+      project.sources.push({name:selected.name,title:doc.title,authors:doc.authors,chapters:doc.chapters.map(c=>c.title),hash:doc.contentHash,text:doc.text});
+      // Wire the parsed preview/player instead of discarding them:
+      // image/CBZ first page, or an audio player for the picked file.
+      if(documentMediaUrl)URL.revokeObjectURL(documentMediaUrl);
+      documentMediaUrl='';
+      if(doc.preview){
+        documentMediaUrl=URL.createObjectURL(new Blob([doc.preview.bytes as BlobPart],{type:doc.preview.mime}));
+        const img=h('img',{alt:'Preview of '+doc.title,src:documentMediaUrl}) as HTMLImageElement;
+        img.style.maxWidth='100%';
+        documentMedia.replaceChildren(h('p',{class:'muted',text:receiptLine(doc)}),img);
+      }else if(doc.kind==='audio'){
+        documentMediaUrl=URL.createObjectURL(selected);
+        const player=h('audio',{controls:'true',preload:'metadata','aria-label':'Play '+doc.title,src:documentMediaUrl});
+        documentMedia.replaceChildren(h('p',{class:'muted',text:receiptLine(doc)}),player);
+      }
+      renderSources();await save();show('documents');
+      outcomes.push(receiptLine(doc));
+    }catch(err){
+      outcomes.push(selected.name+': '+String(err).replace(/^Error: /,''));
+    }
+  }
+  if(outcomes.length)notify(outcomes.join('\n'));
+}
+file.addEventListener('change',()=>void run(async()=>{try{await addDocumentFiles(Array.from(file.files??[]));}finally{file.value='';}}));
+// Share / open-with: the native side hands over name + base64 (size-capped
+// there); parsing still happens here, on-device.
+(window as unknown as {coucouSharedDocument:(name:string,base64:string)=>void}).coucouSharedDocument=(name,base64)=>{
+  void run(async()=>{
+    const binary=atob(base64);const bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    await addDocumentFiles([new File([bytes],name)]);
+  });
+};
 function exportText(name:string,text:string,mime:string){if(new TextEncoder().encode(text).length>16_000_000){notify('This export exceeds 16 MB. Export smaller conversations separately.');return;}if(native){native.export(name,text,mime);return;}const url=URL.createObjectURL(new Blob([text],{type:mime}));const a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 const contextScope=h('select',{'aria-label':'AI context'},...[["loaded","Loaded documents"],["document","First document"],["draft","Active draft"],["none","General - no saved context"]].map(([value,text])=>h('option',{value,text})));
 const responseLength=h('select',{'aria-label':'Requested response length'},h('option',{value:'standard',text:'Standard response'}),h('option',{value:'long',text:'Aim for 1,700 words per part'}));
@@ -207,7 +259,7 @@ const startHereBtn=(label:string,view:string,cls='')=>{const b=button(label,()=>
 const coreJourney=h('article',{class:'callout'},h('h1',{text:'Start here'}),h('p',{text:'Talk to Kevo, chat offline with the phone brain, or connect your PC. The phone brain answers on this device once its model is downloaded in Chat; the panels below are your dashboard.'}),h('div',{class:'row'},startHereBtn('Talk to Kevo','companion','primary'),startHereBtn('Chat','chat'),startHereBtn('Connect my PC','settings')),h('p',{class:'muted',text:'Chat answers offline with the downloaded phone model, or through your paired PC. Talk uses voice recognition only if this build provides it; if it does not, type in Chat instead.'}));
 section('home','Home',coreJourney,homeWake.root,dashboard.root,button('Connect my devices',()=>show('settings')),button('Kevo desk companion',()=>show('companion')));
 section('companion','Desk',deskCompanion.root,deskWake.root);
-section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'PDF · EPUB · Word · Text. Up to four documents, 50 MB each; 600 PDF pages and 2 MB of extracted text. Protected books and scanned PDFs are not supported in this edition.'}),file,libraryControls(sourceList),sourceList,webResearch);
+section('documents','Documents',h('h1',{text:'Documents'}),h('p',{class:'muted',text:'Books (PDF, MOBI, AZW3, PRC, EPUB, FB2, CBZ, DjVu), documents (DOCX, ODT, HTML, Markdown, TXT, RTF), ZIP archives, audio and images. Up to four sources, 50 MB each (200 MB audio); 600 PDF pages and 2 MB of extracted text. DRM-protected books and scanned PDFs are refused honestly in this edition; image receipts show a preview with metadata (no OCR here), audio receipts are metadata/chapters with a player (no transcript yet), and DjVu reads only a plain text layer — compressed-text DjVu gets a metadata-only receipt.'}),file,documentMedia,libraryControls(sourceList),sourceList,webResearch);
 let nativeMedia:ReturnType<typeof nativeMediaPanel>|undefined;
 let nativeMusic:ReturnType<typeof createNativeMusicPlayer>|undefined;
 const musicHub=createMusicHub({notify,beforePlay:async()=>{audioStudio.stop();audioStudio.hideDock();nativeMusic?.suspend();await spotubeRequest('pause');await nativeMedia?.suspend();}});
@@ -226,6 +278,8 @@ section('writing','Writing',h('h1',{text:'Writing'}),h('p',{class:'muted',text:'
 
 const brainStatusText=h('p',{role:'status',text:'Checking the phone brain…'});
 const brainProgressText=h('p',{class:'muted',role:'status',text:''});
+const brainBar=h('progress',{'aria-label':'Phone model download progress',max:100,value:0,hidden:true,style:'width:100%;height:10px;margin:6px 0'});
+const brainLicenceText=h('p',{class:'muted',text:''});
 const brainBenchmarkText=h('p',{class:'muted',text:''});
 const brainStream=h('pre',{class:'muted','aria-label':'Phone brain reply as it streams',text:''});
 const brainModelSelect=h('select',{'aria-label':'Phone brain model'});
@@ -256,6 +310,12 @@ function refreshBrainPanel(){
   if(!candidate&&lowRam&&!brainModelChosen){const pick=lowRamPreselect(status.totalMemMb,status.models.map(m=>m.id));if(pick)brainModelSelect.value=pick;}
   const selected=status.models.find(m=>m.id===brainModelSelect.value);
   if(!selected||!modelFitsPhone(status,selected))brainDownloadBtn.disabled=true;
+  if(selected&&!brainBusy){
+   brainDownloadBtn.textContent=selected.downloaded&&selected.verified?'Model ready'
+    :selected.partialBytes>0||selected.damaged?'Resume download ('+selected.sizeLabel+')'
+    :'Download model ('+selected.sizeLabel+')';
+   brainLicenceText.textContent='Licence: '+(selected.licence||'see model terms')+'. One tap downloads inside AnF — you are never sent to Hugging Face or a browser. Pause keeps what arrived; Resume continues it. If the phone cannot hold the model, AnF says so before downloading.';
+  }
   const availableSelection=brainModelChosen
     ? (selected?.downloaded&&!selected.damaged&&modelFitsPhone(status,selected)?selected:null)
     : candidate;
@@ -283,19 +343,19 @@ const brainDownloadBtn=button('Download model',()=>{
   const status=brainStatus();const selected=status?.models.find(m=>m.id===modelId);
   if(!status?.available||status.state!=='none'||!selected||!modelFitsPhone(status,selected)){notify('Check the selected model and phone status before downloading.');refreshBrainPanel();return;}
   brainBusy=true;brainDownloadBtn.disabled=true;brainProgressText.textContent='Starting download…';
-  brainDownload(modelId,(percent,done,total,phase)=>{brainProgressText.textContent=phase==='verifying'?'Download complete. Verifying the model SHA-256 before it can be used…':'Downloading phone model: '+percent+'% ('+(done/1e6).toFixed(0)+' of '+(total/1e6).toFixed(0)+' MB). You can leave this screen; cancelling keeps the partial file for resume.';})
+  brainDownload(modelId,(percent,done,total,phase)=>{brainBar.hidden=false;brainBar.value=percent;brainProgressText.textContent=phase==='verifying'?'Download complete. Verifying the model SHA-256 before it can be used…':'Downloading in AnF: '+percent+'% ('+(done/1e6).toFixed(0)+' of '+(total/1e6).toFixed(0)+' MB). You can leave this screen; Pause keeps what arrived and Resume continues it.';})
     .then((receipt)=>{const verified=receipt?.models?.find(m=>m.id===modelId&&m.downloaded===true&&m.verified===true&&m.damaged===false);
       if(!receipt?.available||!verified||!modelFitsPhone(receipt,verified))throw Error('The selected model is not confirmed ready. Check its status before asking.');
       brainProgressText.textContent='Model downloaded and SHA-256 verified. The phone brain can now answer offline.';notify('Phone model ready. Ask the phone brain below.');})
     .catch((e)=>{brainProgressText.textContent=String(e).replace(/^Error: /,'');notify(brainProgressText.textContent);})
     .finally(()=>{brainBusy=false;refreshBrainPanel();});
 },'primary');
-const brainStopBtn=button('Stop / cancel',()=>{if(busy)stopLocalBrainAnswer();else{stopLocalBrainAnswer();brainCancel('download');}notify('Stop requested. A partial download is kept for resume.');});
+const brainStopBtn=button('Pause / stop',()=>{if(busy)stopLocalBrainAnswer();else{stopLocalBrainAnswer();brainCancel('download');}notify('Pause requested. What arrived is kept — tap Resume download to continue.');});
 brainStopBtn.dataset.keepEnabled='1';
 const brainDeleteBtn=button('Delete model',()=>{if(brainBusy)return;const modelId=brainModelSelect.value;if(!modelId)return;const state=brainStatus()?.state;if(state&&state!=='none'){notify('Phone brain busy: '+state+' in progress. Stop it first.');refreshBrainPanel();return;}brainBusy=true;brainDeleteBtn.disabled=true;brainDelete(modelId).then(()=>{brainModelChosen=false;notify('Model deleted from this phone.');}).catch((e)=>notify(String(e).replace(/^Error: /,''))).finally(()=>{brainBusy=false;refreshBrainPanel();});});
 const brainPanel=h('article',{class:'callout'},h('h2',{text:'Phone brain (offline AI)'}),brainStatusText,brainModelSelect,
   h('div',{class:'row'},brainDownloadBtn,brainStopBtn,brainDeleteBtn),
-  brainProgressText,brainBenchmarkText,
+  brainBar,brainProgressText,brainLicenceText,brainBenchmarkText,
   h('p',{class:'muted',text:'Models run on this phone through llama.cpp. Gemma 3 4B (2.49 GB) is the recommended default; Qwen3 1.7B (1.28 GB) is about half the size and may be faster; speed and Spanish quality on this phone are not verified; Gemma 3 1B is the smallest fallback. Tapping Download fetches the selected model from Hugging Face (the bartowski GGUF mirror, pinned revision) — Hugging Face sees that connection. Downloading a Gemma model means accepting the Gemma Terms of Use (ai.google.dev/gemma/terms); Qwen3 is Apache-2.0 licensed. The file is checked against a pinned SHA-256 when it arrives and again before first load; an unchanged verified file is not re-hashed on every answer. A damaged file is refused and Download repairs it. After the download, answers need no internet and nothing is sent anywhere.'}));
 const askPhone=button('Ask phone brain (offline)',()=>void run(async()=>{
   const query=prompt.value.trim();if(!query||needsClarification(query))throw Error('Describe the task, audience or purpose first.');
@@ -331,7 +391,7 @@ const askPC=button('Ask my Windows PC',()=>void run(async()=>{
 }));
 section('chat','Chat',workflowButtons(()=>({sources:project.sources,draft:draft.value}),(text,scope)=>{if(scope==='none'&&!syncDocuments.checked)throw Error('Enable document-text sharing in Settings before preparing highlights for your paired PC.');prompt.value=text;contextScope.value=scope;documentReview.replaceChildren();autosave();},notify,()=>!busy),h('h1',{text:'Chat'}),h('article',{class:'callout'},h('p',{text:'Ask the phone brain for a fully offline reply once its model is downloaded below, ask your paired Windows PC, or copy a question to a browser AI and paste the reply back.'})),h('p',{class:'muted',text:'These buttons open your existing browser accounts. AnF does not read their replies or bypass their limits. Nothing from your documents is sent automatically.'}),followupHost,contextScope,prompt,responseLength,brainPanel,h('article',{class:'callout'},askPhone,h('label',{},brainSpeak,' Read the reply aloud sentence by sentence'),brainStream,h('p',{class:'muted',text:'Runs the selected downloaded model on this phone. The model itself remembers nothing between answers: each ask re-sends only the last few messages of this conversation (up to 6, documents and draft are not included), so older context is forgotten. Your question stays on the device; nothing is sent anywhere.'})),h('article',{class:'callout'},askPC,h('p',{class:'muted',text:'Uses the offline model saved for this conversation on your PC. The default is Fast. Questions and recent chat go to that PC; document text is included only when enabled in Android Settings. Windows stays awake while answering.'})),h('div',{class:'row'},button('Save question',()=>void run(async()=>{if(!prompt.value.trim())return;if(needsClarification(prompt.value)){notify('What would you like: a summary, explanation, comparison, or draft? Add the audience or purpose.');return;}if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'You',text:prompt.value});if(project.name==='New conversation')title.value=prompt.value.slice(0,60);renderNotes();await save();})),button('Copy question',()=>{if(native)native.copy(browserQuestion());else void navigator.clipboard.writeText(browserQuestion()).then(()=>notify('Question copied.')).catch(()=>notify('Clipboard is unavailable. Select and copy the question manually.'));})),button('Continue to next part',()=>{replyPlacement.value='append';prompt.value='Continue with the next part, picking up from your previous answer without repeating it.';autosave();notify('Choose Ask phone brain (offline), Ask my Windows PC, or copy this question into the same browser conversation. The next reply will append to your writing.');}),h('div',{class:'providers'},...['chatgpt','gemini','claude','notebooklm'].map(id=>button(({chatgpt:'ChatGPT',gemini:'Gemini',claude:'Claude',notebooklm:'NotebookLM'} as Record<string,string>)[id],()=>{if(native)native.openProvider(id);else notify('Browser account links open from the Android app.');}))),h('article',{class:'callout'},h('h2',{text:'Ask about your documents'}),h('p',{class:'muted',text:'Review a small selection of matching excerpts before copying them. Full documents are never sent automatically.'}),chosenProvider,reviewQuestion,documentReview),notes,reply,replyPlacement,button('Save pasted reply',()=>void run(async()=>{if(!reply.value.trim())return;if(project.notes.length>=1000)throw Error('This conversation has 1,000 messages. Export it and start a new conversation.');project.notes.push({role:'Browser reply',text:reply.value});const merged=mergeReply(draft.value,reply.value,replyPlacement.value);draft.value=merged.draft;editor.refresh(project.id);reply.value='';renderNotes();await save();if(merged.full)notify('Reply saved in history. Writing is full; export it or start a new conversation.');})));
 const appearance=h('select',{'aria-label':'Appearance'},h('option',{value:'dark',text:'Dark'}),h('option',{value:'light',text:'Light'}),h('option',{value:'system',text:'Follow device'}));appearance.value=localStorage.getItem('appearance')||'system';document.documentElement.dataset.theme=appearance.value;appearance.addEventListener('change',()=>{document.documentElement.dataset.theme=appearance.value;localStorage.setItem('appearance',appearance.value);});
-void restoreTheme();
+void restoreTheme().then(()=>restoreFont()); // marketplace theme + font compose; font last
 const restore=h('input',{type:'file',accept:'.json,.anfpack','aria-label':'Restore a AnF backup'});
 restore.addEventListener('change',()=>void run(async()=>{try{const f=restore.files?.[0];if(!f)return;if(f.size>16_000_000)throw Error('Backup must be under 16 MB.');const text=await f.text();const parsed=JSON.parse(text);const value=parsed?.kind==='coucoupack'?await decryptPack(text,prompt('Passphrase for this backup')||''):parsed;const valid=restoreEitherHost(value,()=>crypto.randomUUID());await save();await repository.put(valid);notify(`Restored ${valid.length} conversations as new copies.`);}finally{restore.value='';}}));
 const pairing=h('textarea',{'aria-label':'Windows pairing code',placeholder:'Paste the code from Windows Settings → Connect Android over Wi-Fi',autocomplete:'off',spellcheck:false});
@@ -471,19 +531,16 @@ function readAndroidReleaseMetadata():Promise<string>{
  });
 }
 
-// Auto-update popup (user, Dec 22, 2026): check on launch and every 6 hours,
-// pop the screen up by itself, silent offline. The releases list is read
-// because AnF publishes plain vX.Y.Z prereleases, which GitHub's
-// /releases/latest excludes. Update now opens the exact contract APK in the
-// browser; installing over this app is the user's tap in Android's installer.
+// Auto-update popup (user, Dec 22, 2026; in-app download Dec 28, 2026):
+// check on launch and every 6 hours, pop the screen up by itself, silent
+// offline. Update now downloads the exact contract APK inside AnF with
+// progress, Pause/Resume and SHA-256 verification; installing over this app
+// is then the user's tap in Android's installer (the OS step).
 startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
- if(!native?.openUpdate||!native.checkUpdate)return null;
+ if(!native?.downloadUpdate||!native.checkUpdate)return null;
  const metadata=await readAndroidReleaseMetadata();
  if(!metadata)return null;
  try{
-  // Installed build identity (stamped at release build, persisted here):
-  // a preview install is offered plain of its base; a plain install is
-  // never loop-nagged. Unknown (pre-stamp) gets plain once, marker below.
   let persistedIdentity:string|null=null,offeredOnce:string|null=null;
   try{persistedIdentity=localStorage.getItem('anf-build-identity');offeredOnce=localStorage.getItem('anf-update-offered');}catch{}
   const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
@@ -494,11 +551,26 @@ startUpdatePopup(root,async():Promise<UpdateCheckResult|null>=>{
   if(!identity&&pick.offer.latest===androidVersion){try{localStorage.setItem('anf-update-offered',androidVersion);}catch{}}
   return {
    offer:{...pick.offer,actionLabel:`Update now (${pick.offer.sizeLabel})`,
-    progressLabel:'Opening the download in your browser…'},
-   update:async()=>{
-    native.openUpdate!(pick.assetUrl);
-    return {message:'Download opened in your browser. When it finishes, tap the APK to install it over this app.',
-     guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android only allows the update if it is signed with the same key as the installed app. AnF does not verify the APK bytes on Android yet; this is the exact file from the release, and the release page carries its SHA-256 sums.'};
+    progressLabel:'Downloading the update inside AnF… Pause keeps what arrived; Resume continues it.'},
+   pause:async()=>{native.cancelUpdateDownload?.();},
+   update:async(onProgress)=>{
+    const id=String(++updateCheckSequence);
+    const error=await new Promise<string>(resolve=>{
+     const timer=setTimeout(()=>{delete window.anfUpdateDownloadResult;delete window.anfUpdateProgress;resolve('The update download timed out. What arrived is kept — tap Resume update.');},6*60*60*1000);
+     window.anfUpdateProgress=(phase,done,total)=>onProgress?.({phase,done,total});
+     window.anfUpdateDownloadResult=(replyId,err)=>{if(replyId!==id)return;clearTimeout(timer);delete window.anfUpdateDownloadResult;delete window.anfUpdateProgress;resolve(err);};
+     try{native.downloadUpdate!(id,pick.assetUrl,String(pick.sizeBytes),pick.digest);}
+     catch{clearTimeout(timer);resolve('The update download could not start. Tap Resume update to try again.');}
+    });
+    if(error)throw Error(error);
+    return {message:'Update downloaded in AnF and verified against the release SHA-256. Nothing has been installed yet.',
+     guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android only allows the update if it is signed with the same key as the installed app, and may ask you to allow AnF to install updates (an Android setting, once).',
+     next:{label:'Install update (Android installer)',run:async()=>{
+      const outcome=native.installUpdate?.()??'missing';
+      if(outcome==='settings')return 'Android Settings opened: allow AnF to install updates, come back, and tap Install update again. The verified file is kept.';
+      if(outcome==='missing')return 'The verified update file is no longer in AnF. Tap Update now to download it again.';
+      return 'Android installer opened. Confirm there to finish; your data is kept.';
+     }}};
    },
   };
  }catch{return null;}

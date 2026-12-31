@@ -50,6 +50,7 @@ import { createSafeDiagnosticExport } from './safe-diagnostic-export';
 import { SessionClock, SessionTimeline, createSessionReplayPanel } from './session-timeline';
 import { loadReadingQueue } from '../article-publishing';
 import { createUserMicFence, type LiveSessionEventDetail } from '../../../../shared/domain/live-settings';
+import { searchCapabilities } from '../../../../shared/domain/desk-capabilities';
 
 export interface JarvisCommandDeskOptions {
   onNotify?: (msg: string) => void;
@@ -549,6 +550,8 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
     playLikedMix: options?.voiceActionContext?.playLikedMix,
     setCurrentTrackLiked: options?.voiceActionContext?.setCurrentTrackLiked,
     getLikedCount: options?.voiceActionContext?.getLikedCount,
+    setCurrentTrackHidden: options?.voiceActionContext?.setCurrentTrackHidden,
+    getHiddenCount: options?.voiceActionContext?.getHiddenCount,
     getPreviousTrack: options?.voiceActionContext?.getPreviousTrack,
     getWeather: options?.voiceActionContext?.getWeather,
     getAirQuality: options?.voiceActionContext?.getAirQuality,
@@ -1771,8 +1774,45 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   teamTitle.textContent = 'Team';
   team.append(teamTitle, agentRow, briefingPanel, toolbar);
 
+  // Read-only capability list: search + copy a phrase; tapping never runs it.
+  const capSection = document.createElement('section');
+  capSection.className = 'jarvis-capabilities';
+  capSection.setAttribute('aria-label', 'What Kevo can do');
+  const capTitle = document.createElement('h3');
+  capTitle.className = 'jarvis-panel-title';
+  capTitle.textContent = 'What Kevo can do';
+  const capHint = document.createElement('p');
+  capHint.textContent = 'Phrases the voice agent and palette handle today. Copy one, then say or type it — this list itself runs nothing.';
+  const capSearch = document.createElement('input');
+  capSearch.type = 'search';
+  capSearch.placeholder = 'Search commands…';
+  capSearch.setAttribute('aria-label', 'Search what Kevo can do');
+  const capList = document.createElement('ul');
+  const capStatus = document.createElement('p');
+  capStatus.setAttribute('role', 'status');
+  const renderCaps = () => {
+    const found = searchCapabilities(capSearch.value);
+    capList.replaceChildren(...found.map((c) => {
+      const li = document.createElement('li');
+      const say = document.createElement('strong');
+      say.textContent = '\u201c' + c.say + '\u201d';
+      const does = document.createElement('span');
+      does.textContent = ' — ' + c.does + (c.needs ? ' (needs ' + c.needs + ')' : '');
+      const copy = makeBtn('Copy phrase', '', async () => {
+        try { await navigator.clipboard.writeText(c.say); capStatus.textContent = 'Copied: ' + c.say; }
+        catch { capStatus.textContent = 'Copy was blocked — type it by hand: ' + c.say; }
+      });
+      li.append(say, does, copy);
+      return li;
+    }));
+    if (!found.length) capStatus.textContent = 'No command matches that search.';
+  };
+  capSearch.addEventListener('input', renderCaps);
+  renderCaps();
+  capSection.append(capTitle, capHint, capSearch, capList, capStatus);
+
   // The page already shows "Kevo" as its title, so the desk does not repeat it.
-  root.append(hud.root, typeBox, queuePanel.root, voiceBar, captureInbox, actionSection, replayPanel.root, memorySection, scheduleSection, team);
+  root.append(hud.root, typeBox, queuePanel.root, voiceBar, captureInbox, actionSection, capSection, replayPanel.root, memorySection, scheduleSection, team);
 
   function destroy(): void {
     safeDiagnostic.dispose();

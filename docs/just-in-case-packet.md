@@ -14,7 +14,12 @@ chooses which sections print/export.
 - **Local only.** Answers live in this device's local storage
   (`anf-just-in-case-packet-v1`). Nothing is synced, bundled, uploaded,
   or sent to any model. Export/print happens only on the user's tap.
-  "Delete my answers" removes them from disk.
+  Local browser storage is not an encrypted vault. The two-tap removal
+  verifies the local record is absent before confirming; a failed or
+  unreadable store is reported honestly. A corrupt (unparseable) record
+  blocks editing/preview so it is never silently overwritten, and the same
+  two-tap removal deletes that exact record. Printed and exported copies
+  are separate and are not removed by this action.
 - Prompts ask for names/institutions/locations, never passwords,
   passcodes, or full account numbers.
 - Pure logic in `shared/domain/just-in-case-packet.ts`; panel in
