@@ -118,6 +118,8 @@ import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemSta
 import { isNoteCountRequest, noteCountReply } from "./kevo-note-count";
 import { isLastNoteRequest, findLastEditedNote, lastNoteReply } from "./kevo-last-note";
 import { isNextAlarmRequest, nextAlarmReply } from "./kevo-next-alarm";
+import { isShoppingCountRequest, shoppingCountReply } from "./kevo-shopping-count";
+import { getShoppingListCount } from "./kevo-shopping";
 import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { kevoLinkBus } from '../kevo-link-bus';
 import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from './kevo-routines';
@@ -2919,6 +2921,11 @@ export class JarvisVoiceAgent {
     // Last note edited: "last note", "what was the last note I edited".
     // Next alarm: "when is my next alarm".
     if (isNextAlarmRequest(lower)) {
+    // Shopping list count.
+    if (isShoppingCountRequest(lower)) {
+      const count = getShoppingListCount();
+      return { handled: true, actionName: "shopping_count", speechReply: shoppingCountReply(count), status: "success", verified: true };
+    }
       const reply = await nextAlarmReply();
       return { handled: true, actionName: "next_alarm", speechReply: reply, status: "success", verified: true };
     }
