@@ -62,7 +62,10 @@ android {
     }
     packaging {
         resources { excludes += ['META-INF/DEPENDENCIES'] }
-        if (project.hasProperty('spotubeRepository')) jniLibs.useLegacyPackaging = true
+        // Never legacy: it deflates every .so, so the APK checker finds no
+        // uncompressed, 16 KB-aligned libraries (the Spotube build failed
+        // exactly that way). minSdk 28 loads .so straight from the APK.
+        jniLibs.useLegacyPackaging = false
     }
 }
 dependencies {
