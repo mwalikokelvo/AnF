@@ -800,8 +800,11 @@ function modelHubSection(): HTMLElement {
     if (gb === 8) opt.selected = true;
     ram.append(opt);
   }
+  let renderGeneration = 0;
   const render = () => {
+    const generation = ++renderGeneration;
     const hw = { ramGb: Number(ram.value), integratedGpu: true };
+    receipt.textContent = "Check a download plan for the selected RAM (estimate only).";
     clear(list);
     for (const model of sortHub(MODEL_CATALOG, hw, { ssdOffloadEngram: true })) {
       const offload = { ssdOffloadEngram: model.quants.some((q) => q.engramGb) };
@@ -812,7 +815,8 @@ function modelHubSection(): HTMLElement {
         : `Blocked on this machine — ${assessFit(model, smallest.id, hw, offload).reason}`;
       const check = h("button", { text: "Check download plan" });
       check.addEventListener("click", () => {
-        const plan = planDownload(model, (best ? model.quants.find((q) => best.reason.includes(q.label)) ?? smallest : smallest).id,
+        if (generation !== renderGeneration || Number(ram.value) !== hw.ramGb) return;
+        const plan = planDownload(model, best?.estimate.quantId ?? smallest.id,
           hw, { ...offload, userConfirmed: true });
         receipt.textContent = plan.ok
           ? `${model.label}: plan allowed, ${plan.downloadGb} GB download (estimate). Planning only — nothing was downloaded.${plan.warning ? ` Warning: ${plan.warning}` : ""}`
@@ -825,7 +829,7 @@ function modelHubSection(): HTMLElement {
   };
   ram.addEventListener("change", render);
   body.append(
-    h("p", { class: "hint", text: "Local models assessed against your RAM (estimates, engram on SSD where the model has one). A blocked model is refused in code, not just labelled — there is no override. This catalogue plans and refuses; it does not download." }),
+    h("p", { class: "hint", text: "Local models assessed against the RAM you select (estimates, not measured device performance; engram on SSD where the model has one). A blocked model is refused in code, not just labelled — there is no override. This catalogue plans and refuses; it does not download." }),
     h("div", { class: "row" }, h("label", { text: "Machine" }), ram),
     list, receipt,
   );

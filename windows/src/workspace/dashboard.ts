@@ -15,6 +15,7 @@ import {createLegalWatchPanel} from './legal-watch-panel';
 import {createEverydayToolsPanel} from './everyday-tools-panel';
 import {createStrandedToolsPanel} from './stranded-tools-panel';
 import {createStudySprintPanel} from './study-sprint-panel';
+import {createStudyOpeningPanel} from './study-opening-panel';
 import {createJarvisHomePanel} from './jarvis-home-panel';
 import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
@@ -35,6 +36,7 @@ import {createSelfHostPanel} from './self-host-panel';
 import {createSevenLayersPanel} from './seven-layers-panel';
 import {createStackDeskPanel} from './stack-desk-panel';
 import {createMoneyDeskPanel} from './money-desk-panel';
+import {createOutreachDeskPanel} from './outreach-desk-panel';
 import {createOneMinuteResetPanel} from './one-minute-reset-panel';
 import {createWritingDeskPanel} from './writing-desk-panel';
 import {createMigrationZeroBillPanel} from './migration-zero-bill-panel';
@@ -749,6 +751,7 @@ export function createDashboard(a:Adapter){
     createResearchLoopPanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
     createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
+    createStudyOpeningPanel((md)=>a.capture(md),a.notify),
     createStudySprintPanel((md)=>a.capture(md),a.notify),
     createJustInCasePanel(),
     createLegalWatchPanel(),
@@ -774,6 +777,7 @@ export function createDashboard(a:Adapter){
     createSevenLayersPanel(),
     createStackDeskPanel(),
     createMoneyDeskPanel(),
+    createOutreachDeskPanel(),
     createOneMinuteResetPanel(),
     createWritingDeskPanel(),
     createMigrationZeroBillPanel(),

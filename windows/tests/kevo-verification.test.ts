@@ -207,7 +207,7 @@ describe('Kevo Action Verification Suite (Phase 5 Step 5.5)', () => {
   });
 
   describe('Notes and Vault Verification', () => {
-    it('take_note: verifies non-empty note write to vault', async () => {
+    it('take_note: acknowledges note write without claiming readback', async () => {
       let savedContent = '';
       const ctx = createMockContext({
         saveQuickNote: async (t) => { savedContent = t; },
@@ -215,10 +215,10 @@ describe('Kevo Action Verification Suite (Phase 5 Step 5.5)', () => {
 
       const res = await executeKevoAction('take_note', { text: 'Remember to submit expense report' }, ctx);
       assert.strictEqual(res.status, 'success');
-      assert.strictEqual(res.verified, true);
+      assert.strictEqual(res.verified, false);
       assert.strictEqual(savedContent, 'Remember to submit expense report');
-      assert.match(res.speechReply, /Note saved to your vault, sir\./i);
-      assert.ok(res.verificationDetails?.includes('chars'));
+      assert.match(res.speechReply, /save acknowledged/i);
+      assert.match(res.verificationDetails ?? '', /without a stored-text readback/);
     });
 
     it('take_note: fails honestly when vault write fails', async () => {
