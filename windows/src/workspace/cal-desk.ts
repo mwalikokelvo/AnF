@@ -772,13 +772,13 @@ export function createCalDeskPanel(manager: CalDeskManager, notify?: (msg: strin
   // No prefill: a made-up title or attendee must never be saved as real.
   const titleInput = h('input', { type: 'text', placeholder: 'Meeting title (you type it)', 'aria-label': 'Meeting title' }) as HTMLInputElement;
   const nameInput = h('input', { type: 'text', placeholder: 'Attendee name (you type it)', 'aria-label': 'Attendee name' }) as HTMLInputElement;
-  const emailInput = h('input', { type: 'email', placeholder: 'Attendee email (optional)' }) as HTMLInputElement;
+  const emailInput = h('input', { type: 'email', placeholder: 'Attendee email (optional)', 'aria-label': 'Attendee email' }) as HTMLInputElement;
   const durationSelect = h('select', { 'aria-label': 'Duration' },
     h('option', { value: '15', text: '15 minutes' }),
     h('option', { value: '30', text: '30 minutes', selected: true }),
     h('option', { value: '60', text: '60 minutes' })
   ) as HTMLSelectElement;
-  const notesInput = h('textarea', { placeholder: 'Meeting notes or agenda…', rows: 2 }) as HTMLTextAreaElement;
+  const notesInput = h('textarea', { placeholder: 'Meeting notes or agenda…', rows: 2, 'aria-label': 'Meeting notes or agenda' }) as HTMLTextAreaElement;
 
   const confirmBtn = h('button', { type: 'button', class: 'primary', text: 'Save booking on this device' }) as HTMLButtonElement;
 

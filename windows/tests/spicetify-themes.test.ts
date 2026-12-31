@@ -70,11 +70,13 @@ describe('Spicetify Theme Marketplace & Palette Swatches', () => {
     assert.equal(accentMatch[1].toLowerCase(), '#00b4d8');
   });
 
-  it('validates theme ratings and author metadata are present', () => {
+  it('validates theme author metadata are present (no invented ratings)', () => {
     for (const theme of BUNDLED_SPICETIFY_THEMES) {
-      assert.ok(theme.rating && theme.rating > 0, `${theme.id} has positive rating`);
+      // Bundled themes carry no rating source, so none is shown or claimed.
+      assert.equal('rating' in theme, false, `${theme.id} must not invent a rating`);
       assert.ok(theme.author && theme.author.length > 0, `${theme.id} has author`);
       assert.ok(theme.description && theme.description.length > 0, `${theme.id} has description`);
+      assert.ok(theme.version && theme.version.length > 0, `${theme.id} has version`);
     }
   });
 
