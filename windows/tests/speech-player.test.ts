@@ -202,7 +202,7 @@ describe('reader speech players', () => {
     const player = createWorkspacePlayer({ watchdogMs: 1000 });
     const root = player.root as any;
     const info = root.children[0] as FakeEl;
-    const preview = root.children[9] as any;
+    const preview = root.children.find((c: any) => c.textContent === 'Preview voice') as any;
     preview.click();
     await sleep(50);
     assert.equal(info.textContent, 'Voice unavailable. Check installed speech data.');

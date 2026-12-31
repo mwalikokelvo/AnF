@@ -79,6 +79,8 @@ import {
   type KevoReminder,
 } from './jarvis/voice/jarvis-schedule';
 import {createCloudBackupPanel} from './cloud-backup-panel';
+import {AI_FEATURES_KEY,aiFeaturesEnabled} from './radar-core';
+const aiFeaturesOn=()=>{try{return aiFeaturesEnabled(localStorage.getItem(AI_FEATURES_KEY));}catch{return true;}};
 
 const workspaceStartTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
 // Run traces go to the same local Kevo log the desk writes: one run_id per
@@ -281,6 +283,7 @@ function printDraftPdf(){
 }
 function compact(text:string,max=1900){const encoded=new TextEncoder();let result='';let n=0;for(const char of Array.from(text).reverse()){const size=encoded.encode(char).length;if(n+size>max)break;result=char+result;n+=size;}return result;}
 async function ask(active:number,continuePart=false){
+  if(!aiFeaturesOn()){status.textContent='AI features are off (Settings → AI chat → AI features). Nothing was sent to a model.';return;}
   const query=question.value.trim();
   if(!query){status.textContent='Enter a question first.';return;}
   updateQuestionCount();
@@ -330,6 +333,7 @@ async function ask(active:number,continuePart=false){
   }
 }
 async function task(active:number,query:string,needs=0){
+  if(!aiFeaturesOn())throw Error('AI features are off (Settings → AI chat → AI features). Nothing was sent to a model.');
   if(query.startsWith('Edit the current draft')||query.startsWith('Review the current draft')){
     const start=draft.selectionStart,end=draft.selectionEnd,selected=end>start;
     const original=draft.value,text=selected?original.slice(start,end):original;

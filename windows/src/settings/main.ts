@@ -23,6 +23,7 @@ import {
   type Approval, type Observation, type ProposedCall,
 } from "../../../shared/domain/open-agent-guard";
 import { createMorningRoutine } from "./morning-routine";
+import { AI_FEATURES_KEY, aiFeaturesEnabled } from "../workspace/radar-core";
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
@@ -311,7 +312,11 @@ function aiSection(): HTMLElement {
     launchers.append(button);
   }
   refresh();
+  const aiOn = (() => { try { return aiFeaturesEnabled(localStorage.getItem(AI_FEATURES_KEY)); } catch { return true; } })();
   return h("section", {}, h("h2", { text: "AI chat" }),
+    h("div", { class: "row" }, h("label", { text: "AI features" }),
+      toggle(aiOn, value => { try { localStorage.setItem(AI_FEATURES_KEY, value ? "on" : "off"); } catch { /* toggle still applies this session */ } }),
+      h("span", { class: "hint", text: "Your switch for AI features and AI-generated content in the workspace. Off means Ask and AI writing help refuse before anything is sent to a model; your documents, music and notes keep working." })),
     h("div", { class: "row" }, h("label", { text: "Connection" }), mode),
     h("div", { class: "row" }, h("label", { text: "Provider" }), provider), hint,
     h("div", {class:"row"},h("label",{text:"Offline fallback"}),toggle(settings.localFallback, value=>{settings.localFallback=value;void save();}),
