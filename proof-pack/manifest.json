@@ -1,36 +1,40 @@
 {
-  "journey": "Make study practices self-contained and receipt labels honest",
+  "journey": "Restore truthful local session receipts and label week attribution",
   "waiver": "Dec 28 change refreshed onto current main Dec 31 in the fixer lane via GitHub API only (local checkout flagged, no device/browser available in this lane), so no honest screenshot or device artifact can be produced here. Exact-head CI gates run the core-journey unit tests; visual/device proof remains UNVERIFIED and must be added as a real proof pack before this change is treated as device-proven.",
-  "note": "Surface files: shared/domain/study-sprint.ts, windows/src/workspace/study-sprint-panel.ts. Device UNVERIFIED.",
+  "note": "Surface files: windows/src/workspace/session-receipt-panel.ts, windows/src/workspace/session-receipt.ts. Device UNVERIFIED.",
   "previous_pack": {
-    "journey": "Keep the local cleanup preview tied to current edited text",
-    "note": "Surface files: windows/src/workspace/everyday-tools-panel.ts. Device UNVERIFIED.",
+    "journey": "Make study practices self-contained and receipt labels honest",
+    "note": "Surface files: shared/domain/study-sprint.ts, windows/src/workspace/study-sprint-panel.ts. Device UNVERIFIED.",
     "previous_pack": {
-      "journey": "Keep manual fleet snapshot preview tied to checked input",
-      "note": "Surface files: windows/src/workspace/fleet-health-panel.ts. Device UNVERIFIED.",
+      "journey": "Keep the local cleanup preview tied to current edited text",
+      "note": "Surface files: windows/src/workspace/everyday-tools-panel.ts. Device UNVERIFIED.",
       "previous_pack": {
-        "journey": "Label retained timeline text as partial and unverified",
-        "note": "Surface files: windows/src/workspace/jarvis/session-timeline.ts. Device UNVERIFIED.",
+        "journey": "Keep manual fleet snapshot preview tied to checked input",
+        "note": "Surface files: windows/src/workspace/fleet-health-panel.ts. Device UNVERIFIED.",
         "previous_pack": {
-          "journey": "Keep embedded Spotube usable with the sidebar open",
-          "note": "Surface files: windows/src/workspace/first-run-setup.ts, windows/src/workspace/main.ts, windows/src/workspace/music-hub.css, windows/src/workspace/spotube-desktop.ts. Device UNVERIFIED.",
+          "journey": "Label retained timeline text as partial and unverified",
+          "note": "Surface files: windows/src/workspace/jarvis/session-timeline.ts. Device UNVERIFIED.",
           "previous_pack": {
-            "journey": "Outreach Desk: find, signal, decision-maker, personal draft, human approval, opt-out honoured",
-            "artifacts": [
-              {
-                "kind": "screenshot",
-                "path": "proof-pack/anf-outreach-desktop.png"
-              },
-              {
-                "kind": "screenshot",
-                "path": "proof-pack/anf-outreach-mobile.png"
-              },
-              {
-                "kind": "test-output",
-                "path": "proof-pack/outreach-test-output.txt"
-              }
-            ],
-            "note": "Desktop+mobile QA screenshots Dec 31, 2026 (pipeline sections, opt-out honoured lead visible) plus outreach domain tests 13/13 on this head. Desk sends nothing; opt-out honoured at add/draft/approval/send-mark. Device UNVERIFIED."
+            "journey": "Keep embedded Spotube usable with the sidebar open",
+            "note": "Surface files: windows/src/workspace/first-run-setup.ts, windows/src/workspace/main.ts, windows/src/workspace/music-hub.css, windows/src/workspace/spotube-desktop.ts. Device UNVERIFIED.",
+            "previous_pack": {
+              "journey": "Outreach Desk: find, signal, decision-maker, personal draft, human approval, opt-out honoured",
+              "artifacts": [
+                {
+                  "kind": "screenshot",
+                  "path": "proof-pack/anf-outreach-desktop.png"
+                },
+                {
+                  "kind": "screenshot",
+                  "path": "proof-pack/anf-outreach-mobile.png"
+                },
+                {
+                  "kind": "test-output",
+                  "path": "proof-pack/outreach-test-output.txt"
+                }
+              ],
+              "note": "Desktop+mobile QA screenshots Dec 31, 2026 (pipeline sections, opt-out honoured lead visible) plus outreach domain tests 13/13 on this head. Desk sends nothing; opt-out honoured at add/draft/approval/send-mark. Device UNVERIFIED."
+            }
           }
         }
       }
