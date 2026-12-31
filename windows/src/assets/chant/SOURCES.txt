@@ -1,0 +1,37 @@
+Study Opening chant recordings — bundled unmodified, byte-identical to
+their Wikimedia Commons originals. Verified 2026-12-28 against the
+Commons file pages and API (size + duration match; SHA-256 below).
+
+1. veni-creator-spiritus.ogg (479272 bytes, 30.3 s)
+   Source: https://commons.wikimedia.org/wiki/File:Veni.creator.spiritus.ogg
+   Original: https://upload.wikimedia.org/wikipedia/commons/0/01/Veni.creator.spiritus.ogg
+   Performer/recordist: Membeth, own work, 2010. Licence: public domain
+   (recordist released it worldwide). Short excerpt, not full hymn.
+   SHA-256: 06f2469fed33701f6680d4dc626f41c8c02b9976dae8c7fad664eaa3ae0c44e9
+
+2. veni-sancte-spiritus.ogg (2418909 bytes, 157.3 s)
+   Source: https://commons.wikimedia.org/wiki/File:Veni.sancte.spiritus.ogg
+   Original: https://upload.wikimedia.org/wikipedia/commons/9/96/Veni.sancte.spiritus.ogg
+   Performer/recordist: Membeth, own work, 2010. Licence: public domain.
+   SHA-256: 22aeb5b96f243dd2e416053d1fe59d74d143f49903028af79720f807ba8a0799
+
+3. o-sapientia.ogg (913238 bytes, 49.2 s)
+   Source: https://commons.wikimedia.org/wiki/File:OSapientiaJaymeAmatnecks.ogg
+   Original: https://upload.wikimedia.org/wikipedia/commons/c/cb/OSapientiaJaymeAmatnecks.ogg
+   Performers: monks of the Benedictine monastery of Olinda; recordist
+   released it into the public domain, 2009.
+   SHA-256: 845a278a1c1c3b2aa6a2da278257f9ae7e48d410cbd621b3cdfc2880e8a47ffe
+
+4. salve-regina.ogg (4812802 bytes, 190.1 s)
+   Source: https://commons.wikimedia.org/wiki/File:Petits_Chanteurs_de_Passy_-_Salve_Regina_de_Hermann_Contract.ogg
+   Original: https://upload.wikimedia.org/wikipedia/commons/4/46/Petits_Chanteurs_de_Passy_-_Salve_Regina_de_Hermann_Contract.ogg
+   Performers: Les Petits Chanteurs de Passy. Licence: CC BY-SA 3.0
+   (https://creativecommons.org/licenses/by-sa/3.0/), VRTS permission
+   confirmed on Commons. Bundled unmodified with this attribution;
+   adaptations must be shared alike.
+   SHA-256: 582721705a78aa6b2b0dc9860d8a4b0006f51402d75ce88777d329cbbaed9d5c
+
+Latin texts are medieval/traditional, public domain by age. English
+translations in shared/domain/study-opening.ts are original to AnF.
+Commercial chant recordings (e.g. Santo Domingo de Silos, Solesmes)
+are catalogue references only and are NOT bundled.
