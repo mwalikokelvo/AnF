@@ -68,8 +68,21 @@ export function nextTopbarScrollState(
   const dt = sample.time - state.lastTime;
   if (dt < 0 || dt > TOPBAR_STALE_SAMPLE_MS) {
     // Clock skew, a suspended window, or a long pause: the gap says
-    // nothing about scroll speed, so keep the current visibility and
-    // start measuring again from here.
+    // nothing about scroll speed, so a downward jump never hides. But
+    // showing depends on distance, not speed: upward movement after a
+    // pause still counts, or spaced wheel notches could never restore
+    // the bar short of the top zone.
+    if (delta < 0 && state.visibility === 'hidden') {
+      const up = state.up - delta;
+      const show = up >= TOPBAR_SHOW_UP_DISTANCE;
+      return {
+        visibility: show ? 'shown' : 'hidden',
+        lastTop: top,
+        lastTime: sample.time,
+        fastDown: 0,
+        up: show ? 0 : up,
+      };
+    }
     return { ...state, lastTop: top, lastTime: sample.time, fastDown: 0, up: 0 };
   }
   if (delta === 0) {
@@ -108,14 +121,21 @@ export interface TopbarScrollHide {
 }
 
 export function attachTopbarScrollHide(options: {
-  /** The scrolling element (the panel host). */
+  /** The panel host; the scroller except in narrow windows, where the host scrolls. */
   scroller: HTMLElement;
   /** The top bar element to tuck away. */
   header: HTMLElement;
-  /** Positioned ancestor that carries the hidden class and the handle. */
+  /** Workspace column carrying the hidden class; also the scroller in narrow windows. */
   host: HTMLElement;
 }): TopbarScrollHide {
   const { scroller, header, host } = options;
+  // Narrow windows (nav-rail.css, max-width 767px) make the host the
+  // scrolling container and the panel host overflow:visible, with the
+  // header scrolling away naturally. Bind to whichever element actually
+  // scrolls, and re-check when geometry changes.
+  let hostScrolls = false;
+  let lastSource: HTMLElement | null = null;
+  const activeScroller = () => (hostScrolls ? host : scroller);
   let state = shownTopbarScrollState(scroller.scrollTop, performance.now());
 
   if (!header.id) header.id = 'workspace-topbar';
@@ -130,16 +150,42 @@ export function attachTopbarScrollHide(options: {
   const alertInBar = () => header.querySelector('[data-state="alert"]') !== null;
   const blocked = () => musicOwnsLayout() || focusInsideBar() || alertInBar();
 
+  const setVar = (el: HTMLElement, name: string, value: string) => {
+    if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
+  };
   const measure = () => {
     const height = header.offsetHeight;
-    if (height > 0) host.style.setProperty('--topbar-h', `${height}px`);
+    if (height > 0) setVar(host, '--topbar-h', `${height}px`);
+    const narrow = getComputedStyle(scroller).overflowY === 'visible';
+    if (narrow !== hostScrolls) {
+      hostScrolls = narrow;
+      host.classList.toggle('topbar-host-scroll', narrow);
+      // The two scrollers have unrelated offsets: start measuring again
+      // from the newly active one, with the bar shown.
+      lastSource = null;
+      state = shownTopbarScrollState(activeScroller().scrollTop, performance.now());
+      host.classList.remove('topbar-hidden', 'topbar-host-scroll');
+      header.inert = false;
+      header.removeAttribute('aria-hidden');
+    }
     // The handle is fixed-positioned from measured geometry instead of
     // making the host a positioned ancestor, which would silently
     // re-anchor every absolutely positioned descendant in the panels.
     const rect = host.getBoundingClientRect();
-    handle.style.setProperty('--topbar-grab-left', `${rect.left + rect.width / 2}px`);
-    const top = state.visibility === 'hidden' ? rect.top : rect.top + Math.max(0, height - 12);
-    handle.style.setProperty('--topbar-grab-top', `${top}px`);
+    setVar(handle, '--topbar-grab-left', `${rect.left + rect.width / 2}px`);
+    let top: number;
+    if (state.visibility === 'hidden') {
+      top = rect.top;
+    } else if (hostScrolls) {
+      // The header scrolls with the content here: follow its bottom
+      // edge, pinned to the host top once it has scrolled away, so the
+      // reveal affordance is always reachable.
+      const headerBottom = header.getBoundingClientRect().bottom;
+      top = rect.top + Math.max(0, Math.min(Math.max(0, height - 12), headerBottom - rect.top - 12));
+    } else {
+      top = rect.top + Math.max(0, height - 12);
+    }
+    setVar(handle, '--topbar-grab-top', `${top}px`);
   };
 
   const apply = () => {
@@ -163,23 +209,43 @@ export function attachTopbarScrollHide(options: {
     apply();
   };
 
-  const onScroll = () => {
+  const onScroll = (event: Event) => {
+    const source = event.currentTarget as HTMLElement;
+    if (source !== activeScroller()) return;
+    if (lastSource !== source) {
+      lastSource = source;
+      state = shownTopbarScrollState(source.scrollTop, performance.now());
+      apply();
+      return;
+    }
     const next = nextTopbarScrollState(state, {
-      top: scroller.scrollTop,
+      top: source.scrollTop,
       time: performance.now(),
       blocked: blocked(),
     });
     const changed = next.visibility !== state.visibility;
     state = next;
     if (changed) apply();
+    else if (hostScrolls) measure();
   };
 
   const onFocusIn = () => setVisibility('shown');
   const onViewChanged = () => {
-    state = shownTopbarScrollState(scroller.scrollTop, performance.now());
+    state = shownTopbarScrollState(activeScroller().scrollTop, performance.now());
     apply();
   };
   const onResize = () => measure();
+
+  const revealFromHandle = () => {
+    setVisibility('shown');
+    // In narrow windows the bar lives at the top of the scroll content:
+    // showing it while scrolled away would change nothing on screen, so
+    // bring the reader back to it.
+    if (hostScrolls && header.getBoundingClientRect().bottom <= host.getBoundingClientRect().top + 1) {
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      host.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    }
+  };
 
   // Grab handle: click toggles, a vertical drag past the threshold sets
   // the state in the drag direction. A drag must not also fire the click.
@@ -212,7 +278,7 @@ export function attachTopbarScrollHide(options: {
     const dy = dragDy;
     endDrag();
     if (Math.abs(dy) > 6) suppressClick = true;
-    if (dy >= TOPBAR_SHOW_UP_DISTANCE) setVisibility('shown');
+    if (dy >= TOPBAR_SHOW_UP_DISTANCE) revealFromHandle();
     else if (dy <= -TOPBAR_SHOW_UP_DISTANCE) setVisibility('hidden');
   };
   const onClick = () => {
@@ -220,7 +286,8 @@ export function attachTopbarScrollHide(options: {
       suppressClick = false;
       return;
     }
-    setVisibility(state.visibility === 'hidden' ? 'shown' : 'hidden');
+    if (state.visibility === 'hidden') revealFromHandle();
+    else setVisibility('hidden');
   };
 
   handle.addEventListener('pointerdown', onPointerDown);
@@ -229,6 +296,7 @@ export function attachTopbarScrollHide(options: {
   handle.addEventListener('pointercancel', endDrag);
   handle.addEventListener('click', onClick);
   scroller.addEventListener('scroll', onScroll, { passive: true });
+  host.addEventListener('scroll', onScroll, { passive: true });
   header.addEventListener('focusin', onFocusIn);
   document.addEventListener('anf-view-changed', onViewChanged);
   window.addEventListener('resize', onResize);
@@ -262,6 +330,7 @@ export function attachTopbarScrollHide(options: {
       handle.removeEventListener('pointercancel', endDrag);
       handle.removeEventListener('click', onClick);
       scroller.removeEventListener('scroll', onScroll);
+      host.removeEventListener('scroll', onScroll);
       header.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('anf-view-changed', onViewChanged);
       window.removeEventListener('resize', onResize);
@@ -269,7 +338,7 @@ export function attachTopbarScrollHide(options: {
       sizeObserver?.disconnect();
       handle.remove();
       state = shownTopbarScrollState(scroller.scrollTop, performance.now());
-      host.classList.remove('topbar-hidden');
+      host.classList.remove('topbar-hidden', 'topbar-host-scroll');
       header.inert = false;
       header.removeAttribute('aria-hidden');
     },
