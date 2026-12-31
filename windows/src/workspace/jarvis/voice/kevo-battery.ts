@@ -58,7 +58,7 @@ function defaultEnv(): SystemEnv {
 /** "how much battery?", "how much battery do I have left?", "what's the battery level", "battery". */
 export function isBatteryRequest(lower: string): boolean {
   const said = bareRequest(lower);
-  return /^(?:(?:what(?:'s| is) )?(?:the |my )?battery(?: level| status)?|how much battery(?: (?:is left|do i have(?: left)?|have i got(?: left)?))?|battery)$/.test(said);
+  return /^(?:(?:what(?:'s| is) )?(?:the |my )?battery(?: level| status| percent)?|how much battery(?: (?:is left|do i have(?: left)?|have i got(?: left)?))?|battery(?: percent)?)$/.test(said);
 }
 
 /**
