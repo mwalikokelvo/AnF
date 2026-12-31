@@ -121,6 +121,7 @@ import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from '
 import { isTimerLeftRequest, formatTimersLeft, type RunningTimer } from './kevo-timer-left';
 import { parseConversionRequest } from './kevo-unit-convert';
 import { parseNoteInsert, formatNoteInsertReply, type NoteInsertRequest, type NoteInsertResult } from './kevo-note-insert';
+import { parseTimestampCommand, formatTimestamp } from '../../radar-core';
 
 // Dictated text that doubled inside itself on a deterministic fast path
 // (shopping/todo/note/clipboard/reminder/remember parsers) is refused
@@ -155,6 +156,8 @@ export interface JarvisActionContext {
   seekRelative?: (seconds: number) => boolean;
   /** Seeks the current track to the start. Returns true if done. */
   seekToStart?: () => boolean;
+  /** Seeks the current track to an absolute timestamp in seconds. Returns true if done. */
+  seekTo?: (seconds: number) => boolean;
   /** The Music Hub library as plain track metadata, for "play something like this". Empty when the hub has no tracks. */
   getMusicLibrary?: () => TrackMeta[];
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
@@ -2724,14 +2727,20 @@ export class JarvisVoiceAgent {
     const aheadSecs = seekSeconds(seekAhead);
     const backSecs = seekSeconds(seekBack);
     const seekStart = /^(?:start (?:this |the )?(?:song|track) over|restart (?:this |the )?(?:song|track)|start over)$/.test(seekSaid);
-    if (aheadSecs !== null || backSecs !== null || seekStart) {
+    const timestampSecs = parseTimestampCommand(seekSaid);
+    if (aheadSecs !== null || backSecs !== null || seekStart || timestampSecs !== null) {
       const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : { title: 'current' };
       if (!track) {
         return { handled: true, actionName: 'seek_track', speechReply: 'Nothing playing right now, sir.', status: 'failure', verified: false };
       }
       // The hub answers false when nothing is loaded or the jump would pass the end; say so, never claim it moved.
       const couldNot = { handled: true, actionName: 'seek_track', speechReply: "I couldn't move in this track: nothing is loaded, or that is past the end, sir.", status: 'failure' as const, verified: false };
-      if (seekStart) {
+      if (timestampSecs !== null) {
+        if (this.context.seekTo) {
+          if (this.context.seekTo(timestampSecs) === false) return couldNot;
+          return { handled: true, actionName: 'seek_track', speechReply: `Jumping to ${formatTimestamp(timestampSecs)}, sir.`, status: 'success', verified: true };
+        }
+      } else if (seekStart) {
         if (this.context.seekToStart) {
           if (this.context.seekToStart() === false) return couldNot;
           return { handled: true, actionName: 'seek_track', speechReply: 'Starting this song over, sir.', status: 'success', verified: true };

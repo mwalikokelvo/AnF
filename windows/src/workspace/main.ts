@@ -488,6 +488,7 @@ const jarvisActionContext: JarvisActionContext = {
     getCurrentTrack: () => musicHub.getCurrentTrack?.() ?? null,
     seekRelative: seconds => musicHub.seekRelative(seconds),
     seekToStart: () => musicHub.seekToStart(),
+    seekTo: seconds => musicHub.seekTo(seconds),
     getMusicLibrary: () => musicHub.getLibraryTracks?.() ?? [],
     setMusicVolume:change=>musicHub.changeVolume(change),
     getMusicVolume:()=>musicHub.getVolume(),
