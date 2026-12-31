@@ -180,13 +180,12 @@ fn receipt_path(dir: &Path, file: &str) -> PathBuf {
 }
 
 fn write_receipt(dir: &Path, id: &str, file: &str, size: u64, sha256: &str) -> Result<(), String> {
+    let t = crate::platform::local_time();
+    let verified_at = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second);
     let receipt = serde_json::json!({
         "packId": id, "file": file, "sizeBytes": size, "sha256": sha256,
         "publisherSha256": sha256,
-        "verifiedAt": {
-            let t = crate::platform::local_time();
-            format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second)
-        },
+        "verifiedAt": verified_at,
     });
     std::fs::write(receipt_path(dir, file), receipt.to_string() + "\n")
         .map_err(|e| format!("Download verified, but the receipt could not be written: {e}"))
@@ -276,7 +275,11 @@ pub fn offline_library_download_cancel(id: String, downloads: State<'_, PackDown
     }
 }
 
+// Tauri command: each argument is a named field of the frontend
+// invoke payload (plus injected AppHandle/State), so the signature
+// is the IPC contract and cannot be grouped without changing it.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn offline_library_download(
     id: String, file: String, url: String, size: u64, sha256: String,
     folder_path: String, app: AppHandle, downloads: State<'_, PackDownloads>,
@@ -295,7 +298,8 @@ pub async fn offline_library_download(
     let send = |phase: &'static str, done: u64, error: Option<String>, sha: Option<String>| {
         let _ = app.emit(EVENT, PackProgress { id: id.clone(), phase, done, total: size, error, sha256: sha });
     };
-    let result = download_pack(&id, &file, &first, size, &sha256, &dir, &cancel, &send).await;
+    let pack = Pack { id: &id, file: &file, size, sha256: &sha256, dir: &dir };
+    let result = download_pack(&pack, &first, &cancel, &send).await;
     match result {
         Ok(digest) => { send("ready", size, None, Some(digest.clone())); Ok(digest) }
         Err(e) if e == CANCELLED => { send("cancelled", 0, None, None); Err(e) }
@@ -303,11 +307,20 @@ pub async fn offline_library_download(
     }
 }
 
+/// One catalogue pack being downloaded into a chosen folder.
+struct Pack<'a> {
+    id: &'a str,
+    file: &'a str,
+    size: u64,
+    sha256: &'a str,
+    dir: &'a Path,
+}
+
 async fn download_pack(
-    id: &str, file: &str, first: &Url, size: u64, sha256: &str, dir: &Path,
-    cancel: &Arc<AtomicBool>,
-    send: &dyn Fn(&'static str, u64, Option<String>, Option<String>),
+    pack: &Pack<'_>, first: &Url, cancel: &Arc<AtomicBool>,
+    send: &(dyn Fn(&'static str, u64, Option<String>, Option<String>) + Send + Sync),
 ) -> Result<String, String> {
+    let (id, file, size, sha256, dir) = (pack.id, pack.file, pack.size, pack.sha256, pack.dir);
     let final_path = dir.join(file);
     let part_path = dir.join(format!("{file}.part"));
     // Already there at full size: re-verify instead of re-downloading.
@@ -345,7 +358,7 @@ async fn download_pack(
         };
         if offset == size {
             send("verifying", size, None, None);
-            return finish(id, file, size, sha256, dir, &part_path, &final_path, cancel).await;
+            return finish(pack, &part_path, &final_path, cancel).await;
         }
         send("downloading", offset, None, None);
         let (mut response, start) = match open_stream(first, offset, size).await {
@@ -397,16 +410,16 @@ async fn download_pack(
             return Err("The download ended early. Tap Resume to continue.".into());
         }
         send("verifying", written, None, None);
-        return finish(id, file, size, sha256, dir, &part_path, &final_path, cancel).await;
+        return finish(pack, &part_path, &final_path, cancel).await;
     }
 }
 
 fn file_size_over_fat32(size: u64) -> bool { size > 4_294_967_295 }
 
 async fn finish(
-    id: &str, file: &str, size: u64, sha256: &str, dir: &Path,
-    part_path: &Path, final_path: &Path, cancel: &Arc<AtomicBool>,
+    pack: &Pack<'_>, part_path: &Path, final_path: &Path, cancel: &Arc<AtomicBool>,
 ) -> Result<String, String> {
+    let (id, file, size, sha256, dir) = (pack.id, pack.file, pack.size, pack.sha256, pack.dir);
     let path = part_path.to_path_buf();
     let flag = cancel.clone();
     let digest = tokio::task::spawn_blocking(move || sha256_file(&path, &flag))

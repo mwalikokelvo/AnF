@@ -51,7 +51,7 @@ export function createFreeLearningPanel() {
     const btn = h('button', {type: 'button', text: label, onclick: async () => {
       btn.disabled = true; status.textContent = 'Downloading in AnF…';
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, {signal: AbortSignal.timeout(180000)});
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
         const total = Number(res.headers.get('content-length')) || 0;
         const reader = res.body.getReader(); const chunks: Uint8Array[] = [];
@@ -215,7 +215,7 @@ export function createFreeLearningPanel() {
     paperOut.replaceChildren(h('p', {class: 'hint',
       text: 'Asking Semantic Scholar (public API, no key)\u2026'}));
     try {
-      const res = await fetch(semanticScholarUrl(q));
+      const res = await fetch(semanticScholarUrl(q), {signal: AbortSignal.timeout(30000)});
       if (res.status === 429) {
         paperOut.replaceChildren(h('p', {class: 'hint', text:
           'Rate-limited (429): the shared keyless pool is busy. Nothing is broken — wait a little and tap Search again.'}));

@@ -32,7 +32,7 @@ public final class UpdateDownloaderCheck {
     require(!UpdateDownloader.validRequest(good, 0, digest), "zero size refused");
     require(!UpdateDownloader.validRequest(good, UpdateDownloader.MAX_APK_BYTES + 1, digest), "oversize refused");
     require(!UpdateDownloader.validRequest(good, 100, "xyz"), "bad digest refused");
-    require(!UpdateDownloader.validRequest(good, 100, digest.toUpperCase()), "uppercase digest refused");
+    require(!UpdateDownloader.validRequest(good, 100, "A".repeat(64)), "uppercase digest refused");
     // Redirect hosts: GitHub only.
     require(UpdateDownloader.hostAllowed(URI.create("https://github.com/x").toURL()), "github ok");
     require(UpdateDownloader.hostAllowed(URI.create("https://objects.githubusercontent.com/x").toURL()), "asset host ok");

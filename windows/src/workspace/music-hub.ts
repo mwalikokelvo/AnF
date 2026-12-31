@@ -283,6 +283,12 @@ export async function isPlayableDirectStream(url: string, fetchImpl: typeof fetc
  }
 }
 
+const ANDROID_VIDEO_UNAVAILABLE='Video embeds are unavailable in AnF on Android. Choose a supported audio or phone-library track.';
+function isAndroidHub(){return typeof window!=='undefined'&&!!(window as unknown as {AnFAndroid?:unknown}).AnFAndroid;}
+function androidVideoUnavailable(track:{id?:string;streamUrl?:string;format?:string;source?:string}){
+ return isAndroidHub()&&(track.format==='youtube-embed'||!!youTubeVideoIdOf(track)||isExtractedYouTubeUrl(track.streamUrl)||isYouTubeEmbedUrl(track.streamUrl)||!!track.streamUrl?.includes('youtube-nocookie.com/embed')||!!track.streamUrl?.includes('youtube.com/embed'));
+}
+
 export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Promise<void>;notify:(text:string)=>void;beforePlay:()=>void|Promise<void>}){
  const library=audioLibrary(),audio=new Audio();audio.preload='metadata';
  audio.crossOrigin='anonymous';
@@ -562,7 +568,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    const latest=(await library.playlists()).find(item=>item.id===p.id);
    if(!latest){dialog.close();report('This playlist no longer exists.');return;}
    const selected=latest.order.map(id=>tracks.find(t=>t.id===id)).filter((t):t is AudioTrack=>!!t);
-   dialog.replaceChildren(h('h3',{text:latest.name}),...selected.map(t=>h('div',{class:'music-recent-row'},button(t.title,()=>playTrack(t,selected)),button('Remove '+t.title+' from playlist',async()=>{const fresh=(await library.playlists()).find(item=>item.id===p.id);if(!fresh)return;await library.savePlaylist({...fresh,order:fresh.order.filter(id=>id!==t.id)});await paintPlaylist();await refresh();}))),...(!selected.length?[h('p',{text:'This playlist is empty.'})]:[]),h('div',{class:'row',style:'gap:8px;margin-top:12px'},button('Export M3U',()=>exportM3u(latest)),button('Export JSON',()=>exportPlaylist(latest)),button('Close playlist',()=>dialog.close())));
+   dialog.replaceChildren(h('h3',{text:latest.name}),...selected.map(t=>h('div',{class:'music-recent-row'},button(t.title,async()=>{await playTrack(t,selected);}),button('Remove '+t.title+' from playlist',async()=>{const fresh=(await library.playlists()).find(item=>item.id===p.id);if(!fresh)return;await library.savePlaylist({...fresh,order:fresh.order.filter(id=>id!==t.id)});await paintPlaylist();await refresh();}))),...(!selected.length?[h('p',{text:'This playlist is empty.'})]:[]),h('div',{class:'row',style:'gap:8px;margin-top:12px'},button('Export M3U',()=>exportM3u(latest)),button('Export JSON',()=>exportPlaylist(latest)),button('Close playlist',()=>dialog.close())));
   }
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();void paintPlaylist().catch(error=>{dialog.close();report(String(error));});
  }
@@ -1045,7 +1051,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
       pause();
       glyph.style.opacity = '1';
      } else {
-      await playTrack(trk, tracks);
+      if(await playTrack(trk, tracks)===false)return;
       glyph.style.opacity = '0';
      }
     }
@@ -1480,7 +1486,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   if(!current)return undefined;
   const id=nextTrack(queue,current.id,prefs.repeat,automatic);
   const hiddenNow=loadHiddenSongs(localStorage);
-  return id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>isClipOnlyTrack(tracks.find(x=>x.id===candidate)??{})||isHidden(hiddenNow,candidate,Date.now()),1):undefined;
+  return id?skipTrackIds(queue,id,prefs.repeat,automatic,candidate=>{const t=tracks.find(x=>x.id===candidate);return isClipOnlyTrack(t??{})||androidVideoUnavailable(t??{})||isHidden(hiddenNow,candidate,Date.now());},1):undefined;
  }
 
  /** Resolve the next track and warm it in the standby element while the current track still plays. Stale results are dropped after the await: the epoch check catches a track change (select() bumps it), and the nextPlayableId(true) re-check catches any other change to what plays next. */
@@ -1497,6 +1503,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   const token=prefetchGuard.capture();
   try{
    const resolved=await ensurePlayable(track,false);
+   if(androidVideoUnavailable(resolved))return;
    if(prefetchGuard.isStale(token)||!current||nextPlayableId(true)!==id)return;
    if(!resolved.streamUrl)return;
    const safe=safeHttpsUrl(resolved.streamUrl)||'';
@@ -1559,6 +1566,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   }catch{/* SponsorBlock is best effort: no segments, no skipping, playback continues. */}
  }
  async function select(track:AudioTrack,play=true,position?:number){
+  if(androidVideoUnavailable(track)){report(ANDROID_VIDEO_UNAVAILABLE);return false;}
   if(isExtractedYouTubeUrl(track.streamUrl)){const ytId=youTubeVideoIdOf({id:track.id,streamUrl:track.streamUrl});if(!ytId){report('That extracted YouTube link cannot play. Paste the YouTube link instead.');return;}track={...track,blob:new Blob(),streamUrl:youTubeEmbedUrl(ytId),format:'youtube-embed'};}
   // A direct track change silences an armed crossfade up front: ensurePlayable() below can take a while, and the standby element must not keep playing the wrong track meanwhile. The crossfade handoff clears crossfadeArmed before calling select(), so this never cuts the handoff off (and never clears its fade-in skip).
   abortCrossfade();
@@ -1570,6 +1578,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   clearPrefetch();
   track=await ensurePlayable(track);
   if(prefetchGuard.isStale(token)){skipNextFadeIn=false;return;}
+  if(androidVideoUnavailable(track)){report(ANDROID_VIDEO_UNAVAILABLE);skipNextFadeIn=false;return false;}
   // A catalogue clip URL must never reach the element, by any path (an old
   // library row, an imported M3U): iTunes serves nothing but the 30 s preview
   // from this host, so there is no full song to fall back to here.
@@ -1722,6 +1731,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   renderQueue();
   if(play&&!prefetchGuard.isStale(token))await resume();else skipNextFadeIn=false;
   maybePrefetchNext();
+  if(isAndroidHub())return !prefetchGuard.isStale(token);
  }
 
  async function step(direction:number,automatic=false){
@@ -1734,7 +1744,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    if(decision.action==='repeat'){sessionHeard=0;sessionMedia=0;sessionCounted=false;audio.currentTime=0;await resume();report('Repeating track ('+repeatRemaining+' repeat'+(repeatRemaining===1?'':'s')+' left).');return;}
   }
   if(direction<0&&audio.currentTime>3){audio.currentTime=0;paint();save();return;}
-  const hiddenStep=loadHiddenSongs(localStorage);const isClipSkipped=(candidate:string)=>isClipOnlyTrack(tracks.find(x=>x.id===candidate)??{})||isHidden(hiddenStep,candidate,Date.now());
+  const hiddenStep=loadHiddenSongs(localStorage);const isClipSkipped=(candidate:string)=>{const t=tracks.find(x=>x.id===candidate);return isClipOnlyTrack(t??{})||androidVideoUnavailable(t??{})||isHidden(hiddenStep,candidate,Date.now());};
   // A clip-only track in the queue used to stall autoplay: select() refuses it and step() never advanced past it. Skip clips to the next full track instead.
   const id=direction>0
    ?nextPlayableId(automatic)
@@ -1759,22 +1769,25 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
        try{
         const q=seed.artist||seed.genre||seed.title||'trending';
         const audiusItems=await searchAudius(q,6);
-        for(const item of audiusItems.filter(m=>('audius:'+m.id)!==seed.id).slice(0,3)){
+        for(const item of audiusItems.filter(m=>('audius:'+m.id)!==seed.id&&!androidVideoUnavailable(m)).slice(0,3)){
          nextSeeds.push(toAudiusTrack(item));
         }
        }catch{}
       }
       if(!nextSeeds.length){
-       nextSeeds=tracks.filter(t=>t.id!==seed.id&&(
+       nextSeeds=tracks.filter(t=>t.id!==seed.id&&!androidVideoUnavailable(t)&&(
         (seed.artist&&t.artist&&t.artist.toLowerCase()===seed.artist.toLowerCase())||
         (seed.genre&&t.genre&&t.genre.toLowerCase()===seed.genre.toLowerCase())
        )).slice(0,3);
       }
       if(!nextSeeds.length&&tracks.length>1){
-       const randIds=shuffled(tracks.filter(t=>t.id!==seed.id).map(t=>t.id)).slice(0,3);
+       const randIds=shuffled(tracks.filter(t=>t.id!==seed.id&&!androidVideoUnavailable(t)).map(t=>t.id)).slice(0,3);
        nextSeeds=randIds.map(id=>tracks.find(t=>t.id===id)!).filter(Boolean);
       }
-      if(nextSeeds.length){
+      // Android's final resolution can reveal a video-only source even when
+      // its catalogue metadata was incomplete. Do not queue or announce it
+      // until select has accepted it. Retain the original desktop order.
+      if(nextSeeds.length&&(!isAndroidHub()||await select(nextSeeds[0],true)===true&&current?.id===nextSeeds[0].id)){
        for(const st of nextSeeds){
         if(!tracks.some(t=>t.id===st.id))tracks.push(st);
        }
@@ -1782,7 +1795,8 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
        save();
        renderQueue();
        report('Auto-playing similar music: '+nextSeeds[0].title);
-       await select(nextSeeds[0],true);
+       if(!isAndroidHub())await select(nextSeeds[0],true);
+       else maybePrefetchNext();
        return;
       }
       sample();
@@ -1892,10 +1906,17 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   });
  }
 
- function playTrack(t:AudioTrack,list:AudioTrack[]=visible()){
+ async function playTrack(t:AudioTrack,list:AudioTrack[]=visible()){
+  if(androidVideoUnavailable(t)){report(ANDROID_VIDEO_UNAVAILABLE);return false;}
+  // On Android the resolver can discover an unsupported video late. Keep
+  // the old queue until this exact selection succeeds; a stale result
+  // must not overwrite a newer selection's queue.
+  if(isAndroidHub()&&(await select(t)!==true||current?.id!==t.id))return false;
   prefs.originalQueue=list.map((item:AudioTrack)=>item.id);
   queue=prefs.shuffle?[t.id,...shuffled(prefs.originalQueue.filter((id:string)=>id!==t.id))]:[...prefs.originalQueue];
-  return select(t);
+  if(!isAndroidHub())return select(t);
+  save();renderQueue();maybePrefetchNext();
+  return true;
  }
 
  function markPlaying(){for(const el of root.querySelectorAll<HTMLElement>('.music-card'))el.classList.toggle('music-card-playing',el.dataset.id===current?.id);}
@@ -1928,6 +1949,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  async function resolveStreamingTrack(item:StreamTrackMetadata):Promise<AudioTrack>{
   const ytId=youTubeVideoIdOf(item);
   if(ytId){
+   if(isAndroidHub())throw Error(ANDROID_VIDEO_UNAVAILABLE);
    const track:AudioTrack={id:'stream:yt:'+ytId,title:item.title,artist:item.artist,name:item.title,album:item.album||'YouTube',kind:'music',blob:new Blob(),streamUrl:youTubeEmbedUrl(ytId),coverUrl:item.coverUrl||item.artworkUrl||`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,duration:item.duration,format:'youtube-embed',created:Date.now()};
    streamService.registerMetadata(youTubeTrackMetadata(track));
    const at=tracks.findIndex(t=>t.id===track.id); if(at>=0)tracks[at]=track; else tracks.push(track);
@@ -1958,6 +1980,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
 
  async function startRadio(seed:AudioTrack){
+  if(androidVideoUnavailable(seed)){report(ANDROID_VIDEO_UNAVAILABLE);return;}
   report('Starting Radio based on '+seed.title+'...');
   let radioTracks:AudioTrack[]=[seed];
   if(onlineLookupsEnabled()){
@@ -1992,14 +2015,14 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
   await select(seed,true);
  }
 
- function playAlbum(t:AudioTrack){if(!t.album)return;const albumTracks=tracks.filter(x=>x.album===t.album&&x.artist===t.artist).sort((a,b)=>(a.trackNo||0)-(b.trackNo||0));if(!albumTracks.length)return;if(isClipOnlyTrack(albumTracks[0])){report('"'+albumTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=albumTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(albumTracks[0]);report('Playing album '+t.album+'.');}
- function playArtist(t:AudioTrack){if(!t.artist)return;const artistTracks=tracks.filter(x=>x.artist===t.artist).sort((a,b)=>(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!artistTracks.length)return;if(isClipOnlyTrack(artistTracks[0])){report('"'+artistTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=artistTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(artistTracks[0]);report('Playing artist '+t.artist+'.');}
- function playGenre(t:AudioTrack){if(!t.genre)return;const genreTracks=tracks.filter(x=>x.genre===t.genre).sort((a,b)=>(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!genreTracks.length)return;if(isClipOnlyTrack(genreTracks[0])){report('"'+genreTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=genreTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(genreTracks[0]);report('Playing genre '+t.genre+'.');}
- function playYear(t:AudioTrack){if(!t.year)return;const yearTracks=tracks.filter(x=>x.year===t.year).sort((a,b)=>(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!yearTracks.length)return;if(isClipOnlyTrack(yearTracks[0])){report('"'+yearTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=yearTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(yearTracks[0]);report('Playing year '+t.year+'.');}
- function playDecade(t:AudioTrack){if(!t.year)return;const decade=Math.floor(t.year/10)*10;const decadeTracks=tracks.filter(x=>x.year&&Math.floor(x.year/10)*10===decade).sort((a,b)=>(a.year||0)-(b.year||0)||(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!decadeTracks.length)return;if(isClipOnlyTrack(decadeTracks[0])){report('"'+decadeTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=decadeTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(decadeTracks[0]);report('Playing '+decade+'s.');}
+ function playAlbum(t:AudioTrack){if(!t.album)return;const albumTracks=tracks.filter(x=>x.album===t.album&&x.artist===t.artist).sort((a,b)=>(a.trackNo||0)-(b.trackNo||0));if(!albumTracks.length)return;if(androidVideoUnavailable(albumTracks[0])){report(ANDROID_VIDEO_UNAVAILABLE);return;}if(isClipOnlyTrack(albumTracks[0])){report('"'+albumTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=albumTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(albumTracks[0]);report('Playing album '+t.album+'.');}
+ function playArtist(t:AudioTrack){if(!t.artist)return;const artistTracks=tracks.filter(x=>x.artist===t.artist).sort((a,b)=>(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!artistTracks.length)return;if(androidVideoUnavailable(artistTracks[0])){report(ANDROID_VIDEO_UNAVAILABLE);return;}if(isClipOnlyTrack(artistTracks[0])){report('"'+artistTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=artistTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(artistTracks[0]);report('Playing artist '+t.artist+'.');}
+ function playGenre(t:AudioTrack){if(!t.genre)return;const genreTracks=tracks.filter(x=>x.genre===t.genre).sort((a,b)=>(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!genreTracks.length)return;if(androidVideoUnavailable(genreTracks[0])){report(ANDROID_VIDEO_UNAVAILABLE);return;}if(isClipOnlyTrack(genreTracks[0])){report('"'+genreTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=genreTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(genreTracks[0]);report('Playing genre '+t.genre+'.');}
+ function playYear(t:AudioTrack){if(!t.year)return;const yearTracks=tracks.filter(x=>x.year===t.year).sort((a,b)=>(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!yearTracks.length)return;if(androidVideoUnavailable(yearTracks[0])){report(ANDROID_VIDEO_UNAVAILABLE);return;}if(isClipOnlyTrack(yearTracks[0])){report('"'+yearTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=yearTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(yearTracks[0]);report('Playing year '+t.year+'.');}
+ function playDecade(t:AudioTrack){if(!t.year)return;const decade=Math.floor(t.year/10)*10;const decadeTracks=tracks.filter(x=>x.year&&Math.floor(x.year/10)*10===decade).sort((a,b)=>(a.year||0)-(b.year||0)||(a.artist||'').localeCompare(b.artist||'')||(a.album||'').localeCompare(b.album||'')||(a.trackNo||0)-(b.trackNo||0));if(!decadeTracks.length)return;if(androidVideoUnavailable(decadeTracks[0])){report(ANDROID_VIDEO_UNAVAILABLE);return;}if(isClipOnlyTrack(decadeTracks[0])){report('"'+decadeTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}prefs.originalQueue=decadeTracks.map(x=>x.id);queue=prefs.shuffle?shuffled(prefs.originalQueue):[...prefs.originalQueue];void select(decadeTracks[0]);report('Playing '+decade+'s.');}
 
  function card(t:AudioTrack,list:AudioTrack[]){
-  const play=button('Play '+t.title,()=>playTrack(t,list));
+  const play=button('Play '+t.title,async()=>{await playTrack(t,list);});
   play.className='music-card-play';
   const trackLabel=t.trackNo?(t.trackOf?t.trackNo+'/'+t.trackOf:'#'+t.trackNo):''; const discLabel=t.discNo?(t.discOf?t.discNo+'/'+t.discOf:'Disc '+t.discNo):'';
   const badge=trackBadge(t); const sizeLabel=t.blob?.size?(' · '+formatSize(t.blob.size)):''; const bpmLabel=t.bpm?(' · '+Math.round(t.bpm)+' BPM'):''; const chaptersLabel=t.chapters?.length?(' · '+t.chapters.length+' ch'):''; const lyricsLabel=t.lyrics?' · Lyrics':''; const coverLabel=t.cover?' · Cover':''; const bitrateLabel=t.bitrate?(' · '+Math.round(t.bitrate/1000)+' kbps'):''; const sampleRateLabel=t.sampleRate?(' · '+Math.round(t.sampleRate/1000)+' kHz'):''; const channelsLabel=t.channels?(t.channels===1?' · Mono':t.channels===2?' · Stereo':' · '+t.channels+' ch'):''; const bitDepthLabel=t.bitDepth?(' · '+t.bitDepth+'-bit'):''; const composerLabel=t.composer&&t.composer!==t.artist?(' · '+t.composer):''; const albumArtistLabel=t.albumArtist&&t.albumArtist!==t.artist?(' · '+t.albumArtist):''; const meta=(t.artist||'Unknown artist')+(t.album?' · '+t.album:'')+(trackLabel?' · '+trackLabel:'')+(discLabel?' · '+discLabel:'')+(t.year?' · '+t.year:'')+(t.genre?' · '+t.genre:'')+(formatBadge(t)?' · '+formatBadge(t):'')+(badge.label?' · '+badge.label:'')+(t.duration?' · '+durationText(t.duration):'')+sizeLabel+bpmLabel+chaptersLabel+lyricsLabel+coverLabel+bitrateLabel+sampleRateLabel+channelsLabel+bitDepthLabel+composerLabel+albumArtistLabel;
@@ -2101,7 +2124,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
     const toTop=reorder('⤒','Move to top','Moved to top of queue.',i=>i<=0?null:0),toBottom=reorder('⤓','Move to bottom','Moved to bottom of queue.',i=>i>=queue.length?null:queue.length),afterCur=reorder('↷','Move after current','Moved after current track.',()=>{if(!current)return null;const c=queue.indexOf(current.id);return c<0?null:c+1;}),beforeCur=reorder('↶','Move before current','Moved before current track.',()=>{if(!current)return null;const c=queue.indexOf(current.id);return c<=0?null:c;});
     const remBtn=button('✕',()=>{queue=removeTrack(queue,t.id);if(prefs.originalQueue)prefs.originalQueue=removeTrack(prefs.originalQueue,t.id);save();renderQueue();report('Removed from queue.');});
     remBtn.title='Remove from queue '+t.title;remBtn.setAttribute('aria-label','Remove from queue '+t.title);
-    const mainBtn=button(t.title+(t.id===current?.id?' (playing)':''),()=>select(t));
+    const mainBtn=button(t.title+(t.id===current?.id?' (playing)':''),async()=>{await select(t);});
     mainBtn.style.flex='1';mainBtn.style.textAlign='left';
     row.append(mainBtn,up,down,toTop,toBottom,afterCur,beforeCur,remBtn);return row;
   })));
@@ -2925,6 +2948,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     if(!raw){report('Please paste a stream URL first.');return;}
     const ytDirect=parseYouTubeLaneId(raw), ytList=parseYouTubePlaylistId(raw);
     if(ytDirect||ytList){
+     if(isAndroidHub()){report(ANDROID_VIDEO_UNAVAILABLE);return;}
      if(!onlineLookupsEnabled()){report(ONLINE_LOOKUPS_OFF);return;}
      let title='YouTube',artist='YouTube';
      if(ytDirect){const oe=await fetchYouTubeTitle(ytDirect);if(oe){title=oe.title;artist=oe.artist;}}
@@ -2958,7 +2982,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
        if(!queue.includes(at.id))queue.push(at.id);
       }
       if(isClipOnlyTrack(audioTracks[0])){report('"'+audioTracks[0].title+'" only has a 30-second preview clip, so it was not played.');return;}
-      await select(audioTracks[0],true);
+      if(await select(audioTracks[0],true)===false)return;
       report(`Playing ${batch.title} (${batch.tracks.length} tracks queued)`);
       return;
      }
@@ -2981,7 +3005,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       created:Date.now()
      };
      if(isClipOnlyTrack(track)){report('"'+track.title+'" only has a 30-second preview clip, so it was not played.');return;}
-     await select(track,true);
+     if(await select(track,true)===false)return;
      report('Playing: '+res.track.title);
     }catch(err){
      report(describeStreamError(err));
@@ -3146,6 +3170,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     const itemsToDisplay=streamingResults;
     for(const item of itemsToDisplay){
      const playBtn=button('Stream '+item.title,async()=>{
+      if(androidVideoUnavailable(item)){report(ANDROID_VIDEO_UNAVAILABLE);return;}
       if(youTubeVideoIdOf(item)){const t=await resolveStreamingTrack(item);if(!queue.includes(t.id))queue.push(t.id);await select(t,true);report('Playing in AnF: '+t.title);return;}
       report('Resolving stream for '+item.title+'...');
       const resolved=await streamService.resolveStream(item);
@@ -3240,6 +3265,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    const ytPicks:YouTubePick[]=parsePicks(localStorage.getItem(PICKS_KEY));
    const savePicks=(next:YouTubePick[])=>{localStorage.setItem(PICKS_KEY,JSON.stringify(next));render();};
    const playPick=async(pick:YouTubePick)=>{
+    if(isAndroidHub()){report(ANDROID_VIDEO_UNAVAILABLE);return;}
     const list=ytPicks.map(p=>({id:'stream:yt:'+p.videoId,title:p.title,artist:p.artist,name:p.title,album:'YouTube picks',kind:'music' as const,blob:new Blob(),streamUrl:youTubeEmbedUrl(p.videoId),coverUrl:`https://i.ytimg.com/vi/${p.videoId}/hqdefault.jpg`,format:'youtube-embed',created:p.addedAt}));
     for(const t of list){const at=tracks.findIndex(x=>x.id===t.id);if(at>=0)tracks[at]=t;else tracks.push(t);streamService.registerMetadata(youTubeTrackMetadata(t));}
     queue=list.map(t=>t.id); prefs.originalQueue=[...queue];
@@ -3913,6 +3939,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    const q = (query || '').trim();
    tab = 'streaming';
    streamingServiceTab = 'youtube';
+   if(isAndroidHub()){report(ANDROID_VIDEO_UNAVAILABLE);render();return {ok:false};}
    if (!q) { render(); return { ok: true }; }
    if (!onlineLookupsEnabled()) { report(ONLINE_LOOKUPS_OFF); render(); return { ok: false, reason: 'offline' }; }
    streamingQuery = q;
@@ -3945,8 +3972,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      report(`"${local.title}" only has a 30-second preview clip, so it was not played.`);
      return false;
     }
+    if(androidVideoUnavailable(local)){report(ANDROID_VIDEO_UNAVAILABLE);return false;}
     report(`Playing local track: "${local.title}"`);
-    await select(local, true);
+    if(await select(local,true)===false)return false;
     return true;
    }
    tab = 'streaming';
@@ -3979,11 +4007,12 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
        format: resolved.mimeType || 'audio/mp4',
        created: Date.now()
       };
+      if(androidVideoUnavailable(track)){report(ANDROID_VIDEO_UNAVAILABLE);return false;}
       registerResolvedStream(top, resolved);
       if (!tracks.some(t => t.id === track.id)) tracks.push(track);
       if (!queue.includes(track.id)) queue.unshift(track.id);
       save();
-      await select(track, true);
+      if(await select(track,true)===false)return false;
       return true;
      }
      // No full song could be resolved. A catalogue hit only ever offers the
@@ -4130,7 +4159,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      .filter((t): t is AudioTrack => !!t && !seen.has(t.id) && (seen.add(t.id), true));
    if (!list.length) return { ok: false, count: 0 };
    if (isClipOnlyTrack(list[0])) return { ok: false, count: 0 };
-   await playTrack(list[0], list);
+   if(await playTrack(list[0],list)===false)return {ok:false,count:0};
    return { ok: true, count: list.length };
   },
   /**
@@ -4143,7 +4172,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    const q = query.trim(), needle = q.toLocaleLowerCase();
    if (!q) return [];
    const has = (...parts: (string | undefined)[]) => parts.some((p) => !!p && p.toLocaleLowerCase().includes(needle));
-   const playNow = async (t: AudioTrack) => { queue = [t.id, ...queue.filter((id) => id !== t.id)]; save(); await select(t, true); };
+   const playNow = async (t: AudioTrack) => { if(androidVideoUnavailable(t)){report(ANDROID_VIDEO_UNAVAILABLE);return;} queue = [t.id, ...queue.filter((id) => id !== t.id)]; save(); await select(t, true); };
    const hits: UniversalHit[] = [];
    for (const t of tracks) {
     if (hits.length >= 60) break;
