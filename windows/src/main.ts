@@ -13,6 +13,7 @@ import { chatIdentity } from "./core/ai";
 import { Island } from "./island/island";
 import { registerHookHandlers } from "./island/hooks";
 import { registerIntegrationHandlers, refreshConfigured } from "./island/integrations";
+import { mountAmbientIsland } from "./notch/ambient-island-ui";
 
 async function main() {
   const root = document.getElementById("root");
@@ -75,6 +76,7 @@ async function main() {
   registerHookHandlers(island);
   registerIntegrationHandlers(island);
 
+  mountAmbientIsland();
   island.launch();
   void Bridge.log("island ready");
 

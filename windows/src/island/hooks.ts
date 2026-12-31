@@ -3,6 +3,7 @@
 // Difference from macOS: no terminal filter. On Windows the hook fires from any
 // terminal (Windows Terminal, VS Code, PowerShell…) and all of them are handled.
 
+import { publishAmbient } from "../notch/ambient-producer";
 import { Bridge, onEvent } from "../core/bridge";
 import { Sound } from "../core/sound";
 import { State } from "../core/state";
@@ -240,11 +241,13 @@ function handleHook(island: Island, payload: HookPayload) {
         State.updateTask(agentId, "question");
         State.appendStep(agentId, message);
       }
+      if (message) publishAmbient({ kind: "notification", title: projectName, body: message.slice(0, 120) });
       break;
     }
 
     case "Stop":
       State.updateTask(agentId, "finished");
+      publishAmbient({ kind: "notification", title: `${projectName} finished`, body: payload.message?.slice(0, 120) || undefined });
       if (payload.message) State.appendStep(agentId, payload.message.slice(0, 60));
       Sound.play("finish");
       if (focused) surface("finished", true);
