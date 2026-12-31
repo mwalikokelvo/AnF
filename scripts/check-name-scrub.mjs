@@ -13,8 +13,9 @@
  * - the hosted wake-model folder in its download URL;
  * - the pre-rename local-link route spellings, kept as dual-read
  *   aliases so an older phone build keeps working;
- * - the temperature-unit word in unit conversion and in the vendored
- *   scientific-skills references (dictionary use, not a person).
+ * - the temperature-unit word in unit conversion and in vendored
+ *   dictionary/icon-tag word lists (dictionary use, not a person);
+ * - long base64 runs (embedded font data), which are not name traces.
  * Signing identity and git history are untouched.
  * Editing this gate needs independent (non-author) review: CODEOWNERS.
  */
@@ -40,12 +41,18 @@ const EXCEPTIONS = [
   new RegExp(`/v1/${ASSISTANT}/`, "g"),                 // dual-read route aliases
   new RegExp(`${OWNER_FIRST}: 'k'`, "g"),               // temperature unit
 ];
-const ALLOW_PATHS = [".cursor/skills/scientific-agent-skills/"];
+const ALLOW_PATHS = [".cursor/skills/scientific-agent-skills/",
+  ".agents/skills/modern-web-guidance/gen/query-words.json",
+  ".claude/skills/modern-web-guidance/gen/query-words.json",
+  ".cursor/skills/modern-web-guidance/gen/query-words.json",
+  ".cursor/skills/ui-ux-pro-max/ui-ux-pro-max/data/phosphor-icons-upstream.json"];
 const BINARY = /\.(mp3|wav|ogg|png|jpe?g|gif|webp|ico|pdf|zip|gz|xz|woff2?|ttf|otf|eot|wasm|bin|exe|dll|so|dylib|apk|jar|class|pyc|node|onnx|gguf|pt|pth|npy|npz|rten|lock)$/i;
 const SKIP_DIRS = new Set([".git", "node_modules", "target", "dist"]);
 
 export function stripExceptions(text) {
-  let out = text;
+  // Long base64 runs are encoded binary (embedded fonts), not name traces;
+  // editing them would corrupt the asset.
+  let out = text.replace(/[A-Za-z0-9+/=]{200,}/g, "");
   for (const re of EXCEPTIONS) out = out.replace(re, "");
   return out;
 }
