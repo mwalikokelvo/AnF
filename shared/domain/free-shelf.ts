@@ -268,7 +268,8 @@ export interface ShelfBookmark {
 }
 
 export const MAX_BOOKMARKS = 500;
-export const MAX_IMPORT_CHARS = 200_000;
+export const MAX_IMPORT_CHARS = 1_000_000;
+export const MAX_BOOKMARK_URL_CHARS = 1000;
 
 // Only http(s) ever becomes a clickable bookmark; javascript:/data:
 // and friends are rejected on add and on import.
@@ -283,6 +284,8 @@ export function validateBookmarkUrl(url: string): string | null {
     return 'Only http(s) links can be saved.';
   if (u.username || u.password)
     return 'Links with embedded credentials are not saved.';
+  if (url.trim().length > MAX_BOOKMARK_URL_CHARS)
+    return 'That link is too long to save.';
   return null;
 }
 
@@ -301,8 +304,13 @@ export function makeBookmark(
     hostOf(cleanUrl) || cleanUrl;
   let hash = 0;
   for (const ch of cleanUrl) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  // Hash collisions (e.g. .../Aa vs .../BB) must not share an id:
+  // delete-by-id would remove both. Resolve against existing.
+  let id = `bm-${today}-${hash.toString(36)}`;
+  for (let n = 2; existing.some((b) => b.id === id); n++)
+    id = `bm-${today}-${hash.toString(36)}-${n}`;
   return {bookmark: {
-    id: `bm-${today}-${hash.toString(36)}`,
+    id,
     name: cleanName, url: cleanUrl, added: today,
   }};
 }

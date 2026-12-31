@@ -109,3 +109,26 @@ test('bookmark export/import round-trips and re-validates', () => {
   assert.ok(importBookmarks('not json').error);
   assert.ok(importBookmarks('{"nope":1}').error);
 });
+
+test('bookmark ids unique under hash collision (Aa vs BB)', () => {
+  const a = makeBookmark('a', 'https://example.org/Aa', '2026-12-30')
+    .bookmark!;
+  const b = makeBookmark('b', 'https://example.org/BB', '2026-12-30', [a])
+    .bookmark!;
+  assert.notEqual(a.id, b.id);
+});
+
+test('max-size bookmark collection survives export/import reload', () => {
+  const many = [];
+  for (let i = 0; i < 500; i++) {
+    const made = makeBookmark('n'.repeat(120),
+      `https://example.org/${i}/${'x'.repeat(900)}`, '2026-12-30', many);
+    assert.ok(made.bookmark, String(i));
+    many.push(made.bookmark!);
+  }
+  const back = importBookmarks(exportBookmarks(many));
+  assert.equal(back.error, undefined);
+  assert.equal(back.added, 500);
+  assert.ok(makeBookmark('x',
+    'https://example.org/' + 'y'.repeat(1100), '2026-12-30').error);
+});
