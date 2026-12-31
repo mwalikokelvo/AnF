@@ -154,8 +154,8 @@ test('review regressions: cleanup spares names, quotes, URLs, literals', () => {
   assert.ok(text.includes('leverage ratio'), text);
   assert.ok(text.includes('"this is crucial"'), text);
   assert.ok(text.includes('unlock the door'), text);
-  assert.ok(text.split(' ').includes('https://example.com/utilize-robust-tools'),
-    text);
+  const urlToken = 'https://example.com/utilize-robust-tools';
+  assert.equal(text.split(' ').filter((tok) => tok === urlToken).length, 1, text);
   const abbr = applyReplacements('Use tools, e.g. apples and pears, ' +
     'etc. and more in order to eat.');
   assert.ok(!abbr.text.includes('Apples'), abbr.text);
