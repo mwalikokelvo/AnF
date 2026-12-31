@@ -75,6 +75,68 @@ export interface KevoLoopResult {
   results: KevoLoopToolResult[];
   /** Named, never silent: refused tools, repeats, the budget, the failure. */
   unresolved: string[];
+  /** Deterministic trajectory receipt/eval, computed in code on every exit. */
+  receipt: KevoLoopReceipt;
+}
+
+/**
+ * The evaluator the loop was missing (Dec 31, 2026; ReAct/Reflexion/
+ * evaluator-optimizer pattern, original code): a receipt scored in code,
+ * never by the model grading itself. `grounded` is narrow and honest —
+ * every number in the final answer must appear in a tool result (or be a
+ * plain count of rounds/tools/results); an invented number is named in
+ * `ungroundedNumbers`, not silently spoken as fact. It does not prove the
+ * prose is true, only that its numbers came from the tools. Cost is the
+ * real proxy on a local model: model calls + tool-data characters fed back.
+ */
+export interface KevoLoopReceipt {
+  verdict: KevoLoopVerdict;
+  rounds: number;
+  modelCalls: number;
+  toolDataChars: number;
+  answerChars: number;
+  steps: { tool: string; ok: boolean }[];
+  grounded: boolean;
+  ungroundedNumbers: string[];
+  /** 100 = answered, grounded, nothing unresolved; deductions are named above. */
+  score: number;
+}
+
+const numbersIn = (text: string): string[] =>
+  [...text.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => m[0].replace(/,/g, ''));
+
+export function evaluateKevoLoopTrajectory(input: {
+  verdict: KevoLoopVerdict;
+  rounds: number;
+  modelCalls: number;
+  text: string;
+  results: KevoLoopToolResult[];
+  unresolved: string[];
+  toolDataChars: number;
+}): KevoLoopReceipt {
+  const toolNumbers = new Set(input.results.flatMap((r) => numbersIn(r.speechReply)));
+  // Plain counts the answer may legitimately derive from the trajectory.
+  for (const n of [input.rounds, input.modelCalls, input.results.length, input.results.length + 1]) {
+    toolNumbers.add(String(n));
+  }
+  const ungroundedNumbers = [...new Set(numbersIn(input.text))].filter((n) => !toolNumbers.has(n));
+  const grounded = ungroundedNumbers.length === 0;
+  let score = 100;
+  if (input.verdict !== 'answered') score -= 30;
+  if (!grounded) score -= Math.min(40, ungroundedNumbers.length * 20);
+  score -= Math.min(30, input.unresolved.length * 10);
+  if (!input.text.trim()) score = Math.min(score, 10);
+  return {
+    verdict: input.verdict,
+    rounds: input.rounds,
+    modelCalls: input.modelCalls,
+    toolDataChars: input.toolDataChars,
+    answerChars: input.text.length,
+    steps: input.results.map((r) => ({ tool: r.actionName, ok: r.status !== 'failure' && r.handled !== false })),
+    grounded,
+    ungroundedNumbers,
+    score: Math.max(0, score),
+  };
 }
 
 export interface KevoLoopOptions {
@@ -112,10 +174,19 @@ export async function runKevoToolLoop(options: KevoLoopOptions): Promise<KevoLoo
   let pending = options.firstCalls;
 
   const toolText = () => results.map((r) => r.speechReply).filter(Boolean).join(' ').trim();
-  const done = (verdict: KevoLoopVerdict, text = toolText()): KevoLoopResult => ({
-    text, verdict, rounds, modelCalls,
-    toolNames: results.map((r) => r.actionName), results, unresolved,
-  });
+  const done = (verdict: KevoLoopVerdict, text = toolText()): KevoLoopResult => {
+    const receipt = evaluateKevoLoopTrajectory({
+      verdict, rounds, modelCalls, text, results, unresolved,
+      toolDataChars: dataBlocks.reduce((sum, b) => sum + b.length, 0),
+    });
+    if (!receipt.grounded) {
+      unresolved.push(`answer numbers not in any tool result: ${receipt.ungroundedNumbers.join(', ')}`);
+    }
+    return {
+      text, verdict, rounds, modelCalls,
+      toolNames: results.map((r) => r.actionName), results, unresolved, receipt,
+    };
+  };
   const outOfTime = () => now() - started > wallClockMs;
   const toolData = () => {
     const joined = `${KEVO_TOOL_DATA_NOTE}\n\n${dataBlocks.join('\n\n')}`;

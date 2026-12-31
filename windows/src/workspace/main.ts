@@ -724,7 +724,7 @@ const jarvisActionContext: JarvisActionContext = {
                 return reply;
               },
             });
-            trace('verdict',{verdict:loop.verdict,rounds:loop.rounds,model_calls:loop.modelCalls,tools:loop.toolNames,unresolved:loop.unresolved});
+            trace('verdict',{verdict:loop.verdict,rounds:loop.rounds,model_calls:loop.modelCalls,tools:loop.toolNames,unresolved:loop.unresolved,grounded:loop.receipt.grounded,ungrounded_count:loop.receipt.ungroundedNumbers.length,tool_data_chars:loop.receipt.toolDataChars,score:loop.receipt.score});
             if(loop.verdict==='cancelled'||id!==kevoTurn)return {text:'',actionName:'abandoned'};
             const loopText=guardKevoSpeech('ai_conversation',loop.text);
             if(loopText)send(loopText);
