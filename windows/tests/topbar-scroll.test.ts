@@ -110,6 +110,17 @@ test('stale or backwards samples reset the baseline, keeping visibility', () => 
   assert.equal(backwards.visibility, 'hidden');
 });
 
+test('upward movement after a pause still restores the bar', () => {
+  // Independent review finding: showing is distance-based, so a stale
+  // sample must not discard upward distance. Spaced wheel notches up,
+  // each over a second apart, accumulate to the 24px show distance.
+  const oneNotch = feed(hiddenState(), [[248, 5000]]);
+  assert.equal(oneNotch.visibility, 'hidden', '12px up after a pause is banked, not discarded');
+  assert.equal(oneNotch.up, 12);
+  assert.equal(feed(oneNotch, [[236, 9000]]).visibility, 'shown');
+  assert.equal(feed(hiddenState(), [[210, 5000]]).visibility, 'shown', 'one 50px notch up shows');
+});
+
 test('the first sample only sets the baseline', () => {
   const state = nextTopbarScrollState(initialTopbarScrollState(), { top: 500, time: 0 });
   assert.equal(state.visibility, 'shown');
@@ -141,6 +152,8 @@ test('binder: focus, view switch and Music layout all force the bar back', () =>
   assert.match(source, /music-view/);
   assert.match(source, /data-state="alert"/);
   assert.match(source, /aria-controls/);
+  assert.match(source, /host\.addEventListener\('scroll'/);
+  assert.match(source, /topbar-host-scroll/);
   assert.match(source, /header\.inert = hidden/);
   assert.match(source, /aria-expanded/);
   assert.match(source, /\{ passive: true \}/);
@@ -155,6 +168,7 @@ test('css: hidden bar leaves the layout, handle keeps a 48px hit area', () => {
   assert.match(css, /\.topbar-grab\{[^}]*cursor:grab/);
   assert.match(css, /\.topbar-grab\{[^}]*touch-action:none/);
   assert.match(css, /\.topbar-grab\{[^}]*position:fixed/);
+  assert.match(css, /topbar-host-scroll\.topbar-hidden \.workspace-header\.anf-topbar\{margin-bottom:0\}/);
   assert.doesNotMatch(css, /\.workspace-content\{position:relative\}/,
     'host must not become a positioned ancestor for panel descendants');
 });
