@@ -1,18 +1,5 @@
 {
-  "journey": "Open the dashboard Free Shelf (796 legit free resources after PR #664 adds 50): search a newly added entry (desktop Obsidian, mobile Syncthing), see honest verify-on-site/check labels and open-official-site (leaves app) links",
-  "artifacts": [
-    {
-      "path": "proof-pack/anf-free-shelf-desktop.png",
-      "kind": "screenshot"
-    },
-    {
-      "path": "proof-pack/anf-free-shelf-mobile.png",
-      "kind": "screenshot"
-    },
-    {
-      "path": "proof-pack/free-shelf-test-output.txt",
-      "kind": "test-output"
-    }
-  ],
-  "note": "Screenshots are harness-labelled: real windows/src/workspace/free-shelf-panel.ts + shipped shared/domain/free-shelf.ts catalogue bundled with esbuild and rendered in headless Chromium (1280px desktop searching Obsidian: 2 of 796; 390px mobile searching Syncthing: 1 of 796), not the installed app. Test output is the authored domain test run locally on this head (14/14) plus tsc --noEmit clean; CI runs the full suite. Device UNVERIFIED."
+  "journey": "Keep kitchen timers scoped to the loaded recipe and current step",
+  "waiver": "Dec 28 change refreshed onto current main Dec 31 in the fixer lane via GitHub API only (local checkout flagged, no device/browser available in this lane), so no honest screenshot or device artifact can be produced here. Exact-head CI gates run the core-journey unit tests; visual/device proof remains UNVERIFIED and must be added as a real proof pack before this change is treated as device-proven.",
+  "note": "Surface files: windows/src/workspace/kitchen-panel.ts, windows/src/workspace/kitchen-runner.ts. Device UNVERIFIED."
 }
