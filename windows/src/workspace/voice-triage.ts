@@ -140,7 +140,7 @@ export function draftReply(
   if (!clean) throw new Error('Dictate an intent first, e.g. "tell them two days".');
   const first = message.fromName.split(/\s+/)[0] || 'there';
   let core: string;
-  const duration = clean.match(DURATION);
+  const duration = affirmedDuration(clean);
   if (/^(tell them|ask for|i need|give me)\b/i.test(clean) && duration) {
     core = `Thank you for your message. Could I have ${duration[0].toLowerCase()}? I will follow up as soon as I can.`;
   } else if (/^(yes|confirm|agree|sounds good)\b/i.test(clean)) {
@@ -170,6 +170,19 @@ export function draftReply(
     school,
     readback,
   };
+}
+
+/** First duration the owner affirmed — "not two days, three days" asks
+ * for three; "don't ask for two days" asks for nothing. A negated
+ * duration must never become the request. */
+function affirmedDuration(clean: string): RegExpMatchArray | null {
+  for (const m of clean.matchAll(new RegExp(DURATION, 'gi'))) {
+    const before = clean.slice(Math.max(0, (m.index ?? 0) - 24), m.index ?? 0);
+    if (/\b(not|no|never|don'?t|do not|instead of|rather than)\s+(\w+\s+){0,2}$/i.test(before))
+      continue;
+    return m;
+  }
+  return null;
 }
 
 function stripLead(s: string): string {

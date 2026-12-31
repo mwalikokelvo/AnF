@@ -144,3 +144,23 @@ test('copy still works after school draft-only confirm', async () => {
   assert.equal((await s.hear('send it')).kind, 'waiting');
   assert.equal(s.receipts.length, 1);
 });
+
+test('negated duration never becomes the request', () => {
+  const msg = syntheticInbox(NOW)[0];
+  assert.match(draftReply(msg, 'tell them not two days, three days').body,
+    /Could I have three days\?/);
+  const declined = draftReply(msg, "tell them don't ask for two days");
+  assert.ok(!/Could I have two days/.test(declined.body),
+    'negated two days must not be requested');
+  assert.match(draftReply(msg, 'tell them two days').body,
+    /Could I have two days\?/);
+});
+
+test('mic is local-only guarded in the panel source', async () => {
+  const {readFileSync} = await import('node:fs');
+  const panel = readFileSync(
+    new URL('../src/workspace/voice-triage-panel.ts', import.meta.url), 'utf8');
+  assert.match(panel, /processLocally = true/);
+  assert.match(panel, /no cloud fallback/);
+  assert.match(panel, /would send mic audio to a cloud service, so AnF will not listen/);
+});

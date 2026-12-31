@@ -83,7 +83,13 @@ export function createVoiceTriagePanel() {
 
   const micBtn = h('button', {type: 'button', text: '🎙 Speak confirm',
     style: 'min-height:48px;min-width:48px'});
-  micBtn.addEventListener('click', () => {
+  micBtn.addEventListener('click', () => { void listenLocally(); });
+
+  // Local-only mic guard: browser SpeechRecognition normally streams audio
+  // to a cloud service. AnF only listens when on-device recognition is
+  // provably available (processLocally); otherwise it refuses honestly and
+  // the typed phrase remains the route. Audio never leaves the device.
+  async function listenLocally() {
     const Ctor = (globalThis as Record<string, unknown>).SpeechRecognition
       ?? (globalThis as Record<string, unknown>).webkitSpeechRecognition;
     if (typeof Ctor !== 'function') {
@@ -91,20 +97,39 @@ export function createVoiceTriagePanel() {
         'Speech recognition is not available here — type the phrase instead. Ears UNVERIFIED on device.';
       return;
     }
-    const rec = new (Ctor as new () => {
-      lang: string;
+    type Rec = {
+      lang: string; processLocally?: boolean;
       onresult: ((e: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
       onerror: (() => void) | null;
       start(): void;
-    })();
+    };
+    const rec = new (Ctor as new () => Rec)();
+    if (!('processLocally' in rec)) {
+      status.textContent =
+        'This browser would send mic audio to a cloud service, so AnF will not listen here. Type the phrase instead.';
+      return;
+    }
+    rec.processLocally = true;
+    const available = (Ctor as {available?: (o: object) => Promise<string>}).available;
+    if (typeof available === 'function') {
+      let state = 'unavailable';
+      try {
+        state = await available({langs: ['en-US'], processLocally: true});
+      } catch { state = 'unavailable'; }
+      if (state !== 'available') {
+        status.textContent =
+          `On-device speech recognition is ${state} here, so AnF will not listen (no cloud fallback). Type the phrase instead.`;
+        return;
+      }
+    }
     rec.lang = 'en-US';
     rec.onresult = (e) => { void hear(e.results[0][0].transcript); };
     rec.onerror = () => {
       status.textContent = 'Could not hear that — type the phrase instead.';
     };
     rec.start();
-    status.textContent = 'Listening… say "send it" or "cancel".';
-  });
+    status.textContent = 'Listening on-device… say "send it" or "cancel".';
+  }
 
   const copyBtn = h('button', {type: 'button', text: 'Copy draft',
     style: 'min-height:48px;min-width:48px'});
