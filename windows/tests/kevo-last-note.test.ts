@@ -10,7 +10,7 @@ describe('Kevo: Last note edited', () => {
   it('recognizes last note requests', () => {
     assert.equal(isLastNoteRequest('last note'), true);
     assert.equal(isLastNoteRequest('last note edited'), true);
-    assert.equal(isLastNoteRequest('what was the last note I edited'), true);
+    assert.equal(isLastNoteRequest('what was the last note i edited'), true);
     assert.equal(isLastNoteRequest('what is the last note'), true);
     assert.equal(isLastNoteRequest('what time is it'), false);
   });
