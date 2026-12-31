@@ -3018,16 +3018,15 @@ export class JarvisVoiceAgent {
       }
       if (noteContent && (this.context.saveQuickNote || this.context.dryRun)) {
         try {
-          if (!this.context.dryRun) {
-            await this.context.saveQuickNote!(noteContent);
-          }
+          if (this.context.dryRun) return { handled: true, actionName: 'take_note', speechReply: 'I would save that note; nothing was written in this test.', status: 'unverified', verified: false };
+          await this.context.saveQuickNote!(noteContent);
           return {
             handled: true,
             actionName: 'take_note',
-            speechReply: `Note captured: ${noteContent.slice(0, 40)}...`,
+            speechReply: 'Note save acknowledged; stored text has not been independently verified.',
             status: 'success',
-            verified: true,
-            verificationDetails: `Saved note (${noteContent.length} chars)`,
+            verified: false,
+            verificationDetails: 'Write acknowledged without a stored-text readback.',
           };
         } catch (err: any) {
           const errMsg = err?.message || String(err);
