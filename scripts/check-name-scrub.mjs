@@ -36,7 +36,7 @@ const BANNED = new RegExp(WORDS.join("|"), "i");
 
 const EXCEPTIONS = [
   new RegExp(SURNAME + ASSISTANT_ALT, "gi"),            // account username
-  new RegExp(`['"`]${ASSISTANT}room(-relay)?['"`]`, "g"), // quoted sync namespace / relay key only
+  new RegExp(`['"\`]${ASSISTANT}room(-relay)?['"\`]`, "g"), // quoted sync namespace / relay key only
   new RegExp(`anf-${ASSISTANT}-(todo-list|temperature-unit|shopping-list|habits|capture-inbox|weather-place)`, "g"),
   new RegExp(`${ASSISTANT}_(briefing_real_workspace_data_only|schedule_reminders)`, "g"),
   new RegExp(`join\\("${ASSISTANT}(-log\\.jsonl|-memory\\.json|-schedule\\.json)?"\\)`, "g"), // on-device data paths only
