@@ -150,6 +150,19 @@ export function attachTopbarScrollHide(options: {
   const alertInBar = () => header.querySelector('[data-state="alert"]') !== null;
   const blocked = () => musicOwnsLayout() || focusInsideBar() || alertInBar();
 
+  const syncVisibilityDom = () => {
+    const hidden = state.visibility === 'hidden';
+    host.classList.toggle('topbar-hidden', hidden);
+    if (hidden && focusInsideBar()) handle.focus();
+    header.inert = hidden;
+    if (hidden) header.setAttribute('aria-hidden', 'true');
+    else header.removeAttribute('aria-hidden');
+    handle.setAttribute('aria-expanded', String(!hidden));
+    handle.setAttribute('aria-label', hidden ? 'Show top bar' : 'Hide top bar');
+    handle.title = hidden
+      ? 'Show top bar (click, or drag down)'
+      : 'Hide top bar (click, or drag up). Scrolling up brings it back.';
+  };
   const setVar = (el: HTMLElement, name: string, value: string) => {
     if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
   };
@@ -164,9 +177,7 @@ export function attachTopbarScrollHide(options: {
       // from the newly active one, with the bar shown.
       lastSource = null;
       state = shownTopbarScrollState(activeScroller().scrollTop, performance.now());
-      host.classList.remove('topbar-hidden', 'topbar-host-scroll');
-      header.inert = false;
-      header.removeAttribute('aria-hidden');
+      syncVisibilityDom();
     }
     // The handle is fixed-positioned from measured geometry instead of
     // making the host a positioned ancestor, which would silently
@@ -189,17 +200,7 @@ export function attachTopbarScrollHide(options: {
   };
 
   const apply = () => {
-    const hidden = state.visibility === 'hidden';
-    host.classList.toggle('topbar-hidden', hidden);
-    if (hidden && focusInsideBar()) handle.focus();
-    header.inert = hidden;
-    if (hidden) header.setAttribute('aria-hidden', 'true');
-    else header.removeAttribute('aria-hidden');
-    handle.setAttribute('aria-expanded', String(!hidden));
-    handle.setAttribute('aria-label', hidden ? 'Show top bar' : 'Hide top bar');
-    handle.title = hidden
-      ? 'Show top bar (click, or drag down)'
-      : 'Hide top bar (click, or drag up). Scrolling up brings it back.';
+    syncVisibilityDom();
     measure();
   };
 
