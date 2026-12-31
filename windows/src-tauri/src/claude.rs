@@ -92,7 +92,12 @@ pub async fn send(
     if context.is_some() {
         match &context {
             Some(ChatContext::File { name, path }) => {
-                if matches!(std::path::Path::new(path).extension().and_then(|e|e.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),"epub"|"docx") {
+                let ext=std::path::Path::new(path).extension().and_then(|e|e.to_str()).unwrap_or("").to_ascii_lowercase();
+                let oversize_pdf=ext=="pdf"&&std::fs::metadata(path).map(|m|m.len()>12*1024*1024).unwrap_or(false);
+                if crate::ai::excerpt_format(&ext)||oversize_pdf {
+                    // Same excerpt branch as OpenAI/Gemini: books, documents,
+                    // archives and audio metadata are read locally and only
+                    // selected excerpts travel, after the consent prompt.
                     let source=crate::workspace::read_file(path)?;
                     content.push(json!({"type":"text","text":format!("Selected document excerpts (not the whole book):\n{}",crate::workspace::excerpts(&source.text,&query))}));
                 } else { content.push(file_block(path).ok_or("This attachment could not be read. Choose a supported file.")?); }

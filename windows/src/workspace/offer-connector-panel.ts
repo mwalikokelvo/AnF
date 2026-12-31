@@ -80,7 +80,7 @@ export function createOfferConnectorPanel(
       : null;
     const steps: ChainStep[] = chain.value.trim() ? planChain(chain.value) : [];
     // A pasted credential must not sit in the field or reach the
-    // receipt: planChain already redacted the steps; clear the raw
+    // receipt: planChain refused the whole chain; clear the raw
     // inputs too and say so.
     const chainRedacted = steps.some((s) => s.credentialRedacted);
     if (chainRedacted) chain.value = '';
@@ -101,7 +101,7 @@ export function createOfferConnectorPanel(
           ? 'Discretionary track only on these numbers. Receipt ready to save.'
           : 'Not yet eligible on these numbers — nearest bar named below.') +
       (chainRedacted
-        ? ' Credential-shaped text was removed from your chain and the field cleared — it was not shown in the receipt or saved. If a real secret was pasted, rotate it.'
+        ? ' The whole chain was withheld and the field cleared because credential-shaped or private recipient text was detected — no raw chain was previewed or saved. If a real secret was pasted, rotate it.'
         : '');
     notify(status.textContent);
   };

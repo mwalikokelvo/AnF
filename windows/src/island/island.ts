@@ -19,6 +19,7 @@ import { USC, UploadSeq } from "../upload/sequence";
 import { buildHeader, buildViews, type ViewActions, type ViewHost } from "../views/views";
 import { h } from "../views/dom";
 import { IslandStateMachine } from "./fsm";
+import { parseDocument, receiptLine, savedForNativeReader, NATIVE_READER_EXTS, documentExt, contentHash } from "../../../shared/domain/document-intake";
 
 const BOT_OVERHANG = 40;
 /** Same margin as the Rust hit test (src-tauri/src/island.rs). */
@@ -379,7 +380,14 @@ export class Island {
           this.setView(State.defaultView());
           return;
         }
-        this.swallow(e.file.name, e.file.ingest());
+        // Every dropped file is parsed locally for a truthful receipt,
+        // then copied into the inbox in order; the last successful one
+        // becomes the chat context. One bad file never blocks the rest.
+        const dropped = e.files?.length ? e.files : [e.file];
+        const ingestAll = this.ingestWithReceipts(dropped.map((entry) => ({
+          name: entry.name, bytes: entry.bytes, ingest: entry.ingest,
+        })));
+        this.swallow(dropped[dropped.length - 1].name, ingestAll);
         break;
       }
     }
@@ -399,6 +407,39 @@ export class Island {
     void Bridge.log("drag ended outside the island");
     this.engine.animateMorph(0);
     this.setView(State.defaultView());
+  }
+
+  /** Parse-then-ingest queue with per-file receipts and dedupe. */
+  private async ingestWithReceipts(entries: {
+    name: string;
+    bytes: () => Promise<Uint8Array>;
+    ingest: () => Promise<DroppedFile>;
+  }[]): Promise<DroppedFile> {
+    let last: DroppedFile | null = null;
+    const seen = new Set<string>();
+    const notes: string[] = [];
+    for (const entry of entries) {
+      try {
+        const bytes = await entry.bytes();
+        const hash = contentHash(bytes);
+        if (seen.has(hash)) { notes.push(entry.name + ': already added — not twice.'); continue; }
+        seen.add(hash);
+        let receipt: string;
+        try {
+          receipt = receiptLine(await parseDocument(entry.name, bytes));
+        } catch (err) {
+          if (!(NATIVE_READER_EXTS as readonly string[]).includes(documentExt(entry.name))) throw err;
+          receipt = receiptLine(savedForNativeReader(entry.name, bytes));
+        }
+        last = await entry.ingest();
+        notes.push(receipt);
+      } catch (err) {
+        notes.push(entry.name + ': ' + String(err).replace(/^Error:\s*/, ''));
+      }
+    }
+    State.noteMessage = notes.join('\n');
+    if (!last) throw new Error(notes.join('\n') || 'Nothing could be read.');
+    return last;
   }
 
   /**
@@ -427,7 +468,7 @@ export class Island {
 
     void ingest
       .then((file) => {
-        State.droppedFile = { name: file.name, path: file.path };
+        State.droppedFile = { name: file.name, path: file.path, size: file.size };
         State.promptContext = { kind: "file", name: file.name, path: file.path };
         State.notify();
       })
@@ -469,13 +510,18 @@ export class Island {
   }
 
   private chooseAttachment(accept:string) {
-    const picker=document.createElement('input');picker.type='file';picker.accept=accept;
+    const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept=accept;
     picker.style.display='none';this.root.append(picker);
     picker.addEventListener('cancel',()=>picker.remove(),{once:true});
     picker.addEventListener('change',()=>{
-      const file=picker.files?.[0];picker.remove();if(!file)return;
-      if(file.size>50*1024*1024){State.noteMessage='Choose an attachment under 50 MB.';this.setView('note');return;}
-      this.swallow(file.name,file.arrayBuffer().then(bytes=>Bridge.ingestBytes(bytes,file.name)));
+      const chosen=Array.from(picker.files??[]);picker.remove();if(!chosen.length)return;
+      if(chosen.some(file=>file.size>200*1024*1024)){State.noteMessage='Choose attachments under 200 MB.';this.setView('note');return;}
+      const ingestAll=this.ingestWithReceipts(chosen.map(file=>({
+        name:file.name,
+        bytes:async()=>new Uint8Array(await file.arrayBuffer()),
+        ingest:async()=>Bridge.ingestBytes(await file.arrayBuffer(),file.name),
+      })));
+      this.swallow(chosen[chosen.length-1].name,ingestAll);
     },{once:true});picker.click();
   }
 

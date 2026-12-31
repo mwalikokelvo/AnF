@@ -61,6 +61,7 @@ import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type Pl
 import { stripMentionSuffix } from './voice-live-loop';
 import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
 import { parseLikedRequest, parseLikeRequest, formatLikeReply, formatLikedCountReply, type LikeOutcome } from "./kevo-liked";
+import { parseHideRequest, formatHideReply, type HideOutcome } from "./kevo-hide-song";
 import { parseLastSongRequest } from "./kevo-last-song";
 import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
 import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
@@ -187,6 +188,9 @@ export interface JarvisActionContext {
   setCurrentTrackLiked?: (liked: boolean) => LikeOutcome;
   /** How many playable tracks are in the Music Hub's Liked list. */
   getLikedCount?: () => number;
+  /** Hides/unhides the playing song for N days; reports the real saved state. */
+  setCurrentTrackHidden?: (hidden: boolean, days: number) => HideOutcome;
+  getHiddenCount?: () => number;
   /** The track played just before the current one, or null. */
   getPreviousTrack?: () => { title: string; artist?: string } | null;
 
@@ -2507,6 +2511,21 @@ export class JarvisVoiceAgent {
         this.undoStack.record(was ? 'like it again' : 'unlike it', () => { setLiked(was); });
       }
       return { handled: true, actionName: likeReq.kind === 'like' ? 'like_song' : 'unlike_song', speechReply: formatLikeReply(likeReq, res), status: res.ok ? 'success' : 'failure', verified: res.ok, data: res };
+    }
+
+    // Hide this song for a month / unhide / hidden count. Before generic
+    // play/search so "hide this song" is never a search query.
+    const hideReq = parseHideRequest(lower);
+    if (hideReq) {
+      if (hideReq.kind === 'count') {
+        if (!this.context.getHiddenCount) return { handled: true, actionName: 'hidden_count', speechReply: 'Hidden songs need the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+        const count = this.context.getHiddenCount();
+        return { handled: true, actionName: 'hidden_count', speechReply: formatHideReply(hideReq, { ok: true, changed: false, count }), status: 'success', verified: true, data: { count } };
+      }
+      if (!this.context.setCurrentTrackHidden) return { handled: true, actionName: hideReq.kind === 'hide' ? 'hide_song' : 'unhide_song', speechReply: 'Hiding songs needs the Music Hub, which is not available right now, sir.', status: 'failure', verified: false };
+      if (this.context.dryRun) return { handled: true, actionName: hideReq.kind === 'hide' ? 'hide_song' : 'unhide_song', speechReply: hideReq.kind === 'hide' ? 'Would hide this song, sir.' : 'Would unhide this song, sir.', status: 'success', verified: false };
+      const res = this.context.setCurrentTrackHidden(hideReq.kind === 'hide', hideReq.kind === 'hide' ? hideReq.days : 30);
+      return { handled: true, actionName: hideReq.kind === 'hide' ? 'hide_song' : 'unhide_song', speechReply: formatHideReply(hideReq, res), status: res.ok && res.saved !== false ? 'success' : 'failure', verified: res.ok && res.saved !== false, data: res };
     }
 
     // "Save this song" or "add this song to Chill" acts on whatever is playing now.

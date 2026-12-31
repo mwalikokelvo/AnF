@@ -1,31 +1,48 @@
-import {unzipSync,strFromU8} from 'fflate';
 import {normalizeExtractedText} from '../../shared/domain/reader-data';
+import {parseDocument,receiptLine,parsedHash,documentExt,type ParsedDocument} from '../../shared/domain/document-intake';
 // Android devices and emulator images can retain older system WebView versions.
 import {getDocument,GlobalWorkerOptions} from 'pdfjs-dist/legacy/build/pdf.mjs';
 GlobalWorkerOptions.workerSrc='/pdf.worker.mjs';
 const LIMIT=2_000_000;
-function xml(text:string){const d=new DOMParser().parseFromString(text,'application/xml');if(d.querySelector('parsererror')||d.doctype)throw Error('Invalid or unsupported document XML.');return d;}
-function tags(d:Document,name:string){return Array.from(d.getElementsByTagNameNS('*',name));}
-// Inline elements (spans, links, emphasis) often carry no whitespace between
-// them in EPUB markup; joining their text directly glues words together
-// ("centuryTretyakov"). Walk nodes with a space at element boundaries and
-// let normalizeExtractedText tighten punctuation back up.
-function elementText(node:Node):string{return Array.from(node.childNodes).map(child=>child.nodeType===3?(child.textContent||''):elementText(child)).join(' ');}
-function path(base:string,ref:string){if(!ref||/[:\\%]/.test(ref)||ref.startsWith('/'))throw Error('Unsupported book resource path.');const parts=base.split('/').filter(Boolean);for(const p of ref.split('#')[0].split('/')){if(p==='..'){if(!parts.pop())throw Error('Invalid book resource path.');}else if(p&&p!=='.')parts.push(p);}return parts.join('/');}
-export async function readDocument(file:File,progress:(s:string)=>void):Promise<string>{
-  if(file.size>50*1024*1024)throw Error('Choose a file under 50 MB.');
-  const ext=file.name.split('.').pop()?.toLowerCase();
+
+/**
+ * Read a file on-device and return its receipt (format, title, author,
+ * pages/chapters/duration/dimensions). PDF keeps pdf.js (metadata
+ * included); every other approved format — MOBI/AZW3/PRC, TXT, EPUB,
+ * RTF, FB2, DOCX, ODT, HTML, Markdown, CBZ, DjVu, ZIP, audio and
+ * images — uses the shared local parser, so receipts name the real
+ * format. Nothing is uploaded. Image OCR and audio transcription are
+ * not claimed here: receipts carry preview/metadata only.
+ */
+export async function readDocumentReceipt(file:File,progress:(s:string)=>void):Promise<ParsedDocument>{
+  const ext=documentExt(file.name);
+  const cap=['m4b','mp3','m4a','ogg','opus','wav','flac'].includes(ext)?200*1024*1024:50*1024*1024;
+  if(file.size>cap)throw Error('Choose a file under '+(cap/1024/1024)+' MB.');
   const data=new Uint8Array(await file.arrayBuffer());
   if(ext==='pdf'){
     const loading=getDocument({data,isEvalSupported:false,disableFontFace:true,cMapUrl:'/cmaps/',cMapPacked:true,standardFontDataUrl:'/standard_fonts/',wasmUrl:'/wasm/'});const pdf=await loading.promise;
-    try{if(pdf.numPages>600)throw Error('PDFs support up to 600 pages.');let out='';for(let i=1;i<=pdf.numPages;i++){progress(`Reading page ${i} of ${pdf.numPages}…`);const page=await pdf.getPage(i);const content=await page.getTextContent();out+=`\n[Page ${i}]\n`+content.items.map((x:any)=>x.str||'').join(' ')+'\n';page.cleanup();if(out.length>LIMIT)throw Error('Extracted text exceeds 2 MB. Split the document.');}if(!out.replace(/\[Page \d+\]/g,'').trim())throw Error('This PDF needs OCR. This first Android edition reads selectable PDF text.');return out;}finally{await pdf.destroy();}
+    try{
+      if(pdf.numPages>600)throw Error('PDFs support up to 600 pages.');
+      let title='',authors:string[]=[];
+      try{const meta=await pdf.getMetadata();const info=meta?.info as {Title?:string;Author?:string}|undefined;
+        title=(info?.Title||'').trim();if(info?.Author)authors=[info.Author.trim()].filter(Boolean);}catch{/* metadata is a bonus */}
+      const chapters:{title:string;text:string}[]=[];let total=0;
+      for(let i=1;i<=pdf.numPages;i++){progress(`Reading page ${i} of ${pdf.numPages}…`);const page=await pdf.getPage(i);const content=await page.getTextContent();
+        const text=content.items.map((x:any)=>x.str||'').join(' ').trim();page.cleanup();
+        total+=text.length;if(total>LIMIT)throw Error('Extracted text exceeds 2 MB. Split the document.');
+        if(text)chapters.push({title:'Page '+i,text:normalizeExtractedText(text)});}
+      if(!chapters.length)throw Error('This PDF needs OCR. This Android edition reads selectable PDF text.');
+      const text=chapters.map(c=>'## '+c.title+'\n\n'+c.text).join('\n\n');
+      return{format:'PDF',fileName:file.name,byteSize:file.size,contentHash:parsedHash(data,text),
+        title:title||file.name.replace(/\.[^.]+$/,''),authors,pageCount:pdf.numPages,chapters,text,chars:text.length};
+    }finally{await pdf.destroy();}
   }
-  if(ext==='docx'||ext==='epub'){
-    let total=0;const files=unzipSync(data,{filter:e=>{if(!/\.(xml|opf|xhtml|html|htm)$/i.test(e.name))return false;total+=e.originalSize;if(e.originalSize>LIMIT||total>16_000_000)throw Error('This archive expands beyond the document limit.');return true;}});
-    const get=(p:string)=>{if(!files[p])throw Error(`Document section missing: ${p}`);return strFromU8(files[p]);};
-    if(ext==='docx'){const d=xml(get('word/document.xml'));return tags(d,'p').map(p=>normalizeExtractedText(Array.from(p.getElementsByTagNameNS('*','t')).map(t=>t.textContent).join(''))).join('\n');}
-    const container=xml(get('META-INF/container.xml'));const root=tags(container,'rootfile')[0]?.getAttribute('full-path');if(!root)throw Error('Book package is missing.');const location=path('',root);const base=location.includes('/')?location.slice(0,location.lastIndexOf('/')):'';const pkg=xml(get(location));const manifest=new Map(tags(pkg,'item').map(e=>[e.getAttribute('id'),e.getAttribute('href')]));const spine=tags(pkg,'itemref');if(!spine.length||spine.length>1000)throw Error('Book must contain 1–1,000 sections.');let out='';for(const section of spine){if(section.getAttribute('linear')==='no')continue;const href=manifest.get(section.getAttribute('idref'));if(!href)throw Error('Book chapter reference is missing.');const d=new DOMParser().parseFromString(get(path(base,href)),'text/html');d.querySelectorAll('script,style,nav,iframe,object').forEach(e=>e.remove());out+=Array.from(d.querySelectorAll('p,h1,h2,h3,h4,li,pre,blockquote,td')).map(e=>normalizeExtractedText(elementText(e))).filter(Boolean).join('\n')+'\n\n';if(out.length>LIMIT)throw Error('Book text exceeds 2 MB.');}return out;
-  }
-  if(data.length>LIMIT)throw Error('Text files must be under 2 MB.');
-  return new TextDecoder('utf-8',{fatal:true}).decode(data);
+  progress('Reading '+file.name+' locally…');
+  return parseDocument(file.name,data,progress);
+}
+
+export async function readDocument(file:File,progress:(s:string)=>void):Promise<string>{
+  const doc=await readDocumentReceipt(file,progress);
+  progress(receiptLine(doc));
+  return doc.text;
 }

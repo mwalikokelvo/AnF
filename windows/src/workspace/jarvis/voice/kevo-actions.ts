@@ -150,6 +150,8 @@ import { startStepByStep, currentStep, nextStep, previousStep, explainMath, expl
 import { getBatteryStatus, getSystemStatus } from './kevo-battery';
 import { readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
 import { CONFIRM_ACTIONS, guardKevoActionCall, guardKevoSpeech, kevoActionRisk } from './kevo-action-guard';
+import { agentThreatGuard } from '../../agent-threat-runtime';
+import type { TaskLegs } from '../../../../../shared/domain/agent-threat-guard';
 
 export interface JSONSchemaParameter {
   type: string;
@@ -3639,7 +3641,10 @@ export function getOpenAITools(names?: string[]): OpenAITool[] {
  * ~800 tool tokens), plus core tools. Nothing is hidden for good: when the
  * model answers that it cannot act, or names a tool that does not exist,
  * the caller retries with a broader set and finally the full list
- * (needsBroaderTools), so every function stays reachable.
+ * (needsBroaderTools) -- conditional on the reply recognisably saying
+ * it cannot act, which the canonical refusal line in the compact
+ * system prompt and the widened needsBroaderTools patterns exist to
+ * make likely, not guaranteed.
  * Ranking: recency-weighted conversation tokens, light stemming, general
  * synonyms, IDF over the registry, name/description/parameter matches, a
  * phrase bonus, and look-alike siblings riding along at reduced score so
@@ -3648,6 +3653,10 @@ export function getOpenAITools(names?: string[]): OpenAITool[] {
  */
 export const KEVO_TOOL_LIMIT = 12;
 export const KEVO_TOOL_LIMIT_BROAD = 32;
+/** Cap on the sticky session tool block (stabilizeKevoTools). 16 compact
+ * schemas stay well inside the routine context and byte budget, so growing
+ * the block never forces a context-size restart of the model server. */
+export const KEVO_TOOL_SESSION_LIMIT = 16;
 /** Round 2 (Dec 13, 2026): padding every narrow set to the limit with
  * near-zero-score tools cost ~230 mean prompt tokens and put look-alike
  * bait in front of a 4B model. Tools under this effective score stay out
@@ -3657,7 +3666,7 @@ export const KEVO_TOOL_LIMIT_BROAD = 32;
  * (with compact schemas below). A tighter cap of 10 also kept 91/91 but
  * dropped a held-out paraphrase, so the cap stays 12. */
 const KEVO_TOOL_SCORE_FLOOR = 6;
-const CORE_TOOLS = ['help', 'whats_playing', 'recall_facts'];
+const CORE_TOOLS: readonly string[] = Object.freeze(['help', 'whats_playing', 'recall_facts']);
 const SIBLING_GROUPS: string[][] = [
   ['timer_set', 'timer_cancel'],
   ['set_sleep_timer', 'get_sleep_timer', 'cancel_sleep_timer'],
@@ -3733,6 +3742,15 @@ const TOOL_SYNONYMS: Record<string, string[]> = {
   party: ['dj', 'mood', 'playlist'], stat: ['listening', 'stats'],
   listen: ['listening', 'stats'], most: ['listening'], find: ['search'],
   capability: ['help'],
+  juice: ['battery'], cold: ['weather'], warm: ['weather'], hot: ['weather'],
+  jacket: ['weather'], coat: ['weather'], umbrella: ['weather'],
+  outside: ['weather'], market: ['stock'], come: ['repeat'],
+  amapiano: ['music', 'play'], rhumba: ['music', 'play'], gengetone: ['music', 'play'],
+  afrobeat: ['music', 'play'], mugithi: ['music', 'play'],
+  louder: ['music'], quieter: ['music', 'pause'], hush: ['pause', 'music'],
+  copi: ['clipboard'], say: ['repeat'],
+  percent: ['calculation', 'calc'], divid: ['calculation', 'calc'], half: ['calculation', 'calc'],
+  fahrenheit: ['convert', 'units'], celsius: ['convert', 'units'],
 };
 const STOP_WORDS = new Set(
   ('a an the and or to of for me my i you it is are was were be been what whats how do does did ' +
@@ -3890,6 +3908,285 @@ export function selectKevoTools(
   };
 }
 
+/**
+ * Prefix-stable session tool block (Dec 29, 2026). Per-query pruning picks a
+ * different tool set almost every turn, and the chat template renders tools
+ * before history/query, so llama-server's prompt-prefix cache ended inside
+ * the tool list and hundreds of schema tokens were re-prefilled per turn
+ * (measured 32-82 s TTFS on the CPU CI runner vs the 5 s product target).
+ *
+ * A session keeps the tool block append-only: tools already disclosed stay
+ * in their exact positions, newly selected tools append at the end, so the
+ * shared prompt prefix covers system + every previously disclosed schema and
+ * only genuinely new schemas plus the query are prefilled. Recall cannot
+ * regress by construction: the block is always a superset of the per-query
+ * selection, or -- when the union would exceed KEVO_TOOL_SESSION_LIMIT --
+ * exactly that selection again (a documented reset point; later turns are
+ * append-only from there). Broad/full retries bypass the session untouched,
+ * so broad/full retries can still reach every tool when a reply
+ * recognisably cannot act (needsBroaderTools); a hallucinated answer
+ * accepts with no retry, so reachability is conditional, not exact.
+ *
+ * Honest remaining debt: the first turn that discloses a tool still pays
+ * its schema prefill, and a cap reset re-prefills the new block. This slice
+ * removes the repeated re-prefill of already-disclosed tools; it does not
+ * by itself prove the 5 s target on CPU hardware. The blocking perf gate
+ * publishes the measured numbers (docs/KEVO-PERF-GATE.md).
+ */
+export interface KevoToolSession {
+  /** Tool names in disclosure order; the rendered block is this order. */
+  names: string[];
+}
+
+export function createKevoToolSession(): KevoToolSession {
+  return { names: [] };
+}
+
+/** Folds one narrow selection into the session block and returns the
+ * selection to actually send. Mutates the session. Selections wider than
+ * the session cap (broad/full retries) pass through unchanged and do not
+ * disturb the block. */
+export function stabilizeKevoTools(
+  session: KevoToolSession,
+  selection: KevoToolSelection,
+): KevoToolSelection {
+  if (selection.names.length > KEVO_TOOL_SESSION_LIMIT) return selection;
+  const union = [...session.names];
+  for (const name of selection.names) {
+    if (!union.includes(name)) union.push(name);
+  }
+  const names = union.length <= KEVO_TOOL_SESSION_LIMIT ? union : [...selection.names];
+  session.names = names;
+  return {
+    ...selection,
+    names,
+    tools: getOpenAITools(names),
+    pruned: names.length < KEVO_ACTIONS.length,
+  };
+}
+
+/**
+ * Two-tier tool disclosure / intent gate (Dec 29, 2026). Measured root of
+ * the report-only TTFS debt: a clearly conversational or reasoning turn
+ * that matches almost no tool used to start BROAD (32 schemas) in main.ts,
+ * and every other first disclosure paid its schema prefill, so the turns
+ * that need no tool at all were the slowest (renewable/sheep/turn-2
+ * 25-91 s vs the unchanged 10 s CI target; docs/KEVO-PERF-GATE.md).
+ *
+ * Conversation tier sends one identical core-only block (CORE_TOOLS, fixed
+ * order) for every such turn: no new schema is disclosed, the tool block
+ * never reshuffles, and the system+core prompt prefix stays in
+ * llama-server's cache across turns. The session block is not touched, so
+ * a later action turn still appends to exactly where it left off.
+ * Action tier is the unchanged path: narrow selection folded into the
+ * append-only session superset.
+ *
+ * The gate is conservative -- it only has to be sure about conversation,
+ * because the cost asymmetry runs one way: an action turn sent to the
+ * conversation tier can be recovered by the needsBroaderTools retry
+ * ladder (core -> narrow -> broad -> full), but only when the reply
+ * recognisably cannot act -- the compact prompt now instructs the exact
+ * canonical refusal sentence and needsBroaderTools matches the common
+ * refusal phrasings, yet a hallucinated answer still accepts, so
+ * escalation is a safety net, not a recall guarantee. A conversation
+ * turn sent to the action tier merely
+ * pays today's prefill. Any action signal therefore stays action tier:
+ * an imperative/tool verb, a tool-domain noun (time, weather, battery,
+ * lyrics, ...), numbers with calculation intent (tip/percent/convert),
+ * a capability question, an elliptical follow-up referencing the prior
+ * action ("and in Nashville?", "make it 20"), or a tool-match score at
+ * or above the existing broad-start threshold (12). Measured Dec 29:
+ * every benchmark trace with an expected tool scores >= 12.55 and every
+ * held-out paraphrase >= 17.07, while the conversational perf cases
+ * score <= 7.34 -- the threshold sits in empty space, it was not tuned
+ * down to fit. The one exception above the threshold is a question
+ * asking what was stated earlier ("what kind of music was preferred?"):
+ * no non-core tool answers that better than the history already in the
+ * prompt plus core recall_facts, and its score is inflated by the
+ * history tokens themselves.
+ */
+export type KevoIntentTier = 'conversation' | 'action';
+
+/** The identical conversation-tier block, in fixed order. */
+export const KEVO_CORE_TOOL_NAMES: readonly string[] = CORE_TOOLS;
+
+/** Same threshold main.ts already used to start broad: a request matching
+ * at least this much tool vocabulary is treated as wanting a tool. */
+export const KEVO_INTENT_SCORE_THRESHOLD = 12;
+
+const KEVO_ACTION_VERBS = new Set(
+  ('open launch play pause stop skip search find discover set cancel add remove delete clear empty create make ' +
+    'remind remember forget convert calculate compute flip roll pick choose start begin turn switch change show list ' +
+    'check read mark complete finish extend resume continue repeat wake jot write save send call spell look ' +
+    'give tell take put keep hold increase decrease raise lower mute unmute shuffle download upload print ' +
+    'translate summarize summarise transcribe record dial text email message book order buy pay').split(' '),
+);
+const KEVO_TOOL_DOMAIN = new Set(
+  ('timer alarm reminder reminders todo todos task tasks shopping playlist playlists note notes clipboard battery ' +
+    'weather forecast rain temperature headlines news lyrics voice voices song track playing time date clock calendar ' +
+    'price prices bitcoin ethereum stock stocks sports scores radio podcast podcasts youtube video videos website ' +
+    'browser app apps volume brightness screenshot password ip address habit habits pomodoro stopwatch briefing ' +
+    'joke trivia definition dictionary wikipedia currency dollars euros shillings miles kilometres kilometers ' +
+    'market louder quieter hush silence amapiano rhumba gengetone afrobeats mugithi fahrenheit celsius juice copied').split(' '),
+);
+
+/** True when the words carry any signal that a tool may be wanted. */
+function kevoHasActionSignal(query: string, history: { role: string; text: string }[]): boolean {
+  const text = query.trim().toLowerCase();
+  if (!text) return false; // warm-up: core block only
+  // Raw and stemmed tokens both: stemming turns lyrics->lyric and
+  // voices->voic, which would slip past the domain set.
+  const toks = [...toolTokens(text), ...(text.match(/[a-z]+/g) ?? [])];
+  // Capability questions want the help tool even though they match nothing.
+  if (/\bwhat (?:can|could) you do\b|\byour (?:capabilities|abilities|features)\b|\bhelp me\b/.test(text)) return true;
+  // Numbers with calculation intent want the calc/convert tools; numbers
+  // inside a reasoning story (17 sheep) do not.
+  if (/\d/.test(text) && /\b(?:tip|percent|percentage|calculate|compute|convert|plus|minus|times|divided|multiply|square root|how much is|total)\b|%/.test(text)) return true;
+  if (/\d\s*[-+*/x×]\s*\d/.test(text)) return true;
+  // Indirect/elliptical action phrasings the token sets and score miss
+  // (hostile probe after the two-tier review): weather-by-feel, battery
+  // slang, repeat-the-last-reply, clipboard contents, spelled-out
+  // arithmetic, and temperature-unit conversion.
+  if (/\bhow (?:cold|hot|warm) is it\b|\bis it (?:cold|hot|warm|raining|snowing) outside\b|\b(?:cold|hot) outside\b/.test(text)) return true;
+  if (/\bhow much (?:juice|charge)\b|\b(?:juice|charge) (?:is )?left\b/.test(text)) return true;
+  if (/\bsay (?:that|it) again\b|\bwhat did you (?:just )?say\b|\bcome again\b/.test(text)) return true;
+  if (/\bdo i need (?:a |an )?(?:jacket|coat|umbrella)\b/.test(text)) return true;
+  if (/\bwhat(?:['\u2019]s| is) copied\b/.test(text)) return true;
+  const numberWord = /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b/.test(text);
+  if (numberWord && /\b(?:percent|divided|plus|minus|times|multiplied)\b/.test(text)) return true;
+  if (/\bhalf of (?:\d|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b/.test(text)) return true;
+  if (/\d\s*°?\s*[fc]\s+(?:in|to)\s+°?\s*(?:[fc]|celsius|fahrenheit)\b/.test(text)) return true;
+  // A bare yes after an offer leans on the prior turn's action.
+  if (history.length > 0 && /^(?:yes please|please do|go ahead|do that|yes do it)[!. ]*$/.test(text)) return true;
+  // Elliptical follow-ups lean on the prior action ("and in Nashville?",
+  // "actually make it 20", "that one"): never guess conversation there.
+  if (history.length > 0 && /^(?:and|actually|also|or|but)\b/.test(text)) return true;
+  if (/\b(?:that one|this one|on it|make it|do it|it again)\b/.test(text)) return true;
+  for (const t of toks) {
+    if (KEVO_ACTION_VERBS.has(t) || KEVO_TOOL_DOMAIN.has(t)) return true;
+  }
+  // Multi-word tool phrases the token sets miss.
+  if (/\blook up\b|\bwhat(?:'s| is) playing\b|\bhow many days (?:until|till|to)\b|\bwhat does .* mean\b/.test(text)) return true;
+  return false;
+}
+
+/** A question asking what was stated earlier in the conversation. The
+ * history is already in the prompt and recall_facts is core, so no
+ * non-core schema can improve the answer; an action-domain noun in the
+ * same breath ("what did I ask you to remind me about?") disqualifies. */
+function kevoIsConversationRecall(query: string): boolean {
+  const text = query.trim().toLowerCase();
+  if (!/^(?:what|which|who|where|when|how)\b/.test(text)) return false;
+  const recall =
+    /\b(?:was|were)\s+(?:\w+\s+)?(?:preferred|said|mentioned|chosen|picked|named|called)\b/.test(text) ||
+    /\bwhat did (?:i|we) (?:say|mention|tell you)\b/.test(text) ||
+    /\bwhat was (?:my|the) \w+ (?:preference|choice|favourite|favorite)\b/.test(text);
+  if (!recall) return false;
+  return !(text.match(/[a-z]+/g) ?? []).some((t) => KEVO_TOOL_DOMAIN.has(t) && t !== 'song' && t !== 'track');
+}
+
+/** Classifies one turn. `selection` is the narrow selection already made
+ * for the turn (its topScore is the tool-match signal); pass it to avoid
+ * ranking twice. */
+export function kevoIntentTier(
+  query: string,
+  history: { role: string; text: string }[] = [],
+  selection?: KevoToolSelection,
+): KevoIntentTier {
+  const text = query.trim().toLowerCase();
+  if (!text) return 'conversation'; // warm-up warms the core block
+  // A bare greeting needs no schema disclosure.
+  if (/^(?:hi|hello|hey|good (?:morning|afternoon|evening)|how are you(?: doing)?(?: today)?|thanks|thank you)[!. ]*$/.test(text)) {
+    return 'conversation';
+  }
+  if (kevoIsConversationRecall(query)) return 'conversation';
+  if (kevoHasActionSignal(query, history)) return 'action';
+  const topScore = selection?.topScore ?? selectKevoTools(query, history).topScore;
+  return topScore >= KEVO_INTENT_SCORE_THRESHOLD ? 'action' : 'conversation';
+}
+
+export interface KevoTieredTools extends KevoToolSelection {
+  tier: KevoIntentTier;
+}
+
+/** The first-attempt tool block for one turn, exactly as production sends
+ * it (main.ts kevoPrompt) and as the perf harness measures it.
+ * Conversation tier: identical core-only block, session untouched.
+ * Action tier: narrow selection folded into the append-only session
+ * superset, unchanged. Broad/full retries bypass this, as before. */
+export function kevoTieredTools(
+  session: KevoToolSession,
+  query: string,
+  history: { role: string; text: string }[] = [],
+): KevoTieredTools {
+  const picked = selectKevoTools(query, history, KEVO_TOOL_LIMIT);
+  const tier = kevoIntentTier(query, history, picked);
+  if (tier === 'conversation') {
+    const names = CORE_TOOLS.filter((n) => ACTION_MAP.has(n));
+    return {
+      ...picked,
+      tier,
+      names,
+      tools: getOpenAITools(names),
+      pruned: names.length < KEVO_ACTIONS.length,
+    };
+  }
+  return { ...stabilizeKevoTools(session, picked), tier };
+}
+
+/** The retry ladder for one turn, shared by production (main.ts) and the
+ * perf harness so the two cannot drift: conversation escalates
+ * core -> narrow -> broad -> full; a high-match action turn climbs
+ * narrow -> broad -> full; a low-match action turn starts BROAD (32
+ * schemas) instead of guessing from a near-empty narrow block, then
+ * full; answer-only never retries. */
+export function kevoToolLadder(
+  first: { tier: KevoIntentTier; topScore: number },
+  answerOnly = false,
+): number[] {
+  if (answerOnly) return [KEVO_TOOL_LIMIT];
+  if (first.tier === 'conversation') {
+    return [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY];
+  }
+  return first.topScore < KEVO_INTENT_SCORE_THRESHOLD
+    ? [KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY]
+    : [KEVO_TOOL_LIMIT, KEVO_TOOL_LIMIT_BROAD, Number.POSITIVE_INFINITY];
+}
+
+/** The tool block one ladder attempt actually sends. Attempt 0 reuses
+ * the tiered first block ONLY when the ladder starts at the narrow
+ * limit; a low-match action ladder starts broad, so attempt 0 must
+ * recompute the broad selection -- reusing the narrow first block
+ * there silently skipped the broad rung (two-tier review, Dec 29).
+ * The narrow rung above conversation tier is the session superset;
+ * broad/full bypass the session untouched. */
+export function kevoLadderAttemptTools(
+  session: KevoToolSession,
+  query: string,
+  history: { role: string; text: string }[],
+  first: KevoTieredTools,
+  limits: number[],
+  attempt: number,
+): KevoTieredTools {
+  const limit = limits[attempt];
+  if (attempt === 0 && limit === KEVO_TOOL_LIMIT) return first;
+  if (!Number.isFinite(limit)) {
+    const names = KEVO_ACTIONS.map((a) => a.name);
+    return {
+      tier: 'action',
+      tools: getOpenAITools(),
+      names,
+      rankedNames: names,
+      topScore: Number.POSITIVE_INFINITY,
+      pruned: false,
+    };
+  }
+  if (limit === KEVO_TOOL_LIMIT) {
+    return { ...stabilizeKevoTools(session, selectKevoTools(query, history, limit)), tier: 'action' };
+  }
+  return { ...selectKevoTools(query, history, limit), tier: 'action' };
+}
+
 /** True when a pruned attempt should retry with more tools: the model named
  * a tool that does not exist, or said it cannot act. Plain answers to open
  * questions do not retry — that would burn minutes for nothing. */
@@ -3897,15 +4194,40 @@ export function needsBroaderTools(reply: { text?: string; tool_calls?: { name: s
   const calls = reply.tool_calls ?? [];
   if (calls.some((c) => !ACTION_MAP.has(c.name))) return true;
   if (calls.length > 0) return false;
-  const text = (reply.text ?? '').trim().replace(/\u2019/g, "'");
-  if (!text) return true; // silence may mean the needed tool was pruned away
-  if (/can't help but\b/i.test(text)) return false; // idiom, not a refusal
+  const raw = (reply.text ?? '').trim().replace(/\u2019/g, "'");
+  if (!raw) return true; // silence may mean the needed tool was pruned away
+  // Idioms, not refusals: strip the idiom clause and test the remainder,
+  // so a genuine refusal later in the same reply still retries (an early
+  // return here suppressed exactly that). Retrying an idiom alone would
+  // burn a broader generation.
+  const text = raw
+    .replace(/\bi can(?:not|'t) tell you how (?:happy|glad|proud|grateful|thankful|much|great|wonderful|amazing|excited|pleased|delighted|sorry)\b[^,.;]*/gi, ' ')
+    .replace(/\bi can(?:not|'t) give (?:you )?enough (?:credit|praise|thanks)\b[^,.;]*/gi, ' ')
+    .replace(/\b(?:i have )?no way to thank\b[^,.;]*/gi, ' ')
+    .replace(/\bcan(?:not|'t) (?:help but|believe|wait|imagine|thank)\b/gi, ' ')
+    .trim();
+  if (!text) return false; // the reply was only an idiom
   return (
-    /\b(?:i )?(?:can(?:not|'t)|am not able to|am unable to|not able to|unable to) (?:do|help|perform|access|open|play|set|create|control|use)\b/i.test(text) ||
+    // Canonical refusal the compact prompt instructs, plus bare forms.
+    /^(?:sorry,? )?i can(?:not|'t)(?: do that)?\.?$/i.test(text) ||
+    /^can(?:not|'t)\.?$/i.test(text) ||
+    // Can't + an action verb, anchored to first person or a
+    // sentence-initial bare form ("I can't check the weather.",
+    // "Cannot check that."). Unanchored, plain answer content
+    // ("Plants can't make food without light.") false-retried.
+    /(?:\bi can(?:not|'t)|(?:^|[.!?]\s*)can(?:not|'t)) (?:do|help|perform|access|open|play|set|create|control|use|check|tell|find|get|see|show|give|provide|determine|confirm|verify|look|search|read|make|send|call|text|change|turn|start|stop|pause|resume|cancel|add|remove|delete|convert|calculate|remember|forget)\b/i.test(text) ||
+    /\b(?:i'm|i am) (?:unable|not able) to \w+/i.test(text) ||
+    /(?:^|[.!?]\s*)unable to (?:do|help|check|tell|find|get|access|open|play|set|create|control|use)\b/i.test(text) ||
     /^sorry,? i can(?:not|'t)\.?$/i.test(text) ||
     /\b(?:that's|that is) not something i can do\b/i.test(text) ||
-    /\bi (?:don't|do not) (?:know how to (?!thank)|have (?:a |the )?(?:tool|ability|access|function))\b/i.test(text) ||
-    /\bno tool (?:is )?(?:available|exists|for that)\b/i.test(text)
+    // Plain "I don't know" stays an answer (genuine unknowns must not
+    // burn generations); "don't know how to" / "don't have <tool-ish>"
+    // are inability. The optional words cover "real-time weather data"
+    // and "a weather tool" without matching "a favourite".
+    /\bi (?:don't|do not) (?:know how to (?!thank)|have (?:a |the |any )?(?:[\w-]+ ){0,3}?(?:tool|ability|access|function|data|information|way)\b)/i.test(text) ||
+    /\bi have no way to\b/i.test(text) ||
+    /\bno tool (?:is )?(?:available|exists|for that)\b/i.test(text) ||
+    /\b(?:that |the |this )?tool (?:(?:isn't|is not) available|is unavailable)\b/i.test(text)
   );
 }
 
@@ -3943,7 +4265,7 @@ export function getCapabilitySheet(facts?: KevoFact[]): string {
   lines.push("");
   lines.push("Instructions:");
   lines.push("Answer directly in one to three short sentences of plain text. No lists, no markdown. If you do not know, say so in one sentence.");
-  lines.push("When the user request matches one or more actions, invoke the corresponding tool(s). Otherwise, answer conversationally. /no_think");
+  lines.push("When the user request matches one or more actions, invoke the corresponding tool(s). If the request needs a tool or live information that is not available to you, reply exactly: I can't do that. Otherwise, answer conversationally. /no_think");
   return lines.join("\n");
 }
 
@@ -3954,8 +4276,8 @@ export function getCapabilitySheet(facts?: KevoFact[]): string {
  */
 export function getCompactKevoSystemPrompt(): string {
   return [
-    "You are Kevo, a helpful offline voice assistant on the user's computer. Answer directly in one to three short plain sentences without markdown or lists.",
-    "When a request matches an available tool, invoke the tool with appropriate arguments. Otherwise answer conversationally. /no_think",
+    "You are Kevo, a helpful offline voice assistant. Answer in 1-3 short plain sentences, no markdown/lists.",
+    "Invoke a matching available tool with appropriate arguments. If a needed tool or live info is unavailable, reply exactly: I can't do that. Otherwise answer conversationally. /no_think",
   ].join("\n");
 }
 
@@ -3975,13 +4297,110 @@ export function getKevoSystemPrompt(facts?: KevoFact[], options?: { compact?: bo
   return getCapabilitySheet(facts);
 }
 
+/**
+ * Agent-threat dispatch mapping (Dec 28, 2026): every model-chosen
+ * action is also authorized by the shared agent-threat guard before its
+ * handler runs — least-privilege scope for the voice desk, sensitive
+ * payloads fenced from external destinations, send/delete/spend/publish
+ * behind approval of the exact payload, the lethal trifecta blocked
+ * across a tool-call sequence, and every verdict receipted to the
+ * independent monitor. The risk classes above stay the source of truth
+ * for what an action is; this maps them onto surfaces and scopes.
+ */
+const PRIVATE_TOOLS = new Set([
+  'search_notes', 'recall_facts', 'briefing', 'clipboard_read',
+  'list_reminders', 'todo_list', 'list_shopping_list', 'list_habits',
+  'conversation_recap', 'get_public_ip',
+]);
+const UNTRUSTED_TOOLS = new Set([
+  'news_headlines', 'hacker_news', 'wikipedia_summary', 'web_search',
+  'youtube_search', 'lyrics', 'podcast_search', 'radio_search',
+  'discover_music', 'audius_search', 'spotify_search', 'reading_sources',
+  'transcribe_video', 'define_word', 'today_in_history', 'random_advice',
+  'recommend_similar', 'sports_scores',
+]);
+// Every tool whose handler sends its arguments to an outside service
+// (the online-lookups gate in the handlers is the census) is an
+// external destination for the fence and the trifecta, not "local".
+const EXTERNAL_TOOLS = new Set([
+  'open_site', 'web_search', 'youtube_search', 'spotify_search',
+  'reading_sources', 'transcribe_video', 'get_public_ip',
+  'wikipedia_summary', 'define_word', 'convert_currency',
+  'today_in_history', 'news_headlines', 'hacker_news', 'crypto_price',
+  'stock_quote', 'sports_scores', 'lyrics', 'podcast_search',
+  'radio_search', 'discover_music', 'audius_search', 'tell_joke',
+  'ask_trivia', 'get_weather', 'random_advice',
+]);
+// Trifecta external leg: calls that carry a query/location/URL out.
+// Pure public fetches (headlines, scores) are untrusted content and
+// fenced destinations, but they do not communicate user data out.
+const TRIFECTA_EXTERNAL_TOOLS = new Set([
+  'open_site', 'web_search', 'youtube_search', 'spotify_search',
+  'reading_sources', 'transcribe_video', 'get_weather',
+  'wikipedia_summary', 'define_word', 'lyrics', 'podcast_search',
+  'radio_search', 'discover_music', 'audius_search',
+]);
+const FINANCE_TOOLS = new Set(['crypto_price', 'stock_quote', 'convert_currency']);
+const CALENDAR_TOOLS = new Set([
+  'create_reminder', 'list_reminders', 'cancel_reminder',
+  'schedule_briefing', 'set_alarm', 'list_alarms', 'cancel_alarm', 'briefing',
+]);
+let knownToolNames: string[] | null = null;
+
+// Leg-splitting across sequences: private/untrusted legs the voice
+// desk picked up stay carried for two minutes, so read-private +
+// read-untrusted in one sequence and send-out in the next is still
+// one task. Cleared when an external call actually executes.
+const LEG_MEMORY_TTL_MS = 120_000;
+let legMemory: { legs: TaskLegs; at: number } = { legs: {}, at: 0 };
+function carriedLegMemory(): TaskLegs {
+  return Date.now() - legMemory.at < LEG_MEMORY_TTL_MS ? legMemory.legs : {};
+}
+function rememberLegs(legs: TaskLegs): void {
+  // Only the dangerous pair carries across sequences: a lone private
+  // read (briefing) must not park the next unrelated web search.
+  if (!(legs.privateData && legs.untrustedContent)) return;
+  legMemory = {
+    legs: { privateData: true, untrustedContent: true },
+    at: Date.now(),
+  };
+}
+
+function threatLegsFor(name: string, risk: string, carried: TaskLegs): TaskLegs {
+  return {
+    privateData: !!(carried.privateData || PRIVATE_TOOLS.has(name) || risk === 'sensitive'),
+    untrustedContent: !!(carried.untrustedContent || UNTRUSTED_TOOLS.has(name)),
+    externalCommunication: !!(carried.externalCommunication || TRIFECTA_EXTERNAL_TOOLS.has(name)),
+  };
+}
+
+function authorizeThreat(
+  name: string, args: any, risk: string, carried: TaskLegs, approvalId?: string,
+) {
+  knownToolNames ??= KEVO_ACTIONS.map((a) => a.name);
+  return agentThreatGuard.authorize({
+    agent: 'voice-desk',
+    tool: name,
+    surface: FINANCE_TOOLS.has(name) ? 'finance'
+      : EXTERNAL_TOOLS.has(name) || UNTRUSTED_TOOLS.has(name) || name === 'get_public_ip'
+        ? 'website-browser'
+        : CALENDAR_TOOLS.has(name) ? 'calendar' : 'docs-files',
+    scope: risk === 'confirm' ? 'delete' : risk === 'action' ? 'write' : 'read',
+    payload: args ?? {},
+    destination: EXTERNAL_TOOLS.has(name) ? 'external' : 'local',
+    task: threatLegsFor(name, risk, carried),
+    approvalId,
+    knownTools: knownToolNames,
+  });
+}
+
 /** Dispatches an action by name with arguments against a JarvisActionContext. */
 export async function executeKevoAction(
   name: string,
   args: any,
   context: JarvisActionContext
 ): Promise<KevoActionExecutionResult> {
-  return executeGuardedKevoAction(name, args, context, false);
+  return executeGuardedKevoAction(name, args, context, false, undefined, carriedLegMemory());
 }
 
 /**
@@ -3996,7 +4415,9 @@ async function executeGuardedKevoAction(
   name: string,
   args: any,
   context: JarvisActionContext,
-  confirmed: boolean
+  confirmed: boolean,
+  approvalId: string | undefined,
+  carriedLegs: TaskLegs
 ): Promise<KevoActionExecutionResult> {
   const action = getActionByName(name);
   if (!action) {
@@ -4042,45 +4463,92 @@ async function executeGuardedKevoAction(
     }
   }
 
-  if (guard.risk === 'confirm' && !confirmed && !context.dryRun) {
-    const summary = CONFIRM_ACTIONS[name] ?? name;
-    if (!context.requestApproval) {
+  // Agent-threat gate: scope, sensitive fence, trifecta and the
+  // approval gate, receipted either way, before the handler runs.
+  // `confirmed` alone no longer waives anything: a yes approves the
+  // exact proposal, and re-dispatch must present it for the hash check.
+  const effectiveLegs: TaskLegs = {
+    privateData: !!(carriedLegs.privateData || carriedLegMemory().privateData),
+    untrustedContent: !!(carriedLegs.untrustedContent || carriedLegMemory().untrustedContent),
+    externalCommunication: !!carriedLegs.externalCommunication,
+  };
+  const threat = authorizeThreat(name, args, guard.risk, effectiveLegs, approvalId);
+  if (!context.dryRun && threat.ok) {
+    // Only legs actually picked up carry: a blocked external attempt
+    // read no untrusted content and must not poison the next task.
+    // An external *read* (news/weather lookup) picks up the
+    // untrusted leg; an external action completes the task.
+    if (TRIFECTA_EXTERNAL_TOOLS.has(name) && guard.risk !== 'read') {
+      legMemory = { legs: {}, at: 0 };
+    }
+    else rememberLegs(threatLegsFor(name, guard.risk, effectiveLegs));
+  }
+  if (!threat.ok) {
+    const parkable = threat.proposalId
+      && ['APPROVAL_REQUIRED', 'TRIFECTA', 'SENSITIVE_EXTERNAL'].includes(threat.code);
+    if (parkable && !confirmed && !context.dryRun) {
+      const summary = CONFIRM_ACTIONS[name]
+        ?? (threat.code === 'TRIFECTA'
+          ? 'That mixes your private data, outside content and sending something out'
+          : 'That carries sensitive data to an outside destination');
+      if (!context.requestApproval) {
+        return {
+          handled: false,
+          actionName: name,
+          speechReply: `I will not do that without asking you first, sir, and I have no way to ask here. Say "${summary.toLowerCase()}" and I will confirm it with you.`,
+          status: 'failure',
+          verified: false,
+          error: 'Confirmation channel unavailable',
+          reason: 'CONFIRMATION_UNAVAILABLE',
+        };
+      }
+      if (context.pendingApproval?.()) {
+        return {
+          handled: false,
+          actionName: name,
+          speechReply: 'I am already waiting on a yes or no from you, sir. Answer that one first.',
+          status: 'failure',
+          verified: false,
+          error: 'Another approval is already pending',
+          reason: 'APPROVAL_ALREADY_PENDING',
+        };
+      }
+      const proposalId = threat.proposalId!;
+      context.requestApproval({
+        id: `kevo-${name}-${Date.now()}`,
+        action: name,
+        summary,
+        answer: async (approved) => {
+          if (!approved) return;
+          // The user approves; the voice desk requested. Approver is
+          // never the requester, and the approval binds this payload.
+          const verdict = agentThreatGuard.approve(proposalId, 'user');
+          if (verdict.ok) {
+            await executeGuardedKevoAction(name, args, context, true, proposalId, effectiveLegs);
+          }
+        },
+      });
+      return {
+        handled: true,
+        actionName: 'approval_requested',
+        speechReply: `${summary}? Say yes to confirm or no to cancel.`,
+        status: 'success',
+        verified: true,
+      };
+    }
+    if (!(context.dryRun && threat.code === 'APPROVAL_REQUIRED')) {
       return {
         handled: false,
         actionName: name,
-        speechReply: `I will not do that without asking you first, sir, and I have no way to ask here. Say "${summary.toLowerCase()}" and I will confirm it with you.`,
+        speechReply: guardKevoSpeech(name, `I will not do that, sir. ${threat.reason}`),
         status: 'failure',
         verified: false,
-        error: 'Confirmation channel unavailable',
-        reason: 'CONFIRMATION_UNAVAILABLE',
+        error: threat.reason,
+        reason: threat.code,
       };
     }
-    if (context.pendingApproval?.()) {
-      return {
-        handled: false,
-        actionName: name,
-        speechReply: 'I am already waiting on a yes or no from you, sir. Answer that one first.',
-        status: 'failure',
-        verified: false,
-        error: 'Another approval is already pending',
-        reason: 'APPROVAL_ALREADY_PENDING',
-      };
-    }
-    context.requestApproval({
-      id: `kevo-${name}-${Date.now()}`,
-      action: name,
-      summary,
-      answer: async (approved) => {
-        if (approved) await executeGuardedKevoAction(name, args, context, true);
-      },
-    });
-    return {
-      handled: true,
-      actionName: 'approval_requested',
-      speechReply: `${summary}? Say yes to confirm or no to cancel.`,
-      status: 'success',
-      verified: true,
-    };
+    // Dry run of an approval-class action: simulated, never executed
+    // for real, matching the confirm behaviour this gate replaces.
   }
 
   try {
@@ -4144,12 +4612,21 @@ export async function executeKevoToolCalls(
   const results: KevoActionExecutionResult[] = [];
   let allHandled = true;
 
+  // One sequence is one task for the trifecta check: legs accumulate,
+  // so read-private + read-untrusted + send-out across three calls is
+  // blocked at the third, exactly as in a single call.
+  let carriedLegs: TaskLegs = {};
   for (const call of toolCalls) {
     const started = Date.now();
-    const res = await executeKevoAction(call.name, call.arguments, context);
+    const res = await executeGuardedKevoAction(
+      call.name, call.arguments, context, false, undefined, carriedLegs);
+    carriedLegs = threatLegsFor(call.name, kevoActionRisk(call.name) ?? 'read', carriedLegs);
     onSpan?.({ tool: call.name, risk: kevoActionRisk(call.name), status: res.status, verified: res.verified, ms: Date.now() - started });
     results.push(res);
     if (!res.handled) allHandled = false;
+    // A parked approval ends the sequence: later calls must not run
+    // ahead of the user's yes/no (leg-splitting around the gate).
+    if (res.actionName === 'approval_requested') break;
     actionNames.push(res.actionName || call.name);
     if (res.speechReply) {
       replies.push(res.speechReply);
