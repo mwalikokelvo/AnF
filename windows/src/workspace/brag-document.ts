@@ -225,6 +225,7 @@ interface WorkLogParseResult {
   repoRejected?: boolean;
   invalidExport?: boolean;
   skippedUnmerged?: number;
+  skippedInvalidPrIds?: number;
 }
 
 export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseResult {
@@ -241,12 +242,17 @@ export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseRes
     }
     if (!Array.isArray(rows)) return { entries, droppedSecrets, invalidExport: true };
     let skippedUnmerged = 0;
+    let skippedInvalidPrIds = 0;
     const rawRows = rawJsonRows(text);
     if (rawRows.length !== rows.length) return { entries, droppedSecrets, invalidExport: true };
     for (const [index, row] of rows.entries()) {
       if (rawRowContainsSecret(rawRows[index] ?? '')) { droppedSecrets++; continue; }
       if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
       const pr = row as Record<string, unknown>;
+      if (typeof pr.number !== 'number' || !Number.isSafeInteger(pr.number) || pr.number <= 0) {
+        skippedInvalidPrIds++;
+        continue;
+      }
       const title = typeof pr.title === 'string' ? pr.title.trim() : '';
       if (!title) continue;
       const mergedAt = typeof pr.mergedAt === 'string' ? pr.mergedAt : '';
@@ -259,11 +265,11 @@ export function parseLocalWorkLog(paste: string, repo?: string): WorkLogParseRes
       entries.push({
         date: mergedAt.slice(0, 10),
         text: title,
-        pr: typeof pr.number === 'number' ? pr.number : undefined,
+        pr: pr.number,
         repo,
       });
     }
-    return { entries: dedupeWorkLog(entries), droppedSecrets, skippedUnmerged };
+    return { entries: dedupeWorkLog(entries), droppedSecrets, skippedUnmerged, ...(skippedInvalidPrIds ? { skippedInvalidPrIds } : {}) };
   }
   // Never retain any line of a pasted multiline key (BEGIN through END, or
   // to the end of the paste if unterminated), but keep parsing the rest.
