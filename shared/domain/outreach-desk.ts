@@ -76,9 +76,14 @@ export function addOptOut(state: OutreachState, entry: string): OutreachState {
     throw new Error('opt-out needs an email address or a domain');
   const optOuts = state.optOuts.includes(e)
     ? state.optOuts : [...state.optOuts, e];
-  // Honoured immediately: any live lead for them stops here.
+  // Honoured immediately: live leads matching THIS new entry stop
+  // here. Leads already stopped by an earlier opt-out (or rejected /
+  // sent) keep their stage and history untouched — no re-appending
+  // the same opt-out to every previously opted lead.
   const leads = state.leads.map((l) =>
-    l.stage !== 'sent' && isOptedOut({leads: [], optOuts}, l.contact)
+    l.stage !== 'sent' && l.stage !== 'rejected' &&
+    l.stage !== 'opted_out' &&
+    isOptedOut({leads: [], optOuts: [e]}, l.contact)
       ? {...l, stage: 'opted_out' as LeadStage,
          history: [...l.history, `opt-out honoured: ${e}`]}
       : l);
@@ -181,17 +186,35 @@ export function buildDraft(state: OutreachState, id: string,
                            senderName: string,
                            offer: string): OutreachState {
   const l = get(state, id);
-  requireStage(l, 'decision_maker', 'build draft');
+  // Rebuild is allowed while the draft is unapproved (drafted or
+  // pending approval — rebuilding returns it to drafted, so it must
+  // be submitted and approved afresh). An approved draft can never
+  // be silently rewritten past the approval gate.
+  if (l.stage !== 'decision_maker' && l.stage !== 'drafted' &&
+      l.stage !== 'pending_approval')
+    throw new Error(
+      'build draft needs stage decision_maker (or drafted / ' +
+      `pending_approval to rebuild an unapproved draft), lead is ` +
+      `${l.stage} — pipeline order is find -> signal -> ` +
+      'decision-maker -> draft -> approval -> send');
   if (isOptedOut(state, l.contact))
     throw new Error(`${l.contact} opted out — no draft`);
   if (!clean(senderName)) throw new Error('sender identity required');
   if (!clean(offer)) throw new Error('your offer line is required');
-  const first = clean(l.decisionMaker).split(/[\s,]+/)[0];
-  const subject = `${l.company}: a note on ${clean(l.signal)}`.slice(0, 78);
+  // Recorded facts are excerpted, never verbatim-unbounded: a long
+  // signal/company/name recorded earlier cannot be edited here, so
+  // it must not make every draft exceed the lint cap and trap the
+  // lead. Only the editable offer/sender lines can refuse a build.
+  const excerpt = (t: string, n: number) =>
+    clean(t).length > n ? `${clean(t).slice(0, n - 1)}…` : clean(t);
+  const first = excerpt(clean(l.decisionMaker).split(/[\s,]+/)[0], 40);
+  const subject = (`${excerpt(l.company, 40)}: a note on ` +
+    `${excerpt(l.signal, 40)}`).slice(0, 78);
   const body = [
     `Hi ${first},`,
     '',
-    `I noticed ${clean(l.signal)} at ${l.company}. ${clean(offer)}`,
+    `I noticed ${excerpt(l.signal, 240)} at ` +
+      `${excerpt(l.company, 80)}. ${clean(offer)}`,
     '',
     'Worth a short look? Happy to send details, or close the loop ' +
       'if it is not relevant.',
@@ -200,9 +223,23 @@ export function buildDraft(state: OutreachState, id: string,
     '',
     'Not relevant? Reply "opt out" and I will not write again.',
   ].join('\n');
+  // Validate BEFORE advancing: an invalid draft (e.g. body over
+  // 1200 chars from a long signal/offer) is refused here with the
+  // lead left exactly where it was, so the user can shorten the
+  // offer and rebuild — never trapped holding a draft that can
+  // neither submit nor be corrected.
+  const lint = lintDraft({...l, draftSubject: subject, draftBody: body});
+  if (!lint.ok)
+    throw new Error(
+      `draft not built: ${lint.problems.join('; ')} — shorten the ` +
+      'offer/signal and build again (lead unchanged, nothing trapped)');
+  const rebuilt = l.stage !== 'decision_maker';
   return patch(state, id, (x) => ({...x, draftSubject: subject,
-    draftBody: body, stage: 'drafted',
-    history: [...x.history, 'personal draft built from recorded signal']}));
+    draftBody: body, stage: 'drafted', approvedBy: '',
+    history: [...x.history, rebuilt
+      ? 'personal draft rebuilt (unapproved draft replaced; ' +
+        'approval needed afresh)'
+      : 'personal draft built from recorded signal']}));
 }
 
 export interface DraftLint { ok: boolean; problems: string[] }
@@ -364,6 +401,51 @@ export const COLD_EMAIL_CHECKLIST = [
      'spraying.',
    source: 'Desk practice (not law)'},
 ] as const;
+
+// Persistence, honestly: a failed save (storage full/blocked) must
+// never silently discard state — above all an opt-out. The caller
+// keeps the in-memory state (opt-outs honoured this session) and
+// shows SESSION_ONLY_WARNING with a retry until a save succeeds.
+export const OUTREACH_STORAGE_KEY = 'anf-outreach-desk-v1';
+export const SESSION_ONLY_WARNING =
+  'WARNING: not saved on this device (storage full or blocked). ' +
+  'Changes — including opt-outs — are honoured this session only ' +
+  'and will be lost when the app closes. Free space or unblock ' +
+  'storage, then press "Retry save".';
+
+export const LOAD_WARNING =
+  'WARNING: saved Outreach Desk state could not be read ' +
+  '(storage blocked or corrupt), so nothing was overwritten. ' +
+  'Work this session is kept in memory; press "Retry save" only ' +
+  'if you accept replacing the unreadable saved state.';
+
+export function loadOutreachState(
+  storage: {getItem(key: string): string | null},
+): {state: OutreachState; loadFailed: boolean} {
+  try {
+    const raw = storage.getItem(OUTREACH_STORAGE_KEY);
+    if (raw === null) return {state: emptyState(), loadFailed: false};
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.leads) &&
+        Array.isArray(parsed.optOuts))
+      return {state: parsed as OutreachState, loadFailed: false};
+    return {state: emptyState(), loadFailed: true};
+  } catch {
+    return {state: emptyState(), loadFailed: true};
+  }
+}
+
+export function saveOutreachState(
+  storage: {setItem(key: string, value: string): void},
+  state: OutreachState,
+): {saved: boolean; warning: string} {
+  try {
+    storage.setItem(OUTREACH_STORAGE_KEY, JSON.stringify(state));
+    return {saved: true, warning: ''};
+  } catch {
+    return {saved: false, warning: SESSION_ONLY_WARNING};
+  }
+}
 
 export function outreachReceipt(state: OutreachState): string {
   const ledger = costLedger(state);

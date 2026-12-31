@@ -2,10 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COLD_EMAIL_CHECKLIST, OUTREACH_DISCLAIMER, RUNNING_COST_LINES,
-  addLead, addOptOut, approve, buildDraft, costLedger, emptyState,
-  isOptedOut, lintDraft, markSentByUser, outreachReceipt,
-  recordDecisionMaker, recordSignal, reject, runningCosts,
-  submitForApproval, type OutreachState,
+  SESSION_ONLY_WARNING, addLead, addOptOut, approve, buildDraft,
+  costLedger, emptyState, isOptedOut, lintDraft, markSentByUser,
+  loadOutreachState, outreachReceipt, recordDecisionMaker,
+  recordSignal, reject,
+  runningCosts, saveOutreachState, submitForApproval,
+  type OutreachState,
 } from '../../shared/domain/outreach-desk';
 
 const quote = {provider: 'manual web search', estCost: 0,
@@ -139,4 +141,103 @@ test('reject, running costs, checklist and receipt honesty', () => {
   assert.match(receipt, /approved by: the user/);
   assert.match(outreachReceipt(seeded()),
     /nobody — not sendable/);
+});
+
+test('P2-1 over-long draft refused before stage advances; rebuild unapproved', () => {
+  let s = addLead(emptyState(), {
+    id: 'l1', company: 'Acme Clinics', signal: '', decisionMaker: '',
+    contact: 'ops@acme.example', lawfulBasis: '', quote});
+  s = recordSignal(s, 'l1', 'opened a second branch in March');
+  s = recordDecisionMaker(s, 'l1', 'Wanjiku, Operations Lead',
+    'B2B legitimate interest');
+  // >1200-char body must be refused at build time, not trap the lead.
+  assert.throws(() => buildDraft(s, 'l1', 'A. Sender', 'x'.repeat(1300)),
+    /1200/);
+  assert.equal(s.leads[0].stage, 'decision_maker');
+  assert.equal(s.leads[0].draftBody, '');
+  // Shorter offer then builds fine — user was never trapped.
+  s = buildDraft(s, 'l1', 'A. Sender', 'We fill weekday gaps.');
+  assert.equal(s.leads[0].stage, 'drafted');
+  // An unapproved draft can be rebuilt (drafted and pending alike).
+  s = buildDraft(s, 'l1', 'A. Sender', 'A better, shorter offer line.');
+  assert.match(s.leads[0].draftBody, /better, shorter/);
+  s = submitForApproval(s, 'l1');
+  s = buildDraft(s, 'l1', 'A. Sender', 'Rebuilt while pending approval.');
+  assert.equal(s.leads[0].stage, 'drafted');
+  assert.match(s.leads[0].draftBody, /Rebuilt while pending/);
+  // Approved drafts cannot be silently rebuilt past the approval gate.
+  s = approve(submitForApproval(s, 'l1'), 'l1', 'the user');
+  assert.throws(() => buildDraft(s, 'l1', 'A. Sender', 'sneaky rewrite'),
+    /needs stage decision_maker/);
+});
+
+test('P2-3 opt-out history touches only leads the new entry stops', () => {
+  let s = seeded(); // l1 ops@acme.example, drafted
+  s = addLead(s, {
+    id: 'l2', company: 'Beta', signal: '', decisionMaker: '',
+    contact: 'hi@beta.example', lawfulBasis: '', quote});
+  s = addLead(s, {
+    id: 'l3', company: 'Gamma', signal: '', decisionMaker: '',
+    contact: 'yo@gamma.example', lawfulBasis: '', quote});
+  s = reject(s, 'l3', 'not a fit');
+  s = addOptOut(s, 'acme.example');
+  const l1History = [...s.leads[0].history];
+  assert.equal(s.leads[0].stage, 'opted_out');
+  assert.equal(l1History.filter((h) => /opt-out honoured/.test(h)).length, 1);
+  // A second, unrelated opt-out must not re-append to l1.
+  s = addOptOut(s, 'beta.example');
+  assert.equal(s.leads[1].stage, 'opted_out');
+  assert.deepEqual(s.leads[0].history, l1History);
+  // Re-adding an existing opt-out appends nothing anywhere.
+  const before = s.leads.map((l) => [...l.history]);
+  s = addOptOut(s, 'acme.example');
+  assert.deepEqual(s.leads.map((l) => l.history), before);
+  // Rejected lead matching a new opt-out keeps its stage and history;
+  // the opt-out list itself still blocks any future lead.
+  const l3History = [...s.leads[2].history];
+  s = addOptOut(s, 'gamma.example');
+  assert.equal(s.leads[2].stage, 'rejected');
+  assert.deepEqual(s.leads[2].history, l3History);
+  assert.equal(isOptedOut(s, 'yo@gamma.example'), true);
+});
+
+test('P2-2 save failure is surfaced, opt-out still honoured in-session', () => {
+  const s = addOptOut(emptyState(), 'blocked.example');
+  const throwing = {setItem: () => { throw new Error('quota'); }};
+  const failed = saveOutreachState(throwing, s);
+  assert.equal(failed.saved, false);
+  assert.match(failed.warning, /session only/i);
+  assert.match(SESSION_ONLY_WARNING, /opt-out/i);
+  // Persistence failed, but the in-session state still honours it.
+  assert.equal(isOptedOut(s, 'anyone@blocked.example'), true);
+  const store = new Map<string, string>();
+  const ok = saveOutreachState(
+    {setItem: (k: string, v: string) => { store.set(k, v); }}, s);
+  assert.equal(ok.saved, true);
+  assert.equal(ok.warning, '');
+  assert.match([...store.values()][0], /blocked\.example/);
+});
+
+test('P2-1b long recorded signal/company cannot trap the lead', () => {
+  let s = addLead(emptyState(), {
+    id: 'big', company: 'C'.repeat(300), signal: '',
+    decisionMaker: '', contact: 'ops@big.example', lawfulBasis: '',
+    quote});
+  s = recordSignal(s, 'big', `opened ${'a very long signal '.repeat(80)}`);
+  s = recordDecisionMaker(s, 'big', `${'N'.repeat(200)}, Owner`, 'basis');
+  s = buildDraft(s, 'big', 'A. Sender', 'Short offer.');
+  assert.equal(s.leads[0].stage, 'drafted');
+  assert.equal(lintDraft(s.leads[0]).ok, true);
+});
+
+test('P2-2b unreadable saved state reported, never silently wiped', () => {
+  assert.equal(loadOutreachState({getItem: () => null}).loadFailed, false);
+  assert.equal(loadOutreachState({getItem: () => '{corrupt'}).loadFailed,
+    true);
+  assert.equal(loadOutreachState(
+    {getItem: () => { throw new Error('blocked'); }}).loadFailed, true);
+  const good = loadOutreachState({getItem: () =>
+    JSON.stringify({leads: [], optOuts: ['x.example']})});
+  assert.equal(good.loadFailed, false);
+  assert.deepEqual(good.state.optOuts, ['x.example']);
 });

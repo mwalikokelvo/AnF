@@ -1,9 +1,11 @@
 import {h} from '../views/dom';
 import {
-  COLD_EMAIL_CHECKLIST, OUTREACH_DISCLAIMER, RUNNING_COST_LINES,
-  addLead, addOptOut, approve, buildDraft, costLedger, emptyState,
-  lintDraft, markSentByUser, outreachReceipt, recordDecisionMaker,
-  recordSignal, reject, runningCosts, submitForApproval,
+  COLD_EMAIL_CHECKLIST, OUTREACH_DISCLAIMER,
+  RUNNING_COST_LINES, addLead, addOptOut, approve, buildDraft,
+  LOAD_WARNING, costLedger, lintDraft, loadOutreachState,
+  markSentByUser, outreachReceipt, recordDecisionMaker,
+  recordSignal, reject, runningCosts,
+  saveOutreachState, submitForApproval,
   type OutreachState,
 } from '../../../shared/domain/outreach-desk';
 
@@ -13,22 +15,25 @@ import {
 // -> human approve before send, with the search cost shown and
 // confirmed before any paid search is recorded, and an opt-out
 // list honoured at every stage. State persists on this device.
-const KEY = 'anf-outreach-desk-v1';
 
-function load(): OutreachState {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (parsed && Array.isArray(parsed.leads) &&
-        Array.isArray(parsed.optOuts)) return parsed as OutreachState;
-  } catch { /* fresh state below */ }
-  return emptyState();
+function load() {
+  return loadOutreachState(localStorage);
 }
 
 export function createOutreachDeskPanel() {
-  let state = load();
+  const loaded = load();
+  let state = loaded.state;
+  // Unreadable saved state is never wiped by the boot render: saves
+  // stay blocked (warning shown) until the user taps Retry save.
+  let loadBlocked = loaded.loadFailed;
+  // A failed save is surfaced, never silent: state (incl. opt-outs)
+  // stays honoured in-session, the warning shows until a retry —
+  // automatic on the next action, or the Retry save button — lands.
+  let saveWarning = '';
   const save = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); }
-    catch { /* storage full/blocked: desk still works this session */ }
+    saveWarning = loadBlocked
+      ? LOAD_WARNING
+      : saveOutreachState(localStorage, state).warning;
   };
   const text = (label: string, value = '') => {
     const input = h('input', {type: 'text', value,
@@ -59,6 +64,7 @@ export function createOutreachDeskPanel() {
     save();
     const ledger = costLedger(state);
     const lines = [
+      saveWarning,
       msg,
       `Leads: ${state.leads.length}; opt-outs: ` +
         `${state.optOuts.join(', ') || '(none)'}`,
@@ -171,6 +177,13 @@ export function createOutreachDeskPanel() {
     URL.revokeObjectURL(url);
   });
 
+  const retrySave = btn('Retry save', () => {
+    loadBlocked = false; // explicit tap accepts replacing it
+    save();
+    render(saveWarning
+      ? 'Retry failed — still session only, see warning above'
+      : 'Saved on this device');
+  });
   render();
   return h('section', {class: 'outreach-desk-panel'},
     h('h3', {text: 'Outreach Desk — human-approved pipeline'}),
@@ -205,5 +218,5 @@ export function createOutreachDeskPanel() {
       'and the recipient are.',
       ...COLD_EMAIL_CHECKLIST.map((c) => h('p', {class: 'hint'},
         `${c.rule} (${c.source})`))),
-    out, download);
+    out, retrySave, download);
 }
