@@ -1,0 +1,16 @@
+✔ catalogue ships >=48 legit entries across every category (4.893587ms)
+✔ banned piracy domains never ship, subdomains included (4.499276ms)
+✔ honest labels: https, cost truth, download only PD/CC/OSS (0.62017ms)
+✔ search + category/licence/cost filters + sort work (94.398318ms)
+✔ stale flag after 45 days, fresh before (0.787881ms)
+✔ link checker never fakes green (0.736264ms)
+✔ bookmarks: add validates, duplicates and scripts rejected (0.561262ms)
+✔ bookmark export/import round-trips and re-validates (1.442583ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1212.351602
