@@ -72,7 +72,7 @@ test('one cursor drives state, text and scalar views together via blueprint', ()
   const byTitle = Object.fromEntries(at2000.map((v) => [v.title, v]));
   assert.equal(byTitle['State'].rows.find((r) => r.entity === '/mic')?.value, 'on');
   assert.equal(byTitle['State'].rows.find((r) => r.entity === '/tts')?.value, null);
-  assert.equal(byTitle['Heard / said'].rows.find((r) => r.entity === '/asr')?.value, 'turn the lights on');
+  assert.equal(byTitle['Text entries (may be partial)'].rows.find((r) => r.entity === '/asr')?.value, 'turn the lights on');
   assert.equal(byTitle['Numbers'].rows.find((r) => r.entity === '/asr')?.value, 0.92);
   const cam = byTitle['State'].rows.find((r) => r.entity === '/camera');
   assert.deepEqual([cam?.value, cam?.isStatic], ['not connected in this session', true]);

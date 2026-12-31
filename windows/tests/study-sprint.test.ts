@@ -50,7 +50,7 @@ test('receipt carries practice, journal, note, and honest progress', () => {
   const receipt = dayReceipt(s, SPRINT_10[0], 'rewrote the claim');
   assert.match(receipt, /Day 1\/10/);
   assert.match(receipt, /rewrote the claim/);
-  assert.match(receipt, /1\/10 days proven/);
+  assert.match(receipt, /1\/10 days marked done by you/);
 });
 
 test('compound growth: saving maths, zero-rate and debt symmetry', () => {
@@ -129,6 +129,6 @@ test('done is labelled only after proof commits; failure keeps previous state', 
     () => { throw new Error('storage full'); });
   assert.equal(persistFailed.ok, false);
   assert.deepEqual(persistFailed.state.doneDays, []);
-  assert.match(persistFailed.error!, /proof was saved/);
+  assert.match(persistFailed.error!, /receipt was saved/);
   assert.match(persistFailed.error!, /not labelled done/);
 });

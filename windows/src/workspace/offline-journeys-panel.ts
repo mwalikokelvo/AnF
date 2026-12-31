@@ -228,31 +228,80 @@ export function createOfflineJourneysPanel() {
     h('option', {value: 'es', text: 'English → Spanish'}),
     h('option', {value: 'en', text: 'Spanish → English'}));
   const trOut = out('offline-translate-out');
-  let lastTranslation = '';
+  type TranslationResult = {input: string; direction: 'es' | 'en'; text: string; note: string};
+  let lastTranslation: TranslationResult | null = null;
+  let activeSpeech: SpeechSynthesisUtterance | null = null;
+  const priorNotice = () => activeSpeech
+    ? ' A previously requested local voice may finish. Wait before requesting another.' : '';
+  const invalidateTranslation = () => {
+    lastTranslation = null;
+    trOut.textContent = 'Translate the current phrase before speaking.' + priorNotice();
+  };
+  trInput.addEventListener('input', invalidateTranslation);
+  trDir.addEventListener('change', invalidateTranslation);
   const trBtn = h('button', {type: 'button', text: 'Translate offline',
     onclick: () => {
-      const r = translateOffline(trInput.value, trDir.value as 'es' | 'en');
-      lastTranslation = r.unknown.length ? '' : r.result;
-      trOut.textContent = r.result ? `${r.result} — ${r.note}` : r.note;
+      const direction = trDir.value as 'es' | 'en';
+      const r = translateOffline(trInput.value, direction);
+      lastTranslation = !r.unknown.length && r.result
+        ? {input: trInput.value, direction, text: r.result, note: r.note} : null;
+      trOut.textContent = (r.result ? `${r.result} — ${r.note}` : r.note) + priorNotice();
     }});
   const trSpeak = h('button', {type: 'button', class: 'secondary',
     text: 'Speak translation', onclick: () => {
-      const text = lastTranslation || trInput.value.trim();
-      const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
-      if (!text) { trOut.textContent = 'Translate something first, then speak it.'; return; }
-      if (!synth) {
-        trOut.textContent = 'No device text-to-speech in this build — show the screen instead. Nothing was spoken.';
+      const current = lastTranslation;
+      if (!current || current.input !== trInput.value || current.direction !== trDir.value) {
+        invalidateTranslation();
         return;
       }
-      const voice = synth.getVoices().find((v) =>
-        v.lang.toLowerCase().startsWith(trDir.value === 'es' ? 'es' : 'en'));
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = trDir.value === 'es' ? 'es-ES' : 'en-US';
-      if (voice) u.voice = voice;
-      synth.cancel(); synth.speak(u);
-      trOut.textContent = voice
-        ? `Speaking with device voice ${voice.name} (${voice.lang})${voice.localService ? ' — offline voice' : ' — this voice may need network'}.`
-        : 'Speaking with the default device voice — no matching-language voice installed, so it may sound wrong. Show the screen too.';
+      const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+      const receipt = (status: string) => { trOut.textContent = `${current.text} — ${current.note} ${status}`; };
+      if (activeSpeech) { receipt(priorNotice().trim()); return; }
+      const unavailable = 'No confirmed local device voice for this language — show the screen instead. Nothing was requested.';
+      if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
+        receipt(unavailable);
+        return;
+      }
+      // Local browser-advertised voices only; prefer the phrasebook locale.
+      // An unknown or network-backed voice is never selected as a fallback.
+      const locale = current.direction === 'es' ? 'es-ES' : 'en-US';
+      try {
+        // Do not join or cancel the browser's shared speech queue.
+        if (synth.speaking || synth.pending) {
+          receipt('The device speech queue is busy. No new voice was requested.');
+          return;
+        }
+        const local = synth.getVoices().filter((v) => v.localService === true);
+        const voice = local.find((v) => v.lang.toLowerCase() === locale.toLowerCase());
+        if (!voice) {
+          receipt(unavailable);
+          return;
+        }
+        const u = new SpeechSynthesisUtterance(current.text);
+        u.lang = voice.lang;
+        u.voice = voice;
+        activeSpeech = u;
+        const isCurrent = () => lastTranslation === current
+          && current.input === trInput.value && current.direction === trDir.value;
+        receipt(`Requested local device voice ${voice.name} (${voice.lang}). Playback is not yet verified.`);
+        u.onstart = () => {
+          if (activeSpeech === u && isCurrent()) receipt('Local voice started; offline playback is not independently verified.');
+        };
+        u.onend = () => {
+          if (activeSpeech !== u) return;
+          activeSpeech = null;
+          if (isCurrent()) receipt('Local voice finished; offline playback is not independently verified.');
+        };
+        u.onerror = () => {
+          if (activeSpeech !== u) return;
+          activeSpeech = null;
+          if (isCurrent()) receipt('Local voice playback failed. Show the screen instead; no fallback was requested.');
+        };
+        synth.speak(u);
+      } catch {
+        activeSpeech = null;
+        receipt('Local voice request failed. Show the screen instead; no fallback was requested.');
+      }
     }});
   const phraseBook = h('details', {class: 'offline-phrasebook'},
     h('summary', {text: `Browse phrasebook (${PHRASES.length} phrases, works offline)`}),
