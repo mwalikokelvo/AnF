@@ -185,14 +185,25 @@ export function attachTopbarScrollHide(options: {
     const rect = host.getBoundingClientRect();
     setVar(handle, '--topbar-grab-left', `${rect.left + rect.width / 2}px`);
     let top: number;
-    if (state.visibility === 'hidden') {
-      top = rect.top;
-    } else if (hostScrolls) {
+    if (hostScrolls) {
       // The header scrolls with the content here: follow its bottom
       // edge, pinned to the host top once it has scrolled away, so the
-      // reveal affordance is always reachable.
+      // reveal affordance is always reachable. A header that has
+      // naturally scrolled offscreen counts as needing revelation even
+      // when the reducer state is still 'shown'.
       const headerBottom = header.getBoundingClientRect().bottom;
-      top = rect.top + Math.max(0, Math.min(Math.max(0, height - 12), headerBottom - rect.top - 12));
+      const effectivelyVisible = state.visibility === 'shown' && headerBottom > rect.top + 1;
+      top =
+        state.visibility === 'hidden'
+          ? rect.top
+          : rect.top + Math.max(0, Math.min(Math.max(0, height - 12), headerBottom - rect.top - 12));
+      const expanded = String(effectivelyVisible);
+      if (handle.getAttribute('aria-expanded') !== expanded) {
+        handle.setAttribute('aria-expanded', expanded);
+        handle.setAttribute('aria-label', effectivelyVisible ? 'Hide top bar' : 'Show top bar');
+      }
+    } else if (state.visibility === 'hidden') {
+      top = rect.top;
     } else {
       top = rect.top + Math.max(0, height - 12);
     }
@@ -287,7 +298,9 @@ export function attachTopbarScrollHide(options: {
       suppressClick = false;
       return;
     }
-    if (state.visibility === 'hidden') revealFromHandle();
+    const offscreen =
+      hostScrolls && header.getBoundingClientRect().bottom <= host.getBoundingClientRect().top + 1;
+    if (state.visibility === 'hidden' || offscreen) revealFromHandle();
     else setVisibility('hidden');
   };
 
