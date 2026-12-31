@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  WATCH_PROVIDERS, archiveSearchApiUrl, auditSubscriptions, cleanTitle,
-  loadOwned, loadWatchlist, loadSubscriptions, matchOwned,
-  normalizeWatchlist, parseArchiveHits, routesFor, saveOwned,
-  saveSubscriptions, saveWatchlist, type WatchStore,
+  WATCH_PROVIDERS, addWatchItem, archiveSearchApiUrl, auditSubscriptions,
+  cleanTitle, filterWatchlist, loadOwned, loadWatchlist, loadSubscriptions,
+  matchOwned, normalizeWatchlist, parseArchiveHits, routesFor, saveOwned,
+  saveSubscriptions, saveWatchlist, validateWhereToWatch, watchlistCounts,
+  type WatchStore,
 } from '../../shared/domain/legal-watch.js';
 
 test('movie routes rank free-ads, library, public-domain; official hosts only', () => {
@@ -64,12 +65,16 @@ test('watchlist normalizes, dedupes, persists locally', () => {
     removeItem: (k) => { map.delete(k); },
   };
   saveWatchlist(store, [
-    {title: 'Spirited Away', kind: 'anime', done: false, status: 'watching'},
-    {title: 'spirited away', kind: 'anime', done: true, status: 'done'},
-    {title: '  ', kind: 'movie', done: false, status: 'want'},
+    {title: 'Spirited Away', kind: 'anime', done: false, status: 'watching',
+      basis: 'licensed', link: 'https://www.crunchyroll.com/series/example'},
+    {title: 'spirited away', kind: 'anime', done: true, status: 'done',
+      basis: 'own', link: ''},
+    {title: '  ', kind: 'movie', done: false, status: 'want',
+      basis: 'undecided', link: ''},
   ]);
   assert.deepEqual(loadWatchlist(store),
-    [{title: 'Spirited Away', kind: 'anime', done: false, status: 'watching'}]);
+    [{title: 'Spirited Away', kind: 'anime', done: false, status: 'watching',
+      basis: 'licensed', link: 'https://www.crunchyroll.com/series/example'}]);
   assert.deepEqual(normalizeWatchlist('nope'), []);
   assert.equal(WATCH_PROVIDERS.length, 25);
 });
@@ -140,4 +145,65 @@ test('archive check: API url encoded, hits parsed, junk refused', () => {
   assert.equal(hits[0].url, 'https://archive.org/details/casablanca_1942');
   assert.deepEqual(parseArchiveHits(null), []);
   assert.deepEqual(parseArchiveHits({response: {docs: 'nope'}}), []);
+});
+
+test('where-to-watch links: official hosts only, everything else refused', () => {
+  const ok = validateWhereToWatch('https://www.netflix.com/title/123');
+  assert.equal(ok.ok, true);
+  assert.equal(ok.providerName, 'Netflix (your subscription)');
+  assert.equal(validateWhereToWatch('https://netflix.com/title/123').ok, true);
+  assert.equal(validateWhereToWatch('https://archive.org/details/example').ok, true);
+  assert.equal(validateWhereToWatch('').ok, true);
+  assert.equal(validateWhereToWatch('').url, '');
+  for (const bad of [
+    'http://www.netflix.com/title/123',
+    'https://example.com/watch/123',
+    'https://netflix.com.evil.example/title/123',
+    'https://user:pass@www.netflix.com/title/123',
+    'javascript:alert(1)',
+    'not a link',
+  ]) {
+    const v = validateWhereToWatch(bad);
+    assert.equal(v.ok, false, bad);
+    assert.equal(v.url, '', bad);
+    assert.ok(v.reason.length > 10, bad);
+  }
+});
+
+test('watchlist basis + link: add, dedupe-update, refuse, filter, counts', () => {
+  let r = addWatchItem([], {title: 'Casablanca', kind: 'movie', basis: 'own'});
+  assert.equal(r.added, true);
+  r = addWatchItem(r.items, {title: 'Vertigo', kind: 'movie', basis: 'licensed',
+    link: 'https://tubitv.com/movies/example'});
+  assert.equal(r.added, true);
+  // Duplicate title+kind updates basis/link instead of a second row.
+  r = addWatchItem(r.items, {title: 'casablanca', kind: 'movie', basis: 'licensed',
+    link: 'https://www.kanopy.com/example'});
+  assert.equal(r.updated, true);
+  assert.equal(r.items.length, 2);
+  assert.equal(r.items[0].basis, 'licensed');
+  assert.match(r.items[0].link, /kanopy/);
+  // A refused link refuses the whole add and changes nothing.
+  const before = JSON.stringify(r.items);
+  const refused = addWatchItem(r.items, {title: 'New Title', kind: 'tv',
+    basis: 'licensed', link: 'https://example.org/watch'});
+  assert.equal(refused.added, false);
+  assert.equal(JSON.stringify(refused.items), before);
+  assert.match(refused.reason, /not one of the official services/);
+  assert.deepEqual(watchlistCounts(r.items),
+    {total: 2, own: 0, licensed: 2, undecided: 0, withLink: 2});
+  assert.equal(filterWatchlist(r.items, {basis: 'own'}).length, 0);
+  assert.equal(filterWatchlist(r.items, {basis: 'all'}).length, 2);
+});
+
+test('old watchlist rows migrate; stored bad links are dropped, never kept', () => {
+  const migrated = normalizeWatchlist([
+    {title: 'Old Row', kind: 'movie', done: true},
+    {title: 'Bad Link', kind: 'tv', done: false, status: 'want',
+      basis: 'bogus', link: 'https://example.com/x'},
+  ]);
+  assert.deepEqual(migrated[0], {title: 'Old Row', kind: 'movie', done: true,
+    status: 'done', basis: 'undecided', link: ''});
+  assert.equal(migrated[1].basis, 'undecided');
+  assert.equal(migrated[1].link, '');
 });

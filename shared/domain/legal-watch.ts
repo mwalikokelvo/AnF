@@ -194,7 +194,56 @@ export function auditSubscriptions(subs: Subscription[]) {
 
 export const WATCH_STORAGE_KEY = 'anf-legal-watch-v1';
 export type WatchStatus = 'want' | 'watching' | 'done';
-export interface WatchItem { title: string; kind: WatchKind; done: boolean; status: WatchStatus }
+/** Why this entry is on the shelf: the user owns it, watches it under a
+ *  licence/subscription/library route, or has not decided yet. */
+export type WatchBasis = 'own' | 'licensed' | 'undecided';
+export interface WatchItem {
+  title: string; kind: WatchKind; done: boolean; status: WatchStatus;
+  basis: WatchBasis;
+  /** User-pasted where-to-watch link, validated to an official provider
+   *  host (see validateWhereToWatch); '' when none. Never an index or
+   *  unofficial source: unknown hosts are refused, not stored. */
+  link: string;
+}
+
+export interface WhereToWatchVerdict {
+  ok: boolean; url: string; host: string; providerName: string; reason: string;
+}
+
+/** Validate a user-pasted where-to-watch link. Only https links on the
+ *  official hosts already allowlisted above are accepted (exact host or
+ *  a subdomain of it); anything else is refused with a plain reason and
+ *  is never stored. Empty input is fine: it just means no link. */
+export function validateWhereToWatch(raw: string): WhereToWatchVerdict {
+  const text = String(raw ?? '').trim();
+  if (!text) return {ok: true, url: '', host: '', providerName: '', reason: 'No link.'};
+  if (text.length > 500)
+    return {ok: false, url: '', host: '', providerName: '', reason: 'Link is too long to store.'};
+  let u: URL;
+  try { u = new URL(text); } catch {
+    return {ok: false, url: '', host: '', providerName: '',
+      reason: 'That is not a complete link. Paste the full https link from the official title page.'};
+  }
+  if (u.protocol !== 'https:')
+    return {ok: false, url: '', host: u.hostname, providerName: '',
+      reason: 'Only https links from official sites are kept here.'};
+  if (u.username || u.password)
+    return {ok: false, url: '', host: u.hostname, providerName: '',
+      reason: 'Links with a sign-in embedded are refused; paste the plain title-page link.'};
+  const host = u.hostname.toLowerCase();
+  const provider = WATCH_PROVIDERS.find((p) => {
+    if (!p.home) return false;
+    const allowed = new URL(p.home).hostname.toLowerCase();
+    const base = allowed.replace(/^www\./, '');
+    return host === allowed || host === base || host.endsWith('.' + base);
+  });
+  if (!provider)
+    return {ok: false, url: '', host, providerName: '',
+      reason: `${host} is not one of the official services on this shelf, so the link was not saved. ` +
+        'Paste a title-page link from a service listed in the legal routes above.'};
+  return {ok: true, url: u.toString(), host, providerName: provider.name,
+    reason: `Official ${provider.name} link.`};
+}
 export function nextWatchStatus(s: WatchStatus): WatchStatus {
   return s === 'want' ? 'watching' : s === 'watching' ? 'done' : 'want';
 }
@@ -217,7 +266,11 @@ export function normalizeWatchlist(raw: unknown): WatchItem[] {
     seen.add(key);
     const status: WatchStatus = (['want', 'watching', 'done'] as const).includes((r as WatchItem)?.status)
       ? (r as WatchItem).status : ((r as WatchItem)?.done ? 'done' : 'want');
-    out.push({ title, kind, done: status === 'done', status });
+    const basis: WatchBasis = (['own', 'licensed', 'undecided'] as const).includes((r as WatchItem)?.basis)
+      ? (r as WatchItem).basis : 'undecided';
+    // A stored link that no longer validates is dropped, never opened.
+    const link = validateWhereToWatch(String((r as WatchItem)?.link ?? '')).url;
+    out.push({ title, kind, done: status === 'done', status, basis, link });
     if (out.length >= 200) break;
   }
   return out;
@@ -229,6 +282,53 @@ export function loadWatchlist(store: WatchStore): WatchItem[] {
 }
 export function saveWatchlist(store: WatchStore, items: WatchItem[]): void {
   store.setItem(WATCH_STORAGE_KEY, JSON.stringify(normalizeWatchlist(items)));
+}
+
+/** Add one entry, or update basis/link on the existing entry with the
+ *  same title+kind. A refused link refuses the whole add (nothing is
+ *  silently saved without it) and the reason says why. */
+export function addWatchItem(items: WatchItem[], input: {
+  title: string; kind: WatchKind; basis?: WatchBasis; link?: string;
+}): {items: WatchItem[]; added: boolean; updated: boolean; reason: string} {
+  const title = cleanTitle(input.title);
+  if (!title) return {items: normalizeWatchlist(items), added: false, updated: false,
+    reason: 'Type a title first.'};
+  const verdict = validateWhereToWatch(input.link ?? '');
+  if (!verdict.ok) return {items: normalizeWatchlist(items), added: false, updated: false,
+    reason: verdict.reason};
+  const basis: WatchBasis = (['own', 'licensed', 'undecided'] as const).includes(input.basis as WatchBasis)
+    ? input.basis as WatchBasis : 'undecided';
+  const clean = normalizeWatchlist(items);
+  const existing = clean.find((i) => i.kind === input.kind &&
+    i.title.toLowerCase() === title.toLowerCase());
+  if (existing) {
+    existing.basis = basis;
+    if (verdict.url) existing.link = verdict.url;
+    return {items: clean, added: false, updated: true,
+      reason: `“${existing.title}” was already on the watchlist; its basis${verdict.url ? ' and link' : ''} updated.`};
+  }
+  clean.push({title, kind: input.kind, done: false, status: 'want', basis, link: verdict.url});
+  return {items: normalizeWatchlist(clean), added: true, updated: false,
+    reason: `Added “${title}” (${basis === 'own' ? 'you own it' : basis === 'licensed'
+      ? 'licensed route' : 'basis not decided'}${verdict.url ? `, ${verdict.providerName} link kept` : ''}).`};
+}
+
+export function filterWatchlist(items: WatchItem[],
+    filter: {basis?: WatchBasis | 'all'; status?: WatchStatus | 'all'} = {}): WatchItem[] {
+  return normalizeWatchlist(items).filter((i) =>
+    (!filter.basis || filter.basis === 'all' || i.basis === filter.basis) &&
+    (!filter.status || filter.status === 'all' || i.status === filter.status));
+}
+
+export function watchlistCounts(items: WatchItem[]) {
+  const clean = normalizeWatchlist(items);
+  return {
+    total: clean.length,
+    own: clean.filter((i) => i.basis === 'own').length,
+    licensed: clean.filter((i) => i.basis === 'licensed').length,
+    undecided: clean.filter((i) => i.basis === 'undecided').length,
+    withLink: clean.filter((i) => i.link).length,
+  };
 }
 
 export const SUBS_STORAGE_KEY = 'anf-legal-watch-subs-v1';
