@@ -66,3 +66,6 @@ body:has(#panel-jarvis:not([hidden])) .kevo-micro-pill{display:none}
 .workspace-content .topbar-grab:hover::before,.workspace-content .topbar-grab:focus-visible::before{background:var(--accent);opacity:1}
 .workspace-content .topbar-grab:active{cursor:grabbing}
 body.music-view .workspace-content .topbar-grab{display:none}
+/* Narrow windows: the host scrolls and the header scrolls away with the
+   content, so hiding must not collapse its space and shift the reader. */
+.workspace-content.topbar-host-scroll.topbar-hidden .workspace-header.anf-topbar{margin-bottom:0}
