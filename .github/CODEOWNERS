@@ -1,0 +1,17 @@
+# Correction-to-check gate: the banned-pattern list, its checker, its
+# baseline/escape hatches and the CI wiring must not be edited by the
+# same change that violates them without independent review.
+# NOTE: branch protection currently requires 0 approving reviews and
+# require_code_owner_reviews is off, so this file is convention +
+# review-request routing until the owner tightens protection.
+scripts/check-correction-bans.mjs @mwalikokelvo
+scripts/check-correction-bans.test.mjs @mwalikokelvo
+.github/workflows/ci.yml @mwalikokelvo
+.github/CODEOWNERS @mwalikokelvo
+scripts/check-proof-pack.mjs @mwalikokelvo
+scripts/check-proof-pack.test.mjs @mwalikokelvo
+scripts/audit-workaround-comments.mjs @mwalikokelvo
+scripts/audit-workaround-comments.test.mjs @mwalikokelvo
+scripts/workaround-baseline.json @mwalikokelvo
+scripts/verification-budget.mjs @mwalikokelvo
+scripts/verification-budget.test.mjs @mwalikokelvo

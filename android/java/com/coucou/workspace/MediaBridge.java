@@ -80,10 +80,12 @@ final class MediaBridge {
     if(!operation.equals("library_list"))throw new IOException("Unknown library action");
     if(!libraryPermission())return new JSONObject().put("permission",false).put("items",new JSONArray());
     JSONArray items=new JSONArray();
+    boolean truncated=false;
     String[] projection={MediaStore.Audio.Media._ID,MediaStore.Audio.Media.TITLE,MediaStore.Audio.Media.ARTIST,MediaStore.Audio.Media.ALBUM,MediaStore.Audio.Media.DURATION};
     try(Cursor cursor=activity.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,projection,
         MediaStore.Audio.Media.IS_MUSIC+"!=0",null,MediaStore.Audio.Media.TITLE+" COLLATE NOCASE ASC")){
-      if(cursor!=null)while(cursor.moveToNext()&&items.length()<1000){
+      if(cursor!=null)while(cursor.moveToNext()){
+        if(items.length()>=1000){truncated=true;break;}
         String title=cursor.getString(1);if(title==null||title.trim().isEmpty())continue;
         items.put(new JSONObject().put("id",cursor.getLong(0)).put("title",title)
           .put("artist",cursor.isNull(2)?"":cursor.getString(2))
@@ -91,7 +93,7 @@ final class MediaBridge {
           .put("duration",Math.max(0,cursor.getLong(4))));
       }
     }
-    return new JSONObject().put("permission",true).put("items",items);
+    return new JSONObject().put("permission",true).put("items",items).put("truncated",truncated);
   }
   private synchronized JSONObject importFile(String operation,JSONObject data)throws Exception{
     String track=id(data);
@@ -138,7 +140,7 @@ final class MediaBridge {
     }else if(operation.equals("clear")){
       if(output!=null)throw new IOException("Finish the active import first");player.stop();player.clearMediaItems();File[] copies=folder.listFiles();if(copies!=null)for(File copy:copies){if(copy.isFile()&&copy.getName().matches("[a-zA-Z0-9-]{1,110}\\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|aif|aiff|amr|alac|part)")&&!copy.delete())throw new IOException("Could not remove a background copy");}
     }else if(operation.equals("play"))player.play();else if(operation.equals("pause"))player.pause();else if(operation.equals("next"))player.seekToNextMediaItem();else if(operation.equals("previous"))player.seekToPreviousMediaItem();else if(operation.equals("seek")){long position=data.getLong("position");if(position<0||position>86_400_000)throw new IOException("Invalid position");player.seekTo(position);}else if(operation.equals("stop")){player.stop();player.clearMediaItems();}else if(!operation.equals("status"))throw new IOException("Unknown media action");
-    MediaItem item=player.getCurrentMediaItem();return new JSONObject().put("title",item==null?"":String.valueOf(item.mediaMetadata.title)).put("position",Math.max(0,player.getCurrentPosition())).put("duration",Math.max(0,player.getDuration())).put("playing",player.getPlayWhenReady()).put("count",player.getMediaItemCount()).put("index",player.getCurrentMediaItemIndex()).put("ended",player.getPlaybackState()==Player.STATE_ENDED).put("error",player.getPlayerError()!=null);
+    MediaItem item=player.getCurrentMediaItem();Object title=item==null?null:item.mediaMetadata.title;return new JSONObject().put("title",title==null?"":title.toString()).put("position",Math.max(0,player.getCurrentPosition())).put("duration",Math.max(0,player.getDuration())).put("playing",player.isPlaying()).put("playWhenReady",player.getPlayWhenReady()).put("count",player.getMediaItemCount()).put("index",player.getCurrentMediaItemIndex()).put("ended",player.getPlaybackState()==Player.STATE_ENDED).put("error",player.getPlayerError()!=null);
   }
   void close(){closed=true;worker.execute(this::abortImport);worker.shutdown();MediaController.releaseFuture(controller);}
 }

@@ -1,6 +1,6 @@
 ---
 name: ponytail
-description: "Lazy senior dev mode for any coding task: the smallest change that fully solves it, and a reply a busy human understands in one read."
+description: "Lazy senior dev mode for any coding task: full scope, no excess code/writing where less does the same job, never limiting scope/contribution, and a reply a busy human understands in one read."
 homepage: https://github.com/DietrichGebert/ponytail
 license: MIT
 ---

@@ -9,7 +9,7 @@ export function createMorningRoutine(): HTMLElement {
   const summary = h("summary", { text: "Teach my morning" });
   const note = h("p", { class: "hint", text: "Write your own steps, preview them, then try them yourself. Nothing is saved or run by Kevo. Close this panel or reload to clear it; hiding Settings may keep this session." });
   const label = h("label", { for: "morning-steps", text: "Morning steps (one per line)" });
-  const input = h("textarea", { id: "morning-steps", rows: 5, maxlength: MAX_DRAFT_LENGTH, autocomplete: "off", spellcheck: "false", placeholder: "Open calendar\nReview my list" });
+  const input = h("textarea", { id: "morning-steps", rows: 5, maxlength: MAX_DRAFT_LENGTH, autocomplete: "off", spellcheck: "false", "aria-label": "Morning steps", placeholder: "Open calendar\nReview my list" });
   const status = h("p", { class: "hint", role: "status", "aria-live": "polite" });
   const edit = h("div", { class: "morning-routine-flow" });
   const preview = h("div", { class: "morning-routine-flow" });

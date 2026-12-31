@@ -74,7 +74,7 @@ The Windows and Linux app keeps the upstream Coucou island at the top of the scr
 | **Windows 10/11** | The full app, including Kevo and the offline models. |
 | **Android 9+ (64-bit)** | Documents, reader with read-aloud, writing, Music Hub, Audio Studio, encrypted backups and the link to your PC. Chat can answer fully offline with an on-device Gemma 3 model (downloaded once in Chat, SHA-256 verified, never bundled); AI questions can also open in your own browser accounts or go to your PC. |
 | **Linux** | The same app as Windows (Kevo is made for Windows and isn't tested on Linux), as AppImage, .deb and .rpm (x86_64). The island sits on the top edge on layer-shell compositors (KDE Plasma, COSMIC, Hyprland, Sway); on GNOME it opens as a normal window. |
-| **macOS** | Only the upstream notch companion in `NotchBuddy/`, without the AnF workspace. |
+| **macOS 11+ (Apple Silicon)** | The same Tauri app as Windows/Linux, built unsigned (ad-hoc, not notarized — no Apple Developer account) by the `macOS` workflow as a review artifact. First launch needs right-click > Open (Gatekeeper). Limits: regular always-on-top island window (no notch/click-through), no bundled local-AI sidecar, audio conversion needs a system `ffmpeg`. UNVERIFIED until a workflow run is green and opened on a real Mac. The archived upstream notch companion lives in `archive/NotchBuddy/`. |
 
 Updating keeps your existing data: storage and app identities from the Coucou days (`coucou.db`, the Android package `com.coucou.workspace`) stay the same on purpose.
 
@@ -124,7 +124,7 @@ More detail is in [`docs/RELEASE-BUILDS.md`](docs/RELEASE-BUILDS.md) and [`windo
 - `windows/`: the Tauri 2 app for Windows and Linux (Rust in `src-tauri/`, TypeScript in `src/`, the voice pack in `voice-pack/`).
 - `android/`: the Android app.
 - `crates/anf-vault/`: the shared vault rules, in pure Rust.
-- `NotchBuddy/`: the upstream macOS notch companion.
+- `archive/NotchBuddy/`: the archived upstream macOS notch companion.
 
 ## Sister app
 

@@ -19,6 +19,11 @@ await mkdir(assets, { recursive: true });
 await build({
   entryPoints: [path.join(android, 'web/main.ts')], bundle: true,
   format: 'esm', target: 'chrome110', minify: true,
+  // Full shipped identity (plain or preview), stamped by the release
+  // workflow; empty in local builds. See android/web/app-version.ts.
+  define: { __ANF_BUILD_IDENTITY__: JSON.stringify(process.env.ANF_BUILD_IDENTITY ?? '') },
+  // House font WOFF2 referenced from CSS: esbuild has no default .woff2 loader.
+  loader: { '.woff2': 'file' },
   outfile: path.join(assets, 'main.js'), logLevel: 'info',
 });
 await copyFile(path.join(android, 'web/index.html'), path.join(assets, 'index.html'));

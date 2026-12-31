@@ -469,14 +469,40 @@ HH EY1 K EH1 V OW0 @HEY_KEVO
         installed(&models_dir())
     }
 
+    /// Pause for the ears download: partials are kept and resume next tap.
+    static INSTALL_CANCEL: AtomicBool = AtomicBool::new(false);
+
+    #[tauri::command]
+    pub fn kevo_ears_install_cancel() -> bool {
+        INSTALL_CANCEL.store(true, Ordering::Relaxed);
+        true
+    }
+
     #[tauri::command]
     pub async fn kevo_ears_install_models(app: tauri::AppHandle) -> Result<(), String> {
         use tauri::Emitter;
         let dir = models_dir();
+        INSTALL_CANCEL.store(false, Ordering::Relaxed);
+        // Bridge the static Pause flag into install()'s cancel token.
         let cancel = Arc::new(AtomicBool::new(false));
-        install(&dir, &cancel, &mut |id, phase, done| {
-            let _ = app.emit("kevo-ears-download-progress", serde_json::json!({ "id": id, "phase": phase, "done": done }));
-        }).await
+        let watcher_flag = Arc::clone(&cancel);
+        let watcher = tokio::spawn(async move {
+            while !watcher_flag.load(Ordering::Relaxed) {
+                if INSTALL_CANCEL.load(Ordering::Relaxed) {
+                    watcher_flag.store(true, Ordering::Relaxed);
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        });
+        let total: u64 = MODELS.iter().map(|m| m.size).sum();
+        let result = install(&dir, &cancel, &mut |id, phase, done| {
+            // Overall bytes: every file before this one counts in full.
+            let before: u64 = MODELS.iter().take_while(|m| m.id != id).map(|m| m.size).sum();
+            let _ = app.emit("kevo-ears-download-progress", serde_json::json!({ "id": id, "phase": phase, "done": before + done, "total": total }));
+        }).await;
+        watcher.abort();
+        result
     }
 
     #[tauri::command]
@@ -853,6 +879,11 @@ mod stubs {
     #[tauri::command]
     pub async fn kevo_ears_install_models(_app: tauri::AppHandle) -> Result<(), String> {
         Err("kevo-ears feature not enabled".into())
+    }
+
+    #[tauri::command]
+    pub fn kevo_ears_install_cancel() -> bool {
+        false
     }
 
     #[tauri::command]
