@@ -22,3 +22,4 @@ export * as agentThreat from './agent-threat-guard';
 export * as driftGates from './drift-gates';
 export * as pavedPaths from './paved-paths';
 export * as freshProbe from './fresh-probe';
+export * as controlRoom from './control-room';
