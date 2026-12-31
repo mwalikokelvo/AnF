@@ -69,5 +69,9 @@ describe('competitor radar: music slices', () => {
     assert.match(selfie, /getUserMedia/);
     assert.match(selfie, /MediaRecorder/);
     assert.match(selfie, /navigator|nav\.share/);
+    // Review fixes: late camera streams are stopped, closing never shares.
+    assert.match(selfie, /if \(closed\) \{ got\.getTracks/);
+    assert.match(selfie, /wantShare && !closed/);
+    assert.match(hub, /moveInOrder\(fresh\.order,t\.id,-1\)\}\);await paintPlaylist\(\);await refresh\(\);/);
   });
 });
