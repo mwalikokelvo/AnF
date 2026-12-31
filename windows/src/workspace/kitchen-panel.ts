@@ -91,6 +91,24 @@ export function createKitchenPanel(
     readLocal(`Timer done. ${label}`);
   };
 
+  const timerText = (t: KitchenTimer, i: number, max: number | null) =>
+    `Timer ${i + 1}: ${formatTimer(t.remaining())}${i === 0 && max ? '–' + formatTimer(max) + ' (check at the first)' : ''}`;
+  const stopTick = () => { if (tickId !== null) clearInterval(tickId); tickId = null; };
+  const tick = () => {
+    let completed = false;
+    for (const [key, t] of timers) {
+      if (t.done) { t.pause(); alertDone(`step ${+key.split(':')[0] + 1}`); completed = true; }
+    }
+    if (![...timers.values()].some((t) => t.running)) stopTick();
+    if (completed) render();
+    const cur = runner?.current;
+    if (!cur) return;
+    const live = body.querySelectorAll('.kitchen-timer');
+    cur.timersSeconds.forEach((_, i) => {
+      const t = timers.get(`${runner!.step}:${i}`);
+      if (live[i] && t) live[i].textContent = timerText(t, i, cur.timerMaxSeconds);
+    });
+  };
   const persist = () => {
     try {
       localStorage.setItem(KEY, JSON.stringify({
@@ -121,32 +139,25 @@ export function createKitchenPanel(
           ` ${scaleIngredient(ing, factor)}`);
       }));
     const cur = runner.current!;
+    const timerButtons: HTMLButtonElement[] = [];
     const timerRows = cur.timersSeconds.map((secs, ti) => {
       const key = `${runner!.step}:${ti}`;
       if (!timers.has(key)) timers.set(key, new KitchenTimer(secs));
       const t = timers.get(key)!;
       const label = h('span', {class: 'kitchen-timer', 'aria-live': 'polite',
-        text: `Timer ${ti + 1}: ${formatTimer(t.remaining())}${ti === 0 && cur.timerMaxSeconds ? '–' + formatTimer(cur.timerMaxSeconds) + ' (check at the first)' : ''}`});
-      const btn = h('button', {type: 'button',
-        text: t.running ? 'Pause timer' : (t.pausedLeft != null ? 'Resume timer' : 'Start timer')});
+        text: timerText(t, ti, cur.timerMaxSeconds)});
+      const btn = h('button', {type: 'button', text: t.running ? 'Pause timer'
+        : t.pausedLeft === 0 ? 'Restart timer' : t.pausedLeft != null ? 'Resume timer' : 'Start timer'});
       btn.addEventListener('click', () => {
-        if (t.running) { t.pause(); btn.textContent = 'Resume timer'; return; }
-        t.start(); btn.textContent = 'Pause timer';
-        if (!tickId) tickId = setInterval(() => {
-          let anyRunning = false;
-          for (const [k, tt] of timers) {
-            if (tt.running) { anyRunning = true;
-              if (tt.done) { tt.pause(); alertDone(`step ${+k.split(':')[0] + 1}`); render(); } }
-          }
-          if (!anyRunning && tickId) { clearInterval(tickId); tickId = null; }
-          const live = body.querySelectorAll('.kitchen-timer');
-          cur.timersSeconds.forEach((_, i) => { const tt = timers.get(`${runner!.step}:${i}`);
-            if (live[i] && tt) live[i].textContent = `Timer ${i + 1}: ${formatTimer(tt.remaining())}`; });
-        }, 500);
+        if (t.done) { tick(); return; }
+        if (t.running) { t.pause(); btn.textContent = 'Resume timer'; tick(); return; }
+        t.start(); btn.textContent = 'Pause timer'; label.textContent = timerText(t, ti, cur.timerMaxSeconds);
+        if (tickId === null) tickId = setInterval(tick, 500);
       });
+      timerButtons.push(btn);
       return h('div', {class: 'row'}, label, btn);
     });
-    const timerBtn = {click: () => { const b = body.querySelector('.kitchen-step .row button') as HTMLButtonElement | null; b?.click(); }};
+    const timerBtn = {click: () => timerButtons[0]?.click()};
     const big = (text: string, fn: () => void) => {
       const b = h('button', {type: 'button', text, style: 'font-size:1.25em;padding:14px 22px;min-height:56px'});
       b.addEventListener('click', fn); return b;
@@ -267,6 +278,7 @@ export function createKitchenPanel(
   }
 
   const load = (text: string) => {
+    stopTick(); timers.clear();
     runner = new KitchenRunner(parseRecipe(text));
     if (runner.total === 0) { status.textContent = 'No steps found. Add a Steps section, one step per line.'; }
     persist(); render();

@@ -128,13 +128,28 @@ export class ConnectorGateway {
     return null;
   }
 
+  // A grant replacement is a new authority epoch, even if it restores the
+  // previous values. Outstanding plans and taps belong to the old epoch.
+  private forgetPlan(id: string): void {
+    this.issued.delete(id);
+    this.pending.delete(id);
+    this.confirmedIds.delete(id);
+  }
+
+  private invalidatePlans(connectorId: string): void {
+    for (const [id, plan] of this.issued) {
+      if (plan.connectorId === connectorId) this.forgetPlan(id);
+    }
+  }
+
   setGrant(grant: Grant): void {
+    this.invalidatePlans(grant.connectorId);
     this.grants.set(grant.connectorId, { ...grant, sources: [...grant.sources] });
   }
 
   revoke(connectorId: string): void {
     const g = this.grantFor(connectorId);
-    this.grants.set(connectorId, { ...g, revoked: true, maxRisk: 'read', privateData: false });
+    this.setGrant({ ...g, revoked: true, maxRisk: 'read', privateData: false });
   }
 
   /** Meta-tool 1: discover. Actions above the grant ceiling show locked. */
@@ -221,13 +236,13 @@ export class ConnectorGateway {
     if (source === 'voice') return reject('a spoken yes never confirms — tap to confirm');
     if (source !== 'tap') return reject(`confirmation must be a tap, not ${source}`);
     if (token !== p.confirmToken) return reject('confirmation token does not match this plan');
-    if (p.confirmExpiresAt !== undefined && now > p.confirmExpiresAt) {
-      this.pending.delete(planId);
+    if (!Number.isFinite(now) || p.confirmExpiresAt === undefined || !Number.isFinite(p.confirmExpiresAt) || now > p.confirmExpiresAt) {
+      this.forgetPlan(planId);
       return reject('confirmation expired — plan it again');
     }
     const block = this.grantBlock(p, now);
     if (block) {
-      this.pending.delete(planId);
+      this.forgetPlan(planId);
       return reject(`${block} — plan it again under the current grant`);
     }
     this.pending.delete(planId); // single use
@@ -245,13 +260,16 @@ export class ConnectorGateway {
     const issued = this.issued.get(plan.id);
     const unchanged = !!issued && issued.connectorId === plan.connectorId &&
       issued.actionId === plan.actionId && issued.risk === plan.risk &&
-      issued.verdict === plan.verdict && issued.source === plan.source;
+      issued.verdict === plan.verdict && issued.source === plan.source && issued.private === plan.private;
     // Grants are rechecked at the final gate too: a revoke, opt-out,
     // ceiling cut, or expiry after planning/confirmation stops the run.
-    const stillGranted = !!issued && this.grantBlock(issued, now) === null;
-    const ok = unchanged && stillGranted && (plan.verdict === 'run' ||
+    const stillGranted = !!issued && Number.isFinite(now) && this.grantBlock(issued, now) === null;
+    const withinDeadline = !!issued && (issued.verdict !== 'confirm' ||
+      (issued.confirmExpiresAt !== undefined && Number.isFinite(issued.confirmExpiresAt) &&
+        now <= issued.confirmExpiresAt));
+    const ok = unchanged && stillGranted && withinDeadline && (plan.verdict === 'run' ||
       (plan.verdict === 'confirm' && this.confirmedIds.has(plan.id)));
-    if (ok) { this.issued.delete(plan.id); this.confirmedIds.delete(plan.id); }
+    if (ok || (issued && (!stillGranted || !withinDeadline))) this.forgetPlan(plan.id);
     this.receipts.push({ at: now, connectorId: plan.connectorId, actionId: plan.actionId,
       event: ok ? 'authorized' : 'denied', verdict: plan.verdict,
       detail: ok ? 'host may execute' : 'host must not execute' });

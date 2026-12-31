@@ -332,7 +332,7 @@ export class KitchenTimer {
   endAt: number | null = null;
   pausedLeft: number | null = null;
   constructor(public seconds: number) {}
-  start(now = Date.now()) { this.endAt = now + (this.pausedLeft ?? this.seconds) * 1000; this.pausedLeft = null; }
+  start(now = Date.now()) { this.endAt = now + (this.pausedLeft != null && this.pausedLeft > 0 ? this.pausedLeft : this.seconds) * 1000; this.pausedLeft = null; }
   pause(now = Date.now()) { if (this.endAt != null) { this.pausedLeft = this.remaining(now); this.endAt = null; } }
   get running() { return this.endAt != null; }
   remaining(now = Date.now()): number {
