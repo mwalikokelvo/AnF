@@ -436,7 +436,7 @@ describe('AnF 0.2 fix 4: follow-up questions expire (#160)', () => {
   });
 });
 
-describe('AnF 0.2 fix 2: Calvo and Kalvo wake words in listener (#158)', () => {
+describe('AnF 0.2 fix 2: Aenf and Enf wake-word spellings in listener (#158)', () => {
   function fakeRecogniser() {
     const g = globalThis as any;
     const prev = g.window;
@@ -461,7 +461,7 @@ describe('AnF 0.2 fix 2: Calvo and Kalvo wake words in listener (#158)', () => {
 
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  it('drives listener with "Calvo, what is 12 times 8?" while not awake and checks request comes through', async () => {
+  it('drives listener with "Aenf, what is 12 times 8?" while not awake and checks request comes through', async () => {
     const { box, restore } = fakeRecogniser();
     try {
       const heard: string[] = [];
@@ -485,20 +485,20 @@ describe('AnF 0.2 fix 2: Calvo and Kalvo wake words in listener (#158)', () => {
       box.rec.onresult(final('Dave, what is 12 times 8?'));
       assert.deepEqual(heard, [], 'unrecognized name while not awake must be dropped');
 
-      // 2. "Calvo, what is 12 times 8?" while not awake wakes listener and passes command through
-      box.rec.onresult(final('Calvo, what is 12 times 8?'));
+      // 2. "Aenf, what is 12 times 8?" while not awake wakes listener and passes command through
+      box.rec.onresult(final('Aenf, what is 12 times 8?'));
       assert.deepEqual(heard, ['what is 12 times 8?']);
-      assert.ok(wakeWordsDetected.includes('calvo'));
+      assert.ok(wakeWordsDetected.includes('aenf'));
 
       // Wait again for awake window to expire
       heard.length = 0;
       await wait(30);
       assert.equal(listener.isAwake(), false);
 
-      // 3. "Kalvo, what is 12 times 8?" also wakes listener and passes command through
-      box.rec.onresult(final('Kalvo, what is 12 times 8?'));
+      // 3. "Enf, what is 12 times 8?" also wakes listener and passes command through
+      box.rec.onresult(final('Enf, what is 12 times 8?'));
       assert.deepEqual(heard, ['what is 12 times 8?']);
-      assert.ok(wakeWordsDetected.includes('kalvo'));
+      assert.ok(wakeWordsDetected.includes('enf'));
 
       listener.stop();
     } finally {

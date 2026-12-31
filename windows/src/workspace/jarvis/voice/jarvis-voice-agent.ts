@@ -471,7 +471,7 @@ export function stripLeadIn(text: string): string {
 }
 
 function stripVoiceAddress(text: string): string {
-  return text.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo\b)|anf\b|(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)(?=[,:]))[\s,.:!]+(?=\S)/i, '');
+  return text.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:anf|aenf|enf|annef|an eff)\b|(?:anf|aenf|enf|annef|an eff)\b)[\s,.:!]+(?=\S)/i, '');
 }
 
 export type CaptureInboxRequest =
@@ -675,10 +675,9 @@ export class JarvisVoiceAgent {
 
     if (/^(stop|cancel|never mind|nevermind|be quiet|quiet|that's all|thats all|thank you|thanks)$/.test(lower)) return { handled: true, actionName: 'dismiss', speechReply: '' };
     // Just a greeting or its name, however the recogniser spelled it: AnF answers that it is there.
-    // "Calvo" is the name misheard too (see processVoiceInput).
-    if (/^(hey|hi|hello|ok|okay|yo)?[\s,]*(there|[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)?$/.test(lower)) return done('greeting', 'Yes?');
+    if (/^(hey|hi|hello|ok|okay|yo)?[\s,]*(there|anf|aenf|enf|annef|an eff)?$/.test(lower)) return done('greeting', 'Yes?');
     // "Hey AnF" heard as "not AnF" or "now AnF": still just the name, not a statement for the AI.
-    if (/^(now|not|so|um|uh|oh|and)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)$/.test(lower)) return done('greeting', 'Yes?');
+    if (/^(now|not|so|um|uh|oh|and)[\s,]+(?:anf|aenf|enf|annef|an eff)$/.test(lower)) return done('greeting', 'Yes?');
     if (/\b(what'?s|what is) your name\b|^who are you$/.test(lower)) return done('name', 'My name is AnF.');
     // While a step-by-step explanation is open, bare "repeat" repeats the step (the reply invites it).
     if (lower === 'repeat' && getSession() && !sessionIdle(this.now())) {
