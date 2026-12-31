@@ -1,7 +1,7 @@
 import { planWake } from '../../../../../shared/domain/wake-ladder.js';
 import { parseTimeOfDay } from './jarvis-schedule';
 
-const PREFIX = /^(?:(?:hey\s+)?kevo[,\s]+)?(?:please\s+)?plan\s+my\s+wake\b/i;
+const PREFIX = /^(?:(?:hey\s+)?anf[,\s]+)?(?:please\s+)?plan\s+my\s+wake\b/i;
 const EXAMPLE = 'Preview only — no alarm set. Type: plan my wake tomorrow at 6 AM for 8 AM, prep 30 minutes, travel 20 minutes, buffer 0 minutes.';
 
 // Require explicit day, clock periods, and all durations. A malformed

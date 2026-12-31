@@ -9,11 +9,11 @@ try {
       localStorage.setItem('jarvis-allow-online-voices','1');
       window.__previewSinks={speech:[],model:[],logs:[],mutations:[]};
       window.__ipc={
-        kevo_log_append:args=>window.__previewSinks.logs.push(args),
-        kevo_ask:args=>window.__previewSinks.model.push(args),
-        kevo_schedule_create_reminder:args=>window.__previewSinks.mutations.push(args),
-        kevo_schedule_cancel_reminder:args=>window.__previewSinks.mutations.push(args),
-        kevo_schedule_clear_reminders:args=>window.__previewSinks.mutations.push(args),
+        anf_log_append:args=>window.__previewSinks.logs.push(args),
+        anf_ask:args=>window.__previewSinks.model.push(args),
+        anf_schedule_create_reminder:args=>window.__previewSinks.mutations.push(args),
+        anf_schedule_cancel_reminder:args=>window.__previewSinks.mutations.push(args),
+        anf_schedule_clear_reminders:args=>window.__previewSinks.mutations.push(args),
       };
       window.SpeechSynthesisUtterance=class{constructor(text){this.text=text}};
       Object.defineProperty(window,'speechSynthesis',{value:{
@@ -28,13 +28,13 @@ try {
       external.push(route.request().url());return route.abort();
     });
     await fx.reload(page);await go(page,'jarvis');
-    const input=page.getByRole('textbox',{name:'Type a request for Kevo'});
+    const input=page.getByRole('textbox',{name:'Type a request for AnF'});
     const before=await page.evaluate(()=>JSON.stringify(localStorage));
     async function ask(text,expected){
       await input.fill(text);await input.press('Enter');
       await page.getByText(expected,{exact:false}).first().waitFor();
     }
-    await ask('Kevo, please plan my wake tomorrow at 6 AM for 8 AM, prep 30 minutes, travel 20 minutes, buffer 0 minutes','Leave by');
+    await ask('AnF, please plan my wake tomorrow at 6 AM for 8 AM, prep 30 minutes, travel 20 minutes, buffer 0 minutes','Leave by');
     assert.match(await page.locator('#panel-jarvis').textContent(),/Preview only — no alarm set.*7:40.*7:10/);
     const output=page.getByText(/Preview only — no alarm set\. Leave by/).first();
     await output.scrollIntoViewIfNeeded();
@@ -58,9 +58,9 @@ try {
       localStorage.setItem('jarvis-allow-online-voices','1');
       window.__previewSinks={speech:[],model:[],logs:[],mutations:[]};
       window.__ipc={
-        kevo_log_append:args=>window.__previewSinks.logs.push(args),
-        kevo_ask:args=>window.__previewSinks.model.push(args),
-        kevo_schedule_create_reminder:args=>window.__previewSinks.mutations.push(args),
+        anf_log_append:args=>window.__previewSinks.logs.push(args),
+        anf_ask:args=>window.__previewSinks.model.push(args),
+        anf_schedule_create_reminder:args=>window.__previewSinks.mutations.push(args),
       };
       const systemNow=Date.now.bind(Date);
       window.__clockOffset=0; Date.now=()=>systemNow()+window.__clockOffset;
@@ -115,7 +115,7 @@ try {
     // A normal command exercises speech and diagnostic sinks. Inject the
     // two recognition events synchronously while the desk is muted.
     await page.evaluate(()=>window.__mutedProbe=true);
-    const input=page.getByRole('textbox',{name:'Type a request for Kevo'});
+    const input=page.getByRole('textbox',{name:'Type a request for AnF'});
     await input.fill('what time is it');await input.press('Enter');
     await page.waitForFunction(()=>window.__previewSinks.logs.some(x=>x.entry?.text==='ordinary synthetic muted phrase'&&x.entry?.reason==='muted'));
     await page.waitForFunction(()=>window.__previewSinks.logs.some(x=>x.entry?.text==='what time is it'));

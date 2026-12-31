@@ -5,7 +5,7 @@ const now = new Date(2026, 11, 23, 12, 0);
 const sample = 'plan my wake tomorrow at 6 AM for 8 AM, prep 30 minutes, travel 20 minutes, buffer 0 minutes';
 describe('private wake plan preview', () => {
   it('back-times explicit commitment in local time with no scheduling', () => {
-    const result = previewWakePlan('Kevo, please ' + sample, now);
+    const result = previewWakePlan('AnF, please ' + sample, now);
     assert.match(result!, /Preview only — no alarm set/);
     assert.match(result!, /7:40/);
     assert.match(result!, /7:10/);
