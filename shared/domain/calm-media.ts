@@ -112,20 +112,36 @@ export function visibleSections(t: CalmToggles): MediaSection[] {
   return out;
 }
 
+// Allowlist only: an https URL, or a scheme-free local label
+// (own library entry, e.g. a folder name). Every other scheme —
+// known-dangerous or merely unknown — is refused, as are
+// protocol-relative and backslash forms that browsers may
+// reinterpret as a URL.
 export function validateLocator(locator: string): string | null {
   const s = locator.trim();
   if (!s) return 'locator is empty';
-  if (/^(javascript|data|blob|file):/i.test(s))
-    return 'that locator scheme is not allowed on the shelf';
-  if (/^https:\/\//i.test(s)) {
-    try { new URL(s); return null; }
-    catch { return 'that https locator does not parse'; }
-  }
-  if (/^http:\/\//i.test(s))
-    return 'use https, or a plain local label for your own library';
-  // Plain local label (own library entry, e.g. a folder name).
   if (s.length > 200) return 'locator is too long';
+  if (/[\u0000-\u001f\u007f\\]/.test(s))
+    return 'that locator is not allowed on the shelf';
+  if (/^https:\/\//i.test(s)) {
+    if (/\s/.test(s)) return 'that https locator has spaces in it';
+    if (!/^https:\/\/[^/?#\s]/i.test(s))
+      return 'that https locator has no host';
+    try {
+      const u = new URL(s);
+      return u.hostname ? null : 'that https locator has no host';
+    } catch { return 'that https locator does not parse'; }
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith('//') ||
+      s.includes('://'))
+    return 'only https links or plain local labels are allowed ' +
+      'on the shelf';
   return null;
+}
+
+export function isOpenableLocator(locator: string): boolean {
+  return /^https:\/\//i.test(locator.trim()) &&
+    validateLocator(locator) === null;
 }
 
 export function addShelfItem(state: CalmMediaState, title: string,
@@ -169,7 +185,7 @@ export function addNote(state: CalmMediaState, itemId: string,
 
 // Daily limit. Usage rolls over by local date string; recording
 // watch time can never push usage past the limit — the excess is
-// refused and `stopped` tells the surface to stop playback.
+// refused and `stopped` tells the surface to stop its timer.
 export function usageFor(state: CalmMediaState,
     today: string): number {
   return state.usageDate === today ? state.usageSeconds : 0;
