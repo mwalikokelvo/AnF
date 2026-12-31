@@ -182,7 +182,7 @@ describe('verified local-AI download: honest labels', () => {
     assert.match(describeInstall(p, status(), ev({ phase: 'verifying', done: 1000 })), /^Verifying.*not installed yet/);
     assert.equal(describeInstall(p, status(), ev({ phase: 'ready' })), 'Ready: SHA-256 verified');
     assert.match(describeInstall(p, status(), ev({ phase: 'failed', error: 'Checksum mismatch' })), /^Failed: Checksum mismatch/);
-    assert.match(describeInstall(p, status(), ev({ phase: 'cancelled' })), /^Cancelled/);
+    assert.match(describeInstall(p, status(), ev({ phase: 'cancelled' })), /^Paused. What arrived is kept/);
     assert.ok(!/Ready/.test(describeInstall(p, status({ state: 'partial', partial_bytes: 5 }))));
   });
 });

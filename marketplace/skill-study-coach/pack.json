@@ -1,0 +1,13 @@
+{
+  "kind": "skill",
+  "id": "skill-study-coach",
+  "title": "Study Coach",
+  "instructions": "Run recall-first study: ask the user to recall before showing answers, space repeats, end with a receipt of what was recalled, missed, and next due. Never grade what was not attempted.",
+  "triggers": [
+    "study with me",
+    "quiz me"
+  ],
+  "outputs": [
+    "session receipt"
+  ]
+}
