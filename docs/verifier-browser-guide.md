@@ -123,7 +123,7 @@ A fix is not verified until the same checks run again, from a fresh profile,
 against the fixed build:
 
 1. Run the full check (rule 3) on the pre-fix build; record the baseline.
-2. Make the fix (smallest change that fully solves it).
+2. Make the fix (full scope, no excess code/writing where less does the same job).
 3. Re-run the full check on the fixed build. The defect's console/network
    entry must be gone, no new console messages may appear, and the
    performance number must not regress.

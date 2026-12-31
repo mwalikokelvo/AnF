@@ -286,9 +286,10 @@ export async function deleteFact(id: string): Promise<boolean> {
   try {
     if (hasTauri() && typeof Bridge.kevoMemoryDeleteFact === 'function') {
       const res = await Bridge.kevoMemoryDeleteFact(id);
+      if (!res) return false; // native store refused: cache stays, nothing deleted
       localFacts = localFacts.filter((f) => f.id !== id);
       persistFacts();
-      return Boolean(res);
+      return true;
     }
   } catch {
     /* fallback to localFacts */
@@ -306,9 +307,10 @@ export async function clearFacts(): Promise<boolean> {
   try {
     if (hasTauri() && typeof Bridge.kevoMemoryClearFacts === 'function') {
       const res = await Bridge.kevoMemoryClearFacts();
+      if (!res) return false;
       localFacts = [];
       persistFacts();
-      return Boolean(res);
+      return true;
     }
   } catch {
     /* fallback to localFacts */

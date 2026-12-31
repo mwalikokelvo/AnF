@@ -87,3 +87,9 @@
   .dashboard .habit-matrix{padding:12px 8px}
   .dashboard .dashboard-kanban,.dashboard .companion-grid,.dashboard .pile-board{grid-template-columns:1fr}
 }
+.copilot-banner{padding:10px 14px;border-radius:10px;border:1px solid var(--line,#28373b);font-weight:600}
+.copilot-banner[data-state='listening']{border-color:#c0392b;color:#ff8a7a}
+.meeting-copilot-panel .copilot-check{display:flex;width:100%;gap:8px;align-items:center;margin:8px 0;box-sizing:border-box}
+.copilot-cards{display:grid;gap:8px;margin:8px 0}
+.copilot-card{padding:10px 14px;border:1px solid var(--line,#28373b);border-radius:12px;background:var(--surface,#141f23)}
+.copilot-card p{margin:4px 0}
