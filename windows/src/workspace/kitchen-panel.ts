@@ -9,6 +9,22 @@ import {
 // one big step at a time with timers. Local only — nothing fetched/sent.
 // Progress persists on this device so a reload mid-cook resumes.
 const KEY = 'anf-kitchen-runner-v1';
+const LOCAL_VOICE_UNAVAILABLE = 'On-device read aloud is unavailable. Read the step on screen.';
+const LOCAL_RECOGNITION_UNAVAILABLE = 'On-device voice input is unavailable. Type next/back/repeat/timer instead.';
+
+type LocalRecognition = {
+  lang: string;
+  processLocally?: boolean;
+  onresult: ((e: {results: {0: {0: {transcript: string}}}}) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  abort: () => void;
+};
+type LocalRecognitionConstructor = {
+  new (): LocalRecognition;
+  available?: (options: {langs: string[]; processLocally: true}) => Promise<string>;
+};
 
 export function createKitchenPanel(
   capture?: (md: string) => Promise<void>,
@@ -24,6 +40,45 @@ export function createKitchenPanel(
   // never kill a running timer. Deadline-based, alert on zero.
   const timers = new Map<string, KitchenTimer>();
   let tickId: ReturnType<typeof setInterval> | null = null;
+  let recognition: LocalRecognition | null = null;
+  let voiceEpoch = 0;
+  const stopRecognition = () => {
+    document.removeEventListener('anf-view-changed', onViewChanged);
+    document.removeEventListener('visibilitychange', onViewChanged);
+    ++voiceEpoch;
+    const rec = recognition;
+    recognition = null;
+    if (rec) {
+      rec.onresult = rec.onerror = rec.onend = null;
+      try { rec.abort(); } catch { /* already ended */ }
+    }
+  };
+  let panel: HTMLDetailsElement;
+  const visible = () => !!panel && panel.open && body.isConnected && !document.hidden && !panel.closest('[hidden]');
+  function onViewChanged() { if (!visible()) stopRecognition(); }
+  const readLocal = (text: string) => {
+    try {
+      if (!visible()) return;
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) { status.textContent = 'Device speech is busy. Read the step on screen.'; return; }
+      const voice = synth.getVoices().find((v) => v.localService === true && /^en(?:-|$)/i.test(v.lang));
+      if (voice) {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.voice = voice;
+        // Do not leave selection to the platform's possibly remote default.
+        if (utterance.voice?.localService === true) {
+          const epoch = voiceEpoch;
+          utterance.onerror = () => {
+            if (epoch === voiceEpoch && visible()) status.textContent = LOCAL_VOICE_UNAVAILABLE;
+          };
+          synth.speak(utterance);
+          return;
+        }
+      }
+    } catch { /* absent or unavailable local speech */ }
+    status.textContent = LOCAL_VOICE_UNAVAILABLE;
+  };
+
   const alertDone = (label: string) => {
     notify?.(`Kitchen timer done: ${label}`);
     try { navigator.vibrate?.([300, 150, 300]); } catch { /* no vibrate */ }
@@ -33,8 +88,7 @@ export function createKitchenPanel(
         o.frequency.value = 880; g.gain.value = 0.2; o.connect(g); g.connect(ctx.destination);
         o.start(); o.stop(ctx.currentTime + 0.8); }
     } catch { /* no audio */ }
-    try { const u = new SpeechSynthesisUtterance(`Timer done. ${label}`);
-      speechSynthesis.speak(u); } catch { /* no speech */ }
+    readLocal(`Timer done. ${label}`);
   };
 
   const timerText = (t: KitchenTimer, i: number, max: number | null) =>
@@ -65,6 +119,7 @@ export function createKitchenPanel(
   };
 
   function render() {
+    stopRecognition();
     body.replaceChildren();
     if (!runner || runner.total === 0) {
       status.textContent = 'Paste a recipe and press Load, or use the starter. Ingredient count includes salt and vanilla; claim checks run on the pasted words.';
@@ -115,12 +170,7 @@ export function createKitchenPanel(
       h('div', {class: 'row'},
         big('← Back', () => { runner!.back(); persist(); render(); }),
         big(runner.finished ? 'Finished ✓' : 'Done — next →', () => { runner!.next(); persist(); render(); }),
-        big('Read aloud', () => {
-          try {
-            const u = new SpeechSynthesisUtterance(cur.text);
-            speechSynthesis.cancel(); speechSynthesis.speak(u);
-          } catch { notify?.('Read aloud is not available in this build'); }
-        })));
+        big('Read aloud', () => readLocal(cur.text))));
     const servingsInput = h('input', {'aria-label': 'Servings wanted', type: 'number',
       min: 1, placeholder: r.servings ? `Serves ${r.servings} → ?` : 'Servings (not stated)'});
     const servingsBtn = h('button', {type: 'button', text: 'Scale to servings'});
@@ -164,36 +214,64 @@ export function createKitchenPanel(
           text: `${t.food}: ${t.fahrenheit}°F (${t.celsius}°C). ${t.note}`})),
         h('p', {class: 'hint', text: STORAGE_TRUTH})] : []));
     const cmdInput = h('input', {'aria-label': 'Kitchen command: next, back, repeat, timer',
-      placeholder: 'Say or type: next · back · repeat · timer', style: 'flex:1'});
+      placeholder: 'Type: next · back · repeat · timer', style: 'flex:1'});
     const runCommand = (raw: string) => {
       const cmd = parseKitchenCommand(raw);
       if (cmd === 'next') { runner!.next(); persist(); render(); }
       else if (cmd === 'back') { runner!.back(); persist(); render(); }
-      else if (cmd === 'repeat' || cmd === 'read') {
-        try { const u = new SpeechSynthesisUtterance(cur.text);
-          speechSynthesis.cancel(); speechSynthesis.speak(u);
-        } catch { status.textContent = cur.text; }
-      } else if (cmd === 'timer') { timerBtn.click(); }
+      else if (cmd === 'repeat' || cmd === 'read') readLocal(cur.text);
+      else if (cmd === 'timer') { timerBtn.click(); }
       else status.textContent = 'Not a kitchen command. Try: next, back, repeat, timer.';
     };
     cmdInput.addEventListener('keydown', (e) => {
       if ((e as KeyboardEvent).key === 'Enter') runCommand(cmdInput.value);
     });
-    const voiceBtn = h('button', {type: 'button', text: '🎙 Voice step'});
+    const voiceBtn = h('button', {type: 'button', text: '🎙 On-device voice step'});
     voiceBtn.addEventListener('click', () => {
-      const Rec = (window as unknown as {SpeechRecognition?: new () => {
-        lang: string; onresult: ((e: {results: {0: {0: {transcript: string}}}}) => void) | null;
-        onerror: (() => void) | null; start: () => void;
-      }; webkitSpeechRecognition?: unknown}).SpeechRecognition ??
-        (window as unknown as {webkitSpeechRecognition?: new () => never}).webkitSpeechRecognition;
-      if (!Rec) {
-        status.textContent = 'Voice input is not available in this build — type next/back/repeat/timer instead.';
-        return;
-      }
-      const rec = new Rec(); rec.lang = 'en-US';
-      rec.onresult = (e) => runCommand(e.results[0][0].transcript);
-      rec.onerror = () => { status.textContent = 'Did not hear that — type the command instead.'; };
-      rec.start(); status.textContent = 'Listening… say next, back, repeat or timer.';
+      stopRecognition();
+      if (!visible()) return;
+      const request = voiceEpoch;
+      const current = () => request === voiceEpoch && visible();
+      const unavailable = () => {
+        if (current()) {
+          stopRecognition();
+          status.textContent = LOCAL_RECOGNITION_UNAVAILABLE;
+        }
+      };
+      const speech = window as unknown as {
+        SpeechRecognition?: LocalRecognitionConstructor;
+        webkitSpeechRecognition?: LocalRecognitionConstructor;
+      };
+      const Rec = speech.SpeechRecognition ?? speech.webkitSpeechRecognition;
+      document.addEventListener('anf-view-changed', onViewChanged);
+      document.addEventListener('visibilitychange', onViewChanged);
+      status.textContent = 'Checking for an installed on-device voice recognizer…';
+      void (async () => {
+        try {
+          // Query local availability only; never download a pack or fall back
+          // to server-based recognition.
+          if (!Rec?.available || await Rec.available({langs: ['en-US'], processLocally: true}) !== 'available') {
+            unavailable(); return;
+          }
+          if (!current()) return;
+          const rec = new Rec();
+          rec.lang = 'en-US';
+          if (!('processLocally' in rec)) { unavailable(); return; }
+          rec.processLocally = true;
+          if (rec.processLocally !== true || typeof rec.abort !== 'function') { unavailable(); return; }
+          recognition = rec;
+          rec.onresult = (e) => {
+            if (!current()) return;
+            stopRecognition();
+            status.textContent = 'On-device voice step received.';
+            runCommand(e.results[0][0].transcript);
+          };
+          rec.onerror = unavailable;
+          rec.onend = unavailable;
+          status.textContent = 'Listening on this device… say next, back, repeat or timer.';
+          rec.start();
+        } catch { unavailable(); }
+      })();
     });
     const cmdRow = h('div', {class: 'row'}, cmdInput, voiceBtn);
     body.append(claims, ings, stepCard, cmdRow, safety, scaleRow);
@@ -222,8 +300,12 @@ export function createKitchenPanel(
   } catch { /* fresh start */ }
   render();
 
-  return h('details', {class: 'dashboard-task-drawer kitchen-panel'},
+  panel = h('details', {class: 'dashboard-task-drawer kitchen-panel'},
     h('summary', {text: 'Kitchen Runner — cook one big step at a time'}),
-    h('p', {class: 'hint', text: 'Paste any recipe text. You get the real ingredient count (salt and vanilla count), claim checks (healthy / few-ingredient / sugar-free / protein / total time / missing safety temperatures), a checklist, scaling by factor or servings, per-step timers (ranges included), USDA/FDA safety temperatures, and voice or typed next/back/repeat/timer commands for messy hands. Local only; nothing is fetched or sent.'}),
+    h('p', {class: 'hint', text: 'Paste any recipe text. You get the real ingredient count (salt and vanilla count), claim checks (healthy / few-ingredient / sugar-free / protein / total time / thermometer reminders), a checklist, scaling by factor or servings, per-step timers (ranges included), USDA/FDA informational safety temperatures, and typed next/back/repeat/timer commands. Voice input and read aloud use only available on-device speech, with a text fallback. Nothing is fetched or sent.'}),
     paste, h('div', {class: 'row'}, loadBtn, starterBtn), status, body);
+  panel.addEventListener('toggle', () => {
+    if (!panel.open) stopRecognition();
+  });
+  return panel;
 }
