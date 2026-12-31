@@ -31,7 +31,7 @@ export function createStudySprintPanel(
     const p = sprintProgress(state);
     const day = currentDay(state);
     status.textContent =
-      `${state.plan}-day sprint · ${p.done}/${p.total} days proven · ` +
+      `${state.plan}-day sprint · ${p.done}/${p.total} days marked done · ` +
       'resumes where you left off, a missed day never resets you. ' +
       'Ten days changes what you notice; it does not transform a life.';
     body.replaceChildren();
@@ -41,7 +41,7 @@ export function createStudySprintPanel(
       // Restarting wipes proven days: require a deliberate second tap.
       if (p.done > 0 && armedPlan !== plan) {
         armedPlan = plan;
-        notify(`Tap again to restart as a ${plan}-day sprint — ${p.done} proven day(s) will be cleared. Your log receipts stay.`);
+        notify(`Tap again to restart as a ${plan}-day sprint — ${p.done} marked day(s) will be cleared. Your log receipts stay.`);
         return;
       }
       state = emptySprint(plan); persist(); render();
@@ -50,7 +50,7 @@ export function createStudySprintPanel(
       button('10-day sprint (7 topics)', () => switchPlan(10)),
       button('15-day variant', () => switchPlan(15)),
     );
-    body.append(planRow, h('p', {text: todayLine(state)}));
+    body.append(planRow, h('p', {text: day ? todayLine(state) : 'All days are marked done. Practice is not independently verified.'}));
 
     if (day) {
       const topic = topicFor(day);
@@ -60,7 +60,7 @@ export function createStudySprintPanel(
           h('p', {text: topic.lesson}),
           h('p', {}, h('strong', {text: 'Practice: '}), topic.practice),
           h('p', {}, h('strong', {text: 'Journal: '}), topic.journal),
-          h('p', {class: 'hint', text: `Proof: ${topic.proof}`}),
+          h('p', {class: 'hint', text: `Suggested practice evidence: ${topic.proof}`}),
         );
       } else {
         body.append(
@@ -70,10 +70,10 @@ export function createStudySprintPanel(
       }
       const note = h('textarea', {
         'aria-label': 'Your note for today', rows: 3, maxlength: 4000,
-        style: 'width:100%', placeholder: 'Your proof note — what you actually did…',
+        style: 'width:100%', placeholder: 'Optional note — what you did…',
       });
       body.append(note, h('div', {class: 'row'},
-        button('Mark day done + save proof to today’s log', () => {
+        button('Mark day done + save receipt to today’s log', () => {
           // Proof commits first; done is labelled only after it lands.
           // A rejected save keeps the previous state and says so.
           void completeDayWithProof(state, day, note.value, capture,
@@ -81,14 +81,14 @@ export function createStudySprintPanel(
             .then((result) => {
               state = result.state;
               notify(result.ok
-                ? `Day ${day.day} proven and saved to today’s log.`
+                ? `Day ${day.day} marked done; receipt saved to today’s log.`
                 : result.error!);
               render();
             });
         }),
       ));
     } else {
-      body.append(h('p', {text: 'Sprint complete. Carry one habit into the 90-day reset below.'}));
+      body.append(h('p', {text: 'All days are marked done. Carry one habit into the 90-day reset below.'}));
     }
 
     // Whole plan, visible — nothing held behind a tap.
