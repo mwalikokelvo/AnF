@@ -23,10 +23,14 @@ the workflow, is the fix that keeps that from recurring silently.
    the user's tap. Note the endpoint: AnF publishes prereleases, which
    GitHub's `/releases/latest` excludes, so the check reads the releases
    list and applies the tag rules below; `/latest` would never fire.
-2. **Download and open stay separate taps**: Update now downloads (the button
-   carries the size; progress is labelled indeterminate until real bytes are
-   measured — never a fake percentage); opening the installer is its own
-   tap after verification. The app never runs what it downloaded.
+2. **Download and open stay separate taps**: Update now downloads **inside
+   AnF** (user, Dec 28, 2026: one click, download starts in-app, never a
+   browser/Hugging Face reroute) — the button carries the size, a real
+   progress bar shows measured bytes, Pause keeps the partial and Resume
+   continues it (Range), a free-space check refuses plainly before bytes
+   move, and SHA-256 must match before anything is offered. Opening the
+   installer is its own tap after verification. The app never runs what it
+   downloaded.
 3. **Tag is `vX.Y.Z`, or a preview of it** — three numeric parts, no prefix,
    no leading zeros. Drafts are never offered. Prefixed tags (`kevo-test-v*`
    and any legacy shape) and non-preview suffixes (`-beta`) are never
@@ -90,10 +94,10 @@ the workflow, is the fix that keeps that from recurring silently.
     asset-name templates the checker expects still appear in it. Drift fails in
     CI, not on the user's machine. Fixtures use the real published shapes.
 
-Deliberate shortcuts, named: no download resume in v1 (an interrupted download
-starts again, and the panel says so), no measured progress yet (the popup says
-so instead of inventing a percentage), and no APK byte verification on Android
-yet (above).
+Deliberate shortcuts, named: a machine with no verified file for its OS/arch
+still gets the download page, labelled in the UI as a manual browser step;
+installing itself is always the operating system's step (Windows/Linux
+installer, Android installer) and stays the user's tap there.
 
 ## AnF
 
@@ -112,12 +116,14 @@ yet (above).
   - Anything else: download page only. The `.deb`, `.rpm` and portable zip
     stay page choices.
   - Android: the same popup, picking exactly `AnF-Android-{version}.apk`
-    (never `-debug`/`-unsigned`) with a digest present, and Update now opens
-    that exact address in the browser for Android's own installer, over the
-    existing app — never uninstall first. Named limit: AnF does not verify
-    the APK bytes on Android yet; install-over's same-signer rule is the
-    identity check there, and the release page carries the SHA-256 sums.
-    In-app verified download + install intent is a later slice.
+    (never `-debug`/`-unsigned`) with a digest present. Update now downloads
+    that exact file **inside AnF** (progress, Pause/Resume, free-space
+    check), verifies its SHA-256 against the release digest, and only then
+    offers "Install update (Android installer)" — Android's own installer,
+    over the existing app, never uninstall first. Android may first ask the
+    user to allow AnF to install updates (REQUEST_INSTALL_PACKAGES, an OS
+    setting, labelled as such); install-over's same-signer rule still
+    applies. No browser is opened for the update file.
 - Verified against reality on Dec 17, 2026: live `v0.1.66` and `v0.1.65` are
   published prereleases carrying `AnF-Windows-0.1.66-setup.exe` (99,757,037
   bytes, with GitHub's `sha256:` digest), a portable zip, a debug APK beside the

@@ -66,7 +66,7 @@ export function islandExtras(): HTMLElement {
       <label for="island-notch-q"><strong>Ask Kevo</strong></label>
       <p class="island-notch-muted">${privacyLabel('private', false)}</p>
       <div class="island-notch-row">
-        <input id="island-notch-q" type="text" autocomplete="off" placeholder="Type a question…">
+        <input id="island-notch-q" type="text" autocomplete="off" aria-label="Ask Kevo" placeholder="Type a question…">
         <button type="button" data-a="send">Ask</button>
       </div>
       <p class="island-notch-muted">Dictation is not available here; typing works.</p>

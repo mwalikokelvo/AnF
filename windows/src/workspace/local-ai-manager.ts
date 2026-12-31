@@ -22,6 +22,8 @@ export interface ModelWeightProfile {
   huggingFaceRepo: string;
   description: string;
   recommendedRole?: 'chat' | 'reasoning' | 'coding' | 'fast';
+  /** Licence shown in-app before the download tap; never a browser reroute. */
+  licence: string;
   /** 'available' only with a real 64-hex SHA-256 and a huggingface.co file; everything else is 'not-available-yet'. */
   downloadStatus: 'available' | 'not-available-yet';
 }
@@ -109,6 +111,7 @@ const PROFILE_CATALOG: Array<Omit<ModelWeightProfile, 'downloadStatus'>> = [
     huggingFaceRepo: 'mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF',
     description: 'Escalation brain for machines over 12 GB RAM: DeepSeek V4 Pro Qwen3.5 9B Uncensored (5.78 GB, Q4_K_M). On 8–12 GB it can page and answer slowly; the 4B stays the always-on brain there. Verified SHA-256.',
     recommendedRole: 'chat',
+    licence: 'Apache-2.0 base (Qwen3.5); community uncensored derivative — the model card terms apply',
   },
   {
     id: 'qwen3.5-4b',
@@ -123,6 +126,7 @@ const PROFILE_CATALOG: Array<Omit<ModelWeightProfile, 'downloadStatus'>> = [
     huggingFaceRepo: 'unsloth/Qwen3.5-4B-GGUF',
     description: 'Always-on brain for machines up to 12 GB RAM or integrated graphics (2.91 GB, UD-Q4_K_XL). Routine tool choice; hard questions escalate to the 9B when it is downloaded. Verified SHA-256.',
     recommendedRole: 'fast',
+    licence: 'Apache-2.0',
   },
 ];
 
@@ -183,7 +187,7 @@ export function describeInstall(profile: ModelWeightProfile, status: ModelStatus
       case 'downloading': return `Downloading ${pct}% (${gb(live.done)} of ${gb(live.total)})`;
       case 'verifying': return 'Verifying SHA-256, not installed yet';
       case 'ready': return 'Ready: SHA-256 verified';
-      case 'cancelled': return 'Cancelled. The partial file is kept so you can resume';
+      case 'cancelled': return 'Paused. What arrived is kept — tap Resume download to continue';
       case 'failed': return `Failed: ${live.error || 'unknown error'}`;
     }
   }

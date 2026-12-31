@@ -66,6 +66,11 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/brain-check" android/java/com/coucou/workspace/PhoneBrainRules.java android/java-test/com/coucou/workspace/PhoneBrainCheck.java
           java -cp "$RUNNER_TEMP/brain-check" com.coucou.workspace.PhoneBrainCheck
+      - name: In-app update download rules (Java)
+        run: |
+          javac -d "$RUNNER_TEMP/update-check" android/java/com/coucou/workspace/SafeHttps.java android/java/com/coucou/workspace/UpdateDownloader.java android/java-test/com/coucou/workspace/UpdateDownloaderCheck.java
+          java -cp "$RUNNER_TEMP/update-check" com.coucou.workspace.UpdateDownloaderCheck
+          node android/test-update-check.mjs
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

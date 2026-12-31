@@ -430,15 +430,22 @@ describe('Kevo float file drop (H.5)', () => {
     assert.equal(categorizeFile('notes.md'), 'markdown_text');
     assert.equal(categorizeFile('document.markdown'), 'markdown_text');
     assert.equal(categorizeFile('plain.txt'), 'markdown_text');
-    assert.equal(categorizeFile('book.epub'), 'epub');
+    assert.equal(categorizeFile('book.epub'), 'document');
+    assert.equal(categorizeFile('book.azw3'), 'document');
+    assert.equal(categorizeFile('doc.docx'), 'document');
+    assert.equal(categorizeFile('comic.cbz'), 'document');
+    assert.equal(categorizeFile('archive.zip'), 'archive');
+    assert.equal(categorizeFile('image.png'), 'image');
+    assert.equal(categorizeFile('photo.webp'), 'image');
+    assert.equal(categorizeFile('book.m4b'), 'audio');
+    assert.equal(categorizeFile('voice.opus'), 'audio');
     assert.equal(categorizeFile('voice.mp3'), 'audio');
     assert.equal(categorizeFile('clip.wav'), 'audio');
     assert.equal(categorizeFile('recording.m4a'), 'audio');
     assert.equal(categorizeFile('song.flac'), 'audio');
     assert.equal(categorizeFile('audio.ogg'), 'audio');
     assert.equal(categorizeFile('app.exe'), 'unsupported');
-    assert.equal(categorizeFile('archive.zip'), 'unsupported');
-    assert.equal(categorizeFile('image.png'), 'unsupported');
+    assert.equal(categorizeFile('comic.cbr'), 'unsupported');
   });
 
   it('drops markdown files: calls ingest and reports saved to vault', async () => {
@@ -448,7 +455,8 @@ describe('Kevo float file drop (H.5)', () => {
     const payload: DragDropPayload = {
       type: 'drop',
       file: {
-        name: 'meeting.md',
+        name: 'meeting.md', size: 1024,
+        bytes: async () => new TextEncoder().encode('# Meeting\nNotes.'),
         ingest: async () => {
           ingestCalls++;
           return { name: 'meeting.md', path: 'C:\\vault\\meeting.md', size: 1024 };
@@ -467,14 +475,15 @@ describe('Kevo float file drop (H.5)', () => {
     assert.equal(vaultImported?.name, 'meeting.md');
   });
 
-  it('drops text files: calls ingest and reports saved to vault', async () => {
+  it('drops text files: parses, ingests and shows a receipt', async () => {
     let ingestCalls = 0;
     let messageShown = '';
 
     const payload: DragDropPayload = {
       type: 'drop',
       file: {
-        name: 'notes.txt',
+        name: 'notes.txt', size: 500,
+        bytes: async () => new TextEncoder().encode('Chapter 1\nNotes.'),
         ingest: async () => {
           ingestCalls++;
           return { name: 'notes.txt', path: 'C:\\vault\\notes.txt', size: 500 };
@@ -487,7 +496,9 @@ describe('Kevo float file drop (H.5)', () => {
     });
 
     assert.equal(ingestCalls, 1, 'ingest called for txt file');
-    assert.ok(messageShown.includes('Saved notes.txt to vault'));
+    // No vault callback wired: the pill must not claim a vault save.
+    assert.ok(messageShown.includes('Imported notes.txt'));
+    assert.ok(!messageShown.includes('to vault'));
   });
 
   it('drops epub books: calls ingest and reports imported', async () => {
@@ -498,7 +509,8 @@ describe('Kevo float file drop (H.5)', () => {
     const payload: DragDropPayload = {
       type: 'drop',
       file: {
-        name: 'guide.epub',
+        name: 'guide.epub', size: 500000,
+        bytes: async () => new Uint8Array([0x50, 0x4b, 3, 4]),
         ingest: async () => {
           ingestCalls++;
           return { name: 'guide.epub', path: 'C:\\docs\\guide.epub', size: 500000 };
@@ -509,6 +521,11 @@ describe('Kevo float file drop (H.5)', () => {
     await handlePillDrop(payload, {
       showMessage: (msg) => { messageShown = msg; },
       importEpub: async (file) => { epubImported = file; },
+      parseFile: async () => ({
+        format: 'EPUB', fileName: 'guide.epub', byteSize: 4, contentHash: 'x',
+        title: 'Guide', authors: [], chapters: [{ title: 'One', text: 'Text.' }],
+        text: 'Text.', chars: 5,
+      }),
     });
 
     assert.equal(ingestCalls, 1, 'ingest called for epub file');
@@ -516,7 +533,7 @@ describe('Kevo float file drop (H.5)', () => {
     assert.equal(epubImported?.name, 'guide.epub');
   });
 
-  it('drops audio files: calls ingest and reports transcribing', async () => {
+  it('drops audio files: receipt first, no fake transcribing claim', async () => {
     let ingestCalls = 0;
     let messageShown = '';
     let audioImported: DroppedFile | null = null;
@@ -524,7 +541,8 @@ describe('Kevo float file drop (H.5)', () => {
     const payload: DragDropPayload = {
       type: 'drop',
       file: {
-        name: 'voice.wav',
+        name: 'voice.wav', size: 2048000,
+        bytes: async () => new Uint8Array([0x52, 0x49, 0x46, 0x46]),
         ingest: async () => {
           ingestCalls++;
           return { name: 'voice.wav', path: 'C:\\audio\\voice.wav', size: 2048000 };
@@ -535,15 +553,22 @@ describe('Kevo float file drop (H.5)', () => {
     await handlePillDrop(payload, {
       showMessage: (msg) => { messageShown = msg; },
       importAudio: async (file) => { audioImported = file; },
+      parseFile: async () => ({
+        format: 'WAV', fileName: 'voice.wav', byteSize: 4, contentHash: 'x',
+        title: 'Voice', authors: [], chapters: [{ title: 'Audio', text: 'Meta.' }],
+        text: 'Meta.', chars: 5, kind: 'audio', durationSeconds: 30,
+        note: 'metadata/chapters only; no transcript yet',
+      }),
     });
 
     assert.equal(ingestCalls, 1, 'ingest called for audio file');
-    assert.ok(messageShown.includes('Transcribing voice.wav'));
+    assert.ok(messageShown.includes('WAV · Voice'));
+    assert.ok(!messageShown.includes('Transcribing'));
     assert.equal(audioImported?.name, 'voice.wav');
   });
 
   it('refuses unsupported file types: shows message and makes no ingest call', async () => {
-    const unsupportedFiles = ['malware.exe', 'backup.zip', 'photo.png', 'archive.tar.gz'];
+    const unsupportedFiles = ['malware.exe', 'archive.tar.gz'];
 
     for (const name of unsupportedFiles) {
       let ingestCalls = 0;
@@ -552,7 +577,8 @@ describe('Kevo float file drop (H.5)', () => {
       const payload: DragDropPayload = {
         type: 'drop',
         file: {
-          name,
+          name, size: 100,
+          bytes: async () => new Uint8Array([1]),
           ingest: async () => {
             ingestCalls++;
             return { name, path: '', size: 100 };
@@ -578,6 +604,7 @@ describe('Kevo float file drop (H.5)', () => {
       file: {
         name: 'huge_book.epub',
         size: 250 * 1024 * 1024, // 250 MB (exceeds 200 MB)
+        bytes: async () => new Uint8Array([0x50, 0x4b]),
         ingest: async () => {
           ingestCalls++;
           return { name: 'huge_book.epub', path: '', size: 250 * 1024 * 1024 };
@@ -592,6 +619,32 @@ describe('Kevo float file drop (H.5)', () => {
 
     assert.equal(ingestCalls, 0, 'no ingest call for oversized file');
     assert.ok(messageShown.includes('File exceeds 200 MB limit'));
+  });
+
+  it('never claims imported before parsing: corrupt/DRM files refuse, parked named', async () => {
+    let ingestCalls = 0;
+    let messageShown = '';
+    await handlePillDrop({
+      type: 'drop',
+      file: {
+        name: 'book.mobi', size: 10,
+        bytes: async () => new TextEncoder().encode('not a mobi'),
+        ingest: async () => { ingestCalls++; return { name: 'book.mobi', path: '', size: 10 }; },
+      },
+    }, { showMessage: (msg) => { messageShown = msg; } });
+    assert.equal(ingestCalls, 0);
+    assert.ok(messageShown.includes('not really MOBI'));
+    assert.ok(!messageShown.includes('Imported'));
+    await handlePillDrop({
+      type: 'drop',
+      file: {
+        name: 'comic.cbr', size: 10,
+        bytes: async () => new Uint8Array([1]),
+        ingest: async () => { ingestCalls++; return { name: 'comic.cbr', path: '', size: 10 }; },
+      },
+    }, { showMessage: (msg) => { messageShown = msg; } });
+    assert.equal(ingestCalls, 0);
+    assert.ok(messageShown.includes("CBR (RAR) comics aren't supported yet"));
   });
 });
 
