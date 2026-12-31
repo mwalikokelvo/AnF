@@ -108,8 +108,12 @@ export function contrastRatio(
   a: [number, number, number],
   b: [number, number, number],
 ): number {
+  return Math.round(rawContrast(a, b) * 100) / 100;
+}
+
+function rawContrast(a: [number, number, number], b: [number, number, number]): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+  return (hi + 0.05) / (lo + 0.05);
 }
 
 /**
@@ -120,7 +124,8 @@ export function contrastRatio(
 export function parseTokens(css: string): { tokens: ColourToken[]; findings: Finding[] } {
   const findings: Finding[] = [];
   const byName = new Map<string, ColourToken>();
-  const text = css.slice(0, MAX_INPUT);
+  if (css.length > MAX_INPUT) findings.push({severity: 'blocker', rule: 'input-limit', message: 'Token input exceeds 20,000 characters; the checked prefix is incomplete.'});
+  const text = css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '').slice(0, MAX_INPUT);
   const re = /--([a-z0-9-]+)\s*:\s*([^;{}]+);/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
@@ -174,13 +179,14 @@ export function checkContrasts(tokens: ColourToken[]): {
     const fg = byName.get(fgName);
     const bg = byName.get(bgName);
     if (!fg || !bg) continue;
-    const ratio = contrastRatio(fg.rgb, bg.rgb);
+    const exact = rawContrast(fg.rgb, bg.rgb);
+    const ratio = Math.floor(exact * 100) / 100;
     const result: ContrastResult = {
       fg: fgName,
       bg: bgName,
       ratio,
-      aaNormal: ratio >= 4.5,
-      aaLarge: ratio >= 3,
+      aaNormal: exact >= 4.5,
+      aaLarge: exact >= 3,
     };
     contrasts.push(result);
     if (!result.aaNormal) {
@@ -264,7 +270,8 @@ const SLOP_PATTERNS: { rule: string; re: RegExp; message: string }[] = [
 
 export function scanCopy(text: string): Finding[] {
   const findings: Finding[] = [];
-  const sample = text.slice(0, MAX_INPUT);
+  if (text.length > MAX_INPUT) findings.push({severity: 'blocker', rule: 'input-limit', message: 'Copy/CSS exceeds 20,000 characters; the checked prefix is incomplete.'});
+  const sample = text.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '').slice(0, MAX_INPUT);
   if (!sample.trim()) return findings;
   for (const p of SLOP_PATTERNS) {
     if (p.re.test(sample)) {
@@ -315,19 +322,19 @@ export function makeAnnotation(
 
 /** Parse storyboard lines: "Title | shot | seconds" (shot/seconds optional). */
 export function parseFrames(text: string): StoryFrame[] {
-  return text
-    .slice(0, MAX_INPUT)
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 24)
-    .map((line) => {
-      const [title, shot, secs] = line.split('|').map((s) => (s ?? '').trim());
-      const seconds = Number(secs);
+  if (text.length > MAX_INPUT) throw new Error('Storyboard exceeds 20,000 characters. Split it before review.');
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  if (lines.length > 24) throw new Error('Storyboard has more than 24 frames. Split it before review; no frames were approved.');
+  return lines.map((line) => {
+      const parts = line.split('|').map((s) => s.trim());
+      const [title, shot, secs] = parts;
+      if (parts.length > 3 || title.length > 80 || (shot ?? '').length > 40) throw new Error('Storyboard frame has too many fields or exceeds title/shot limits. Shorten it before review.');
+      const seconds = secs ? Number(secs) : 3;
+      if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 60) throw new Error('A storyboard frame must have a duration greater than 0 and at most 60 seconds. Review the actual duration before approval.');
       return {
-        title: (title || 'Untitled frame').slice(0, 80),
-        shot: (shot || 'wide').slice(0, 40),
-        seconds: Number.isFinite(seconds) && seconds > 0 ? Math.min(60, seconds) : 3,
+        title: title || 'Untitled frame',
+        shot: shot || 'wide',
+        seconds,
         approved: false,
       };
     });
