@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { wrapCardText } from '../src/workspace/radar-core';
+import { QUOTES } from '../src/workspace/jarvis/voice/kevo-quote';
 import {
   parseHiddenCards, toggleHiddenCard, aiFeaturesEnabled,
   NARRATION_PRESETS, narrationPreset, pickHqVoice,
@@ -20,6 +22,13 @@ describe('competitor radar: home, quote, narration, AI toggle', () => {
     const dash = read('../src/workspace/dashboard.ts');
     for (const needle of ['Not interested', "'Remove'", 'Show hidden home cards', 'Share quote card', 'FEED_HIDDEN_KEY']) {
       assert.ok(dash.includes(needle), needle);
+    }
+  });
+
+  it('every daily quote fits the share-card title without truncation', () => {
+    for (const q of QUOTES) {
+      const lines = wrapCardText(q.text, 24, 6);
+      assert.equal(lines.join(' ').replace(/…$/, ''), q.text.replace(/\s+/g, ' '), q.text);
     }
   });
 
