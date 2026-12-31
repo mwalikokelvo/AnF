@@ -83,9 +83,9 @@ try{
    const sample=await last();
    const row={width,height,mode,...sample};result.sizes.push(row);
    check(sample,label+' (no track)');
-   // Compact windows tuck the same setup card only during the embed.
-   const compact=width<=1024||height<=760;
-   assert.equal(await setup.isVisible(),!compact,label+': setup card visibility');
+   // The same setup card is tucked only while the embed is open, at
+   // every size (1280x800 docked otherwise leaves 9px of embed).
+   assert.equal(await setup.isVisible(),false,label+': setup card tucked during embed');
    if(mode==='pinned')await screenshot(page,label+'-no-track',sample);
 
    const previous=await page.evaluate(()=>window.__spotubeBounds.length);
