@@ -35,6 +35,7 @@ import {createSelfHostPanel} from './self-host-panel';
 import {createSevenLayersPanel} from './seven-layers-panel';
 import {createStackDeskPanel} from './stack-desk-panel';
 import {createMoneyDeskPanel} from './money-desk-panel';
+import {createOutreachDeskPanel} from './outreach-desk-panel';
 import {createOneMinuteResetPanel} from './one-minute-reset-panel';
 import {createWritingDeskPanel} from './writing-desk-panel';
 import {createMigrationZeroBillPanel} from './migration-zero-bill-panel';
@@ -774,6 +775,7 @@ export function createDashboard(a:Adapter){
     createSevenLayersPanel(),
     createStackDeskPanel(),
     createMoneyDeskPanel(),
+    createOutreachDeskPanel(),
     createOneMinuteResetPanel(),
     createWritingDeskPanel(),
     createMigrationZeroBillPanel(),
