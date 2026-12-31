@@ -134,10 +134,17 @@ describe('guardrail in the real execute path', () => {
     await parked.answer(false);
   });
 
-  it('dry runs still simulate, so the self-test is unchanged', async () => {
+  it('dry runs preview without changing the test to-do list', async () => {
+    const { addTodo, getTodoItems } = await import('../src/workspace/jarvis/voice/kevo-todo-list');
+    addTodo('dry-run preview fixture');
+    const before = structuredClone(getTodoItems(true));
+    assert.ok(before.some(item => item.task === 'dry-run preview fixture'), 'the synthetic list contains the fixture');
     const res = await executeKevoAction('todo_clear_all', {}, { dryRun: true } as any);
     assert.equal(res.handled, true);
-    assert.match(res.speechReply, /would clear your to-do list/i);
+    assert.equal(res.speechReply, 'I would clear your to-do list; nothing was changed in this test.');
+    assert.equal(res.status, 'unverified');
+    assert.equal(res.verified, false);
+    assert.deepEqual(getTodoItems(true), before, 'dry run leaves the synthetic list unchanged');
   });
 
   it('a secret a tool returns is never spoken', async () => {
