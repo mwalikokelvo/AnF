@@ -42,6 +42,9 @@ for filename in sys.argv[1:]:
         for directory in ['cmaps', 'standard_fonts', 'wasm']:
             if not any(name.startswith('assets/web/' + directory + '/') for name in names):
                 raise SystemExit(f'Missing PDF runtime directory: {directory}')
+        fonts = [n for n in names if n.startswith('assets/web/AlwaysForeverSans-') and n.endswith('.woff2')]
+        if len(fonts) != 3:
+            raise SystemExit(f'House font faces missing from APK: {fonts}')
         if 'assets/index.html' in names:
             raise SystemExit('Stale root assets would hide an incorrect native routing layout')
         # Phone brain: llama.cpp natives for exactly the supported ABIs,

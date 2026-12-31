@@ -217,7 +217,7 @@ export function appCatalogPanel(open:(url:string)=>Promise<unknown>, here:Platfo
       const builtin = BUILTIN_ACTIONS[a.id];
       const primaryBtn = builtin
         ? h('button',{type:'button',class:'primary',text:builtin.label,title:`Launch ${a.name} inside AnF`,onclick:()=>{notice.textContent=`Launched ${a.name} in AnF.`;builtin.action();}})
-        : h('button',{type:'button',class:'primary',text:'Get it',title:`Open the ${a.name} releases page`,onclick:()=>go(a,`https://github.com/${a.repo}/releases/latest`,'releases page')});
+        : h('button',{type:'button',class:'primary',text:'Get it (manual, in browser)',title:`${a.name} is a third-party app AnF does not download or install; this opens its releases page in your browser`,onclick:()=>go(a,`https://github.com/${a.repo}/releases/latest`,'releases page (manual step — AnF does not install third-party apps)')});
 
       return h('article',{class:'addon'},
         h('div',{class:'head'},

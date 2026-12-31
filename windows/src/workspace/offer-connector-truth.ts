@@ -19,7 +19,7 @@
  *   need. Planning approves nothing: send and spend steps are never
  *   marked runnable from a plan alone. Credential-shaped text and
  *   private recipients in the chain are redacted before preview and
- *   before the receipt is saved — no raw secret is echoed or stored.
+ *   before the receipt is saved — recognized credential-shaped text is not echoed or stored.
  *   No account is connected, no token is stored, nothing is called.
  */
 
@@ -129,14 +129,13 @@ export const OFFER_CLAIMS: ReadonlyArray<{ claim: string; truth: string }> = [
 export type StepKind = 'read' | 'write' | 'send' | 'spend';
 
 export interface ChainStep {
-  /** Proposed step text, credential-safe: secrets and private
-   *  recipients are already redacted, safe to preview and to save. */
+  /** Proposed step text or a fixed refusal, safe to preview and save. */
   text: string;
   kind: StepKind;
   /** Approval the user must give before this step could ever run.
    *  A planned step is proposed, never approved by being planned. */
   approval: string;
-  /** True when credential-shaped text was removed from this step. */
+  /** True when the whole chain was withheld for credential-shaped text. */
   credentialRedacted: boolean;
 }
 
@@ -145,25 +144,31 @@ export interface ChainStep {
  *  tokens, JWTs, private keys, key=value pairs, credential-bearing
  *  URLs), plus token-like URL query/fragment values and email
  *  recipients. Applied in planChain (before preview) and again in
- *  offerReceipt (before Save), so no raw secret is echoed or stored
+ *  offerReceipt (before Save), so recognized credential-shaped text is not echoed or stored
  *  even if a caller hands the receipt unplanned steps. */
 const CREDENTIAL_SHAPES: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gi,
   /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g,
-  /\bBearer\s+[A-Za-z0-9._-]{12,}/gi,
+  /\bBearer(?:\s+|[:=]\s*)\S+/gi,
   /\bey[A-Za-z0-9_-]+\.ey[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+\b/g,
-  /\b(?:password|passwd|api[_-]?key|access[_-]?token|auth[_-]?token|secret|authorization)\s*[:=]\s*\S+/gi,
+  /\b(?:password|passwd|pwd|passphrase|cookie|session|credential|auth|(?:api|private|access|secret)[\s_-]?key|(?:(?:access|auth|refresh|api|id|session|bearer|client)[\s_-]?)?token|(?:(?:client|app)[\s_-]?)?secret|authorization)["']?\s*[:=]/gi,
+  /\b(?:password|passwd|pwd|passphrase)\s+is\s+\S+/gi,
+  /\bauthorization\s+(?:basic|bearer)\s+\S+/gi,
   /https?:\/\/[^\s/@]+:[^\s/@]+@[^\s]*/gi,
-  /https?:\/\/[^\s]*[?#][^\s]*(?:token|key|secret|auth|password)[^\s]*/gi,
+  /https?:\/\/[^\s]*[?#][^\s]*(?:token|key|secret|auth|password|pwd|passphrase|cookie|session|credential|sig|signature)[^\s]*/gi,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
 ];
 
 export function credentialSafeText(text: string): { text: string; redacted: boolean } {
-  let out = text;
-  for (const shape of CREDENTIAL_SHAPES) {
-    out = out.replace(shape, '[redacted]');
-  }
-  return { text: out, redacted: out !== text };
+  // Detect percent-encoded ASCII delimiters, labels and recipients too.
+  // Never retain fragments of a detected secret: quotes, spaces and
+  // separators do not reliably tell us where arbitrary credentials end.
+  const decodeOnce = (value: string): string => value.replace(/%[0-9a-f]{2}/gi,
+    (part) => String.fromCharCode(Number.parseInt(part.slice(1), 16)));
+  const decoded = decodeOnce(decodeOnce(text));
+  const redacted = CREDENTIAL_SHAPES.some((shape) =>
+    text.search(shape) >= 0 || decoded.search(shape) >= 0);
+  return { text: redacted ? '[redacted]' : text, redacted };
 }
 
 const KIND_CUES: Array<[StepKind, RegExp, string]> = [
@@ -173,13 +178,29 @@ const KIND_CUES: Array<[StepKind, RegExp, string]> = [
   ['read', /\b(read|check|list|search|find|summari[sz]e|report)\b/i, 'Read-only; still confirm which account it reads'],
 ];
 
-/** Split a one-prompt chain ("post my reel, email my list, boost it")
- *  into ordered PROPOSED steps. Nothing here is approved: each step
- *  names the approval it would still need. Credential-shaped text is
- *  redacted from every segment before it is stored in a step, so the
- *  preview and the saved receipt can never echo or persist a secret.
+const CHAIN_REFUSED = '[redacted] No chain steps were planned. Remove sensitive text and check again.';
+
+function classifyStep(text: string): ChainStep {
+  const hit = KIND_CUES.find(([, re]) => re.test(text));
+  return {
+    text, kind: hit ? hit[0] : 'write',
+    approval: hit ? hit[2] : 'Unknown action — approve the exact change before it runs',
+    credentialRedacted: false,
+  };
+}
+
+/** Split a clean one-prompt chain into ordered PROPOSED steps.
+ *  Refuse the entire original prompt before splitting if any recognized
+ *  credential or private recipient appears: a secret can itself contain
+ *  the delimiters, so redacting individual steps cannot be safe.
  *  Unknown verbs are treated as writes — the safer default. */
 export function planChain(prompt: string): ChainStep[] {
+  if (credentialSafeText(prompt).redacted) {
+    return [{
+      text: CHAIN_REFUSED, kind: 'write',
+      approval: 'No action planned', credentialRedacted: true,
+    }];
+  }
   const parts = prompt
     .split(/\s*(?:,|;|\band then\b|\bthen\b|\band\b)\s*/i)
     .map((s) => s.trim().replace(/\.$/, ''))
@@ -188,19 +209,7 @@ export function planChain(prompt: string): ChainStep[] {
   if (parts.length > shown.length) {
     shown.push(`(+${parts.length - shown.length} more steps not shown — split the prompt and plan the rest separately)`);
   }
-  return shown
-    .map((raw) => {
-      const hit = KIND_CUES.find(([, re]) => re.test(raw));
-      const kind = hit ? hit[0] : 'write';
-      const approval = hit
-        ? hit[2]
-        : 'Unknown action — approve the exact change before it runs';
-      const safe = credentialSafeText(raw);
-      return {
-        text: safe.text, kind, approval,
-        credentialRedacted: safe.redacted,
-      };
-    });
+  return shown.map(classifyStep);
 }
 
 export interface ConnectorCheck {
@@ -209,27 +218,51 @@ export interface ConnectorCheck {
   host: string | null;
 }
 
+const CONNECTOR_PROBLEMS = {
+  invalid: 'That is not a valid web address.',
+  protocol: 'Connector address must start with https:// — plain http would expose every connected account.',
+  userinfo: 'Address embeds a username/password. Remove it; sign-in belongs in the OAuth flow, never in a pasted link.',
+  query: "Address carries a secret-looking query parameter. Treat it as exposed: rotate it and use the provider's OAuth sign-in instead.",
+  fragment: 'Address carries a secret-looking fragment after #. Treat it as exposed: rotate it and use OAuth sign-in instead.',
+  host: 'Host looks incomplete — check you copied the whole MCP link.',
+  sensitive: 'Address contains credential-shaped or private recipient text. Remove it; if a real secret was pasted, rotate it.',
+  receipt: 'Connector check could not be verified locally.',
+};
+
 /** Validate a pasted MCP connector address without calling it.
  *  Refuses non-HTTPS, embedded credentials, and token-looking query
  *  strings — a connector address should carry no secret. */
 export function checkConnectorUrl(raw: string): ConnectorCheck {
   const problems: string[] = [];
+  const shaped = credentialSafeText(raw).redacted;
   let url: URL;
   try {
     url = new URL(raw.trim());
   } catch {
-    return { ok: false, problems: ['That is not a valid web address.'], host: null };
+    return { ok: false, problems: [shaped ? CONNECTOR_PROBLEMS.sensitive : CONNECTOR_PROBLEMS.invalid], host: null };
   }
-  if (url.protocol !== 'https:') problems.push('Connector address must start with https:// — plain http would expose every connected account.');
-  if (url.username || url.password) problems.push('Address embeds a username/password. Remove it; sign-in belongs in the OAuth flow, never in a pasted link.');
-  for (const key of url.searchParams.keys()) {
-    if (/token|key|secret|auth|password/i.test(key)) {
-      problems.push(`Address carries a "${key}" value in the link. Treat it as exposed: rotate it and use the provider's OAuth sign-in instead.`);
-    }
+  const userinfo = !!(url.username || url.password);
+  const query = [...url.searchParams.keys()].some((key) => /token|key|secret|auth|password|pwd|passphrase|cookie|session|credential|sig|signature/i.test(key));
+  const fragment = /token|key|secret|auth|password|pwd|passphrase|cookie|session|credential|sig|signature/i.test(url.hash);
+  if (url.protocol !== 'https:') problems.push(CONNECTOR_PROBLEMS.protocol);
+  if (userinfo) problems.push(CONNECTOR_PROBLEMS.userinfo);
+  if (query) problems.push(CONNECTOR_PROBLEMS.query);
+  if (fragment) problems.push(CONNECTOR_PROBLEMS.fragment);
+  if (!url.hostname.includes('.')) problems.push(CONNECTOR_PROBLEMS.host);
+  if (shaped && !(userinfo || query || fragment)) problems.push(CONNECTOR_PROBLEMS.sensitive);
+  return { ok: problems.length === 0, problems, host: shaped || userinfo || query || fragment ? null : url.hostname || null };
+}
+
+function safeConnectorHost(host: string | null): boolean {
+  if (typeof host !== 'string' || credentialSafeText(host).redacted) return false;
+  try {
+    const url = new URL(`https://${host}`);
+    // Only the canonical, bare hostname produced by checkConnectorUrl,
+    // never userinfo, a path, query, fragment, port or arbitrary receipt text.
+    return host.includes('.') && url.hostname === host && url.href === `https://${host}/`;
+  } catch {
+    return false;
   }
-  if (/token|key|secret|auth|password/i.test(url.hash)) problems.push('Address carries a secret-looking fragment after #. Treat it as exposed: rotate it and use OAuth sign-in instead.');
-  if (!url.hostname.includes('.')) problems.push('Host looks incomplete — check you copied the whole MCP link.');
-  return { ok: problems.length === 0, problems, host: url.hostname || null };
 }
 
 /** Receipt saved to today's log. States plainly what did not happen. */
@@ -253,18 +286,34 @@ export function offerReceipt(
   if (a.nearestGap) lines.push('Nearest bar: ' + a.nearestGap + '.');
   lines.push('', 'Next steps:', ...a.nextSteps.map((s) => '- ' + s));
   if (connector) {
-    lines.push('', connector.ok
-      ? `Connector address checked locally: https host ${connector.host}, no embedded credential. Not connected, not called.`
-      : 'Connector address refused: ' + connector.problems.join(' '));
+    if (connector.ok === true && safeConnectorHost(connector.host) &&
+        Array.isArray(connector.problems) && connector.problems.length === 0) {
+      lines.push('', `Connector address checked locally: https host ${connector.host}, no embedded credential. Not connected, not called.`);
+    } else {
+      // Only display our own fixed refusal messages, never arbitrary
+      // caller-supplied problem text (including parameter names).
+      const allowed = new Set(Object.values(CONNECTOR_PROBLEMS));
+      const safe = Array.isArray(connector.problems)
+        ? connector.problems.filter((problem) => allowed.has(problem)) : [];
+      lines.push('', 'Connector address refused: ' + (safe.length ? safe.join(' ') : CONNECTOR_PROBLEMS.receipt));
+    }
   }
   if (steps.length) {
-    lines.push('', 'One-prompt chain, split into proposed steps (nothing approved, nothing ran):');
-    // Re-apply the credential-safe boundary at Save time: even steps
-    // that bypassed planChain cannot persist a raw secret.
-    steps.forEach((s, i) => lines.push(
-      `${i + 1}. [${s.kind}] ${credentialSafeText(s.text).text} — ${s.approval}.`));
-    if (steps.some((s) => s.credentialRedacted)) {
-      lines.push('Credential-shaped text was removed from the chain before preview and saving; it was not stored. If a real secret was pasted, rotate it.');
+    // A caller may have bypassed planChain or supplied pre-split steps.
+    // Refuse the entire set if a recognized shape appears, and derive
+    // labels locally instead of echoing any supplied kind or approval.
+    const refused = steps.some((s) => !s || typeof s.text !== 'string' ||
+      s.credentialRedacted || credentialSafeText(s.text).redacted ||
+      (typeof s.kind === 'string' && credentialSafeText(s.kind).redacted) ||
+      (typeof s.approval === 'string' && credentialSafeText(s.approval).redacted)) ||
+      credentialSafeText(steps.map((s) => s?.text ?? '').join('\n')).redacted;
+    if (refused) {
+      lines.push('', 'One-prompt chain — proposed steps (nothing approved, nothing ran):', CHAIN_REFUSED,
+        'Credential-shaped text was removed by withholding the whole chain; it was not previewed or stored. If a real secret was pasted, rotate it.');
+    } else {
+      lines.push('', 'One-prompt chain, split into proposed steps (nothing approved, nothing ran):');
+      steps.map((s) => classifyStep(s.text)).forEach((s, i) => lines.push(
+        `${i + 1}. [${s.kind}] ${s.text} — ${s.approval}.`));
     }
   }
   lines.push('', 'Nothing was submitted, connected, sent or spent from AnF. Numbers were typed by hand and not verified against GitHub or any registry.');
