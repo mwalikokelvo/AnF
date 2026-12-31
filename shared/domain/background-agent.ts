@@ -928,7 +928,11 @@ export function renderTaskText(task: BgTask): string {
   });
   lines.push('Receipts:');
   for (const r of task.receipts) {
-    lines.push(`- ${new Date(r.at).toISOString()} ${r.event}: ${r.detail}`);
+    const detail = /^notification (already shown for this step|shown in-app:)/.test(r.detail)
+      ? 'Notification receipt recorded; whether it was displayed or seen is unverified.' +
+        (r.detail.endsWith(' [SIMULATED clock]') ? ' [SIMULATED clock]' : '')
+      : r.detail;
+    lines.push(`- ${new Date(r.at).toISOString()} ${r.event}: ${detail}`);
   }
   return lines.join('\n');
 }
