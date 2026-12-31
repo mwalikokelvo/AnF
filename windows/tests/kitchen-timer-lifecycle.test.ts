@@ -40,8 +40,12 @@ function fixture() {
     Object.defineProperty(globalThis, k, {configurable: true, value: v, writable: true});
   }
   const oldNow = Date.now;
+  const docEvents: Record<string, ((e: any) => void)[]> = {};
   set('document', {createElement: (t: string) => new El(t),
-    createTextNode: (t: string) => Object.assign(new El('#text'), {text: t})});
+    createTextNode: (t: string) => Object.assign(new El('#text'), {text: t}),
+    addEventListener: (n: string, f: (e: any) => void) => { (docEvents[n] ??= []).push(f); },
+    removeEventListener: (n: string, f: (e: any) => void) => {
+      docEvents[n] = (docEvents[n] ?? []).filter((g) => g !== f); }});
   set('window', {});
   set('localStorage', {getItem: () => null, setItem() {}});
   set('speechSynthesis', {speak() {}, cancel() {}, getVoices: () => []});
