@@ -139,8 +139,30 @@ export class KevoEarsListener {
     this.reportRunning(false);
   }
 
-  keepAwake(): void {
+  /** Accept speech without the wake word for `ms` (default: the follow-up window).
+   *  The voice live loop passes a long window while Kevo works, then resets it. */
+  keepAwake(ms: number = this.followUpMs): void {
+    // Never shrink an open window: interim speech renewing the short
+    // follow-up must not cut a long live-loop window mid-job.
+    this.setAwakeUntil(Math.max(this.awakeUntil, Date.now() + ms));
+  }
+
+  /** Force the window back to the normal follow-up length (job ended). */
+  resetAwake(): void {
     this.setAwakeUntil(Date.now() + this.followUpMs);
+  }
+
+
+  /** Send whatever phrase is buffered right now (hold-to-talk release). */
+  flushHeard(): void {
+    if (this.muted || !this.isRunning) return;
+    clearTimeout(this.settleTimer);
+    clearTimeout(this.interimTimer);
+    const parts = [...this.heard];
+    this.heard = [];
+    if (this.interim) { parts.push(this.interim); this.promoted = squashWords(this.interim); this.interim = ''; }
+    const text = parts.join(' ').trim();
+    if (text) this.handleFinalTranscript(text);
   }
 
   isAwake(): boolean {
@@ -173,6 +195,14 @@ export class KevoEarsListener {
 
   getListeningState(): boolean {
     return this.isRunning;
+  }
+
+  /** True only once the on-PC ears have actually opened the microphone. */
+  isMicOpen(): boolean { return this.isRunning && this.reported && !this.muted; }
+
+  /** Actual mute state, for honest session reporting. */
+  getMuted(): boolean {
+    return this.muted;
   }
 
   addStateListener(fn: (listening: boolean) => void): () => void {

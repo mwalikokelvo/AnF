@@ -315,3 +315,133 @@ describe('landing review: incomplete manifests never recommend deletes', () => {
     }
   });
 });
+
+import {
+  KIT_CLOUD_BASELINE, homeServerKitPlan, installerKit, isPrivateLanIp,
+  validateInstallerKit,
+} from '../src/workspace/self-host-journeys.js';
+
+describe('home-server kit planner (trio vs $9.99/mo 2TB)', () => {
+  const base = {
+    services: ['photos', 'dns', 'files'] as const, tierId: 'mini-pc',
+    hardwareCost: 150, driveTb: 2, driveCost: 80, backupDriveCost: 80,
+    extrasCost: 20, electricityRatePerKwh: 0.2, libraryGb: 500,
+    growthGbPerYear: 100, years: 3,
+  };
+  test('whole-kit math: RAM summed, drive sized, TCO vs baseline', () => {
+    const plan = homeServerKitPlan({ ...base, services: [...base.services] });
+    assert.equal(KIT_CLOUD_BASELINE.monthly, 9.99);
+    assert.equal(plan.ramNeededGb, 11); // 6+1+2 + 2 OS headroom
+    assert.equal(plan.ramFits, true);
+    assert.equal(plan.upfront, 330);
+    assert.equal(plan.usableGb, 1800);
+    assert.equal(plan.neededGb, 880);
+    assert.equal(plan.driveFits, true);
+    assert.ok(Math.abs(plan.horizons[2].cloud - 599.4) < 1e-9);
+    assert.ok(plan.horizons[0].home > plan.horizons[0].cloud);
+    assert.equal(plan.breakEvenMonths,
+      Math.ceil(330 / (9.99 - plan.runningPerMonth)));
+    assert.match(plan.warnings.join(' '), /Planner only/);
+  });
+  test('trio does not fit single-board or drawer laptop together', () => {
+    for (const tierId of ['single-board', 'drawer-laptop', 'nas']) {
+      const plan = homeServerKitPlan({ ...base, services: [...base.services], tierId });
+      assert.equal(plan.ramFits, false, tierId);
+      assert.match(plan.warnings.join(' '), /One-at-a-time fit is not trio fit/);
+    }
+    const dnsOnly = homeServerKitPlan({ ...base, services: ['dns'], tierId: 'single-board' });
+    assert.equal(dnsOnly.ramFits, true);
+  });
+  test('small drive, no backup drive, outgrowing 2TB all warned', () => {
+    const plan = homeServerKitPlan({ ...base, services: [...base.services],
+      driveTb: 1, backupDriveCost: 0, libraryGb: 1500, growthGbPerYear: 300 });
+    assert.equal(plan.driveFits, false);
+    assert.equal(plan.outgrowsCloud, true);
+    const w = plan.warnings.join(' ');
+    assert.match(w, /Drive too small/);
+    assert.match(w, /only copy/);
+    assert.match(w, /past the 2 TB cloud baseline/);
+  });
+  test('never breaks even when running cost beats subscription', () => {
+    const plan = homeServerKitPlan({ ...base, services: [...base.services],
+      cloudMonthly: 1, replacementReservePerYear: 600 });
+    assert.equal(plan.breakEvenMonths, null);
+    assert.match(plan.warnings.join(' '), /never beats the subscription/);
+  });
+  test('hostile inputs refused: empty, NaN, Infinity, bad years/drive', () => {
+    assert.throws(() => homeServerKitPlan({ ...base, services: [] }));
+    assert.throws(() => homeServerKitPlan({ ...base, services: [...base.services], hardwareCost: NaN }));
+    assert.throws(() => homeServerKitPlan({ ...base, services: [...base.services], driveCost: Infinity }));
+    assert.throws(() => homeServerKitPlan({ ...base, services: [...base.services], driveTb: 0 }));
+    assert.throws(() => homeServerKitPlan({ ...base, services: [...base.services], years: 99 }));
+    // @ts-expect-error deliberate unknown service
+    assert.throws(() => homeServerKitPlan({ ...base, services: ['nope'] }));
+  });
+});
+
+describe('installer kit generator + receipts', () => {
+  const lan = {
+    services: ['photos', 'dns', 'files'] as const, exposure: 'lan' as const,
+    lanIp: '192.168.1.50', dataRoot: '/srv/anf-home',
+    timezone: 'America/Indiana/Indianapolis', backupConfirmed: true,
+    date: '2026-12-27',
+  };
+  test('trio LAN kit: compose, env placeholders, script, receipt validate', () => {
+    const kit = installerKit({ ...lan, services: [...lan.services] });
+    assert.equal(kit.validation.ok, true,
+      JSON.stringify(kit.validation.checks.filter((c) => !c.ok)));
+    const compose = kit.files['docker-compose.yml'];
+    for (const svc of ['immich-server:', 'nextcloud:', 'pihole:']) {
+      assert.match(compose, new RegExp(svc));
+    }
+    assert.match(compose, /"192\.168\.1\.50:2283:2283"/);
+    assert.match(compose, /"192\.168\.1\.50:53:53\/udp"/);
+    assert.doesNotMatch(compose, /0\.0\.0\.0|privileged: true|CHANGE_ME/);
+    assert.match(kit.files['.env.example'], /CHANGE_ME/);
+    const script = kit.files['install.sh'];
+    assert.ok(script.indexOf('backup-before') < script.indexOf('docker compose up -d'));
+    assert.match(script, /grep -q CHANGE_ME/);
+    assert.match(script, /docker compose config -q/);
+    assert.match(kit.receipt, /Structural validation: PASS/);
+    assert.match(kit.receipt, /UNVERIFIED/);
+    assert.match(kit.receipt, /Restore drill/);
+    assert.equal(kit.endpoints.length, 4);
+  });
+  test('loopback binds 127.0.0.1 and Pi-hole test-only warning', () => {
+    const kit = installerKit({ ...lan, services: ['dns'],
+      exposure: 'loopback', lanIp: undefined });
+    assert.equal(kit.bindHost, '127.0.0.1');
+    assert.match(kit.files['docker-compose.yml'], /"127\.0\.0\.1:53:53\/tcp"/);
+    assert.match(kit.warnings.join(' '), /filters only this machine/);
+    assert.equal(kit.validation.ok, true);
+  });
+  test('hostile inputs refused: public IP, injection, system root, no backup', () => {
+    assert.equal(isPrivateLanIp('10.0.0.5'), true);
+    assert.equal(isPrivateLanIp('172.31.0.5'), true);
+    assert.equal(isPrivateLanIp('172.32.0.5'), false);
+    assert.equal(isPrivateLanIp('8.8.8.8'), false);
+    assert.equal(isPrivateLanIp('192.168.1.999'), false);
+    assert.throws(() => installerKit({ ...lan, services: [...lan.services], lanIp: '8.8.8.8' }), /private LAN/);
+    assert.throws(() => installerKit({ ...lan, services: [...lan.services], dataRoot: '/srv/x; rm -rf /' }));
+    assert.throws(() => installerKit({ ...lan, services: [...lan.services], dataRoot: '/etc/anf' }));
+    assert.throws(() => installerKit({ ...lan, services: [...lan.services], dataRoot: 'relative/path' }));
+    assert.throws(() => installerKit({ ...lan, services: [...lan.services], timezone: 'UTC; reboot' }));
+    assert.throws(() => installerKit({ ...lan, services: [...lan.services], backupConfirmed: false }), /backup/);
+  });
+  test('tampered kits fail validation', () => {
+    const kit = installerKit({ ...lan, services: [...lan.services] });
+    const widened = { ...kit.files,
+      'docker-compose.yml': kit.files['docker-compose.yml'].replace('192.168.1.50:2283', '0.0.0.0:2283') };
+    assert.equal(validateInstallerKit(widened, '192.168.1.50').ok, false);
+    const hardcoded = { ...kit.files,
+      'docker-compose.yml': kit.files['docker-compose.yml'].replace(
+        /\$\{IMMICH_DB_PASSWORD:[^}]+\}/g, 'hunter2') };
+    assert.equal(validateInstallerKit(hardcoded, '192.168.1.50').ok, false);
+    const destructive = { ...kit.files,
+      'install.sh': kit.files['install.sh'] + 'docker compose down -v\n' };
+    assert.equal(validateInstallerKit(destructive, '192.168.1.50').ok, false);
+    const noBackup = { ...kit.files,
+      'install.sh': kit.files['install.sh'].replace('backup-before', 'later') };
+    assert.equal(validateInstallerKit(noBackup, '192.168.1.50').ok, false);
+  });
+});
