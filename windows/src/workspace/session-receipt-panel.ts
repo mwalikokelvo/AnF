@@ -183,7 +183,6 @@ export function createSessionReceiptPanel() {
       input.value = '';
       preview.textContent = ''; // retained transcript leaves the DOM too
       preview.hidden = true;
-      sessionStartMs = Date.now();
       const cleared = persist();
       refresh();
       status.textContent = cleared
@@ -224,7 +223,6 @@ export function createSessionReceiptPanel() {
       input.value = '';
       preview.textContent = ''; // retained transcript leaves the DOM too
       preview.hidden = true;
-      sessionStartMs = Date.now();
       refresh();
       status.textContent = 'Session transcript deleted from this device (verified gone).';
     }});
