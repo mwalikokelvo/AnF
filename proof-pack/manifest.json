@@ -14,7 +14,7 @@
       "kind": "test-output"
     }
   ],
-  "note": "Surface files: shared/domain/legal-watch.ts, windows/src/workspace/legal-watch-panel.ts. Browser-fixture proof only; device UNVERIFIED.",
+  "note": "Surface files: shared/domain/legal-watch.ts, windows/src/workspace/legal-watch-panel.ts. Row actions (status/basis/clear-link/remove), exact-host link validation, cropped desktop+mobile screenshots. Browser-fixture proof only; device UNVERIFIED.",
   "previous_pack": {
     "journey": "Update popup: check on start and close, manual check, Download now / Remind me later / Skip version",
     "artifacts": [
