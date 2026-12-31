@@ -10,6 +10,8 @@
  */
 
 import { h } from '../../windows/src/views/dom';
+import { DrivingGate, DRIVING_GATE_HONEST_LABEL } from '../../shared/domain/driving-gate';
+import { pickLocalWebVoice, speakSentence } from './phone-brain';
 
 function getNativeAndroid(): any {
   if (typeof window !== 'undefined' && (window as any).AnFAndroid) return (window as any).AnFAndroid;
@@ -40,7 +42,7 @@ export interface DeskCompanionOptions {
 
 const STATE_MESSAGES: Record<DeskCompanionState, string> = {
   off: 'Kevo is offline',
-  idle: 'Say “Kevo” or hold to talk',
+  idle: 'Hold to talk',
   listening: 'Listening…',
   thinking: 'Thinking…',
   speaking: 'Speaking…',
@@ -67,6 +69,9 @@ export class DeskCompanionView {
   private readonly approvalSummary: HTMLElement;
   private readonly approvalAction: HTMLElement;
   private readonly connectionBadge: HTMLElement;
+  readonly drivingGate = new DrivingGate();
+  private readonly drivingStatusEl: HTMLElement;
+  private readonly drivingQueueEl: HTMLElement;
 
   constructor(private readonly options: DeskCompanionOptions = {}) {
     // ── Build Orb
@@ -140,6 +145,71 @@ export class DeskCompanionView {
       h('div', { class: 'desk-approval-actions' }, approveBtn, denyBtn),
     );
 
+
+    // ── Driving voice gate (passphrase, NOT voice recognition)
+    try {
+      const saved = JSON.parse(localStorage.getItem('anf-driving-gate') || 'null');
+      if (saved) {
+        this.drivingGate.restoreHash(saved.hash ?? null, saved.words ?? 0);
+        this.drivingGate.setEnabled(saved.enabled === true);
+      }
+    } catch {}
+    this.drivingStatusEl = h('p', { class: 'desk-driving-status', role: 'status' });
+    this.drivingQueueEl = h('ul', { class: 'desk-driving-queue' });
+    const drivingToggle = h('input', { type: 'checkbox', 'aria-label': 'Driving mode' }) as HTMLInputElement;
+    drivingToggle.checked = this.drivingGate.enabled;
+    drivingToggle.addEventListener('change', () => {
+      this.drivingGate.setEnabled(drivingToggle.checked);
+      this.persistDrivingGate();
+      this.paintDrivingGate();
+      this.options.notify?.(drivingToggle.checked
+        ? (this.drivingGate.enrolled
+          ? 'Driving mode on. Say your passphrase, then call, navigate, music, or note.'
+          : 'Driving mode on, but no passphrase is set yet — voice commands will be refused and queued.')
+        : 'Driving mode off.');
+    });
+    const passphraseInput = h('input', {
+      type: 'password', autocomplete: 'off',
+      placeholder: 'Set passphrase (two+ words)', 'aria-label': 'Driving passphrase',
+    }) as HTMLInputElement;
+    const enrollBtn = h('button', {
+      type: 'button', text: 'Set passphrase',
+      onclick: () => {
+        const err = this.drivingGate.enroll(passphraseInput.value);
+        passphraseInput.value = '';
+        if (err) { this.options.notify?.(err); return; }
+        this.persistDrivingGate();
+        this.paintDrivingGate();
+        this.options.notify?.('Passphrase set. Say it first, then your command. It is not stored in plain text.');
+      },
+    });
+    const heardInput = h('input', {
+      type: 'text', autocomplete: 'off',
+      placeholder: 'Test a heard phrase', 'aria-label': 'Test a heard phrase',
+    }) as HTMLInputElement;
+    const heardBtn = h('button', {
+      type: 'button', text: 'Test phrase',
+      onclick: () => {
+        const text = heardInput.value.trim();
+        heardInput.value = '';
+        if (text) this.handleStandaloneCommand(text);
+      },
+    });
+    const clearQueueBtn = h('button', {
+      type: 'button', text: 'Clear queued',
+      onclick: () => { this.drivingGate.clearQueued(); this.paintDrivingGate(); },
+    });
+    const drivingPanel = h('section', { class: 'desk-driving-gate', 'aria-label': 'Driving voice gate' },
+      h('h3', { text: 'Driving voice gate' }),
+      h('label', {}, drivingToggle, ' Driving mode'),
+      h('p', { class: 'desk-driving-honest', text: DRIVING_GATE_HONEST_LABEL }),
+      h('div', { class: 'desk-driving-row' }, passphraseInput, enrollBtn),
+      h('div', { class: 'desk-driving-row' }, heardInput, heardBtn),
+      this.drivingStatusEl,
+      this.drivingQueueEl,
+      clearQueueBtn,
+    );
+
     // ── Root assembly
     this.root = h('div', { class: 'desk-companion-container' },
       h('header', { class: 'desk-companion-header' },
@@ -155,10 +225,12 @@ export class DeskCompanionView {
       ),
       h('footer', { class: 'desk-companion-footer' },
         this.holdBtn,
+        drivingPanel,
       ),
     );
 
     this.applyState('idle');
+    this.paintDrivingGate();
   }
 
   private attachHoldListeners(): void {
@@ -425,61 +497,59 @@ export class DeskCompanionView {
     try { getNativeAndroid()?.haptic?.(); } catch {}
   }
 
-  /** Speak using Android native speech or Web Speech API in standalone mode */
+  /**
+   * Speak a fast-path reply only on a verified local voice, and show
+   * Speaking only when speech was actually queued. Native: speakSentence
+   * (installed non-network voice or refusal). Preview: a Web Speech voice
+   * reported as a local service. Otherwise the reply stays text-only —
+   * never the default/network voice, never a fake Speaking state.
+   */
   speakLocal(text: string): void {
-    // A new utterance replaces the old one: drop its safety timer so it cannot fire mid-speech later.
     if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
-    this.setState('speaking', text);
-    this.setLevel(0.75);
-    const native = getNativeAndroid();
-    if (native?.speak) {
-      native.speak(text);
+    const refused = () => {
+      this.setState('idle', text + ' (Not read aloud: no verified offline voice is available.)');
+      this.setLevel(0);
+    };
+    const armIdleTimer = () => {
       this.speakLocalTimer = setTimeout(() => {
-        if (this.state === 'speaking') {
-          this.setState('idle');
-          this.setLevel(0);
-        }
+        if (this.state === 'speaking') { this.setState('idle'); this.setLevel(0); }
       }, Math.max(1200, text.length * 60));
-    } else if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis) {
+    };
+    if (getNativeAndroid()) {
+      const outcome = speakSentence(text);
+      if (!outcome.spoken) { refused(); return; }
+      this.setState('speaking', text);
+      this.setLevel(0.75);
+      armIdleTimer();
+      return;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis) {
+      let chosen = '';
+      try { chosen = localStorage.getItem('anf-reader-voice') || ''; } catch { /* preview */ }
+      const voice = pickLocalWebVoice(
+        window.speechSynthesis.getVoices?.(), chosen,
+        (typeof navigator !== 'undefined' && navigator.language) || '');
+      if (!voice) { refused(); return; }
       try {
         const u = new SpeechSynthesisUtterance(text);
-        u.onend = () => {
+        u.voice = voice as SpeechSynthesisVoice;
+        u.lang = voice.lang;
+        const done = () => {
           if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
-          if (this.state === 'speaking') {
-            this.setState('idle');
-            this.setLevel(0);
-          }
+          if (this.state === 'speaking') { this.setState('idle'); this.setLevel(0); }
         };
-        // Without this, an utterance that errors or wedges leaves the companion on "Speaking…" forever.
-        u.onerror = () => {
-          if (this.speakLocalTimer !== undefined) { clearTimeout(this.speakLocalTimer); this.speakLocalTimer = undefined; }
-          if (this.state === 'speaking') {
-            this.setState('idle');
-            this.setLevel(0);
-          }
-        };
+        u.onend = done;
+        u.onerror = done;
+        this.setState('speaking', text);
+        this.setLevel(0.75);
         window.speechSynthesis.speak(u);
-        // Same safety reset as the native branch: a voice that never reports back still returns to idle.
-        // (Assigned after speak: an utterance that ends synchronously still arms it, and the callback
-        // only acts while still speaking, so it is a harmless no-op in that case.)
-        this.speakLocalTimer = setTimeout(() => {
-          if (this.state === 'speaking') {
-            this.setState('idle');
-            this.setLevel(0);
-          }
-        }, Math.max(1200, text.length * 60));
-      } catch {
-        this.setState('idle');
-        this.setLevel(0);
-      }
-    } else {
-      this.speakLocalTimer = setTimeout(() => {
-        if (this.state === 'speaking') {
-          this.setState('idle');
-          this.setLevel(0);
-        }
-      }, 1200);
+        // Safety reset if the voice never reports back; a synchronous end
+        // above already returned to idle, so this then no-ops.
+        if (this.state === 'speaking') armIdleTimer();
+      } catch { refused(); }
+      return;
     }
+    refused();
   }
 
   /** Stop speaking on local phone */
@@ -498,8 +568,60 @@ export class DeskCompanionView {
     }
   }
 
+  private persistDrivingGate(): void {
+    try {
+      localStorage.setItem('anf-driving-gate', JSON.stringify({
+        hash: this.drivingGate.storedHash,
+        words: this.drivingGate.storedWords,
+        enabled: this.drivingGate.enabled,
+      }));
+    } catch {}
+  }
+
+  private paintDrivingGate(): void {
+    const g = this.drivingGate;
+    this.drivingStatusEl.textContent = !g.enabled
+      ? 'Driving mode off — voice commands work as usual.'
+      : !g.enrolled
+        ? 'Driving mode ON, no passphrase set: every voice command is refused and queued below.'
+        : g.pendingCallee
+          ? `Driving mode ON. Call to ${g.pendingCallee} waiting: say your passphrase, then confirm call.`
+          : 'Driving mode ON. Say your passphrase, then call / navigate / music / note. Other speech and navigation announcements are ignored or queued.';
+    this.drivingQueueEl.replaceChildren(...g.queued.slice(-8).map((q) =>
+      h('li', { text: `${q.verdict}: ${q.text}` })));
+    if (!g.queued.length) {
+      this.drivingQueueEl.append(h('li', { text: 'Nothing queued.' }));
+    }
+  }
+
+  /**
+   * Driving gate intercept. Returns a result when driving mode judged the
+   * utterance, or null when driving mode is off (normal handling applies).
+   * Note capture and opening Music are real; call/navigate stay queued for
+   * a tap when stopped, exactly as the spoken reply says.
+   */
+  private drivingIntercept(query: string): { handled: boolean; reply: string; action?: string } | null {
+    if (!this.drivingGate.enabled) return null;
+    const d = this.drivingGate.hear(query);
+    this.paintDrivingGate();
+    if (d.verdict === 'acted' && d.kind === 'note' && d.argument) {
+      this.options.onCaptureNote?.(d.argument);
+    }
+    if (d.verdict === 'acted' && d.kind === 'music') {
+      this.options.onSwitchView?.('music');
+    }
+    if (d.reply) this.speakLocal(d.reply);
+    const reply = d.reply || (d.verdict === 'ignored-navigation'
+      ? 'Navigation announcement ignored.'
+      : 'Not acted on while driving. Queued for when you stop.');
+    this.statusLineEl.textContent = reply;
+    return { handled: true, reply, action: `driving_${d.verdict}` };
+  }
+
   /** Handle instant voice command locally when phone is offline/disconnected from PC (Step 8.4) */
   handleStandaloneCommand(query: string): { handled: boolean; reply: string; action?: string } {
+    const gated = this.drivingIntercept(query);
+    if (gated) return gated;
     const res = processLocalPhoneVoiceCommand(query, {
       switchView: (v) => this.options.onSwitchView ? this.options.onSwitchView(v) : (v === 'home' ? this.options.onExit?.() : undefined),
       captureNote: (t) => this.options.onCaptureNote?.(t),
@@ -543,7 +665,7 @@ export function processLocalPhoneVoiceCommand(
   if (capture) {
     const text = capture[1].trim();
     actions?.captureNote?.(text);
-    return say(`Note captured: ${text}`, 'capture_note');
+    return say(`Capturing note: ${text}`, 'capture_note');
   }
 
   // Time and date only when actually asked — never as a fallback.

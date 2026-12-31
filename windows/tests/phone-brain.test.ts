@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  DEFAULT_LOCAL_API, PHONE_TIERS, PROOF_RECEIPT, defaultThreads, escalationAdvice,
+  formatReceipt, localApiAuthorized, localApiBlockers, tierForRam, verdictFor, voiceAllocation,
+} from '../../shared/domain/phone-brain.js';
+import { renderPhoneBrainPanel } from '../src/workspace/phone-brain-panel.js';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { SentenceStream, readyBrainModel, brainAskModel, brainCanUsePcFallback, BrainStoppedError, brainStatus, modelFitsPhone, benchmarkLine, lowRamPreselect, lowRamAdvice, type BrainStatus } from '../../android/web/phone-brain.ts';
+import { studyCommand, loadSprint, saveSprint, emptySprint, completeDayWithProof, currentDay, todayLine } from '../../shared/domain/study-sprint.js';
 
 // Pure phone-brain client rules: sentence streaming for speech, which
 // downloaded model answers, and the benchmark receipt wording. The
@@ -230,6 +236,97 @@ test('late stop cancels queued speech and late tokens stay silent', async () => 
     await rejected;
     assert.deepEqual(seen,['First private sentence. ']);
   } finally { env.restore(); }
+
+});
+
+test('10.1 GB proof phone lands on the 4B Q4 ctx2048 tier', () => {
+  const tier = tierForRam(10.1);
+  assert.equal(tier.id, 'phone-10gb');
+  assert.equal(tier.paramsB, 4);
+  assert.match(tier.quant, /^Q4/);
+  assert.equal(tier.contextTokens, 2048);
+  assert.equal(tier.whisper, 'small');
+  assert.equal(tier.tts, 'kokoro');
+});
+
+test('tier table is ascending and covers small phones', () => {
+  for (let i = 1; i < PHONE_TIERS.length; i++)
+    assert.ok(PHONE_TIERS[i].minRamGb > PHONE_TIERS[i - 1].minRamGb);
+  assert.equal(tierForRam(3).paramsB, 1);
+  assert.equal(tierForRam(16).paramsB, 8);
+});
+
+test('threads default to performance cores, capped by tier', () => {
+  const tier = tierForRam(10.1);
+  assert.equal(defaultThreads(tier), 4);
+  assert.equal(defaultThreads(tier, 4), 4); // SM8350: 1 prime + 3 gold
+  assert.equal(defaultThreads(tier, 8), 4); // never spill onto efficiency cores
+  assert.equal(defaultThreads(tier, 2), 2);
+});
+
+test('proof receipt verdict is usable and formats with device + metrics', () => {
+  assert.equal(verdictFor(PROOF_RECEIPT).verdict, 'usable');
+  const text = formatReceipt(PROOF_RECEIPT);
+  assert.match(text, /SM-G998U1/);
+  assert.match(text, /TG 6\.26 tok\/s/);
+  assert.match(text, /TTFT 1351 ms/);
+  assert.match(text, /Verdict: usable/);
+});
+
+test('slow and too-slow receipts escalate down automatically, never up', () => {
+  const tier = tierForRam(10.1);
+  const slow = { ...PROOF_RECEIPT, tgTokS: 3.5, ttftMs: 3000 };
+  assert.equal(verdictFor(slow).verdict, 'slow');
+  assert.equal(escalationAdvice(slow, tier).action, 'step-down');
+  const dead = { ...PROOF_RECEIPT, tgTokS: 1.2, ttftMs: 9000 };
+  assert.equal(verdictFor(dead).verdict, 'too-slow');
+  assert.equal(escalationAdvice(dead, tier).automatic, true);
+  assert.equal(escalationAdvice(PROOF_RECEIPT, tier).action, 'keep');
+  const fast = { ...PROOF_RECEIPT, tgTokS: 9.5 };
+  const offer = escalationAdvice(fast, tier);
+  assert.equal(offer.action, 'offer-step-up');
+  assert.equal(offer.automatic, false);
+  assert.match(offer.detail, /ctx 4096 trial on the same model/);
+  const topTier = tierForRam(16);
+  assert.equal(escalationAdvice({ ...fast, device: { ...fast.device, ramGb: 24 } }, topTier).action, 'keep');
+});
+
+test('voice allocation fits the 10 GB budget with sequential peaks', () => {
+  const voice = voiceAllocation(tierForRam(10.1));
+  assert.equal(voice.whisper, 'small');
+  assert.equal(voice.tts, 'kokoro');
+  assert.ok(voice.totalResidentMb < 4500, `resident ${voice.totalResidentMb} MB leaves OS headroom`);
+  assert.match(voice.residency, /sequential/);
+});
+
+test('local API is off by default and gated on loopback + token', () => {
+  assert.equal(DEFAULT_LOCAL_API.enabled, false);
+  assert.deepEqual(localApiBlockers(DEFAULT_LOCAL_API), ['disabled by default']);
+  const token = 'x'.repeat(40);
+  assert.deepEqual(localApiBlockers({ enabled: true, bind: '127.0.0.1', port: 11435, token }), []);
+  assert.ok(localApiBlockers({ enabled: true, bind: '0.0.0.0', port: 11435, token }).length > 0);
+  assert.ok(localApiBlockers({ enabled: true, bind: '127.0.0.1', port: 11435 }).length > 0);
+  assert.ok(localApiBlockers({ enabled: true, bind: '127.0.0.1', port: 80, token }).length > 0);
+});
+
+test('bearer authorization is exact and fails closed', () => {
+  const token = 'y'.repeat(40);
+  const cfg = { enabled: true, bind: '127.0.0.1', port: 11435, token };
+  assert.equal(localApiAuthorized(`Bearer ${token}`, cfg), true);
+  assert.equal(localApiAuthorized(`Bearer ${'z'.repeat(40)}`, cfg), false);
+  assert.equal(localApiAuthorized(undefined, cfg), false);
+  assert.equal(localApiAuthorized(`Bearer ${token}`, DEFAULT_LOCAL_API), false);
+});
+
+test('panel renders receipt, active tier, voice and API gate; escapes input', () => {
+  const html = renderPhoneBrainPanel(PROOF_RECEIPT, DEFAULT_LOCAL_API);
+  assert.match(html, /SM-G998U1/);
+  assert.match(html, /TG 6\.26 tok\/s/);
+  assert.match(html, /pb-active/);
+  assert.match(html, /Whisper small/);
+  assert.match(html, /Local API: off/);
+  const evil = { ...PROOF_RECEIPT, device: { ...PROOF_RECEIPT.device, model: '<script>x</script>' } };
+  assert.doesNotMatch(renderPhoneBrainPanel(evil, DEFAULT_LOCAL_API), /<script>/i);
 });
 
 test('actual Android run enables only its phone Stop exception while answering', async () => {
@@ -254,11 +351,16 @@ test('actual Desk voice route verifies local first and never falls back from inv
   const env=fakeSpeechEnv({});
   const native=(globalThis as unknown as {window:{AnFAndroid:{brainStatus:()=>string}}}).window.AnFAndroid;
   native.brainStatus=()=>JSON.stringify(raw);
-  const route=new Function('brainStatus','brainAskModel','brainCanUsePcFallback','deskCompanion','notify','brainAsk','boundedBrainHistory','deskReplyState','refreshBrainPanel','BrainStoppedError','prompt','show','autosave','pairing','linkCall','speakSentence',
+  // routeVoiceQuestion first checks the real study-sprint commands;
+  // give the eval slice the same imports main.ts has, plus inert
+  // storage/capture seams the study branch would use.
+  const route=new Function('brainStatus','brainAskModel','brainCanUsePcFallback','deskCompanion','notify','brainAsk','boundedBrainHistory','deskReplyState','refreshBrainPanel','BrainStoppedError','prompt','show','autosave','pairing','linkCall','speakSentence','studyCommand','loadSprint','saveSprint','emptySprint','completeDayWithProof','currentDay','todayLine','captureDaily','localStorage',
     stripTypeScriptTypes(code)+'return routeVoiceQuestion;')(
     brainStatus,brainAskModel,brainCanUsePcFallback,{setState:()=>{}},()=>{},
     async(_query:string,options:{modelId:string})=>{calls.push('local:'+options.modelId);return {text:'ok'};},()=>[],()=>{},()=>{},BrainStoppedError,{value:''},()=>{},()=>{},{value:'paired'},
-    async()=>{calls.push('pc');return {text:'ok'};},()=>({spoken:false,refused:false}));
+    async()=>{calls.push('pc');return {text:'ok'};},()=>({spoken:false,refused:false}),
+    studyCommand,loadSprint,saveSprint,emptySprint,completeDayWithProof,currentDay,todayLine,
+    async()=>{},(()=>{const m=new Map<string,string>();return {getItem:(k:string)=>m.get(k)??null,setItem:(k:string,v:string)=>{m.set(k,v);}};})());
   const run=async(s:unknown)=>{calls.length=0;raw=s;route('synthetic question');await Promise.resolve();await Promise.resolve();return [...calls];};
   try {
   assert.deepEqual(await run(status([model('gemma3-4b-q4km',true,false)])),['local:gemma3-4b-q4km']);
@@ -319,11 +421,13 @@ test('actual phone panel does not present another model as the selected one', ()
   let current={...status([qwen,gemma]),totalMemMb:3400};
   const output={textContent:''}, download={disabled:false}, remove={disabled:false};
   const modelSelect={value:qwen.id,replaceChildren(...options:{value:string}[]){this.value=options[0]?.value??'';},set selectedIndex(n:number){if(n===-1)this.value='';}};
+  const licence={textContent:''};
   const refresh=new Function('brainStatus','brainAskModel','modelFitsPhone','lowRamPreselect','lowRamAdvice','benchmarkLine',
-    'brainModelSelect','brainStatusText','brainDownloadBtn','brainDeleteBtn','brainBenchmarkText','h',
+    'brainModelSelect','brainStatusText','brainDownloadBtn','brainDeleteBtn','brainBenchmarkText','brainLicenceText','h',
     'let busy=false,brainBusy=false,brainModelChosen=true,brainPoll;'+stripTypeScriptTypes(code)+'return refreshBrainPanel;')(
-    ()=>current,brainAskModel,modelFitsPhone,lowRamPreselect,lowRamAdvice,benchmarkLine,modelSelect,output,download,remove,{},(_tag:string,attrs:unknown)=>attrs);
+    ()=>current,brainAskModel,modelFitsPhone,lowRamPreselect,lowRamAdvice,benchmarkLine,modelSelect,output,download,remove,{},licence,(_tag:string,attrs:unknown)=>attrs);
   refresh(); assert.match(output.textContent,/Awaiting verification: qwen3/); assert.equal(download.disabled,false);
+  assert.match(licence.textContent,/Licence: see model terms\. One tap downloads inside AnF/);
   current={...current,totalMemMb:3399}; refresh(); assert.match(output.textContent,/Selected model is not usable/); assert.equal(download.disabled,true);
   current={...status([gemma]),totalMemMb:3399}; refresh(); assert.equal(modelSelect.value,''); assert.match(output.textContent,/Selected model is not usable/);
   modelSelect.value=gemma.id; refresh(); assert.match(output.textContent,/Ready offline: gemma3/);
