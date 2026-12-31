@@ -1,18 +1,19 @@
-✔ catalogue ships >=48 legit entries across every category (3.654349ms)
-✔ banned piracy domains never ship, subdomains included (1.354581ms)
-✔ honest labels: https, cost truth, download only PD/CC/OSS (0.58734ms)
-✔ search + category/licence/cost filters + sort work (11.146133ms)
-✔ stale flag after 45 days, fresh before (0.33381ms)
-✔ link checker never fakes green (0.305749ms)
-✔ bookmarks: add validates, duplicates and scripts rejected (0.547361ms)
-✔ bookmark export/import round-trips and re-validates (0.826319ms)
-✔ bookmark ids unique under hash collision (Aa vs BB) (0.430535ms)
-✔ max-size bookmark collection survives export/import reload (105.121636ms)
-ℹ tests 10
+✔ catalogue ships >=48 legit entries across every category (3.245226ms)
+✔ banned piracy domains never ship, subdomains included (1.111537ms)
+✔ honest labels: https, cost truth, download only PD/CC/OSS (0.356905ms)
+✔ search + category/licence/cost filters + sort work (15.76676ms)
+✔ stale flag after 45 days, fresh before (0.325969ms)
+✔ link checker never fakes green (0.288302ms)
+✔ bookmarks: add validates, duplicates and scripts rejected (0.514191ms)
+✔ bookmark export/import round-trips and re-validates (0.641512ms)
+✔ bookmark ids unique under hash collision (Aa vs BB) (0.34ms)
+✔ max-size bookmark collection survives export/import reload (57.194606ms)
+✔ CSP-closed hosts report unknown, never false unreachable (0.379549ms)
+ℹ tests 11
 ℹ suites 0
-ℹ pass 10
+ℹ pass 11
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 434.229911
+ℹ duration_ms 285.729995

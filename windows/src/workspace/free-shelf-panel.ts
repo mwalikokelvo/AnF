@@ -3,6 +3,7 @@ import {
   BOOKMARKS_LABEL, FREE_SHELF, FREE_SHELF_DISCLAIMER,
   SHELF_CATEGORIES, SHELF_COSTS, SHELF_LICENCES,
   classifyLinkStatus, exportBookmarks, importBookmarks, isStale,
+  linkCheckBlocked,
   linkStatusLabel, makeBookmark, searchShelf,
 } from '../../../shared/domain/free-shelf';
 import type {
@@ -91,6 +92,12 @@ export function createFreeShelfPanel() {
       rel: 'noopener noreferrer',
       text: 'Open official site (leaves app)'});
     const check = btn('Check link', () => {
+      if (linkCheckBlocked(e.url)) {
+        status.textContent = `${e.name}: unknown — the app cannot ` +
+          'probe this host (CSP closed by design); open the ' +
+          'official site to see it.';
+        return;
+      }
       status.textContent = `Checking ${e.name}…`;
       void checkLink(e).then((s) => {
         status.textContent =

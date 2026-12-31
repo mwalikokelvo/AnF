@@ -250,6 +250,17 @@ export function classifyLinkStatus(
   return 'unknown';
 }
 
+// Hosts the webview CSP deliberately stays closed to (pinned by the
+// local-AI download test: Hugging Face downloads go through Rust).
+// Probing them from the panel would be CSP-blocked and must report
+// unknown, never a false unreachable.
+export const LINK_CHECK_BLOCKED_HOSTS = ['huggingface.co'];
+
+export function linkCheckBlocked(url: string): boolean {
+  const host = hostOf(url);
+  return host !== null && LINK_CHECK_BLOCKED_HOSTS.includes(host);
+}
+
 export function linkStatusLabel(s: LinkStatus): string {
   return {
     'reachable': 'reachable',

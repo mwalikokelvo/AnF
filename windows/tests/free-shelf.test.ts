@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   BANNED_DOMAINS, BOOKMARKS_LABEL, FREE_SHELF, FREE_SHELF_DISCLAIMER,
   SHELF_CATEGORIES, classifyLinkStatus, exportBookmarks,
-  importBookmarks, isBannedUrl, isStale, linkStatusLabel,
+  importBookmarks, isBannedUrl, isStale, linkCheckBlocked,
+  linkStatusLabel,
   makeBookmark, searchShelf, validateBookmarkUrl, validateCatalogue,
 } from '../../shared/domain/free-shelf';
 
@@ -131,4 +132,9 @@ test('max-size bookmark collection survives export/import reload', () => {
   assert.equal(back.added, 500);
   assert.ok(makeBookmark('x',
     'https://example.org/' + 'y'.repeat(1100), '2026-12-30').error);
+});
+
+test('CSP-closed hosts report unknown, never false unreachable', () => {
+  assert.equal(linkCheckBlocked('https://huggingface.co/'), true);
+  assert.equal(linkCheckBlocked('https://www.gutenberg.org/'), false);
 });
