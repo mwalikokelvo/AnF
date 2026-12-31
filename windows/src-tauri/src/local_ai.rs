@@ -365,6 +365,36 @@ struct LaunchPlan {
     threads: usize,
 }
 
+/// Min chunk size for llama-server `--cache-reuse` (KV-shifting reuse of
+/// cached prompt chunks that moved offset). Per-query tool pruning moves
+/// shared tool schemas to new prompt positions every turn, so prefix
+/// matching alone re-prefills them; 32 tokens is about one compact schema.
+/// A hybrid/recurrent model may be unable to shift and ignore the flag --
+/// efficacy is measured by the blocking perf gate, not assumed. The CI
+/// gate passes the same flag (kevo-ci-gate.mjs). If an older bundled
+/// runtime rejects it, the legacy-args launch attempt still starts.
+const CACHE_REUSE_MIN_CHUNK: &str = "32";
+
+/// The residency argument set for one launch, as strings for the command.
+fn residency_launch_args(plan: &LaunchPlan) -> Vec<String> {
+    vec![
+        "--load-mode".into(),
+        plan.load_mode.into(),
+        "--cache-ram".into(),
+        plan.cache_ram_mib.to_string(),
+        "--cache-reuse".into(),
+        CACHE_REUSE_MIN_CHUNK.into(),
+        "--batch-size".into(),
+        plan.batch.to_string(),
+        "--ubatch-size".into(),
+        plan.ubatch.to_string(),
+        "--threads".into(),
+        plan.threads.to_string(),
+        "--threads-batch".into(),
+        plan.threads.to_string(),
+    ]
+}
+
 fn launch_plan(
     profile: &str,
     use_vulkan: bool,
@@ -695,20 +725,7 @@ impl Engine {
         };
         let load_mode = match &plan {
             Some(plan) => {
-                command.args([
-                    "--load-mode",
-                    plan.load_mode,
-                    "--cache-ram",
-                    &plan.cache_ram_mib.to_string(),
-                    "--batch-size",
-                    &plan.batch.to_string(),
-                    "--ubatch-size",
-                    &plan.ubatch.to_string(),
-                    "--threads",
-                    &plan.threads.to_string(),
-                    "--threads-batch",
-                    &plan.threads.to_string(),
-                ]);
+                command.args(residency_launch_args(plan));
                 plan.load_mode
             }
             // Legacy argument set, exactly as before residency tuning.
@@ -1560,6 +1577,19 @@ mod tests {
             ["--n-gpu-layers", "0", "--device", "none", "--no-op-offload"]
         );
         assert_eq!(device_args(true), ["--n-gpu-layers", "99"]);
+    }
+    #[test]
+    fn residency_args_carry_cache_reuse() {
+        // Production and the CI gate must agree on chunk cache-reuse, or
+        // the gate would measure a launch users never run.
+        let plan = launch_plan("balanced", false, 16 << 30, 1 << 30, Some(4));
+        let args = residency_launch_args(&plan);
+        let pair = args
+            .windows(2)
+            .find(|w| w[0] == "--cache-reuse")
+            .expect("residency args must pass --cache-reuse");
+        assert_eq!(pair[1], CACHE_REUSE_MIN_CHUNK);
+        assert_eq!(CACHE_REUSE_MIN_CHUNK, "32");
     }
     #[test]
     fn vulkan_launch_falls_back_to_cpu() {
