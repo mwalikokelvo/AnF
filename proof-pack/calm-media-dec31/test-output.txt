@@ -1,0 +1,18 @@
+✔ hide toggles remove sections from the rendered list (2.592237ms)
+✔ defaults are calm: all hidden, 60 minute limit (0.440793ms)
+✔ daily limit stops the timer and refuses excess (0.316176ms)
+✔ usage rolls over on a new day (0.250307ms)
+✔ shelf is local, validated, deduped, removable (1.338011ms)
+✔ locator allowlist: https or scheme-free label only (0.512991ms)
+✔ state survives a restart round-trip, garbage falls back (1.176158ms)
+✔ offline caption translation, honest coverage (1.41636ms)
+✔ no extraction, fetching, or ad skipping in calm media code (2.422311ms)
+✔ panel is wired into the dashboard (1.884382ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 176.270776

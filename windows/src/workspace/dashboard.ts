@@ -42,6 +42,7 @@ import {createWritingDeskPanel} from './writing-desk-panel';
 import {createMigrationZeroBillPanel} from './migration-zero-bill-panel';
 import {createFreeLearningPanel} from './free-learning-panel';
 import {createFreeShelfPanel} from './free-shelf-panel';
+import {createCalmMediaPanel} from './calm-media-panel';
 import {createBrowserPrivacyPanel} from './browser-privacy-panel';
 import {createMeshPresencePanel} from './mesh-presence-panel';
 import {createPhoneBrainPanel} from './phone-brain-panel';
@@ -783,6 +784,7 @@ export function createDashboard(a:Adapter){
     createMigrationZeroBillPanel(),
     createFreeLearningPanel(),
     createFreeShelfPanel(),
+    createCalmMediaPanel(),
     createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
     createMeshPresencePanel((md)=>a.capture(md),a.notify),
     createPileTriagePanel((md)=>a.capture(md),a.notify),
