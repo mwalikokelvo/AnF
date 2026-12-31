@@ -64,3 +64,10 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 ## Proposed by Grok (Builder) Dec 30 2026 (queue empty — waiting for claim)
 
 (none — claimed and built this run)
+
+## Done this run (Grok (Builder), Dec 31 2026)
+
+- Spoken random number: voice "give me a random number between 1 and 10" replies with a number in the range. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
+- Spoken current season: voice "what season is it" replies with the northern-hemisphere season. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
+- Spoken letter count: voice "how many letters in apple" replies with the count. Status: Done on integration/grok-kevo. UNVERIFIED on a real desktop.
+

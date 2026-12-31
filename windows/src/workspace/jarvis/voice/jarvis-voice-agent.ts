@@ -9,6 +9,9 @@ import type { KevoActionStatus } from './kevo-actions';
 import { recordCorrection } from '../../eval-case-store';
 import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFetch } from './kevo-online';
 import { fetchJoke, isJokeRequest } from './kevo-joke';
+import { parseRandomNumberRequest, spokenRandomNumber } from "./kevo-random-number";
+import { isSeasonRequest, spokenSeason } from "./kevo-season";
+import { parseLetterCountRequest, spokenLetterCount } from "./kevo-letter-count";
 import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
 import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
@@ -1341,6 +1344,20 @@ export class JarvisVoiceAgent {
     }
 
     // "Tell me a joke": a fresh one from icanhazdadjoke.com, always on (the owner's choice, 22 Nov 2026), whatever the
+const rand = parseRandomNumberRequest(lower);
+    if (rand) {
+      return done("random-number", spokenRandomNumber(rand.min, rand.max));
+    }
+if (isSeasonRequest(lower)) {
+      return done("season", spokenSeason());
+    }
+
+const letterWord = parseLetterCountRequest(lower);
+    if (letterWord) {
+      return done("letter-count", spokenLetterCount(letterWord));
+    }
+
+
     // online lookups switch says. When the service does not answer, the AI below tells one offline.
     if (isJokeRequest(lower)) {
       const asked = this.generation;
