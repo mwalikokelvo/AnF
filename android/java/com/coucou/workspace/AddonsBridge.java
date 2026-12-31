@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class AddonsBridge {
   interface Reply {void send(String id,String value,String error);}
   private static final int LIMIT=200_000;
+  private static final int FONT_LIMIT=700_000;
   private final File base;private final Reply reply;
   private final ExecutorService worker=Executors.newSingleThreadExecutor();
   private final AtomicInteger pending=new AtomicInteger();
@@ -47,11 +48,11 @@ final class AddonsBridge {
 
   private static JSONObject trustedEntry(JSONObject o){
     String id=o.optString("id"),type=o.optString("type"),url=o.optString("downloadUrl"),sha=o.optString("sha256");
-    if(!AddonRules.trusted(id,type,url,sha,o.optString("name"),o.optString("description"),o.optString("version"),o.optString("author")))return null;
-    try{return new JSONObject().put("id",id).put("name",o.getString("name")).put("version",o.getString("version")).put("type",type).put("description",o.getString("description")).put("author",o.optString("author")).put("downloadUrl",url).put("sha256",sha);}
+    if(!AddonRules.trusted(id,type,url,sha,o.optString("name"),o.optString("description"),o.optString("version"),o.optString("author"),o.optString("licence"),o.optString("licenceUrl"),o.optString("fontFamily")))return null;
+    try{return new JSONObject().put("id",id).put("name",o.getString("name")).put("version",o.getString("version")).put("type",type).put("description",o.getString("description")).put("author",o.optString("author")).put("downloadUrl",url).put("sha256",sha).put("licence",o.optString("licence")).put("licenceUrl",o.optString("licenceUrl")).put("fontFamily",o.optString("fontFamily"));}
     catch(JSONException e){return null;}
   }
-  private static String entriesJson(List<JSONObject> list){JSONArray a=new JSONArray();for(JSONObject o:list){JSONObject copy=new JSONObject();try{for(String k:new String[]{"id","name","version","type","description","author","downloadUrl","sha256"})copy.put(k,o.getString(k));}catch(JSONException ignored){continue;}a.put(copy);}return a.toString();}
+  private static String entriesJson(List<JSONObject> list){JSONArray a=new JSONArray();for(JSONObject o:list){JSONObject copy=new JSONObject();try{for(String k:new String[]{"id","name","version","type","description","author","downloadUrl","sha256","licence","licenceUrl","fontFamily"})copy.put(k,o.optString(k));}catch(JSONException ignored){continue;}a.put(copy);}return a.toString();}
   private List<JSONObject> registry()throws Exception{
     List<JSONObject> out=new ArrayList<>();
     JSONArray all;try{all=new JSONArray(fetch(AddonRules.REGISTRY));}catch(JSONException e){return out;}
@@ -64,10 +65,10 @@ final class AddonsBridge {
     if(entry==null)throw new UserError("That add-on is not in the marketplace.");
     String kind=entry.getString("type");
     if(!AddonRules.installable(kind))throw new UserError("Plugins and companion apps are listed only; AnF does not install them.");
-    String body=fetch(entry.getString("downloadUrl"));
+    String body=fetch(entry.getString("downloadUrl"),"font".equals(kind)?FONT_LIMIT:LIMIT);
     if(!AddonRules.matchesHash(body,entry.getString("sha256")))throw new UserError("The download does not match the marketplace checksum, so it was not installed.");
-    boolean cssKind="theme".equals(kind)||"variety".equals(kind);
-    String why=cssKind?AddonRules.checkCss(body):AddonRules.checkPack(id,kind,body);
+    boolean cssKind="theme".equals(kind)||"variety".equals(kind)||"font".equals(kind);
+    String why=cssKind?AddonRules.checkCss(body,kind):AddonRules.checkPack(id,kind,body);
     if(why!=null)throw new UserError(why);
     File dir=cssKind?themeDir(id):packDir(id);
     if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create add-on folder");
@@ -91,10 +92,10 @@ final class AddonsBridge {
       if(!pair[1].isFile())continue;
       JSONObject e;try{e=trustedEntry(new JSONObject(read(new File(pair[0],"manifest.json"))));}catch(Exception x){e=null;}
       if(e==null||!e.getString("id").equals(id))throw new UserError("Installed add-on manifest is not trusted.");
-      String body=read(pair[1]);
+      String body=read(pair[1],"font".equals(e.optString("type"))?FONT_LIMIT:LIMIT);
       if(!AddonRules.matchesHash(body,e.getString("sha256")))throw new UserError("Installed add-on does not match its checksum; reinstall it.");
       String kind=e.getString("type");
-      String why=("theme".equals(kind)||"variety".equals(kind))?AddonRules.checkCss(body):AddonRules.checkPack(id,kind,body);
+      String why=("theme".equals(kind)||"variety".equals(kind)||"font".equals(kind))?AddonRules.checkCss(body,kind):AddonRules.checkPack(id,kind,body);
       if(why!=null)throw new UserError(why);
       return body;
     }
@@ -113,22 +114,24 @@ final class AddonsBridge {
   private File themeDir(String id)throws UserError{if(!AddonRules.validId(id))throw new UserError("Invalid theme id.");return new File(base,id);}
 
   private static void write(File file,String text)throws IOException{File tmp=new File(file.getPath()+".tmp");try(FileOutputStream out=new FileOutputStream(tmp)){out.write(text.getBytes(StandardCharsets.UTF_8));out.getFD().sync();}if(!tmp.renameTo(file)){tmp.delete();throw new IOException("Cannot save theme");}}
-  private static String read(File file)throws IOException{
-    if(file.length()>LIMIT)throw new IOException("Too large");
-    try(InputStream in=new FileInputStream(file)){return utf8(readBytes(in));}
+  private static String read(File file)throws IOException{return read(file,LIMIT);}
+  private static String read(File file,int limit)throws IOException{
+    if(file.length()>limit)throw new IOException("Too large");
+    try(InputStream in=new FileInputStream(file)){return utf8(readBytes(in,limit));}
   }
-  private static byte[] readBytes(InputStream in)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))>0){if(out.size()+n>LIMIT)throw new IOException("Too large");out.write(buf,0,n);}return out.toByteArray();}
+  private static byte[] readBytes(InputStream in,int limit)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))>0){if(out.size()+n>limit)throw new IOException("Too large");out.write(buf,0,n);}return out.toByteArray();}
   private static String utf8(byte[] bytes)throws IOException{try{return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();}catch(CharacterCodingException e){throw new IOException("Not text");}}
 
   /** HTTPS GET with no redirects, a timeout and a size cap. Only URLs from AddonRules are ever passed in. */
-  private static String fetch(String url)throws Exception{
+  private static String fetch(String url)throws Exception{return fetch(url,LIMIT);}
+  private static String fetch(String url,int limit)throws Exception{
     if(!url.equals(AddonRules.REGISTRY)&&!url.startsWith(AddonRules.PREFIX))throw new UserError("The marketplace address is not trusted.");
     HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
     c.setInstanceFollowRedirects(false);c.setConnectTimeout(20_000);c.setReadTimeout(20_000);c.setRequestProperty("User-Agent","AnF marketplace");
     try{
       int code;try{code=c.getResponseCode();}catch(IOException e){throw new UserError("The marketplace could not be reached.");}
       if(code<200||code>299)throw new UserError("The marketplace is unavailable.");
-      try(InputStream in=c.getInputStream()){return utf8(readBytes(in));}
+      try(InputStream in=c.getInputStream()){return utf8(readBytes(in,limit));}
       catch(IOException e){throw new UserError("The download failed or exceeded its size limit.");}
     }finally{c.disconnect();}
   }

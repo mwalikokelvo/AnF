@@ -1,4 +1,4 @@
-//! Marketplace: themes/varieties (CSS only) and declarative skill/connector/agent packs
+//! Marketplace: themes/varieties/fonts (CSS only; fonts embed WOFF2 as data: URIs) and declarative skill/connector/agent packs
 //! (JSON data, never code). Plugins/companion apps are listed but not installable.
 //! Only the registry below is contacted, and only when the user presses Browse or Install.
 use serde::{Deserialize,Serialize};
@@ -7,14 +7,17 @@ const REGISTRY:&str="https://raw.githubusercontent.com/mwalikokelvo/AnF/main/mar
 const PREFIX:&str="https://raw.githubusercontent.com/mwalikokelvo/AnF/main/marketplace/";
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
-pub struct Entry{pub id:String,pub name:String,pub version:String,#[serde(rename="type")]pub kind:String,pub description:String,#[serde(default)]pub author:String,pub download_url:String,pub sha256:String}
+pub struct Entry{pub id:String,pub name:String,pub version:String,#[serde(rename="type")]pub kind:String,pub description:String,#[serde(default)]pub author:String,pub download_url:String,pub sha256:String,#[serde(default,skip_serializing_if="String::is_empty")]pub licence:String,#[serde(default,skip_serializing_if="String::is_empty")]pub licence_url:String,#[serde(default,skip_serializing_if="String::is_empty")]pub font_family:String}
 pub fn valid_id(id:&str)->bool{let b=id.as_bytes();!b.is_empty()&&b.len()<=64&&b[0].is_ascii_alphanumeric()&&b.iter().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||*c==b'-')}
 fn check_entry(e:&Entry)->Result<(),String>{
     if !valid_id(&e.id){return Err("Invalid add-on id.".into());}
-    if !matches!(e.kind.as_str(),"theme"|"variety"|"skill"|"connector"|"agent"|"plugin"|"companion-app"){return Err("Unknown add-on type.".into());}
+    if !matches!(e.kind.as_str(),"theme"|"variety"|"font"|"skill"|"connector"|"agent"|"plugin"|"companion-app"){return Err("Unknown add-on type.".into());}
     let tail=e.download_url.strip_prefix(PREFIX).unwrap_or("");
     if tail.is_empty()||tail.contains("..")||tail.contains(['?','#','\\','@'])||e.sha256.len()!=64||!e.sha256.bytes().all(|c|c.is_ascii_hexdigit()){return Err("Add-on entry is not trusted.".into());}
     if e.name.len()>80||e.description.len()>400||e.version.len()>20||e.author.len()>80{return Err("Add-on text is too long.".into());}
+    if e.licence.len()>40||e.font_family.len()>60||!e.font_family.bytes().all(|c|c.is_ascii_alphanumeric()||c==b' '||c==b'-'){return Err("Add-on licence text is not trusted.".into());}
+    if !e.licence_url.is_empty(){let tail=e.licence_url.strip_prefix(PREFIX).unwrap_or("");if tail.is_empty()||tail.contains("..")||tail.contains(['?','#','\\','@']){return Err("Add-on licence address is not trusted.".into());}}
+    if e.kind=="font"&&(e.licence.is_empty()||e.licence_url.is_empty()||e.font_family.is_empty()){return Err("A font must name its licence and family.".into());}
     Ok(())
 }
 /// Remove `/* ... */` comments (an unterminated comment runs to the end, as browsers read it).
@@ -25,21 +28,52 @@ fn strip_css_comments(css:&str)->String{
 }
 /// A theme may restyle AnF but not load anything: no @import, @font-face, image-set()/src()/image()/cross-fade(),
 /// no backslash escapes (they can spell any of those), and no url() except data:.
-pub fn check_css(css:&str)->Result<(),String>{
-    if css.len()>200_000{return Err("Theme is larger than 200 KB.".into());}
+/// Fonts are the one exception, and only as kind "font": @font-face blocks whose every
+/// url() is an embedded data:font/woff2;base64 payload (self-hosted, no CDN, no tracking),
+/// at most 4 faces, under a larger cap. A theme/variety still cannot use @font-face at all.
+#[cfg(test)]
+pub fn check_css(css:&str)->Result<(),String>{check_css_kind(css,"theme")}
+pub fn css_cap(kind:&str)->usize{if kind=="font"{700_000}else{200_000}}
+pub fn check_css_kind(css:&str,kind:&str)->Result<(),String>{
+    let cap=css_cap(kind);
+    if css.len()>cap{return Err(format!("Add-on CSS is larger than {} KB.",cap/1000));}
     let low=strip_css_comments(css).to_ascii_lowercase();
     if low.contains('\\'){return Err("Themes cannot use backslash escapes.".into());}
     if low.contains("@import"){return Err("Themes cannot use @import.".into());}
-    if low.contains("@font-face"){return Err("Themes cannot use @font-face.".into());}
     for banned in["image-set","src(","image(","cross-fade("]{if low.contains(banned){return Err(format!("Themes cannot use {banned}."));}}
-    for part in low.split("url(").skip(1){if !part.trim_start().trim_start_matches(['"','\'']).starts_with("data:"){return Err("Themes can only use url(data:…).".into());}}
+    if kind!="font"{
+        if low.contains("@font-face"){return Err("Themes cannot use @font-face.".into());}
+        for part in low.split("url(").skip(1){if !part.trim_start().trim_start_matches(['"','\'']).starts_with("data:"){return Err("Themes can only use url(data:…).".into());}}
+        return Ok(());
+    }
+    // Font: every url() in the file must be exactly url(data:font/woff2;base64,<base64>)
+    // (unquoted, so nothing can hide in quoting), and each must sit inside an @font-face block.
+    let faces=low.matches("@font-face").count();
+    if faces==0||faces>4{return Err("A font needs 1 to 4 @font-face blocks.".into());}
+    let mut urls=0;
+    for part in low.split("url(").skip(1){
+        urls+=1;
+        let Some(end)=part.find(')') else{return Err("Font url() is not closed.".into());};
+        let inner=&part[..end];
+        let Some(payload)=inner.strip_prefix("data:font/woff2;base64,") else{return Err("Fonts can only embed url(data:font/woff2;base64,…).".into());};
+        if payload.is_empty()||!payload.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'+'||c==b'/'||c==b'='){return Err("Font payload is not base64.".into());}
+    }
+    if urls!=faces{return Err("Every font @font-face needs exactly one embedded WOFF2.".into());}
+    // Each @font-face block must be a plain block holding one of those urls; no local() sources.
+    if low.contains("local("){return Err("Fonts cannot use local().".into());}
+    for block in low.split("@font-face").skip(1){
+        let block=block.trim_start();
+        let Some(open)=block.strip_prefix('{') else{return Err("Font @font-face block is malformed.".into());};
+        let Some(close)=open.find('}') else{return Err("Font @font-face block is not closed.".into());};
+        if !open[..close].contains("url(data:font/woff2;base64,"){return Err("Font @font-face must embed its WOFF2.".into());}
+    }
     Ok(())
 }
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
 pub struct Receipt{pub id:String,pub name:String,pub version:String,#[serde(rename="type")]pub kind:String,pub sha256:String,pub bytes:usize,pub installed_at_unix:u64}
-pub fn installable(kind:&str)->bool{matches!(kind,"theme"|"variety"|"skill"|"connector"|"agent")}
+pub fn installable(kind:&str)->bool{matches!(kind,"theme"|"variety"|"font"|"skill"|"connector"|"agent")}
 /// Declarative packs are data, never code: id/kind must match the registry entry,
 /// no secret-shaped or executable fields, connector endpoints https-only.
 pub fn check_pack(e:&Entry,body:&str)->Result<(),String>{
@@ -69,7 +103,7 @@ fn write_atomic(path:&Path,body:&str)->Result<(),String>{
 }
 fn theme_dir(base:&Path,id:&str)->Result<PathBuf,String>{if !valid_id(id){return Err("Invalid theme id.".into());}Ok(base.join("addons").join("themes").join(id))}
 pub fn save_theme(base:&Path,e:&Entry,css:&str)->Result<(),String>{
-    check_entry(e)?;check_css(css)?;
+    check_entry(e)?;check_css_kind(css,&e.kind)?;
     let dir=theme_dir(base,&e.id)?;std::fs::create_dir_all(&dir).map_err(|x|x.to_string())?;
     write_atomic(&dir.join("theme.css"),css)?;
     write_atomic(&dir.join("manifest.json"),&serde_json::to_string(e).map_err(|x|x.to_string())?)
@@ -83,7 +117,7 @@ pub fn read_theme(base:&Path,id:&str)->Result<String,String>{
                 if let Ok(e)=serde_json::from_str::<Entry>(&m){
                     if e.id!=id||check_entry(&e).is_err(){return Err("Installed add-on manifest is not trusted.".into());}
                     if !matches_hash(&body,&e.sha256){return Err("Installed add-on does not match its checksum; reinstall it.".into());}
-                    if sub=="themes"{check_css(&body)?;}else{check_pack(&e,&body)?;}
+                    if sub=="themes"{check_css_kind(&body,&e.kind)?;}else{check_pack(&e,&body)?;}
                     return Ok(body);
                 }
             }
@@ -128,10 +162,10 @@ fn matches_hash(content:&str,expected:&str)->bool{crate::hashing::sha256_hex(con
     // The page names only an id; the URL and hash come from the registry, never from the page.
     let entry=parse_registry(&fetch(REGISTRY,200_000).await?).into_iter().find(|e|e.id==id).ok_or("That add-on is not in the marketplace.")?;
     if !installable(&entry.kind){return Err("Plugins and companion apps are listed only; AnF does not install them.".into());}
-    let body=fetch(&entry.download_url,200_000).await?;
+    let body=fetch(&entry.download_url,css_cap(&entry.kind)).await?;
     if !matches_hash(&body,&entry.sha256){return Err("The download does not match the marketplace checksum, so it was not installed.".into());}
     let base=crate::settings::local_dir();
-    if matches!(entry.kind.as_str(),"theme"|"variety"){save_theme(&base,&entry,&body)?;}else{save_pack(&base,&entry,&body)?;}
+    if matches!(entry.kind.as_str(),"theme"|"variety"|"font"){save_theme(&base,&entry,&body)?;}else{save_pack(&base,&entry,&body)?;}
     // Read back through the checksum-verifying path before claiming installed.
     let back=read_theme(&base,&entry.id)?;
     if back!=body{return Err("Installed add-on did not read back; not claimed installed.".into());}
@@ -142,7 +176,7 @@ fn matches_hash(content:&str,expected:&str)->bool{crate::hashing::sha256_hex(con
 #[tauri::command]pub fn addons_remove(id:String)->Result<(),String>{remove(&crate::settings::local_dir(),&id)}
 #[cfg(test)]mod tests{
     use super::*;
-    fn entry(id:&str,url:&str)->Entry{Entry{id:id.into(),name:"T".into(),version:"1".into(),kind:"theme".into(),description:"d".into(),author:String::new(),download_url:url.into(),sha256:"0".repeat(64)}}
+    fn entry(id:&str,url:&str)->Entry{Entry{id:id.into(),name:"T".into(),version:"1".into(),kind:"theme".into(),description:"d".into(),author:String::new(),download_url:url.into(),sha256:"0".repeat(64),licence:String::new(),licence_url:String::new(),font_family:String::new()}}
     fn good(id:&str)->Entry{entry(id,&format!("{PREFIX}{id}/theme.css"))}
     fn temp(name:&str)->PathBuf{let p=std::env::temp_dir().join(format!("anf-addons-{name}-{}",std::process::id()));let _=std::fs::remove_dir_all(&p);p}
     #[test]fn ids_cannot_escape_the_addons_folder(){for bad in["","..","../x","a/b","a\\b","A","-a","a.b",&"a".repeat(65)]{assert!(!valid_id(bad),"{bad}");}assert!(valid_id("catppuccin-mocha"));assert!(read_theme(Path::new("/nonexistent"),"../etc").is_err());assert!(remove(Path::new("/nonexistent"),"..").is_err());}
@@ -162,9 +196,20 @@ fn matches_hash(content:&str,expected:&str)->bool{crate::hashing::sha256_hex(con
         let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../marketplace");
         let entries=parse_registry(&std::fs::read_to_string(root.join("registry.json")).unwrap());
         assert!(!entries.is_empty(),"the published registry must parse");
-        for e in entries{let file=std::fs::read_to_string(root.join(e.download_url.strip_prefix(PREFIX).unwrap())).unwrap();assert!(matches_hash(&file,&e.sha256),"{} checksum is stale: update marketplace/registry.json",e.id);if matches!(e.kind.as_str(),"theme"|"variety"){check_css(&file).unwrap();}else if installable(&e.kind){check_pack(&e,&file).unwrap();}}
+        for e in entries{let file=std::fs::read_to_string(root.join(e.download_url.strip_prefix(PREFIX).unwrap())).unwrap();assert!(matches_hash(&file,&e.sha256),"{} checksum is stale: update marketplace/registry.json",e.id);if matches!(e.kind.as_str(),"theme"|"variety"|"font"){check_css_kind(&file,&e.kind).unwrap();}else if installable(&e.kind){check_pack(&e,&file).unwrap();}}
     }
 
+    #[test]fn fonts_embed_woff2_only(){
+        let good="@font-face{font-family:\"Inter\";src:url(data:font/woff2;base64,d09GMg==) format(\"woff2\");font-weight:400}html{font-family:\"Inter\",sans-serif}";
+        assert!(check_css_kind(good,"font").is_ok());
+        assert!(check_css(good).is_err(),"a theme still cannot smuggle @font-face");
+        for bad in["@font-face{src:url(https://evil.example/f.woff2)}","@font-face{src:url(data:font/woff;base64,AAAA)}","@font-face{src:url(data:image/png;base64,AAAA)}","@font-face{src:local(Inter)}","@font-face{src:url(\"data:font/woff2;base64,AAAA\")}","@font-face{src:url(data:font/woff2;base64,AAA!)}","@font-face{font-family:x}","html{background:url(data:font/woff2;base64,AAAA)}","@import 'x';@font-face{src:url(data:font/woff2;base64,AAAA)}","@font-face{src:url(data:font/woff2;base64,AAAA)}a{b:url(https://evil.example/p.png)}"]{assert!(check_css_kind(bad,"font").is_err(),"{bad}");}
+        assert!(check_css_kind(&"a".repeat(700_001),"font").is_err());
+        assert!(check_css_kind(&format!("@font-face{{src:url(data:font/woff2;base64,{})}}","A".repeat(300_000)),"font").is_ok(),"font cap is larger than theme cap");
+        let mut e=good_entry_font();assert!(check_entry(&e).is_ok());e.licence_url="https://evil.example/OFL.txt".into();assert!(check_entry(&e).is_err());
+        let mut e=good_entry_font();e.licence.clear();assert!(check_entry(&e).is_err(),"font without licence refused");
+    }
+    fn good_entry_font()->Entry{let mut e=good("font-inter");e.kind="font".into();e.licence="OFL-1.1".into();e.licence_url=format!("{PREFIX}font-inter/OFL.txt");e.font_family="Inter".into();e}
     #[test]fn packs_are_data_never_code(){
         let mut e=good("skill-x");e.kind="skill".into();e.download_url=format!("{PREFIX}skill-x/pack.json");
         assert!(check_pack(&e,r#"{"kind":"skill","id":"skill-x","instructions":"recall first"}"#).is_ok());

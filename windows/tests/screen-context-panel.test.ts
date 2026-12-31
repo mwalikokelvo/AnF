@@ -28,6 +28,7 @@ class FakeEl {
     if (k === 'hidden') this.hidden = true;
   }
   removeAttribute(k: string) { delete this.attrs[k]; if (k === 'src') this.src = ''; }
+  remove() { /* detached download anchor */ }
   addEventListener(ev: string, fn: () => void) { (this.listeners[ev] ??= []).push(fn); }
   click() { for (const fn of this.listeners.click ?? []) fn(); }
   play() { return Promise.resolve(); }

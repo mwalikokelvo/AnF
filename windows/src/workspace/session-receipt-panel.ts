@@ -1,6 +1,6 @@
 import {h} from '../views/dom';
 import {
-  addListening, commitLine, deleteSession, emptySession, foldWeek,
+  addListening, commitLine, currentWeek, deleteSession, emptySession, foldWeek,
   loadSession, loadWeek, meterView, renderReceipt, saveSession,
   saveWeek, setBudget, setInterim, summarize,
   type LineSource, type SessionState, type WeekMeter,
@@ -19,7 +19,7 @@ export function createSessionReceiptPanel() {
     session = loadSession(localStorage, new Date().toISOString());
     week = loadWeek(localStorage);
   } catch { session = emptySession(new Date().toISOString()); }
-  const sessionStartMs = Date.now() - session.listeningSec * 1000;
+  let sessionStartMs = Date.now() - session.listeningSec * 1000;
   let listening = false;
   let listeningSinceMs = 0;
   let tick: ReturnType<typeof setInterval> | undefined;
@@ -45,7 +45,7 @@ export function createSessionReceiptPanel() {
     (listening ? Math.floor((Date.now() - listeningSinceMs) / 1000) : 0);
 
   const refresh = () => {
-    const view = meterView((week?.listeningSec ?? 0) + liveListeningSec(),
+    const view = meterView((currentWeek(week)?.listeningSec ?? 0) + liveListeningSec(),
       session.budgetMinWeek);
     meter.textContent = `Usage meter: ${view.label}` +
       (listening ? ' Listening now — meter running.' : '');
@@ -94,6 +94,7 @@ export function createSessionReceiptPanel() {
         // Redraw-only tick while listening (HUD precedent); no polling
         // of backend state, and it stops with the meter.
         tick = setInterval(refresh, 1000);
+        (tick as {unref?: () => void}).unref?.();
       } else {
         listening = false;
         session = addListening(session,
@@ -108,6 +109,23 @@ export function createSessionReceiptPanel() {
       }
       refresh();
     }});
+
+  // Elapsed listening must survive the tab closing: fold it into the
+  // stored session on hide/pagehide, without double counting.
+  const flushListening = () => {
+    if (!listening) return;
+    const now = Date.now();
+    session = addListening(session,
+      Math.floor((now - listeningSinceMs) / 1000));
+    listeningSinceMs = now;
+    persist();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushListening();
+  });
+  if (typeof addEventListener === 'function') {
+    addEventListener('pagehide', flushListening);
+  }
 
   const budget = h('input', {type: 'number', min: 1, max: 10080,
     'aria-label': 'Weekly budget in minutes'});
@@ -147,8 +165,9 @@ export function createSessionReceiptPanel() {
       try { saveWeek(localStorage, week); } catch {
         week = keptWeek;
         showPreview();
-        status.textContent = 'Could not save the week meter (storage full or blocked) — ' +
-          'the session was not finished and its receipt above is still here. Export it first.';
+        status.textContent = 'Finish NOT saved: could not save the week meter ' +
+          '(storage full or blocked) — the session was NOT folded and its ' +
+          'receipt above is still here. Export it first, then retry.';
         return;
       }
       const budgetMin = session.budgetMinWeek;
@@ -161,10 +180,13 @@ export function createSessionReceiptPanel() {
         warnUnsaved();
         return;
       }
+      preview.textContent = '';
       preview.hidden = true;
+      sessionStartMs = Date.now();
       refresh();
-      status.textContent = 'Session finished and folded into the week meter. ' +
-        'Export before finishing next time if you want the receipt file.';
+      status.textContent = 'Session finished and folded into the week meter ' +
+        '(save verified). Export before finishing next time if you want ' +
+        'the receipt file.';
     }});
   let deleteArmed = false;
   const deleteBtn = h('button', {type: 'button', text: 'Delete session',
@@ -178,13 +200,16 @@ export function createSessionReceiptPanel() {
       deleteBtn.textContent = 'Delete session';
       try { deleteSession(localStorage); } catch {
         showPreview();
-        status.textContent = 'Could not delete the saved session (storage blocked) — ' +
-          'nothing was deleted; the session and receipt above are still here.';
+        status.textContent = 'Delete NOT confirmed: could not delete the ' +
+          'saved session (storage blocked) — nothing was deleted; the ' +
+          'session and receipt above are still here.';
         return;
       }
       session = emptySession(new Date().toISOString());
       input.value = '';
+      preview.textContent = '';
       preview.hidden = true;
+      sessionStartMs = Date.now();
       refresh();
       status.textContent = 'Session transcript deleted from this device.';
     }});

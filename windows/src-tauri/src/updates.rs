@@ -351,16 +351,18 @@ fn write_error(e: &std::io::Error) -> String {
     #[cfg(not(windows))]
     let disk_full = e.raw_os_error() == Some(28); // ENOSPC
     if disk_full {
-        "There is not enough free space in your Downloads folder for this file. Nothing was kept.".into()
+        "There is not enough free space in your Downloads folder for this file. Free some space, then tap Download again — what arrived is kept and resumes.".into()
     } else {
         format!("The download could not be saved: {e}")
     }
 }
 
 /// Streams into a versioned `.part` file under a hard cap at the asset's exact size, hashing as it
-/// goes. The final name is only ever created by hard-linking a `.part` whose size and SHA-256 both
-/// match; every failure deletes the `.part` and offers nothing. No resume in v1 — installers are
-/// around 100 MB, and a fresh tap is simpler and safer than trusting a leftover partial.
+/// goes (user, Dec 28, 2026: one tap downloads in-app, with progress, pause and resume). The final
+/// name is only ever created by hard-linking a `.part` whose size and SHA-256 both match. A paused
+/// or interrupted download keeps its `.part` and resumes with a Range request; the resumed bytes are
+/// re-hashed from disk first and the whole file must still match the release SHA-256, so a leftover
+/// partial is never trusted — only ever verified. Oversize or hash mismatch deletes the `.part`.
 struct VerifiedDownload {
     file: Option<std::fs::File>, part: PathBuf, target: PathBuf,
     size: u64, digest: String, written: u64, hasher: Sha256,
@@ -374,12 +376,47 @@ impl VerifiedDownload {
             return Err(format!("{} is already in your Downloads folder, so it was not overwritten. If it is not the verified file, move or delete it yourself and tap Download again.", asset.name));
         }
         let part = dir.join(format!("{}.part", asset.name));
-        let _ = std::fs::remove_file(&part); // a leftover partial is never resumed or trusted
-        let file = std::fs::File::create_new(&part).map_err(|e| write_error(&e))?;
-        Ok(Self { file: Some(file), part, target, size: asset.size, digest: asset.digest.clone(), written: 0, hasher: Sha256::new() })
+        // Resume: a `.part` no larger than the asset is re-hashed from disk and
+        // appended to; anything larger cannot be this file and starts over.
+        let existing = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        if existing > asset.size { let _ = std::fs::remove_file(&part); }
+        let mut hasher = Sha256::new();
+        let mut written = 0u64;
+        if existing > 0 && existing <= asset.size {
+            let mut old = std::fs::File::open(&part).map_err(|e| write_error(&e))?;
+            let mut buffer = [0u8; 64 * 1024];
+            loop {
+                let n = old.read(&mut buffer).map_err(|e| write_error(&e))?;
+                if n == 0 { break; }
+                written += n as u64;
+                if written > asset.size { break; }
+                hasher.update(&buffer[..n]);
+            }
+            if written != existing { // shrank or grew while hashing: start clean
+                let _ = std::fs::remove_file(&part);
+                hasher = Sha256::new();
+                written = 0;
+            }
+        }
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(&part).map_err(|e| write_error(&e))?;
+        Ok(Self { file: Some(file), part, target, size: asset.size, digest: asset.digest.clone(), written, hasher })
     }
 
     fn discard(&mut self) { self.file = None; let _ = std::fs::remove_file(&self.part); }
+
+    /// Pause/interruption: close the file, keep the `.part` for resume.
+    fn keep_partial(&mut self) { self.file = None; }
+
+    /// The server ignored our Range request and is sending from byte 0:
+    /// truncate and hash from scratch rather than appending a second copy.
+    fn restart(&mut self) -> Result<(), String> {
+        self.file = None;
+        let file = std::fs::File::create(&self.part).map_err(|e| write_error(&e))?;
+        self.file = Some(file);
+        self.written = 0;
+        self.hasher = Sha256::new();
+        Ok(())
+    }
 
     fn write_chunk(&mut self, chunk: &[u8]) -> Result<(), String> {
         if self.written + chunk.len() as u64 > self.size {
@@ -387,8 +424,9 @@ impl VerifiedDownload {
             return Err("GitHub sent more than the release says this file is, so the download was stopped and deleted.".into());
         }
         if let Err(e) = self.file.as_mut().expect("open until finish").write_all(chunk) {
+            // Keep the partial: after freeing space the same tap resumes it.
             let message = write_error(&e);
-            self.discard();
+            self.keep_partial();
             return Err(message);
         }
         self.hasher.update(chunk);
@@ -487,18 +525,73 @@ fn checked_verified(slot: Option<(PathBuf, u64, String)>) -> Result<PathBuf, Str
 /// Second explicit tap. The front end says which file, size and digest the user saw and agreed to;
 /// the release list is asked again here and the download happens only if the contract pick is still
 /// exactly that file, so no address, size or hash is ever taken on the front end's word.
+/// Set by `update_download_cancel` (the Pause button); checked between chunks.
+static UPDATE_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// One update download at a time: panel and popup must not append to the same `.part`.
+static UPDATE_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const UPDATE_EVENT: &str = "update-download";
+const PAUSED: &str = "Download paused. What arrived is kept — tap Resume to continue where it stopped.";
+
+#[tauri::command]
+pub fn update_download_cancel() -> bool {
+    UPDATE_CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+    true
+}
+
+/// Free bytes on the volume holding `dir`, 0 when unmeasured (never a refusal then).
+fn free_space(dir: &Path) -> u64 {
+    sysinfo::Disks::new_with_refreshed_list().iter()
+        .filter(|d| dir.starts_with(d.mount_point()))
+        .max_by_key(|d| d.mount_point().as_os_str().len())
+        .map(|d| d.available_space()).unwrap_or(0)
+}
+
+/// Second explicit tap. The front end says which file, size and digest the user saw and agreed to;
+/// the release list is asked again here and the download happens only if the contract pick is still
+/// exactly that file, so no address, size or hash is ever taken on the front end's word. One tap
+/// downloads in-app with progress (`update-download` events); Pause keeps the partial and the next
+/// tap resumes it. Nothing opens a browser for this file.
 #[tauri::command]
 pub async fn update_download(app: tauri::AppHandle, name: String, size: u64, digest: String) -> Result<String, String> {
-    use tauri::Manager;
+    use tauri::{Emitter, Manager};
+    if UPDATE_RUNNING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return Err("An update download is already running in AnF.".into());
+    }
+    struct RunningGuard;
+    impl Drop for RunningGuard {
+        fn drop(&mut self) { UPDATE_RUNNING.store(false, std::sync::atomic::Ordering::Relaxed); }
+    }
+    let _guard = RunningGuard;
+    UPDATE_CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
+    let emit = |phase: &'static str, done: u64, total: u64| {
+        let _ = app.emit(UPDATE_EVENT, serde_json::json!({"phase": phase, "done": done, "total": total}));
+    };
     let info = check(&fetch_releases().await?, false)?;
     let asset = info.asset.filter(|a| a.name == name && a.size == size && a.digest == digest)
         .ok_or("The release changed since you checked. Tap Check for updates again so you see exactly what would be downloaded.")?;
     let dir = app.path().download_dir().map_err(|_| "The Downloads folder was not found.")?;
     if let Some(existing) = already_verified(&dir, &asset) {
+        emit("ready", asset.size, asset.size);
         remember_verified(&existing, &asset);
         return Ok(existing.to_string_lossy().into_owned());
     }
     let mut download = VerifiedDownload::begin(&dir, &asset)?;
+    let remaining = asset.size.saturating_sub(download.written);
+    let free = free_space(&dir);
+    if free > 0 && free < remaining + 64 * 1024 * 1024 {
+        let kept = download.written;
+        download.keep_partial();
+        emit("failed", kept, asset.size);
+        return Err(format!("Not enough free space: this update still needs {} MB and the Downloads folder's disk has about {} MB free. Free some space, then tap Resume.", remaining / 1_000_000, free / 1_000_000));
+    }
+    if download.written == asset.size {
+        // A complete partial from an earlier tap: verify it, no network needed.
+        emit("verifying", asset.size, asset.size);
+        let path = download.finish()?;
+        emit("ready", asset.size, asset.size);
+        remember_verified(&path, &asset);
+        return Ok(path.to_string_lossy().into_owned());
+    }
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(20))
         // No total deadline a slow connection would always lose; a stalled one still gives up.
@@ -509,19 +602,53 @@ pub async fn update_download(app: tauri::AppHandle, name: String, size: u64, dig
             else { attempt.error("redirect left GitHub") }
         }))
         .build().map_err(|e| e.to_string())?;
-    let mut response = match client.get(&asset.url).header("User-Agent", "AnF update download").send().await {
+    let offset = download.written;
+    emit("downloading", offset, asset.size);
+    let mut request = client.get(&asset.url).header("User-Agent", "AnF update download");
+    if offset > 0 { request = request.header(reqwest::header::RANGE, format!("bytes={offset}-")); }
+    let mut response = match request.send().await {
         Ok(r) if r.status().is_success() => r,
-        Ok(r) => { download.discard(); return Err(format!("GitHub answered {}. Nothing was kept; try again later.", r.status())); }
-        Err(_) => { download.discard(); return Err("GitHub could not be reached. Nothing was kept; check your connection and try again.".into()); }
+        Ok(r) => { download.keep_partial(); emit("failed", offset, asset.size);
+                   return Err(format!("GitHub answered {}. What arrived is kept; tap Resume to try again.", r.status())); }
+        Err(_) => { download.keep_partial(); emit("failed", offset, asset.size);
+                    return Err("GitHub could not be reached. What arrived is kept; check your connection and tap Resume.".into()); }
     };
-    loop {
-        match response.chunk().await {
-            Ok(Some(chunk)) => download.write_chunk(&chunk)?,
-            Ok(None) => break,
-            Err(_) => { download.discard(); return Err("The download was interrupted and the partial file was deleted. Tap Download to start it again.".into()); }
+    if offset > 0 && response.status() == reqwest::StatusCode::OK {
+        download.restart()?; // Range ignored: this body starts at byte 0
+    } else if offset > 0 {
+        let range_ok = response.headers().get(reqwest::header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with(&format!("bytes {offset}-")));
+        if !range_ok {
+            download.keep_partial();
+            emit("failed", offset, asset.size);
+            return Err("GitHub resumed from the wrong place, so nothing was appended. Tap Resume to retry.".into());
         }
     }
+    let mut last = std::time::Instant::now();
+    loop {
+        if UPDATE_CANCEL.load(std::sync::atomic::Ordering::Relaxed) {
+            let kept = download.written;
+            download.keep_partial();
+            emit("paused", kept, asset.size);
+            return Err(PAUSED.into());
+        }
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                download.write_chunk(&chunk)?;
+                if last.elapsed() >= std::time::Duration::from_millis(250) {
+                    emit("downloading", download.written, asset.size);
+                    last = std::time::Instant::now();
+                }
+            }
+            Ok(None) => break,
+            Err(_) => { let kept = download.written; download.keep_partial(); emit("failed", kept, asset.size);
+                        return Err("The download was interrupted. What arrived is kept — tap Resume to continue where it stopped.".into()); }
+        }
+    }
+    emit("verifying", asset.size, asset.size);
     let path = download.finish()?;
+    emit("ready", asset.size, asset.size);
     remember_verified(&path, &asset);
     Ok(path.to_string_lossy().into_owned())
 }
@@ -867,6 +994,29 @@ mod tests {
         let mut d = VerifiedDownload::begin(&dir, &asset).unwrap();
         assert!(d.write_chunk(b"installer bytes and then some").is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing is left to open");
+    }
+    #[test] fn a_paused_partial_resumes_and_still_must_match_the_hash() {
+        let dir = temp_dir("resume");
+        let asset = tiny_asset(b"installer bytes");
+        let mut d = VerifiedDownload::begin(&dir, &asset).unwrap();
+        d.write_chunk(b"installer ").unwrap();
+        d.keep_partial(); // Pause: the .part stays
+        let mut d = VerifiedDownload::begin(&dir, &asset).unwrap();
+        assert_eq!(d.written, 10, "resumed where it stopped, re-hashed from disk");
+        d.write_chunk(b"bytes").unwrap();
+        assert_eq!(std::fs::read(d.finish().unwrap()).unwrap(), b"installer bytes");
+        // A tampered partial resumes too — and then fails the hash and is deleted.
+        let dir = temp_dir("resume-bad");
+        std::fs::write(dir.join(format!("{}.part", asset.name)), b"tampered! ").unwrap();
+        let mut d = VerifiedDownload::begin(&dir, &asset).unwrap();
+        d.write_chunk(b"bytes").unwrap();
+        assert!(d.finish().unwrap_err().contains("SHA-256"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        // An oversize partial cannot be this file: it restarts from zero.
+        let dir = temp_dir("resume-over");
+        std::fs::write(dir.join(format!("{}.part", asset.name)), b"installer bytes and more").unwrap();
+        let d = VerifiedDownload::begin(&dir, &asset).unwrap();
+        assert_eq!(d.written, 0);
     }
     #[test] fn an_existing_installer_is_never_overwritten() {
         let dir = temp_dir("exists");
