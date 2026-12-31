@@ -71,7 +71,7 @@ export function createOfflineJourneysPanel() {
             libReader.replaceChildren(); renderLibrary(); }}))));
     libOut.textContent = session.problem ?? (state.library.length
       ? `${state.library.length} article(s), about ${librarySizeKb(state.library)} KB on this device${activeTag ? `, filtered by tag "${activeTag}" (${hits.length} shown)` : ''}. Full text reads in airplane mode — tap Read.`
-      : 'No articles yet. Add the original starter guides below, paste guides you own, or import a text file; big Wikipedia packs stay in the planner above.');
+      : 'No articles yet. Add the original starter guides below, paste guides you own, or import a text file; big packs (Gutenberg, Wikipedia, Khan, medicine, farming) download in-app in Settings → Offline library.');
   };
   libSearch.addEventListener('input', renderLibrary);
   const libFile = h('input', {type: 'file', accept: '.txt,.md,.markdown,text/plain',

@@ -18,6 +18,7 @@ const checks=[
   ['windows/dev/knowledge-check.cjs','windows/src/workspace/knowledge-data.ts'],
   ['android/project-data-check.cjs','android/web/project-data.ts'],
   ['android/sync-check.cjs','android/web/sync.ts'],
+  ['android/account-sync-check.cjs','android/web/account-sync.ts'],
   ['android/storage-check.cjs','android/web/storage.ts'],
   ['android/native-media-check.cjs','android/web/native-media.ts'],
   ['windows/dev/jarvis-voice-check.cjs','windows/dev/jarvis-voice-entry.ts'],

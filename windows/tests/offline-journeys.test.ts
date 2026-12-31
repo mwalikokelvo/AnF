@@ -96,10 +96,12 @@ test('mesh bundle: export/import relays between devices, dedupes', () => {
   const now = '2026-12-26T20:00:00Z';
   const mine = composeMesh([], {from: 'me', to: 'all', body: 'meet at the hall'}, now).queue;
   const bundle = exportMeshBundle(mine);
-  const theirs = importMeshBundle([], bundle);
+  // Pass the fixture clock: import drops messages past their 72h TTL
+  // against the real clock, so this test aged out on Dec 29, 2026.
+  const theirs = importMeshBundle([], bundle, now);
   assert.equal(theirs.added, 1);
-  assert.equal(importMeshBundle(theirs.queue, bundle).added, 0);
-  assert.equal(importMeshBundle(theirs.queue, bundle).skipped, 1);
+  assert.equal(importMeshBundle(theirs.queue, bundle, now).added, 0);
+  assert.equal(importMeshBundle(theirs.queue, bundle, now).skipped, 1);
   assert.throws(() => importMeshBundle([], 'not json'));
   assert.throws(() => importMeshBundle([], '{"kind":"other"}'));
 });
