@@ -18,7 +18,11 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 
 ## Done recently
 
+- Spoken week number: voice "what week of the year is it" or "week number" reports the ISO week number. Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
+- Spoken current quarter: voice "what quarter is it" or "current quarter" reports the quarter. Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
+- Spoken leap year check: voice "is this a leap year" reports whether the current year is a leap year. Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
 - Spoken last note edited: voice "what was the last note I edited" or "last note" reports the name of the most recently modified note from the vault. Status: Done on integration/grok-kevo (Grok (Builder), Dec 30). UNVERIFIED on a real desktop.
+
 - Spoken note count: voice "how many notes do I have" reports the count. Status: Done on integration/grok-kevo (Grok (Builder), Dec 30). UNVERIFIED on a real desktop.
 - Spoken battery percent: extended existing battery request to catch "battery percent". Status: Done on integration/grok-kevo (Grok (Builder), Dec 30). UNVERIFIED on a real desktop.
 - Spoken sunrise and sunset: already present in jarvis-voice-agent.ts (fetchSunTimes). Status: already on staging.

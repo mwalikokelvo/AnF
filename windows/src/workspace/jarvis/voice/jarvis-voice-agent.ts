@@ -15,6 +15,10 @@ import { parseLetterCountRequest, spokenLetterCount } from "./kevo-letter-count"
 import { parseReverseWordRequest, spokenReverseWord } from "./kevo-reverse-word";
 import { parsePalindromeRequest, spokenPalindrome } from "./kevo-palindrome";
 import { isDayOfYearRequest, spokenDayOfYear } from "./kevo-day-of-year";
+import { isWeekNumberRequest, spokenWeekNumber } from "./kevo-week-number";
+import { isQuarterRequest, spokenQuarter } from "./kevo-quarter";
+import { isLeapYearRequest, spokenLeapYear } from "./kevo-leap-year";
+
 import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
 import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
@@ -1364,6 +1368,16 @@ const palindromeWord = parsePalindromeRequest(lower);
 if (isDayOfYearRequest(lower)) {
       return done("day-of-year", spokenDayOfYear());
     }
+    if (isWeekNumberRequest(lower)) {
+      return done("week-number", spokenWeekNumber());
+    }
+    if (isQuarterRequest(lower)) {
+      return done("quarter", spokenQuarter());
+    }
+    if (isLeapYearRequest(lower)) {
+      return done("leap-year", spokenLeapYear());
+    }
+
     if (palindromeWord) {
       return done("palindrome", spokenPalindrome(palindromeWord));
     }
