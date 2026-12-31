@@ -340,9 +340,10 @@ export function importBookmarks(
   let skipped = 0;
   for (const raw of list) {
     const r = raw as Partial<ShelfBookmark>;
-    if (typeof r?.url !== 'string' ||
-        validateBookmarkUrl(r.url) !== null ||
-        out.some((b) => b.url === r.url.trim()) ||
+    const url = typeof r?.url === 'string' ? r.url : '';
+    if (!url ||
+        validateBookmarkUrl(url) !== null ||
+        out.some((b) => b.url === url.trim()) ||
         out.length >= MAX_BOOKMARKS) {
       skipped++;
       continue;
@@ -350,7 +351,7 @@ export function importBookmarks(
     const today = typeof r.added === 'string' &&
       /^\d{4}-\d{2}-\d{2}$/.test(r.added) ? r.added : '1970-01-01';
     const made = makeBookmark(
-      typeof r.name === 'string' ? r.name : '', r.url, today, out);
+      typeof r.name === 'string' ? r.name : '', url, today, out);
     if (made.bookmark) {
       out.push(made.bookmark);
       added++;
