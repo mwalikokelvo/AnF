@@ -43,7 +43,7 @@ export function parseSpokenCount(word: string): number | null {
 /** A count as digits or words, for building command patterns. Longest forms first. */
 export const SPOKEN_COUNT = String.raw`(?:\d+|zero|half (?:a )?dozen|(?:a |one )?dozen|(?:(?:a|an|one|two|three|four|five|six|seven|eight|nine) )?(?:hundred|thousand)(?: (?:and )?(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen))?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|an?)`;
 
-/** Strips "kevo", "please" and "can you" around a request. */
+/** Strips "anf", "please" and "can you" around a request. */
 export function bareRequest(lower: string): string {
   return lower
     .replace(/[.!?]+$/, '')
