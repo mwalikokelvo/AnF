@@ -3,6 +3,7 @@
 // with a real progress bar, Pause (partial kept), Resume, size and licence
 // shown before the tap, and SHA-256 verification before anything activates.
 import {h} from '../views/dom';
+import {publishAmbient} from '../notch/ambient-producer';
 
 export interface DownloadBar {
   root: HTMLElement;
@@ -14,14 +15,22 @@ export interface DownloadBar {
 export function downloadBar(label: string): DownloadBar {
   const bar = h('progress', {'aria-label': label, max: 100, value: 0, hidden: true,
     style: 'width:100%;height:10px;margin:6px 0'}) as HTMLProgressElement;
+  let lastPct = -1;
   return {
     root: bar,
     set(done, total) {
       if (!(total > 0)) { bar.hidden = true; return; }
       bar.hidden = false;
       bar.value = Math.min(100, Math.floor((done / total) * 100));
+      if (bar.value !== lastPct) { // pill hears whole-percent steps only
+        lastPct = bar.value;
+        publishAmbient({kind: 'download', label: `${label.replace(/ progress$/, '')}… ${bar.value}%`, progress: bar.value / 100});
+      }
     },
-    hide() { bar.hidden = true; },
+    hide() {
+      bar.hidden = true;
+      if (lastPct >= 0) { lastPct = -1; publishAmbient({kind: 'clear', of: 'download'}); }
+    },
   };
 }
 

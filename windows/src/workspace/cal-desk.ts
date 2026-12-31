@@ -4,6 +4,7 @@
  * against those local bookings, no invite is sent, and the .ics is
  * a file the user downloads and shares themselves.
  */
+import {publishAmbient} from '../notch/ambient-producer';
 import { h } from '../views/dom';
 import {
   proposeDefense, detectConflicts, leaveByTimes,
@@ -535,6 +536,18 @@ export class CalDeskManager {
   private notify(): void {
     for (const l of this.listeners) {
       try { l(); } catch {}
+    }
+    // Real next-up for the ambient pill: the soonest future booking, or clear.
+    const now = Date.now();
+    const next = this.appointments
+      .map((a) => ({a, at: localTimeMs(a.dateStr, a.timeStr)}))
+      .filter((x): x is {a: BookedAppointment; at: number} => x.at !== null && x.at >= now)
+      .sort((x, y) => x.at - y.at)[0];
+    if (next) {
+      const when = new Date(next.at).toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'});
+      publishAmbient({kind: 'calendar', label: `Next: ${next.a.title} · ${when}`});
+    } else {
+      publishAmbient({kind: 'clear', of: 'calendar'});
     }
   }
 

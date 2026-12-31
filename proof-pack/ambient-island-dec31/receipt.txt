@@ -1,6 +1,6 @@
 Ambient island proof pack (Dec 31) — harness-labelled, device UNVERIFIED
 Screenshots: desktop.png (1280x800), mobile.png (390x844), away-desktop.png
 Component: real windows/src/notch/ambient-island-ui.ts fed sample events on a synthetic page; not the installed app.
-Tests: windows/tests/ambient-island.test.ts 6/6 (burst FIFO no-loss; all-modules-off = 0 timers/0 renders over 10 idle min, refused counted; mid-flight off kills only its timer; away enter/restore exact; input postpones idle; budget receipt).
+Tests: windows/tests/ambient-island.test.ts 12/12 (incl. producer-wiring regression, mic module, away pause/suppress/consume, rearm throttle, paint/churn) (burst FIFO no-loss; all-modules-off = 0 timers/0 renders over 10 idle min, refused counted; mid-flight off kills only its timer; away enter/restore exact; input postpones idle; budget receipt).
 Budget measured (fake scheduler, receipt printed by test): rest = 2 timers (minute clock + idle deadline), 1 render/min; all off = 0 timers, 0 renders. Within budget: true.
 Real laptop CPU/RAM over 10 min: UNVERIFIED (nothing installed on the school laptop).

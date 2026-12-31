@@ -9,7 +9,7 @@ import './ambient-island.css';
 const STORE_KEY = 'anf-ambient-modules';
 const LABELS: Record<AmbientModule, string> = {
   clock: 'Clock', notifications: 'Notifications', music: 'Music',
-  downloads: 'Downloads', calendar: 'Next up', away: 'Away mode',
+  downloads: 'Downloads', calendar: 'Next up', mic: 'Microphone', away: 'Away mode',
 };
 
 function loadEnabled(): Partial<Record<AmbientModule, boolean>> {
@@ -48,7 +48,11 @@ export function mountAmbientIsland(parent: HTMLElement = document.body): Ambient
   const el = <T extends HTMLElement = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
 
   let core: AmbientIslandCore;
+  let switchesBuilt = false;
+  let lastLiveHtml = '';
   const paint = (s: AmbientState) => {
+    let writes = 0;
+    const write = (fn: () => void) => { writes++; fn(); };
     const now = new Date();
     const clock = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const download = s.live.find((i) => i.kind === 'download');
@@ -63,33 +67,73 @@ export function mountAmbientIsland(parent: HTMLElement = document.body): Ambient
     if (!ring.hidden) ring.style.setProperty('--p', String(Math.round((download!.progress ?? 0) * 100)));
     el('[data-face]').setAttribute('aria-expanded', String(s.expanded));
     el('[data-panel]').hidden = !s.expanded;
-    el('[data-live]').innerHTML = s.current
+    const liveHtml = s.current
       ? `<strong>${escapeHtml(s.current.title)}</strong>${s.current.body ? `<p>${escapeHtml(s.current.body)}</p>` : ''}${s.queued ? `<p>${s.queued} more waiting their turn</p>` : ''}<button type="button" data-dismiss>Done</button>`
       : s.live.map((i) => `<p>${escapeHtml(i.label)}</p>`).join('') || '<p>Nothing live right now.</p>';
-    el('[data-switches]').innerHTML = AMBIENT_MODULES.map((m) =>
-      `<label><input type="checkbox" data-module="${m}" ${s.enabled[m] ? 'checked' : ''}> ${LABELS[m]}</label>`).join('');
+    if (liveHtml !== lastLiveHtml) { // churn guard: rewrite only on real change
+      lastLiveHtml = liveHtml;
+      write(() => { el('[data-live]').innerHTML = liveHtml; });
+      root.querySelector<HTMLButtonElement>('[data-dismiss]')
+        ?.addEventListener('click', () => core.dismissCurrent());
+    }
+    if (!switchesBuilt) {
+      switchesBuilt = true;
+      write(() => {
+        el('[data-switches]').innerHTML = AMBIENT_MODULES.map((m) =>
+          `<label><input type="checkbox" data-module="${m}"> ${LABELS[m]}</label>`).join('');
+      });
+      for (const box of root.querySelectorAll<HTMLInputElement>('[data-module]')) {
+        box.addEventListener('change', () => {
+          core.setModule(box.dataset.module as AmbientModule, box.checked);
+          try { localStorage.setItem(STORE_KEY, JSON.stringify(core.state().enabled)); } catch { /* private mode */ }
+          syncListeners();
+        });
+      }
+    }
+    for (const box of root.querySelectorAll<HTMLInputElement>('[data-module]')) {
+      const on = s.enabled[box.dataset.module as AmbientModule];
+      if (box.checked !== on) write(() => { box.checked = on; });
+    }
     const r = core.receipt();
     el('[data-receipt]').textContent =
-      `Cost receipt: ${r.totalActiveTimers} timer(s) running, ${r.totalRenders} render(s) this session. Off modules run nothing. Budget: ${r.budget}.`;
+      `Cost receipt: ${r.totalActiveTimers} timer(s), ${r.totalRenders} render(s), ${r.paints} paint(s)/${r.domWrites} DOM write(s), idle rearms ${r.idleRearms}/${r.inputEvents} input(s). Off modules run nothing — no timer, no listener. Sources: agent/integration notices, in-app downloads, bookings next-up, mic state, now playing.`;
     el('[data-away]').hidden = !s.away;
     el('[data-away-clock]').textContent = clock;
     const next = s.live.find((i) => i.kind === 'calendar');
     el('[data-away-next]').textContent = next ? next.label : '';
-    const dismiss = root.querySelector<HTMLButtonElement>('[data-dismiss]');
-    dismiss?.addEventListener('click', () => core.dismissCurrent());
-    for (const box of root.querySelectorAll<HTMLInputElement>('[data-module]')) {
-      box.addEventListener('change', () => {
-        core.setModule(box.dataset.module as AmbientModule, box.checked);
-        try { localStorage.setItem(STORE_KEY, JSON.stringify(core.state().enabled)); } catch { /* private mode */ }
-        syncMusic();
-      });
-    }
+    core.recordPaint(writes);
   };
   core = new AmbientIslandCore(undefined, paint, { initiallyEnabled: loadEnabled() });
 
-  // Music feed exists only while the music module is on (off = unsubscribed).
+  // Every feed exists only while its module is on: off = listener detached,
+  // subscription dropped, timer cleared in the core. syncListeners is the
+  // single place that attaches/detaches, called on every switch change.
   let unsubMusic: (() => void) | null = null;
-  const syncMusic = () => {
+  let ambientAttached = false;
+  let inputAttached = false;
+  let unlistenTauri: (() => void) | null = null;
+
+  const onAmbient = (e: Event) => handleSignal((e as CustomEvent).detail);
+  const handleSignal = (d: Record<string, unknown> | undefined) => {
+    if (!d || typeof d.kind !== 'string') return;
+    if (d.kind === 'notification' && typeof d.title === 'string') {
+      core.notify({ title: d.title, body: typeof d.body === 'string' ? d.body : undefined });
+    } else if ((d.kind === 'download' || d.kind === 'calendar' || d.kind === 'mic') && typeof d.label === 'string') {
+      core.setLive({ kind: d.kind, label: d.label, progress: typeof d.progress === 'number' ? Math.min(1, Math.max(0, d.progress)) : undefined });
+    } else if (d.kind === 'clear' && typeof d.of === 'string') {
+      core.setLive(null, d.of as 'download' | 'calendar' | 'mic' | 'music');
+    }
+  };
+  // First input out of away mode is consumed: it wakes the pill, nothing else.
+  const onInput = (e: Event) => {
+    if (core.noteInput() && (e.type === 'keydown' || e.type === 'pointerdown')) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  const INPUT_TYPES = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+
+  const syncListeners = () => {
     if (core.isEnabled('music') && !unsubMusic) {
       const push = () => {
         const t = readNowPlaying();
@@ -100,40 +144,43 @@ export function mountAmbientIsland(parent: HTMLElement = document.body): Ambient
     } else if (!core.isEnabled('music') && unsubMusic) {
       unsubMusic(); unsubMusic = null;
     }
+    const wantAmbient = (['notifications', 'downloads', 'calendar', 'mic'] as AmbientModule[])
+      .some((m) => core.isEnabled(m));
+    if (wantAmbient && !ambientAttached) {
+      ambientAttached = true;
+      window.addEventListener('anf:ambient', onAmbient);
+      if ((globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+        void import('@tauri-apps/api/event')
+          .then(({ listen }) => listen<Record<string, unknown>>('anf-ambient', (e) => handleSignal(e.payload)))
+          .then((un) => { if (ambientAttached) unlistenTauri = un; else un(); })
+          .catch(() => { /* same-window events still work */ });
+      }
+    } else if (!wantAmbient && ambientAttached) {
+      ambientAttached = false;
+      window.removeEventListener('anf:ambient', onAmbient);
+      unlistenTauri?.(); unlistenTauri = null;
+    }
+    const wantInput = core.isEnabled('away');
+    if (wantInput && !inputAttached) {
+      inputAttached = true;
+      for (const t of INPUT_TYPES) window.addEventListener(t, onInput, { passive: false, capture: true });
+    } else if (!wantInput && inputAttached) {
+      inputAttached = false;
+      for (const t of INPUT_TYPES) window.removeEventListener(t, onInput, { capture: true });
+    }
   };
-  syncMusic();
+  syncListeners();
   paint(core.state());
 
   el('[data-face]').addEventListener('click', () => core.setExpanded(!core.state().expanded));
-
-  // Other surfaces feed real events; payloads are validated, never trusted raw.
-  const onAmbient = (e: Event) => {
-    const d = (e as CustomEvent).detail as Record<string, unknown> | undefined;
-    if (!d || typeof d.kind !== 'string') return;
-    if (d.kind === 'notification' && typeof d.title === 'string') {
-      core.notify({ title: d.title, body: typeof d.body === 'string' ? d.body : undefined });
-    } else if ((d.kind === 'download' || d.kind === 'calendar' || d.kind === 'mic') && typeof d.label === 'string') {
-      core.setLive({ kind: d.kind, label: d.label, progress: typeof d.progress === 'number' ? Math.min(1, Math.max(0, d.progress)) : undefined });
-    } else if (d.kind === 'clear' && typeof d.of === 'string') {
-      core.setLive(null, d.of as 'download' | 'calendar' | 'mic' | 'music');
-    }
-  };
-  window.addEventListener('anf:ambient', onAmbient);
-
-  // Idle/input: listeners only; the deadline itself is one one-shot timer.
-  const onInput = () => core.noteInput();
-  for (const t of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'] as const) {
-    window.addEventListener(t, onInput, { passive: true });
-  }
-
-  // Expanded music controls ride the real player when a track is live.
   root.addEventListener('dblclick', () => readPlayerControls()?.toggle());
 
   return {
     core, element: root,
     destroy() {
-      window.removeEventListener('anf:ambient', onAmbient);
-      for (const t of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'] as const) window.removeEventListener(t, onInput);
+      if (ambientAttached) window.removeEventListener('anf:ambient', onAmbient);
+      unlistenTauri?.();
+      if (inputAttached) for (const t of INPUT_TYPES) window.removeEventListener(t, onInput, { capture: true });
       unsubMusic?.();
       core.destroy();
       root.remove();

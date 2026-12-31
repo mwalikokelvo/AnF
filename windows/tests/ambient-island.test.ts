@@ -77,8 +77,8 @@ test('turning one module off mid-flight kills only its timer', () => {
 test('away mode: enters on idle, first input restores exact prior state', () => {
   const { scheduler, advance } = fakeClock();
   const core = new AmbientIslandCore(scheduler, () => {}, { idleMs: 5000 });
-  core.setLive({ kind: 'music', label: '♪ Song — Artist' });
   core.setLive({ kind: 'calendar', label: 'Next: Standup 9:30' });
+  core.setLive({ kind: 'mic', label: '🎙 Listening' });
   core.setExpanded(true);
   const prior = core.state();
   advance(5000);
@@ -118,4 +118,93 @@ test('budget receipt: at most one timer per enabled module, renders only on chan
   assert.equal(r1.renders.notifications, r0.renders.notifications);
   console.log(`budget receipt: ${JSON.stringify(r1)}`);
   core.destroy();
+});
+
+test('mic is its own module: off refuses mic live items, renders attributed to mic', () => {
+  const { scheduler } = fakeClock();
+  const core = new AmbientIslandCore(scheduler, () => {}, { initiallyEnabled: { mic: false } });
+  core.setLive({ kind: 'mic', label: 'Listening' });
+  assert.equal(core.state().live.length, 0);
+  core.setModule('mic', true);
+  core.setLive({ kind: 'mic', label: 'Listening' });
+  assert.equal(core.state().live[0]?.kind, 'mic');
+  assert.ok(core.receipt().renders.mic >= 1, 'mic renders attributed to mic, not clock');
+  core.setModule('mic', false);
+  assert.equal(core.state().live.length, 0, 'switching mic off drops its live item');
+  core.destroy();
+});
+
+test('away pauses notifications and live updates; first input consumed, queue resumes in order', () => {
+  const { scheduler, advance } = fakeClock();
+  const core = new AmbientIslandCore(scheduler, () => {}, { idleMs: 5000, defaultDwellMs: 2000 });
+  core.notify({ title: 'first' });
+  advance(1000); // half the dwell spent
+  core.enterAway();
+  core.notify({ title: 'during away' });
+  core.setLive({ kind: 'calendar', label: 'Next: held' });
+  advance(60_000); // nothing may show or expire while away
+  assert.equal(core.state().current?.title, 'first');
+  assert.equal(core.state().live.length, 0, 'live update held, not applied');
+  assert.equal(core.noteInput(), true, 'first input consumed to exit away');
+  assert.equal(core.state().away, false);
+  assert.equal(core.state().live[0]?.label, 'Next: held', 'held live applied on exit');
+  advance(1000); // remaining dwell of "first"
+  assert.equal(core.state().current?.title, 'during away', 'queued notification takes its turn after resume');
+  assert.equal(core.receipt().notificationsShown, 2, 'resume is not a re-showing');
+  core.destroy();
+});
+
+test('away is suppressed during music playback and retries after another idle span', () => {
+  const { scheduler, advance } = fakeClock();
+  const core = new AmbientIslandCore(scheduler, () => {}, { idleMs: 5000 });
+  core.setLive({ kind: 'music', label: '♪ Song' });
+  advance(5000);
+  assert.equal(core.state().away, false);
+  assert.equal(core.receipt().awaySuppressedForPlayback, 1);
+  core.setLive(null, 'music');
+  advance(5000);
+  assert.equal(core.state().away, true, 'away enters once playback stops and idle elapses again');
+  core.destroy();
+});
+
+test('pointermove storm: idle rearm throttled to 1/s and counted honestly', () => {
+  const { scheduler, advance } = fakeClock();
+  const core = new AmbientIslandCore(scheduler, () => {}, { idleMs: 60_000 });
+  for (let i = 0; i < 500; i++) core.noteInput();
+  let r = core.receipt();
+  assert.equal(r.inputEvents, 500);
+  assert.equal(r.idleRearms, 1, '500 events in one instant = 1 rearm');
+  advance(1000);
+  for (let i = 0; i < 500; i++) core.noteInput();
+  r = core.receipt();
+  assert.equal(r.idleRearms, 2);
+  core.destroy();
+});
+
+test('paint/churn budget: paints and DOM writes counted in the receipt', () => {
+  const { scheduler } = fakeClock();
+  const core = new AmbientIslandCore(scheduler, () => {});
+  core.recordPaint(3);
+  core.recordPaint(0); // unchanged paint: no DOM churn
+  const r = core.receipt();
+  assert.equal(r.paints, 2);
+  assert.equal(r.domWrites, 3);
+  core.destroy();
+});
+
+test('real producers are wired (regression: no planner-only pill)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = (rel: string) => readFile(new URL(rel, import.meta.url), 'utf8');
+  const [download, integrations, hooks, cal, desk] = await Promise.all([
+    read('../src/workspace/download-ui.ts'),
+    read('../src/island/integrations.ts'),
+    read('../src/island/hooks.ts'),
+    read('../src/workspace/cal-desk.ts'),
+    read('../src/workspace/jarvis/jarvis-command-desk.ts'),
+  ]);
+  assert.match(download, /publishAmbient\(\{kind: 'download'/, 'in-app downloads feed the ring');
+  assert.match(integrations, /publishAmbient\(\{ kind: "notification"/, 'integration events notify');
+  assert.match(hooks, /publishAmbient\(\{ kind: "notification"/, 'agent hook notices notify');
+  assert.match(cal, /publishAmbient\(\{kind: 'calendar'/, 'bookings feed next-up');
+  assert.match(desk, /publishAmbient\(listening \? \{ kind: 'mic'/, 'mic state feeds the pill');
 });

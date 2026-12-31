@@ -15,6 +15,7 @@
  * └──────────────────┴──────────────────────────┘
  */
 
+import { publishAmbient } from '../../notch/ambient-producer';
 import { invoke } from '@tauri-apps/api/core';
 import { createJarvisHud, anfHudReporter, anfState } from './jarvis-hud';
 import { anfRunEnding, anfRunStatus } from './anf-run-status';
@@ -1151,6 +1152,7 @@ export function createJarvisCommandDesk(options?: JarvisCommandDeskOptions): {
   const listenerOptions: VoiceListenerOptions = {
     onAwakeChange: (awake) => { recordSession('/wake', 'state', awake ? 'awake' : 'asleep'); refresh(); },
     onListeningStateChange: (listening) => {
+      publishAmbient(listening ? { kind: 'mic', label: '🎙 Listening' } : { kind: 'clear', of: 'mic' });
       log('mic', { on: listening });
       recordSession('/mic', 'state', listening ? 'on' : 'off');
       // Ears are ready only when they actually opened the microphone.
