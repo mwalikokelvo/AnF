@@ -289,8 +289,9 @@ export function createBackgroundAgentPanel(notify?: (text: string) => void) {
       'estimated-token / active-time budget is enforced before a step runs ' +
       '(closed-app time excluded); Resume never raises it silently. Daily/weekly ' +
       'tasks reschedule; a run missed while closed is named on launch, then is ' +
-      'due. You are notified in-app (and by OS notification while open) when a ' +
-      'task is done, blocked, awaiting review, or holding a proposal for you.'}),
+      'due. An in-app notification may be shown when a task is done, blocked, ' +
+      'awaiting review, or holding a proposal for you. OS notifications depend on ' +
+      'permission and availability.'}),
     h('label', {}, 'Title ', titleInput),
     stepsInput,
     h('label', {}, 'Estimated-token budget ', tokensInput),

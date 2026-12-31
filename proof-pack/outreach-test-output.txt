@@ -1,0 +1,21 @@
+✔ full pipeline: find->signal->decision-maker->draft->approve->sent mark (44.262953ms)
+✔ approval gate: nothing sends without recorded human approval (1.288092ms)
+✔ pipeline order enforced; signal, decision-maker, basis required (0.575293ms)
+✔ cost shown before paid search: unconfirmed paid quote refused (0.612779ms)
+✔ opt-out honoured at add, draft, approval and after approval (0.903956ms)
+✔ draft lint bites: fake Re:, missing opt-out, placeholder, no signal (0.449204ms)
+✔ duplicate live contact refused (no double-send) (0.537335ms)
+✔ reject, running costs, checklist and receipt honesty (1.288613ms)
+✔ P2-1 over-long draft refused before stage advances; rebuild unapproved (0.878137ms)
+✔ P2-3 opt-out history touches only leads the new entry stops (2.041111ms)
+✔ P2-2 save failure is surfaced, opt-out still honoured in-session (0.584346ms)
+✔ P2-1b long recorded signal/company cannot trap the lead (1.958277ms)
+✔ P2-2b unreadable saved state reported, never silently wiped (0.684687ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 327.331208

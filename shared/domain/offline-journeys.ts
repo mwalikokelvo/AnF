@@ -456,3 +456,50 @@ export function loadJourneys(store: JourneysStore): JourneysState {
 export function saveJourneys(store: JourneysStore, state: JourneysState): void {
   store.setItem(JOURNEYS_STORAGE_KEY, JSON.stringify(state));
 }
+
+// Strict writable session: the permissive reader above is not evidence that
+// a failed or damaged record is an empty library.
+const objectRow = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+const strings = (v: Record<string, unknown>, keys: string[]) =>
+  keys.every((k) => typeof v[k] === 'string');
+const rows = (v: unknown, p: (r: Record<string, unknown>) => boolean) =>
+  Array.isArray(v) && v.every((r) => objectRow(r) && p(r));
+const allStrings = (v: unknown) =>
+  Array.isArray(v) && v.every((x) => typeof x === 'string');
+function validJourneys(v: unknown): v is JourneysState {
+  return objectRow(v)
+    && rows(v.library, (r) => strings(r, ['id', 'title', 'body', 'source', 'addedAt']) && allStrings(r.tags))
+    && allStrings(v.mapPacks)
+    && rows(v.downloaded, (r) => strings(r, ['packId', 'downloadedAt'])
+      && (r.openedOffline === undefined || typeof r.openedOffline === 'boolean'))
+    && rows(v.places, (r) => strings(r, ['name', 'note', 'packId']))
+    && rows(v.mesh, (r) => strings(r, ['id', 'from', 'to', 'body', 'createdAt'])
+      && typeof r.ttlHours === 'number' && Number.isFinite(r.ttlHours)
+      && typeof r.hopsLeft === 'number' && Number.isFinite(r.hopsLeft)
+      && typeof r.state === 'string' && ['queued', 'relayed', 'acked', 'expired'].includes(r.state));
+}
+export function openJourneysSession(store: JourneysStore): {
+  state: JourneysState; problem?: string; commit: (next: JourneysState) => boolean;
+} {
+  let snapshot: string | null, state: JourneysState;
+  try {
+    snapshot = store.getItem(JOURNEYS_STORAGE_KEY);
+    const parsed: unknown = snapshot === null ? emptyJourneys() : JSON.parse(snapshot);
+    if (!validJourneys(parsed)) throw Error('invalid state');
+    state = parsed;
+  } catch {
+    return {state: emptyJourneys(),
+      problem: 'Saved journeys could not be read. Nothing can be saved; reopen after storage is available.',
+      commit: () => false};
+  }
+  return {state, commit(next) {
+    try {
+      if (!validJourneys(next) || store.getItem(JOURNEYS_STORAGE_KEY) !== snapshot) return false;
+      const raw = JSON.stringify(next);
+      store.setItem(JOURNEYS_STORAGE_KEY, raw);
+      snapshot = raw;
+      return true;
+    } catch { return false; }
+  }};
+}
