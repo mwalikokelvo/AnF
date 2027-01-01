@@ -12,14 +12,14 @@ export type LifeArea = (typeof LIFE_AREAS)[number];
 export type DaySlot = 'morning' | 'afternoon' | 'evening';
 export const DAY_SLOTS: DaySlot[] = ['morning', 'afternoon', 'evening'];
 
-export interface LifeHabit { id: string; label: string; area: LifeArea }
+export interface LifeHabit { id: string; label: string; area: LifeArea; created: string }
 export interface LifeTask {
   id: string; text: string; slot: DaySlot; area: LifeArea;
   date: string; done: boolean;
 }
 export interface LifeGoal {
   id: string; text: string; area: LifeArea;
-  target: number; progress: number;
+  target: number; progress: number; year: number;
 }
 export interface LifeBoardState {
   vision: string;
@@ -40,8 +40,11 @@ export const emptyLifeBoard = (): LifeBoardState => ({
 });
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-export const isDateKey = (v: unknown): v is string =>
-  typeof v === 'string' && DATE_RE.test(v);
+export const isDateKey = (v: unknown): v is string => {
+  if (typeof v !== 'string' || !DATE_RE.test(v)) return false;
+  const d = new Date(v + 'T12:00:00');
+  return !Number.isNaN(d.getTime()) && dateKey(d) === v;
+};
 
 export function dateKey(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -88,7 +91,8 @@ export function parseLifeBoard(raw: string | null): LifeBoardState {
       const r = h as Record<string, unknown>;
       const label = text(r.label, 80).trim();
       if (!label || typeof r.id !== 'string' || !r.id) return [];
-      return [{ id: r.id.slice(0, 64), label, area: area(r.area) }];
+      return [{ id: r.id.slice(0, 64), label, area: area(r.area),
+        created: isDateKey(r.created) ? r.created : '1970-01-01' }];
     });
   }
   if (o.checks && typeof o.checks === 'object') {
@@ -123,6 +127,8 @@ export function parseLifeBoard(raw: string | null): LifeBoardState {
       return [{
         id: r.id.slice(0, 64), text: label, area: area(r.area),
         target, progress: num(r.progress, 0, target),
+        year: typeof r.year === 'number' && r.year >= 1970 && r.year <= 9999
+          ? Math.floor(r.year) : new Date().getFullYear(),
       }];
     });
   }
@@ -137,6 +143,12 @@ export function parseLifeBoard(raw: string | null): LifeBoardState {
       if (isDateKey(day) && entry) s.journal[day] = entry;
     }
   }
+  const dedupe = <T extends { id: string }>(xs: T[]): T[] => {
+    const seen = new Set<string>();
+    return xs.filter((x) => !seen.has(x.id) && seen.add(x.id));
+  };
+  s.habits = dedupe(s.habits); s.tasks = dedupe(s.tasks);
+  s.goals = dedupe(s.goals);
   return s;
 }
 
@@ -181,12 +193,18 @@ export function weekHabitCounts(s: LifeBoardState, day: string): Map<string, num
 }
 export function weekRate(s: LifeBoardState, day: string): number | null {
   if (!s.habits.length) return null;
-  const counts = [...weekHabitCounts(s, day).values()];
-  const done = counts.reduce((a, b) => a + b, 0);
-  // Denominator: habit-days elapsed this week up to today, so Monday
-  // morning is not scored against Sunday.
-  const elapsed = weekKeys(day).filter((k) => k <= day).length;
-  return Math.round((done / (s.habits.length * elapsed)) * 100);
+  // Denominator: habit-days elapsed this week up to today and since the
+  // habit was created, so Monday morning and a brand-new habit are not
+  // scored against days that had not happened / did not exist.
+  let done = 0, possible = 0;
+  for (const h of s.habits) {
+    for (const k of weekKeys(day)) {
+      if (k > day || k < h.created) continue;
+      possible++;
+      if (checkedOn(s, k, h.id)) done++;
+    }
+  }
+  return possible ? Math.round((done / possible) * 100) : null;
 }
 
 export interface EnergyStats {
@@ -196,12 +214,12 @@ export interface EnergyStats {
 export function energyStats(s: LifeBoardState, day: string): EnergyStats {
   const year = day.slice(0, 4);
   const yearVals = Object.entries(s.energy)
-    .filter(([k]) => k.startsWith(year)).map(([, v]) => v);
+    .filter(([k]) => k.startsWith(year) && k <= day).map(([, v]) => v);
   const weekVals = weekKeys(day)
-    .filter((k) => k in s.energy).map((k) => s.energy[k]);
+    .filter((k) => k <= day && k in s.energy).map((k) => s.energy[k]);
   let bestDay: string | null = null, best = -1;
   for (const k of weekKeys(day))
-    if (k in s.energy && s.energy[k] > best) { best = s.energy[k]; bestDay = k; }
+    if (k <= day && k in s.energy && s.energy[k] > best) { best = s.energy[k]; bestDay = k; }
   const avg = (xs: number[]) =>
     xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
   return {
@@ -231,7 +249,7 @@ export interface AreaBalance { area: LifeArea; percent: number | null; basis: st
 export function areaBalance(s: LifeBoardState, day: string): AreaBalance[] {
   const since = addDays(day, -27);
   return LIFE_AREAS.map((a) => {
-    const goals = s.goals.filter((g) => g.area === a);
+    const goals = s.goals.filter((g) => g.area === a && g.year === Number(day.slice(0, 4)));
     if (goals.length) {
       const pct = Math.round(
         goals.reduce((sum, g) => sum + g.progress / g.target, 0) /
@@ -240,17 +258,18 @@ export function areaBalance(s: LifeBoardState, day: string): AreaBalance[] {
     }
     const habits = s.habits.filter((h) => h.area === a);
     if (habits.length) {
-      let done = 0;
-      for (let i = 0; i < 28; i++) {
-        const k = addDays(since, i);
-        if (k > day) break;
-        done += habits.filter((h) => checkedOn(s, k, h.id)).length;
+      let done = 0, possible = 0;
+      for (const h of habits) {
+        for (let i = 0; i < 28; i++) {
+          const k = addDays(since, i);
+          if (k > day || k < h.created) continue;
+          possible++;
+          if (checkedOn(s, k, h.id)) done++;
+        }
       }
-      const elapsed = Math.min(28,
-        Math.floor((Date.parse(day) - Date.parse(since)) / 86400000) + 1);
       return {
         area: a,
-        percent: Math.round(done / (habits.length * elapsed) * 100),
+        percent: possible ? Math.round(done / possible * 100) : null,
         basis: `${habits.length} habit${habits.length === 1 ? '' : 's'}, 28 days`,
       };
     }
@@ -268,7 +287,7 @@ export function yearNumbers(s: LifeBoardState, day: string): YearNumbers {
   let habitChecks = 0;
   const perHabit = new Map<string, number>();
   for (const [k, row] of Object.entries(s.checks)) {
-    if (!inYear(k)) continue;
+    if (!inYear(k) || k > day) continue;
     for (const id of Object.keys(row)) {
       habitChecks++;
       perHabit.set(id, (perHabit.get(id) ?? 0) + 1);
@@ -280,16 +299,16 @@ export function yearNumbers(s: LifeBoardState, day: string): YearNumbers {
     if (n > best) { best = n; bestHabit = `${h.label} · ${n}`; }
   }
   return {
-    tasksDone: s.tasks.filter((t) => t.done && inYear(t.date)).length,
-    goalsReached: s.goals.filter((g) => g.progress >= g.target).length,
+    tasksDone: s.tasks.filter((t) => t.done && inYear(t.date) && t.date <= day).length,
+    goalsReached: s.goals.filter((g) => g.year === Number(year) && g.progress >= g.target).length,
     habitChecks,
-    journalDays: Object.keys(s.journal).filter(inYear).length,
+    journalDays: Object.keys(s.journal).filter((k) => inYear(k) && k <= day).length,
     goodEnergyDays: energyStats(s, day).goodDays,
     bestHabit,
   };
 }
 
-/** One cell per week of the year (52 or 53): for the year: average energy that week, or null. */
+/** One cell per calendar week touching the year (52-54): for the year: average energy that week, or null. */
 export function yearWeeks(s: LifeBoardState, day: string): (number | null)[] {
   const jan1 = `${day.slice(0, 4)}-01-01`;
   const firstMonday = weekStart(jan1);

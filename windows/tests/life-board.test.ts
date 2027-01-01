@@ -14,8 +14,8 @@ const seeded = () => {
   const s = emptyLifeBoard();
   s.vision = 'A steadier year.';
   s.habits = [
-    { id: 'read', label: 'Read 10 pages', area: 'Mind' },
-    { id: 'walk', label: 'Walk', area: 'Health' },
+    { id: 'read', label: 'Read 10 pages', area: 'Mind', created: '2026-01-01' },
+    { id: 'walk', label: 'Walk', area: 'Health', created: '2026-01-01' },
   ];
   // Week of Mon 2026-12-28 .. Sun 2027-01-03; "today" Wed 2026-12-30.
   s.checks = {
@@ -30,8 +30,8 @@ const seeded = () => {
     { id: 't3', text: 'Old', slot: 'morning', area: 'Home', date: '2026-12-20', done: false },
   ];
   s.goals = [
-    { id: 'g1', text: 'Books finished', area: 'Mind', target: 12, progress: 12 },
-    { id: 'g2', text: 'Savings', area: 'Money', target: 100, progress: 40 },
+    { id: 'g1', text: 'Books finished', area: 'Mind', target: 12, progress: 12, year: 2026 },
+    { id: 'g2', text: 'Savings', area: 'Money', target: 100, progress: 40, year: 2026 },
   ];
   s.energy = { '2026-12-28': 80, '2026-12-29': 65, '2026-12-30': 95, '2025-01-01': 10 };
   s.journal = { '2026-12-30': 'Good day.', '2026-12-29': 'Tired.' };
@@ -110,14 +110,14 @@ test('parse drops malformed data and round-trips clean state', () => {
     journal: { '2026-12-30': '  kept  ' },
   }));
   assert.equal(dirty.vision, '');
-  assert.deepEqual(dirty.habits, [{ id: 'x', label: 'Ok', area: 'Home' }]);
+  assert.deepEqual(dirty.habits, [{ id: 'x', label: 'Ok', area: 'Home', created: '1970-01-01' }]);
   assert.deepEqual(dirty.checks, { '2026-12-30': { x: true } });
   assert.equal(dirty.energy['2026-12-30'], 100);
   assert.equal(dirty.journal['2026-12-30'], 'kept');
   assert.deepEqual(parseLifeBoard(serializeLifeBoard(seeded())), seeded());
 });
 
-test('panel is wired primary-first with folded secondary sections', () => {
+test('panel is wired decluttered with folded secondary sections', () => {
   const dashboard = readFileSync(
     new URL('../src/workspace/dashboard.ts', import.meta.url), 'utf8');
   const panel = readFileSync(
@@ -125,8 +125,9 @@ test('panel is wired primary-first with folded secondary sections', () => {
   const css = readFileSync(
     new URL('../src/workspace/dashboard.css', import.meta.url), 'utf8');
   const at = dashboard.indexOf('createLifeBoardPanel(a.notify)');
-  assert.ok(at > 0 && at < dashboard.indexOf("deskGroup('Study & review'"),
-    'life board must sit in the primary journey, before desk groups');
+  assert.ok(at > dashboard.indexOf("deskGroup('Day & tools'") &&
+    at < dashboard.indexOf("deskGroup('Safety & privacy'"),
+    'life board sits first in Day & tools, not duplicating Home habits/tasks');
   for (const fold of ['This week', 'Goals of the year', 'Life balance',
     'in numbers', 'Journal'])
     assert.ok(panel.includes(fold), `missing folded section ${fold}`);
@@ -134,4 +135,34 @@ test('panel is wired primary-first with folded secondary sections', () => {
     'check-offs must persist on device');
   assert.ok(css.includes('.life-board-summary') &&
     css.includes('min-height:48px'), 'fold summaries keep 48px targets');
+});
+
+test('invalid and future entries never corrupt stats', () => {
+  const s = seeded();
+  s.checks['2026-02-31'] = { read: true };
+  s.energy['2026-13-01'] = 100;
+  s.energy['2027-01-03'] = 100;
+  const parsed = parseLifeBoard(serializeLifeBoard(s));
+  assert.equal(parsed.checks['2026-02-31'], undefined);
+  assert.equal(parsed.energy['2026-13-01'], undefined);
+  // Future checks this week must not push the rate past 100.
+  const f = seeded();
+  f.checks['2027-01-01'] = { read: true, walk: true };
+  f.checks['2027-01-02'] = { read: true, walk: true };
+  f.checks['2027-01-03'] = { read: true, walk: true };
+  assert.ok((weekRate(f, '2026-12-30') ?? 999) <= 100);
+  assert.equal(energyStats(f, '2026-12-30').bestDay, '2026-12-30');
+});
+
+test('new habit is scored from its creation day, goals are year-scoped', () => {
+  const s = emptyLifeBoard();
+  s.habits = [{ id: 'new', label: 'New', area: 'Health', created: '2026-12-30' }];
+  s.checks = { '2026-12-30': { new: true } };
+  assert.equal(weekRate(s, '2026-12-30'), 100);
+  assert.equal(areaBalance(s, '2026-12-30')
+    .find((b) => b.area === 'Health')?.percent, 100);
+  s.goals = [{ id: 'old', text: 'Old', area: 'Mind', target: 1, progress: 1, year: 2025 }];
+  assert.equal(yearNumbers(s, '2026-12-30').goalsReached, 0);
+  assert.equal(areaBalance(s, '2026-12-30')
+    .find((b) => b.area === 'Mind')?.percent, null);
 });

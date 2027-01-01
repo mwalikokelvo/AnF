@@ -1,6 +1,6 @@
 import { h } from '../views/dom';
 import {
-  DAY_SLOTS, LIFE_AREAS, addDays, areaBalance, checkedOn, dateKey,
+  DAY_SLOTS, LIFE_AREAS, areaBalance, checkedOn, dateKey,
   energyLine, energyStats, parseLifeBoard, serializeLifeBoard, slotForHour,
   todayStats, toggleCheck, weekHabitCounts, weekKeys, weekRate,
   weeksLeftInYear, yearNumbers, yearWeeks,
@@ -44,12 +44,27 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
   const storageNote = h('p', { class: 'hint', hidden: true, text:
     'Storage is unavailable here, so changes will not survive closing ' +
     'the app. Nothing was sent anywhere.' });
+  storageNote.hidden = storageOk;
   const body = h('div', { class: 'life-board-body' });
 
-  const fold = (label: string, ...children: Node[]) =>
-    h('details', { class: 'life-board-fold' },
+  const openFolds = new Set<string>();
+  const drafts = new Map<string, string>();
+  const fold = (key: string, label: string, ...children: Node[]) => {
+    const el = h('details', { class: 'life-board-fold' },
       h('summary', { class: 'life-board-summary', text: label }),
       ...children);
+    el.open = openFolds.has(key);
+    el.addEventListener('toggle', () => {
+      if (el.open) openFolds.add(key); else openFolds.delete(key);
+    });
+    return el;
+  };
+  // Unsaved input text survives re-renders (check-offs etc.).
+  const keepDraft = (key: string, input: HTMLInputElement | HTMLTextAreaElement) => {
+    input.value = drafts.get(key) ?? input.value;
+    input.addEventListener('input', () => drafts.set(key, input.value));
+    return input;
+  };
 
   function render() {
     const day = today();
@@ -129,13 +144,22 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
         toggleCheck(state, day, habit.id);
         persist(); render();
       });
-      habitList.append(h('label', { class: 'life-board-check' }, box,
-        h('span', { text: habit.label }),
-        h('span', { class: 'life-board-area', text: habit.area })));
+      const removeHabit = h('button', { type: 'button', text: 'Remove',
+        class: 'life-board-btn life-board-btn-quiet',
+        'aria-label': `Remove habit ${habit.label}` });
+      removeHabit.addEventListener('click', () => {
+        state.habits = state.habits.filter((x) => x.id !== habit.id);
+        persist(); render();
+      });
+      habitList.append(h('div', { class: 'life-board-task' },
+        h('label', { class: 'life-board-check' }, box,
+          h('span', { text: habit.label }),
+          h('span', { class: 'life-board-area', text: habit.area })),
+        removeHabit));
     }
-    const habitName = h('input', { type: 'text', maxlength: 80,
+    const habitName = keepDraft('habit', h('input', { type: 'text', maxlength: 80,
       placeholder: 'New habit, e.g. Read 10 pages',
-      'aria-label': 'New habit name', class: 'life-board-text' });
+      'aria-label': 'New habit name', class: 'life-board-text' }));
     const habitArea = areaSelect('Habit area');
     const addHabit = h('button', { type: 'button', text: 'Add habit',
       class: 'life-board-btn' });
@@ -143,7 +167,8 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
       const label = habitName.value.trim();
       if (!label) { notify('Name the habit first.'); return; }
       state.habits.push({ id: uid(), label,
-        area: habitArea.value as LifeArea });
+        area: habitArea.value as LifeArea, created: day });
+      drafts.delete('habit');
       persist(); render();
     });
     body.append(h('div', { class: 'life-board-card' },
@@ -193,9 +218,9 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
           remove));
       }
     }
-    const taskName = h('input', { type: 'text', maxlength: 160,
+    const taskName = keepDraft('task', h('input', { type: 'text', maxlength: 160,
       placeholder: 'Add a task for today',
-      'aria-label': 'New task', class: 'life-board-text' });
+      'aria-label': 'New task', class: 'life-board-text' }));
     const taskSlot = h('select', { 'aria-label': 'Part of day',
       class: 'life-board-select' },
       ...DAY_SLOTS.map((s) => h('option', { value: s,
@@ -210,14 +235,35 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
       state.tasks.push({ id: uid(), text: label,
         slot: taskSlot.value as DaySlot,
         area: taskArea.value as LifeArea, date: day, done: false });
+      drafts.delete('task');
       persist(); render();
     });
     taskCard.append(h('div', { class: 'life-board-add' },
       taskName, taskSlot, taskArea, addTask));
-    if (stats.openTasks > stats.tasksTotal - stats.tasksDone)
-      taskCard.append(h('p', { class: 'hint', text:
-        `${stats.openTasks} open task${stats.openTasks === 1 ? '' : 's'} ` +
-        'including earlier days still unfinished.' }));
+    const earlier = state.tasks.filter((t) => !t.done && t.date < day);
+    if (earlier.length) {
+      taskCard.append(h('div', { class: 'life-board-slot' },
+        h('span', { text: `Earlier, still open · ${earlier.length}` })));
+      for (const task of earlier) {
+        const box = h('input', { type: 'checkbox',
+          'aria-label': `Finish earlier task ${task.text}` });
+        box.addEventListener('change', () => {
+          task.done = true; persist(); render();
+        });
+        const remove = h('button', { type: 'button', text: 'Remove',
+          class: 'life-board-btn life-board-btn-quiet',
+          'aria-label': `Remove earlier task ${task.text}` });
+        remove.addEventListener('click', () => {
+          state.tasks = state.tasks.filter((t) => t.id !== task.id);
+          persist(); render();
+        });
+        taskCard.append(h('div', { class: 'life-board-task' },
+          h('label', { class: 'life-board-check' }, box,
+            h('span', { text: `${task.text} · ${task.date}` }),
+            h('span', { class: 'life-board-area', text: task.area })),
+          remove));
+      }
+    }
     body.append(taskCard);
 
     // --- secondary, folded: week ---
@@ -241,18 +287,18 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
             (checkedOn(state, k, habit.id) ? 'done' : 'not done'),
         }))));
     }
-    body.append(fold(
+    body.append(fold('week',
       `This week${rate === null ? '' : ` · ${rate}% of habit-days so far`}`,
       state.habits.length ? weekGrid
         : h('p', { class: 'hint', text: 'Add a habit above and its week appears here.' })));
 
     // --- secondary, folded: year goals ---
     const goalList = h('div', {});
-    if (!state.goals.length)
+    if (!state.goals.some((g) => g.year === Number(day.slice(0, 4))))
       goalList.append(h('p', { class: 'hint', text:
-        'No year goals yet. A goal with a number — pages, savings, ' +
+        'No goals for this year yet. A goal with a number — pages, savings, ' +
         'sessions — beats a resolution with none.' }));
-    for (const goal of state.goals) {
+    for (const goal of state.goals.filter((g) => g.year === Number(day.slice(0, 4)))) {
       const pct = Math.round(goal.progress / goal.target * 100);
       const step = (delta: number) => {
         goal.progress = Math.min(goal.target,
@@ -267,6 +313,13 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
         class: 'life-board-btn',
         'aria-label': `Increase progress on ${goal.text}` });
       plus.addEventListener('click', () => step(1));
+      const removeGoal = h('button', { type: 'button', text: 'Remove',
+        class: 'life-board-btn life-board-btn-quiet',
+        'aria-label': `Remove goal ${goal.text}` });
+      removeGoal.addEventListener('click', () => {
+        state.goals = state.goals.filter((x) => x.id !== goal.id);
+        persist(); render();
+      });
       goalList.append(h('div', { class: 'life-board-goal' },
         h('div', { class: 'life-board-card-head' },
           h('span', { text: goal.text }),
@@ -277,11 +330,11 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
           class: 'life-board-progress' }),
         h('div', { class: 'life-board-add' },
           h('span', { class: 'life-board-area', text: goal.area }),
-          minus, plus)));
+          minus, plus, removeGoal)));
     }
-    const goalName = h('input', { type: 'text', maxlength: 160,
+    const goalName = keepDraft('goal', h('input', { type: 'text', maxlength: 160,
       placeholder: 'Year goal, e.g. Books finished',
-      'aria-label': 'New goal', class: 'life-board-text' });
+      'aria-label': 'New goal', class: 'life-board-text' }));
     const goalTarget = h('input', { type: 'number', min: 1, value: 12,
       'aria-label': 'Goal target number', class: 'life-board-number' });
     const goalArea = areaSelect('Goal area');
@@ -292,10 +345,12 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
       const target = Math.max(1, Math.floor(Number(goalTarget.value) || 0));
       if (!label) { notify('Name the goal first.'); return; }
       state.goals.push({ id: uid(), text: label,
-        area: goalArea.value as LifeArea, target, progress: 0 });
+        area: goalArea.value as LifeArea, target, progress: 0,
+        year: Number(day.slice(0, 4)) });
+      drafts.delete('goal');
       persist(); render();
     });
-    body.append(fold(`Goals of the year · ${state.goals.length}`,
+    body.append(fold('goals', `Goals of the year · ${state.goals.filter((g) => g.year === Number(day.slice(0, 4))).length}`,
       goalList,
       h('div', { class: 'life-board-add' },
         goalName, goalTarget, goalArea, addGoal)));
@@ -341,7 +396,7 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
         style: v === null ? ''
           : `background:rgba(127,201,127,${0.15 + v / 100 * 0.85})`,
       })));
-    body.append(fold(
+    body.append(fold('balance',
       `Life balance · ${weeksLeftInYear(day)} weeks left this year`,
       wheel, legend,
       h('p', { class: 'hint', text:
@@ -360,7 +415,7 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
       [String(numbers.goodEnergyDays), 'good-energy days'],
       [numbers.bestHabit ?? '—', 'most-checked habit'],
     ];
-    body.append(fold(`${day.slice(0, 4)} in numbers`,
+    body.append(fold('numbers', `${day.slice(0, 4)} in numbers`,
       h('div', { class: 'life-board-tiles' },
         ...tiles.map(([value, label]) => h('div',
           { class: 'life-board-tile' },
@@ -368,15 +423,16 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
           h('span', { text: label }))))));
 
     // --- secondary, folded: journal ---
-    const entry = h('textarea', { maxlength: 8000, rows: 4,
+    const entry = keepDraft('journal', h('textarea', { maxlength: 8000, rows: 4,
       'aria-label': "Today's journal entry",
       placeholder: 'A few honest lines about today…',
-      class: 'life-board-journal' });
+      class: 'life-board-journal' }));
     entry.value = state.journal[day] ?? '';
     const saveEntry = h('button', { type: 'button',
       text: 'Save today’s entry', class: 'life-board-btn' });
     saveEntry.addEventListener('click', () => {
       const value = entry.value.trim();
+      drafts.delete('journal');
       if (value) state.journal[day] = value;
       else delete state.journal[day];
       persist(); render();
@@ -385,7 +441,7 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
     });
     const past = Object.keys(state.journal)
       .filter((k) => k !== day).sort().reverse().slice(0, 7);
-    body.append(fold(
+    body.append(fold('journal',
       `Journal · ${Object.keys(state.journal).length} ` +
       `day${Object.keys(state.journal).length === 1 ? '' : 's'}`,
       entry, saveEntry,
@@ -393,7 +449,7 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
         h('h5', { text: new Date(k + 'T12:00:00')
           .toLocaleDateString(undefined,
             { weekday: 'short', month: 'short', day: 'numeric' }) }),
-        h('p', { text: state.journal[k].slice(0, 400) })))));
+        h('p', { text: state.journal[k] })))));
   }
 
   function areaSelect(label: string) {
