@@ -1,22 +1,22 @@
 /**
- * Kevo Autonomous Action & Intent Dispatcher
+ * AnF Autonomous Action & Intent Dispatcher
  * Parses natural spoken voice instructions and executes corresponding actions across the entire workspace.
  * When a voice instruction isn't an explicit command, it routes to local AI with conversational memory.
  */
 
 import { appendJarvisTurn, getJarvisHistory, getJarvisSession, rememberFact, listFacts, deleteFact, clearFacts, type JarvisTurn } from './jarvis-memory';
-import type { KevoActionStatus } from './kevo-actions';
+import type { AnFActionStatus } from './anf-actions';
 import { recordCorrection } from '../../eval-case-store';
-import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFetch } from './kevo-online';
-import { fetchJoke, isJokeRequest } from './kevo-joke';
-import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
-import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
-import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './kevo-randomizer';
-import { isPasswordRequest, parsePasswordLength, generatePassword } from './kevo-password';
-import { isIpRequest, getPublicIp } from './kevo-ip';
-import { parseSpellingRequest, spellWord, phoneticSpelling } from './kevo-spelling';
-import { parseDefineRequest, lookupWord, formatDefinition } from './kevo-dictionary';
-import { parseSleepTimerRequest, setSleepTimer, getSleepTimer, cancelSleepTimer } from './kevo-sleep-timer';
+import { ONLINE_LOOKUPS_OFF, onlineGet, parseOnlineLookupsSwitch, type LookupFetch } from './anf-online';
+import { fetchJoke, isJokeRequest } from './anf-joke';
+import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './anf-fun';
+import { isQuoteRequest, quoteOfTheDay } from './anf-quote';
+import { isCoinFlipRequest, flipCoin, parseNumberPickRequest, pickNumber } from './anf-randomizer';
+import { isPasswordRequest, parsePasswordLength, generatePassword } from './anf-password';
+import { isIpRequest, getPublicIp } from './anf-ip';
+import { parseSpellingRequest, spellWord, phoneticSpelling } from './anf-spelling';
+import { parseDefineRequest, lookupWord, formatDefinition } from './anf-dictionary';
+import { parseSleepTimerRequest, setSleepTimer, getSleepTimer, cancelSleepTimer } from './anf-sleep-timer';
 import {
   parsePomodoroRequest,
   startPomodoroVoice,
@@ -25,23 +25,23 @@ import {
   pausePomodoroVoice,
   resumePomodoroVoice,
   cancelPomodoroVoice,
-} from './kevo-pomodoro';
-import { parseTimezoneRequest, placeName, timeInPlace } from './kevo-timezone';
-import { answerTrivia, askTrivia, fetchTrivia, isTriviaRequest, type TriviaQuestion } from './kevo-trivia';
-import { parseTranslateRequest, translateFromEnglish } from './kevo-translate';
-import { isWhatsPlayingRequest, formatWhatsPlaying, parsePlaybackQuery, formatPlaybackQuery, cleanSpokenName, cleanSpokenTitle, type CurrentTrack } from './kevo-whats-playing';
-import { parseLyricsRequest, formatLyricsReply, trackLabel } from './kevo-lyrics';
-import { parsePodcastSearchRequest, searchPodcasts, formatPodcastSearchReply } from './kevo-podcasts';
-import { parseSpotifySearchRequest, spotifySearchUrl, formatSpotifySearchReply } from './kevo-spotify-search';
-import { isHistoryRequest, todayInHistory } from './kevo-history';
-import { isRecapRequest, formatRecap } from './kevo-recap';
-import { isRepeatRequest, lastAssistantReply } from './kevo-repeat';
-import { isStatusRequest, statusReply } from './kevo-status';
-import { guardKevoActionCall, kevoSelfRepeatVerdict, kevoTurnForHistory } from './kevo-action-guard';
-import { UndoStack } from './kevo-undo';
-import { isAdviceRequest, randomAdvice } from './kevo-advice';
-import { fetchHeadlines, isNewsRequest } from './kevo-news';
-import { fetchHackerNewsTop, isHackerNewsRequest } from './kevo-hacker-news';
+} from './anf-pomodoro';
+import { parseTimezoneRequest, placeName, timeInPlace } from './anf-timezone';
+import { answerTrivia, askTrivia, fetchTrivia, isTriviaRequest, type TriviaQuestion } from './anf-trivia';
+import { parseTranslateRequest, translateFromEnglish } from './anf-translate';
+import { isWhatsPlayingRequest, formatWhatsPlaying, parsePlaybackQuery, formatPlaybackQuery, cleanSpokenName, cleanSpokenTitle, type CurrentTrack } from './anf-whats-playing';
+import { parseLyricsRequest, formatLyricsReply, trackLabel } from './anf-lyrics';
+import { parsePodcastSearchRequest, searchPodcasts, formatPodcastSearchReply } from './anf-podcasts';
+import { parseSpotifySearchRequest, spotifySearchUrl, formatSpotifySearchReply } from './anf-spotify-search';
+import { isHistoryRequest, todayInHistory } from './anf-history';
+import { isRecapRequest, formatRecap } from './anf-recap';
+import { isRepeatRequest, lastAssistantReply } from './anf-repeat';
+import { isStatusRequest, statusReply } from './anf-status';
+import { guardAnFActionCall, anfSelfRepeatVerdict, anfTurnForHistory } from './anf-action-guard';
+import { UndoStack } from './anf-undo';
+import { isAdviceRequest, randomAdvice } from './anf-advice';
+import { fetchHeadlines, isNewsRequest } from './anf-news';
+import { fetchHackerNewsTop, isHackerNewsRequest } from './anf-hacker-news';
 import {
   addUserReadingFeed,
   fetchReadingBriefing,
@@ -50,27 +50,27 @@ import {
   isReadingSourcesRequest,
   parseAddReadingFeed,
   readingSourceNameFromRequest,
-} from './kevo-reading-sources';
-import { getCryptoPrice, isCryptoRequest } from './kevo-crypto';
-import { getStockQuote, parseStockRequest } from './kevo-stocks';
-import { getSportsScores, isSportsRequest } from './kevo-sports';
-import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './kevo-weather';
-import { isRecommendRequest, recommendSimilar, type TrackMeta } from './kevo-recommend';
-import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, isBareWhatsNext, nextReminder, formatNextReminderReply, type QueueVoiceResult } from './kevo-queue';
-import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './kevo-playlist';
+} from './anf-reading-sources';
+import { getCryptoPrice, isCryptoRequest } from './anf-crypto';
+import { getStockQuote, parseStockRequest } from './anf-stocks';
+import { getSportsScores, isSportsRequest } from './anf-sports';
+import { aqiCategory, formatAQISpeech, formatHolidaySpeech, geocodePlace, getNextHoliday, type AQIResult } from './anf-weather';
+import { isRecommendRequest, recommendSimilar, type TrackMeta } from './anf-recommend';
+import { parseQueueRequest, formatQueueAddReply, formatUpcomingReply, formatClearReply, isBareWhatsNext, nextReminder, formatNextReminderReply, type QueueVoiceResult } from './anf-queue';
+import { parsePlaylistRequest, formatPlaylistResult, formatPlaylistList, type PlaylistVoiceResult, type PlaylistSummary } from './anf-playlist';
 import { stripMentionSuffix } from './voice-live-loop';
-import { parseSpeedRequest, formatSpeedReply } from './kevo-speed';
-import { parseLikedRequest, parseLikeRequest, formatLikeReply, formatLikedCountReply, type LikeOutcome } from "./kevo-liked";
-import { parseHideRequest, formatHideReply, type HideOutcome } from "./kevo-hide-song";
-import { parseLastSongRequest } from "./kevo-last-song";
-import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './kevo-shuffle-repeat';
-import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './kevo-listening-stats';
-import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, parseTimedMoodRequest, timedQueueLimit, parseRandomQueueRequest, buildRandomQueue, formatRandomQueueReply, type Mood } from './kevo-dj';
-import { buildArtistRadioQueue, formatArtistRadioReply, isArtistRadioRequest } from './kevo-artist-radio';
-import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from './kevo-radio-search';
-import { parseDiscoveryRequest, discoverMusic, formatDiscoveryReply } from './kevo-discovery';
+import { parseSpeedRequest, formatSpeedReply } from './anf-speed';
+import { parseLikedRequest, parseLikeRequest, formatLikeReply, formatLikedCountReply, type LikeOutcome } from "./anf-liked";
+import { parseHideRequest, formatHideReply, type HideOutcome } from "./anf-hide-song";
+import { parseLastSongRequest } from "./anf-last-song";
+import { parseShuffleRepeatRequest, formatShuffleResult, formatRepeatResult, formatPlaybackModes, type RepeatRequest } from './anf-shuffle-repeat';
+import { parseListeningStatsRequest, formatListeningStats, type ListeningStats } from './anf-listening-stats';
+import { parseMoodRequest, buildMoodQueue, formatMoodQueueReply, parseTimedMoodRequest, timedQueueLimit, parseRandomQueueRequest, buildRandomQueue, formatRandomQueueReply, type Mood } from './anf-dj';
+import { buildArtistRadioQueue, formatArtistRadioReply, isArtistRadioRequest } from './anf-artist-radio';
+import { parseRadioSearchRequest, searchRadioStationsVoice, formatRadioSearchReply } from './anf-radio-search';
+import { parseDiscoveryRequest, discoverMusic, formatDiscoveryReply } from './anf-discovery';
 import { parseAudiusRequest, searchAudiusTracks, formatAudiusResults } from '../../audius';
-import { parseCurrencyRequest, convertCurrency, formatConversion } from './kevo-currency';
+import { parseCurrencyRequest, convertCurrency, formatConversion } from './anf-currency';
 import type { RepeatMode } from '../../audio-queue';
 import {
   createReminder,
@@ -89,11 +89,11 @@ import {
   listShoppingList,
   clearShoppingList,
   removeFromShoppingList,
-} from './kevo-shopping';
-import { temperatureUnitReply } from './kevo-temperature-unit';
-import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './kevo-alarm';
-import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './kevo-todo-list';
-import { CAPTURE_ADD_PREFIX, captureCard, completeCaptureCard, removeCaptureCard, reopenCaptureCard } from './kevo-capture-inbox';
+} from './anf-shopping';
+import { temperatureUnitReply } from './anf-temperature-unit';
+import { parseAlarmRequest, setAlarm, listAlarms, cancelAlarm, firstAlarmTomorrow } from './anf-alarm';
+import { addTodo, listTodos, completeTodo, clearCompletedTodos, clearTodoList } from './anf-todo-list';
+import { CAPTURE_ADD_PREFIX, captureCard, completeCaptureCard, removeCaptureCard, reopenCaptureCard } from './anf-capture-inbox';
 import {
   addHabit,
   checkHabit,
@@ -101,7 +101,7 @@ import {
   formatHabits,
   removeHabit,
   clearHabits,
-} from './kevo-habits';
+} from './anf-habits';
 import {
   startStopwatch,
   pauseStopwatch,
@@ -109,27 +109,28 @@ import {
   resetStopwatch,
   lapStopwatch,
   stopwatchStatus,
-} from './kevo-stopwatch';
-import { answerCalendarPosition, answerDaysUntil, dateInDays, parseDaysTarget } from './kevo-days';
-import { advancedCalc } from './kevo-advanced-calc';
-import { answerMoonPhase } from './kevo-moon-phase';
-import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./kevo-steps";
-import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './kevo-battery';
-import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './kevo-clipboard';
-import { kevoLinkBus } from '../kevo-link-bus';
-import { resolveKevoRoutine, type KevoRoutinePlan, type KevoRoutineStep } from './kevo-routines';
-import { isTimerLeftRequest, formatTimersLeft, type RunningTimer } from './kevo-timer-left';
-import { parseConversionRequest } from './kevo-unit-convert';
-import { parseNoteInsert, formatNoteInsertReply, type NoteInsertRequest, type NoteInsertResult } from './kevo-note-insert';
+} from './anf-stopwatch';
+import { answerCalendarPosition, answerDaysUntil, dateInDays, parseDaysTarget } from './anf-days';
+import { advancedCalc } from './anf-advanced-calc';
+import { answerMoonPhase } from './anf-moon-phase';
+import { startStepByStep, currentStep, nextStep, previousStep, explainMath, explainPercent, allSteps, clearSession, getSession, touchSession, sessionIdle } from "./anf-steps";
+import { isBatteryRequest, isSystemStatusRequest, getBatteryStatus, getSystemStatus } from './anf-battery';
+import { parseClipboardRequest, readClipboard, writeClipboard, formatClipboardReply, formatClipboardFailure } from './anf-clipboard';
+import { anfLinkBus } from '../anf-link-bus';
+import { resolveAnFRoutine, type AnFRoutinePlan, type AnFRoutineStep } from './anf-routines';
+import { isTimerLeftRequest, formatTimersLeft, type RunningTimer } from './anf-timer-left';
+import { parseConversionRequest } from './anf-unit-convert';
+import { parseNoteInsert, formatNoteInsertReply, type NoteInsertRequest, type NoteInsertResult } from './anf-note-insert';
+import { parseTimestampCommand, formatTimestamp } from '../../radar-core';
 
 // Dictated text that doubled inside itself on a deterministic fast path
 // (shopping/todo/note/clipboard/reminder/remember parsers) is refused
 // before anything is saved — same verdict and reply as the action guard
-// seam in kevo-action-guard. Empty extracted text keeps each parser's
+// seam in anf-action-guard. Empty extracted text keeps each parser's
 // own reply, exactly as the guard seam leaves empty arguments alone.
 const REPEATED_FAST_PATH_REPLY = 'That came through twice, sir, so I have not saved it. Say it once more and I will.';
-const kevoFastPathRepeated = (extracted: string): boolean =>
-  Boolean(extracted.trim()) && !kevoSelfRepeatVerdict(extracted).ok;
+const anfFastPathRepeated = (extracted: string): boolean =>
+  Boolean(extracted.trim()) && !anfSelfRepeatVerdict(extracted).ok;
 
 export type JarvisAskAiResult =
   | string
@@ -155,6 +156,8 @@ export interface JarvisActionContext {
   seekRelative?: (seconds: number) => boolean;
   /** Seeks the current track to the start. Returns true if done. */
   seekToStart?: () => boolean;
+  /** Seeks the current track to an absolute timestamp in seconds. Returns true if done. */
+  seekTo?: (seconds: number) => boolean;
   /** The Music Hub library as plain track metadata, for "play something like this". Empty when the hub has no tracks. */
   getMusicLibrary?: () => TrackMeta[];
   /** Changes the Music Hub volume and returns the new level, 0 to 100. */
@@ -169,7 +172,7 @@ export interface JarvisActionContext {
    * No query opens Music Hub's YouTube lane. Fails with 'offline' when online lookups are off, 'not-found' when nothing came back.
    */
   playYouTube?: (query?: string) => Promise<{ ok: boolean; title?: string; reason?: 'offline' | 'not-found' }>;
-  /** Why the last `searchMusic` call failed ('preview-only' | 'not-found'), or null. Read after a false return so Kevo can say the real reason. */
+  /** Why the last `searchMusic` call failed ('preview-only' | 'not-found'), or null. Read after a false return so AnF can say the real reason. */
   searchMusicFailure?: () => string | null;
   /** Named playlists in the Music Hub, with track counts. */
   listPlaylists?: () => PlaylistSummary[];
@@ -224,9 +227,9 @@ export interface JarvisActionContext {
   saveQuickNote?: (text: string) => Promise<void>;
   /** Puts `text` on a new line right after the one line matching `anchor` in the named saved note; writes nothing unless both match exactly once. */
   insertInNote?: (request: NoteInsertRequest) => Promise<NoteInsertResult>;
-  /** Remembers a persistent fact in Kevo memory. */
+  /** Remembers a persistent fact in AnF memory. */
   rememberFact?: (fact: string, category?: string) => Promise<unknown>;
-  /** Lists remembered facts from Kevo memory. */
+  /** Lists remembered facts from AnF memory. */
   listFacts?: (query?: string) => Promise<unknown[]>;
   /** Deletes a remembered fact by ID. */
   deleteFact?: (id: string) => Promise<boolean>;
@@ -249,7 +252,7 @@ export interface JarvisActionContext {
   /** Cancels the active daily briefing schedule. */
   cancelDailyBriefing?: () => Promise<boolean>;
   /**
-   * Asks the AI. `onPart` receives each sentence as soon as it is written. `answerOnly`: Kevo judged the words not to be a
+   * Asks the AI. `onPart` receives each sentence as soon as it is written. `answerOnly`: AnF judged the words not to be a
    * command, so the AI answers in words and any tool call it makes is not run.
    */
   askAI?: (query: string, options?: {
@@ -266,21 +269,21 @@ export interface JarvisActionContext {
   searchWeb?: (query: string) => Promise<void>;
   /** Opens a web page (https only) in the owner's browser. */
   openUrl?: (url: string) => Promise<void>;
-  /** Changes Kevo's voice to the named one, or to the next one when no name is given. Null when the name is not a voice. */
+  /** Changes AnF's voice to the named one, or to the next one when no name is given. Null when the name is not a voice. */
   changeVoice?: (name?: string) => string | null;
-  /** The names of Kevo's voices. */
+  /** The names of AnF's voices. */
   voiceNames?: () => string[];
   /** Active local AI model label/id (e.g. "fast", "balanced", "Qwen 1.7B Q8"). */
   getActiveModel?: () => string;
   /** Sets the float HUD badge. */
   setFloatBadge?: (badge: string) => void;
-  /** Says something later, on Kevo's own initiative (a timer going off). */
+  /** Says something later, on AnF's own initiative (a timer going off). */
   announce?: (text: string) => void;
   triageSupport?: () => number;
   getBriefing?: () => Promise<string>;
-  /** Today's weather, spoken. No place: the last place asked about; null when there is none yet (Kevo asks which city). */
+  /** Today's weather, spoken. No place: the last place asked about; null when there is none yet (AnF asks which city). */
   getWeather?: (place?: string, day?: 0 | 1) => Promise<string | null>;
-  /** Today's air quality, spoken. No place: the last place asked about; null when there is none yet (Kevo asks which city). */
+  /** Today's air quality, spoken. No place: the last place asked about; null when there is none yet (AnF asks which city). */
   getAirQuality?: (place?: string) => Promise<string | null>;
   /** Whether weather is on. On unless the owner said "turn off weather": weather sends the city to Open-Meteo. */
   weatherEnabled?: () => boolean;
@@ -295,7 +298,7 @@ export interface JarvisActionContext {
   notify?: (msg: string) => void;
   /** Currently pending approval request (H.4b). */
   pendingApproval?: () => PendingApproval | null;
-  /** Parks an approval behind the spoken yes/no. Set by the voice agent itself, so the model path in kevo-actions confirms destructive clears through the same card the fast paths use. */
+  /** Parks an approval behind the spoken yes/no. Set by the voice agent itself, so the model path in anf-actions confirms destructive clears through the same card the fast paths use. */
   requestApproval?: (approval: PendingApproval) => void;
   /** Records a reversible action's reverse on the agent's undo stack. Set by the voice agent itself (and carried per askAI request), so a model-chosen shuffle/repeat is undoable exactly like the voice fast path. */
   recordUndo?: (label: string, reverse: () => void | Promise<void>) => void;
@@ -306,8 +309,8 @@ export interface JarvisActionContext {
   now?: () => number;
   /** Expiration time for follow-up questions/subjects in milliseconds. Defaults to 30,000 (30 s). */
   followUpExpiryMs?: number;
-  /** Resolves a named routine ("run my morning routine") to its steps. Defaults to the Rust `kevo_resolve_routine` plan. */
-  resolveRoutine?: (utterance: string) => Promise<KevoRoutinePlan | null>;
+  /** Resolves a named routine ("run my morning routine") to its steps. Defaults to the Rust `anf_resolve_routine` plan. */
+  resolveRoutine?: (utterance: string) => Promise<AnFRoutinePlan | null>;
 }
 
 export interface PendingApproval {
@@ -329,7 +332,7 @@ export interface ActionResult {
   /** Presentation marker only; private bodies are fetched by the local desk. */
   showCaptureInbox?: true;
   data?: unknown;
-  status?: KevoActionStatus;
+  status?: AnFActionStatus;
   verified?: boolean;
   error?: string;
   reason?: string;
@@ -361,14 +364,14 @@ for (const [names, view, action, say] of [
   ['writing|editor|writing editor', 'writing', 'navigate_writing', 'Opening Writing editor.'],
   ['documents|document|library|document library', 'documents', 'navigate_docs', 'Opening Documents.'],
   ['audio|studio|audio studio', 'audio', 'navigate_audio', 'Opening Audio Studio.'],
-  ['kevo|jarvis|command center|kevo command center', 'jarvis', 'navigate_jarvis', 'Opening Kevo.'],
+  ['anf|jarvis|command center|anf command center', 'jarvis', 'navigate_jarvis', 'Opening AnF.'],
   ['home|dashboard', 'home', 'navigate_home', 'Opening Home.'],
   ['settings|setting', 'settings', 'navigate_settings', 'Opening Settings.'],
 ] as const) {
   for (const name of names.split('|')) WORKSPACE_PLACES[name] = { view, action, say };
 }
 
-/** Kevo's reply to a YouTube request played in Music Hub's embed: no `what` is "play/open YouTube". */
+/** AnF's reply to a YouTube request played in Music Hub's embed: no `what` is "play/open YouTube". */
 function youTubeInMusicHub(r: { ok: boolean; title?: string; reason?: string }, what?: string): ActionResult {
   if (r.ok) {
     const speechReply = !what ? 'Opening YouTube in Music Hub.' : r.title ? `Playing ${r.title} from YouTube in Music Hub.` : `Playing ${what} from YouTube in Music Hub.`;
@@ -379,7 +382,7 @@ function youTubeInMusicHub(r: { ok: boolean; title?: string; reason?: string }, 
   return { handled: true, actionName: 'youtube_search_failed', speechReply, status: 'failure', verified: false, reason: 'EXECUTION_FAILED' };
 }
 
-/** Websites Kevo opens by name ("play YouTube", "open Gmail") in the owner's browser. */
+/** Websites AnF opens by name ("play YouTube", "open Gmail") in the owner's browser. */
 const SITES: Record<string, { url: string; name: string }> = {
   youtube: { url: 'https://www.youtube.com', name: 'YouTube' },
   google: { url: 'https://www.google.com', name: 'Google' },
@@ -396,7 +399,7 @@ function opensOnlyABrowser(request: string): boolean {
 /** Requests that open a page in the browser: a site by name, a YouTube search or a web search. */
 const WEB_REQUEST = /^(?:(?:open|play|go to|launch|start|show)\s+(?:the\s+)?(?:youtube|google|gmail)(?:\.com)?(?:\s+(?:website|site|page))?|(?:play|search|find|look up|watch|put on|show(?: me)?)\s+.+?\s+(?:on|in|from)\s+youtube|(?:search|look up)\s+youtube\s+for\s+.+|(?:search (?:the )?(?:web|internet|online) for|google|look up|search online for)\s+.+)[.!?]*$/i;
 
-/** The start of something Kevo can do, as opposed to a question for the AI. */
+/** The start of something AnF can do, as opposed to a question for the AI. */
 // What may come before a command in its clause: filler, "please", or a polite "can you".
 const REQUEST_LEAD = /^(?:(?:please|now|just|so|and|then|ok|okay|i want to|i'd like to|i (?:want|need) you to|go ahead and|let'?s)\s+)*(?:(?:can|could|would|will) you\s+(?:(?:please|just)\s+)*)?/;
 
@@ -406,10 +409,10 @@ const CORRECTION = /^(?:on second thought|actually|now|instead|no wait|wait)\b/;
 const QUOTE_LEAD = /^(?:what|why|how|if|when|whenever|suppose|imagine|did|do|does|would|could|should|can|will|are|is|was|were|am)\b.*\b(?:say|says|said|saying|ask|asks|asked|asking)$/;
 const QUESTION_WORD = /^(?:why|what|how|when|where|who|which)\b(?!\s+about\b|\s+you(?:'re| are) ready\b)/;
 // All that may follow the command in its sentence: anything else ("skip this song if I later say go") is a condition.
-const POLITE_TAIL = /^(?:[\s,]*(?:please|now|for me|if you (?:can|could)|thanks|thank you|kevo|sir))*[\s,]*$/;
+const POLITE_TAIL = /^(?:[\s,]*(?:please|now|for me|if you (?:can|could)|thanks|thank you|anf|sir))*[\s,]*$/;
 
 /**
- * True when the last clause that decides about `phrase` is a request to Kevo: after the lead it matches `verb`
+ * True when the last clause that decides about `phrase` is a request to AnF: after the lead it matches `verb`
  * and nothing but politeness follows in its sentence ("skip this song if I later say go" is a condition).
  * A clause decides when it requests or refuses the action; one that only mentions it ("is the next song good?"),
  * a question ("do I need to skip this song?") or a quotation ("what if I say, tell me the time?") does not.
@@ -471,7 +474,7 @@ export function stripLeadIn(text: string): string {
 }
 
 function stripVoiceAddress(text: string): string {
-  return text.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo\b)|kevo\b|(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)(?=[,:]))[\s,.:!]+(?=\S)/i, '');
+  return text.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|yo)[\s,]+(?:anf|aenf|enf|annef|an eff)\b|(?:anf|aenf|enf|annef|an eff)\b)[\s,.:!]+(?=\S)/i, '');
 }
 
 export type CaptureInboxRequest =
@@ -551,7 +554,7 @@ export function splitRequests(text: string): string[] {
 }
 
 /** A routine step as words the dispatcher already understands, or null when no voice action covers it (named plainly, never faked). */
-export function routineStepUtterance(step: KevoRoutineStep): string | null {
+export function routineStepUtterance(step: AnFRoutineStep): string | null {
   switch (step.action) {
     case 'pause_music':
       return 'pause the music';
@@ -638,7 +641,7 @@ export class JarvisVoiceAgent {
   /** The app or thing last talked about, which "open it" refers to. */
   private lastSubject = '';
   private lastSubjectTime = 0;
-  /** The trivia question Kevo just asked, which the next reply may answer. */
+  /** The trivia question AnF just asked, which the next reply may answer. */
   private trivia: TriviaQuestion | null = null;
 
   private now(): number {
@@ -656,13 +659,13 @@ export class JarvisVoiceAgent {
     }
   }
 
-  /** Things Kevo can answer or do without the AI. Null when the request is not one of them. */
+  /** Things AnF can answer or do without the AI. Null when the request is not one of them. */
   private quickAnswer(text: string): ActionResult | null {
     const lower = text.toLowerCase().replace(/[.!?]+$/, '').trim();
     const done = (
       actionName: string,
       speechReply: string,
-      details?: { status?: KevoActionStatus; verified?: boolean; error?: string; reason?: string; verificationDetails?: string }
+      details?: { status?: AnFActionStatus; verified?: boolean; error?: string; reason?: string; verificationDetails?: string }
     ): ActionResult => {
       const res: ActionResult = { handled: true, actionName, speechReply };
       if (details?.status !== undefined) res.status = details.status;
@@ -674,12 +677,11 @@ export class JarvisVoiceAgent {
     };
 
     if (/^(stop|cancel|never mind|nevermind|be quiet|quiet|that's all|thats all|thank you|thanks)$/.test(lower)) return { handled: true, actionName: 'dismiss', speechReply: '' };
-    // Just a greeting or its name, however the recogniser spelled it: Kevo answers that it is there.
-    // "Calvo" is the name misheard too (see processVoiceInput).
-    if (/^(hey|hi|hello|ok|okay|yo)?[\s,]*(there|[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)?$/.test(lower)) return done('greeting', 'Yes?');
-    // "Hey Kevo" heard as "not Kevo" or "now Kevo": still just the name, not a statement for the AI.
-    if (/^(now|not|so|um|uh|oh|and)[\s,]+(?:[kc][aeiy]{1,2}[vb][aeo]\w{0,2}|[kc]alvo)$/.test(lower)) return done('greeting', 'Yes?');
-    if (/\b(what'?s|what is) your name\b|^who are you$/.test(lower)) return done('name', 'My name is Kevo.');
+    // Just a greeting or its name, however the recogniser spelled it: AnF answers that it is there.
+    if (/^(hey|hi|hello|ok|okay|yo)?[\s,]*(there|anf|aenf|enf|annef|an eff)?$/.test(lower)) return done('greeting', 'Yes?');
+    // "Hey AnF" heard as "not AnF" or "now AnF": still just the name, not a statement for the AI.
+    if (/^(now|not|so|um|uh|oh|and)[\s,]+(?:anf|aenf|enf|annef|an eff)$/.test(lower)) return done('greeting', 'Yes?');
+    if (/\b(what'?s|what is) your name\b|^who are you$/.test(lower)) return done('name', 'My name is AnF.');
     // While a step-by-step explanation is open, bare "repeat" repeats the step (the reply invites it).
     if (lower === 'repeat' && getSession() && !sessionIdle(this.now())) {
       touchSession(this.now());
@@ -700,7 +702,7 @@ export class JarvisVoiceAgent {
     if (/\b(keep|leave)\b.*\b(mic|microphone)\b.*\bon\b/.test(lower)
       || (why && /\b(?:(?:can'?t|cannot|don'?t|didn'?t|won'?t|aren'?t)\s+you|you\s+(?:stopped|never|don'?t|can'?t|didn'?t|won'?t))\s+(?:(?:even|just|really)\s+)?(?:respond|answer|hear|listen|reply)/.test(lower))
       || (why && /\byou\s+(?:\w+\s+)?(?:go|went|gone|going|stay|stayed|fall|fell|stop|stopped)\s+(?:silent|quiet|listening|responding|answering)\b/.test(lower))) {
-      return done('mic_help', 'The microphone stays on until you turn it off. Say Kevo before each request. Right after I answer, you have a few seconds to go on without my name.');
+      return done('mic_help', 'The microphone stays on until you turn it off. Say AnF before each request. Right after I answer, you have a few seconds to go on without my name.');
     }
 
     // Remember fact fast path ("Remember: I prefer TypeScript", "Remember that I like jazz", "Keep in mind that my dog is Milo")
@@ -708,7 +710,7 @@ export class JarvisVoiceAgent {
     if (remMatch && remMatch[1]) {
       const fact = remMatch[1].trim().replace(/[.!?]+$/, '');
       if (fact && !/^(?:what|who|where|when|why|how)\b/i.test(fact)) {
-        if (kevoFastPathRepeated(fact)) {
+        if (anfFastPathRepeated(fact)) {
           return done('remember_fact', REPEATED_FAST_PATH_REPLY, { status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' });
         }
         if (this.context.rememberFact) {
@@ -724,7 +726,7 @@ export class JarvisVoiceAgent {
       return done('voice_list', `My voices are ${this.context.voiceNames().join(', ')}. Say change your voice, or change your voice to one of them.`);
     }
     // "Can you change your voice to another one?", "any other voice", and "just pick any" right after.
-    const voiceAsk = /\b(change|switch|swap)\s+(?:your|kevo'?s)\s+voice\b/.test(lower) && !/^(how|why|what|when|where)\b/.test(lower) && !/\b(?:do not|don't|never)\s+(?:change|switch|swap)\b/.test(lower);
+    const voiceAsk = /\b(change|switch|swap)\s+(?:your|anf'?s)\s+voice\b/.test(lower) && !/^(how|why|what|when|where)\b/.test(lower) && !/\b(?:do not|don't|never)\s+(?:change|switch|swap)\b/.test(lower);
     const anotherVoice = /^(?:\S+ ){0,2}(?:any|an)?\s*(?:other|another|different|new) voice$/.test(lower);
     const pickAny = this.lastAction.startsWith('voice') && lower.split(/\s+/).length <= 7 && /\b(any|anyone|any one|whatever|you choose|you pick|surprise me|pick one|another one|next one)\b/.test(lower);
     if (this.context.changeVoice && (voiceAsk || anotherVoice || pickAny)) {
@@ -838,7 +840,7 @@ export class JarvisVoiceAgent {
       // "remind me in an hour" (no message) is a reminder too, with a plain message.
       const about = /remind me in .*? to (.+)$/.exec(lower)?.[1]
         ?? (/\bremind me in\b/.test(lower) && !/\btimer\b/.test(lower) ? 'Reminder' : undefined);
-      if (about && about !== 'Reminder' && kevoFastPathRepeated(about)) {
+      if (about && about !== 'Reminder' && anfFastPathRepeated(about)) {
         return done('create_reminder', REPEATED_FAST_PATH_REPLY, { status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' });
       }
       // "set a timer for 30 minutes for the laundry": the second "for" names
@@ -957,7 +959,7 @@ export class JarvisVoiceAgent {
       approval = { ...approval, expiresAt: this.now() + APPROVAL_WINDOW_MS };
     }
     this.currentApproval = approval;
-    kevoLinkBus.setPendingApproval(approval ? {
+    anfLinkBus.setPendingApproval(approval ? {
       id: String(approval.id),
       action: approval.action,
       summary: approval.summary,
@@ -1047,7 +1049,7 @@ export class JarvisVoiceAgent {
 
   private runCaptureInbox(request: CaptureInboxRequest): ActionResult {
     const actionName = `capture_inbox_${request.kind}`;
-    const reply = (speechReply: string, status: KevoActionStatus, verified: boolean): ActionResult =>
+    const reply = (speechReply: string, status: AnFActionStatus, verified: boolean): ActionResult =>
       ({handled: true, actionName, speechReply, status, verified});
     if (request.kind === 'list') {
       return this.context.dryRun
@@ -1090,7 +1092,7 @@ export class JarvisVoiceAgent {
   private async runRoutine(text: string, name: string): Promise<ActionResult | null> {
     const plan = this.context.resolveRoutine
       ? await this.context.resolveRoutine(routineResolveUtterance(text.trim()))
-      : await resolveKevoRoutine(routineResolveUtterance(text.trim()));
+      : await resolveAnFRoutine(routineResolveUtterance(text.trim()));
     // A phrase is a routine only when it matches a saved routine name (user approved Dec 13, 2026);
     // otherwise it goes on to its own command. The Rust resolver matches presets anywhere in the sentence,
     // so the plan's name must be the requested name (or its preset alias).
@@ -1365,7 +1367,7 @@ export class JarvisVoiceAgent {
         return { handled: true, actionName: 'approval_requested', speechReply: 'I am already waiting on a yes or no from you, sir. Answer that one first.', status: 'failure', verified: false, reason: 'APPROVAL_ALREADY_PENDING' };
       }
       this.setPendingApproval({
-        id: `kevo-forget-all-${this.now()}`,
+        id: `anf-forget-all-${this.now()}`,
         action: 'forget_all_facts',
         summary: 'Forget everything I remember',
         answer: async (approved) => {
@@ -1452,7 +1454,7 @@ export class JarvisVoiceAgent {
         };
       }
       if (message && (!timeWord || parsed)) {
-        if (kevoFastPathRepeated(message)) {
+        if (anfFastPathRepeated(message)) {
           return {
             handled: true,
             actionName: 'create_reminder',
@@ -1499,7 +1501,7 @@ export class JarvisVoiceAgent {
         // for that time. A time with no message still asks, below.
         const after = duration ? null : parseMessageThenTime(remText);
         if (after) {
-          if (kevoFastPathRepeated(after.message)) {
+          if (anfFastPathRepeated(after.message)) {
             return {
               handled: true,
               actionName: 'create_reminder',
@@ -1550,7 +1552,7 @@ export class JarvisVoiceAgent {
         const delayMs = duration ? duration.ms : 60000;
         const triggerAt = this.now() + delayMs;
         const cleanMsg = remText.replace(/\s+(?:in|after|for)\s+\d+\s*(?:seconds?|minutes?|hours?)$/i, '').trim();
-        if (kevoFastPathRepeated(cleanMsg || remText)) {
+        if (anfFastPathRepeated(cleanMsg || remText)) {
           return {
             handled: true,
             actionName: 'create_reminder',
@@ -1640,7 +1642,7 @@ export class JarvisVoiceAgent {
     const addShopMatch = /^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?(?:shopping|grocery)\s+list$/i.exec(shopText);
     if (addShopMatch) {
       const item = addShopMatch[1].trim();
-      if (kevoFastPathRepeated(item)) {
+      if (anfFastPathRepeated(item)) {
         return { handled: true, actionName: 'add_to_shopping_list', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
       }
       if (this.context.dryRun) {
@@ -1755,7 +1757,7 @@ export class JarvisVoiceAgent {
       || /^(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?tasks$/i.exec(shopText);
     if (addTodoMatch) {
       const task = addTodoMatch[1].trim();
-      if (kevoFastPathRepeated(task)) {
+      if (anfFastPathRepeated(task)) {
         return { handled: true, actionName: 'todo_add', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
       }
       if (this.context.dryRun) {
@@ -1878,7 +1880,7 @@ export class JarvisVoiceAgent {
 
     // A named domain is a site, not an app: "open the website
     // wikipedia.org", "go to example.com", "open https://example.com/page".
-    // A file name ("open notes.txt") is not a domain Kevo opens in the
+    // A file name ("open notes.txt") is not a domain AnF opens in the
     // browser, and "open the parish website" names no domain at all.
     // localhost and an IP address are sites too ("open localhost:3000",
     // "open 192.168.1.1"), over http unless a scheme was said; before,
@@ -1898,7 +1900,7 @@ export class JarvisVoiceAgent {
       // The spoken-domain fast path answers to the same guard as the
       // model path: a mangled or credential-carrying address is
       // refused and asked for once more, never opened.
-      const domainGuard = guardKevoActionCall('open_site', { url: domain[1] });
+      const domainGuard = guardAnFActionCall('open_site', { url: domain[1] });
       if (!domainGuard.ok) {
         return { handled: true, actionName: 'open_site', speechReply: domainGuard.speechReply, status: 'failure', verified: false, error: domainGuard.speechReply, reason: domainGuard.reason };
       }
@@ -1954,7 +1956,7 @@ export class JarvisVoiceAgent {
       return { handled: true, actionName: 'status_check', speechReply: statusReply(), status: 'success', verified: true };
     }
 
-    // Same as "say that again": the last thing Kevo said (local replies included), not only the last AI answer.
+    // Same as "say that again": the last thing AnF said (local replies included), not only the last AI answer.
     if (isRepeatRequest(lower)) {
       return { handled: true, actionName: 'repeat', speechReply: this.lastSpoken || lastAssistantReply(), status: 'success', verified: true };
     }
@@ -2331,7 +2333,7 @@ export class JarvisVoiceAgent {
     // Before the generic "play X" branch below, or "play something upbeat" would be heard as a search for that phrase.
     // After recommendations, or "play something like this" would be heard as a mood request.
     // Goodnight routine: lowers volume, calm mix, sleep timer, mentions next alarm.
-    if (/^good ?night(?:,? (?:kevo|sir))?$/.test(lower.trim().replace(/[.!]+$/, ''))) {
+    if (/^good ?night(?:,? (?:anf|sir))?$/.test(lower.trim().replace(/[.!]+$/, ''))) {
       let volumeLowered = false;
       if (this.context.setMusicVolume) {
         this.context.setMusicVolume({ kind: 'set', level: 20 });
@@ -2535,7 +2537,7 @@ export class JarvisVoiceAgent {
       if (!track) {
         return { handled: true, actionName: 'save_this_song', speechReply: 'Nothing playing right now, sir.', status: 'failure', verified: false };
       }
-      const playlist = saveThis[1] ? saveThis[1].trim() : 'Saved by Kevo';
+      const playlist = saveThis[1] ? saveThis[1].trim() : 'Saved by AnF';
       if (this.context.addTrackToPlaylist) {
         const result = await this.context.addTrackToPlaylist(track.title, playlist);
         if (result.ok) {
@@ -2642,7 +2644,7 @@ export class JarvisVoiceAgent {
 
     if ((lower.startsWith('play ') || lower.startsWith('stream ')) && !lower.includes('game') && !lower.includes('video')) {
       // "play some Rhumba for me" searches for Rhumba: the filler around the
-      // name is not part of it. A bare "play some" names nothing, so Kevo
+      // name is not part of it. A bare "play some" names nothing, so AnF
       // asks instead of searching for "some".
       const songQuery = text
         .replace(/^(play|stream)\s+/i, '')
@@ -2684,7 +2686,7 @@ export class JarvisVoiceAgent {
     }
 
     // "find my note about the meeting", "do I have a note on equalizer": the same vault search.
-    const noteQuery = /^(?:kevo[\s,]+)?(?:(?:can you |please )?find (?:my|the|a) notes? (?:about|on|for)|do i have (?:a|any) notes? (?:about|on)|is there a note (?:about|on)) (.+?)[.!?]*$/i.exec(text.trim())?.[1]?.trim();
+    const noteQuery = /^(?:anf[\s,]+)?(?:(?:can you |please )?find (?:my|the|a) notes? (?:about|on|for)|do i have (?:a|any) notes? (?:about|on)|is there a note (?:about|on)) (.+?)[.!?]*$/i.exec(text.trim())?.[1]?.trim();
     if (noteQuery && this.context.searchVault) {
       const summary = await this.context.searchVault(noteQuery);
       return { handled: true, actionName: 'search_vault', speechReply: summary };
@@ -2724,14 +2726,20 @@ export class JarvisVoiceAgent {
     const aheadSecs = seekSeconds(seekAhead);
     const backSecs = seekSeconds(seekBack);
     const seekStart = /^(?:start (?:this |the )?(?:song|track) over|restart (?:this |the )?(?:song|track)|start over)$/.test(seekSaid);
-    if (aheadSecs !== null || backSecs !== null || seekStart) {
+    const timestampSecs = parseTimestampCommand(seekSaid);
+    if (aheadSecs !== null || backSecs !== null || seekStart || timestampSecs !== null) {
       const track = this.context.getCurrentTrack ? this.context.getCurrentTrack() : { title: 'current' };
       if (!track) {
         return { handled: true, actionName: 'seek_track', speechReply: 'Nothing playing right now, sir.', status: 'failure', verified: false };
       }
       // The hub answers false when nothing is loaded or the jump would pass the end; say so, never claim it moved.
       const couldNot = { handled: true, actionName: 'seek_track', speechReply: "I couldn't move in this track: nothing is loaded, or that is past the end, sir.", status: 'failure' as const, verified: false };
-      if (seekStart) {
+      if (timestampSecs !== null) {
+        if (this.context.seekTo) {
+          if (this.context.seekTo(timestampSecs) === false) return couldNot;
+          return { handled: true, actionName: 'seek_track', speechReply: `Jumping to ${formatTimestamp(timestampSecs)}, sir.`, status: 'success', verified: true };
+        }
+      } else if (seekStart) {
         if (this.context.seekToStart) {
           if (this.context.seekToStart() === false) return couldNot;
           return { handled: true, actionName: 'seek_track', speechReply: 'Starting this song over, sir.', status: 'success', verified: true };
@@ -2821,7 +2829,7 @@ export class JarvisVoiceAgent {
     }
 
     // Lyrics by voice: "what are the lyrics", "lyrics to Bohemian Rhapsody by Queen".
-    // Only the opening lines are read aloud; when LRCLIB has nothing, Kevo says so.
+    // Only the opening lines are read aloud; when LRCLIB has nothing, AnF says so.
     const lyricsReq = parseLyricsRequest(lower);
     if (lyricsReq) {
       if (!this.context.onlineLookupsEnabled?.()) {
@@ -2900,11 +2908,11 @@ export class JarvisVoiceAgent {
     }
 
     // Clipboard read/write by voice: "copy X to the clipboard", "what's on the clipboard".
-    // Real navigator.clipboard via kevo-clipboard; no clipboard API or refused permission is said honestly.
+    // Real navigator.clipboard via anf-clipboard; no clipboard API or refused permission is said honestly.
     const clipboardReq = parseClipboardRequest(lower);
     if (clipboardReq) {
       if (clipboardReq.kind === 'write') {
-        if (kevoFastPathRepeated(clipboardReq.text)) {
+        if (anfFastPathRepeated(clipboardReq.text)) {
           return { handled: true, actionName: 'clipboard_copy', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
         }
         const res = await writeClipboard(clipboardReq.text);
@@ -2976,7 +2984,7 @@ export class JarvisVoiceAgent {
           const boundary = `Under what boundary conditions would this assertion fail?`;
           const check = `Self-explanation: In one sentence, state the direct consequence of ${topic}.`;
 
-          const socraticNote = `## Socratic Capture: ${topic}\n\n**Source Claim**:\n> ${claimText}\n\n**Critical Inquiry**:\n- ${inquiry}\n- **Boundary Test**: ${boundary}\n- **Recall Check**: ${check}\n\n*Captured via Kevo Voice Second Brain*`;
+          const socraticNote = `## Socratic Capture: ${topic}\n\n**Source Claim**:\n> ${claimText}\n\n**Critical Inquiry**:\n- ${inquiry}\n- **Boundary Test**: ${boundary}\n- **Recall Check**: ${check}\n\n*Captured via AnF Voice Second Brain*`;
 
           if (!this.context.dryRun) {
             await this.context.saveQuickNote!(socraticNote);
@@ -3013,21 +3021,20 @@ export class JarvisVoiceAgent {
       const noteContent = text
         .replace(/^(?:(?:take|make|write) a note|note that|note down|write this down)(?::|\s+that|\s+saying)?\s*/i, '')
         .trim();
-      if (noteContent && kevoFastPathRepeated(noteContent)) {
+      if (noteContent && anfFastPathRepeated(noteContent)) {
         return { handled: true, actionName: 'take_note', speechReply: REPEATED_FAST_PATH_REPLY, status: 'failure', verified: false, reason: 'REPEATED_TYPED_TEXT' };
       }
       if (noteContent && (this.context.saveQuickNote || this.context.dryRun)) {
         try {
-          if (!this.context.dryRun) {
-            await this.context.saveQuickNote!(noteContent);
-          }
+          if (this.context.dryRun) return { handled: true, actionName: 'take_note', speechReply: 'I would save that note; nothing was written in this test.', status: 'unverified', verified: false };
+          await this.context.saveQuickNote!(noteContent);
           return {
             handled: true,
             actionName: 'take_note',
-            speechReply: `Note captured: ${noteContent.slice(0, 40)}...`,
+            speechReply: 'Note save acknowledged; stored text has not been independently verified.',
             status: 'success',
-            verified: true,
-            verificationDetails: `Saved note (${noteContent.length} chars)`,
+            verified: false,
+            verificationDetails: 'Write acknowledged without a stored-text readback.',
           };
         } catch (err: any) {
           const errMsg = err?.message || String(err);
@@ -3079,7 +3086,7 @@ export class JarvisVoiceAgent {
             release.forEach(onPart);
           });
         };
-        // Kevo already said no to the command (or quotation/question) it heard here: the model must not act on it either.
+        // AnF already said no to the command (or quotation/question) it heard here: the model must not act on it either.
         const answerOnly =
           (REFUSED_COMMAND.test(lower) && !NOT_A_REFUSAL.test(lower)) ||
           isQuotedCommand(lower) ||
@@ -3119,7 +3126,7 @@ export class JarvisVoiceAgent {
         // Saved only once answered, so a question that was stopped never steers later answers.
         // A price turn is saved as placeholders only: history is the next
         // turn's prompt and the recap's source, and a price belongs in neither.
-        const recorded = kevoTurnForHistory(aiAction, text, aiAnswer);
+        const recorded = anfTurnForHistory(aiAction, text, aiAnswer);
         appendJarvisTurn('user', recorded.user);
         appendJarvisTurn('assistant', recorded.assistant);
         const objResult = typeof aiResult === 'object' && aiResult ? aiResult : null;
@@ -3156,7 +3163,7 @@ export class JarvisVoiceAgent {
  */
 export function normalizeCommandText(text: string): string {
   const straight = text.replace(/[\u2018\u2019\u02BC]/g, "'");
-  if (/^(?:(?:(?:hey|hi|hello|ok|okay|yo)\s+)?kevo[\s,:]+)?(?:(?:can|could|would|will)\s+you\s+)?(?:(?:please\s+)?(?:take|make|write)\s+a\s+note\b|note\s+(?:that|down)\b|write\s+this\s+down\b|(?:please\s+)?(?:remember|keep\s+in\s+mind)\b)/i.test(straight.trim())) return straight;
+  if (/^(?:(?:(?:hey|hi|hello|ok|okay|yo)\s+)?anf[\s,:]+)?(?:(?:can|could|would|will)\s+you\s+)?(?:(?:please\s+)?(?:take|make|write)\s+a\s+note\b|note\s+(?:that|down)\b|write\s+this\s+down\b|(?:please\s+)?(?:remember|keep\s+in\s+mind)\b)/i.test(straight.trim())) return straight;
   return straight.replace(/[\s,;:\u2026]+$/, '');
 }
 
@@ -3192,7 +3199,7 @@ const VOLUME_SET = new RegExp(`^(?:(?:set|put|turn|make|change) )?${VOLUME_THING
 /** "Can you please turn it up, please" is "turn it up": the polite words around a short request. */
 function withoutPoliteWords(said: string): string {
   return said
-    .replace(/^(?:(?:hey |ok(?:ay)? )?kevo[\s,]+)?(?:(?:can|could|would|will) you(?: please)?|please|i want you to|go ahead and)[\s,]+/, '')
+    .replace(/^(?:(?:hey |ok(?:ay)? )?anf[\s,]+)?(?:(?:can|could|would|will) you(?: please)?|please|i want you to|go ahead and)[\s,]+/, '')
     .replace(/[\s,]+(?:please|for me|thanks|thank you)$/, '')
     .trim();
 }
@@ -3429,7 +3436,7 @@ export function weekForecastPlace(text: string): string | undefined {
 
 /**
  * "will it rain tomorrow", "is it going to rain today", "chance of rain tomorrow in Nairobi": the day, or null.
- * "will it rain on Tuesday" and "will it rain on my wedding day" are not this: no day is named that Kevo can answer.
+ * "will it rain on Tuesday" and "will it rain on my wedding day" are not this: no day is named that AnF can answer.
  */
 export function parseRainRequest(lower: string): { day: 0 | 1 } | null {
   const said = withoutPoliteWords(lower.replace(/[\u2018\u2019]/g, "'").replace(/[.!?]+$/, '').trim());
@@ -3586,7 +3593,7 @@ export function solveArithmetic(text: string): string | null {
   return `That is ${Number(value.toFixed(4)).toLocaleString('en-US', { maximumFractionDigits: 4 })}.`;
 }
 
-/** True when what the microphone heard is (part of) what Kevo itself just said. */
+/** True when what the microphone heard is (part of) what AnF itself just said. */
 export function isEchoOf(heard: string, reply: string): boolean {
   const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const h = norm(heard);

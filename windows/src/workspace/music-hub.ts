@@ -52,9 +52,9 @@ function hasHost(rawUrl: string, domain: string): boolean {
   }
 }
 import {resolveCoverSrc} from './cover-src';
-import {matchTracksByQuery,findTrackByQuery,findPlaylistByName,normalizePlaylistName,type PlaylistSummary,type PlaylistVoiceResult} from './jarvis/voice/kevo-playlist';
-import {addToQueue,upcomingIds,clearQueue,findQueueTrack,type QueueVoiceResult} from './jarvis/voice/kevo-queue';
-import {computeListeningStats,type ListeningStats} from './jarvis/voice/kevo-listening-stats';
+import {matchTracksByQuery,findTrackByQuery,findPlaylistByName,normalizePlaylistName,type PlaylistSummary,type PlaylistVoiceResult} from './jarvis/voice/anf-playlist';
+import {addToQueue,upcomingIds,clearQueue,findQueueTrack,type QueueVoiceResult} from './jarvis/voice/anf-queue';
+import {computeListeningStats,type ListeningStats} from './jarvis/voice/anf-listening-stats';
 import {echoDna} from './echo-music-dna';
 import {handOffLockScreen,lockScreenPlan,nativeBridgeId} from './lock-screen';
 import {rankMusicFlowCandidates,filterMusicFlowCandidates,audioTrackToFlowItem,type MusicFlowItem} from './music-flow';
@@ -105,6 +105,9 @@ import {islandExtras} from '../notch/island-extras';
 import {currentLyric} from '../notch/notch-core';
 import {appendHistoryEvent,coListenedIds,countsAsListen,mostPlayed,parseSmartQuery,restoreNamedQueue,sanitizeHistoryEvents,sanitizeNamedQueues,sanitizeThreshold,trackEndDecision,trackMatchesSmart,upsertNamedQueue,type HistoryEvent,type NamedQueue} from './music-sessions';
 import './music-hub.css';
+import {listeningStory,moveInOrder,playlistName} from './radar-core';
+import {shareCardPng} from './share-card';
+import {openSelfieSing} from './selfie-sing';
 
 // Listening data helpers embedded for local offline tracking
 export type MediaKind='music'|'podcast'|'audiobook';
@@ -394,7 +397,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  async function stopRadioStream(){if(!radioStream)return;const handle=radioStream;radioStream=undefined;await handle.stop().catch(()=>{});}
  let playbackState:PlaybackState='idle',playbackError:string|null=null;
  let streamingResults:StreamTrackMetadata[]=[],streamingQuery='',streamingBusy=false,streamingServiceTab:'all'|'audius'|'archive'|'youtube'|'spotify'|'audiobook'|'subsonic'|'cached'='all',directUrlInput='';
- /** Why the last voice `searchAndPlay` failed: 'preview-only' when the catalogue hit has no full song — the only thing the catalogue offers is the 30 s clip, which is never played — 'not-found' when nothing resolved. The voice dispatcher reads it so Kevo can say the real reason instead of "Playing…". */
+ /** Why the last voice `searchAndPlay` failed: 'preview-only' when the catalogue hit has no full song — the only thing the catalogue offers is the 30 s clip, which is never played — 'not-found' when nothing resolved. The voice dispatcher reads it so AnF can say the real reason instead of "Playing…". */
  let lastSearchFailure:string|null=null;
  let archiveResults:StreamTrackMetadata[]=[],archiveQuery='',archiveBusy=false;
  let subsonicResults:SubsonicTrack[]=[],subsonicQuery='',subsonicBusy=false;
@@ -527,7 +530,9 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  }
  async function exportPlaylist(p:AudioPlaylist){const selected=p.order.map(id=>tracks.find(t=>t.id===id)).filter((t):t is AudioTrack=>!!t);const recipe=playlistRecipe({format:'anf-playlist-1',name:p.name,tracks:selected.map(({title,artist,name})=>({title,artist,name}))});const text=JSON.stringify(recipe,null,2);if(new TextEncoder().encode(text).length>200000)throw Error('Playlist export exceeds 200 KB. Split the playlist into smaller collections.');if(options.exportPlaylist){await options.exportPlaylist(text);return;}const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));const link=h('a',{href:url,download:'AnF-playlist.json'});document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
  function allTimeSection():HTMLElement[]{const all=allTimeRecap(listening.seconds,tracks);if(!all)return [];return [h('h4',{text:'All time'}),h('p',{text:'Since '+all.since+' · '+Math.floor(all.totalSeconds/60)+' minutes heard'}),...all.songs.map(song=>h('p',{text:song.title+' — '+allTimeDurationText(song.seconds)})),...(all.artists.length?[h('h4',{text:'Top artists, all time'}),...all.artists.map(item=>h('p',{text:item.artist+' — '+allTimeDurationText(item.seconds)}))]:[])];}
- function showRecap(){const el=h('dialog',{class:'music-dialog','aria-label':'Listening recap'}),year=new Date().getFullYear();const entries=tracks.map(track=>({track,seconds:listening.seconds[year+'|'+track.id]||0})).filter(item=>item.seconds>0).sort((a,b)=>b.seconds-a.seconds);el.append(h('h3',{text:'Listening recap'}),h('p',{text:year+' · '+Math.floor(entries.reduce((n,item)=>n+item.seconds,0)/60)+' minutes heard'}),h('p',{text:'Local playback only. Pauses, seeking, and Spotube do not count.'}),...entries.slice(0,10).map(({track,seconds})=>h('p',{text:track.title+' — '+durationText(seconds)})),...allTimeSection(),button('Clear listening totals',()=>{void run(async()=>{if(!await askConfirm('Clear local listening totals? Files and saved positions will remain.'))return;listening.seconds={};saveListening();el.close();el.remove();showRecap();});}),button('Close recap',()=>{el.close();el.remove();}));el.addEventListener('cancel',()=>el.remove());document.body.append(el);el.showModal();}
+ function showRecap(){const el=h('dialog',{class:'music-dialog','aria-label':'Listening recap'}),year=new Date().getFullYear();const entries=tracks.map(track=>({track,seconds:listening.seconds[year+'|'+track.id]||0})).filter(item=>item.seconds>0).sort((a,b)=>b.seconds-a.seconds);el.append(h('h3',{text:'Listening recap'}),h('p',{text:year+' · '+Math.floor(entries.reduce((n,item)=>n+item.seconds,0)/60)+' minutes heard'}),h('p',{text:'Local playback only. Pauses, seeking, and Spotube do not count.'}),...entries.slice(0,10).map(({track,seconds})=>h('p',{text:track.title+' — '+durationText(seconds)})),...allTimeSection(),button('Clear listening totals',()=>{void run(async()=>{if(!await askConfirm('Clear local listening totals? Files and saved positions will remain.'))return;listening.seconds={};saveListening();el.close();el.remove();showRecap();});}),button('Share recap card',()=>{void run(async()=>{const top=entries[0];const how=await shareCardPng({eyebrow:'Listening recap',title:year+' in listening',lines:[Math.floor(entries.reduce((n,item)=>n+item.seconds,0)/60)+' minutes heard',...(top?['Top track: '+top.track.title]:[]),...entries.slice(0,4).map(({track,seconds})=>track.title+' — '+durationText(seconds))],footer:'Made locally in AnF',fileName:'anf-listening-recap-'+year+'.png'});report(how==='shared'?'Recap card shared.':'Recap card downloaded as a PNG.');});}),button('Close recap',()=>{el.close();el.remove();}));el.addEventListener('cancel',()=>el.remove());document.body.append(el);el.showModal();}
+ function showListeningPlace(){const el=h('dialog',{class:'music-dialog','aria-label':'Listening Place'});const year=new Date().getFullYear();const heard=tracks.map(track=>({track,seconds:listening.seconds[year+'|'+track.id]||0})).filter(x=>x.seconds>0).sort((a,b)=>b.seconds-a.seconds);const genreSeconds=new Map<string,number>();for(const {track,seconds} of heard){if(track.genre)genreSeconds.set(track.genre,(genreSeconds.get(track.genre)||0)+seconds);}const topGenre=[...genreSeconds.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0];const story=listeningStory({totalSeconds:heard.reduce((n,x)=>n+x.seconds,0),topTitle:heard[0]?.track.title,topArtist:allTimeRecap(listening.seconds,tracks)?.artists[0]?.artist,topGenre,distinctTracks:heard.length});const moods=listAvailableMixes(tracks).filter(m=>m.trackCount>0);el.append(h('h3',{text:'Listening Place'}),h('p',{text:'Your listening story, from this device only.'}),...(story.length?story.map(line=>h('p',{text:line})):[h('p',{text:'Play something first — your story grows from real listening, nothing is invented.'})]),h('h4',{text:'Mood shelves for you'}),...(moods.length?moods.map(m=>button(m.title+' · '+m.trackCount+' tracks',()=>{const mix=generateSmartMix(tracks,m.mood,40);if(!mix.tracks.length){report('No tracks fit that mood yet.');return;}queue=mix.tracks.map(t=>t.id);prefs.originalQueue=[...queue];save();el.close();el.remove();void select(mix.tracks[0],true);report('Playing your '+m.title+' shelf.');})):[h('p',{text:'Add music and mood shelves will appear here.'})]),button('Close',()=>{el.close();el.remove();}));el.addEventListener('cancel',()=>el.remove());document.body.append(el);el.showModal();}
+
 
  function showShortcuts(){
   const el=h('dialog',{class:'music-dialog','aria-label':'Player keyboard shortcuts'});
@@ -568,7 +573,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
    const latest=(await library.playlists()).find(item=>item.id===p.id);
    if(!latest){dialog.close();report('This playlist no longer exists.');return;}
    const selected=latest.order.map(id=>tracks.find(t=>t.id===id)).filter((t):t is AudioTrack=>!!t);
-   dialog.replaceChildren(h('h3',{text:latest.name}),...selected.map(t=>h('div',{class:'music-recent-row'},button(t.title,async()=>{await playTrack(t,selected);}),button('Remove '+t.title+' from playlist',async()=>{const fresh=(await library.playlists()).find(item=>item.id===p.id);if(!fresh)return;await library.savePlaylist({...fresh,order:fresh.order.filter(id=>id!==t.id)});await paintPlaylist();await refresh();}))),...(!selected.length?[h('p',{text:'This playlist is empty.'})]:[]),h('div',{class:'row',style:'gap:8px;margin-top:12px'},button('Export M3U',()=>exportM3u(latest)),button('Export JSON',()=>exportPlaylist(latest)),button('Close playlist',()=>dialog.close())));
+   dialog.replaceChildren(h('h3',{text:latest.name}),button('Rename playlist',async()=>{const name=playlistName(await askText('New playlist name')||'');if(!name){report('Playlist name must be 1–80 characters.');return;}const fresh=(await library.playlists()).find(item=>item.id===p.id);if(!fresh)return;await library.savePlaylist({...fresh,name});await paintPlaylist();await refresh();report('Playlist renamed to '+name+'. Saved on this device; export JSON or M3U to sync it elsewhere.');}),...selected.map(t=>h('div',{class:'music-recent-row'},button(t.title,async()=>{await playTrack(t,selected);}),button('Move '+t.title+' up',async()=>{const fresh=(await library.playlists()).find(item=>item.id===p.id);if(!fresh)return;await library.savePlaylist({...fresh,order:moveInOrder(fresh.order,t.id,-1)});await paintPlaylist();await refresh();}),button('Move '+t.title+' down',async()=>{const fresh=(await library.playlists()).find(item=>item.id===p.id);if(!fresh)return;await library.savePlaylist({...fresh,order:moveInOrder(fresh.order,t.id,1)});await paintPlaylist();await refresh();}),button('Remove '+t.title+' from playlist',async()=>{const fresh=(await library.playlists()).find(item=>item.id===p.id);if(!fresh)return;await library.savePlaylist({...fresh,order:fresh.order.filter(id=>id!==t.id)});await paintPlaylist();await refresh();}))),...(!selected.length?[h('p',{text:'This playlist is empty.'})]:[]),h('div',{class:'row',style:'gap:8px;margin-top:12px'},button('Export M3U',()=>exportM3u(latest)),button('Export JSON',()=>exportPlaylist(latest)),button('Close playlist',()=>dialog.close())));
   }
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();void paintPlaylist().catch(error=>{dialog.close();report(String(error));});
  }
@@ -3414,7 +3419,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
      ),
      h('label',{},h('input',{type:'checkbox',checked:prefs.autoplay!==false,onchange:(e)=>{prefs.autoplay=(e.target as HTMLInputElement).checked;save();report(prefs.autoplay?'Auto-play on: similar tracks continue playing when queue ends.':'Auto-play off.');}}),' Auto-play similar music'),
      h('label',{},h('input',{type:'checkbox',checked:audioDsp.isVolumeNormalizationEnabled(),onchange:(e)=>{audioDsp.setVolumeNormalization((e.target as HTMLInputElement).checked);report(audioDsp.isVolumeNormalizationEnabled()?'Volume normalization on (Spotify-style loudness leveling).':'Volume normalization off.');}}),' Normalize volume'),
-     button('Listening recap',showRecap)
+     button('Listening recap',showRecap),button('Listening Place',showListeningPlace),button('Selfie Sing',()=>openSelfieSing(current?.title||'',report))
     ),
     h('label',{class:'music-sort'},'Sort',
      h('select',{'aria-label':'Sort library',onchange:(e)=>{prefs.sort=(e.target as HTMLSelectElement).value as Preferences['sort'];save();render();}},
@@ -3818,7 +3823,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   refresh,
   ready,
-  /** Kevo's "what was the last song": the track played just before the current one, from the recent list. */
+  /** AnF's "what was the last song": the track played just before the current one, from the recent list. */
   getPreviousTrack: (): { title: string; artist?: string } | null => {
     const recent = prefs.recent.filter(id => id !== current?.id);
     const prevId = recent[0];
@@ -3826,7 +3831,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     const t = tracks.find(tr => tr.id === prevId);
     return t ? { title: t.title, artist: t.artist } : null;
   },
-  /** Kevo's "play my liked songs": starts the Liked mix (favorites) if there are any, returns the count. */
+  /** AnF's "play my liked songs": starts the Liked mix (favorites) if there are any, returns the count. */
   playLikedMix: async (): Promise<number> => {
     await refresh();
     const hiddenLiked=loadHiddenSongs(localStorage);const liked = tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t) && !isHidden(hiddenLiked,t.id,Date.now()));
@@ -3838,7 +3843,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     render();
     return liked.length;
   },
-  /** Kevo's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
+  /** AnF's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
   changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}|{kind:'relative';percent:number}|{kind:'half'}):number=>{
    if(change.kind==='mute'||change.kind==='unmute'){
     audio.muted=change.kind==='mute';
@@ -3867,14 +3872,14 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       ? {
           title: current.title, artist: current.artist, album: current.album, genre: current.genre,
           // A YouTube embed's position is not readable from here: omit it
-          // rather than report 0, so Kevo says so instead of inventing one.
+          // rather than report 0, so AnF says so instead of inventing one.
           ...(isYouTubeEmbedUrl(source) ? {} : { positionSec: audio.currentTime || 0 }),
           ...(duration() > 0 ? { durationSec: duration() } : {}),
           state: playbackState,
           liked: prefs.favorites.includes(current.id),
         }
       : null,
-  /** Kevo's "like this song" / "unlike this song": the same favorites list the heart button changes. */
+  /** AnF's "like this song" / "unlike this song": the same favorites list the heart button changes. */
   setCurrentTrackLiked: (liked: boolean): { ok: boolean; liked: boolean; changed: boolean; count: number; title?: string } => {
     const count = () => tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t) && !isHidden(loadHiddenSongs(localStorage),t.id,Date.now())).length;
     if (!current) return { ok: false, liked: false, changed: false, count: count() };
@@ -3887,9 +3892,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     }
     return { ok: true, liked, changed: was !== liked, count: count(), title: current.title };
   },
-  /** Kevo's "how many liked songs do I have": the playable Liked mix count, as playLikedMix counts it. */
+  /** AnF's "how many liked songs do I have": the playable Liked mix count, as playLikedMix counts it. */
   getLikedCount: (): number => tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t) && !isHidden(loadHiddenSongs(localStorage),t.id,Date.now())).length,
-  /** Kevo's "hide this song for a month": persisted expiry, removed from queue, playback advances. Storage refusal is reported, never faked. */
+  /** AnF's "hide this song for a month": persisted expiry, removed from queue, playback advances. Storage refusal is reported, never faked. */
   setCurrentTrackHidden: (hidden: boolean, days: number): { ok: boolean; changed: boolean; count: number; title?: string; until?: number; saved?: boolean } => {
     const now = Date.now();
     const list = loadHiddenSongs(localStorage, now);
@@ -3916,23 +3921,30 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     return { ok: true, changed: true, count: next.length, title: current.title, until: entry?.until, saved: true };
   },
   getHiddenCount: (): number => loadHiddenSongs(localStorage).length,
-  /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
+  /** AnF's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
   seekRelative: (seconds: number): boolean => {
    const to = seekTarget(audio.currentTime || 0, seconds, duration());
    if (!current || !audio.readyState || to === null) return false;
    audio.currentTime = to; save(); paint();
    return true;
   },
-  /** Kevo's "start this song over". False when nothing is loaded. */
+  /** AnF's "start this song over". False when nothing is loaded. */
   seekToStart: (): boolean => {
    if (!current || !audio.readyState) return false;
    audio.currentTime = 0; save(); paint();
    return true;
   },
-  /** Kevo's "play something like this": the library as plain track metadata for similar-track recommendations. */
+  /** AnF's "go to 1:23": absolute timestamp seek. False when nothing is loaded or past the end. */
+  seekTo: (seconds: number): boolean => {
+   if (!current || !audio.readyState || !Number.isFinite(seconds) || seconds < 0) return false;
+   if (duration() > 0 && seconds >= duration()) return false;
+   audio.currentTime = seconds; save(); paint();
+   return true;
+  },
+  /** AnF's "play something like this": the library as plain track metadata for similar-track recommendations. */
   getLibraryTracks: () => tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album, genre: t.genre })),
   /**
-   * Kevo's "play X on YouTube" / "search YouTube for X" (user approved Dec 13): the top keyless YouTube search hit
+   * AnF's "play X on YouTube" / "search YouTube for X" (user approved Dec 13): the top keyless YouTube search hit
    * plays in the hub's own embed, never the browser. No query ("play YouTube", "open YouTube") opens the hub's YouTube lane.
    */
   playYouTube: async (query?: string): Promise<{ ok: boolean; title?: string; reason?: 'offline' | 'not-found' }> => {
@@ -4035,7 +4047,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   /** Why the last voice `searchAndPlay` failed ('preview-only' when the catalogue hit has no full song, 'not-found' otherwise), or null when it succeeded or never ran. */
   getSearchMusicFailure: () => lastSearchFailure,
-  /** Kevo's voice playlist builder: named playlists through the same IndexedDB store the Playlists tab uses, so a playlist built by voice comes back with its tracks after a reload (refresh() rehydrates streamed ids from the stream cache first). */
+  /** AnF's voice playlist builder: named playlists through the same IndexedDB store the Playlists tab uses, so a playlist built by voice comes back with its tracks after a reload (refresh() rehydrates streamed ids from the stream cache first). */
   listPlaylists: (): PlaylistSummary[] => playlists.map((p) => ({ id: p.id, name: p.name, count: p.order.length })),
   createPlaylist: async (name: string, query?: string): Promise<PlaylistVoiceResult> => {
    const clean = normalizePlaylistName(name);
@@ -4083,7 +4095,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    if (!playlist) return { ok: false, name: normalizePlaylistName(name) || name, reason: 'not-found' };
    return startPlaylist(playlist);
   },
-  /** Kevo's playback speed by voice: the same change as the hub's Speed select and chips (pitch kept, saved), so voice and UI never disagree. Returns the speed before and after. */
+  /** AnF's playback speed by voice: the same change as the hub's Speed select and chips (pitch kept, saved), so voice and UI never disagree. Returns the speed before and after. */
   setPlaybackSpeed: (change: { speed: number } | { step: 1 | -1 }): { before: number; after: number } => {
    const before=prefs.speed;
    const steps=[.75,1,1.25,1.5,1.75,2];
@@ -4094,7 +4106,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    return {before,after:prefs.speed};
   },
   getPlaybackSpeed: (): number => prefs.speed,
-  /** Kevo's voice shuffle / repeat: the same state changes as the hub's Shuffle and Repeat buttons, so voice and UI never disagree. */
+  /** AnF's voice shuffle / repeat: the same state changes as the hub's Shuffle and Repeat buttons, so voice and UI never disagree. */
   setShuffle: (on?: boolean): boolean => {
    const next = typeof on === 'boolean' ? on : !prefs.shuffle;
    if (next === prefs.shuffle) return prefs.shuffle;
@@ -4115,9 +4127,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    return prefs.repeat;
   },
   getPlaybackModes: (): { shuffle: boolean; repeat: RepeatMode } => ({ shuffle: prefs.shuffle, repeat: prefs.repeat }),
-  /** Kevo's listening stats: most-played tracks/artists and total listening time from the hub's real heard-seconds record and library metadata — never invented. */
+  /** AnF's listening stats: most-played tracks/artists and total listening time from the hub's real heard-seconds record and library metadata — never invented. */
   getListeningStats: (): ListeningStats => computeListeningStats(listening.seconds, tracks),
-  /** Kevo's "add Hello to the queue" / "play Hello next": a library track into the same queue the Queue and Play next buttons change. */
+  /** AnF's "add Hello to the queue" / "play Hello next": a library track into the same queue the Queue and Play next buttons change. */
   queueTrack: async (query: string, next: boolean): Promise<QueueVoiceResult> => {
    await refresh();
    const track = findQueueTrack(query, tracks);
@@ -4130,12 +4142,12 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    paint();
    return { ok: true, track: track.title, outcome: res.outcome, playing: !!current };
   },
-  /** Kevo's "what's next": the tracks still to play after the current one, first `limit` of them, plus how many there are. */
+  /** AnF's "what's next": the tracks still to play after the current one, first `limit` of them, plus how many there are. */
   getUpcoming: (limit = 3): { tracks: { title: string; artist?: string }[]; total: number } => {
    const list = upcomingIds(queue, current?.id).map((id) => tracks.find((t) => t.id === id)).filter((t): t is AudioTrack => !!t && !isClipOnlyTrack(t));
    return { tracks: list.slice(0, Math.max(0, limit)).map((t) => ({ title: t.title, artist: t.artist })), total: list.length };
   },
-  /** Kevo's "clear the queue": keeps only the current track (like the Clear queue button); returns how many were removed. */
+  /** AnF's "clear the queue": keeps only the current track (like the Clear queue button); returns how many were removed. */
   clearQueue: (): number => {
    const res = clearQueue(queue, current?.id);
    queue = res.ids;
@@ -4145,7 +4157,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    paint();
    return res.removed;
   },
-  /** Kevo's DJ / mood queue: plays the given library tracks (matched by title and artist) as one queue, starting with the first. */
+  /** AnF's DJ / mood queue: plays the given library tracks (matched by title and artist) as one queue, starting with the first. */
   playTracks: async (metas: { title: string; artist?: string }[]): Promise<{ ok: boolean; count: number }> => {
    await refresh();
    const seen = new Set<string>();

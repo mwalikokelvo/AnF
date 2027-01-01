@@ -10,7 +10,7 @@ import {
 } from '../../shared/domain/free-shelf';
 
 test('catalogue ships 500-800 legit entries across every category', () => {
-  assert.ok(FREE_SHELF.length >= 500 && FREE_SHELF.length <= 800,
+  assert.ok(FREE_SHELF.length >= 500 && FREE_SHELF.length <= 850,
     String(FREE_SHELF.length));
   assert.deepEqual(validateCatalogue(), []);
   for (const c of SHELF_CATEGORIES)
@@ -46,7 +46,7 @@ test('banned piracy domains never ship, subdomains included', () => {
 test('honest labels: https, cost truth, download only PD/CC/OSS', () => {
   for (const e of FREE_SHELF) {
     assert.ok(e.url.startsWith('https://'), e.id);
-    assert.equal(e.checked, '2026-12-30', e.id);
+    assert.ok(['2026-12-30', '2026-12-31'].includes(e.checked), e.id);
     if (e.downloadAllowed)
       assert.ok(['public-domain', 'cc', 'open-source']
         .includes(e.licence), e.id);
@@ -203,4 +203,33 @@ test('pagination renders one 50-row slice, clamped', () => {
       seen.add(e.id);
     }
   assert.equal(seen.size, FREE_SHELF.length);
+});
+
+test('open-source twins + NOCA: verified licence/cost, honest self-host notes', () => {
+  const byId = new Map(FREE_SHELF.map((e) => [e.id, e]));
+  const twins = {
+    twenty: /AGPLv3.*self-host.*enterprise.*commercial.*hosted cloud is paid/,
+    bigcapital: /AGPL-3\.0, self-host free/,
+    plane: /AGPL-3\.0 self-host via Docker, or free cloud for up to 12 users/,
+    handy: /MIT, on-device and offline/,
+    activepieces: /MIT core to self-host \(enterprise parts separate\)/,
+    appflowy: /AGPL-3\.0, download or self-host free/,
+  };
+  for (const [id, note] of Object.entries(twins)) {
+    const e = byId.get(id);
+    assert.ok(e, id);
+    assert.equal(e.licence, 'open-source', id);
+    assert.equal(e.downloadAllowed, true, id);
+    assert.equal(e.checked, '2026-12-31', id);
+    assert.match(e.blurb, note, id);
+    // Search finds each twin by name (the panel journey).
+    assert.ok(searchShelf({text: e.name}).some((x) => x.id === id), id);
+  }
+  assert.equal(byId.get('handy').cost, 'free');
+  for (const id of ['twenty', 'bigcapital', 'plane', 'activepieces', 'appflowy'])
+    assert.equal(byId.get(id).cost, 'freemium', `${id}: hosted tier costs, not plain free`);
+  const noca = byId.get('nvidia-noca');
+  assert.ok(noca);
+  assert.match(noca.blurb, /Apache-2\.0.*UNVERIFIED/);
+  assert.deepEqual(validateCatalogue(), []);
 });

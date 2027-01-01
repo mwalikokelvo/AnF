@@ -4,6 +4,7 @@ import {draftTasks,dayName,tasksToIcs} from './dashboard-data';
 import {buildBragDocument} from './brag-document';
 import {createReviewPanel} from './review-panel';
 import {createWikiPreviewPanel} from './wiki-preview-panel';
+import {createCommitmentPanel} from './commitment-panel';
 import {createWritingIntegrityPanel} from './writing-integrity-panel';
 import {createAiConsentPanel} from './ai-consent-panel';
 import {createResearchLoopPanel} from './research-loop-panel';
@@ -15,6 +16,7 @@ import {createLegalWatchPanel} from './legal-watch-panel';
 import {createEverydayToolsPanel} from './everyday-tools-panel';
 import {createStrandedToolsPanel} from './stranded-tools-panel';
 import {createStudySprintPanel} from './study-sprint-panel';
+import {createStudyOpeningPanel} from './study-opening-panel';
 import {createJarvisHomePanel} from './jarvis-home-panel';
 import {createKitchenPanel} from './kitchen-panel';
 import {createLiveLoopPanel} from './live-loop-panel';
@@ -35,6 +37,7 @@ import {createSelfHostPanel} from './self-host-panel';
 import {createSevenLayersPanel} from './seven-layers-panel';
 import {createStackDeskPanel} from './stack-desk-panel';
 import {createMoneyDeskPanel} from './money-desk-panel';
+import {createOutreachDeskPanel} from './outreach-desk-panel';
 import {createOneMinuteResetPanel} from './one-minute-reset-panel';
 import {createWritingDeskPanel} from './writing-desk-panel';
 import {createMigrationZeroBillPanel} from './migration-zero-bill-panel';
@@ -65,6 +68,8 @@ import {AppFlowyManager, createAppFlowyBoard} from './appflowy-workspace';
 import {CalDeskManager, createCalDeskPanel} from './cal-desk';
 import {createSemesterDeskPanel} from './semester-desk';
 import './dashboard.css';
+import {deskGroup} from './declutter';
+export {foldGuidance} from './declutter';
 
 type Source=import('./reader-data').ReadingSource;
 type Draft={id:string;name:string;draft:string;sources:Source[]};
@@ -715,7 +720,6 @@ export function createDashboard(a:Adapter){
   });
   let nudgeStorage:Storage|null=null;try{nudgeStorage=localStorage;}catch{}
   const captureCard=createCaptureBoundary({scratch,state,storage:nudgeStorage,allowed:a.allowed,capture:a.capture,list:a.list,open:a.open,notify:a.notify,dayName,refresh});
-  const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),tasks,kanban);
   // Real local notes for the watch desk / piles: the user's own drafts,
   // attached sources and daily-log history, exactly as stored here.
   const loadLocalNotes=async()=>{
@@ -732,6 +736,11 @@ export function createDashboard(a:Adapter){
     // Attached source names are counted by panels; source text is not passed.
     return {notes,totalNotes:Math.max(entries.length,notes.length)};
   };
+  const taskDrawer=h('details',{class:'dashboard-task-drawer'},h('summary',{text:'Tasks across your drafts'}),taskCount,h('div',{class:'row'},button('Refresh tasks',()=>void refresh()),toggleView,exportIcs,exportBrag),createCommitmentPanel(a),tasks,kanban);
+  // Primary journey first: heading, resume, focus/vault, capture, habits
+  // and the (already collapsed) task drawer. Every secondary desk panel
+  // stays mounted and functioning inside a labelled deskGroup below —
+  // nothing is removed, it is one tap away instead of a full-length wall.
   const root=h('div',{class:'dashboard'},
     h('div',{class:'dashboard-heading'},
       h('p',{class:'eyebrow',text:'YOUR DAY, YOUR SPACE'}),
@@ -743,61 +752,67 @@ export function createDashboard(a:Adapter){
     captureCard,
     h('h3',{text:'Daily habits · last seven days'}),
     habits,
-    createReviewPanel((md)=>a.capture(md),a.notify),
-    createWritingIntegrityPanel((md)=>a.capture(md),a.notify),
-    createAiConsentPanel((md)=>a.capture(md),a.notify),
-    createResearchLoopPanel((md)=>a.capture(md),a.notify),
-    createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
-    createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
-    createStudySprintPanel((md)=>a.capture(md),a.notify),
-    createJustInCasePanel(),
-    createLegalWatchPanel(),
-    createEverydayToolsPanel(),
-    createStrandedToolsPanel(),
-    createJarvisHomePanel(),
-    createKitchenPanel((md)=>a.capture(md),a.notify),
-    createLiveLoopPanel((md)=>a.capture(md),a.notify),
-    createSelfImprovePanel(a.notify),
-    createConnectorGatewayPanel(),
-    createAgentThreatPanel(),
-    createSessionReceiptPanel(),
-    createScreenContextPanel(),
-    createComputerUsePanel((md)=>a.capture(md),a.notify),
-    createOfflineReadinessPanel(),
-    createOfferConnectorPanel((md)=>a.capture(md),a.notify),
-    createDebloatDeskPanel((md)=>a.capture(md),a.notify),
-    createVoiceStudioPanel(),
-    createDriveSharingPanel(),
-    createTrackerHardeningPanel((md)=>a.capture(md),a.notify),
-    createDesignReviewPanel((md)=>a.capture(md),a.notify),
-    createSelfHostPanel((md)=>a.capture(md),a.notify),
-    createSevenLayersPanel(),
-    createStackDeskPanel(),
-    createMoneyDeskPanel(),
-    createOneMinuteResetPanel(),
-    createWritingDeskPanel(),
-    createMigrationZeroBillPanel(),
-    createFreeLearningPanel(),
-    createFreeShelfPanel(),
-    createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
-    createMeshPresencePanel((md)=>a.capture(md),a.notify),
-    createPileTriagePanel((md)=>a.capture(md),a.notify),
-    createWatchDeskPanel((md)=>a.capture(md),a.notify),
-    createPhoneBrainPanel(),
-    createFleetHealthPanel((md)=>a.capture(md),a.notify),
-    createControlRoomPanel((md)=>a.capture(md),a.notify),
-    createWindowsQuietPanel((md)=>a.capture(md),a.notify),
-    createGatekeptShelfPanel(),
-    createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
-    createBackgroundAgentPanel(a.notify),
-    createModel3dPanel(),
-    createGameArenaPanel((md)=>a.capture(md),a.notify),
-    createWorkflowStudioPanel(),
-    createDriftGatesPanel(a.notify),
-    createPavedPathsPanel(a.notify),
-    createProcessFolderPanel(a.notify),
-    createFreshProbePanel(a.notify),
-    taskDrawer
+    taskDrawer,
+    deskGroup('Study & review','Review, research and study desks. Open one when you want it; your day stays on top.',
+      createReviewPanel((md)=>a.capture(md),a.notify),
+      createWritingIntegrityPanel((md)=>a.capture(md),a.notify),
+      createResearchLoopPanel((md)=>a.capture(md),a.notify),
+      createStudyOpeningPanel((md)=>a.capture(md),a.notify),
+      createStudySprintPanel((md)=>a.capture(md),a.notify),
+      createWritingDeskPanel(),
+      createFreeLearningPanel()),
+    deskGroup('Day & tools','Piles, watch desk, kitchen and everyday tools, folded away until needed.',
+      createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
+      createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
+      createJustInCasePanel(),
+      createEverydayToolsPanel(),
+      createStrandedToolsPanel(),
+      createKitchenPanel((md)=>a.capture(md),a.notify),
+      createOneMinuteResetPanel(),
+      createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
+      createBackgroundAgentPanel(a.notify),
+      createProcessFolderPanel(a.notify),
+      createPavedPathsPanel(a.notify),
+      createFreshProbePanel(a.notify),
+      createGameArenaPanel((md)=>a.capture(md),a.notify),
+      createModel3dPanel(),
+      createPileTriagePanel((md)=>a.capture(md),a.notify),
+      createWatchDeskPanel((md)=>a.capture(md),a.notify)),
+    deskGroup('Safety & privacy','Consent, legal watch, threat, receipt and privacy panels — present, not in the way.',
+      createAiConsentPanel((md)=>a.capture(md),a.notify),
+      createLegalWatchPanel(),
+      createAgentThreatPanel(),
+      createSessionReceiptPanel(),
+      createScreenContextPanel(),
+      createComputerUsePanel((md)=>a.capture(md),a.notify),
+      createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
+      createTrackerHardeningPanel((md)=>a.capture(md),a.notify),
+      createDriveSharingPanel(),
+      createGatekeptShelfPanel()),
+    deskGroup('Desks & system','Home, fleet, control room and the remaining desks and system panels.',
+      createJarvisHomePanel(),
+      createLiveLoopPanel((md)=>a.capture(md),a.notify),
+      createSelfImprovePanel(a.notify),
+      createConnectorGatewayPanel(),
+      createOfflineReadinessPanel(),
+      createOfferConnectorPanel((md)=>a.capture(md),a.notify),
+      createDebloatDeskPanel((md)=>a.capture(md),a.notify),
+      createVoiceStudioPanel(),
+      createDesignReviewPanel((md)=>a.capture(md),a.notify),
+      createSelfHostPanel((md)=>a.capture(md),a.notify),
+      createSevenLayersPanel(),
+      createStackDeskPanel(),
+      createMoneyDeskPanel(),
+      createOutreachDeskPanel(),
+      createMigrationZeroBillPanel(),
+      createFreeShelfPanel(),
+      createMeshPresencePanel((md)=>a.capture(md),a.notify),
+      createPhoneBrainPanel(),
+      createFleetHealthPanel((md)=>a.capture(md),a.notify),
+      createControlRoomPanel((md)=>a.capture(md),a.notify),
+      createWindowsQuietPanel((md)=>a.capture(md),a.notify),
+      createWorkflowStudioPanel(),
+      createDriftGatesPanel(a.notify))
   );
 
   async function refresh(){const request=++epoch;const current=a.current(),source=current.sources[0];jump.replaceChildren(h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'READING'}),h('h3',{text:source?.name||'No document open'}),source?h('progress',{max:Math.max(1,source.text.length),value:source.reading?.offset||0,'aria-label':'Saved reading progress'}):h('p',{text:'Add a document in Documents.'}),...(source?[button('Resume reading',()=>a.read(source))]:[])),h('article',{class:'resume-card'},h('span',{class:'eyebrow',text:'WRITING'}),h('h3',{text:current.name}),h('p',{class:'draft-snippet',text:current.draft.slice(0,180).replace(/^#{1,6} /gm,'').replace(/\*\*/g,'')||'Empty draft'}),button('Continue writing',a.write)));
@@ -832,4 +847,3 @@ export function createDashboard(a:Adapter){
   return{root,refresh};
 }
 
-export function foldGuidance(root:HTMLElement){for(const panel of Array.from(root.querySelectorAll<HTMLElement>('.workspace-panel,.panel'))){if(['Home','Settings'].includes(panel.getAttribute('aria-label')||''))continue;const copy=Array.from(panel.querySelectorAll<HTMLElement>(':scope > p.hint,:scope > p.muted')).filter(p=>!p.hasAttribute('role'));if(!copy.length)continue;const help=h('details',{class:'view-help'},h('summary',{text:'About this view'}),...copy);panel.append(help);}}

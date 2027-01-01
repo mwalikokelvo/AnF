@@ -54,7 +54,13 @@ export function parseParametricEq(text: string): ParsedEq {
     EQ_BAND_HZ.forEach((hz, i) => { const d = Math.abs(Math.log2(f.freq / hz)); if (d < bestDist) { bestDist = d; best = i; } });
     gains[best] += f.gainDb;
   }
-  return { preampDb, filters, gains: gains.map(g => clampDb(g + preampDb)) as Gains };
+  // Preamp is broadband attenuation; adding it to each peaking band would
+  // change the curve shape instead. Preserve the shape and take the
+  // headroom by shifting the whole curve down so no band boosts above 0
+  // when a negative preamp was supplied (no master-gain control exists).
+  const peak = Math.max(...gains);
+  const shift = preampDb < 0 && peak > 0 ? -peak : 0;
+  return { preampDb, filters, gains: gains.map(g => clampDb(g + shift)) as Gains };
 }
 
 /* ---- Offline playlist editing + file sync ------------------------------ */
@@ -79,7 +85,10 @@ export function mergePlaylists(a: SyncTrack[], b: SyncTrack[]): SyncTrack[] {
   const byId = new Map<string, SyncTrack>();
   for (const t of [...a, ...b]) {
     const prev = byId.get(t.id);
-    if (!prev || t.updatedAt > prev.updatedAt) byId.set(t.id, t);
+    // Equal timestamps resolve deterministically (same winner either merge
+    // order): the lexicographically larger serialised row wins.
+    if (!prev || t.updatedAt > prev.updatedAt
+      || (t.updatedAt === prev.updatedAt && JSON.stringify(t) > JSON.stringify(prev))) byId.set(t.id, t);
   }
   return [...byId.values()];
 }
@@ -95,17 +104,17 @@ export function parsePlaylistFile(text: string): PlaylistFile {
 }
 
 /* ---- Timestamp-linked comments ----------------------------------------- */
-export interface TimedComment { id: string; atSeconds: number; text: string; createdAt: number }
+export interface TimedComment { id: string; atSeconds: number; text: string; createdAt: number; fileKey?: string }
 export function parseTimestamp(text: string): number | null {
   const m = text.trim().match(/^(?:(\d+):)?([0-5]?\d)$/);
   if (!m) return null;
   return (m[1] ? parseInt(m[1], 10) * 60 : 0) + parseInt(m[2], 10);
 }
 export const formatTimestamp = (s: number): string => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
-export function addComment(list: TimedComment[], atSeconds: number, text: string, now = Date.now()): TimedComment[] {
+export function addComment(list: TimedComment[], atSeconds: number, text: string, now = Date.now(), fileKey = ''): TimedComment[] {
   const clean = text.trim().slice(0, 500);
   if (!clean || !Number.isFinite(atSeconds) || atSeconds < 0) throw new Error('Comment needs text and a valid time.');
-  return [...list, { id: `c${now}-${list.length}`, atSeconds: Math.floor(atSeconds), text: clean, createdAt: now }]
+  return [...list, { id: `c${now}-${list.length}`, atSeconds: Math.floor(atSeconds), text: clean, createdAt: now, fileKey }]
     .sort((a, b) => a.atSeconds - b.atSeconds || a.createdAt - b.createdAt);
 }
 
@@ -139,9 +148,11 @@ export function computeWrapped(entries: PlayEntry[], year: number): Wrapped | nu
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   };
   const totalSeconds = inYear.reduce((n, e) => n + e.seconds, 0);
-  const topTrack = sum(e => e.title)[0][0];
+  // Track identity is title + artist: same-title songs by different
+  // artists never merge into one top track.
+  const topTrack = sum(e => `${e.title} \u2014 ${e.artist}`)[0][0];
   const topArtist = sum(e => e.artist)[0][0];
-  const distinct = new Set(inYear.map(e => e.title.toLowerCase())).size;
+  const distinct = new Set(inYear.map(e => `${e.title.toLowerCase()}|${e.artist.toLowerCase()}`)).size;
   const repeatRatio = inYear.length / Math.max(1, distinct);
   const style = repeatRatio >= 2 ? 'Loyal repeater — favourites on loop' : distinct >= 50 ? 'Wide explorer — always something new' : 'Balanced listener — new finds, kept favourites';
   const activeDays = new Set(inYear.map(e => new Date(e.at).toDateString())).size;
@@ -201,7 +212,13 @@ const KEY = 'anf-listening-place-v1';
 function loadStore(): Store {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const v = JSON.parse(raw) as Store; if (Array.isArray(v.playlist) && Array.isArray(v.plays)) return { comments: [], feed: emptyFeedState(), personaId: 'calm', ...v }; }
+    if (raw) { const v = JSON.parse(raw) as Partial<Store>;
+      if (Array.isArray(v.playlist) && Array.isArray(v.plays)) return {
+        playlist: v.playlist, plays: v.plays,
+        comments: Array.isArray(v.comments) ? v.comments : [],
+        feed: v.feed && Array.isArray(v.feed.removedIds) ? v.feed : emptyFeedState(),
+        personaId: typeof v.personaId === 'string' && v.personaId ? v.personaId : 'calm',
+      }; }
   } catch { /* fresh store below */ }
   return { playlist: [], comments: [], feed: emptyFeedState(), plays: [], personaId: 'calm' };
 }
@@ -222,11 +239,17 @@ export function createListeningPlacePanel(notify: (text: string) => void): { roo
   /* Selfie Sing */
   const sing = section('Selfie Sing', 'Record yourself singing with camera + microphone. The video is never uploaded by AnF — share or download it yourself.');
   const video = document.createElement('video'); video.setAttribute('playsinline', ''); video.muted = true; video.style.maxWidth = '320px';
-  let recorder: MediaRecorder | null = null, stream: MediaStream | null = null, chunks: Blob[] = [], singBlob: Blob | null = null;
+  let recorder: MediaRecorder | null = null, stream: MediaStream | null = null, chunks: Blob[] = [], singBlob: Blob | null = null, singGen = 0;
   const singStatus = h('p', 'Camera off.');
   sing.append(video, singStatus,
     btn('Start camera', async () => {
-      try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); video.srcObject = stream; await video.play(); singStatus.textContent = 'Camera on. Press Record when ready.'; }
+      // Stop any previous capture first: a second Start must never leave
+      // an orphaned camera/microphone stream running with no reference.
+      stream?.getTracks().forEach(t => t.stop()); stream = null;
+      const gen = ++singGen;
+      try { const s = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        if (gen !== singGen) { s.getTracks().forEach(t => t.stop()); return; }
+        stream = s; video.srcObject = stream; await video.play(); singStatus.textContent = 'Camera on. Press Record when ready.'; }
       catch { singStatus.textContent = 'Camera/microphone unavailable or permission denied on this device.'; }
     }),
     btn('Record', () => {
@@ -236,7 +259,7 @@ export function createListeningPlacePanel(notify: (text: string) => void): { roo
       recorder.onstop = () => { singBlob = new Blob(chunks, { type: recorder?.mimeType || 'video/webm' }); video.srcObject = null; video.src = URL.createObjectURL(singBlob); video.muted = false; video.controls = true; singStatus.textContent = 'Recorded. Preview above — share or download below.'; };
       recorder.start(); singStatus.textContent = 'Recording… press Stop when done.';
     }),
-    btn('Stop', () => { recorder?.stop(); stream?.getTracks().forEach(t => t.stop()); }),
+    btn('Stop', () => { singGen++; recorder?.stop(); stream?.getTracks().forEach(t => t.stop()); stream = null; }),
     btn('Share video', async () => {
       if (!singBlob) { singStatus.textContent = 'Record something first.'; return; }
       const file = new File([singBlob], 'selfie-sing.webm', { type: singBlob.type });
@@ -291,14 +314,18 @@ export function createListeningPlacePanel(notify: (text: string) => void): { roo
   const cm = section('Timestamp comments', 'Pick a local audio file, play it, and pin comments to moments. Clicking a comment seeks the player. Comments stay on this device (no shared comment feed).');
   const audio = document.createElement('audio'); audio.controls = true;
   const audioFile = document.createElement('input'); audioFile.type = 'file'; audioFile.accept = 'audio/*'; audioFile.setAttribute('aria-label', 'Choose local audio file');
-  audioFile.addEventListener('change', () => { const f = audioFile.files?.[0]; if (f) audio.src = URL.createObjectURL(f); });
+  let currentFileKey = '';
+  audioFile.addEventListener('change', () => { const f = audioFile.files?.[0];
+    if (f) { currentFileKey = `${f.name}|${f.size}|${f.lastModified}`; audio.src = URL.createObjectURL(f); paintComments(); } });
   const cmList = h('ul');
-  const paintComments = () => cmList.replaceChildren(...store.comments.map(c => {
+  // Comments belong to the audio file they were pinned on: another file
+  // never shows (or seeks by) the previous file's comments.
+  const paintComments = () => cmList.replaceChildren(...store.comments.filter(c => (c.fileKey ?? '') === currentFileKey).map(c => {
     const li = h('li'); li.append(btn(`${formatTimestamp(c.atSeconds)} — ${c.text}`, () => { audio.currentTime = c.atSeconds; void audio.play().catch(() => notify('Choose the audio file first, then click a comment to seek.')); })); return li;
   }));
   const cmText = input('Comment text', 'This harmony at the bridge…'), cmAt = input('Timestamp m:ss (blank = player position)', '1:23');
   cm.append(audioFile, audio, cmList, cmText, cmAt, btn('Add comment', () => {
-    try { const at = cmAt.value.trim() ? parseTimestamp(cmAt.value) : Math.floor(audio.currentTime || 0); if (at === null) throw new Error('Timestamp must look like 1:23.'); store.comments = addComment(store.comments, at, cmText.value); cmText.value = ''; save(); paintComments(); }
+    try { if (!currentFileKey) throw new Error('Choose the audio file first, so the comment stays with that file.'); const at = cmAt.value.trim() ? parseTimestamp(cmAt.value) : Math.floor(audio.currentTime || 0); if (at === null) throw new Error('Timestamp must look like 1:23.'); store.comments = addComment(store.comments, at, cmText.value, Date.now(), currentFileKey); cmText.value = ''; save(); paintComments(); }
     catch (e) { notify(String(e instanceof Error ? e.message : e)); }
   }));
   paintComments();
@@ -334,7 +361,7 @@ export function createListeningPlacePanel(notify: (text: string) => void): { roo
       const mins = parseFloat(playMins.value);
       if (!playTitle.value.trim() || !Number.isFinite(mins) || mins <= 0) { notify('Play entry needs a title and minutes listened.'); return; }
       store.plays.push({ title: playTitle.value.trim(), artist: playArtist.value.trim() || 'Unknown artist', seconds: Math.round(mins * 60), at: Date.now() });
-      playTitle.value = playArtist.value = playMins.value = ''; save(); notify('Play entry saved on this device.');
+      playTitle.value = playArtist.value = playMins.value = ''; save(); paintFeed(); notify('Play entry saved on this device.');
     }),
     btn('Build year in review', () => { wrapped = computeWrapped(store.plays, new Date().getFullYear()); slideIdx = 0; paintSlide(); }),
     btn('Download share card (PNG)', () => {

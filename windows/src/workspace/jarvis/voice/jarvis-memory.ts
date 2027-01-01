@@ -1,14 +1,14 @@
 /**
- * Kevo conversational and factual memory (Phase 3 Step 3.1).
+ * AnF conversational and factual memory (Phase 3 Step 3.1).
  * Stores persistent user facts and bounded turns across restarts.
- * Backed by native Rust storage (`Bridge.kevoMemory*`) with localStorage fallback.
+ * Backed by native Rust storage (`Bridge.anfMemory*`) with localStorage fallback.
  */
 import { Bridge } from '../../../core/bridge';
-import { containsKevoPriceSpeech, KEVO_PRICE_HISTORY_ASSISTANT, KEVO_PRICE_HISTORY_USER } from './kevo-action-guard';
+import { containsAnFPriceSpeech, ANF_PRICE_HISTORY_ASSISTANT, ANF_PRICE_HISTORY_USER } from './anf-action-guard';
 
 export type JarvisTurn = { role: 'user' | 'assistant'; text: string; at: number };
 
-export type KevoFact = {
+export type AnFFact = {
   id: string;
   fact: string;
   category: string;
@@ -20,7 +20,7 @@ export type KevoFact = {
  * Evidence-gated reusable lesson (Harness2 experience pattern):
  * only accepted when cue, lesson, and evidence are all non-empty.
  */
-export type KevoExperience = {
+export type AnFExperience = {
   id?: string;
   domain?: string;
   cue: string;
@@ -36,7 +36,7 @@ export const JARVIS_SESSION_IDLE_MS = 30 * 60 * 1000;
 const validTime = (at: number) => Number.isSafeInteger(at) && at > 0;
 
 let memory: JarvisTurn[] = loadTurns();
-let localFacts: KevoFact[] = loadFacts();
+let localFacts: AnFFact[] = loadFacts();
 
 /**
  * Prices recorded before they were kept out of history (Dec 17, 2026):
@@ -46,18 +46,18 @@ let localFacts: KevoFact[] = loadFacts();
  * prompt can none of them carry an old price.
  */
 export function redactPriceTurns(turns: JarvisTurn[]): JarvisTurn[] {
-  if (!turns.some((t) => t.role === 'assistant' && containsKevoPriceSpeech(t.text))) return turns;
+  if (!turns.some((t) => t.role === 'assistant' && containsAnFPriceSpeech(t.text))) return turns;
   const out = turns.map((t) => ({ ...t }));
   out.forEach((t, i) => {
-    if (t.role !== 'assistant' || !containsKevoPriceSpeech(t.text)) return;
-    t.text = KEVO_PRICE_HISTORY_ASSISTANT;
-    if (out[i - 1]?.role === 'user') out[i - 1].text = KEVO_PRICE_HISTORY_USER;
+    if (t.role !== 'assistant' || !containsAnFPriceSpeech(t.text)) return;
+    t.text = ANF_PRICE_HISTORY_ASSISTANT;
+    if (out[i - 1]?.role === 'user') out[i - 1].text = ANF_PRICE_HISTORY_USER;
   });
   return out;
 }
 
 /**
- * Kevo giving the same long answer twice in a row came from Kevo hearing itself (fixed 14 Nov 2026).
+ * AnF giving the same long answer twice in a row came from AnF hearing itself (fixed 14 Nov 2026).
  * Such a history would steer every new answer, so it is dropped. Short repeated answers
  * and the same answer in separate sessions are normal.
  */
@@ -109,12 +109,12 @@ function persistTurns(): void {
   }
 }
 
-function loadFacts(): KevoFact[] {
+function loadFacts(): AnFFact[] {
   try {
     if (typeof localStorage === 'undefined') return [];
     const raw = localStorage.getItem(FACTS_STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as KevoFact[];
+    const parsed = JSON.parse(raw) as AnFFact[];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -138,8 +138,8 @@ function hasTauri(): boolean {
 /** Synchronizes conversation history from native storage into memory. */
 export async function syncJarvisHistoryFromNative(limit = MAX_TURNS): Promise<void> {
   try {
-    if (hasTauri() && typeof Bridge.kevoMemoryLoadHistory === 'function') {
-      const nativeTurns = await Bridge.kevoMemoryLoadHistory(limit);
+    if (hasTauri() && typeof Bridge.anfMemoryLoadHistory === 'function') {
+      const nativeTurns = await Bridge.anfMemoryLoadHistory(limit);
       if (nativeTurns && Array.isArray(nativeTurns) && nativeTurns.length > 0) {
         memory = healHistory(nativeTurns.map((t) => ({ role: t.role, text: t.text, at: t.at })));
         persistTurns();
@@ -159,8 +159,8 @@ export function appendJarvisTurn(role: 'user' | 'assistant', text: string): void
   persistTurns();
 
   try {
-    if (hasTauri() && typeof Bridge.kevoMemorySaveTurn === 'function') {
-      Bridge.kevoMemorySaveTurn(role, clean).catch(() => {});
+    if (hasTauri() && typeof Bridge.anfMemorySaveTurn === 'function') {
+      Bridge.anfMemorySaveTurn(role, clean).catch(() => {});
     }
   } catch {
     /* non-blocking */
@@ -210,8 +210,8 @@ export function clearJarvisHistory(): void {
   memory = [];
   persistTurns();
   try {
-    if (hasTauri() && typeof Bridge.kevoMemoryClearHistory === 'function') {
-      Bridge.kevoMemoryClearHistory().catch(() => {});
+    if (hasTauri() && typeof Bridge.anfMemoryClearHistory === 'function') {
+      Bridge.anfMemoryClearHistory().catch(() => {});
     }
   } catch {
     /* non-blocking */
@@ -219,13 +219,13 @@ export function clearJarvisHistory(): void {
 }
 
 /** Remembers a fact persistently. */
-export async function rememberFact(fact: string, category?: string): Promise<KevoFact> {
+export async function rememberFact(fact: string, category?: string): Promise<AnFFact> {
   const clean = fact.trim();
   if (!clean) throw new Error('Fact cannot be empty');
 
   try {
-    if (hasTauri() && typeof Bridge.kevoMemoryRememberFact === 'function') {
-      const saved = await Bridge.kevoMemoryRememberFact(clean, category);
+    if (hasTauri() && typeof Bridge.anfMemoryRememberFact === 'function') {
+      const saved = await Bridge.anfMemoryRememberFact(clean, category);
       if (saved && saved.id) {
         const existingIdx = localFacts.findIndex((f) => f.id === saved.id || (f.fact.toLowerCase() === clean.toLowerCase() && f.category === saved.category));
         if (existingIdx >= 0) localFacts[existingIdx] = saved;
@@ -247,7 +247,7 @@ export async function rememberFact(fact: string, category?: string): Promise<Kev
     return existing;
   }
 
-  const newFact: KevoFact = {
+  const newFact: AnFFact = {
     id: `fact_${now}_${Math.floor(Math.random() * 100000)}`,
     fact: clean,
     category: cat,
@@ -260,10 +260,10 @@ export async function rememberFact(fact: string, category?: string): Promise<Kev
 }
 
 /** Lists remembered facts, optionally filtering by query. */
-export async function listFacts(query?: string): Promise<KevoFact[]> {
+export async function listFacts(query?: string): Promise<AnFFact[]> {
   try {
-    if (hasTauri() && typeof Bridge.kevoMemoryListFacts === 'function') {
-      const facts = await Bridge.kevoMemoryListFacts(query);
+    if (hasTauri() && typeof Bridge.anfMemoryListFacts === 'function') {
+      const facts = await Bridge.anfMemoryListFacts(query);
       if (Array.isArray(facts)) {
         localFacts = facts;
         persistFacts();
@@ -284,8 +284,8 @@ export async function listFacts(query?: string): Promise<KevoFact[]> {
 /** Deletes a remembered fact by its ID. */
 export async function deleteFact(id: string): Promise<boolean> {
   try {
-    if (hasTauri() && typeof Bridge.kevoMemoryDeleteFact === 'function') {
-      const res = await Bridge.kevoMemoryDeleteFact(id);
+    if (hasTauri() && typeof Bridge.anfMemoryDeleteFact === 'function') {
+      const res = await Bridge.anfMemoryDeleteFact(id);
       if (!res) return false; // native store refused: cache stays, nothing deleted
       localFacts = localFacts.filter((f) => f.id !== id);
       persistFacts();
@@ -305,8 +305,8 @@ export async function deleteFact(id: string): Promise<boolean> {
 /** Clears all remembered facts. */
 export async function clearFacts(): Promise<boolean> {
   try {
-    if (hasTauri() && typeof Bridge.kevoMemoryClearFacts === 'function') {
-      const res = await Bridge.kevoMemoryClearFacts();
+    if (hasTauri() && typeof Bridge.anfMemoryClearFacts === 'function') {
+      const res = await Bridge.anfMemoryClearFacts();
       if (!res) return false;
       localFacts = [];
       persistFacts();
@@ -323,7 +323,7 @@ export async function clearFacts(): Promise<boolean> {
 }
 
 /** Formats remembered facts into Markdown bullet points for system prompt injection. */
-export function formatRememberedFactsForPrompt(facts: KevoFact[], limit = 15): string {
+export function formatRememberedFactsForPrompt(facts: AnFFact[], limit = 15): string {
   if (!facts || facts.length === 0) return '';
   const lines = facts
     .slice(-limit)
@@ -337,13 +337,13 @@ export function formatJarvisHistoryForPrompt(limit = MAX_TURNS): string {
   const turns = getJarvisHistory(limit);
   if (!turns.length) return '';
   return turns
-    .map((t) => `${t.role === 'user' ? 'User' : 'Kevo'}: ${t.text}`)
+    .map((t) => `${t.role === 'user' ? 'User' : 'AnF'}: ${t.text}`)
     .join('\n');
 }
 
 const EXPERIENCE_PREFIX = 'experience:';
 
-export function hasValidExperience(exp: Partial<KevoExperience> | null | undefined): exp is KevoExperience {
+export function hasValidExperience(exp: Partial<AnFExperience> | null | undefined): exp is AnFExperience {
   return Boolean(
     exp &&
     typeof exp.cue === 'string' && exp.cue.trim() &&
@@ -353,7 +353,7 @@ export function hasValidExperience(exp: Partial<KevoExperience> | null | undefin
 }
 
 /** Stores a verified experience lesson gated on non-empty cue, lesson, and evidence. */
-export async function rememberExperience(exp: KevoExperience): Promise<KevoExperience> {
+export async function rememberExperience(exp: AnFExperience): Promise<AnFExperience> {
   if (!hasValidExperience(exp)) {
     throw new Error('Experience entry requires non-empty cue, lesson, and evidence.');
   }
@@ -368,16 +368,16 @@ export async function rememberExperience(exp: KevoExperience): Promise<KevoExper
 }
 
 /** Lists stored verified experiences, optionally filtered by domain. */
-export async function listExperiences(domain?: string): Promise<KevoExperience[]> {
+export async function listExperiences(domain?: string): Promise<AnFExperience[]> {
   const d = domain?.trim().toLowerCase();
   const facts = await listFacts(d ? `${EXPERIENCE_PREFIX}${d}` : EXPERIENCE_PREFIX);
-  const out: KevoExperience[] = [];
+  const out: AnFExperience[] = [];
   for (const f of facts) {
     if (!f.category.startsWith(EXPERIENCE_PREFIX)) continue;
     const entryDomain = f.category.slice(EXPERIENCE_PREFIX.length) || 'general';
     if (d && entryDomain !== d) continue;
     try {
-      const parsed = JSON.parse(f.fact) as Partial<KevoExperience>;
+      const parsed = JSON.parse(f.fact) as Partial<AnFExperience>;
       if (hasValidExperience(parsed)) {
         out.push({ id: f.id, domain: entryDomain, cue: parsed.cue, lesson: parsed.lesson, evidence: parsed.evidence, updated_at: f.updated_at });
       }
@@ -389,7 +389,7 @@ export async function listExperiences(domain?: string): Promise<KevoExperience[]
 }
 
 /** Formats verified experience lessons into Markdown bullets for prompt injection. */
-export function formatExperiencesForPrompt(experiences: KevoExperience[], limit = 10): string {
+export function formatExperiencesForPrompt(experiences: AnFExperience[], limit = 10): string {
   const valid = (experiences || []).filter(hasValidExperience).slice(-limit);
   if (valid.length === 0) return '';
   const lines = valid

@@ -335,7 +335,7 @@ pub async fn desk_snapshot() -> DeskSnapshot {
 }
 
 /// Two independent approvals: pill confirm (`approve`) AND the native HUD
-/// gate (`kevo_approval::ask`, 60 s deny), so JS alone can never click.
+/// gate (`anf_approval::ask`, 60 s deny), so JS alone can never click.
 /// Identity (name/role/window) is re-verified natively before acting.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -355,7 +355,7 @@ pub async fn desk_invoke(
         return Err("not approved; nothing happened".into());
     }
     let summary = format!("Desk: invoke \u{201c}{name}\u{201d} ({role}) in the foreground window?");
-    if !crate::kevo_approval::ask(&app, "desk-invoke", &summary).await {
+    if !crate::anf_approval::ask(&app, "desk-invoke", &summary).await {
         return Err("not approved on the HUD card; nothing happened".into());
     }
     tauri::async_runtime::spawn_blocking(move || {

@@ -1051,7 +1051,7 @@ pub async fn computer_use_grant(
     let summary = format!(
         "Grant computer use in \"{app}\"? Click/type/key/scroll will act only while that app is in the foreground (verified before every action). Send/delete/purchase and unrecognised clicks still ask each time. Your input pauses; Esc twice stops and revokes."
     );
-    if !crate::kevo_approval::ask(&app_handle, "computer-use-grant", &summary).await {
+    if !crate::anf_approval::ask(&app_handle, "computer-use-grant", &summary).await {
         return Err(format!("computer use in \"{app}\" not approved; nothing happened"));
     }
     {
@@ -1139,7 +1139,7 @@ pub async fn computer_use_set_auto_approve(
         return Ok(false);
     }
     let summary = "Auto-approve unrecognised clicks in granted apps this session? Send/delete/purchase/file steps and risky keys/typing still ask every time. Your input still pauses; Esc twice still stops.";
-    if !crate::kevo_approval::ask(&app_handle, "computer-use-auto-approve", summary).await {
+    if !crate::anf_approval::ask(&app_handle, "computer-use-auto-approve", summary).await {
         return Err("auto-approve not approved; unknown clicks still pause".into());
     }
     if STOPPED.load(Ordering::SeqCst) {
@@ -1206,7 +1206,7 @@ pub async fn computer_use_perform(
             &app, &kind, &label, &reason, x, y, to_x, to_y, text.as_deref(), &keys,
             target.as_deref(), Some(&fg_text),
         );
-        if !crate::kevo_approval::ask(&app_handle, "computer-use-risky", &summary).await {
+        if !crate::anf_approval::ask(&app_handle, "computer-use-risky", &summary).await {
             return Err(format!("{reason} not approved; nothing happened"));
         }
         // The world may have changed while the card was up. Deny

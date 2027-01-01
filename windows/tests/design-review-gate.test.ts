@@ -81,7 +81,7 @@ test('annotations validate, clamp, and open blockers gate the verdict', () => {
 });
 
 test('storyboard must be approved frame by frame before render', () => {
-  const frames = parseFrames('Opening | wide | 3\nKeys | close-up | 2\nBad secs | pov | nope');
+  const frames = parseFrames('Opening | wide | 3\nKeys | close-up | 2\nDefault secs | pov | ');
   assert.equal(frames.length, 3);
   assert.equal(frames[2].seconds, 3);
   const blocked = runGate({ ...base, frames });
@@ -122,4 +122,39 @@ test('dashboard wires the panel in (click-path exists in the app)', () => {
   const dashboard = readFileSync(new URL('../src/workspace/dashboard.ts', import.meta.url), 'utf8');
   assert.match(dashboard, /createDesignReviewPanel/);
   assert.match(dashboard, /from '\.\/design-review-panel'/);
+});
+
+test('threshold checks do not round a failure into a pass', () => {
+  const r = runGate({...base, tokenCss: '--ink:rgb(119,118,118); --bg:#fff;'});
+  // Independently compute luminance for an exact threshold-near colour below 4.5.
+  const f = (v: number) => ((v/255 + .055)/1.055) ** 2.4;
+  let found = false;
+  for(let red=110;red<130;red++) for(let green=110;green<130;green++) {
+    const raw=1.05/(.2126*f(red)+.7152*f(green)+.0722*f(118)+.05);
+    if(raw>=4.495 && raw<4.5) {
+      const checked=runGate({...base,tokenCss:`--ink:rgb(${red},${green},118); --bg:#fff;`});
+      assert.equal(checked.contrasts[0].aaNormal,false);
+      found=true;
+    }
+  }
+  assert.ok(found);
+  assert.ok(r.contrasts.length);
+});
+test('CSS comments never override actual colour declarations', () => {
+  const r=runGate({...base,tokenCss:'--ink:#000; --bg:#fff; /* --ink:#fff; */'});
+  assert.equal(r.contrasts[0].aaNormal,true);
+  assert.equal(scanCopy('/* background-clip:text */').length,0);
+});
+test('storyboard accepts only finite positive supplied durations, defaults blank or omitted', () => {
+  assert.deepEqual(parseFrames('Omitted\nBlank | wide | \nFraction | wide | 0.5\nMaximum | wide | 60').map(f=>f.seconds), [3,3,0.5,60]);
+  for (const duration of ['unknown','nope','-1','0','Infinity','NaN','61']) {
+    assert.throws(()=>parseFrames('Opening | wide | '+duration),/duration/);
+  }
+});
+test('oversized storyboard and truncated token/copy checks refuse readiness', () => {
+  assert.throws(()=>parseFrames(Array.from({length:25},(_,i)=>'Frame '+i).join('\n')),/24/);
+  assert.throws(()=>parseFrames('A'.repeat(81)),/limits/);
+  assert.throws(()=>parseFrames('A | wide | 61'),/60 seconds/);
+  assert.equal(runGate({...base,tokenCss:OWN+' '.repeat(20001)}).ready,false);
+  assert.equal(runGate({...base,copyOrCss:' '.repeat(20001)}).ready,false);
 });

@@ -23,16 +23,16 @@ function loadTierConfig(): TierConfig {
 }
 
 /**
- * Local brain only: kevo_ask goes straight to the on-device engine (never
+ * Local brain only: anf_ask goes straight to the on-device engine (never
  * the provider-dependent chat_send), answer-only, no tools, so a private
  * island ask cannot leave the device or act on anything.
  */
 async function localAnswer(prompt: string): Promise<string> {
-  if (!IS_TAURI) throw new Error('local Kevo is not wired on this surface yet; nothing was sent anywhere.');
+  if (!IS_TAURI) throw new Error('local AnF is not wired on this surface yet; nothing was sent anywhere.');
   const { invoke } = await import('@tauri-apps/api/core');
-  const reply = await invoke<{ text?: string | null } | string>('kevo_ask', {
+  const reply = await invoke<{ text?: string | null } | string>('anf_ask', {
     id: Date.now(), query: prompt, history: [], model: 'balanced',
-    system: 'You are Kevo, answering on this device. Answer the question plainly and briefly. You have no tools here: never claim to have sent, deleted, bought, released or changed anything.',
+    system: 'You are AnF, answering on this device. Answer the question plainly and briefly. You have no tools here: never claim to have sent, deleted, bought, released or changed anything.',
   });
   const text = typeof reply === 'string' ? reply : reply.text ?? '';
   if (!text.trim()) throw new Error('the local brain returned no answer. Try asking another way.');
@@ -63,10 +63,10 @@ export function islandExtras(): HTMLElement {
       </div>
     </div>
     <div data-panel="ask" hidden>
-      <label for="island-notch-q"><strong>Ask Kevo</strong></label>
+      <label for="island-notch-q"><strong>Ask AnF</strong></label>
       <p class="island-notch-muted">${privacyLabel('private', false)}</p>
       <div class="island-notch-row">
-        <input id="island-notch-q" type="text" autocomplete="off" aria-label="Ask Kevo" placeholder="Type a question…">
+        <input id="island-notch-q" type="text" autocomplete="off" aria-label="Ask AnF" placeholder="Type a question…">
         <button type="button" data-a="send">Ask</button>
       </div>
       <p class="island-notch-muted">Dictation is not available here; typing works.</p>

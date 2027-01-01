@@ -1,12 +1,12 @@
 /**
- * Kevo Speech-to-Text Listener
- * Continuous & push-to-talk microphone listener with wake word support ("Hey Kevo" / "Kevo").
+ * AnF Speech-to-Text Listener
+ * Continuous & push-to-talk microphone listener with wake word support ("Hey AnF" / "AnF").
  * Uses webkitSpeechRecognition / SpeechRecognition API with automatic restart on pause.
  */
 
-import type { KevoIgnoredReason } from '../kevo-log';
+import type { AnFIgnoredReason } from '../anf-log';
 
-/** A phrase without the wake word this soon after the follow-up window closed was probably meant for Kevo. */
+/** A phrase without the wake word this soon after the follow-up window closed was probably meant for AnF. */
 const WINDOW_CLOSED_MS = 10_000;
 
 export interface VoiceListenerOptions {
@@ -19,17 +19,17 @@ export interface VoiceListenerOptions {
   onWakeWord?: (wakeWord: string) => void;
   /** `code` is the recogniser's own error code ("network", "not-allowed", …) when it gave one. */
   onError?: (err: string, code?: string) => void;
-  /** A finished phrase that was heard but not acted on, and why (Kevo's log). */
-  onIgnored?: (text: string, reason: KevoIgnoredReason) => void;
+  /** A finished phrase that was heard but not acted on, and why (AnF's log). */
+  onIgnored?: (text: string, reason: AnFIgnoredReason) => void;
   /** Act only on speech that follows a wake word (or comes inside the follow-up window). Default true. */
   requireWakeWord?: boolean;
-  /** How long after a wake word, a reply or a mic tap Kevo accepts a command without the wake word. */
+  /** How long after a wake word, a reply or a mic tap AnF accepts a command without the wake word. */
   followUpMs?: number;
   /** How long a pause must last before what was heard is treated as one finished request. 0 = at once. */
   settleMs?: number;
-  /** Told when Kevo starts or stops accepting a command without its name (drives the orb). */
+  /** Told when AnF starts or stops accepting a command without its name (drives the orb). */
   onAwakeChange?: (awake: boolean) => void;
-  /** Told when user speaks over Kevo while speaking (Phase 1 Step 1.6 barge-in). */
+  /** Told when user speaks over AnF while speaking (Phase 1 Step 1.6 barge-in). */
   onBargeIn?: () => void;
 }
 
@@ -46,14 +46,14 @@ export class JarvisVoiceListener {
   public onWakeWord?: (wakeWord: string) => void;
   public onBargeIn?: () => void;
   private onError?: (err: string, code?: string) => void;
-  private onIgnored?: (text: string, reason: KevoIgnoredReason) => void;
+  private onIgnored?: (text: string, reason: AnFIgnoredReason) => void;
   private requireWakeWord: boolean;
   private followUpMs: number;
   private awakeUntil = 0;
   private muted = false;
   private tapPending = false;
   private settleMs: number;
-  /** Pieces of one request: the recogniser ends a phrase at every short pause ("Kevo" ... "set a timer" ... "for one minute"). */
+  /** Pieces of one request: the recogniser ends a phrase at every short pause ("AnF" ... "set a timer" ... "for one minute"). */
   private heard: string[] = [];
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private reported = false;
@@ -68,8 +68,8 @@ export class JarvisVoiceListener {
   private startedWaiters: (() => void)[] = [];
 
   constructor(options?: VoiceListenerOptions) {
-    // Recognisers often hear "Kevo" as one of these.
-    this.wakeWords = options?.wakeWords ?? ['kevo', 'keevo', 'kivo', 'kayvo', 'kebo', 'cavo', 'caval', 'cavil', 'kevel', 'kevil', 'cabo', 'calvo', 'kalvo'];
+    // Recognisers often hear "AnF" as one of these.
+    this.wakeWords = options?.wakeWords ?? ['anf', 'aenf', 'enf', 'annef', 'an eff'];
     this.requireWakeWord = options?.requireWakeWord ?? true;
     this.followUpMs = options?.followUpMs ?? 8000;
     this.settleMs = options?.settleMs ?? 1100;
@@ -124,7 +124,7 @@ export class JarvisVoiceListener {
             interim += text;
           }
         }
-        // While Kevo speaks, the microphone hears Kevo: ignore it.
+        // While AnF speaks, the microphone hears AnF: ignore it.
         if (this.muted) {
           if (final.trim()) this.onIgnored?.(final.trim(), 'muted');
           return;
@@ -145,7 +145,7 @@ export class JarvisVoiceListener {
           // Talking inside the follow-up window: the window must not close mid-sentence.
           if (this.isAwake()) this.keepAwake();
           if (this.heard.length) this.settle(); // still talking: keep waiting for the rest
-          // Words after a confirmed part ("Hey Kevo" + "change your voice") are kept until they are confirmed too.
+          // Words after a confirmed part ("Hey AnF" + "change your voice") are kept until they are confirmed too.
           this.interim = interim.trim();
           clearTimeout(this.interimTimer);
           this.interimTimer = setTimeout(() => this.promoteInterim(), this.settleMs + 1400);
@@ -153,7 +153,7 @@ export class JarvisVoiceListener {
       };
 
       this.recognition.onerror = (e: any) => {
-        // 'aborted' is Kevo resting the microphone on purpose while it talks.
+        // 'aborted' is AnF resting the microphone on purpose while it talks.
         // One dropped connection gets one quiet retry (the recogniser restarts on its own when it ends).
         if (e.error === 'network' && Date.now() - this.networkRetryAt > 30_000) {
           this.networkRetryAt = Date.now();
@@ -161,11 +161,11 @@ export class JarvisVoiceListener {
         }
         if (e.error !== 'no-speech' && e.error !== 'aborted') {
           this.onError?.(e.error === 'network'
-            ? 'Speech recognition could not reach the internet, so Kevo cannot hear you. Check the connection, then turn the microphone on again.'
+            ? 'Speech recognition could not reach the internet, so AnF cannot hear you. Check the connection, then turn the microphone on again.'
             : e.error === 'not-allowed' || e.error === 'service-not-allowed'
               ? 'Windows is not letting AnF use the microphone. Allow it in Windows privacy settings.'
               : `Speech recognition error: ${e.error}`, e.error);
-          // Kevo cannot hear until this is fixed: show the microphone as off instead of "Say Kevo".
+          // AnF cannot hear until this is fixed: show the microphone as off instead of "Say AnF".
           if (['network', 'not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) this.stop();
         }
       };
@@ -174,13 +174,13 @@ export class JarvisVoiceListener {
         this.isListening = false;
         this.promoteInterim(); // the session ended without confirming the last words
         // The recogniser ends by itself every few seconds; restart it quietly unless the owner turned the
-        // microphone off or Kevo is talking (it is restarted when Kevo finishes).
+        // microphone off or AnF is talking (it is restarted when AnF finishes).
         if (this.isRunning && !this.muted) setTimeout(() => this.resume(), 300);
         else if (!this.isRunning) this.reportRunning(false);
       };
 
       this.isRunning = true;
-      // Tapping the mic counts as calling Kevo, so the first command needs no wake word.
+      // Tapping the mic counts as calling AnF, so the first command needs no wake word.
       this.tapPending = true;
       this.recognition.start();
       return true;
@@ -198,7 +198,7 @@ export class JarvisVoiceListener {
     this.interim = '';
     this.promoted = '';
     this.heard = [];
-    this.muted = false; // a later start() is a fresh session; whoever muted will mute again when Kevo talks
+    this.muted = false; // a later start() is a fresh session; whoever muted will mute again when AnF talks
     this.setAwakeUntil(0);
     if (this.recognition) {
       try {
@@ -211,7 +211,7 @@ export class JarvisVoiceListener {
 
   /** Accept commands without the wake word for the follow-up window (after a reply, a wake word or a mic tap). */
   /** Accept speech without the wake word for `ms` (default: the follow-up window).
-   *  The voice live loop passes a long window while Kevo works, then resets it. */
+   *  The voice live loop passes a long window while AnF works, then resets it. */
   keepAwake(ms: number = this.followUpMs): void {
     // Never shrink an open window: interim speech renewing the short
     // follow-up must not cut a long live-loop window mid-job.
@@ -249,12 +249,12 @@ export class JarvisVoiceListener {
     if (left > 0 && this.onAwakeChange) this.awakeTimer = setTimeout(() => this.onAwakeChange?.(false), left);
   }
 
-  /** Mute while Kevo is talking so its own voice is never taken as a command. */
+  /** Mute while AnF is talking so its own voice is never taken as a command. */
   setMuted(muted: boolean): void {
     if (this.muted === muted) return;
     this.muted = muted;
-    // Ignoring results is not enough: the recogniser hands over what it heard a moment after Kevo stops.
-    // So the session is dropped while Kevo talks and a fresh one starts afterwards, with nothing buffered.
+    // Ignoring results is not enough: the recogniser hands over what it heard a moment after AnF stops.
+    // So the session is dropped while AnF talks and a fresh one starts afterwards, with nothing buffered.
     if (muted) { clearTimeout(this.settleTimer); clearTimeout(this.interimTimer); this.interim = ''; this.promoted = ''; this.heard = []; try { this.recognition?.abort(); } catch { /* not started */ } }
     else this.resume();
   }
@@ -304,7 +304,7 @@ export class JarvisVoiceListener {
       this.keepAwake();
       this.onWakeWord?.(command.wake);
     } else if (this.requireWakeWord && Date.now() >= this.awakeUntil) {
-      // Room talk, a TV or another assistant ("Hey Google") — not for Kevo.
+      // Room talk, a TV or another assistant ("Hey Google") — not for AnF.
       const closedFor = Date.now() - this.awakeUntil;
       this.onIgnored?.(rawText.trim(), this.awakeUntil && closedFor < WINDOW_CLOSED_MS ? 'window_closed' : 'no_wake_word');
       return;
@@ -352,15 +352,15 @@ function squashWords(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
-/** Finds a wake word anywhere in a phrase ("okay Kevo, what time is it") and returns what follows it. */
+/** Finds a wake word anywhere in a phrase ("okay AnF, what time is it") and returns what follows it. */
 export function parseWakeCommand(rawText: string, wakeWords: string[]): { wake: string | null; text: string } {
   const text = rawText.trim();
   const words = [...wakeWords].sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const match = new RegExp(`\\b(?:(hey|ok|okay|hi|hello)[\\s,]+)?(${words.join('|')})\\b[,.:;!?\\s]*`, 'i').exec(text);
   if (!match) return { wake: null, text };
   let after = text.slice(match.index + match[0].length).trim();
-  if (/^(please|thanks|thank you|now|sir)?[.!?]*$/i.test(after)) after = ''; // "What time is it, Kevo, please?"
-  // "What time is it, Kevo?" puts the command before the name.
+  if (/^(please|thanks|thank you|now|sir)?[.!?]*$/i.test(after)) after = ''; // "What time is it, AnF, please?"
+  // "What time is it, AnF?" puts the command before the name.
   const before = text.slice(0, match.index).replace(/[,.:;!?\s]+$/, '').trim();
   return { wake: [match[1], match[2]].filter(Boolean).join(' ').toLowerCase(), text: after || before };
 }

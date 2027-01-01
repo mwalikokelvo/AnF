@@ -32,8 +32,11 @@ describe('Listening Place', () => {
   test('parses AutoEQ-style parametric text onto 5 bands with preamp', () => {
     const parsed = parseParametricEq('Preamp: -6.0 dB\nFilter 1: ON PK Fc 60 Hz Gain 3.0 dB Q 0.70\nFilter 2: ON PK Fc 12000 Hz Gain 2.0 dB Q 0.70');
     assert.equal(parsed.filters.length, 2);
-    assert.equal(parsed.gains[0], -3);
-    assert.equal(parsed.gains[4], -4);
+    assert.equal(parsed.preampDb, -6);
+    // Curve shape preserved, headroom taken by shifting down (peak 3 -> 0):
+    // preamp is broadband, never added band-by-band.
+    assert.equal(parsed.gains[0], 0);
+    assert.equal(parsed.gains[4], -1);
     assert.throws(() => parseParametricEq('hello'));
   });
 
@@ -93,7 +96,7 @@ describe('Listening Place', () => {
       { title: 'Beta', artist: 'Two', seconds: 600, at: at(1, 4) },
       { title: 'Old', artist: 'Three', seconds: 9999, at: new Date(2025, 5, 1).getTime() },
     ], 2026)!;
-    assert.equal(w.topTrack, 'Alpha');
+    assert.equal(w.topTrack, 'Alpha \u2014 One');
     assert.equal(w.topArtist, 'One');
     assert.equal(w.totalSeconds, 11400);
     assert.equal(w.activeDays, 4);
@@ -108,5 +111,26 @@ describe('Listening Place', () => {
     assert.equal(String.fromCharCode(...gif.slice(0, 6)), 'GIF89a');
     assert.equal(gif[gif.length - 1], 0x3b);
     assert.ok(gif.length > 800); // header + 256-colour palette + frames
+  });
+
+  test('equal-timestamp sync conflicts resolve the same either merge order', () => {
+    const a = [{ ...track('x', 0, 7), title: 'Alpha' }];
+    const b = [{ ...track('x', 0, 7), title: 'Beta' }];
+    assert.deepEqual(mergePlaylists(a, b), mergePlaylists(b, a));
+  });
+
+  test('same-title tracks by different artists stay separate in year review', () => {
+    const at = new Date(2026, 2, 2).getTime();
+    const w = computeWrapped([
+      { title: 'Home', artist: 'One', seconds: 100, at },
+      { title: 'Home', artist: 'Two', seconds: 100, at },
+      { title: 'Home', artist: 'One', seconds: 50, at },
+    ], 2026)!;
+    assert.equal(w.topTrack, 'Home \u2014 One');
+  });
+
+  test('comments carry the audio file they were pinned on', () => {
+    const list = addComment([], 12, 'bridge', 5, 'song.mp3|100|1');
+    assert.equal(list[0].fileKey, 'song.mp3|100|1');
   });
 });
