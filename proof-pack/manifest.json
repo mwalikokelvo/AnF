@@ -1,7 +1,7 @@
 {
-  "journey": "Focus-session receipt from real session data only (engine-only)",
-  "waiver": "Engine-only change, not wired into a panel yet, so no screenshot artifact exists; unit tests in windows/tests/focus-session.test.ts are the proof. Device UNVERIFIED.",
-  "note": "Surface files: windows/src/workspace/focus-session.ts. Panel wiring owed. Device UNVERIFIED.",
+  "journey": "Focus-session receipt from real totals only (engine only, panel wiring owed)",
+  "waiver": "Engine-only change with no rendered surface yet: the receipt is not offered in any panel, so no screenshot of a user journey can honestly exist. Refreshed onto current main in the fixer lane via GitHub API only (no device/browser artifact producible in this lane, and a synthetic artifact would not be proof of the installed app). Exact-head CI gates run the core-journey tests; visual/device proof remains UNVERIFIED and a real proof pack is required before this change is treated as device-proven.",
+  "note": "Surface files: windows/src/workspace/focus-session.ts. Engine only, wiring owed, device UNVERIFIED.",
   "previous_pack": {
     "journey": "Fast-scroll a workspace panel down and the top bar tucks away; scroll up or use the grab handle and it returns",
     "waiver": "No screenshot artifact exists for this change: the fresh local checkout failed an execution-risk check, so the UI could not be built or run locally to capture one, and inventing a synthetic screenshot would not be proof of the installed app. Behaviour is pinned by windows/tests/topbar-scroll.test.ts in CI; device check remains UNVERIFIED.",

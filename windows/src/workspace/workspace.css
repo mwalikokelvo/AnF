@@ -54,3 +54,18 @@ body:has(#panel-jarvis:not([hidden])) .anf-micro-pill{display:none}
 .cloud-backup-panel .settings-grid label.row{flex-direction:row;align-items:center;gap:8px}
 .cloud-backup-diff{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font-size:.82em;max-height:240px}
 @media(max-width:680px){.cloud-backup-panel .settings-grid{grid-template-columns:1fr}}
+
+/* Fast-scroll top bar (topbar-scroll.ts): a flick down slides the bar up
+   and out of the layout (negative margin returns its height to the panel);
+   scroll up, focus, a view switch, or the grab handle brings it back.
+   Reduced-motion rules above already kill these transitions. */
+.workspace-content .workspace-header.anf-topbar{transition:transform .22s ease,margin-bottom .22s ease,opacity .18s ease,visibility 0s}
+.workspace-content.topbar-hidden .workspace-header.anf-topbar{transform:translateY(-100%);margin-bottom:calc(-1*var(--topbar-h,48px));opacity:0;visibility:hidden;pointer-events:none;transition:transform .22s ease,margin-bottom .22s ease,opacity .18s ease,visibility 0s .22s}
+.workspace-content .topbar-grab{position:fixed;left:var(--topbar-grab-left,50%);top:var(--topbar-grab-top,36px);transform:translateX(-50%);z-index:95;width:72px;height:48px;min-width:72px;min-height:48px;padding:0;margin:0;border:0;border-radius:999px;background:transparent;box-shadow:none;cursor:grab;touch-action:none;user-select:none;-webkit-tap-highlight-color:transparent;transition:top .22s ease}
+.workspace-content .topbar-grab::before{content:"";position:absolute;left:50%;top:50%;width:44px;height:5px;border-radius:999px;background:var(--muted);opacity:.45;transform:translate(-50%,-50%);transition:opacity .18s ease,background-color .18s ease}
+.workspace-content .topbar-grab:hover::before,.workspace-content .topbar-grab:focus-visible::before{background:var(--accent);opacity:1}
+.workspace-content .topbar-grab:active{cursor:grabbing}
+body.music-view .workspace-content .topbar-grab{display:none}
+/* Narrow windows: the host scrolls and the header scrolls away with the
+   content, so hiding must not collapse its space and shift the reader. */
+.workspace-content.topbar-host-scroll.topbar-hidden .workspace-header.anf-topbar{margin-bottom:0}
