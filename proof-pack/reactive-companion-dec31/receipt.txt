@@ -1,0 +1,7 @@
+Reactive companion QA (Dec 31, browser fixture, fake values only)
+desktop reactive-companion QA ok
+mobile reactive-companion QA ok
+reduced-motion QA ok
+Asserted: typing mood on ordinary field; secret mood + data-look-away=true + 'Not looking' caption on secret field; pupil gaze var > 0 toward pointer; error mood on invalid Validate; success mood on valid Validate; reduced-motion data-mood=still, look-away kept, animationName=none.
+Unit: reactive-companion 10/10, first-run-setup 10/10, cloud-backup 7/7; tsc --noEmit clean; vite build ok.
+Taste/device UNVERIFIED.
