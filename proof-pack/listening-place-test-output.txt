@@ -1,0 +1,21 @@
+▶ Listening Place
+  ✔ personas carry 5-band gains and re-order by tag match (5.545393ms)
+  ✔ generic headphone profiles are labelled generic, gains in range (0.655585ms)
+  ✔ parses AutoEQ-style parametric text onto 5 bands with preamp (1.403519ms)
+  ✔ offline playlist edit, move, tombstone remove (66.469411ms)
+  ✔ sync merge is last-write-wins and honours tombstones both ways (1.041526ms)
+  ✔ timestamp comments parse, format, sort, reject junk (3.675753ms)
+  ✔ feed Remove hides one; Not interested mutes artist and tags (0.593472ms)
+  ✔ year in review computes totals, tops, style and slides (125.841808ms)
+  ✔ GIF encoder emits a valid GIF89a stream with trailer (2.719636ms)
+✔ Listening Place (214.146561ms)
+ℹ tests 9
+ℹ suites 1
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1183.800648
+
+GIF proof: encodeGif output decoded with PIL as GIF 270x338, 3 frames (share-card-proof.gif generated locally from the shipped encoder). Device/UI screenshot UNVERIFIED: no device or browser run in this lane.

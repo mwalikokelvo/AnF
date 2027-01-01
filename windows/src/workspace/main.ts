@@ -5,6 +5,7 @@ import {createWorkflowPathPanel} from './workflow-path';
 import {quickCapture} from './quick-capture';
 import {createAudioStudio} from './audio-studio';
 import {createMusicHub} from './music-hub';
+import {createListeningPlacePanel} from './listening-place';
 import {fetchOnlineLyrics} from './lyrics-provider';
 import {attachDesktopSpotube} from './spotube-desktop';
 import {backupTools} from './backup-tools';
@@ -489,6 +490,7 @@ const jarvisActionContext: JarvisActionContext = {
     getCurrentTrack: () => musicHub.getCurrentTrack?.() ?? null,
     seekRelative: seconds => musicHub.seekRelative(seconds),
     seekToStart: () => musicHub.seekToStart(),
+    seekTo: seconds => musicHub.seekTo(seconds),
     getMusicLibrary: () => musicHub.getLibraryTracks?.() ?? [],
     setMusicVolume:change=>musicHub.changeVolume(change),
     getMusicVolume:()=>musicHub.getVolume(),
@@ -725,7 +727,7 @@ const jarvisActionContext: JarvisActionContext = {
                 return reply;
               },
             });
-            trace('verdict',{verdict:loop.verdict,rounds:loop.rounds,model_calls:loop.modelCalls,tools:loop.toolNames,unresolved:loop.unresolved});
+            trace('verdict',{verdict:loop.verdict,rounds:loop.rounds,model_calls:loop.modelCalls,tools:loop.toolNames,unresolved:loop.unresolved,grounded:loop.receipt.grounded,ungrounded_count:loop.receipt.ungroundedNumbers.length,tool_data_chars:loop.receipt.toolDataChars,score:loop.receipt.score});
             if(loop.verdict==='cancelled'||id!==anfTurn)return {text:'',actionName:'abandoned'};
             const loopText=guardAnFSpeech('ai_conversation',loop.text);
             if(loopText)send(loopText);
@@ -847,6 +849,7 @@ function getAudioStudio():ReturnType<typeof createAudioStudio>{
 void attachDesktopSpotube(musicHub.root,()=>{musicHub.suspend();audioStudio?.stop();audioStudio?.hideDock();},text=>{status.textContent=text;},()=>showView('music')).then(player=>{nativeMusic=player;}).catch(e=>{status.textContent=String(e);});
 lazySection('workflow','Workflow Path',panel=>{panel.append(createWorkflowPathPanel(text=>{status.textContent=text;}).root);});
 section('music','Music Hub',musicHub.root);
+lazySection('listening','Listening Place',panel=>{panel.append(createListeningPlacePanel(text=>{status.textContent=text;}).root);});
 lazySection('audio','Audio Studio',panel=>{panel.append(getAudioStudio().root);});
 
 // AnF micro-pill in the top bar. It shows only what Rust's `anf://state` event says (AGENTS.md rule 4:

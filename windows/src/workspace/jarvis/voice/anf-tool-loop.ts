@@ -75,6 +75,77 @@ export interface AnFLoopResult {
   results: AnFLoopToolResult[];
   /** Named, never silent: refused tools, repeats, the budget, the failure. */
   unresolved: string[];
+  /** Deterministic trajectory receipt/eval, computed in code on every exit. */
+  receipt: AnFLoopReceipt;
+}
+
+/**
+ * The evaluator the loop was missing (Dec 31, 2026; evaluator-optimizer
+ * pattern, original code): a receipt scored in code, never by the model
+ * grading itself. `grounded` is narrow and honest — every number in the
+ * final answer must appear in a tool result (or be a stated trajectory
+ * count); an invented number is named in `ungroundedNumbers`, not silently
+ * spoken as fact. It does not prove the prose is true, only that its
+ * numbers came from the tools. Cost is the real proxy on a local model:
+ * model calls + tool-data characters fed back at every invocation.
+ */
+export interface AnFLoopReceipt {
+  verdict: AnFLoopVerdict;
+  rounds: number;
+  modelCalls: number;
+  toolDataChars: number;
+  answerChars: number;
+  steps: { tool: string; ok: boolean }[];
+  grounded: boolean;
+  ungroundedNumbers: string[];
+  /** 100 = answered, grounded, nothing unresolved; deductions are named above. */
+  score: number;
+}
+
+// Sign is part of the number: a tool result of -5 does not ground an answer
+// claiming 5. The lookbehind keeps ranges (3-5) from reading as negatives.
+const numbersIn = (text: string): string[] =>
+  [...text.replace(/\u2212/g, '-').matchAll(/(?<![\d.,])-?\d[\d,]*(?:\.\d+)?/g)]
+    .map((m) => m[0].replace(/,/g, ''));
+
+export function evaluateAnFLoopTrajectory(input: {
+  verdict: AnFLoopVerdict;
+  rounds: number;
+  modelCalls: number;
+  text: string;
+  results: AnFLoopToolResult[];
+  unresolved: string[];
+  toolDataChars: number;
+}): AnFLoopReceipt {
+  const toolNumbers = new Set(input.results.flatMap((r) => numbersIn(r.speechReply)));
+  // Trajectory counts are exempt ONLY as count statements ("3 rounds",
+  // "rounds: 3"), never as a bare number anywhere in the answer: with one
+  // tool, a bare 1 or 2 must still come from a tool result.
+  const counts = new Set([input.rounds, input.modelCalls, input.results.length, input.results.length + 1].map(String));
+  const countStated = new Set<string>();
+  for (const m of input.text.matchAll(/(?<![\d.,])(\d[\d,]*)\s*(?:rounds?|tools?|results?|calls?|steps?)\b|\b(?:rounds?|tools?|results?|calls?|steps?)\s*[:=]?\s*(\d[\d,]*)/gi)) {
+    const n = (m[1] ?? m[2]).replace(/,/g, '');
+    if (counts.has(n)) countStated.add(n);
+  }
+  const ungroundedNumbers = [...new Set(numbersIn(input.text))]
+    .filter((n) => !toolNumbers.has(n) && !countStated.has(n));
+  const grounded = ungroundedNumbers.length === 0;
+  let score = 100;
+  if (input.verdict !== 'answered') score -= 30;
+  if (!grounded) score -= Math.min(40, ungroundedNumbers.length * 20);
+  score -= Math.min(30, input.unresolved.length * 10);
+  if (!input.text.trim()) score = Math.min(score, 10);
+  return {
+    verdict: input.verdict,
+    rounds: input.rounds,
+    modelCalls: input.modelCalls,
+    toolDataChars: input.toolDataChars,
+    answerChars: input.text.length,
+    steps: input.results.map((r) => ({ tool: r.actionName, ok: r.status !== 'failure' && r.handled !== false })),
+    grounded,
+    ungroundedNumbers,
+    score: Math.max(0, score),
+  };
 }
 
 export interface AnFLoopOptions {
@@ -109,13 +180,26 @@ export async function runAnFToolLoop(options: AnFLoopOptions): Promise<AnFLoopRe
   const dataBlocks: string[] = [];
   let rounds = 0;
   let modelCalls = 0;
+  // Tool-data characters actually fed to the model, counted at EVERY
+  // invocation: later rounds re-send earlier blocks, so summing the stored
+  // blocks once would understate the real cost proxy.
+  let toolDataCharsFed = 0;
   let pending = options.firstCalls;
 
   const toolText = () => results.map((r) => r.speechReply).filter(Boolean).join(' ').trim();
-  const done = (verdict: AnFLoopVerdict, text = toolText()): AnFLoopResult => ({
-    text, verdict, rounds, modelCalls,
-    toolNames: results.map((r) => r.actionName), results, unresolved,
-  });
+  const done = (verdict: AnFLoopVerdict, text = toolText()): AnFLoopResult => {
+    const receipt = evaluateAnFLoopTrajectory({
+      verdict, rounds, modelCalls, text, results, unresolved,
+      toolDataChars: toolDataCharsFed,
+    });
+    if (!receipt.grounded) {
+      unresolved.push(`answer numbers not in any tool result: ${receipt.ungroundedNumbers.join(', ')}`);
+    }
+    return {
+      text, verdict, rounds, modelCalls,
+      toolNames: results.map((r) => r.actionName), results, unresolved, receipt,
+    };
+  };
   const outOfTime = () => now() - started > wallClockMs;
   const toolData = () => {
     const joined = `${ANF_TOOL_DATA_NOTE}\n\n${dataBlocks.join('\n\n')}`;
@@ -133,7 +217,8 @@ export async function runAnFToolLoop(options: AnFLoopOptions): Promise<AnFLoopRe
     }
     try {
       modelCalls += 1;
-      const reply = await options.ask({ toolData: toolData(), toolsOff: true, step: rounds + 1 });
+      const fed = toolData(); toolDataCharsFed += fed.length;
+      const reply = await options.ask({ toolData: fed, toolsOff: true, step: rounds + 1 });
       if (options.isCancelled?.()) return done('cancelled', '');
       const text = (typeof reply === 'string' ? reply : reply.text ?? '').trim();
       // A small model may still emit a tool call with no tools offered.
@@ -203,7 +288,8 @@ export async function runAnFToolLoop(options: AnFLoopOptions): Promise<AnFLoopRe
     let reply: AnFLoopModelReply | string;
     try {
       modelCalls += 1;
-      reply = await options.ask({ toolData: toolData(), toolsOff: false, step: rounds + 1 });
+      const fed = toolData(); toolDataCharsFed += fed.length;
+      reply = await options.ask({ toolData: fed, toolsOff: false, step: rounds + 1 });
     } catch (err) {
       unresolved.push(`model call failed: ${err instanceof Error ? err.message : String(err)}`);
       return done('model-failed');
