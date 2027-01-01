@@ -188,7 +188,8 @@ export function weekHabitCounts(s: LifeBoardState, day: string): Map<string, num
   const keys = weekKeys(day);
   const out = new Map<string, number>();
   for (const h of s.habits)
-    out.set(h.id, keys.filter((k) => checkedOn(s, k, h.id)).length);
+    out.set(h.id, keys.filter((k) =>
+      k <= day && k >= h.created && checkedOn(s, k, h.id)).length);
   return out;
 }
 export function weekRate(s: LifeBoardState, day: string): number | null {
@@ -289,6 +290,7 @@ export function yearNumbers(s: LifeBoardState, day: string): YearNumbers {
   for (const [k, row] of Object.entries(s.checks)) {
     if (!inYear(k) || k > day) continue;
     for (const id of Object.keys(row)) {
+      if (!s.habits.some((h) => h.id === id && k >= h.created)) continue;
       habitChecks++;
       perHabit.set(id, (perHabit.get(id) ?? 0) + 1);
     }
@@ -319,7 +321,7 @@ export function yearWeeks(s: LifeBoardState, day: string): (number | null)[] {
     const vals: number[] = [];
     for (let i = 0; i < 7; i++) {
       const k = addDays(firstMonday, w * 7 + i);
-      if (k.startsWith(day.slice(0, 4)) && k in s.energy) vals.push(s.energy[k]);
+      if (k.startsWith(day.slice(0, 4)) && k <= day && k in s.energy) vals.push(s.energy[k]);
     }
     return vals.length
       ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null;

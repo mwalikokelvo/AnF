@@ -149,6 +149,7 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
         'aria-label': `Remove habit ${habit.label}` });
       removeHabit.addEventListener('click', () => {
         state.habits = state.habits.filter((x) => x.id !== habit.id);
+        for (const row of Object.values(state.checks)) delete row[habit.id];
         persist(); render();
       });
       habitList.append(h('div', { class: 'life-board-task' },
@@ -427,7 +428,7 @@ export function createLifeBoardPanel(notify: (text: string) => void) {
       'aria-label': "Today's journal entry",
       placeholder: 'A few honest lines about today…',
       class: 'life-board-journal' }));
-    entry.value = state.journal[day] ?? '';
+    if (!drafts.has('journal')) entry.value = state.journal[day] ?? '';
     const saveEntry = h('button', { type: 'button',
       text: 'Save today’s entry', class: 'life-board-btn' });
     saveEntry.addEventListener('click', () => {

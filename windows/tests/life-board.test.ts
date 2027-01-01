@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   areaBalance, checkedOn, emptyLifeBoard, energyLine, energyStats,
   parseLifeBoard, serializeLifeBoard, slotForHour, todayStats,
-  toggleCheck, weekRate, weeksLeftInYear, yearNumbers, yearWeeks,
+  toggleCheck, weekHabitCounts, weekRate, weeksLeftInYear, yearNumbers, yearWeeks,
 } from '../../shared/domain/life-board.ts';
 
 // Life Board: every number computed from the user's own local entries.
@@ -165,4 +165,17 @@ test('new habit is scored from its creation day, goals are year-scoped', () => {
   assert.equal(yearNumbers(s, '2026-12-30').goalsReached, 0);
   assert.equal(areaBalance(s, '2026-12-30')
     .find((b) => b.area === 'Mind')?.percent, null);
+});
+
+test('week grid and year weeks exclude future and pre-creation days', () => {
+  const s = emptyLifeBoard();
+  s.habits = [{ id: 'h', label: 'H', area: 'Health', created: '2026-12-30' }];
+  s.checks = { '2026-12-28': { h: true }, '2026-12-30': { h: true },
+    '2027-01-01': { h: true } };
+  s.energy = { '2026-12-30': 50, '2026-12-31': 100 };
+  assert.equal(weekHabitCounts(s, '2026-12-30').get('h'), 1);
+  const cells = yearWeeks(s, '2026-12-30').filter((v) => v !== null);
+  assert.deepEqual(cells, [50]);
+  s.checks['2026-12-29'] = { gone: true };
+  assert.equal(yearNumbers(s, '2026-12-30').habitChecks, 1);
 });
