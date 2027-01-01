@@ -1,0 +1,9 @@
+AnF declutter — proof pack (31 Dec)
+Screenshots are structure fixtures rendered from the real Home labels and
+panel counts (56 secondary panels), desktop 1280px and mobile 390px,
+before and after. They are not device screenshots: the app was not run
+locally in this lane, and device proof is UNVERIFIED. CI on the PR is the
+code proof; opening each group on a device is the remaining check.
+Before: primary cards, then 56 desk panels stacked full-length / as rows.
+After: primary cards, task drawer, then 4 labelled groups
+(Study & review 7, Day & tools 16, Safety & privacy 10, Desks & system 23).
