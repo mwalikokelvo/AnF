@@ -24,6 +24,7 @@ import { isRomanRequest, spokenRoman } from "./kevo-roman";
 import { parseAcronymRequest, spokenAcronym } from "./kevo-acronym";
 import { isHexColorRequest, spokenHexColor } from "./kevo-hex-color";
 import { isUtcTimeRequest, spokenUtcTime } from "./kevo-utc-time";
+import { parseNamedTimerRequest, setNamedTimer } from "./kevo-named-timer";
 import { parseTimeInCityRequest, spokenTimeInCity } from "./kevo-time-in-city";
 
 import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
@@ -1385,6 +1386,11 @@ if (isDayOfYearRequest(lower)) {
     const city = parseTimeInCityRequest(lower);
     if (city) {
       return done("time_in_city", spokenTimeInCity(city));
+    }
+
+    const namedTimer = parseNamedTimerRequest(lower);
+    if (namedTimer) {
+      return done("named_timer", setNamedTimer(namedTimer.minutes, namedTimer.name));
     }
 
     if (isUtcTimeRequest(lower)) {
