@@ -1,7 +1,7 @@
 import {h} from '../views/dom';
 import {
-  addWorker, awaitingReport, buildHandoffNote, chainSummary,
-  emptyChain, emptyHandoff, emptyQuota, issueNextBrief, queueBrief,
+  addWorker, awaitingReport, buildHandoffNote, chainSummary, clearReported,
+  emptyChain, emptyHandoff, emptyQuota, issueDueClockBrief, issueNextBrief, queueBrief,
   reportBack, reportUsage, resumeFromQuota, resumePlan,
   sanitizeChain, sanitizeHandoff, sanitizeQuota, validateHandoff,
   type ChainState, type HandoffFields, type QuotaState,
@@ -51,6 +51,12 @@ export function createContinuityPanel(notify?: (text: string) => void) {
     }
   };
   const now = () => new Date().toISOString();
+  // A failed save is never overwritten by a success message.
+  const say = (message: string, saved: boolean) => {
+    status.textContent = saved ? message
+      : `${message} BUT save NOT confirmed on this device (storage full or blocked) — ` +
+        'this exists only in memory; copy the note before closing.';
+  };
   const lines = (v: string) => v.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 
   // --- Handoff fields ---------------------------------------------------
@@ -195,11 +201,23 @@ export function createContinuityPanel(notify?: (text: string) => void) {
         return h('p', {class: 'hint', text:
           `[${b.status}] ${b.title} → ${w?.name ?? 'worker'}` +
           (b.dueAt ? ` · due ${b.dueAt}` : '') +
+          (b.detail ? ` · brief: ${b.detail}` : '') +
           (b.report ? ` · report: ${b.report}` : '')});
       }),
       ...(s.log.length
         ? [h('p', {class: 'hint', text: `Chain log: ${s.log.slice(-8).join(' | ')}`})] : []),
     );
+    // Overdue clock briefs dispatch as soon as the chain is unblocked
+    // (after a report-back, or on reopen past their due time).
+    const dueNow = issueDueClockBrief(stored.chain, now());
+    if (dueNow.issued) {
+      stored.chain = dueNow.state;
+      const saved = persist();
+      say(`Clock brief issued: "${dueNow.issued.title}". Report-back required before the next brief.`, saved);
+      notify?.(status.textContent);
+      refreshChain();
+      return;
+    }
     // Clock: one timer to the next due brief while the panel lives.
     if (dueTimer) clearTimeout(dueTimer);
     const nextDue = s.briefs
@@ -208,14 +226,7 @@ export function createContinuityPanel(notify?: (text: string) => void) {
       .filter((t) => t > Date.now())
       .sort((a, b) => a - b)[0];
     if (nextDue) {
-      dueTimer = setTimeout(() => {
-        const r = issueNextBrief(stored.chain, now());
-        if (r.issued) {
-          stored.chain = r.state; persist(); refreshChain();
-          status.textContent = `Clock brief issued: "${r.issued.title}". Report-back required before the next brief.`;
-          notify?.(status.textContent);
-        }
-      }, Math.min(nextDue - Date.now(), 2_147_483_647));
+      dueTimer = setTimeout(() => { refreshChain(); }, Math.min(nextDue - Date.now(), 2_147_483_647));
     }
   };
 
@@ -258,12 +269,12 @@ export function createContinuityPanel(notify?: (text: string) => void) {
           stored.noteAt = r.state.snapshot.atIso;
           noteView.textContent = stored.note;
         }
-        persist(); refreshQuota();
-        status.textContent = r.action === 'snapshot-written'
+        const saved = persist(); refreshQuota();
+        say(r.action === 'snapshot-written'
           ? 'Threshold crossed: summary+progress snapshot written before stopping. Paused — resume is one click.'
           : r.action === 'already-paused'
             ? 'Already paused; the first snapshot is kept, not overwritten.'
-            : 'Usage recorded, under threshold.';
+            : 'Usage recorded, under threshold.', saved);
       }),
       btn('Resume (one click)', () => {
         const r = resumeFromQuota(stored.quota);
@@ -277,8 +288,8 @@ export function createContinuityPanel(notify?: (text: string) => void) {
         nextA.input.value = sf.nextSteps.join('\n');
         filesA.input.value = sf.filesFirst.join('\n');
         questionsA.input.value = sf.ownerQuestions.join('\n');
-        persist(); refreshQuota(); showPlan();
-        status.textContent = 'Resumed from the quota snapshot — same place, no re-explaining.';
+        const saved = persist(); refreshQuota(); showPlan();
+        say('Resumed from the quota snapshot — same place, no re-explaining.', saved);
       })),
     quotaView,
     h('h4', {text: 'Manager / worker brief chain (local)'}),
@@ -320,6 +331,14 @@ export function createContinuityPanel(notify?: (text: string) => void) {
       stored.chain = r.state; reportInput.value = '';
       persist(); refreshChain();
       status.textContent = 'Report recorded. The next brief can now be issued.';
+    }),
+    btn('Clear reported briefs', () => {
+      const before = stored.chain.briefs.length;
+      stored.chain = clearReported(stored.chain, now());
+      const saved = persist(); refreshChain();
+      say(stored.chain.briefs.length < before
+        ? 'Reported briefs cleared at your request; queued and issued briefs kept.'
+        : 'No reported briefs to clear.', saved);
     }),
     chainView,
     status,

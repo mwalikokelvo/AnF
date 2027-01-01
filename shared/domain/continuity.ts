@@ -246,6 +246,9 @@ export function resumeFromQuota(
 ): { state: QuotaState; plan: ResumePlan | null; error?: string } {
   if (!q.snapshot)
     return { state: q, plan: null, error: 'No quota snapshot to resume from.' };
+  if (!q.paused)
+    return { state: q, plan: null,
+      error: 'Already resumed — the snapshot is kept for reference and will not overwrite newer progress.' };
   return {
     state: { ...q, paused: false },
     plan: resumePlan(q.snapshot.fields),
@@ -276,6 +279,8 @@ export interface ChainState {
 }
 
 export const emptyChain = (): ChainState => ({ workers: [], briefs: [], log: [] });
+export const MAX_WORKERS = 30;
+export const MAX_BRIEFS = 100;
 
 export function sanitizeChain(raw: unknown): ChainState {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -284,7 +289,7 @@ export function sanitizeChain(raw: unknown): ChainState {
       typeof (w as Worker).id === 'string' && typeof (w as Worker).name === 'string')
     .map((w) => ({ id: w.id.slice(0, 80), name: w.name.trim().slice(0, 80),
       role: typeof w.role === 'string' ? w.role.trim().slice(0, 120) : '' }))
-    .filter((w) => w.name).slice(0, 30);
+    .filter((w) => w.name).slice(0, MAX_WORKERS);
   const ids = new Set(workers.map((w) => w.id));
   const briefs = (Array.isArray(r.briefs) ? r.briefs : [])
     .filter((b): b is Brief => !!b && typeof b === 'object' &&
@@ -300,7 +305,7 @@ export function sanitizeChain(raw: unknown): ChainState {
       report: typeof b.report === 'string' ? b.report.slice(0, 2000) : '',
       reportedAt: typeof b.reportedAt === 'string' ? b.reportedAt : null,
     }))
-    .filter((b) => b.title).slice(0, 100);
+    .filter((b) => b.title).slice(0, MAX_BRIEFS);
   return { workers, briefs, log: cleanList(r.log, 200).map((l) => l.slice(0, 500)) };
 }
 
@@ -315,6 +320,8 @@ export function addWorker(
   if (!clean) return { state: s, error: 'Name the worker first.' };
   if (s.workers.some((w) => w.name.toLowerCase() === clean.toLowerCase()))
     return { state: s, error: `Worker "${clean}" is already on the roster.` };
+  if (s.workers.length >= MAX_WORKERS)
+    return { state: s, error: `Roster is full (${MAX_WORKERS} workers).` };
   const worker = { id: nextId('worker', nowIso), name: clean, role: role.trim().slice(0, 120) };
   return { state: { ...s, workers: [...s.workers, worker],
     log: [...s.log, `${nowIso} roster: ${clean}${worker.role ? ` (${worker.role})` : ''} added`] } };
@@ -330,6 +337,8 @@ export function queueBrief(
   if (!clean) return { state: s, error: 'Give the brief a title.' };
   if (dueAt && Number.isNaN(Date.parse(dueAt)))
     return { state: s, error: 'That due time is not a readable date/time.' };
+  if (s.briefs.length >= MAX_BRIEFS)
+    return { state: s, error: `Chain is full (${MAX_BRIEFS} briefs). Clear reported briefs first — nothing is silently dropped.` };
   const brief: Brief = {
     id: nextId('brief', nowIso), workerId, title: clean,
     detail: detail.trim().slice(0, 1000), dueAt,
@@ -406,4 +415,36 @@ export function chainSummary(s: ChainState): string {
   const i = s.briefs.filter((b) => b.status === 'issued').length;
   const r = s.briefs.filter((b) => b.status === 'reported').length;
   return `${s.workers.length} worker(s) · ${q} queued · ${i} awaiting report · ${r} reported back.`;
+}
+
+/** Clear reported briefs (explicit, user-chosen) to free chain space. */
+export function clearReported(s: ChainState, nowIso: string): ChainState {
+  const kept = s.briefs.filter((b) => b.status !== 'reported');
+  const cleared = s.briefs.length - kept.length;
+  if (!cleared) return s;
+  return { ...s, briefs: kept,
+    log: [...s.log, `${nowIso} cleared ${cleared} reported brief(s) at the owner's request`] };
+}
+
+/**
+ * Issue a clock brief whose due time has arrived (including overdue
+ * ones after a report-back or an app reopen). Manual briefs with no
+ * clock are never auto-issued; the chain gate still applies.
+ */
+export function issueDueClockBrief(
+  s: ChainState, nowIso: string,
+): { state: ChainState; issued: Brief | null } {
+  if (awaitingReport(s)) return { state: s, issued: null };
+  const now = Date.parse(nowIso);
+  const brief = s.briefs.find((b) => b.status === 'queued' && b.dueAt &&
+    Date.parse(b.dueAt) <= now);
+  if (!brief) return { state: s, issued: null };
+  const worker = s.workers.find((w) => w.id === brief.workerId);
+  const issued: Brief = { ...brief, status: 'issued', issuedAt: nowIso };
+  return {
+    state: { ...s,
+      briefs: s.briefs.map((b) => (b.id === brief.id ? issued : b)),
+      log: [...s.log, `${nowIso} clock brief issued to ${worker?.name ?? 'worker'}: ${brief.title}`] },
+    issued,
+  };
 }

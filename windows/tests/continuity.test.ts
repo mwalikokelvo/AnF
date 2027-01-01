@@ -1,8 +1,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addWorker, awaitingReport, buildHandoffNote, chainSummary,
-  emptyChain, emptyQuota, issueNextBrief, parseHandoffNote,
+  addWorker, awaitingReport, buildHandoffNote, chainSummary, clearReported,
+  emptyChain, emptyQuota, issueDueClockBrief, issueNextBrief, parseHandoffNote,
   queueBrief, reportBack, reportUsage, resumeFromQuota, resumePlan,
   sanitizeChain, sanitizeHandoff, validateHandoff,
   type HandoffFields,
@@ -72,6 +72,8 @@ describe('quota-aware resume', () => {
     assert.deepEqual(again.state.snapshot?.fields.halfDone, ['FLAT5 coupon']);
     const resumed = resumeFromQuota(again.state);
     assert.equal(resumed.state.paused, false);
+    // Repeated resume must not overwrite newer progress.
+    assert.match(resumeFromQuota(resumed.state).error ?? '', /Already resumed/);
     assert.equal(resumed.plan?.doNow[0], 'FLAT5 coupon');
     assert.equal(resumed.plan?.stopsAtOwnerQuestions, true);
   });
@@ -128,5 +130,41 @@ describe('manager/worker brief chain', () => {
     assert.equal(issueNextBrief(s, '2027-01-01T06:00:01.000Z').issued?.title, 'Morning brief');
     // Stored junk cannot resurrect briefs for unknown workers.
     assert.equal(sanitizeChain({ workers: [], briefs: [{ id: 'b', workerId: 'x', title: 't' }] }).briefs.length, 0);
+  });
+});
+
+describe('hostile-review regressions', () => {
+  test('overdue clock brief dispatches after report-back; manual briefs never auto-issue', () => {
+    let s = emptyChain();
+    s = addWorker(s, 'Clipper', '', T).state;
+    const w = s.workers[0];
+    s = queueBrief(s, w.id, 'Manual first', '', null, T).state;
+    s = queueBrief(s, w.id, 'Clock job', 'detail here', '2026-12-31T21:00:00.000Z', T).state;
+    // Manual brief out first; clock brief becomes overdue while waiting.
+    s = issueNextBrief(s, T).state;
+    assert.equal(issueDueClockBrief(s, T).issued, null); // gate holds
+    s = reportBack(s, awaitingReport(s)!.id, 'done', T).state;
+    const due = issueDueClockBrief(s, T);
+    assert.equal(due.issued?.title, 'Clock job');
+    // No clock brief due -> nothing auto-issues.
+    assert.equal(issueDueClockBrief(emptyChain(), T).issued, null);
+  });
+
+  test('caps are explicit errors, clear-reported frees space, nothing silently dropped', () => {
+    let s = emptyChain();
+    for (let i = 0; i < 30; i++) s = addWorker(s, `W${i}`, '', T).state;
+    assert.match(addWorker(s, 'W30', '', T).error ?? '', /Roster is full/);
+    const w = s.workers[0];
+    for (let i = 0; i < 100; i++) s = queueBrief(s, w.id, `B${i}`, '', null, T).state;
+    assert.match(queueBrief(s, w.id, 'B100', '', null, T).error ?? '', /Chain is full/);
+    s = issueNextBrief(s, T).state;
+    s = reportBack(s, awaitingReport(s)!.id, 'done', T).state;
+    s = clearReported(s, T);
+    assert.equal(s.briefs.length, 99);
+    const requeued = queueBrief(s, w.id, 'B100', '', null, T);
+    assert.equal(requeued.error, undefined);
+    s = requeued.state;
+    // Reload sanitizer keeps exactly what was accepted.
+    assert.equal(sanitizeChain(JSON.parse(JSON.stringify(s))).briefs.length, 100);
   });
 });
