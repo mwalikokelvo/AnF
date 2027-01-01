@@ -22,4 +22,14 @@ assert.deepStrictEqual(r.missingCaptions, ["b", "c"]);
 r = searchCaptions(items, "absent");
 assert.strictEqual(r.hits.length, 0);
 
+r = searchCaptions(
+  [{ id: "d", title: "Broken", captions: [
+    { startSeconds: -1, text: "hello" },
+    { startSeconds: 5, text: "   " },
+  ]}],
+  "hello",
+);
+assert.strictEqual(r.hits.length, 0);
+assert.deepStrictEqual(r.missingCaptions, ["d"]);
+
 console.log("caption-search: all tests pass");

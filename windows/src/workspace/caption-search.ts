@@ -26,15 +26,23 @@ export function searchCaptions(items: MediaItem[], query: string) {
   const missingCaptions: string[] = [];
   for (const item of Array.isArray(items) ? items : []) {
     if (!item || typeof item.id !== "string") continue;
-    const cues = Array.isArray(item.captions) ? item.captions : null;
+    const rawCues = Array.isArray(item.captions) ? item.captions : null;
+    const cues = rawCues
+      ? rawCues.filter(
+          (cue) =>
+            cue &&
+            typeof cue.text === "string" &&
+            cue.text.trim() !== "" &&
+            Number.isFinite(cue.startSeconds) &&
+            cue.startSeconds >= 0,
+        )
+      : null;
     if (!cues || cues.length === 0) {
       missingCaptions.push(item.id);
       continue;
     }
     if (!needle) continue;
     for (const cue of cues) {
-      if (!cue || typeof cue.text !== "string") continue;
-      if (!Number.isFinite(cue.startSeconds) || cue.startSeconds < 0) continue;
       if (cue.text.toLowerCase().includes(needle)) {
         hits.push({
           mediaId: item.id,
