@@ -21,7 +21,7 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 - Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
 
 ### Spoken Roman numeral conversion
-- Status: In flight (Grok (Builder), Dec 31 2026)
+- Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
 - Outcome: Voice "what is XIV in numbers" converts to integer.
 - Pass/fail: Valid Roman returns the number; invalid refused. Local only.
 - Research: Common in voice assistants and calculators. Standard Roman algorithm.
