@@ -149,16 +149,22 @@ const PLATFORM_ALIASES: Record<string, string> = {
   iphone: 'ios', ipad: 'ios', win10: 'windows', win11: 'windows',
   windows10: 'windows', windows11: 'windows',
 };
-const canonPlatform = (value?: string | null): string =>
-  PLATFORM_ALIASES[(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')] ?? '';
+const canonPlatform = (value?: string | null): string => {
+  const key = (value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  // A versioned spelling is its platform: "Win 11", "Win-11", "Android 14".
+  return PLATFORM_ALIASES[key] ?? PLATFORM_ALIASES[key.replace(/\d+$/, '')] ?? '';
+};
 // Ambiguous aliases (desktop/mobile/pc/win) name a platform only in a
 // heading or label: in a feature line they are ordinary words ("Shared
 // desktop fix", "Win back your mornings") and must not drop the bullet.
 const AMBIGUOUS_ALIAS = new Set(['desktop', 'mobile', 'pc', 'win']);
 const platformsIn = (text: string, body = false): Set<string> => new Set(
-  [...text.toLowerCase().matchAll(/[a-z][a-z0-9]*/g)]
+  // "Win 11" / "Win-11" / "Windows 10" name Windows outright, even in a
+  // body line where a bare "win" is an ordinary word.
+  [...text.toLowerCase().replace(/\bwin(?:dows)?[ -](1[01])\b/g, 'win$1')
+    .matchAll(/[a-z][a-z0-9]*/g)]
     .filter(m => !body || !AMBIGUOUS_ALIAS.has(m[0]))
-    .map(m => PLATFORM_ALIASES[m[0]]).filter(Boolean));
+    .map(m => canonPlatform(m[0])).filter(Boolean));
 // Hard walls: never a What's-new bullet, whatever the platform.
 const NOTE_WALL = /\b(checksums?|sha-?(?:1|224|256|384|512)\w*|md5|signatures?|unsigned|notar\w+|gatekeeper|smartscreen|licen[cs]es?|copyright|eula|tarball|appimage|apk|sideload\w*)\b|©|\bhash(?:es)?\s*(?::|is|was|for)\b|\brelease assets\b|^assets\s*:|\bfull changelog\b|\.(?:apk|exe|dmg|msi|deb|rpm|appimage|tar\.gz|tgz|zip|pkg)\b/i;
 // Instructional download/install/verify lines are walls; feature lines that
@@ -174,7 +180,7 @@ const isBareHeading = (line: string): boolean => {
   if (/^(?:[-*•+]|\d+[.)])\s/.test(line) || /[.!]$/.test(line)) return false;
   const words = line.split(/\s+/);
   if (words.length > 5) return false;
-  if (!words.every(w => NOTE_BARE_HEAD_WORD.test(w) || PLATFORM_ALIASES[w.toLowerCase()] || /^\d+$/.test(w))) return false;
+  if (!words.every(w => NOTE_BARE_HEAD_WORD.test(w) || canonPlatform(w) || /^\d+$/.test(w))) return false;
   return NOTE_SKIP_HEAD.test(line) || platformsIn(line).size > 0
     || /^(?:what'?s new|changes|fixes|release notes)$/i.test(line);
 };
@@ -207,13 +213,21 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
   let stack: {level: number; section: string; structural: boolean}[] = [];
   // <details> scopes: closing one restores the parent section, so a
   // skipped/other-platform child never leaks into (or eats) its parent.
+  // The floor is the deepest level a heading inside may not evict: the
+  // parent section at open, then the <summary> section once it lands —
+  // every heading inside nests under the summary, whatever its form. A
+  // structural heading at/above the parent level is a sibling section
+  // and ends the (possibly unclosed) details scope instead.
   let detailsStack: typeof stack[] = [];
+  let detailsFloors: {parent: number; summary: number}[] = [];
   let pendingClose = 0;
   let fence = '';
   const lines = (notes || '').replace(/\r\n?/g, '\n').split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (pendingClose) {
-      while (pendingClose-- > 0 && detailsStack.length) stack = detailsStack.pop()!;
+      while (pendingClose-- > 0 && detailsStack.length) {
+        stack = detailsStack.pop()!; detailsFloors.pop();
+      }
       pendingClose = 0;
     }
     const raw = lines[i];
@@ -234,10 +248,15 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     // a two-span feature line ("*Faster* wake *word*").
     const detailsOpens = (line.match(/<details\b[^>]*>/gi) || []).length;
     const detailsCloses = (line.match(/<\/details\s*>/gi) || []).length;
-    for (let d = 0; d < detailsOpens; d++) detailsStack.push([...stack]);
+    for (let d = 0; d < detailsOpens; d++) {
+      detailsStack.push([...stack]);
+      const parent = stack.length ? stack[stack.length - 1].level : 0;
+      detailsFloors.push({parent, summary: parent});
+    }
     if (detailsCloses && /^(?:\s*<\/?details\b[^>]*>)+\s*$/i.test(line)) {
-      for (let d = 0; d < detailsCloses && detailsStack.length; d++)
-        stack = detailsStack.pop()!;
+      for (let d = 0; d < detailsCloses && detailsStack.length; d++) {
+        stack = detailsStack.pop()!; detailsFloors.pop();
+      }
       continue;
     }
     if (detailsCloses) pendingClose += detailsCloses;
@@ -268,8 +287,8 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     const spanHead = /[*_]/.test(rawBare) && stripped !== rawBare && !stripped.includes('*')
       && isHeadingLike(stripped)
       && (!listItem || stripped.split(/\s+/).every(w =>
-        NOTE_BARE_HEAD_WORD.test(w) || PLATFORM_ALIASES[w.toLowerCase()]));
-    let head: string | null = null, level = 2, structural = false;
+        NOTE_BARE_HEAD_WORD.test(w) || canonPlatform(w)));
+    let head: string | null = null, level = 2, structural = false, isSummary = false;
     const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(rawBare);
     const htmlHead = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/i.exec(line);
     const summary = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(line);
@@ -282,7 +301,7 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
       level = Number(htmlHead[1]); head = innerText(htmlHead[2]); structural = true;
     }
     else if (atx && /[A-Za-z]/.test(atx[2])) { level = atx[1].length; head = atx[2]; structural = true; }
-    else if (summary && /[A-Za-z]/.test(summary[1])) head = innerText(summary[1]);
+    else if (summary && /[A-Za-z]/.test(summary[1])) { head = innerText(summary[1]); isSummary = true; }
     else if (i + 1 < lines.length && /^(?:=+|-+)$/.test(lines[i + 1].trim())
         && !listItem) {
       // Setext is a markdown heading form, not a structural reset: it
@@ -316,12 +335,25 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
         level = top.structural || (!section && !docGeneric)
           ? top.level + 1 : top.level;
       }
+      // Inside <details> no heading — bold, ATX, HTML, label, summary
+      // itself — evicts the parent/summary section: it nests under it
+      // ("<details><summary>Download</summary> **What's new**" stays
+      // skipped). Peer headings created inside still scope each other,
+      // and the peer-bold escape outside details is untouched.
+      while (structural && detailsFloors.length
+          && level <= detailsFloors[detailsFloors.length - 1].parent) {
+        stack = detailsStack.pop()!; detailsFloors.pop();
+      }
+      if (detailsFloors.length)
+        level = Math.max(level, detailsFloors[detailsFloors.length - 1].summary + 1);
       stack = stack.filter(e => e.level < level);
       // A skipped ancestor (Download/Checksums/Licence) stays skipped
       // through every deeper heading, platform-named or not.
       if (stack.some(e => e.section === 'skip')) section = 'skip';
       else if (!section && stack.length) section = stack[stack.length - 1].section;
       stack.push({level, section, structural});
+      if (isSummary && detailsFloors.length)
+        detailsFloors[detailsFloors.length - 1].summary = level;
       continue;
     }
     const section = stack.length ? stack[stack.length - 1].section : '';
@@ -351,8 +383,9 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     // A platform-labelled line overrides its section; unlabelled lines
     // obey it (other-platform sections never leak).
     // "Android:", "For Android only:", "On Windows:", "Windows app:",
-    // "- iPhone:", "- Win11:" — a platform label, however spelled.
-    const labelled = /^(?:(?:on|for)\s+)?([a-z][a-z0-9]*)(?:\s+(?:app|only))?(?:\s+only)?:\s+(.+)$/i.exec(clean);
+    // "- iPhone:", "- Win11:", "Win 11:", "Win-10:" — a platform label,
+    // however spelled, versioned spellings included.
+    const labelled = /^(?:(?:on|for)\s+)?([a-z][a-z0-9]*(?:[ -]?\d+)?)(?:\s+(?:app|only))?(?:\s+only)?:\s+(.+)$/i.exec(clean);
     const labelPlatform = labelled ? canonPlatform(labelled[1]) : '';
     if (!labelPlatform && (section === 'other'
         || (section && own && section !== own))) continue;
@@ -361,7 +394,7 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     if (/^[\d.,]+\s*(?:KB|MB|GB)$/i.test(clean)) continue;        // size-only
     // "Android: faster sync" is that platform's line; strip its label.
     let lineOwn = !!section && section === own;
-    if (labelled && PLATFORM_ALIASES[labelled[1].toLowerCase()]) {
+    if (labelled && labelPlatform) {
       if (canonPlatform(labelled[1]) !== own) continue;
       clean = labelled[2].trim();
       lineOwn = true;

@@ -485,3 +485,57 @@ test("what's new round 12: skip never evicted, details parent restored, bare lab
     'Windows');
   assert.ok(marked.every(b => !/[<>]/.test(b)), JSON.stringify(marked));
 });
+
+test("what's new round 13: headings nest under summary, Win 11 labels scoped", () => {
+  // A heading inside <details> nests under the summary section, whatever
+  // its form: it can never evict a Download/Windows summary and leak.
+  for (const inner of ["**What's new**", "## What's new", "**Windows**",
+      "<h2>What's new</h2>", "What's new:"]) {
+    const body = `<details><summary>Download</summary>\n${inner}\n`
+      + '- Secret generic\n</details>\n- Faster sync';
+    assert.deepEqual(briefNotes(body, 'Android'), ['Faster sync'], inner);
+    assert.deepEqual(briefNotes(body, 'Windows'), ['Faster sync'], inner);
+  }
+  const winSummary = "<details><summary>Windows</summary>\n**What's new**\n"
+    + '- Secret generic\n</details>\n- Faster sync';
+  assert.deepEqual(briefNotes(winSummary, 'Android'), ['Faster sync'],
+    'Windows summary holds on Android');
+  assert.deepEqual(briefNotes(winSummary, 'Windows'),
+    ['Secret generic', 'Faster sync'], 'own summary section still shows');
+  const nested = '## Windows\n<details><summary>Download</summary>\n'
+    + "**What's new**\n- Secret generic\n</details>\n- Tray polish";
+  assert.deepEqual(briefNotes(nested, 'Windows'), ['Tray polish'],
+    'details Download under ## Windows: no leak, parent restored');
+  assert.deepEqual(briefNotes(nested, 'Android'), []);
+  assert.deepEqual(briefNotes(
+    "**Download**\n<details><summary>What's new</summary>\n- Secret generic\n"
+    + "</details>\n**What's new**\n- Faster sync", 'Windows'),
+    ['Faster sync'], 'summary nests under its parent; peer bold outside escapes');
+  assert.deepEqual(briefNotes(
+    "**Download**\n- Get the file\n**What's new**\n- Faster sync", 'Android'),
+    ['Faster sync'], 'peer-bold escape outside details preserved');
+  assert.deepEqual(briefNotes(
+    "<details><summary>What's new</summary>\n**Windows**\n- Tray polish\n"
+    + '**Android**\n- Gesture polish\n</details>\n- Faster sync', 'Android'),
+    ['Gesture polish', 'Faster sync'],
+    'peer platform headings inside details still scope each other');
+  // Versioned Windows labels are Windows lines: dropped on Android,
+  // label stripped on Windows, however spelled.
+  for (const label of ['Win 11', 'Win 10', 'Win-11', 'Win-10',
+      'Windows 11', 'Windows 10', 'Win 11 app']) {
+    const body = `- ${label}: tray polish\n- Faster sync`;
+    assert.deepEqual(briefNotes(body, 'Android'), ['Faster sync'], label);
+    assert.deepEqual(briefNotes(body, 'Windows'),
+      ['tray polish', 'Faster sync'], label);
+  }
+  for (const head of ['Win 11', 'Win-11', '## Win 11', '## Win-11']) {
+    const body = `${head}\n- Tray polish\n## What changed\n- Faster sync`;
+    assert.deepEqual(briefNotes(body, 'Android'), ['Faster sync'], head);
+    assert.deepEqual(briefNotes(body, 'Windows'),
+      ['Tray polish', 'Faster sync'], head);
+  }
+  assert.deepEqual(briefNotes('- Win-11 tray polish\n- Faster sync', 'Android'),
+    ['Faster sync'], 'unlabelled Win-11 line is still a Windows line');
+  assert.deepEqual(briefNotes('- Win back your mornings\n- Faster sync', 'Android'),
+    ['Win back your mornings', 'Faster sync'], 'bare win stays an ordinary word');
+});
