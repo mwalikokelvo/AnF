@@ -32,6 +32,9 @@ export type UpdateOffer = {
   /** e.g. "100 MB" — shown before any download tap, always. */
   sizeLabel?: string | null;
   actionLabel?: string;
+  /** False when no verified file exists for this machine yet:
+   *  the popup then offers only Later/Skip, no fake primary. */
+  downloadable?: boolean;
   progressLabel?: string;
 };
 export type UpdateStep = {
@@ -126,49 +129,68 @@ export function shouldShowUpdate(offer: UpdateOffer, prefs: UpdatePrefs, now: nu
 }
 
 const PLATFORMS = ['android', 'windows', 'linux', 'macos', 'mac', 'ios'];
-const NOTE_NOISE = /\b(download|install|uninstall|checksum|sha-?256|verify|signature|smartscreen|extract|tarball|full changelog|licen[cs]e|assets?)\b|\.(apk|exe|dmg|appimage|tar\.gz|zip|msi)\b/i;
+const normPlatform = (p: string): string => p === 'mac' ? 'macos' : p;
+const platformsIn = (text: string): Set<string> => new Set(PLATFORMS
+  .filter(p => new RegExp(`\\b${p}\\b`).test(text)).map(normPlatform));
+const NOTE_NOISE = /\bsha-?256\b|\bchecksum\b|do not uninstall|smartscreen|full changelog|\.(apk|exe|dmg|appimage|tar\.gz|zip|msi)\b|^(download|install|uninstall|verify|extract|run|open)\b[^.]*\b(file|installer|app|update|folder|image)\b/i;
 
-/** What's new, brief and plain: at most 3 short bullets for THIS platform.
- *  Release bodies are markdown walls with every platform's instructions;
- *  none of that reaches the popup — headings, links, code, tables, other
- *  platforms' sections and download/checksum lines are dropped, markdown
- *  marks are stripped, and each bullet is capped. Text only, never HTML. */
 export function briefNotes(notes: string | null | undefined, platform?: string | null): string[] {
-  const own = (platform || '').toLowerCase();
-  const out: string[] = [];
-  let section = ''; // platform named by the current heading, '' = generic
+  const raw = notes;
+  if (typeof raw !== 'string') return [];
+  const own = normPlatform((platform || '').toLowerCase());
+  const ownNotes: string[] = [], genericNotes: string[] = [];
+  let section: Set<string> | 'skip' | null = null;
   let fenced = false;
-  for (const raw of (notes || '').replace(/\r\n?/g, '\n').split('\n')) {
-    const line = raw.trim();
+  for (const rawLine of raw.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = rawLine.trim();
     if (line.startsWith('```')) { fenced = !fenced; continue; }
     if (fenced || !line || line.startsWith('|')) continue;
-    if (/^#{1,6}\s/.test(line)) {
-      const head = line.toLowerCase();
-      section = PLATFORMS.find(p => head.includes(p)) ?? '';
-      if (/download|install|checksum|sha|verify|assets/.test(head)) section = 'skip';
+    const heading = /^#{1,6}\s+(.*)$/.exec(line)?.[1]
+      ?? (/^[^:]{1,40}:$/.test(line) ? line.slice(0, -1) : null);
+    if (heading !== null && heading !== undefined) {
+      const head = heading.toLowerCase();
+      const named = platformsIn(head);
+      section = /\b(download|install|checksum|sha|verify|assets)\b/.test(head)
+        ? 'skip' : named.size ? named : null;
       continue;
     }
     if (section === 'skip') continue;
-    if (section && own && section !== own && !(section === 'mac' && own === 'macos')) continue;
+    const inOwnSection = section instanceof Set && !!own && section.has(own);
+    if (section instanceof Set && !inOwnSection) continue;
     let clean = line
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')            // images
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')        // links keep their words
-      .replace(/https?:\/\/\S+/g, '')                  // bare URLs
-      .replace(/<[^>]+>/g, '')                         // HTML tags
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
       .replace(/^>\s?/, '')
-      .replace(/^(?:[-*•]|\d+[.)])\s+/, '')            // bullet / number mark
+      .replace(/^(?:[-*•]|\d+[.)])\s+/, '')
       .replace(/(\*\*|__|~~|`)/g, '')
       .replace(/(^|\s)[*_]([^*_]+)[*_](?=\s|$|[.,;:])/g, '$1$2')
       .replace(/\s+/g, ' ')
       .trim();
     if (!clean || NOTE_NOISE.test(clean)) continue;
-    const lower = clean.toLowerCase();
-    // A line naming another platform is that platform's instruction.
-    if (PLATFORMS.some(p => p !== own && !(p === 'mac' && own === 'macos')
-        && new RegExp(`\\b${p}\\b`).test(lower))) continue;
+    // "Android: faster sync" is that platform's line; strip its label.
+    const labelled = /^([a-z]+):\s+(.+)$/i.exec(clean);
+    let lineOwn = inOwnSection;
+    if (labelled && PLATFORMS.includes(labelled[1].toLowerCase())) {
+      if (normPlatform(labelled[1].toLowerCase()) !== own) continue;
+      clean = labelled[2].trim();
+      lineOwn = true;
+    } else {
+      const named = platformsIn(clean.toLowerCase());
+      if (named.size && own && !named.has(own)) continue;
+      if (named.size && !own) continue; // server: never guess a platform
+      if (named.has(own)) lineOwn = true;
+    }
     if (clean.length > 90) clean = `${clean.slice(0, 89).trimEnd()}…`;
-    if (out.join(' ').length + clean.length > NOTES_LIMIT) break;
-    out.push(clean);
+    (lineOwn ? ownNotes : genericNotes).push(clean);
+  }
+  const out: string[] = [];
+  for (const note of [...ownNotes, ...genericNotes]) {
+    if (out.join(' ').length + note.length > 240) break;
+    out.push(note);
     if (out.length >= 3) break;
   }
   return out;
@@ -284,6 +306,34 @@ export function pickAndroidRelease(
   return best;
 }
 
+
+/** Newest contract release newer than current, asset or not — so a
+ *  manual check can honestly say "newer, but no verified Android file
+ *  yet" instead of claiming the installed version is the latest. */
+export function newerAndroidRelease(
+  releases: unknown,
+  current: string,
+): {latest: string; notes: string | null; publishedAt: string | null} | null {
+  if (!Array.isArray(releases)) return null;
+  let best: {latest: string; notes: string | null; publishedAt: string | null} | null = null;
+  for (const release of releases as Record<string, unknown>[]) {
+    if (!release || release.draft !== false || typeof release.tag_name !== 'string') continue;
+    const match = strictTag.exec(release.tag_name);
+    if (!match) continue;
+    const suffix = match[5];
+    if (suffix && !suffix.split(/[.-]/).includes('preview')) continue;
+    const version = suffix ? `${match[1]}.${match[2]}.${match[3]}-${suffix}`
+      : `${match[1]}.${match[2]}.${match[3]}`;
+    if (release.html_url !== `https://github.com/mwalikokelvo/AnF/releases/tag/v${version}`) continue;
+    if ((compareVersions(version, current) ?? 0) <= 0) continue;
+    if (best && (compareVersions(version, best.latest) ?? 0) <= 0) continue;
+    best = {latest: version,
+      notes: typeof release.body === 'string' ? release.body : null,
+      publishedAt: typeof release.published_at === 'string' ? release.published_at : null};
+  }
+  return best;
+}
+
 // ---- The popup itself ----
 
 export function showUpdatePopup(
@@ -360,6 +410,7 @@ export function showUpdatePopup(
       later.disabled = skip.disabled = false;
     }
   };
+  if (offer.downloadable === false) update.hidden = true;
   update.onclick = () => void runStep(result.update, offer.progressLabel ?? 'Working…');
   const whatsNew = notes.length
     ? h('div', {class: 'update-popup-whatsnew'},

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   compareVersions, loadPrefs, parsePrefs, pickAndroidRelease, resolveBuildIdentity, runUpdateCheck,
-  briefNotes, savePrefs, shouldCloseCheck, shouldShowUpdate, truncateNotes, UPDATE_CLOSE_CHECK_MIN_MS, UPDATE_SNOOZE_MS,
+  briefNotes, newerAndroidRelease, savePrefs, shouldCloseCheck, shouldShowUpdate, truncateNotes, UPDATE_CLOSE_CHECK_MIN_MS, UPDATE_SNOOZE_MS,
   type PrefsStorage, type UpdateOffer,
 } from '../src/workspace/update-popup';
 
@@ -184,8 +184,23 @@ test("what's new: max 3 brief plain bullets, this platform only, never HTML", ()
   assert.deepEqual(briefNotes(body, 'Android'),
     ['Faster wake word', 'Clearer popup', 'Fixed a crash']);
   assert.deepEqual(briefNotes(body, 'Linux'),
-    ['Faster wake word', 'Clearer popup', 'Fixed a crash'],
-    'cap hits before other-platform sections; download lines never show');
+    ['Linux-only fix', 'Faster wake word', 'Clearer popup'],
+    'own-platform section first, then generic; download lines never show');
+  // Joint headings, plain labels, substring traps, legit bullets kept.
+  const joint = ['## Windows and Android', '- Shared sync fix',
+    '## Shared improvements', '- Faster downloads for everyone',
+    'Machine learning notes:', '- Smarter suggestions',
+    'Android:', '- Android-only polish', 'Windows:', '- Windows-only polish',
+    '- **Bold** and [linked](https://example.com) &amp; plain'].join('\n');
+  assert.deepEqual(briefNotes(joint, 'Android'),
+    ['Shared sync fix', 'Android-only polish', 'Faster downloads for everyone']);
+  assert.deepEqual(briefNotes(joint, 'Windows'),
+    ['Shared sync fix', 'Windows-only polish', 'Faster downloads for everyone']);
+  // Newer release without a verified Android file is named, not hidden.
+  const noAsset = androidRelease('0.1.69', {assets: []});
+  assert.equal(pickAndroidRelease([noAsset], '0.1.68'), null);
+  assert.equal(newerAndroidRelease([noAsset], '0.1.68')?.latest, '0.1.69');
+  assert.equal(newerAndroidRelease([noAsset], '0.1.69'), null);
   assert.equal(truncateNotes(null), '');
   assert.ok(briefNotes('x'.repeat(2000), 'Windows')[0].length <= 90);
   const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');

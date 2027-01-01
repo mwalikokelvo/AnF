@@ -20,6 +20,12 @@ export function updateMessage(i:UpdateInfo):string{
   :`Version ${i.latest} is available. You have ${i.current}. No verified file for this ${i.platform} machine yet, so there is nothing to download here — check again later. Nothing was downloaded.`;
 }
 /** Install-over guidance, at the moment it matters and correct for this system. */
+/** Collapsed detail: what the check proves, and what it does not. */
+export function publisherNote(platform:string):string{
+ return platform==='Windows'
+  ?'The SHA-256 matching proves the download is complete and unchanged from the release, not that Windows knows the publisher. SmartScreen will warn because the installer is unsigned.'
+  :'The SHA-256 matching proves the download is complete and unchanged from the release.';
+}
 export function installGuidance(platform:string):string{
  return platform==='Windows'
   ?'Quit AnF from its tray menu first. The installer updates in place and keeps your data — do not uninstall first. Windows may warn it does not know the publisher; the download was checked before this step.'
@@ -30,6 +36,8 @@ export function installGuidance(platform:string):string{
 export function updatesPanel(){
  const status=h('p',{role:'status',class:'hint',text:'AnF checks GitHub on launch, on close and every 6 hours and pops up when a newer release exists. Nothing is downloaded, run or installed without your tap; you can also check now.'});
  const guidance=h('p',{class:'hint',hidden:true});
+ const publisher=h('details',{hidden:true},h('summary',{text:'Why your system may warn'}),h('p',{class:'hint'}));
+ const previousNote=h('p',{class:'hint',text:'Your previous installer stays in Downloads; nothing here deletes it.'});
  const check=h('button',{type:'button','data-keep-enabled':true,class:'primary',text:'Check for updates'}) as HTMLButtonElement;
  const download=h('button',{type:'button','data-keep-enabled':true,hidden:true}) as HTMLButtonElement;
  const openInstaller=h('button',{type:'button','data-keep-enabled':true,class:'primary',text:'Open installer',hidden:true}) as HTMLButtonElement;
@@ -53,10 +61,11 @@ export function updatesPanel(){
     :`Downloading in AnF… ${pct}% (${formatSize(e.payload.done)} of ${formatSize(e.payload.total)}).`;
   }).catch(()=>()=>{});
   try{
-   await invoke<string>('update_download',{name:asset.name,size:asset.size,digest:asset.digest});
+   const path=await invoke<string>('update_download',{name:asset.name,size:asset.size,digest:asset.digest});
    bar.set(asset.size,asset.size);
-   status.textContent='Downloaded and checked. Nothing has been run yet.';
+   status.textContent=`Downloaded and checked: ${path}. Nothing has been run yet.`;
    guidance.textContent=installGuidance(info.platform);guidance.hidden=false;
+   publisher.querySelector('p')!.textContent=publisherNote(info.platform);publisher.hidden=false;
    openInstaller.hidden=false;download.hidden=true;
   }catch(e){status.textContent=String(e);download.textContent=`Resume download (${formatSize(asset.size)})`;}
   finally{unlisten();pause.hidden=true;download.disabled=false;check.disabled=false;}
@@ -71,7 +80,7 @@ export function updatesPanel(){
   catch(e){info=null;status.textContent=String(e);}
   finally{check.disabled=false;}
  };
- return h('details',{},h('summary',{text:'Updates'}),status,bar.root,guidance,h('div',{class:'row'},check,download,pause,openInstaller));
+ return h('details',{},h('summary',{text:'Updates'}),status,bar.root,guidance,publisher,previousNote,h('div',{class:'row'},check,download,pause,openInstaller));
 }
 
 /** The automatic check behind the popup: the same Rust contract check as the
@@ -85,6 +94,7 @@ export function startDesktopUpdatePopup(root:HTMLElement):()=>void{
    offer:{current:info.current,latest:info.latest,newer:info.newer,publishedAt:info.published_at,notes:info.notes,
     platform:info.platform,
     sizeLabel:asset?formatSize(asset.size):null,
+    downloadable:!!asset,
     actionLabel:asset?'Download now':'Not ready for this machine yet',
     progressLabel:asset
      ?`Downloading inside AnF (${formatSize(asset.size)})… Pause keeps what arrived; Resume continues it.`

@@ -21,7 +21,7 @@ import {clipText} from '../../windows/src/workspace/reader-data';
 import {summaries,readProject,backupProjects,summary,signature,type Summary} from './storage';
 import {newSyncId,toWire,fromWire,syncFailureKind,utf8Prefix,restoreEitherHost,type Snapshot} from './sync';
 import {androidBuildStamp,androidVersion,androidVersionLabel} from './app-version';
-import {pickAndroidRelease,resolveBuildIdentity,runManualUpdateCheck,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
+import {newerAndroidRelease,pickAndroidRelease,resolveBuildIdentity,runManualUpdateCheck,startUpdatePopup,type UpdateCheckResult} from '../../windows/src/workspace/update-popup';
 import {decryptPack,encryptPack} from '../../windows/src/workspace/encrypted-pack';
 import '../../windows/src/always-forever-sans.css';
 import './style.css';
@@ -584,9 +584,19 @@ const checkAndroidUpdate=async():Promise<UpdateCheckResult|null>=>{
   try{persistedIdentity=localStorage.getItem('anf-build-identity');offeredOnce=localStorage.getItem('anf-update-offered');}catch{}
   const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
   if(identity&&identity!==persistedIdentity){try{localStorage.setItem('anf-build-identity',identity);}catch{}}
-  const pick=pickAndroidRelease(JSON.parse(metadata),identity??androidVersion,
+  const releases=JSON.parse(metadata);
+  const pick=pickAndroidRelease(releases,identity??androidVersion,
    {sameBasePlainOnce:!identity&&offeredOnce!==androidVersion});
-  if(!pick)return null;
+  if(!pick){
+   // Newer release, no verified Android file yet: say so, never
+   // claim the installed version is the latest.
+   const newer=newerAndroidRelease(releases,identity??androidVersion);
+   if(!newer)return null;
+   return {offer:{current:androidVersion,latest:newer.latest,newer:true,
+     platform:'Android',publishedAt:newer.publishedAt,notes:newer.notes,
+     downloadable:false,actionLabel:'Not ready for this phone yet'},
+    update:async()=>({message:`AnF ${newer.latest} is out, but no verified Android file yet. Nothing was downloaded — check again later.`})};
+  }
   if(!identity&&pick.offer.latest===androidVersion){try{localStorage.setItem('anf-update-offered',androidVersion);}catch{}}
   return {
    offer:{...pick.offer,actionLabel:'Download now',

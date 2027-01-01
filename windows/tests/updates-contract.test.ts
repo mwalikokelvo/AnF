@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formatSize, installGuidance, updateMessage, type UpdateInfo } from '../src/workspace/updates';
+import { formatSize, installGuidance, publisherNote, updateMessage, type UpdateInfo } from '../src/workspace/updates';
 
 const base: UpdateInfo = {
   current: '0.1.66', latest: '0.1.67', url: 'https://github.com/mwalikokelvo/AnF/releases/tag/v0.1.67',
@@ -35,6 +35,7 @@ test('copy is correct for the system asking, and no-file says why in-app', () =>
   assert.doesNotMatch(installGuidance('Linux'), /SmartScreen|tray/);
   // A hash proves the download, not the publisher. Never "safe".
   assert.match(installGuidance('Windows'), /does not know the publisher; the download was checked/);
+  assert.match(publisherNote('Windows'), /complete and unchanged from the release, not that Windows knows the publisher.*SmartScreen/s);
 });
 
 test('checking is automatic; downloading and opening stay explicit taps', () => {
