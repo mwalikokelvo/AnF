@@ -1,7 +1,7 @@
 import {h} from '../views/dom';
 import {Bridge, IS_TAURI} from '../core/bridge';
 import {
-  addSlide, applyCommand, audienceText, currentSlide, emptyDeck,
+  addSlide, applyCommand, audienceText, currentSlide, emptyDeck, removeCurrentSlide,
   sanitizeDeck, type DeckState,
 } from '../../../shared/domain/presentation';
 import {
@@ -213,6 +213,19 @@ export function createPresentationPanel(notify?: (text: string) => void) {
       refIn.input.value = ''; enIn.input.value = ''; esIn.input.value = '';
       varName.input.value = ''; varText.input.value = '';
     }),
+    btn('Remove current slide', () => {
+      const slide = currentSlide(deck);
+      if (!slide) { status.textContent = 'No slide to remove.'; return; }
+      if (!window.confirm(`Remove slide "${slide.reference}" from the deck?`)) {
+        status.textContent = 'Not removed.';
+        return;
+      }
+      deck = removeCurrentSlide(deck).state;
+      const saved = persist(); refresh();
+      status.textContent = saved
+        ? `Removed "${slide.reference}" (${deck.slides.length} in deck).`
+        : `Removed "${slide.reference}" in memory BUT save NOT confirmed on this device.`;
+    }),
     h('h4', {text: 'Link homograph guard'}),
     linkIn.el,
     h('div', {class: 'row'},
@@ -225,17 +238,24 @@ export function createPresentationPanel(notify?: (text: string) => void) {
           status.textContent = 'Not opened. The warning stands.';
           return;
         }
-        if (IS_TAURI) void Bridge.openUrl(v.url);
-        else window.open(v.url, '_blank', 'noopener,noreferrer');
-        status.textContent = `Opening ${v.host} in the browser.`;
+        if (IS_TAURI) {
+          void Bridge.openUrl(v.url)
+            .then(() => { status.textContent = `Opening ${v.host} in the browser.`; })
+            .catch(() => { status.textContent = `Could not open ${v.host} from here — copy the link and open it manually.`; });
+        } else if (window.open(v.url, '_blank', 'noopener,noreferrer')) {
+          status.textContent = `Opening ${v.host} in the browser.`;
+        } else {
+          status.textContent = `Opening ${v.host} was blocked — copy the link and open it manually.`;
+        }
       })),
     linkView,
     h('h4', {text: 'Paste hygiene'}),
     h('p', {class: 'hint', text:
       'Strips zero-width, bidi-override, control and tag characters and ' +
       'counts them. Hygiene only — this does not rewrite text to evade ' +
-      'detectors and gives no AI-likelihood score. Emoji may lose a ' +
-      'presentation selector and fall back to its default form.'}),
+      'detectors and gives no AI-likelihood score. Emoji sequences may ' +
+      'split apart and scripts that use joiner characters may render ' +
+      'differently after cleaning.'}),
     pasteIn.el, pasteOut.el,
     h('div', {class: 'row'},
       btn('Strip invisible characters', () => {
@@ -249,7 +269,12 @@ export function createPresentationPanel(notify?: (text: string) => void) {
           status.textContent = 'Nothing cleaned yet — strip first.';
           return;
         }
-        void navigator.clipboard?.writeText(pasteOut.input.value)
+        if (!navigator.clipboard?.writeText) {
+          status.textContent = 'Copy unavailable here — select the cleaned text and copy it.';
+          pasteOut.input.focus(); pasteOut.input.select();
+          return;
+        }
+        void navigator.clipboard.writeText(pasteOut.input.value)
           .then(() => { status.textContent = 'Cleaned text copied.'; })
           .catch(() => {
             status.textContent = 'Copy failed — select the cleaned text and copy it.';

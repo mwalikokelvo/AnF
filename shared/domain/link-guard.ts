@@ -41,6 +41,7 @@ const CONFUSABLES = new Map<string, string>([
   ['\u03B1', 'a'], ['\u03BF', 'o'], ['\u03C1', 'p'], ['\u03BD', 'v'],
   ['\u03BA', 'k'], ['\u03C4', 't'], ['\u03C7', 'x'], ['\u0454', 'e'],
   ['\u1D00', 'a'], ['\u0261', 'g'], ['\u2113', 'l'], ['\u2010', '-'],
+  ['\u04CF', 'l'], ['\u0454', 'e'],
 ]);
 
 // Brand tokens that should be the registrable domain, not a subdomain
@@ -80,8 +81,11 @@ export function analyzeLink(raw: string): LinkVerdict {
     return { ok: false, url: '', host: '', level: 'invalid',
       reasons: [...reasons, 'That does not parse as a link.'] };
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:')
-    reasons.push(`Scheme is ${url.protocol} — not a normal web link.`);
+  const badScheme = url.protocol !== 'https:' && url.protocol !== 'http:';
+  if (badScheme)
+    reasons.push(`Scheme is ${url.protocol} — not a normal web link; it will not be opened from here.`);
+  else if (url.protocol === 'http:')
+    reasons.push('Plain http, not encrypted — anything typed there can be read in transit.');
   if (url.username || url.password)
     reasons.push('Link carries embedded credentials (user@host shape) — a classic disguise.');
   const host = url.hostname;
@@ -112,9 +116,17 @@ export function analyzeLink(raw: string): LinkVerdict {
         reasons.push(`Character "${ch}" (U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}) ` +
           `impersonates Latin "${impersonates}" in "${label}".`);
     }
-    if (/\d/.test(label) && /[a-z]/i.test(label) && /(^|[^a-z])0|1(?![0-9])/.test(label) &&
-        BRANDS.some((b) => label.toLowerCase().replace(/0/g, 'o').replace(/1/g, 'l').includes(b)))
-      reasons.push(`Label "${label}" uses digit-for-letter swaps (0/o, 1/l) inside a brand-like name.`);
+    const skeleton = [...label.toLowerCase()]
+      .map((ch) => CONFUSABLES.get(ch) ?? ch).join('');
+    if (skeleton !== label.toLowerCase() && BRANDS.includes(skeleton))
+      reasons.push(`Label "${label}" is a lookalike spelling of "${skeleton}".`);
+    if (/\d/.test(label) && /[a-z]/i.test(label)) {
+      const swapped = label.toLowerCase().replace(/0/g, 'o').replace(/1/g, 'l');
+      const hit = BRANDS.find((b) => swapped.split('-').some((seg) =>
+        seg === b || (b.length >= 5 && seg.startsWith(b))));
+      if (hit)
+        reasons.push(`Label "${label}" uses digit-for-letter swaps (0/o, 1/l) inside a brand-like name ("${hit}").`);
+    }
   }
   // Brand in subdomain of a different registrable domain. Multi-label
   // public suffixes (co.uk, com.au, …) make the registrable domain
@@ -129,20 +141,29 @@ export function analyzeLink(raw: string): LinkVerdict {
     const registrable = hostLabels.slice(-suffixLabels).join('.');
     for (const sub of hostLabels.slice(0, -suffixLabels)) {
       const token = sub.toLowerCase().replace(/[^a-z]/g, '');
-      const brand = BRANDS.find((b) => token === b || token.startsWith(b) || token.endsWith(b));
+      const segments = sub.toLowerCase().split('-');
+      const brand = BRANDS.find((b) => segments.includes(b) ||
+        (b.length >= 5 && token.startsWith(b)));
       if (brand && !registrable.startsWith(`${brand}.`))
         reasons.push(`"${brand}" appears in a subdomain of ${registrable} — ` +
           'the real site is the registrable domain, not the brand word in front.');
     }
   }
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(host))
+  const registrableLabel = hostLabels[hostLabels.length - suffixLabels] ?? '';
+  if (registrableLabel && !BRANDS.includes(registrableLabel)) {
+    const brand = BRANDS.find((b) => registrableLabel.split('-').includes(b));
+    if (brand)
+      reasons.push(`"${brand}" is built into the registrable domain ` +
+        `${hostLabels.slice(-suffixLabels).join('.')} — that is not the brand's own domain.`);
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':'))
     reasons.push('Host is a raw IP address, not a named site.');
   const unique = [...new Set(reasons)];
   return {
     ok: unique.length === 0,
     url: url.toString(),
     host,
-    level: unique.length ? 'warn' : 'safe',
+    level: badScheme ? 'invalid' : unique.length ? 'warn' : 'safe',
     reasons: unique.length ? unique
       : ['No lookalike signals found. That is not a guarantee — a password manager refusing to autofill is another alarm.'],
   };
@@ -191,5 +212,5 @@ export function stripInvisible(source: string): HygieneResult {
 export function hygieneSummary(r: HygieneResult): string {
   if (!r.removed) return 'No invisible characters found. Text is unchanged.';
   const parts = Object.entries(r.byCategory).map(([k, v]) => `${v} ${k}`);
-  return `Removed ${r.removed} invisible character(s): ${parts.join(', ')}. Visible text unchanged.`;
+  return `Removed ${r.removed} invisible character(s): ${parts.join(', ')}. Letters unchanged; emoji sequences and joiner-using scripts may render differently.`;
 }

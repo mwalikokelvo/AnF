@@ -48,7 +48,8 @@ export function sanitizeDeck(raw: unknown): DeckState {
       if (s.variants && typeof s.variants === 'object')
         for (const [k, v] of Object.entries(s.variants).slice(0, 8)) {
           const text = clean(v, 4000);
-          if (text) variants[clean(k, 24).toUpperCase()] = text;
+          const name = clean(k, 24).toUpperCase();
+          if (text && name) variants[name] = text;
         }
       return {
         id: clean(s.id, 80) || `slide-${i}`,
@@ -88,6 +89,10 @@ export function addSlide(
   ] as const)
     if (value.trim().length > cap)
       return { state: d, error: `${label} is ${value.trim().length} characters; the limit is ${cap}. Shorten it — nothing was saved or cleared.` };
+  if (!!variantName.trim() !== !!variantText.trim())
+    return { state: d, error: 'Translation needs both a name and its text — one without the other would be silently dropped. Nothing was saved or cleared.' };
+  if (d.slides.some((s) => normalizeReference(s.reference) === normalizeReference(ref)))
+    return { state: d, error: `"${ref}" is already in the deck; a second slide with that reference could never be reached by voice. Nothing was saved or cleared.` };
   const variants: Record<string, string> = {};
   if (variantName.trim() && variantText.trim())
     variants[variantName.trim().toUpperCase().slice(0, 24)] = variantText.trim().slice(0, 4000);
@@ -102,6 +107,15 @@ export function addSlide(
 
 export const currentSlide = (d: DeckState): Slide | null =>
   d.slides[d.index] ?? null;
+
+/** Remove the current slide (explicit operator action); index clamps. */
+export function removeCurrentSlide(d: DeckState): { state: DeckState; error?: string } {
+  const slide = currentSlide(d);
+  if (!slide) return { state: d, error: 'No slide to remove.' };
+  const slides = d.slides.filter((_, i) => i !== d.index);
+  return { state: { ...d, slides,
+    index: Math.min(d.index, Math.max(0, slides.length - 1)) } };
+}
 
 /** What the audience surface shows — never operator controls. */
 export function audienceText(d: DeckState): { reference: string; lines: string[] } {
@@ -125,7 +139,8 @@ export type Command =
   | { kind: 'unknown'; heard: string };
 
 const norm = (s: string): string =>
-  s.toLowerCase().replace(/[.,!?;'"']/g, ' ').replace(/\s+/g, ' ').trim();
+  s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.,!?;'"']/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** "genesis 1 verse 2" / "genesis 1:2" / "genesis chapter 1 verse 2" → "genesis 1:2" */
 export function normalizeReference(spoken: string): string {
@@ -151,6 +166,7 @@ export function parseCommand(spoken: string, knownVariants: string[] = []): Comm
       /\bgive me (the )?spanish\b/.test(heard))
     return { kind: 'audience', mode: 'spanish' };
   if (/^(english|en ingles)$/.test(heard) ||
+      /\benglish (translation|version|please)\b/.test(heard) ||
       /\bgive me (the )?english\b/.test(heard))
     return { kind: 'audience', mode: 'english' };
   // Exact saved translation names first: "King James Version" must not
@@ -169,10 +185,12 @@ export function parseCommand(spoken: string, knownVariants: string[] = []): Comm
     if (name !== 'SPANISH' && name !== 'ENGLISH')
       return { kind: 'variant', name };
   }
-  // Reference: words plus a chapter:verse or chapter verse shape.
-  if (/\d+\s*:\s*\d+/.test(heard) || /\bverse\s+\d+/.test(heard) ||
-      /^(?:\d+ )?[a-z ]+\d+( \d+)?$/.test(heard))
-    return { kind: 'reference', reference: normalizeReference(heard) };
+  // Reference: words plus a chapter:verse or chapter verse shape,
+  // with an optional spoken lead-in ("go to Genesis 1:2").
+  const refText = heard.replace(/^(?:go to|jump to|show me|show|open|read)\s+/, '');
+  if (/\d+\s*:\s*\d+/.test(refText) || /\bverse\s+\d+/.test(refText) ||
+      /^(?:\d+ )?[a-z ]+\d+( \d+)?$/.test(refText))
+    return { kind: 'reference', reference: normalizeReference(refText) };
   return { kind: 'unknown', heard };
 }
 

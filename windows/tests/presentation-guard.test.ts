@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addSlide, applyCommand, audienceText, emptyDeck, parseCommand,
+  addSlide, applyCommand, audienceText, emptyDeck, parseCommand, removeCurrentSlide,
   sanitizeDeck, type DeckState,
 } from '../../shared/domain/presentation.js';
 import {
@@ -173,5 +173,44 @@ describe('hostile-review regressions round 2', () => {
     assert.equal(audienceText(r.state).lines[0], 'KJV full-name text.');
     assert.equal(applyCommand(d, 'give me the King James Version').state.variant,
       'KING JAMES VERSION');
+  });
+});
+
+describe('hostile-review regressions round 3', () => {
+  test('digit-swap and brand-in-registrable domains warn; innocent words do not', () => {
+    assert.equal(analyzeLink('https://amaz0n.com/').level, 'warn');
+    assert.equal(analyzeLink('https://amazon-login.com/').level, 'warn');
+    assert.equal(analyzeLink('https://secure-paypal.com/').level, 'warn');
+    assert.equal(analyzeLink('https://groups.example.com/').level, 'safe');
+    assert.equal(analyzeLink('https://upstart.example.com/').level, 'safe');
+    assert.equal(analyzeLink('https://purchase.example.com/').level, 'safe');
+    assert.equal(analyzeLink('https://amazonaws.com/').level, 'safe');
+    assert.equal(analyzeLink('https://mail.amazon.com/').level, 'safe');
+  });
+
+  test('non-web schemes are invalid, plain http and IPv6 warn', () => {
+    assert.equal(analyzeLink('javascript:alert(1)').level, 'invalid');
+    assert.equal(analyzeLink('data:text/html,hi').level, 'invalid');
+    assert.equal(analyzeLink('http://www.amazon.com/').level, 'warn');
+    assert.equal(analyzeLink('https://[::1]/').level, 'warn');
+  });
+
+  test('orphan translation and duplicate reference refused; slide removable', () => {
+    const d = deck();
+    assert.match(addSlide(d, 'Genesis 1:9', 'E', 'S', '', 'orphan').error ?? '',
+      /both a name and its text/);
+    assert.match(addSlide(d, 'Genesis 1:2', 'E', 'S').error ?? '', /already in the deck/);
+    const removed = removeCurrentSlide(applyCommand(d, 'next').state);
+    assert.equal(removed.state.slides.length, 1);
+    assert.equal(removed.state.index, 0);
+    assert.match(removeCurrentSlide(emptyDeck()).error ?? '', /No slide/);
+  });
+
+  test('english translation, go-to lead-in and accented commands work', () => {
+    const d = deck();
+    assert.equal(applyCommand(d, 'english translation').state.audience, 'english');
+    assert.equal(applyCommand(d, 'go to Genesis 1:5').state.index, 1);
+    assert.equal(applyCommand(applyCommand(d, 'next').state, 'atrás').state.index, 0);
+    assert.equal(applyCommand(d, 'español').state.audience, 'spanish');
   });
 });
