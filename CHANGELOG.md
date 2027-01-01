@@ -1,4 +1,5 @@
 ## Unreleased
+- Spoken current month, time of day, and days in the current month (voice, local only).
 * Spoken Roman numeral: voice "what is XIV in numbers" converts to integer. UNVERIFIED on a real desktop.
 * Spoken word count: voice "how many words in ..." reports the count. UNVERIFIED on a real desktop.
 * Spoken current timezone name: voice "what timezone am I in" reports the system timezone. UNVERIFIED on a real desktop.
