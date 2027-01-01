@@ -80,6 +80,14 @@ export function addSlide(
     return { state: d, error: 'Add the English or Spanish text for this slide.' };
   if (d.slides.length >= MAX_SLIDES)
     return { state: d, error: `Deck is full (${MAX_SLIDES} slides). Nothing is silently dropped.` };
+  // Oversized text is refused, never silently truncated and cleared.
+  for (const [label, value, cap] of [
+    ['reference', reference, 120], ['English text', english, 4000],
+    ['Spanish text', spanish, 4000], ['translation name', variantName, 24],
+    ['translation text', variantText, 4000],
+  ] as const)
+    if (value.trim().length > cap)
+      return { state: d, error: `${label} is ${value.trim().length} characters; the limit is ${cap}. Shorten it — nothing was saved or cleared.` };
   const variants: Record<string, string> = {};
   if (variantName.trim() && variantText.trim())
     variants[variantName.trim().toUpperCase().slice(0, 24)] = variantText.trim().slice(0, 4000);
@@ -117,7 +125,7 @@ export type Command =
   | { kind: 'unknown'; heard: string };
 
 const norm = (s: string): string =>
-  s.toLowerCase().replace(/[.,!?;:'"]/g, ' ').replace(/\s+/g, ' ').trim();
+  s.toLowerCase().replace(/[.,!?;'"']/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** "genesis 1 verse 2" / "genesis 1:2" / "genesis chapter 1 verse 2" → "genesis 1:2" */
 export function normalizeReference(spoken: string): string {
@@ -157,7 +165,7 @@ export function parseCommand(spoken: string, knownVariants: string[] = []): Comm
     if (heard === v.toLowerCase()) return { kind: 'variant', name: v.toUpperCase() };
   // Reference: words plus a chapter:verse or chapter verse shape.
   if (/\d+\s*:\s*\d+/.test(heard) || /\bverse\s+\d+/.test(heard) ||
-      /^[a-z ]+\d+( \d+)?$/.test(heard))
+      /^(?:\d+ )?[a-z ]+\d+( \d+)?$/.test(heard))
     return { kind: 'reference', reference: normalizeReference(heard) };
   return { kind: 'unknown', heard };
 }

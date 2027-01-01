@@ -109,11 +109,18 @@ export function analyzeLink(raw: string): LinkVerdict {
         BRANDS.some((b) => label.toLowerCase().replace(/0/g, 'o').replace(/1/g, 'l').includes(b)))
       reasons.push(`Label "${label}" uses digit-for-letter swaps (0/o, 1/l) inside a brand-like name.`);
   }
-  // Brand in subdomain of a different registrable domain.
+  // Brand in subdomain of a different registrable domain. Multi-label
+  // public suffixes (co.uk, com.au, …) make the registrable domain
+  // three labels, so www.amazon.co.uk is the brand itself, not a
+  // deceptive subdomain of co.uk.
   const hostLabels = host.split('.').filter(Boolean);
-  if (hostLabels.length > 2) {
-    const registrable = hostLabels.slice(-2).join('.');
-    for (const sub of hostLabels.slice(0, -2)) {
+  const MULTI_SUFFIX = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu', 'sch', 'nhs', 'police', 'mod']);
+  const suffixLabels = hostLabels.length >= 3 &&
+    hostLabels[hostLabels.length - 1].length === 2 &&
+    MULTI_SUFFIX.has(hostLabels[hostLabels.length - 2]) ? 3 : 2;
+  if (hostLabels.length > suffixLabels) {
+    const registrable = hostLabels.slice(-suffixLabels).join('.');
+    for (const sub of hostLabels.slice(0, -suffixLabels)) {
       const token = sub.toLowerCase().replace(/[^a-z]/g, '');
       const brand = BRANDS.find((b) => token === b || token.startsWith(b) || token.endsWith(b));
       if (brand && !registrable.startsWith(`${brand}.`))

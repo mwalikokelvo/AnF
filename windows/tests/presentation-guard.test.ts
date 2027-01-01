@@ -116,3 +116,31 @@ describe('paste hygiene', () => {
     assert.equal(stripInvisible('sea\u200Brch').text, 'search');
   });
 });
+
+describe('hostile-review regressions', () => {
+  test('numbered-book exact reference selects its slide', () => {
+    let d = deck();
+    d = addSlide(d, '1 John 2:3', 'By this we know.', 'En esto sabemos.').state;
+    const r = applyCommand(d, '1 John 2:3');
+    assert.equal(r.state.index, 2);
+    assert.match(r.message, /1 John 2:3/);
+    assert.equal(applyCommand(d, '1 John 2 verse 3').state.index, 2);
+  });
+
+  test('regional brand domains are not misclassified as subdomains', () => {
+    assert.equal(analyzeLink('https://www.amazon.co.uk/dp/example').level, 'safe');
+    assert.equal(analyzeLink('https://www.google.co.uk/search').level, 'safe');
+    assert.equal(analyzeLink('https://www.amazon.com.au/dp/example').level, 'safe');
+    // Brand still warns when it decorates somebody else's domain.
+    assert.equal(analyzeLink('https://amazon.co.uk.evil.example.net/').level, 'warn');
+    assert.equal(analyzeLink('https://usps.ops-pack.example.co.uk/track').level, 'warn');
+  });
+
+  test('oversized slide text is refused, not silently truncated', () => {
+    const d = deck();
+    const r = addSlide(d, 'Genesis 1:9', 'x'.repeat(4017), '');
+    assert.match(r.error ?? '', /limit is 4000/);
+    assert.equal(r.state.slides.length, d.slides.length);
+    assert.equal(addSlide(d, 'Genesis 1:9', 'x'.repeat(4000), '').error, undefined);
+  });
+});

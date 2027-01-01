@@ -96,50 +96,66 @@ export function createPresentationPanel(notify?: (text: string) => void) {
     if (r.moved) notify?.(r.message);
   };
 
+  // On-device recognition only: server-backed recognition would send
+  // microphone audio to an unconfigured service. Verify an installed
+  // local recognizer and require processLocally, else typed commands.
   type Recognition = {
-    lang: string; interimResults: boolean;
-    start(): void; stop(): void;
+    lang: string; interimResults: boolean; processLocally?: boolean;
+    start(): void; abort(): void;
     onresult: ((e: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
     onerror: ((e: {error?: string}) => void) | null;
     onend: (() => void) | null;
   };
-  const RecognitionCtor = (window as unknown as {
-    SpeechRecognition?: new () => Recognition;
-    webkitSpeechRecognition?: new () => Recognition;
-  }).SpeechRecognition ?? (window as unknown as {
-    webkitSpeechRecognition?: new () => Recognition;
-  }).webkitSpeechRecognition;
+  type RecognitionCtor = {
+    new (): Recognition;
+    available?: (options: {langs: string[]; processLocally: true}) => Promise<string>;
+  };
+  const speech = window as unknown as {
+    SpeechRecognition?: RecognitionCtor;
+    webkitSpeechRecognition?: RecognitionCtor;
+  };
+  const RecognitionCtor = speech.SpeechRecognition ?? speech.webkitSpeechRecognition;
   let listening = false;
-  const listenBtn = btn(RecognitionCtor ? 'Listen for command' : 'Voice input not available here — type the command', () => {
-    if (!RecognitionCtor) {
-      status.textContent = 'This platform provides no speech recognition here. ' +
-        'Typed commands drive the same grammar; nothing was recorded.';
-      commandIn.input.focus();
-      return;
-    }
+  const listenBtn = btn('Listen for command (on-device only)', () => {
     if (listening) return;
-    const rec = new RecognitionCtor();
-    rec.lang = 'en-US';
-    rec.interimResults = false;
-    listening = true;
-    listenBtn.textContent = 'Listening… speak the command';
-    rec.onresult = (e) => {
-      const heard = e.results[0]?.[0]?.transcript ?? '';
-      commandIn.input.value = heard;
-      runCommand(heard);
-    };
-    rec.onerror = (e) => {
-      status.textContent = `Voice input failed (${e.error ?? 'unknown'}). Nothing moved; type the command instead.`;
-    };
-    rec.onend = () => {
+    const unavailable = () => {
       listening = false;
-      listenBtn.textContent = 'Listen for command';
+      listenBtn.textContent = 'Listen for command (on-device only)';
+      status.textContent = 'On-device voice input is unavailable here, so no microphone ' +
+        'was opened and nothing was sent anywhere. Type the command instead.';
+      commandIn.input.focus();
     };
-    try { rec.start(); } catch {
-      listening = false;
-      listenBtn.textContent = 'Listen for command';
-      status.textContent = 'Voice input could not start. Nothing moved; type the command instead.';
-    }
+    void (async () => {
+      try {
+        if (!RecognitionCtor?.available ||
+            await RecognitionCtor.available({langs: ['en-US'], processLocally: true}) !== 'available') {
+          unavailable(); return;
+        }
+        const rec = new RecognitionCtor();
+        rec.lang = 'en-US';
+        rec.interimResults = false;
+        if (!('processLocally' in rec)) { unavailable(); return; }
+        rec.processLocally = true;
+        if (rec.processLocally !== true || typeof rec.abort !== 'function') {
+          unavailable(); return;
+        }
+        listening = true;
+        listenBtn.textContent = 'Listening on this device… speak the command';
+        rec.onresult = (e) => {
+          const heard = e.results[0]?.[0]?.transcript ?? '';
+          commandIn.input.value = heard;
+          runCommand(heard);
+        };
+        rec.onerror = () => {
+          status.textContent = 'On-device voice input failed. Nothing moved; type the command instead.';
+        };
+        rec.onend = () => {
+          listening = false;
+          listenBtn.textContent = 'Listen for command (on-device only)';
+        };
+        rec.start();
+      } catch { unavailable(); }
+    })();
   });
 
   // --- Link guard ---------------------------------------------------------
