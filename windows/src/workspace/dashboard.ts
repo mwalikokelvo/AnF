@@ -53,6 +53,7 @@ import {createGatekeptShelfPanel} from './gatekept-shelf-panel';
 import {createMeetingCopilotPanel} from './meeting-copilot-panel';
 import {createBackgroundAgentPanel} from './background-agent-panel';
 import {createPresentationPanel} from './presentation-panel';
+import {createContinuityPanel} from './continuity-panel';
 import {createModel3dPanel} from './model3d-panel';
 import {createGameArenaPanel} from './game-arena-panel';
 import {createWorkflowStudioPanel} from './workflow-studio-panel';
@@ -60,6 +61,7 @@ import {createDriftGatesPanel} from './drift-gates-panel';
 import {createPavedPathsPanel} from './paved-paths-panel';
 import {createProcessFolderPanel} from './process-folder-panel';
 import {createFreshProbePanel} from './fresh-probe-panel';
+import {createLifeBoardPanel} from './life-board-panel';
 import {PomodoroSession, playChime} from './pomodoro';
 import {auditVaultHealth, vaultHealthToMarkdown, type VaultHealthReport} from './vault-health';
 import {askCitedIndex, buildCitedIndex, compileSecondBrain, inboxItemsForNote, saveAnswerToInbox, wikiToMarkdownBundle, type CitedIndex, type CompileResult, type InstantCitedAnswer} from './second-brain';
@@ -762,7 +764,8 @@ export function createDashboard(a:Adapter){
       createStudySprintPanel((md)=>a.capture(md),a.notify),
       createWritingDeskPanel(),
       createFreeLearningPanel()),
-    deskGroup('Day & tools','Piles, watch desk, kitchen and everyday tools, folded away until needed.',
+    deskGroup('Day & tools','Life Board, piles, watch desk, kitchen and everyday tools, folded away until needed.',
+      createLifeBoardPanel(a.notify),
       createPileTriagePanel((md)=>a.capture(md),a.notify,loadLocalNotes),
       createWatchDeskPanel((md)=>a.capture(md),a.notify,loadLocalNotes),
       createJustInCasePanel(),
@@ -772,6 +775,7 @@ export function createDashboard(a:Adapter){
       createOneMinuteResetPanel(),
       createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
       createBackgroundAgentPanel(a.notify),
+      createContinuityPanel(a.notify),
       createProcessFolderPanel(a.notify),
       createPavedPathsPanel(a.notify),
       createFreshProbePanel(a.notify),

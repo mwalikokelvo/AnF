@@ -103,3 +103,48 @@
 .view-help summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:600}
 .view-help-inline{margin-top:8px}
 @media(max-width:600px){.desk-group{padding:4px 16px}.desk-group[open]{padding-bottom:14px}}
+
+/* Life Board: primary today cards first, secondary folds below.
+   Touch targets stay >=48px; wheel/tiles wrap on phone widths. */
+.life-board-card{border:1px solid var(--line,#3d5355);border-radius:14px;padding:12px 14px;margin:10px 0}
+.life-board-card-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.life-board-card-head h4{margin:4px 0}
+.life-board-vision-line{font-size:20px;font-weight:650;margin:6px 0}
+.life-board-vision-input,.life-board-text,.life-board-journal{width:100%;min-height:48px;box-sizing:border-box}
+.life-board-slider{width:100%;min-height:48px;box-sizing:border-box;margin:0}
+.life-board-energy-value{font-size:24px;font-weight:700}
+.life-board-check{display:flex;align-items:center;gap:10px;min-height:48px;flex:1;min-width:0;overflow-wrap:anywhere}
+.life-board-check input{width:24px;height:24px;flex:none}
+.life-board-area{font-size:12px;color:var(--muted,#98adaa);border:1px solid var(--line,#3d5355);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.life-board-count{font-weight:650;white-space:nowrap}
+.life-board-add{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.life-board-add .life-board-text{flex:1 1 180px;width:auto}
+.life-board-btn{min-height:48px;padding:0 16px}
+.life-board-btn-quiet{min-height:48px;opacity:.75}
+.life-board-select,.life-board-number{min-height:48px}
+.life-board-number{width:84px}
+.life-board-slot{display:flex;gap:8px;align-items:center;margin:14px 0 2px;font-weight:650}
+.life-board-now{font-size:11px;border:1px solid var(--line,#3d5355);border-radius:999px;padding:2px 8px;text-transform:uppercase}
+.life-board-task{display:flex;align-items:center;gap:8px}
+.life-board-done{text-decoration:line-through;opacity:.65}
+.life-board-empty{margin:2px 0 6px}
+.life-board-fold{border:1px solid var(--line,#3d5355);border-radius:14px;padding:4px 14px;margin:10px 0}
+.life-board-summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:650}
+.life-board-week-row{display:grid;grid-template-columns:minmax(120px,1fr) repeat(7,28px);gap:6px;align-items:center;min-height:48px}
+.life-board-week-head span{text-align:center;font-weight:650}
+.life-board-dot{width:18px;height:18px;border-radius:50%;border:1px solid var(--line,#3d5355);justify-self:center}
+.life-board-dot-on{background:#7fc97f;border-color:#7fc97f}
+.life-board-goal{margin:12px 0}
+.life-board-progress{width:100%;height:14px;box-sizing:border-box}
+.life-board-wheel-wrap{display:flex;justify-content:center;padding:10px 0}
+.life-board-wheel{width:min(260px,80vw);aspect-ratio:1;border-radius:50%;border:1px solid var(--line,#3d5355)}
+.life-board-legend-row{display:flex;gap:10px;align-items:center;min-height:48px}
+.life-board-swatch{padding:8px;border-radius:4px;flex:none}
+.life-board-legend-row .life-board-count{margin-left:auto}
+.life-board-yearweeks{display:grid;grid-template-columns:repeat(13,1fr);gap:4px;margin:10px 0}
+.life-board-weekcell{aspect-ratio:1;border:1px solid var(--line,#3d5355);border-radius:3px}
+.life-board-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px;margin:10px 0}
+.life-board-tile{border:1px solid var(--line,#3d5355);border-radius:12px;padding:12px;display:grid;gap:2px}
+.life-board-tile strong{font-size:22px}
+.life-board-past{margin:10px 0}
+@media(max-width:600px){.life-board-week-row{grid-template-columns:minmax(90px,1fr) repeat(7,24px)}}
