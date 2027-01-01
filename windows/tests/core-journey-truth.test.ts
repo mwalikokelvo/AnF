@@ -16,6 +16,7 @@ import { processLocalPhoneVoiceCommand } from '../../android/web/desk-companion.
 const main = readFileSync(new URL('../../android/web/main.ts', import.meta.url), 'utf8');
 const desk = readFileSync(new URL('../../android/web/desk-companion.ts', import.meta.url), 'utf8');
 const releaseYml = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+const releaseNotesScript = readFileSync(new URL('../../scripts/make-release-notes.mjs', import.meta.url), 'utf8');
 
 test('hold-to-talk never fakes a command', () => {
   assert.equal(main.includes("handleStandaloneCommand('time')"), false);
@@ -66,9 +67,12 @@ test('home opens with an honest Start here card before the dashboard', () => {
 });
 
 test('preview release notes include the Unreleased section or fail loudly', () => {
-  assert.ok(releaseYml.includes('## Unreleased'));
+  // Mechanism lives in scripts/make-release-notes.mjs; the workflow
+  // must call it with the full (preview-suffixed) version.
+  assert.ok(releaseYml.includes('make-release-notes.mjs'));
   assert.ok(releaseYml.includes('"$FULL"'));
-  assert.ok(releaseYml.includes('refusing to publish stale'));
+  assert.ok(releaseNotesScript.includes('## Unreleased'));
+  assert.ok(releaseNotesScript.includes('refusing to publish stale'));
 });
 
 test('review fixes: timeout drops connection claim, approval subtitle resets, re-press race guarded', () => {
