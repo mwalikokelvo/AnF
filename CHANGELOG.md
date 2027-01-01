@@ -1,4 +1,5 @@
 ## Unreleased
+* Spoken word count: voice "how many words in ..." reports the count. UNVERIFIED on a real desktop.
 * Spoken current timezone name: voice "what timezone am I in" reports the system timezone. UNVERIFIED on a real desktop.
 * Spoken current timezone name: voice "what timezone am I in" reports the system timezone. UNVERIFIED on a real desktop.
 - Spoken count of habits (Grok (Builder), Dec 20): "how many habits do I have" reports the number from the existing store. Zero is stated clearly. UNVERIFIED on a real desktop.
@@ -202,6 +203,7 @@
 - Gemini CLI and Antigravity (agy) hook support on macOS: install from Settings and their sessions show up in the island — thanks @corefusiion
 
 ## Unreleased — Kevo weather, news and local recommendations
+* Spoken word count: voice "how many words in ..." reports the count. UNVERIFIED on a real desktop.
 * Spoken current timezone name: voice "what timezone am I in" reports the system timezone. UNVERIFIED on a real desktop.
 * Spoken current timezone name: voice "what timezone am I in" reports the system timezone. UNVERIFIED on a real desktop.
 - Media ad blocking, always on: YouTube videos the Music Hub plays in its embedded player no longer show or play ads. A script injected into every workspace frame (it acts only inside YouTube player frames) strips the ad schedule from the player data, answers ad and ad-measurement requests locally, hides ad overlays, and mutes and skips any ad the player still starts. The layering follows Brave Shields (network, cosmetic and page-script rules), in original code with no third-party filter list. Covered by `windows/tests/media-ad-shield.test.ts`. UNVERIFIED in a running app.

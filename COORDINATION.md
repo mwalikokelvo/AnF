@@ -15,7 +15,15 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 ## Queued
 
 ### Spoken current timezone name
+- Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
+
+### Spoken word count
 - Status: In flight (Grok (Builder), Dec 31 2026)
+- Outcome: Voice "how many words in hello world" replies with the count.
+- Pass/fail: Extracts the phrase and counts whitespace-separated words; empty is 0. Local only.
+- Research: Common utility in voice assistants. Local string split.
+- Interview: none.
+- Real example/taste: short "There are 2 words." 
 - Outcome: Voice "what timezone am I in" replies with the system timezone name.
 - Pass/fail: Matching phrase returns a reply containing "timezone"; non-matching is false. Local only.
 - Research: Standard in Siri and Google Assistant world clock. Local Intl API.
