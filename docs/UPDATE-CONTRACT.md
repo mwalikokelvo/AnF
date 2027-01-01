@@ -16,7 +16,11 @@ the workflow, is the fix that keeps that from recurring silently.
    the earlier tap-only check): the app checks GitHub's public API on launch,
    on close (window hidden to the tray, app backgrounded) and every 6 hours
    and pops the update screen up by itself — version, date,
-   release notes as plain truncated text, and the download size — with
+   What's new as at most 3 brief plain bullets (<=240 chars) for this
+   platform only (markdown/HTML stripped; other platforms' sections and
+   lines and download/checksum/licence/asset walls dropped; a line naming
+   this platform is kept),
+   the download size, and the install-over warning — with
    **Download now / Remind me later (snooze 24 hours) / Skip version** (a newer
    version still pops). A failed check — offline, rate-limited, malformed —
    is silent and never blocks use. No silent download, no auto-install, no
@@ -25,12 +29,17 @@ the workflow, is the fix that keeps that from recurring silently.
    GitHub's `/releases/latest` excludes, so the check reads the releases
    list and applies the tag rules below; `/latest` would never fire.
    A manual **Check for updates** click in Settings always
-   answers (newer release, latest already, or could not check), even for a
-   version the automatic popup was told to skip or remind about later.
+   answers honestly — newer release, latest already, ahead, no verified
+   file for this device yet, or could not check — even for a version the
+   automatic popup was told to skip or remind about later. With no
+   verified file, Download is shown disabled with the reason up front,
+   never a browser reroute. Decluttered detail (filename, checksum,
+   publisher, previous version, full notes) stays folded under a labelled
+   Details disclosure, never deleted.
 2. **Download and open stay separate taps**: Download now downloads **inside
    AnF** (user, Dec 28, 2026: one click, download starts in-app, never a
    browser/Hugging Face reroute) — the button carries the size, a real
-   progress bar shows measured bytes, Pause keeps the partial and Resume
+   progress panel shows at once with measured bytes, Pause/Cancel keep the partial and Resume
    continues it (Range), a free-space check refuses plainly before bytes
    move, and SHA-256 must match before anything is offered. Opening the
    installer is its own tap after verification. The app never runs what it
@@ -52,7 +61,8 @@ the workflow, is the fix that keeps that from recurring silently.
    is never offered its own base again, and skipping a preview does not
    skip the plain release of its base. Installs from before the stamp are
    unknown-identity: the automatic check offers them the plain release of
-   their base once (persisted marker; a manual check always answers
+   their base (no marker is burned at check time; Remind me later /
+   Skip version govern repeats, and a manual check always answers
    honestly) and never a same-base preview. (Until Dec 26, 2026
    previews were invisible to the checker, so the newest publishes could
    never be detected — the user's "did the update detection really work?"
@@ -65,7 +75,8 @@ the workflow, is the fix that keeps that from recurring silently.
    `-unsigned`, `-debug-signed` or portable files. Any other OS/arch, a missing
    file, an unfinished upload, a missing or malformed digest, or a download
    address that is not exactly the project's own for that tag and file degrades
-   honestly to "open download page" — never a guessed file.
+   honestly to "no verified file for this machine yet" in-app — never a
+   guessed file, never a browser/download-page reroute.
 6. **Size is shown before any download tap.** Installers are 100 MB to
    hundreds of MB; a silent or unlabelled download is a data-plan incident.
 7. **SHA-256 is verified before the file is offered to open.** Stream to a
@@ -83,14 +94,16 @@ the workflow, is the fix that keeps that from recurring silently.
 8. **Say what the hash proves.** A checksum fetched from the same GitHub
    release as the file proves the download was not truncated or corrupted. It
    does not prove the repo or account was not compromised, and an unsigned
-   Windows installer has no publisher identity to check. The words are
-   "verified complete", never "safe". On Android, install-over's same-signer
+   Windows installer has no publisher identity to check. The short words are
+   "Downloaded and checked", never "safe"; the folded Details name
+   the SHA-256 and what it does and does not prove. On Android, install-over's same-signer
    rule is the stronger identity check.
 9. **Install-over guidance in the app, at the moment it matters** — not only in
    release notes the user may never open — and correct for the system asking.
 10. **Keep-previous, honestly scoped.** Versioned filenames mean the prior
-    installer stays on disk, and the panel links the previous release page. No
-    app promises that downgrading preserves data; that is untested everywhere.
+    installer stays on disk, and the previous version is named as text in
+    the folded Details (no browser link). No app promises that downgrading
+    preserves data; that is untested everywhere.
 11. **Ahead is named.** An installed version newer than the latest release is
     told so ("You have 0.1.67; the latest published release is 0.1.66"), never
     called "the latest published version".
@@ -99,9 +112,10 @@ the workflow, is the fix that keeps that from recurring silently.
     CI, not on the user's machine. Fixtures use the real published shapes.
 
 Deliberate shortcuts, named: a machine with no verified file for its OS/arch
-still gets the download page, labelled in the UI as a manual browser step;
-installing itself is always the operating system's step (Windows/Linux
-installer, Android installer) and stays the user's tap there.
+is told so in-app and offered nothing to download — never rerouted to a
+browser or download page; installing itself is always the operating
+system's step (Windows/Linux installer, Android installer) and stays the
+user's tap there.
 
 ## AnF
 
@@ -117,8 +131,8 @@ installer, Android installer) and stays the user's tap there.
 - Files the desktop app may offer, exact names from `release.yml`:
   - Windows x86_64: `AnF-Windows-{version}-setup.exe`
   - Linux x86_64: `AnF-Linux-{version}-x86_64.AppImage`
-  - Anything else: download page only. The `.deb`, `.rpm` and portable zip
-    stay page choices.
+  - Anything else: no in-app download offered. The `.deb`, `.rpm` and
+    portable zip are never offered by the popup.
   - Android: the same popup, picking exactly `AnF-Android-{version}.apk`
     (never `-debug`/`-unsigned`) with a digest present. Download now downloads
     that exact file **inside AnF** (progress, Pause/Resume, free-space
@@ -131,11 +145,11 @@ installer, Android installer) and stays the user's tap there.
 - Verified against reality on Dec 17, 2026: live `v0.1.66` and `v0.1.65` are
   published prereleases carrying `AnF-Windows-0.1.66-setup.exe` (99,757,037
   bytes, with GitHub's `sha256:` digest), a portable zip, a debug APK beside the
-  real APK, and no Linux file at all — so Linux honestly gets the page for that
+  real APK, and no Linux file at all — so Linux honestly gets no in-app download for that
   release. The Linux names above come from the workflow's matrix check and
   publish list, not from a release that has shipped yet.
 - Guidance: Windows — quit from the tray first, the installer keeps data, do
-  not uninstall first, SmartScreen will warn because the installer is unsigned.
+  not uninstall first, Windows may warn it does not know the publisher.
   Linux — quit first, open the AppImage, data kept.
 - Implementation: `windows/src-tauri/src/updates.rs` (selection, artifact pick,
   verified download, contract test), `windows/src/workspace/updates.ts`

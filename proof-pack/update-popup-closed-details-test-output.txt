@@ -1,0 +1,31 @@
+Update popup closed-details + nested-comment fixpoint: core-journey test output
+Command: cd windows && node scripts/test.mjs update-popup
+Base head before this proof pack: 02afebb35 (PR #694); logic-only change, popup replicas from #692 unchanged (proof-pack/anf-update-popup-desktop.png, proof-pack/anf-update-popup-mobile.png). Device UNVERIFIED.
+
+✔ semver: newer, equal, older, prerelease, build metadata (8.327865ms)
+✔ popup shows only for a newer version (1.812636ms)
+✔ skip and snooze persist; a newer version pops again (4.027323ms)
+✔ offline, rate-limited and malformed checks are silent (0.795632ms)
+✔ Android pick: exact contract APK from the prerelease channel (2.716489ms)
+✔ Android pick: preview channel seen, labelled, never loops (1.986005ms)
+✔ skipping a preview does not skip the plain release of its base (0.339999ms)
+✔ build identity: preview offered plain, plain never loop-nagged, unknown once (0.665837ms)
+✔ what's new: max 3 brief plain bullets, this platform only, never HTML (18.61772ms)
+✔ wired on launch on both surfaces; download stays a tap (3.45122ms)
+✔ close check is throttled, not a repeat of the launch check (0.32687ms)
+✔ what's new seeded leaks: sections, walls, markdown, caps (6.986236ms)
+✔ manual check answers honestly: notice, skip bypass, failure (0.760159ms)
+✔ download yields panel: cancel/retry/details/disabled, one at a time (0.669703ms)
+✔ what's new bare headings and For/only labels never leak (2.304712ms)
+✔ what's new round 11: bold/italic heading forms never leak, features stay (2.723049ms)
+✔ what's new round 12: skip never evicted, details parent restored, bare labels scoped (4.762043ms)
+✔ what's new round 13: headings nest under summary, Win 11 labels scoped (2.131112ms)
+✔ what's new round 14: structural heading in closed details never evicts summary+parent (25.423676ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 266.586725

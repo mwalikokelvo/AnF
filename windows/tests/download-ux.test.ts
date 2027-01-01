@@ -51,7 +51,9 @@ test('desktop update: progress events, Pause/Resume, verified before installer',
   assert.match(updates, /listen<UpdateProgress>\('update-download'/);
   assert.match(updates, /update_download_cancel/);
   assert.match(updates, /Resume download/);
-  assert.match(updates, /Open download page \(manual, in browser\)/);
+  assert.match(updates, /No verified file for this machine yet/);
+  assert.doesNotMatch(updates, /open_url|download page|in browser/i, 'never a browser reroute');
+  assert.match(updates, /Cancel download/);
   assert.doesNotMatch(updates, /no resume yet|Progress is not measured/);
   const rust = read('../src-tauri/src/updates.rs');
   assert.match(rust, /bytes=\{offset\}-/);
