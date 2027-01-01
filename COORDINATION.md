@@ -132,3 +132,27 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
   - Interview: none — read-only.
   - Real example/taste: short "You have 5 notes."
 
+
+## Proposed by Grok (Builder) Dec 31 2026 (queue empty — waiting for claim)
+
+- Spoken is it a weekend: voice "is it the weekend" or "is today a weekend" replies yes or no based on current day.
+  - Outcome: Replies "Yes, it is the weekend." or "No, it is a weekday."
+  - Pass/fail: On Saturday/Sunday yes; other days no; local Date only.
+  - Research: Common in voice assistants (Siri, Alexa). Local computation.
+  - Interview: none — mechanical.
+  - Real example/taste: short clear yes/no.
+
+- Spoken days until date: voice "how many days until Christmas" or "days until 2027-01-01" replies with the count.
+  - Outcome: Computes days from today to the parsed date.
+  - Pass/fail: Known date returns positive number; past date refused or negative stated; local only.
+  - Research: Calendar features in voice assistants.
+  - Interview: none.
+  - Real example/taste: short "There are 12 days until Christmas."
+
+- Spoken character count: voice "how many characters in hello" replies with the length.
+  - Outcome: Counts letters and spaces or as specified.
+  - Pass/fail: "hello" is 5; empty 0; no crash.
+  - Research: Utility commands in assistants.
+  - Interview: none.
+  - Real example/taste: short "There are 5 characters."
+
