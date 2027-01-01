@@ -1,0 +1,118 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addSlide, applyCommand, audienceText, emptyDeck, parseCommand,
+  sanitizeDeck, type DeckState,
+} from '../../shared/domain/presentation.js';
+import {
+  analyzeLink, hygieneSummary, stripInvisible,
+} from '../../shared/domain/link-guard.js';
+
+const deck = (): DeckState => {
+  let d = emptyDeck();
+  d = addSlide(d, 'Genesis 1:2', 'The earth was formless.', 'La tierra estaba desordenada.', 'KJV', 'And the earth was without form.').state;
+  d = addSlide(d, 'Genesis 1:5', 'God called the light Day.', 'Dios llamó a la luz Día.', 'KJV', 'And God called the light Day.').state;
+  return d;
+};
+
+describe('voice presentation control', () => {
+  test('reference / next / back / translation grammar', () => {
+    let d = deck();
+    let r = applyCommand(d, 'Genesis 1 verse 5');
+    assert.equal(r.state.index, 1);
+    assert.match(r.message, /Genesis 1:5/);
+    d = r.state;
+    r = applyCommand(d, 'go back');
+    assert.equal(r.state.index, 0);
+    d = r.state;
+    r = applyCommand(d, 'next verse');
+    assert.equal(r.state.index, 1);
+    d = r.state;
+    r = applyCommand(d, 'give me the KJV translation');
+    assert.equal(r.state.variant, 'KJV');
+    assert.match(audienceText(r.state).lines[0], /And God called/);
+    assert.equal(parseCommand('next').kind, 'next');
+    assert.equal(parseCommand('back').kind, 'back');
+  });
+
+  test('operator vs audience: bilingual audience, no controls, Spanish switch', () => {
+    let d = deck();
+    // Default audience is bilingual: English + Spanish lines.
+    assert.deepEqual(audienceText(d).lines,
+      ['The earth was formless.', 'La tierra estaba desordenada.']);
+    let r = applyCommand(d, 'Spanish');
+    assert.equal(r.state.audience, 'spanish');
+    assert.deepEqual(audienceText(r.state).lines, ['La tierra estaba desordenada.']);
+    r = applyCommand(r.state, 'bilingual');
+    assert.equal(r.state.audience, 'bilingual');
+    assert.equal(audienceText(r.state).lines.length, 2);
+  });
+
+  test('mishearing fails safe: unknown command/reference/translation move nothing', () => {
+    const d = deck();
+    for (const spoken of ['banana hammock', 'Exodus 9 verse 9',
+      'give me the XYZ translation', '']) {
+      const r = applyCommand(d, spoken);
+      assert.equal(r.state.index, d.index, spoken);
+      assert.equal(r.moved, false, spoken);
+      assert.match(r.message, /Nothing|Not understood|No slide|No "/);
+    }
+    // Ends of deck do not wrap.
+    assert.match(applyCommand(d, 'back').message, /first slide/);
+    const last = applyCommand(d, 'Genesis 1:5').state;
+    assert.match(applyCommand(last, 'next').message, /last slide/);
+    assert.match(applyCommand(emptyDeck(), 'next').message, /No slides/);
+    assert.equal(sanitizeDeck({ slides: [{ reference: 'A 1:1', english: 'x' }], index: 99 }).index, 0);
+    assert.match(addSlide(emptyDeck(), '', 'x', '').error ?? '', /reference/);
+  });
+});
+
+describe('link homograph guard', () => {
+  test('Cyrillic lookalike domain warns; plain domain does not', () => {
+    // Second "a" is Cyrillic а (U+0430).
+    const evil = analyzeLink('https://am\u0430zon.com/login');
+    assert.equal(evil.level, 'warn');
+    assert.ok(evil.reasons.some((r) => r.includes('impersonates Latin "a"')));
+    assert.ok(evil.reasons.some((r) => r.includes('mixes scripts')));
+    const good = analyzeLink('https://www.amazon.com/dp/example');
+    assert.equal(good.level, 'safe');
+    assert.equal(good.ok, true);
+  });
+
+  test('punycode, brand-in-subdomain, credentials, IP, invisible chars warn', () => {
+    assert.equal(analyzeLink('https://xn--amzon-3ve.com/').level, 'warn');
+    const sub = analyzeLink('https://usps.ops-pack.example.com/track');
+    assert.equal(sub.level, 'warn');
+    assert.ok(sub.reasons.some((r) => r.includes('subdomain')));
+    assert.equal(analyzeLink('https://amazon.com@evil.example.net/').level, 'warn');
+    assert.equal(analyzeLink('http://203.0.113.9/login').level, 'warn');
+    assert.equal(analyzeLink('https://exa\u200Bmple.com/').level, 'warn');
+    assert.equal(analyzeLink('not a link at all ::').level, 'invalid');
+    assert.equal(analyzeLink('').level, 'invalid');
+    // Legit internationalised-free and subdomain uses stay safe.
+    assert.equal(analyzeLink('https://mail.google.com/inbox').level, 'safe');
+    assert.equal(analyzeLink('https://en.wikipedia.org/wiki/Homograph').level, 'safe');
+  });
+});
+
+describe('paste hygiene', () => {
+  test('9 hidden characters stripped, count reported, visible text unchanged', () => {
+    const dirty = 'Hel\u200Blo \u200Cwor\u200Dld\uFEFF!\u202E\u2066\u00AD\u0007\u{E0041}';
+    const r = stripInvisible(dirty);
+    assert.equal(r.removed, 9);
+    assert.equal(r.text, 'Hello world!');
+    assert.match(hygieneSummary(r), /Removed 9 invisible/);
+    assert.equal(r.byCategory['zero-width'], 4);
+    assert.equal(r.byCategory['bidi-override'], 2);
+  });
+
+  test('tabs, newlines, accents and emoji bases survive; clean text untouched', () => {
+    const clean = 'café\tlínea\nsegunda línea 🌍';
+    const r = stripInvisible(clean);
+    assert.equal(r.removed, 0);
+    assert.equal(r.text, clean);
+    assert.match(hygieneSummary(r), /No invisible/);
+    // Words split by zero-width chars become searchable again.
+    assert.equal(stripInvisible('sea\u200Brch').text, 'search');
+  });
+});
