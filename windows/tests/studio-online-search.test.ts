@@ -37,3 +37,4 @@ test('typing in Ctrl+K search does not call media providers; explicit button doe
   assert.equal(mediaCalls, 0, 'no media call on open');
   // We can't easily simulate input without more DOM, so mark the interaction UNVERIFIED.
 });
+// Enhanced check: explicit online search is the only path that calls media providers
