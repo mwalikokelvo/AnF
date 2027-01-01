@@ -213,16 +213,83 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
   let stack: {level: number; section: string; structural: boolean}[] = [];
   // <details> scopes: closing one restores the parent section, so a
   // skipped/other-platform child never leaks into (or eats) its parent.
-  // The floor is the deepest level a heading inside may not evict: the
-  // parent section at open, then the <summary> section once it lands —
-  // every heading inside nests under the summary, whatever its form. A
-  // structural heading at/above the parent level is a sibling section
-  // and ends the (possibly unclosed) details scope instead.
+  // Matching closes are pre-scanned: a heading inside a details that
+  // actually closes nests under its summary whatever its form or
+  // structural level, so it can never evict summary+parent and leak.
+  // Only an unclosed details can be ended by a structural sibling
+  // (at/above the parent level, or peer of a top-level summary) —
+  // the omitted-close rescue for the next genuine section.
   let detailsStack: typeof stack[] = [];
-  let detailsFloors: {parent: number; summary: number}[] = [];
+  let detailsFloors: {parent: number; summary: number; matched: boolean}[] = [];
   let pendingClose = 0;
   let fence = '';
-  const lines = (notes || '').replace(/\r\n?/g, '\n').split('\n');
+  const isIndentedCode = (raw: string) =>
+    /^(?: {4}|\t)/.test(raw) && !/^\s*(?:[-*•]|\d+[.)])\s/.test(raw);
+  const isTableRow = (line: string) =>
+    line.includes('|') && (line.startsWith('|') || /\s\|\s/.test(line));
+  const isFootnoteDef = (line: string) => /^\[[^\]]+\]:/.test(line);
+  // Comment strip to a fixpoint: one pass can reintroduce "<!--"
+  // ("<<!-- -->!-- x -->" -> "<!-- x -->"), leaking the comment body.
+  const stripComments = (s: string): string => {
+    let cur = s, prev = '';
+    do {
+      prev = cur;
+      cur = cur.replace(/<!--[\s\S]*?-->/g, '');
+    } while (cur !== prev);
+    return cur;
+  };
+  // Details tags inside code spans or comments are mentions, not scopes.
+  // Both strips repeat: removing one can re-form the other around a tag.
+  const detailsTokens = (line: string) => {
+    let cur = line, prev = '';
+    do {
+      prev = cur;
+      cur = stripComments(cur).replace(/`[^`]*`/g, '');
+    } while (cur !== prev);
+    return cur.match(/<details\b[^>]*>|<\/details\s*>/gi) || [];
+  };
+  // Split details/summary tags onto their own lines so same-line order
+  // is honoured (summary before an HTML heading; a close before a
+  // heading makes that heading genuinely outside). Fenced, indented,
+  // table and footnote lines stay whole, as do guarded tag mentions.
+  const lines: string[] = [];
+  let expandFence = '';
+  for (const raw of (notes || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim();
+    const fenceMark = /^(```|~~~)/.exec(line)?.[1];
+    if (fenceMark) {
+      expandFence = expandFence === fenceMark ? '' : fenceMark;
+      lines.push(raw); continue;
+    }
+    if (expandFence || !/<\/?details\b|<summary\b/i.test(raw)
+        || isIndentedCode(raw) || isTableRow(line) || isFootnoteDef(line)
+        || /`[^`]*<\/?(?:details|summary)\b|<!--[^>]*<\/?(?:details|summary)\b/i.test(line)) {
+      lines.push(raw); continue;
+    }
+    lines.push(...raw.split(
+      /(<\/?details\b[^>]*>|<summary\b[^>]*>[\s\S]*?<\/summary\s*>|<\/summary\s*>)/gi)
+      .filter(part => /[A-Za-z0-9]/.test(part)));
+  }
+  // Pre-scan: which opens have a matching close (nesting-aware, and
+  // skipping exactly the lines the main loop skips before counting).
+  const matchedOpens = new Set<number>();
+  const openIds: number[] = [];
+  let scanFence = '', nextOpenId = 0;
+  for (const raw of lines) {
+    const line = raw.trim();
+    const fenceMark = /^(```|~~~)/.exec(line)?.[1];
+    if (fenceMark) { scanFence = scanFence === fenceMark ? '' : fenceMark; continue; }
+    if (scanFence || !line || isIndentedCode(raw) || isTableRow(line)
+        || isFootnoteDef(line)) continue;
+    for (const token of detailsTokens(line)) {
+      if (token.startsWith('</')) {
+        const id = openIds.pop();
+        if (id !== undefined) matchedOpens.add(id);
+      } else openIds.push(nextOpenId++);
+    }
+  }
+  let openId = 0;
+  let pendingSummary = false; // <summary> opened, its words on a later line
   for (let i = 0; i < lines.length; i++) {
     if (pendingClose) {
       while (pendingClose-- > 0 && detailsStack.length) {
@@ -231,14 +298,16 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
       pendingClose = 0;
     }
     const raw = lines[i];
-    const line = raw.trim();
+    let line = raw.trim();
     const fenceMark = /^(```|~~~)/.exec(line)?.[1];
     if (fenceMark) { fence = fence === fenceMark ? '' : fenceMark; continue; }
     if (fence || !line) continue;
-    if (/^(?: {4}|\t)/.test(raw) && !/^\s*(?:[-*•]|\d+[.)])\s/.test(raw)) continue; // indented code
+    if (isIndentedCode(raw)) continue; // indented code
     if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) continue; // rule / setext underline
-    if (line.includes('|') && (line.startsWith('|') || /\s\|\s/.test(line))) continue; // table row
-    if (/^\[[^\]]+\]:/.test(line)) continue; // footnote / reference definition
+    if (isTableRow(line)) continue; // table row
+    if (isFootnoteDef(line)) continue; // footnote / reference definition
+    line = stripComments(line).trim(); // comments are not notes
+    if (!line) continue;
     // Heading? ATX (space optional), setext, emphasised-only, or a bare
     // label. A blockquote mark does not hide a heading from the rules.
     // Emphasis unwraps repeatedly with matching markers, so bold, italic,
@@ -246,14 +315,16 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     // trailing colon/period ("**Windows** :", "**Windows**.") are all
     // the same heading; the italic strip must never eat bold markers or
     // a two-span feature line ("*Faster* wake *word*").
-    const detailsOpens = (line.match(/<details\b[^>]*>/gi) || []).length;
-    const detailsCloses = (line.match(/<\/details\s*>/gi) || []).length;
+    const tokens = detailsTokens(line);
+    const detailsOpens = tokens.filter(t => !t.startsWith('</')).length;
+    const detailsCloses = tokens.length - detailsOpens;
     for (let d = 0; d < detailsOpens; d++) {
       detailsStack.push([...stack]);
       const parent = stack.length ? stack[stack.length - 1].level : 0;
-      detailsFloors.push({parent, summary: parent});
+      detailsFloors.push({parent, summary: parent, matched: matchedOpens.has(openId++)});
     }
     if (detailsCloses && /^(?:\s*<\/?details\b[^>]*>)+\s*$/i.test(line)) {
+      pendingSummary = false;
       for (let d = 0; d < detailsCloses && detailsStack.length; d++) {
         stack = detailsStack.pop()!; detailsFloors.pop();
       }
@@ -313,6 +384,16 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     else if (isBareHeading(bare)) head = bare;
     else if (emphasised && isHeadingLike(bare)) head = bare;
     else if (spanHead) head = stripped;
+    // A summary whose words sit on their own line ("<summary>\nDownload")
+    // is still the summary section, so its floor is set from those words.
+    const summaryOpen = /<summary\b[^>]*>/i.test(line);
+    const summaryClose = /<\/summary\s*>/i.test(line);
+    if ((pendingSummary || summaryOpen) && !summaryClose && /[A-Za-z]/.test(bare)) {
+      if (head === null) head = bare.replace(/^(?:[-*•+]|\d+[.)])\s+/, '');
+      isSummary = true;
+    }
+    if (summaryOpen && !summaryClose && !isSummary) pendingSummary = true;
+    if (isSummary || summaryClose) pendingSummary = false;
     if (head !== null) {
       const named = platformsIn(head);
       let section: string;
@@ -335,17 +416,26 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
         level = top.structural || (!section && !docGeneric)
           ? top.level + 1 : top.level;
       }
-      // Inside <details> no heading — bold, ATX, HTML, label, summary
-      // itself — evicts the parent/summary section: it nests under it
-      // ("<details><summary>Download</summary> **What's new**" stays
-      // skipped). Peer headings created inside still scope each other,
-      // and the peer-bold escape outside details is untouched.
-      while (structural && detailsFloors.length
-          && level <= detailsFloors[detailsFloors.length - 1].parent) {
-        stack = detailsStack.pop()!; detailsFloors.pop();
+      // Inside a closed <details> no heading — bold, ATX, HTML, label,
+      // summary itself, structural at any level — evicts the
+      // parent/summary section: it nests under the summary
+      // ("## Windows <details><summary>Download</summary> ## What's
+      // new" stays skipped, parent restored at the close). Peer
+      // headings created inside still scope each other. An unclosed
+      // details keeps the sibling exit: a structural heading at/above
+      // the parent (or peer of a top-level summary) ends it, so the
+      // next genuine section is not eaten; deeper headings nest.
+      while (detailsFloors.length) {
+        const top = detailsFloors[detailsFloors.length - 1];
+        if (isSummary || top.matched) {
+          level = Math.max(level, top.summary + 1); break;
+        }
+        if (structural && level <= (top.parent || top.summary)) {
+          stack = detailsStack.pop()!; detailsFloors.pop(); continue;
+        }
+        if (structural) level = Math.max(level, top.summary + 1);
+        break;
       }
-      if (detailsFloors.length)
-        level = Math.max(level, detailsFloors[detailsFloors.length - 1].summary + 1);
       stack = stack.filter(e => e.level < level);
       // A skipped ancestor (Download/Checksums/Licence) stays skipped
       // through every deeper heading, platform-named or not.
