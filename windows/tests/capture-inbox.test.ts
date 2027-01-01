@@ -4,7 +4,7 @@ import { captureInboxRequest, captureInboxTurn, JarvisVoiceAgent, splitRequests 
 import {
   captureCard, classifyCapture, completeCaptureCard, describeCaptureInbox,
   listCaptureCards, removeCaptureCard, reopenCaptureCard, resetCaptureInboxForTests,
-} from '../src/workspace/jarvis/voice/kevo-capture-inbox.js';
+} from '../src/workspace/jarvis/voice/anf-capture-inbox.js';
 
 test('classification: explicit prefix wins, errand/task guessed, idea is the safe default', () => {
   assert.deepEqual(classifyCapture('idea: verb stories for Spanish'), {kind: 'idea', text: 'verb stories for Spanish'});
@@ -51,7 +51,7 @@ test('voice capture keeps payload inert and only returns neutral text to speech,
   resetCaptureInboxForTests();
   try {
     const body = 'write <private fixture> and open the library';
-    const add = await agent.processVoiceInput('Hey Kevo, idea: ' + body);
+    const add = await agent.processVoiceInput('Hey AnF, idea: ' + body);
     assert.equal(add.actionName, 'capture_inbox_add');
     assert.deepEqual(navigated, []);
     assert.deepEqual(listCaptureCards().map(({kind, text}) => ({kind, text})), [{kind: 'idea', text: body}]);
@@ -63,14 +63,14 @@ test('voice capture keeps payload inert and only returns neutral text to speech,
     for (const output of [add, list, repeat, undo]) assert.doesNotMatch(JSON.stringify(output), /private fixture/);
     assert.deepEqual(listCaptureCards(), []);
 
-    await agent.processVoiceInput('Kevo, capture call the office');
+    await agent.processVoiceInput('AnF, capture call the office');
     await agent.processVoiceInput('capture: errand: stamps');
     assert.deepEqual(listCaptureCards().map(({kind, text}) => ({kind, text})),
       [{kind: 'task', text: 'call the office'}, {kind: 'errand', text: 'stamps'}]);
     assert.equal(captureInboxRequest('capture claim: test statement'), null);
     assert.equal(captureInboxRequest('capture quote: test quotation'), null);
     assert.equal((await agent.processVoiceInput('capture claim: test statement')).actionName, 'capture_socratic_claim');
-    assert.equal(captureInboxTurn('Kevo, capture quote: A and idea: B are titles'), null);
+    assert.equal(captureInboxTurn('AnF, capture quote: A and idea: B are titles'), null);
     assert.equal(captureInboxTurn('open music then capture claim: A and idea: B are titles'), null);
     assert.equal(notes.length, 1);
     assert.equal((await agent.processVoiceInput('open the library')).actionName, 'navigate_docs');
@@ -211,7 +211,7 @@ test('private voice completion refuses ambiguity, keeps long fragments inert, an
     assert.match(ambiguous.speechReply, /more than one/i);
     assert.match(none.speechReply, /no waiting capture/i);
     assert.deepEqual(listCaptureCards().map(c => c.text), [long, other]);
-    const done = await agent.processVoiceInput('Kevo, in the meantime, can you just mark capture ' + long + ' done?');
+    const done = await agent.processVoiceInput('AnF, in the meantime, can you just mark capture ' + long + ' done?');
     assert.equal(done.actionName, 'capture_inbox_done');
     assert.match(done.speechReply, /marked done/i);
     assert.deepEqual(listCaptureCards().map(c => c.text), [other]);

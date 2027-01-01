@@ -52,9 +52,9 @@ function hasHost(rawUrl: string, domain: string): boolean {
   }
 }
 import {resolveCoverSrc} from './cover-src';
-import {matchTracksByQuery,findTrackByQuery,findPlaylistByName,normalizePlaylistName,type PlaylistSummary,type PlaylistVoiceResult} from './jarvis/voice/kevo-playlist';
-import {addToQueue,upcomingIds,clearQueue,findQueueTrack,type QueueVoiceResult} from './jarvis/voice/kevo-queue';
-import {computeListeningStats,type ListeningStats} from './jarvis/voice/kevo-listening-stats';
+import {matchTracksByQuery,findTrackByQuery,findPlaylistByName,normalizePlaylistName,type PlaylistSummary,type PlaylistVoiceResult} from './jarvis/voice/anf-playlist';
+import {addToQueue,upcomingIds,clearQueue,findQueueTrack,type QueueVoiceResult} from './jarvis/voice/anf-queue';
+import {computeListeningStats,type ListeningStats} from './jarvis/voice/anf-listening-stats';
 import {echoDna} from './echo-music-dna';
 import {handOffLockScreen,lockScreenPlan,nativeBridgeId} from './lock-screen';
 import {rankMusicFlowCandidates,filterMusicFlowCandidates,audioTrackToFlowItem,type MusicFlowItem} from './music-flow';
@@ -397,7 +397,7 @@ export function createMusicHub(options:{exportPlaylist?:(text:string)=>void|Prom
  async function stopRadioStream(){if(!radioStream)return;const handle=radioStream;radioStream=undefined;await handle.stop().catch(()=>{});}
  let playbackState:PlaybackState='idle',playbackError:string|null=null;
  let streamingResults:StreamTrackMetadata[]=[],streamingQuery='',streamingBusy=false,streamingServiceTab:'all'|'audius'|'archive'|'youtube'|'spotify'|'audiobook'|'subsonic'|'cached'='all',directUrlInput='';
- /** Why the last voice `searchAndPlay` failed: 'preview-only' when the catalogue hit has no full song — the only thing the catalogue offers is the 30 s clip, which is never played — 'not-found' when nothing resolved. The voice dispatcher reads it so Kevo can say the real reason instead of "Playing…". */
+ /** Why the last voice `searchAndPlay` failed: 'preview-only' when the catalogue hit has no full song — the only thing the catalogue offers is the 30 s clip, which is never played — 'not-found' when nothing resolved. The voice dispatcher reads it so AnF can say the real reason instead of "Playing…". */
  let lastSearchFailure:string|null=null;
  let archiveResults:StreamTrackMetadata[]=[],archiveQuery='',archiveBusy=false;
  let subsonicResults:SubsonicTrack[]=[],subsonicQuery='',subsonicBusy=false;
@@ -3823,7 +3823,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   refresh,
   ready,
-  /** Kevo's "what was the last song": the track played just before the current one, from the recent list. */
+  /** AnF's "what was the last song": the track played just before the current one, from the recent list. */
   getPreviousTrack: (): { title: string; artist?: string } | null => {
     const recent = prefs.recent.filter(id => id !== current?.id);
     const prevId = recent[0];
@@ -3831,7 +3831,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     const t = tracks.find(tr => tr.id === prevId);
     return t ? { title: t.title, artist: t.artist } : null;
   },
-  /** Kevo's "play my liked songs": starts the Liked mix (favorites) if there are any, returns the count. */
+  /** AnF's "play my liked songs": starts the Liked mix (favorites) if there are any, returns the count. */
   playLikedMix: async (): Promise<number> => {
     await refresh();
     const hiddenLiked=loadHiddenSongs(localStorage);const liked = tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t) && !isHidden(hiddenLiked,t.id,Date.now()));
@@ -3843,7 +3843,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     render();
     return liked.length;
   },
-  /** Kevo's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
+  /** AnF's "turn it up", "mute", "volume 40": same effect as the slider, Mute button and +/- keys. Returns the level, 0 to 100. */
   changeVolume:(change:{kind:'up'|'down'|'mute'|'unmute'}|{kind:'set';level:number}|{kind:'relative';percent:number}|{kind:'half'}):number=>{
    if(change.kind==='mute'||change.kind==='unmute'){
     audio.muted=change.kind==='mute';
@@ -3872,14 +3872,14 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
       ? {
           title: current.title, artist: current.artist, album: current.album, genre: current.genre,
           // A YouTube embed's position is not readable from here: omit it
-          // rather than report 0, so Kevo says so instead of inventing one.
+          // rather than report 0, so AnF says so instead of inventing one.
           ...(isYouTubeEmbedUrl(source) ? {} : { positionSec: audio.currentTime || 0 }),
           ...(duration() > 0 ? { durationSec: duration() } : {}),
           state: playbackState,
           liked: prefs.favorites.includes(current.id),
         }
       : null,
-  /** Kevo's "like this song" / "unlike this song": the same favorites list the heart button changes. */
+  /** AnF's "like this song" / "unlike this song": the same favorites list the heart button changes. */
   setCurrentTrackLiked: (liked: boolean): { ok: boolean; liked: boolean; changed: boolean; count: number; title?: string } => {
     const count = () => tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t) && !isHidden(loadHiddenSongs(localStorage),t.id,Date.now())).length;
     if (!current) return { ok: false, liked: false, changed: false, count: count() };
@@ -3892,9 +3892,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     }
     return { ok: true, liked, changed: was !== liked, count: count(), title: current.title };
   },
-  /** Kevo's "how many liked songs do I have": the playable Liked mix count, as playLikedMix counts it. */
+  /** AnF's "how many liked songs do I have": the playable Liked mix count, as playLikedMix counts it. */
   getLikedCount: (): number => tracks.filter(t => prefs.favorites.includes(t.id) && !isClipOnlyTrack(t) && !isHidden(loadHiddenSongs(localStorage),t.id,Date.now())).length,
-  /** Kevo's "hide this song for a month": persisted expiry, removed from queue, playback advances. Storage refusal is reported, never faked. */
+  /** AnF's "hide this song for a month": persisted expiry, removed from queue, playback advances. Storage refusal is reported, never faked. */
   setCurrentTrackHidden: (hidden: boolean, days: number): { ok: boolean; changed: boolean; count: number; title?: string; until?: number; saved?: boolean } => {
     const now = Date.now();
     const list = loadHiddenSongs(localStorage, now);
@@ -3921,30 +3921,30 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
     return { ok: true, changed: true, count: next.length, title: current.title, until: entry?.until, saved: true };
   },
   getHiddenCount: (): number => loadHiddenSongs(localStorage).length,
-  /** Kevo's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
+  /** AnF's "skip ahead 30 seconds" / "go back 10 seconds": moves inside the loaded track. False when nothing is loaded or the jump would pass the end. */
   seekRelative: (seconds: number): boolean => {
    const to = seekTarget(audio.currentTime || 0, seconds, duration());
    if (!current || !audio.readyState || to === null) return false;
    audio.currentTime = to; save(); paint();
    return true;
   },
-  /** Kevo's "start this song over". False when nothing is loaded. */
+  /** AnF's "start this song over". False when nothing is loaded. */
   seekToStart: (): boolean => {
    if (!current || !audio.readyState) return false;
    audio.currentTime = 0; save(); paint();
    return true;
   },
-  /** Kevo's "go to 1:23": absolute timestamp seek. False when nothing is loaded or past the end. */
+  /** AnF's "go to 1:23": absolute timestamp seek. False when nothing is loaded or past the end. */
   seekTo: (seconds: number): boolean => {
    if (!current || !audio.readyState || !Number.isFinite(seconds) || seconds < 0) return false;
    if (duration() > 0 && seconds >= duration()) return false;
    audio.currentTime = seconds; save(); paint();
    return true;
   },
-  /** Kevo's "play something like this": the library as plain track metadata for similar-track recommendations. */
+  /** AnF's "play something like this": the library as plain track metadata for similar-track recommendations. */
   getLibraryTracks: () => tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album, genre: t.genre })),
   /**
-   * Kevo's "play X on YouTube" / "search YouTube for X" (user approved Dec 13): the top keyless YouTube search hit
+   * AnF's "play X on YouTube" / "search YouTube for X" (user approved Dec 13): the top keyless YouTube search hit
    * plays in the hub's own embed, never the browser. No query ("play YouTube", "open YouTube") opens the hub's YouTube lane.
    */
   playYouTube: async (query?: string): Promise<{ ok: boolean; title?: string; reason?: 'offline' | 'not-found' }> => {
@@ -4047,7 +4047,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
   },
   /** Why the last voice `searchAndPlay` failed ('preview-only' when the catalogue hit has no full song, 'not-found' otherwise), or null when it succeeded or never ran. */
   getSearchMusicFailure: () => lastSearchFailure,
-  /** Kevo's voice playlist builder: named playlists through the same IndexedDB store the Playlists tab uses, so a playlist built by voice comes back with its tracks after a reload (refresh() rehydrates streamed ids from the stream cache first). */
+  /** AnF's voice playlist builder: named playlists through the same IndexedDB store the Playlists tab uses, so a playlist built by voice comes back with its tracks after a reload (refresh() rehydrates streamed ids from the stream cache first). */
   listPlaylists: (): PlaylistSummary[] => playlists.map((p) => ({ id: p.id, name: p.name, count: p.order.length })),
   createPlaylist: async (name: string, query?: string): Promise<PlaylistVoiceResult> => {
    const clean = normalizePlaylistName(name);
@@ -4095,7 +4095,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    if (!playlist) return { ok: false, name: normalizePlaylistName(name) || name, reason: 'not-found' };
    return startPlaylist(playlist);
   },
-  /** Kevo's playback speed by voice: the same change as the hub's Speed select and chips (pitch kept, saved), so voice and UI never disagree. Returns the speed before and after. */
+  /** AnF's playback speed by voice: the same change as the hub's Speed select and chips (pitch kept, saved), so voice and UI never disagree. Returns the speed before and after. */
   setPlaybackSpeed: (change: { speed: number } | { step: 1 | -1 }): { before: number; after: number } => {
    const before=prefs.speed;
    const steps=[.75,1,1.25,1.5,1.75,2];
@@ -4106,7 +4106,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    return {before,after:prefs.speed};
   },
   getPlaybackSpeed: (): number => prefs.speed,
-  /** Kevo's voice shuffle / repeat: the same state changes as the hub's Shuffle and Repeat buttons, so voice and UI never disagree. */
+  /** AnF's voice shuffle / repeat: the same state changes as the hub's Shuffle and Repeat buttons, so voice and UI never disagree. */
   setShuffle: (on?: boolean): boolean => {
    const next = typeof on === 'boolean' ? on : !prefs.shuffle;
    if (next === prefs.shuffle) return prefs.shuffle;
@@ -4127,9 +4127,9 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    return prefs.repeat;
   },
   getPlaybackModes: (): { shuffle: boolean; repeat: RepeatMode } => ({ shuffle: prefs.shuffle, repeat: prefs.repeat }),
-  /** Kevo's listening stats: most-played tracks/artists and total listening time from the hub's real heard-seconds record and library metadata — never invented. */
+  /** AnF's listening stats: most-played tracks/artists and total listening time from the hub's real heard-seconds record and library metadata — never invented. */
   getListeningStats: (): ListeningStats => computeListeningStats(listening.seconds, tracks),
-  /** Kevo's "add Hello to the queue" / "play Hello next": a library track into the same queue the Queue and Play next buttons change. */
+  /** AnF's "add Hello to the queue" / "play Hello next": a library track into the same queue the Queue and Play next buttons change. */
   queueTrack: async (query: string, next: boolean): Promise<QueueVoiceResult> => {
    await refresh();
    const track = findQueueTrack(query, tracks);
@@ -4142,12 +4142,12 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    paint();
    return { ok: true, track: track.title, outcome: res.outcome, playing: !!current };
   },
-  /** Kevo's "what's next": the tracks still to play after the current one, first `limit` of them, plus how many there are. */
+  /** AnF's "what's next": the tracks still to play after the current one, first `limit` of them, plus how many there are. */
   getUpcoming: (limit = 3): { tracks: { title: string; artist?: string }[]; total: number } => {
    const list = upcomingIds(queue, current?.id).map((id) => tracks.find((t) => t.id === id)).filter((t): t is AudioTrack => !!t && !isClipOnlyTrack(t));
    return { tracks: list.slice(0, Math.max(0, limit)).map((t) => ({ title: t.title, artist: t.artist })), total: list.length };
   },
-  /** Kevo's "clear the queue": keeps only the current track (like the Clear queue button); returns how many were removed. */
+  /** AnF's "clear the queue": keeps only the current track (like the Clear queue button); returns how many were removed. */
   clearQueue: (): number => {
    const res = clearQueue(queue, current?.id);
    queue = res.ids;
@@ -4157,7 +4157,7 @@ const optionsOpen=root.querySelector<HTMLDetailsElement>('.music-listening-optio
    paint();
    return res.removed;
   },
-  /** Kevo's DJ / mood queue: plays the given library tracks (matched by title and artist) as one queue, starting with the first. */
+  /** AnF's DJ / mood queue: plays the given library tracks (matched by title and artist) as one queue, starting with the first. */
   playTracks: async (metas: { title: string; artist?: string }[]): Promise<{ ok: boolean; count: number }> => {
    await refresh();
    const seen = new Set<string>();

@@ -5,7 +5,7 @@ description: Contrastive Propose-Probe-Compose loop, kept_base fallback, invaria
 
 # Harness² Reflect & Contrast
 
-Adapted from [google-research/harness2](https://github.com/google-research/harness2) (Apache-2.0, arXiv:2610.14224) for AnF's multi-agent workflow and Kevo runtime.
+Adapted from [google-research/harness2](https://github.com/google-research/harness2) (Apache-2.0, arXiv:2610.14224) for AnF's multi-agent workflow and AnF runtime.
 
 ## 1. Eight-Component Editable Surface & Invariant Separation
 
@@ -24,7 +24,7 @@ Do not assume an edit is better just because it compiles or sounds plausible:
 
 ## 3. Evidence-Gated Experience Library (`cue / lesson / evidence`)
 
-Never record an unverified rule in `HANDOFF.md`, `.agents/rules/`, or Kevo memory (`rememberExperience`). Every retained lesson must provide all three non-empty fields:
+Never record an unverified rule in `HANDOFF.md`, `.agents/rules/`, or AnF memory (`rememberExperience`). Every retained lesson must provide all three non-empty fields:
 - **`cue`**: Exact trigger context or failure signature (when to apply).
 - **`lesson`**: Minimal rule or fix (what to do or avoid).
 - **`evidence`**: Observed command output, test result, or `base` vs `candidate` contrast that proved it.

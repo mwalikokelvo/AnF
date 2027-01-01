@@ -43,7 +43,7 @@ Vulkan compute buffers. A download that verifies but cannot run is not
 5. **Fresh-profile proof** — unit tests walk clean profile → setup →
    partial → installed → self-test fail → Ready
    (`windows/tests/first-run-setup.test.ts`,
-   `windows/tests/kevo-hardware-profile.test.ts`), and the TS catalog is
+   `windows/tests/anf-hardware-profile.test.ts`), and the TS catalog is
    cross-checked against the Rust manifest
    (`windows/tests/local-ai-download.test.ts`).
 
@@ -60,7 +60,7 @@ gate's self-test is what proves that fix on real hardware.
 3. Download: progress moves, Cancel keeps the partial, Resume continues,
    SHA-256 verifies, then the self-test runs by itself.
 4. Ready only when runtime, model, reply and OCR checks all show ✓; voice
-   shows ✗ (not required). Ask Kevo a routine question and a long/hard one.
+   shows ✗ (not required). Ask AnF a routine question and a long/hard one.
    With both brains downloaded the routine question must stay on the 4B
    (the answer notice names the serving file); the long one escalates to
    the 9B only if it is downloaded, stated honestly in the notice.

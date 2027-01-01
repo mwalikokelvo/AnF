@@ -4,7 +4,7 @@ One compromised tool can influence every other connected tool — email,
 calendar, docs, contacts, browser, messaging, finance, code. These
 guards make the four standard changes mechanical, enforced at action
 dispatch in code outside the model (`shared/domain/agent-threat-guard.ts`,
-wired into `executeKevoAction` / `executeKevoToolCalls`, shown in the
+wired into `executeAnFAction` / `executeAnFToolCalls`, shown in the
 Agent threat guards panel on the dashboard):
 
 1. **Restrict sensitive access** — least-privilege scopes

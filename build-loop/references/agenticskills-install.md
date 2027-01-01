@@ -69,7 +69,7 @@ bundled skill. A bundled skill never grants a permission build-loop withholds.
 
 | Partner | Where a skill lives | Notes |
 |---|---|---|
-| Claude Code / Kevo agents | `~/.claude/skills/<skill>/` | `npx skills add owner/repo@skill` installs here; or `vendor.py --export ~/.claude/skills`. |
+| Claude Code / AnF agents | `~/.claude/skills/<skill>/` | `npx skills add owner/repo@skill` installs here; or `vendor.py --export ~/.claude/skills`. |
 | Codex | `~/.codex/skills/<skill>/` | Same `npx skills add` command; Codex reads `~/.codex/skills/`. |
 | Cursor | `.cursor/skills/<skill>/` (per project) | Or `~/.cursor/skills/` for a global install. |
 | GitHub Copilot | `.github/skills/<skill>/` (per repo) | Copilot reads repo-local skills. |

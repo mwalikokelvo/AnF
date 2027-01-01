@@ -5,7 +5,7 @@ Source: pull requests merged to `main` up to #393 plus staging batch #381 (Dec 1
 
 "Tested" below means automated tests passed in CI on the merged heads. Nothing in the music or download items has been run on a real desktop yet; those are marked UNVERIFIED.
 
-## New: Kevo by voice
+## New: AnF by voice
 
 - Productivity: Pomodoro, alarms, a to-do list, habits with streaks, a stopwatch, days-until date math (#333, #336).
 - Weather and time: seven-day forecast, rain chance, sunrise and sunset, air quality, next holiday (#332, #343).
@@ -30,16 +30,16 @@ Source: pull requests merged to `main` up to #393 plus staging batch #381 (Dec 1
 - A "Set up offline AI" card offers the one-time 5.78 GB model download with progress, Cancel and Resume (#346). UNVERIFIED: the real download has not been run on Windows.
 - Qwen3 0.6B and 1.7B can be downloaded in Settings > Offline models (see CHANGELOG).
 
-## New: Kevo is faster on small laptops
+## New: AnF is faster on small laptops
 
-- A request now carries 12 ranked tools instead of the whole registry (about 800 tokens instead of about 7,800), with a wider retry if Kevo cannot act, and a stray llama-server from a crashed AnF is cleaned up at start (#389).
+- A request now carries 12 ranked tools instead of the whole registry (about 800 tokens instead of about 7,800), with a wider retry if AnF cannot act, and a stray llama-server from a crashed AnF is cleaned up at start (#389).
 - 44 of 44 routine and look-alike benchmark requests (alarms, sleep timer, Pomodoro, currency, Audius, open site/app/view, battery, dictionary, timers, reminders) are now answered instantly with no model; refused or quoted timer commands no longer start a timer (#392). UNVERIFIED: real-voice behaviour; online lookups still take their network time.
 - The offline model is pinned in memory where it fits, with smaller caches and a periodic keep-warm (#391). UNVERIFIED: cold-call latency on the user's 8 GB laptop has not been re-measured; do not treat the slowness as fixed.
 - First-run readiness gate: hardware-aware brain choice, one setup flow with repair, and a self-test before the app says Ready (#378); on integrated GPUs the model falls back to CPU if Vulkan dies at startup (#376). UNVERIFIED: in-app fallback and the full gate on real hardware.
 
 ## Fixes
 
-- Speech no longer fails silently: if a voice never starts, Kevo says so after 5 seconds instead of sticking on "Speaking…" (#356). UNVERIFIED: not heard on a real machine with missing voices.
+- Speech no longer fails silently: if a voice never starts, AnF says so after 5 seconds instead of sticking on "Speaking…" (#356). UNVERIFIED: not heard on a real machine with missing voices.
 - Music: prefetch guard release is scoped to its own id (#353).
 - A workspace window hidden on a removed monitor is brought back on reopen (#366). UNVERIFIED on a physical Windows monitor change.
 - Feedback: the no-GitHub fallback now uses the dedicated apps email address (#390). UNVERIFIED: link clicked on a real desktop.

@@ -70,6 +70,12 @@ jobs:
           node scripts/check-correction-bans.mjs
           node --test scripts/check-correction-bans.test.mjs
 
+      - name: Name-scrub gate (signature AnF only)
+        shell: bash
+        run: |
+          node scripts/check-name-scrub.mjs
+          node --test scripts/check-name-scrub.test.mjs
+
       # Cheap lint first (above); proof pack only on the core journey.
       # Surface change without a fresh manifest/artifact or explicit
       # waiver fails: a checkbox alone is not proof.

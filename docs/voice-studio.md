@@ -67,7 +67,7 @@ NaturalReader adds consent-gated cloning and document reading.
   fallback; pack narration stays local/pre-rendered, never cloud.
 - AnFSpanish: `es` voice filter + slow playback for own-sentence
   listening clips; ears verdict still owed.
-- KevoRoom: voice job packets as shareable errand artefacts.
+- AnFRoom: voice job packets as shareable errand artefacts.
 - Spine: claim-truth + licence-snapshot ritual per production batch.
 
 ## Boundaries

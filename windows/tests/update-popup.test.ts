@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   compareVersions, loadPrefs, parsePrefs, pickAndroidRelease, resolveBuildIdentity, runUpdateCheck,
-  savePrefs, shouldShowUpdate, truncateNotes, UPDATE_SNOOZE_MS,
+  savePrefs, shouldCloseCheck, shouldShowUpdate, truncateNotes, UPDATE_CLOSE_CHECK_MIN_MS, UPDATE_SNOOZE_MS,
   type PrefsStorage, type UpdateOffer,
 } from '../src/workspace/update-popup';
 
@@ -85,7 +85,7 @@ test('Android pick: exact contract APK from the prerelease channel', () => {
   assert.equal(pickAndroidRelease(null, '0.1.67'), null);
   for (const bad of [
     androidRelease('0.1.68', { draft: true }),
-    androidRelease('0.1.68', { tag_name: 'kevo-test-v0.1.68' }),
+    androidRelease('0.1.68', { tag_name: 'anf-test-v0.1.68' }),
     androidRelease('0.1.68', { html_url: 'https://evil.example/releases/tag/v0.1.68' }),
     androidRelease('0.1.68', { assets: [{ name: 'AnF-Android-0.1.68-debug.apk', size: 1, state: 'uploaded', digest, browser_download_url: 'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.68/AnF-Android-0.1.68-debug.apk' }] }),
     androidRelease('0.1.68', { assets: [{ name: 'AnF-Android-0.1.68.apk', size: 1, state: 'uploaded', browser_download_url: 'https://github.com/mwalikokelvo/AnF/releases/download/v0.1.68/AnF-Android-0.1.68.apk' }] }),
@@ -198,8 +198,17 @@ test('wired on launch on both surfaces; download stays a tap', () => {
   assert.match(android, /Downloading the update inside AnF/);
   const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
   assert.match(popup, /UPDATE_CHECK_INTERVAL_MS = 6 \* 60 \* 60 \* 1000/);
-  assert.match(popup, /'Later'/);
-  assert.match(popup, /'Skip this version'/);
+  assert.match(popup, /'Download now'/);
+  assert.match(popup, /'Remind me later'/);
+  assert.match(popup, /'Skip version'/);
+  // Close check: hidden window / page unload, throttled, popup waits on reopen.
+  assert.match(popup, /visibilitychange/);
+  assert.match(popup, /pagehide/);
+  assert.match(popup, /shouldCloseCheck/);
+  // Manual click always answers, even past a skip/snooze.
+  assert.match(popup, /runManualUpdateCheck/);
+  assert.match(android, /Check for updates/);
+  assert.match(android, /runManualUpdateCheck\(root,checkAndroidUpdate\)/);
   // A checksum mismatch surfaces as the plain error and offers no installer:
   // the desktop step only returns the Open-installer next tap after
   // update_download resolves, and Rust deletes a mismatched .part.
@@ -207,4 +216,10 @@ test('wired on launch on both surfaces; download stays a tap', () => {
   assert.ok(updates.indexOf("invoke<string>('update_download'") < updates.indexOf("label:'Open installer'"));
   const rust = readFileSync(new URL('../src-tauri/src/updates.rs', import.meta.url), 'utf8');
   assert.match(rust, /did not match the release's SHA-256, so it was deleted/);
+});
+
+test('close check is throttled, not a repeat of the launch check', () => {
+  assert.equal(shouldCloseCheck(Number.NEGATIVE_INFINITY, 0), true, 'first close checks');
+  assert.equal(shouldCloseCheck(1_000, 1_000 + UPDATE_CLOSE_CHECK_MIN_MS - 1), false);
+  assert.equal(shouldCloseCheck(1_000, 1_000 + UPDATE_CLOSE_CHECK_MIN_MS), true);
 });

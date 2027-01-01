@@ -15,19 +15,19 @@ wrong runner, the wrong data shape, or the wrong toolchain. Codex then
 flags it as a P1, and no fix pass follows. Fixing in place, one PR at a
 time, is the only thing that has worked.
 
-## AnF #310 — Kevo weather / news / recommendations (merged 2026-12-02)
+## AnF #310 — AnF weather / news / recommendations (merged 2026-12-02)
 
-Branch `grok/kevo-weather-news-recs-20261201`. What broke, and the fix:
+Branch `grok/anf-weather-news-recs-20261201`. What broke, and the fix:
 
 - **Test imported vitest, which is not installed.** `windows/package.json`
   has no vitest and no lockfile entry, so the `gates` check failed and the
-  `kevo-test` job was skipped. Fix: rewrote the test to the repo's
+  `anf-test` job was skipped. Fix: rewrote the test to the repo's
   `node:test` + `node:assert/strict` conventions.
 - **Modules not wired in.** The new weather/news/recommendation modules
   were never called from the voice dispatcher. Fix: wired them into
-  `jarvis-voice-agent.ts` / `kevo-actions.ts`, with the Music Hub library
+  `jarvis-voice-agent.ts` / `anf-actions.ts`, with the Music Hub library
   threaded through `jarvis-command-desk.ts` → `main.ts`. A duplicate
-  `kevo-weather.ts` was deleted because the dispatcher already had a full
+  `anf-weather.ts` was deleted because the dispatcher already had a full
   Open-Meteo weather implementation — check for an existing implementation
   first.
 - **BBC feed not in the Tauri CSP.** Fix: added

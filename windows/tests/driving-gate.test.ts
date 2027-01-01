@@ -29,8 +29,8 @@ test('off: gate does not apply; no enrolment: refuses and queues', () => {
 });
 
 test('weak passphrases rejected', () => {
-  assert.ok(passphraseProblem('kevo'));
-  assert.ok(passphraseProblem('hey kevo'));
+  assert.ok(passphraseProblem('anf'));
+  assert.ok(passphraseProblem('hey anf'));
   assert.ok(passphraseProblem('call mum now'));
   assert.equal(passphraseProblem('blue river'), null);
 });

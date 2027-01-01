@@ -1,5 +1,5 @@
 /**
- * Overnight Kevo pipeline: listener → agent → memory → telemetry gating.
+ * Overnight AnF pipeline: listener → agent → memory → telemetry gating.
  * DOM/Speech APIs are shimmed so this runs under `npm test` (Node + esbuild).
  */
 import { describe, it, beforeEach, afterEach } from 'node:test';
@@ -55,7 +55,7 @@ class FakeSpeechRecognition {
   }
 }
 
-describe('Overnight Kevo pipeline', () => {
+describe('Overnight AnF pipeline', () => {
   beforeEach(() => {
     clearJarvisHistory();
   });
@@ -94,8 +94,8 @@ describe('Overnight Kevo pipeline', () => {
     });
     assert.equal(listener.isSupported(), true);
     assert.equal(listener.start(), true);
-    fake.emitFinal('Hey Kevo pause the music');
-    assert.deepEqual(wakes, ['hey kevo']);
+    fake.emitFinal('Hey AnF pause the music');
+    assert.deepEqual(wakes, ['hey anf']);
     assert.deepEqual(finals, ['pause the music']);
     listener.stop();
     assert.ok(fake.stopCalls >= 1);
@@ -115,16 +115,16 @@ describe('Overnight Kevo pipeline', () => {
     fake.emitFinal('Are you awake?');
     assert.deepEqual(finals, []);
     listener.setMuted(true);
-    fake.emitFinal('Kevo, it is 9 pm, sir.');
+    fake.emitFinal('AnF, it is 9 pm, sir.');
     assert.deepEqual(finals, []);
     listener.setMuted(false);
-    fake.emitFinal('Kevo what time is it');
+    fake.emitFinal('AnF what time is it');
     assert.deepEqual(finals, ['what time is it']);
     listener.stop();
     g.window = prevWindow;
   });
 
-  it('the microphone session is dropped while Kevo talks and restarted after, without the button flickering', () => {
+  it('the microphone session is dropped while AnF talks and restarted after, without the button flickering', () => {
     const g = globalThis as any;
     const prevWindow = g.window;
     const fake = new FakeSpeechRecognition();
@@ -132,10 +132,10 @@ describe('Overnight Kevo pipeline', () => {
     const states: boolean[] = [];
     const listener = new JarvisVoiceListener({ onListeningStateChange: (on) => states.push(on) });
     listener.start();
-    listener.setMuted(true); // Kevo starts talking
+    listener.setMuted(true); // AnF starts talking
     assert.equal(fake.abortCalls, 1, 'what the recogniser was hearing is thrown away');
-    assert.equal(fake.startCalls, 1, 'it is not restarted while Kevo talks');
-    listener.setMuted(false); // Kevo finished
+    assert.equal(fake.startCalls, 1, 'it is not restarted while AnF talks');
+    listener.setMuted(false); // AnF finished
     assert.equal(fake.startCalls, 2, 'a fresh session starts afterwards');
     assert.deepEqual(states, [true], 'the owner still sees the microphone as on throughout');
     assert.equal(listener.getListeningState(), true);
@@ -144,7 +144,7 @@ describe('Overnight Kevo pipeline', () => {
     g.window = prevWindow;
   });
 
-  it('Kevo does not answer its own voice', () => {
+  it('AnF does not answer its own voice', () => {
     const reply = 'I see that you are having trouble with the offline runtime. Could you check the system requirements again?';
     assert.equal(isEchoOf('See that you are having trouble with the offline runtime.', reply), true);
     assert.equal(isEchoOf('Could you check the system requirements again', reply), true);
@@ -194,7 +194,7 @@ describe('Overnight Kevo pipeline', () => {
     const hist = getJarvisHistory();
     assert.ok(hist.some((t) => t.role === 'user' && t.text.includes('Explain gravity')));
     assert.ok(hist.some((t) => t.role === 'assistant' && t.text.includes('Gravity curves')));
-    assert.match(formatJarvisHistoryForPrompt(), /Kevo: Gravity curves/);
+    assert.match(formatJarvisHistoryForPrompt(), /AnF: Gravity curves/);
   });
 
   it('answers at once, without the AI: sums, timers, repeat, help, web search, and being told to stop', async (t) => {
@@ -265,7 +265,7 @@ describe('Overnight Kevo pipeline', () => {
     const finals: string[] = [];
     const listener = new JarvisVoiceListener({ settleMs: 30, onFinalSpeech: (t) => finals.push(t) });
     listener.start();
-    fake.emitFinal('Hey, Kevo.');
+    fake.emitFinal('Hey, AnF.');
     fake.emitFinal('Set a timer');
     fake.emitFinal('for one minute.');
     assert.deepEqual(finals, [], 'nothing is acted on while the owner is still talking');
@@ -286,7 +286,7 @@ describe('Overnight Kevo pipeline', () => {
     });
     const parts: string[] = [];
     const say = async (text: string) => (await agent.processVoiceInput(text, (p) => parts.push(p))).speechReply;
-    assert.equal(await say('Hey, Kevo.'), 'Yes?');
+    assert.equal(await say('Hey, AnF.'), 'Yes?');
     assert.equal(await say('Hello'), 'Yes?');
     assert.equal(await say('Careful.'), '');
     assert.notEqual((await agent.processVoiceInput('triage')).actionName, 'ignored', 'a one-word command still runs');
@@ -327,7 +327,7 @@ describe('Overnight Kevo pipeline', () => {
       },
     });
 
-    assert.equal((await agent.processVoiceInput('Kevo, pause the music')).actionName, 'pause_music');
+    assert.equal((await agent.processVoiceInput('AnF, pause the music')).actionName, 'pause_music');
     assert.equal((await agent.processVoiceInput('search notes for EQ curve')).actionName, 'search_vault');
     assert.equal((await agent.processVoiceInput('Open my notes')).actionName, 'navigate_notes');
     assert.equal((await agent.processVoiceInput('Give me a status report')).actionName, 'briefing');

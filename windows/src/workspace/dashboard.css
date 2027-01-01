@@ -93,3 +93,13 @@
 .copilot-cards{display:grid;gap:8px;margin:8px 0}
 .copilot-card{padding:10px 14px;border:1px solid var(--line,#28373b);border-radius:12px;background:var(--surface,#141f23)}
 .copilot-card p{margin:4px 0}
+/* Progressive disclosure (declutter): secondary desks grouped behind one
+   labelled summary each; primary cards keep the top of Home. */
+.desk-group{padding:6px 22px;background:var(--panel,var(--surface,#19282e));border:1px solid var(--line,#3d5355);border-radius:18px;margin-bottom:14px}
+.desk-group-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;cursor:pointer;font-weight:650;font-size:17px;list-style-position:outside}
+.desk-group-count{font-size:12px;font-weight:600;color:var(--muted,#98adaa);border:1px solid var(--line,#3d5355);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.desk-group-blurb{margin:2px 0 14px}
+.desk-group[open]{padding-bottom:18px}
+.view-help summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.view-help-inline{margin-top:8px}
+@media(max-width:600px){.desk-group{padding:4px 16px}.desk-group[open]{padding-bottom:14px}}

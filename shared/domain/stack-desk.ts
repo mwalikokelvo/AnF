@@ -50,7 +50,7 @@ export const STACK_CATALOG: StackEntry[] = [
   "free": "Pages static free+unlimited, 500 builds/mo; Workers 100k req/day, 10 ms CPU",
   "paid": "Workers Paid $5/mo",
   "source": "https://developers.cloudflare.com/pages/platform/limits",
-  "note": "No bandwidth/egress meter. Ours: KevoRoom relay Worker already runs here. Static sites belong here, not Vercel.",
+  "note": "No bandwidth/egress meter. Ours: AnFRoom relay Worker already runs here. Static sites belong here, not Vercel.",
   "free_permanent": true,
   "card_free": null,
   "tracker": false,

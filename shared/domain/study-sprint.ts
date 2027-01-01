@@ -93,8 +93,8 @@ export const STUDY_TOPICS: StudyTopic[] = [
       'is work. Calm is not passivity — it is refusing to pay twice for the ' +
       'same event, once in fact and once in rumination.',
     practice:
-      'Sort one current worry with the control sorter below, then do the ' +
-      'smallest action that sits in the “up to me” column.',
+      'On paper, make two columns: “up to me” and “not up to me”. Sort a ' +
+      'fictional worry, then name the smallest action from the “up to me” column.',
     journal: 'What am I treating as mine that is not — and what is mine that I am neglecting?',
     proof: 'One sorted worry and the action taken from the “up to me” column.',
   },
@@ -124,8 +124,8 @@ export const STUDY_TOPICS: StudyTopic[] = [
       'questions better: not “why am I like this?” but “what did I choose, ' +
       'and what will I choose next time?”',
     practice:
-      'Rank the values below, then check yesterday against your top three: ' +
-      'one kept, one missed, one adjustment for tomorrow.',
+      'Choose and rank three values (for example: honesty, rest, learning). ' +
+      'Check a fictional day against them: one kept, one missed, one adjustment.',
     journal: 'Who am I becoming by repetition — and is that who I mean to become?',
     proof: 'Ranked values plus the kept/missed/adjustment lines.',
   },
@@ -326,7 +326,8 @@ export function dayReceipt(state: SprintState, day: SprintDay, note: string): st
     topic ? `Practice: ${topic.practice}` : `Focus: ${day.focus}`,
     topic ? `Journal: ${topic.journal}` : '',
     note.trim() ? `My note: ${note.trim()}` : '',
-    `Progress: ${p.done}/${p.total} days proven.`,
+    `Progress recorded in this receipt: ${p.done}/${p.total} days marked done by you. ` +
+      'Device progress may still be pending; practice is not independently verified.',
   ].filter(Boolean).join('\n');
 }
 
@@ -355,7 +356,7 @@ export async function completeDayWithProof(
   } catch (e) {
     return {
       ok: false, state,
-      error: `Day ${day.day} was not marked done: the proof receipt could not be saved ` +
+      error: `Day ${day.day} was not marked done: the receipt could not be saved ` +
         `(${String(e).replace(/^Error: /, '')}). Your progress is unchanged — try again.`,
     };
   }
@@ -364,7 +365,7 @@ export async function completeDayWithProof(
   } catch (e) {
     return {
       ok: false, state,
-      error: `Day ${day.day} proof was saved to today's log, but progress could not be ` +
+      error: `Day ${day.day} receipt was saved to today's log, but progress could not be ` +
         `saved on this device (${String(e).replace(/^Error: /, '')}). ` +
         'The day is not labelled done here.',
     };
@@ -402,7 +403,7 @@ export function studyCommand(text: string): 'today' | 'start10' | 'start15' | 'd
 
 export function todayLine(state: SprintState): string {
   const day = currentDay(state);
-  if (!day) return 'Study Sprint complete. Your proof page is in your log — choose the one habit to carry into the next 90 days.';
+  if (!day) return 'Study Sprint complete: all days are marked done; practice is not independently verified. Choose one habit to carry into the next 90 days.';
   const topic = topicFor(day);
   return `Day ${day.day} of ${state.plan}: ${day.title}. ${topic ? topic.practice : day.focus}`;
 }
