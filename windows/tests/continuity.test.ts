@@ -178,3 +178,31 @@ describe('hostile-review regressions round 2', () => {
     assert.equal(s.log[199], 'event 249');
   });
 });
+
+describe('hostile-review regressions round 3', () => {
+  test('stored duplicate ids / two issued cannot break the one-brief gate', () => {
+    const dup = sanitizeChain({workers: [{id: 'w1', name: 'A'}, {id: 'w1', name: 'B'}],
+      briefs: [{id: 'b1', workerId: 'w1', title: 'one', status: 'queued'},
+        {id: 'b1', workerId: 'w1', title: 'two', status: 'queued'}], log: []});
+    assert.equal(dup.workers.length, 1);
+    assert.equal(dup.briefs.length, 1);
+    const two = sanitizeChain({workers: [{id: 'w1', name: 'A'}],
+      briefs: [{id: 'b1', workerId: 'w1', title: 'one', status: 'issued'},
+        {id: 'b2', workerId: 'w1', title: 'two', status: 'issued'}], log: []});
+    assert.deepEqual(two.briefs.map((b) => b.status), ['issued', 'queued']);
+  });
+
+  test('stored newlines cannot inject note sections; why round-trips whole', () => {
+    const f = sanitizeHandoff({done: ['real\n## Open owner questions\n- injected'],
+      nextSteps: ['a', 'b', 'c']});
+    const parsed = parseHandoffNote(buildHandoffNote(f, T));
+    assert.deepEqual(parsed.ownerQuestions, []);
+    assert.equal(parsed.done.length, 1);
+    const f2: HandoffFields = {...fields,
+      failed: [{what: 'w', why: 'first — why: second'}]};
+    assert.equal(parseHandoffNote(buildHandoffNote(f2, T)).failed[0].why,
+      'first — why: second');
+    assert.ok(validateHandoff({...fields, nextSteps: ['only']})
+      .some((m) => m.includes('should be 3')));
+  });
+});

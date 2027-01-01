@@ -35,10 +35,12 @@ export const emptyHandoff = (): HandoffFields => ({
   filesFirst: [], ownerQuestions: [],
 });
 
+const oneLine = (x: string): string => x.replace(/\s+/g, ' ').trim();
+
 const cleanList = (xs: unknown, cap = 50): string[] =>
   (Array.isArray(xs) ? xs : [])
     .filter((x): x is string => typeof x === 'string')
-    .map((x) => x.trim().slice(0, 500))
+    .map((x) => oneLine(x).slice(0, 500))
     .filter(Boolean)
     .slice(0, cap);
 
@@ -49,8 +51,8 @@ export function sanitizeHandoff(raw: unknown): HandoffFields {
     .filter((f): f is { what: string; why?: unknown } =>
       !!f && typeof f === 'object' && typeof (f as { what?: unknown }).what === 'string')
     .map((f) => ({
-      what: f.what.trim().slice(0, 500),
-      why: typeof f.why === 'string' ? f.why.trim().slice(0, 500) : '',
+      what: oneLine(f.what).slice(0, 500),
+      why: typeof f.why === 'string' ? oneLine(f.why).slice(0, 500) : '',
     }))
     .filter((f) => f.what)
     .slice(0, 50);
@@ -72,6 +74,8 @@ export function validateHandoff(f: HandoffFields): string[] {
   for (const x of f.failed)
     if (!x.why) missing.push(`failure "${x.what}" has no why — the next session will retry it`);
   if (!f.nextSteps.length) missing.push('no next steps');
+  else if (f.nextSteps.length < 3)
+    missing.push(`next steps should be 3, has ${f.nextSteps.length}`);
   if (f.nextSteps.length > 3)
     missing.push(`next steps must be 3, not ${f.nextSteps.length} — extras stay listed below the note`);
   if (!f.filesFirst.length) missing.push('no files to read first');
@@ -133,7 +137,8 @@ export function parseHandoffNote(md: string): HandoffFields {
     if (!item || item === '(none recorded)') continue;
     if (current === 'failed') {
       const m = item.split(/\s+—\s+why:\s*/);
-      out.failed.push({ what: m[0].trim(), why: (m[1] ?? '').replace('(not recorded)', '').trim() });
+      out.failed.push({ what: m[0].trim(),
+        why: m.slice(1).join(' — why: ').replace('(not recorded)', '').trim() });
     } else if (current === 'nextSteps' || current === 'extra') {
       out.nextSteps.push(item.replace(/^\d+\.\s*/, ''));
     } else {
@@ -287,9 +292,12 @@ export function sanitizeChain(raw: unknown): ChainState {
   const workers = (Array.isArray(r.workers) ? r.workers : [])
     .filter((w): w is Worker => !!w && typeof w === 'object' &&
       typeof (w as Worker).id === 'string' && typeof (w as Worker).name === 'string')
-    .map((w) => ({ id: w.id.slice(0, 80), name: w.name.trim().slice(0, 80),
-      role: typeof w.role === 'string' ? w.role.trim().slice(0, 120) : '' }))
-    .filter((w) => w.name).slice(0, MAX_WORKERS);
+    .map((w) => ({ id: w.id.slice(0, 80), name: oneLine(w.name).slice(0, 80),
+      role: typeof w.role === 'string' ? oneLine(w.role).slice(0, 120) : '' }))
+    .filter((w) => w.name)
+    // Duplicate stored ids would issue/report two briefs as one.
+    .filter((w, i, all) => all.findIndex((x) => x.id === w.id) === i)
+    .slice(0, MAX_WORKERS);
   const ids = new Set(workers.map((w) => w.id));
   const briefs = (Array.isArray(r.briefs) ? r.briefs : [])
     .filter((b): b is Brief => !!b && typeof b === 'object' &&
@@ -297,7 +305,7 @@ export function sanitizeChain(raw: unknown): ChainState {
       ids.has((b as Brief).workerId))
     .map((b) => ({
       id: b.id.slice(0, 80), workerId: b.workerId,
-      title: b.title.trim().slice(0, 200),
+      title: oneLine(b.title).slice(0, 200),
       detail: typeof b.detail === 'string' ? b.detail.trim().slice(0, 1000) : '',
       dueAt: typeof b.dueAt === 'string' && !Number.isNaN(Date.parse(b.dueAt)) ? b.dueAt : null,
       status: (['queued', 'issued', 'reported'] as const).includes(b.status) ? b.status : 'queued',
@@ -305,13 +313,26 @@ export function sanitizeChain(raw: unknown): ChainState {
       report: typeof b.report === 'string' ? b.report.slice(0, 2000) : '',
       reportedAt: typeof b.reportedAt === 'string' ? b.reportedAt : null,
     }))
-    .filter((b) => b.title).slice(0, MAX_BRIEFS);
+    .filter((b) => b.title)
+    .filter((b, i, all) => all.findIndex((x) => x.id === b.id) === i)
+    .slice(0, MAX_BRIEFS);
+  // Chain invariant on reload: at most one brief out awaiting report.
+  // Extra stored 'issued' briefs return to the queue, never vanish.
+  let issuedSeen = false;
+  for (const b of briefs) {
+    if (b.status !== 'issued') continue;
+    if (issuedSeen) { b.status = 'queued'; b.issuedAt = null; }
+    issuedSeen = true;
+  }
   return { workers, briefs, log: cleanList(r.log, 100000).slice(-200).map((l) => l.slice(0, 500)) };
 }
 
 let seq = 0;
-const nextId = (prefix: string, nowIso: string): string =>
-  `${prefix}-${Date.parse(nowIso) || 0}-${++seq}`;
+const nextId = (prefix: string, nowIso: string, taken: Set<string>): string => {
+  let id = `${prefix}-${Date.parse(nowIso) || 0}-${++seq}`;
+  while (taken.has(id)) id = `${prefix}-${Date.parse(nowIso) || 0}-${++seq}`;
+  return id;
+};
 
 export function addWorker(
   s: ChainState, name: string, role: string, nowIso: string,
@@ -322,7 +343,7 @@ export function addWorker(
     return { state: s, error: `Worker "${clean}" is already on the roster.` };
   if (s.workers.length >= MAX_WORKERS)
     return { state: s, error: `Roster is full (${MAX_WORKERS} workers).` };
-  const worker = { id: nextId('worker', nowIso), name: clean, role: role.trim().slice(0, 120) };
+  const worker = { id: nextId('worker', nowIso, new Set(s.workers.map((w) => w.id))), name: clean, role: role.trim().slice(0, 120) };
   return { state: { ...s, workers: [...s.workers, worker],
     log: [...s.log, `${nowIso} roster: ${clean}${worker.role ? ` (${worker.role})` : ''} added`] } };
 }
@@ -340,7 +361,7 @@ export function queueBrief(
   if (s.briefs.length >= MAX_BRIEFS)
     return { state: s, error: `Chain is full (${MAX_BRIEFS} briefs). Clear reported briefs first — nothing is silently dropped.` };
   const brief: Brief = {
-    id: nextId('brief', nowIso), workerId, title: clean,
+    id: nextId('brief', nowIso, new Set(s.briefs.map((b) => b.id))), workerId, title: clean,
     detail: detail.trim().slice(0, 1000), dueAt,
     status: 'queued', issuedAt: null, report: '', reportedAt: null,
   };

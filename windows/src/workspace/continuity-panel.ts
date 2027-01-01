@@ -258,12 +258,17 @@ export function createContinuityPanel(notify?: (text: string) => void) {
         nextA.input.value = sf.nextSteps.join('\n');
         filesA.input.value = sf.filesFirst.join('\n');
         questionsA.input.value = sf.ownerQuestions.join('\n');
+        const saved = persist();
         showPlan();
-        status.textContent = 'Resumed from the handoff note. Owner questions stop the work — ask, do not guess.';
+        say('Resumed from the handoff note. Owner questions stop the work — ask, do not guess.', saved);
       }),
       btn('Copy note', () => {
         if (!stored.note) writeNote('copy');
-        void navigator.clipboard?.writeText(stored.note)
+        if (!navigator.clipboard?.writeText) {
+          status.textContent = 'Copy unavailable here — select the note text below and copy it.';
+          return;
+        }
+        void navigator.clipboard.writeText(stored.note)
           .then(() => { status.textContent = 'Handoff note copied.'; })
           .catch(() => { status.textContent = 'Copy failed — select the note text below and copy it.'; });
       })),
@@ -273,6 +278,10 @@ export function createContinuityPanel(notify?: (text: string) => void) {
     h('label', {}, ' Snapshot at % ', thresholdInput),
     h('div', {class: 'row'},
       btn('Report usage', () => {
+        if (!usageInput.value.trim() || Number.isNaN(Number(usageInput.value))) {
+          status.textContent = 'Enter the reported usage percent first — empty is not 0%.';
+          return;
+        }
         stored.fields = readFields();
         stored.quota = {...stored.quota,
           thresholdPct: Math.min(100, Math.max(1, Number(thresholdInput.value) || 90))};
