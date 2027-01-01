@@ -52,6 +52,7 @@ import {createWindowsQuietPanel} from './windows-quiet-panel';
 import {createGatekeptShelfPanel} from './gatekept-shelf-panel';
 import {createMeetingCopilotPanel} from './meeting-copilot-panel';
 import {createBackgroundAgentPanel} from './background-agent-panel';
+import {createContinuityPanel} from './continuity-panel';
 import {createModel3dPanel} from './model3d-panel';
 import {createGameArenaPanel} from './game-arena-panel';
 import {createWorkflowStudioPanel} from './workflow-studio-panel';
@@ -773,6 +774,7 @@ export function createDashboard(a:Adapter){
       createOneMinuteResetPanel(),
       createMeetingCopilotPanel((md)=>a.capture(md),a.notify),
       createBackgroundAgentPanel(a.notify),
+      createContinuityPanel(a.notify),
       createProcessFolderPanel(a.notify),
       createPavedPathsPanel(a.notify),
       createFreshProbePanel(a.notify),
