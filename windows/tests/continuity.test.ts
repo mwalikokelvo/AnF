@@ -168,3 +168,13 @@ describe('hostile-review regressions', () => {
     assert.equal(sanitizeChain(JSON.parse(JSON.stringify(s))).briefs.length, 100);
   });
 });
+
+describe('hostile-review regressions round 2', () => {
+  test('stored log keeps the most recent events, not the oldest', () => {
+    const log = Array.from({length: 250}, (_, i) => `event ${i}`);
+    const s = sanitizeChain({workers: [], briefs: [], log});
+    assert.equal(s.log.length, 200);
+    assert.equal(s.log[0], 'event 50');
+    assert.equal(s.log[199], 'event 249');
+  });
+});

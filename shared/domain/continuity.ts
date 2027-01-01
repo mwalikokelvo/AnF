@@ -306,7 +306,7 @@ export function sanitizeChain(raw: unknown): ChainState {
       reportedAt: typeof b.reportedAt === 'string' ? b.reportedAt : null,
     }))
     .filter((b) => b.title).slice(0, MAX_BRIEFS);
-  return { workers, briefs, log: cleanList(r.log, 200).map((l) => l.slice(0, 500)) };
+  return { workers, briefs, log: cleanList(r.log, 100000).slice(-200).map((l) => l.slice(0, 500)) };
 }
 
 let seq = 0;

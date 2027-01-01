@@ -2,7 +2,7 @@ import {h} from '../views/dom';
 import {
   addWorker, awaitingReport, buildHandoffNote, chainSummary, clearReported,
   emptyChain, emptyHandoff, emptyQuota, issueDueClockBrief, issueNextBrief, queueBrief,
-  reportBack, reportUsage, resumeFromQuota, resumePlan,
+  parseHandoffNote, reportBack, reportUsage, resumeFromQuota, resumePlan,
   sanitizeChain, sanitizeHandoff, sanitizeQuota, validateHandoff,
   type ChainState, type HandoffFields, type QuotaState,
 } from '../../../shared/domain/continuity';
@@ -40,6 +40,9 @@ export function createContinuityPanel(notify?: (text: string) => void) {
   const status = h('p', {class: 'hint', role: 'status'});
   const persist = (): boolean => {
     try {
+      // Bound the chain log to its most recent events, explicitly.
+      if (stored.chain.log.length > 200)
+        stored.chain = {...stored.chain, log: stored.chain.log.slice(-200)};
       const raw = JSON.stringify(stored);
       localStorage.setItem(KEY, raw);
       if (localStorage.getItem(KEY) !== raw) throw new Error('readback');
@@ -189,8 +192,11 @@ export function createContinuityPanel(notify?: (text: string) => void) {
 
   const refreshChain = () => {
     const s = stored.chain;
+    const selectedWorker = workerSelect.value;
     workerSelect.replaceChildren(...s.workers.map((w) =>
       h('option', {value: w.id, text: w.role ? `${w.name} (${w.role})` : w.name})));
+    if (s.workers.some((w) => w.id === selectedWorker))
+      workerSelect.value = selectedWorker;
     const waiting = awaitingReport(s);
     chainView.replaceChildren(
       h('p', {class: 'hint', text: chainSummary(s)}),
@@ -242,8 +248,16 @@ export function createContinuityPanel(notify?: (text: string) => void) {
     h('div', {class: 'row'},
       btn('Close session: write handoff note', () => { writeNote('close'); }),
       btn('Resume from note (one click)', () => {
-        stored.fields = readFields();
         if (!stored.note) writeNote('resume');
+        // Plan comes from the saved note itself, not the current draft.
+        stored.fields = parseHandoffNote(stored.note);
+        const sf = stored.fields;
+        doneA.input.value = sf.done.join('\n');
+        halfA.input.value = sf.halfDone.join('\n');
+        failedA.input.value = sf.failed.map((x) => `${x.what} — ${x.why}`).join('\n');
+        nextA.input.value = sf.nextSteps.join('\n');
+        filesA.input.value = sf.filesFirst.join('\n');
+        questionsA.input.value = sf.ownerQuestions.join('\n');
         showPlan();
         status.textContent = 'Resumed from the handoff note. Owner questions stop the work — ask, do not guess.';
       }),
@@ -298,8 +312,8 @@ export function createContinuityPanel(notify?: (text: string) => void) {
         const r = addWorker(stored.chain, workerName.value, workerRole.value, now());
         if (r.error) { status.textContent = r.error; return; }
         stored.chain = r.state; workerName.value = ''; workerRole.value = '';
-        persist(); refreshChain();
-        status.textContent = 'Worker added to the local roster.';
+        const saved = persist(); refreshChain();
+        say('Worker added to the local roster.', saved);
       })),
     briefTitle, briefDetail,
     h('label', {}, 'Worker ', workerSelect),
@@ -311,16 +325,17 @@ export function createContinuityPanel(notify?: (text: string) => void) {
           briefTitle.value, briefDetail.value, due, now());
         if (r.error) { status.textContent = r.error; return; }
         stored.chain = r.state; briefTitle.value = ''; briefDetail.value = '';
-        persist(); refreshChain();
-        status.textContent = due
+        const saved = persist(); refreshChain();
+        say(due
           ? 'Brief queued for its clock time; it issues here when due.'
-          : 'Brief queued.';
+          : 'Brief queued.', saved);
       }),
       btn('Issue next brief', () => {
         const r = issueNextBrief(stored.chain, now());
         if (r.error || !r.issued) { status.textContent = r.error ?? 'Nothing issued.'; return; }
-        stored.chain = r.state; persist(); refreshChain();
-        status.textContent = `Brief issued: "${r.issued.title}". The next brief waits for its report-back.`;
+        stored.chain = r.state;
+        const saved = persist(); refreshChain();
+        say(`Brief issued: "${r.issued.title}". The next brief waits for its report-back.`, saved);
       })),
     reportInput,
     btn('Report back (closes issued brief)', () => {
@@ -329,8 +344,8 @@ export function createContinuityPanel(notify?: (text: string) => void) {
       const r = reportBack(stored.chain, waiting.id, reportInput.value, now());
       if (r.error) { status.textContent = r.error; return; }
       stored.chain = r.state; reportInput.value = '';
-      persist(); refreshChain();
-      status.textContent = 'Report recorded. The next brief can now be issued.';
+      const saved = persist(); refreshChain();
+      say('Report recorded. The next brief can now be issued.', saved);
     }),
     btn('Clear reported briefs', () => {
       const before = stored.chain.briefs.length;
