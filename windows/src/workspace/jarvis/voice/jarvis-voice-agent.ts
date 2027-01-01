@@ -24,6 +24,7 @@ import { isRomanRequest, spokenRoman } from "./kevo-roman";
 import { parseAcronymRequest, spokenAcronym } from "./kevo-acronym";
 import { isHexColorRequest, spokenHexColor } from "./kevo-hex-color";
 import { isUtcTimeRequest, spokenUtcTime } from "./kevo-utc-time";
+import { isNextEventRequest, spokenNextEvent } from "./kevo-next-event";
 import { parseNamedTimerRequest, setNamedTimer } from "./kevo-named-timer";
 import { parseTimeInCityRequest, spokenTimeInCity } from "./kevo-time-in-city";
 
@@ -1391,6 +1392,10 @@ if (isDayOfYearRequest(lower)) {
     const namedTimer = parseNamedTimerRequest(lower);
     if (namedTimer) {
       return done("named_timer", setNamedTimer(namedTimer.minutes, namedTimer.name));
+    }
+
+    if (isNextEventRequest(lower)) {
+      return done("next_event", await spokenNextEvent());
     }
 
     if (isUtcTimeRequest(lower)) {
