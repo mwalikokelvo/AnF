@@ -487,6 +487,7 @@ export function showUpdatePopup(
     void (result.cancel ?? result.pause)?.();
   });
   const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip version'}) as HTMLButtonElement;
+  if (offer.latest === offer.current) skip.hidden = true; // ahead: nothing to skip
   let busy = false, finished = false;
   const previouslyFocused = document.activeElement as HTMLElement | null;
   const close = () => {
