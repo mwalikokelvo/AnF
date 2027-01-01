@@ -16,6 +16,7 @@ import {
   type DownloadEvent, type ListenFn, type ModelStatus,
 } from './local-ai-manager';
 import {downloadBar} from './download-ui';
+import {createReactiveCompanion} from './reactive-companion';
 
 export interface SetupStep {
   /** False once the chosen model is installed: the self-test decides the rest. */
@@ -156,15 +157,18 @@ export function createFirstRunSetup(options?: {
   const stop = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Pause', hidden: true}) as HTMLButtonElement;
   const bar = downloadBar('Offline model download progress');
   const note = h('p', {class: 'hint'});
+  const companion = createReactiveCompanion();
   const card = h('section', {class: 'workspace-panel offline-ai-setup', style: 'padding:18px 32px 0', 'aria-label': 'Set up offline AI'},
     h('div', {class: 'settings-card'},
       h('h3', {text: 'Set up offline AI'}),
+      companion.root,
       note,
       state,
       bar.root,
       checklist,
       h('div', {class: 'row'}, start, stop)));
   card.hidden = true;
+  companion.watch(card);
 
   const chosenStatus = () => statuses.find(s => s.id === profile.id);
   const otherInstalled = () => statuses.some(s => s.id !== profile.id && s.state === 'installed');
@@ -175,6 +179,9 @@ export function createFirstRunSetup(options?: {
     const step = describeSetupStep(profile, st, ev, !!hardware.runtimeMissing, hardware, otherInstalled());
     if (step.visible) {
       card.hidden = false;
+      if (ev?.phase === 'failed') companion.setMood('error', 'That download hit a snag — Try again keeps what arrived.');
+      else if (ev?.phase === 'downloading' || ev?.phase === 'verifying') companion.setMood('typing', 'Working on it — downloading inside AnF.');
+      else if (companion.mood() === 'error' || companion.mood() === 'typing') companion.setMood('idle');
       note.textContent = step.note;
       state.textContent = describeInstall(profile, st, ev);
       checklist.textContent = checks ? describeReadiness(checks).lines.join('\n') : '';
@@ -199,6 +206,7 @@ export function createFirstRunSetup(options?: {
     }
     if (checks && !describeReadiness(checks).ready) {
       card.hidden = false;
+      companion.setMood('error', 'A check failed on this machine — repair is one tap.');
       const repairable = checks.some(c => (c.id === 'model' || c.id === 'reply') && !c.pass);
       note.textContent = repairable
         ? 'Setup is not finished: a required check failed on this machine. Repair re-verifies this brain and re-downloads only it if corrupt or missing.'
@@ -226,7 +234,7 @@ export function createFirstRunSetup(options?: {
       testing = false;
       testedFor = profile.id;
       render();
-      if (checks && describeReadiness(checks).ready) options?.onReady?.();
+      if (checks && describeReadiness(checks).ready) { companion.setMood('success', 'Ready — the self-test passed on this machine.'); options?.onReady?.(); }
     }
   }
 
