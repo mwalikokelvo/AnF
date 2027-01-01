@@ -4,6 +4,7 @@ import {
   filterRows, initialSelection, isBloatwareCandidate, mergePluginEntries,
   parseProfile, planSteps, profileFromState, reportToText, scanRows,
   selectionToRegFile, toggleSelection, verdictFor,
+  EXTERNAL_DEBLOAT_TOOLS, externalToolChecklist,
   type DebloatEntry, type InstalledApp, type Profile, type RegValue,
   type ScanRow, type StepResult,
 } from '../../../shared/domain/debloat-desk';
@@ -503,6 +504,15 @@ export function createDebloatDeskPanel(
     h('div', {class: 'row'}, restorePointBtn, checkBtn, applyBtn, restoreBtn),
     h('label', {text: 'Search (ticks stay ticked across searches) '}, search),
     list, detail, reportBox,
+    h('details', {},
+      h('summary', {text: 'External debloat tools (reviewed pointers, AnF runs nothing)'}),
+      ...EXTERNAL_DEBLOAT_TOOLS.map((tool) => h('div', {},
+        h('p', {}, h('a', {href: tool.url, target: '_blank', rel: 'noreferrer',
+          text: `${tool.name} — official source (${tool.licence}${tool.portable ? ', portable' : ''})`})),
+        h('ul', {}, ...externalToolChecklist(tool).map((step) =>
+          h('li', {text: step}))),
+      )),
+    ),
     h('details', {},
       h('summary', {text: 'Profiles, plugins, portable export, AI explanations'}),
       h('div', {class: 'row'}, exportProfileBtn, importProfileBtn, pluginBtn, regBtn),
