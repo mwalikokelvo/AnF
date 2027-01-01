@@ -24,6 +24,7 @@ import { isRomanRequest, spokenRoman } from "./kevo-roman";
 import { parseAcronymRequest, spokenAcronym } from "./kevo-acronym";
 import { isHexColorRequest, spokenHexColor } from "./kevo-hex-color";
 import { isUtcTimeRequest, spokenUtcTime } from "./kevo-utc-time";
+import { parseTimeInCityRequest, spokenTimeInCity } from "./kevo-time-in-city";
 
 import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
@@ -1379,6 +1380,11 @@ if (isDayOfYearRequest(lower)) {
     }
     if (isQuarterRequest(lower)) {
       return done("quarter", spokenQuarter());
+    }
+
+    const city = parseTimeInCityRequest(lower);
+    if (city) {
+      return done("time_in_city", spokenTimeInCity(city));
     }
 
     if (isUtcTimeRequest(lower)) {
