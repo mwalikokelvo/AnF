@@ -17,3 +17,7 @@ scripts/verification-budget.mjs @mwalikokelvo
 scripts/verification-budget.test.mjs @mwalikokelvo
 scripts/check-name-scrub.mjs @mwalikokelvo
 scripts/check-name-scrub.test.mjs @mwalikokelvo
+scripts/check-release-notes.mjs @mwalikokelvo
+scripts/check-release-notes.test.mjs @mwalikokelvo
+scripts/make-release-notes.mjs @mwalikokelvo
+.github/workflows/release.yml @mwalikokelvo

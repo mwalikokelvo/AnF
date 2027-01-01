@@ -74,16 +74,23 @@ assert.equal(good.downloads.length,1);
 assert.equal(good.downloads[0].url,asset);
 assert.equal(good.downloads[0].size,'34000000');
 assert.equal(good.downloads[0].digest,'0'.repeat(64), 'release SHA-256 handed to native verifier');
-assert.match(result.message,/downloaded in AnF and verified/);
+assert.match(result.message,/Downloaded in AnF and checked\. Nothing installed yet\./);
 assert.equal(result.next.label,'Install update (Android installer)');
 assert.match(await result.next.run(),/Android installer opened/);
 assert.equal(typeof offer.pause,'function', 'Pause is wired');
 
-for(const raw of ['not JSON', JSON.stringify([{...release,assets:[]}])]){
-  const bad = mount((window,id)=>window.anfUpdateResult(id,raw));
-  assert.equal(await bad.check(),null);
-  assert.deepEqual(bad.downloads,[]);
-}
+// Malformed metadata is a failed check (never a false "latest"); a newer
+// release with no verified Android file answers honestly in-app with
+// Download disabled — no browser reroute, nothing downloaded.
+await assert.rejects(
+  ()=>mount((window,id)=>window.anfUpdateResult(id,'not JSON')).check(),
+  /Could not check for updates/);
+const noFile = mount((window,id)=>window.anfUpdateResult(id,JSON.stringify([{...release,assets:[]}])));
+const noFileOffer = await noFile.check();
+assert.equal(noFileOffer.offer.latest,'0.1.80');
+assert.equal(noFileOffer.offer.downloadable,false);
+assert.match(noFileOffer.offer.notice,/no verified Android file yet/);
+assert.deepEqual(noFile.downloads,[]);
 // Unreachable release list / missing bridge throw, so a manual check can
 // answer "could not check" instead of claiming the latest version; the
 // automatic check swallows the throw and stays silent.
