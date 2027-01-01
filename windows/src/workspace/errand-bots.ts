@@ -58,21 +58,25 @@ export function addressQueries(clues: ListingClues, area = ''): string[] {
 
 export interface PriceWatch {
   link: string; clues: ListingClues; queries: string[];
-  listPrice: number | null; soldPrice: number | null; status: 'watching' | 'done';
+  listPrice: number | null; listPriceGuessed: boolean;
+  soldPrice: number | null; status: 'watching' | 'done';
 }
 
 export function startPriceWatch(link: string, pastedText: string, area = ''): PriceWatch {
   const clues = listingClues(pastedText);
   return { link: cleanErrandLink(link), clues, queries: addressQueries(clues, area),
     listPrice: clues.prices.length ? Math.max(...clues.prices) : null,
+    listPriceGuessed: clues.prices.length > 1,
     soldPrice: null, status: 'watching' };
 }
 
 export function recordSale(w: PriceWatch, soldPrice: number) {
+  if (w.status === 'done') throw new Error('sale already recorded');
   if (!(soldPrice > 0)) throw new Error('sold price must be positive');
   w.soldPrice = Math.round(soldPrice); w.status = 'done';
   const delta = w.listPrice == null ? null : w.soldPrice - w.listPrice;
-  return { listPrice: w.listPrice, soldPrice: w.soldPrice, delta,
+  return { listPrice: w.listPrice, listPriceGuessed: w.listPriceGuessed,
+    soldPrice: w.soldPrice, delta,
     deltaPct: delta == null || !w.listPrice ? null : Math.round(1000 * delta / w.listPrice) / 10 };
 }
 
@@ -106,6 +110,7 @@ export function startRefundCase(merchant: string, whatHappened: string, evidence
 
 /** Approval binds to the exact draft text; editing it revokes approval. */
 export function approveRefundDraft(c: RefundCase): RefundCase {
+  if (c.status === 'done') throw new Error('case already closed');
   if (c.sends >= c.maxSends) throw new Error('follow-up cap reached; human decides');
   c.approvedDraft = c.draft; c.status = 'approved'; return c;
 }
@@ -123,9 +128,10 @@ export function markRefundSent(c: RefundCase): RefundCase {
 export function recordRefundReply(c: RefundCase, replyText: string): boolean {
   const t = (replyText || '').trim();
   if (!t) throw new Error('empty reply is not a reply');
-  c.resolutionCodes = [...new Set(t.match(/\b[A-Z0-9]{4,}-[A-Z0-9]{4,}(?:-[A-Z0-9]+)?\b/g) ?? [])];
-  const confirmed = /\b(refund(?:ed)?|voucher|free meal|credit|replacement (?:sent|shipped)|case closed|made it right)\b/i.test(t)
-    && !/\b(not|no|unable|cannot|can't|denied|declined)\b[^.]{0,40}\b(refund|voucher|credit)\b/i.test(t);
+  if (c.status !== 'waiting_reply') throw new Error('reply only after a send, never on a closed case');
+  const denied = /\b(denied|declined|cannot|can't|unable|not eligible|no (?:refund|replacement|voucher|credit|free)|not (?:offer|provide|issue)|won't|will not)\b/i.test(t);
+  const confirmed = !denied && /\b(refunded|refund (?:issued|sent|processed|approved)|vouchers? (?:sent|issued|attached|enclosed)|free meal vouchers?|credit (?:issued|applied)|replacement (?:sent|shipped)|made it right)\b/i.test(t);
+  if (confirmed) c.resolutionCodes = [...new Set(t.match(/\b[A-Z0-9]{4,}-[A-Z0-9]{4,}(?:-[A-Z0-9]+)?\b/g) ?? [])];
   if (confirmed) c.status = 'done';
   else if (c.sends >= c.maxSends) c.status = 'unknown'; // cap: human decides
   else c.status = 'awaiting_approval';
@@ -135,16 +141,18 @@ export function recordRefundReply(c: RefundCase, replyText: string): boolean {
 // ------------------------------------------------------- session stopper
 export interface SessionStopPlan {
   service: string; startedAt: number; freeMinutes: number; bufferMin: number;
-  ratePerHour: number; stopAt: number; cliffAt: number; warning: string;
+  ratePerHour: number | null; stopAt: number; cliffAt: number; warning: string;
 }
 
 export const SESSION_WARNING =
   'Stopping in-app may still incur idle/occupancy fees if you stay plugged in or parked; check site rules.';
 
 export function planSessionStop(service: string, startedAtMs: number, freeMinutes: number,
-  ratePerHour = 0, bufferMin = 5): SessionStopPlan {
+  ratePerHour: number | null = null, bufferMin = 5, nowMs = Date.now()): SessionStopPlan {
   if (!(freeMinutes > 0)) throw new Error('freeMinutes must be positive');
   if (bufferMin < 0 || bufferMin >= freeMinutes) throw new Error('buffer must be smaller than the free window');
+  if (ratePerHour != null && ratePerHour < 0) throw new Error('rate cannot be negative');
+  if (startedAtMs + freeMinutes * 60_000 <= nowMs) throw new Error('free window already over; stop it yourself now');
   return { service, startedAt: startedAtMs, freeMinutes, bufferMin, ratePerHour,
     cliffAt: startedAtMs + freeMinutes * 60_000,
     stopAt: startedAtMs + (freeMinutes - bufferMin) * 60_000, warning: SESSION_WARNING };
@@ -154,7 +162,10 @@ export function sessionReceipt(p: SessionStopPlan, stoppedAtMs: number) {
   const overH = Math.max(0, stoppedAtMs - p.cliffAt) / 3_600_000;
   return { stopAt: p.stopAt, cliffAt: p.cliffAt, stoppedAt: stoppedAtMs,
     minutesEarly: Math.round((p.cliffAt - stoppedAtMs) / 6000) / 10,
-    overageCost: Math.round(overH * p.ratePerHour * 100) / 100 };
+    // unknown rate is unknown cost, never a false $0; idle fees after an
+    // in-app stop are not included either way
+    overageCost: p.ratePerHour == null ? null : Math.round(overH * p.ratePerHour * 100) / 100,
+    idleFeesIncluded: false };
 }
 
 /** Done only on the service's own unnegated proof text. */
@@ -162,5 +173,7 @@ export function verifySessionStopped(verifyText: string, observed: string): bool
   const v = verifyText.trim().toLowerCase(), o = (observed || '').trim().toLowerCase();
   if (!v || !o) return false;
   const i = o.indexOf(v);
-  return i >= 0 && !/(\bnot\b|\bno\b|\bnever\b|\bunable\b|\bfailed\b|\bcannot\b|n't)[^.\n]*$/.test(o.slice(Math.max(0, i - 40), i));
+  if (i < 0) return false;
+  if (/(\bnot\b|\bno\b|\bnever\b|\bunable\b|\bfailed\b|\bcannot\b|n't)[^.\n]*$/.test(o.slice(Math.max(0, i - 40), i))) return false;
+  return !/^[^.\n]{0,40}\b(failed|false|still|not|no)\b/.test(o.slice(i + v.length, i + v.length + 48));
 }

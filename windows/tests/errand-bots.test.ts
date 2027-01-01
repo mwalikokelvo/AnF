@@ -31,26 +31,43 @@ describe('errand bots', () => {
     assert.equal(c.sends, 1);
     assert.equal(recordRefundReply(c, 'Can you confirm the order number?'), false);
     assert.equal(c.status, 'awaiting_approval');
+    approveRefundDraft(c); markRefundSent(c);
     assert.equal(recordRefundReply(c, 'Two free meal vouchers sent. Code MEAL-0000. Case closed.'), true);
     assert.deepEqual([c.status, c.resolutionCodes], ['done', ['MEAL-0000']]);
     const d = startRefundCase('Other', 'Cold food.', 'r.jpg');
     approveRefundDraft(d); markRefundSent(d);
     assert.equal(recordRefundReply(d, 'We cannot offer a refund.'), false);
     assert.notEqual(d.status, 'done');
+    for (const reply of ['Refund denied.', 'Your refund request was denied. Case closed.',
+      'We cannot offer a free meal.', 'No replacement sent.',
+      'Regarding your refund, please send the receipt.',
+      'We are reviewing your voucher request.']) {
+      const e = startRefundCase('Shop', 'Missing.', 'r.jpg');
+      approveRefundDraft(e); markRefundSent(e);
+      assert.equal(recordRefundReply(e, reply), false, reply);
+      assert.notEqual(e.status, 'done', reply);
+    }
+    const f = startRefundCase('Shop', 'Missing.', 'r.jpg');
+    assert.throws(() => recordRefundReply(f, 'Refund issued.'), /only after a send/);
     assert.throws(() => startRefundCase('X', '', ''), /nothing invented/);
   });
 
   test('session stopper: buffer, receipt, unnegated proof only', () => {
     const start = 1_000_000_000;
-    const p = planSessionStop('charger', start, 240, 3, 5);
+    const p = planSessionStop('charger', start, 240, 3, 5, start);
     assert.equal(p.stopAt, start + 235 * 60_000);
     assert.match(p.warning, /idle/);
     assert.deepEqual(
       [sessionReceipt(p, p.stopAt).minutesEarly, sessionReceipt(p, p.stopAt).overageCost], [5, 0]);
     assert.equal(sessionReceipt(p, start + 300 * 60_000).overageCost, 3);
-    assert.throws(() => planSessionStop('x', start, 10, 0, 10), /buffer/);
+    assert.throws(() => planSessionStop('x', start, 10, 0, 10, start), /buffer/);
     assert.equal(verifySessionStopped('Not Charging', 'Status: Not Charging'), true);
     assert.equal(verifySessionStopped('Cancelled', 'Not cancelled yet'), false);
+    assert.equal(verifySessionStopped('Cancelled', 'Cancelled? No, still charging'), false);
+    assert.equal(verifySessionStopped('Stop', 'Stopping failed'), false);
+    assert.equal(planSessionStop('x', start, 240, null, 5, start).ratePerHour, null);
+    assert.equal(sessionReceipt(planSessionStop('x', start, 240, null, 5, start), start).overageCost, null);
+    assert.throws(() => planSessionStop('x', start, 10, null, 5, start + 999_000), /already over/);
     assert.equal(verifySessionStopped('', 'Cancelled'), false);
   });
 });

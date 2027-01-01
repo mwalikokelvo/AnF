@@ -9,7 +9,7 @@
 import { h } from '../views/dom';
 import {
   approveRefundDraft, markRefundSent, planSessionStop, recordRefundReply,
-  recordSale, sessionReceipt, startPriceWatch, startRefundCase,
+  recordSale, sessionReceipt, startPriceWatch, startRefundCase, verifySessionStopped,
   type PriceWatch, type RefundCase, type SessionStopPlan,
 } from './errand-bots';
 
@@ -35,10 +35,20 @@ export function createErrandBotsPanel(notify: (t: string) => void) {
 
   const serviceBox = h('input', { class: 'review-input', 'aria-label': 'Session service, e.g. charger', placeholder: 'Service, e.g. apartment charger' });
   const freeBox = h('input', { class: 'review-input', 'aria-label': 'Free minutes', placeholder: 'Free minutes (e.g. 240)', inputmode: 'numeric' });
-  const rateBox = h('input', { class: 'review-input', 'aria-label': 'Rate per hour after free window', placeholder: 'Rate $/hour after (e.g. 3)', inputmode: 'decimal' });
+  const rateBox = h('input', { class: 'review-input', 'aria-label': 'Rate per hour after free window', placeholder: 'Rate $/hour after (e.g. 3, blank = unknown)', inputmode: 'decimal' });
+  const agoBox = h('input', { class: 'review-input', 'aria-label': 'Minutes since session started', placeholder: 'Minutes since it started (0 = just now)', inputmode: 'numeric' });
+  const proofBox = h('input', { class: 'review-input', 'aria-label': 'Proof text the service shows, e.g. Not Charging', placeholder: 'Proof text to expect, e.g. Not Charging' });
+  const observedBox = h('input', { class: 'review-input', 'aria-label': 'What the service actually shows now', placeholder: 'What the service shows now (paste it)' });
+  let stopTimer: ReturnType<typeof setTimeout> | undefined;
 
   const btn = (label: string, fn: () => void) =>
     h('button', { class: 'review-btn', type: 'button', onclick: () => { try { fn(); } catch (e) { show([String((e as Error).message)]); } } }, label);
+
+  const restored: string[] = [];
+  if (saved.watch) restored.push(`Saved watch: ${saved.watch.link} list ${saved.watch.listPrice ?? '?'}${saved.watch.listPriceGuessed ? ' (guessed)' : ''} status ${saved.watch.status}`);
+  if (saved.refund) restored.push(`Saved refund case (${saved.refund.status}, sends ${saved.refund.sends}):`, saved.refund.draft);
+  if (saved.session) restored.push(`Saved session plan: stop ${saved.session.service} at ${new Date(saved.session.stopAt).toLocaleString()}`);
+  if (restored.length) show(restored);
 
   return h('section', { class: 'desk-panel errand-bots-panel' },
     h('h3', { text: 'Errand Bots' }),
@@ -52,7 +62,7 @@ export function createErrandBotsPanel(notify: (t: string) => void) {
         `Prices: ${w.clues.prices.map((p) => `$${p.toLocaleString('en-US')}`).join(', ') || 'none'}`,
         `Beds/baths/sqft: ${w.clues.beds ?? '?'} / ${w.clues.baths ?? '?'} / ${w.clues.sqft ?? '?'}`,
         'Search queries:', ...w.queries.map((q) => `  ${q}`),
-        `Watching list price ${w.listPrice ? `$${w.listPrice.toLocaleString('en-US')}` : '(unknown)'}.`]);
+        `Watching list price ${w.listPrice ? `$${w.listPrice.toLocaleString('en-US')}` : '(unknown)'}${w.listPriceGuessed ? ' (guessed: several prices in text)' : ''}. Manual watch: run a query above, record the sold price when it sells.`]);
       notify('Price watch saved');
     }),
     soldBox,
@@ -84,20 +94,28 @@ export function createErrandBotsPanel(notify: (t: string) => void) {
       show([closed ? `Case closed. Saved codes: ${saved.refund.resolutionCodes.join(', ') || 'none'}`
         : `Not closed. Status: ${saved.refund.status}.`]);
     }),
-    h('h4', { text: 'Timed session stopper' }), serviceBox, freeBox, rateBox,
+    h('h4', { text: 'Timed session stopper' }), serviceBox, freeBox, rateBox, agoBox, proofBox,
     btn('Plan stop before free window ends', () => {
-      saved.session = planSessionStop(serviceBox.value.trim() || 'session', Date.now(),
-        Number(freeBox.value), Number(rateBox.value) || 0);
+      const ago = Math.max(0, Number(agoBox.value) || 0);
+      saved.session = planSessionStop(serviceBox.value.trim() || 'session',
+        Date.now() - ago * 60_000, Number(freeBox.value),
+        rateBox.value.trim() === '' ? null : Number(rateBox.value));
       persist();
       const p = saved.session;
-      show([`Stop at ${new Date(p.stopAt).toLocaleString()} (5 min before the ${new Date(p.cliffAt).toLocaleString()} cliff).`,
+      if (stopTimer) clearTimeout(stopTimer);
+      stopTimer = setTimeout(() => notify(`Stop ${p.service} now — free window ends ${new Date(p.cliffAt).toLocaleTimeString()}`),
+        Math.max(0, p.stopAt - Date.now()));
+      show([`Stop at ${new Date(p.stopAt).toLocaleString()} (5 min before the ${new Date(p.cliffAt).toLocaleString()} cliff). Timer set in this panel; keep the app open.`,
         p.warning]);
       notify('Session stop planned');
     }),
-    btn('Receipt: stopped now', () => {
+    observedBox,
+    btn('Verify stopped + receipt', () => {
       if (!saved.session) throw new Error('Plan a stop first');
+      const ok = verifySessionStopped(proofBox.value, observedBox.value);
+      if (!ok) { show(['Not proven stopped: the service text does not show the expected proof unnegated.']); return; }
       const r = sessionReceipt(saved.session, Date.now());
-      show([`Stopped ${r.minutesEarly} min before the cliff; overage cost $${r.overageCost}.`]);
+      show([`Proven stopped. ${r.minutesEarly} min before the cliff; overage ${r.overageCost == null ? 'unknown (no rate given)' : `$${r.overageCost}`}; idle fees after an in-app stop are not included.`]);
     }),
     out);
 }
