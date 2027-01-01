@@ -346,12 +346,17 @@ jobs:
           sha256sum "$zip_name" > "$zip_name.sha256"
           ls -l "$zip_name"
           cat > anf-test-notes.md <<'EOF'
+          ## Download
+
+          **Windows test build:** the `AnF-Windows-…-anf-test.zip` file below — do not install it yourself; AnF fetches it automatically when test builds are on (see below).
+
           AnF test build, not for general use. AnF on the owner's PC fetches it only when "Run AnF test builds and AnF's self-test automatically" is on, runs AnF's self-test from its own folder, and installs nothing.
 
-          This build is unsigned. Windows Defender may wrongly flag it (Trojan:Win32/Wacatac.H!ml, a reported false positive; see the PUBLISH note in the Windows workflow). General publishing stays paused.
+          This build is unsigned. Windows Defender may wrongly flag it (Trojan:Win32/Wacatac.H!ml, a reported false positive). General publishing stays paused.
 
           The local AI models are not included: the test build uses the installed AnF's models.
           EOF
+          node scripts/check-release-notes.mjs anf-test-notes.md --test-build
           gh release create "anf-test-v$VERSION" --prerelease --target "$GITHUB_SHA" \
             --title "AnF test build $VERSION, not for general use" --notes-file anf-test-notes.md \
             "$zip_name" "$zip_name.sha256"
