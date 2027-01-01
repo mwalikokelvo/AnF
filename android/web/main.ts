@@ -584,7 +584,9 @@ const checkAndroidUpdate=async():Promise<UpdateCheckResult|null>=>{
   try{persistedIdentity=localStorage.getItem('anf-build-identity');}catch{}
   const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
   if(identity&&identity!==persistedIdentity){try{localStorage.setItem('anf-build-identity',identity);}catch{}}
-  const releases:unknown=JSON.parse(metadata);
+  let releases:unknown;
+  try{releases=JSON.parse(metadata);}
+  catch{throw Error('Could not check for updates. The release list was not readable.');}
   const pick=pickAndroidRelease(releases,identity??androidVersion,
    {sameBasePlainOnce:!identity}); // marker never burned at check time; Later/Skip prefs govern repeats
   if(!pick){

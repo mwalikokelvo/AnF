@@ -19,7 +19,7 @@ persisted, one-click in-app download with progress, Pause/Resume and
 SHA-256 verification, install-over preserving data (Android installer /
 desktop installer as the OS step). No external-site reroute for the
 update file; a machine with no verified file gets an honestly labelled
-manual browser step.
+manual browser step. [Superseded below: no browser step remains.]
 
 Wake phrase renamed to the app name; bundled wake self-test clips predate
 the phrase and are now negative controls. Positive wake-rate proof is
@@ -67,4 +67,16 @@ Details. Download yields progress panel at once with Pause/Cancel/Resume/
 retry-install; popup and panel share one download slot. No gzip/size cap
 exists in this repo's CI to raise; additions kept lean.
 Device install-over: UNVERIFIED.
+— AnF
+
+Round 11 fix: bold/italic heading forms (***, nested, colon/period
+outside, two spans, list-item heading) scope their sections; italic
+feature lines and snake_case stay bullets; a document-level What's
+new / Release notes heading escapes a download/checksum wall while
+generic subheadings nest under their platform; ambiguous aliases
+(desktop/mobile/pc/win) no longer drop body bullets; focus trap
+recovers escaped focus and lands on Resume/install/Close after a
+download step. Android malformed metadata answers plainly; its
+bridge test now executes the honest no-verified-file answer.
+Device install-over: UNVERIFIED. No release.
 — AnF

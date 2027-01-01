@@ -61,7 +61,8 @@ the workflow, is the fix that keeps that from recurring silently.
    is never offered its own base again, and skipping a preview does not
    skip the plain release of its base. Installs from before the stamp are
    unknown-identity: the automatic check offers them the plain release of
-   their base once (persisted marker; a manual check always answers
+   their base (no marker is burned at check time; Remind me later /
+   Skip version govern repeats, and a manual check always answers
    honestly) and never a same-base preview. (Until Dec 26, 2026
    previews were invisible to the checker, so the newest publishes could
    never be detected — the user's "did the update detection really work?"
@@ -93,8 +94,9 @@ the workflow, is the fix that keeps that from recurring silently.
 8. **Say what the hash proves.** A checksum fetched from the same GitHub
    release as the file proves the download was not truncated or corrupted. It
    does not prove the repo or account was not compromised, and an unsigned
-   Windows installer has no publisher identity to check. The words are
-   "verified complete", never "safe". On Android, install-over's same-signer
+   Windows installer has no publisher identity to check. The short words are
+   "Downloaded and checked", never "safe"; the folded Details name
+   the SHA-256 and what it does and does not prove. On Android, install-over's same-signer
    rule is the stronger identity check.
 9. **Install-over guidance in the app, at the moment it matters** — not only in
    release notes the user may never open — and correct for the system asking.

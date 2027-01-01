@@ -146,11 +146,18 @@ const PLATFORM_ALIASES: Record<string, string> = {
   macos: 'macos', mac: 'macos', darwin: 'macos', ios: 'ios', chromeos: 'chromeos',
   win: 'windows', pc: 'windows', desktop: 'windows', mobile: 'android',
   cros: 'chromeos', chromebook: 'chromeos',
+  iphone: 'ios', ipad: 'ios', win10: 'windows', win11: 'windows',
+  windows10: 'windows', windows11: 'windows',
 };
 const canonPlatform = (value?: string | null): string =>
   PLATFORM_ALIASES[(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')] ?? '';
-const platformsIn = (text: string): Set<string> => new Set(
+// Ambiguous aliases (desktop/mobile/pc/win) name a platform only in a
+// heading or label: in a feature line they are ordinary words ("Shared
+// desktop fix", "Win back your mornings") and must not drop the bullet.
+const AMBIGUOUS_ALIAS = new Set(['desktop', 'mobile', 'pc', 'win']);
+const platformsIn = (text: string, body = false): Set<string> => new Set(
   [...text.toLowerCase().matchAll(/[a-z][a-z0-9]*/g)]
+    .filter(m => !body || !AMBIGUOUS_ALIAS.has(m[0]))
     .map(m => PLATFORM_ALIASES[m[0]]).filter(Boolean));
 // Hard walls: never a What's-new bullet, whatever the platform.
 const NOTE_WALL = /\b(checksums?|sha-?(?:1|224|256|384|512)\w*|md5|signatures?|unsigned|notar\w+|gatekeeper|smartscreen|licen[cs]es?|copyright|eula|tarball|appimage|apk|sideload\w*)\b|©|\bhash(?:es)?\s*(?::|is|was|for)\b|\brelease assets\b|^assets\s*:|\bfull changelog\b|\.(?:apk|exe|dmg|msi|deb|rpm|appimage|tar\.gz|tgz|zip|pkg)\b/i;
@@ -162,14 +169,25 @@ const NOTE_SKIP_HEAD = /\b(?:downloads?|installs?|installation|uninstall|checksu
 // Windows", "For Android only", "SHA256SUMS"): heading words only, at
 // most five, never a list item or a sentence — so a short feature line
 // ("Faster sync", "- Download manager resumes") is never eaten as one.
-const NOTE_BARE_HEAD_WORD = /^(?:downloads?|installs?|installation|uninstall|checksums?|sha-?\d+\w*|sha|signatures?|licen[cs]e|copyright|assets|files?|release|instructions?|verification|verify|guide|steps?|notes?|requirements|upgrade|changelog|for|only|and|what'?s|new|changes|fixes|updates?|improvements?|users?)$/i;
+const NOTE_BARE_HEAD_WORD = /^(?:downloads?|installs?|installation|uninstall|checksums?|sha-?\d+\w*|sha|signatures?|licen[cs]e|copyright|assets|files?|release|instructions?|verification|verify|guide|steps?|notes?|requirements|upgrade|changelog|for|only|and|on|the|apps?|devices?|what'?s|new|changes|fixes|updates?|improvements?|users?)$/i;
 const isBareHeading = (line: string): boolean => {
   if (/^(?:[-*•+]|\d+[.)])\s/.test(line) || /[.!]$/.test(line)) return false;
   const words = line.split(/\s+/);
   if (words.length > 5) return false;
-  if (!words.every(w => NOTE_BARE_HEAD_WORD.test(w) || PLATFORM_ALIASES[w.toLowerCase()])) return false;
+  if (!words.every(w => NOTE_BARE_HEAD_WORD.test(w) || PLATFORM_ALIASES[w.toLowerCase()] || /^\d+$/.test(w))) return false;
   return NOTE_SKIP_HEAD.test(line) || platformsIn(line).size > 0
     || /^(?:what'?s new|changes|fixes|release notes)$/i.test(line);
+};
+// An emphasised line is a heading when its words are heading words: a
+// platform/skip section, a bare heading, or a short generic subheading.
+// An italic-only feature line ("*Faster wake word*") is none of those and
+// stays a bullet; a bold-only line is a heading by convention (below).
+const isHeadingLike = (line: string): boolean => {
+  const text = line.replace(/\s*[:.]$/, '').trim();
+  if (!text || text.split(/\s+/).length > 6) return false;
+  return isBareHeading(text) || NOTE_SKIP_HEAD.test(text)
+    || platformsIn(text).size > 0
+    || /^(?:what'?s new|what changed|release notes|changes|fixes|improvements?)$/i.test(text);
 };
 
 /** What's new, brief and plain: at most 3 short bullets (<=240 chars total)
@@ -186,10 +204,18 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
   const seen = new Set<string>();
   // Section stack by heading level: a deeper generic heading inherits its
   // parent platform/skip section instead of leaking it as generic.
-  let stack: {level: number; section: string}[] = [];
+  let stack: {level: number; section: string; structural: boolean}[] = [];
+  // <details> scopes: closing one restores the parent section, so a
+  // skipped/other-platform child never leaks into (or eats) its parent.
+  let detailsStack: typeof stack[] = [];
+  let pendingClose = 0;
   let fence = '';
   const lines = (notes || '').replace(/\r\n?/g, '\n').split('\n');
   for (let i = 0; i < lines.length; i++) {
+    if (pendingClose) {
+      while (pendingClose-- > 0 && detailsStack.length) stack = detailsStack.pop()!;
+      pendingClose = 0;
+    }
     const raw = lines[i];
     const line = raw.trim();
     const fenceMark = /^(```|~~~)/.exec(line)?.[1];
@@ -199,49 +225,117 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) continue; // rule / setext underline
     if (line.includes('|') && (line.startsWith('|') || /\s\|\s/.test(line))) continue; // table row
     if (/^\[[^\]]+\]:/.test(line)) continue; // footnote / reference definition
-    // Heading? ATX (space optional), setext, bold-only, or a bare label.
-    // A blockquote mark does not hide a heading from the section rules.
-    const bare = line.replace(/^(?:>\s?)+/, '')
-      .replace(/<\/?(?:h[1-6]|summary|details|p|div|strong|b|em|i)[^>]*>/gi, '')
-      .replace(/^(?:\*(?!\*)|_(?!_))(.+?)(?:(?<!\*)\*|(?<!_)_):?$/, '$1').trim();
-    let head: string | null = null, level = 2;
-    const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(bare);
-    const bold = /^(?:\*\*|__)([^*_]+)(?:\*\*|__):?$/.exec(bare);
-    if (atx && /[A-Za-z]/.test(atx[2])) { level = atx[1].length; head = atx[2]; }
+    // Heading? ATX (space optional), setext, emphasised-only, or a bare
+    // label. A blockquote mark does not hide a heading from the rules.
+    // Emphasis unwraps repeatedly with matching markers, so bold, italic,
+    // bold-italic (***Windows***, **_Windows_**, *_Windows_*) and a
+    // trailing colon/period ("**Windows** :", "**Windows**.") are all
+    // the same heading; the italic strip must never eat bold markers or
+    // a two-span feature line ("*Faster* wake *word*").
+    const detailsOpens = (line.match(/<details\b[^>]*>/gi) || []).length;
+    const detailsCloses = (line.match(/<\/details\s*>/gi) || []).length;
+    for (let d = 0; d < detailsOpens; d++) detailsStack.push([...stack]);
+    if (detailsCloses && !line.replace(/<[^>]+>/g, '').trim()) {
+      for (let d = 0; d < detailsCloses && detailsStack.length; d++)
+        stack = detailsStack.pop()!;
+      continue;
+    }
+    if (detailsCloses) pendingClose += detailsCloses;
+    // Strip tags to a fixpoint and drop stray angle brackets: brief
+    // text can never carry markup, however it was nested or encoded.
+    let rawBare = line.replace(/^(?:>\s?)+/, '');
+    for (let prev = ''; prev !== rawBare;) {
+      prev = rawBare;
+      rawBare = rawBare.replace(/<\/?(?:h[1-6]|summary|details|p|div|strong|b|em|i)[^>]*>/gi, '');
+    }
+    rawBare = rawBare.replace(/[<>]/g, '').trim();
+    let bare = rawBare, boldLike = false, emphasised = false;
+    for (;;) {
+      const m = /^(\*\*\*|___|\*\*|__|\*|_)(.+?)\1\s*[:.]?$/.exec(bare);
+      if (!m || m[2].includes(m[1])) break; // two spans: not one heading
+      emphasised = true;
+      if (m[1].length >= 2) boldLike = true;
+      bare = m[2].trim();
+    }
+    // Two emphasised spans ("**Windows** **only**") or a list item that
+    // is only an emphasised heading ("- **Windows**"): heading only when
+    // the stripped words are heading words, never a feature bullet.
+    const stripped = rawBare.replace(/^(?:[-*•+]|\d+[.)])\s+/, '')
+      .replace(/(\*\*\*|___|\*\*|__)/g, '')
+      .replace(/(^|\s)[*_]([^*_]+)[*_](?=\s|$|[:.])/g, '$1$2')
+      .replace(/\s+/g, ' ').trim();
+    const listItem = /^(?:[-*•+]|\d+[.)])\s/.test(rawBare);
+    const spanHead = /[*_]/.test(rawBare) && stripped !== rawBare && !stripped.includes('*')
+      && isHeadingLike(stripped)
+      && (!listItem || stripped.split(/\s+/).every(w =>
+        NOTE_BARE_HEAD_WORD.test(w) || PLATFORM_ALIASES[w.toLowerCase()]));
+    let head: string | null = null, level = 2, structural = false;
+    const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(rawBare);
+    const htmlHead = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/i.exec(line);
+    const summary = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(line);
+    const innerText = (html: string) => html.replace(/<[^>]+>/g, '')
+      .replace(/[*_`]/g, '').replace(/[<>]/g, '').trim();
+    if (htmlHead && /[A-Za-z]/.test(htmlHead[2])) {
+      level = Number(htmlHead[1]); head = innerText(htmlHead[2]); structural = true;
+    }
+    else if (atx && /[A-Za-z]/.test(atx[2])) { level = atx[1].length; head = atx[2]; structural = true; }
+    else if (summary && /[A-Za-z]/.test(summary[1])) head = innerText(summary[1]);
     else if (i + 1 < lines.length && /^(?:=+|-+)$/.test(lines[i + 1].trim())
-        && !/^(?:[-*•]|\d+[.)])\s/.test(bare)) { level = lines[i + 1].trim().startsWith('=') ? 1 : 2; head = bare; i++; }
-    else if (bold && bold[1].length <= 60) head = bold[1];
+        && !listItem) {
+      // Setext is a markdown heading form, not a structural reset: it
+      // must never evict a ## skip/other parent (level set below).
+      level = lines[i + 1].trim().startsWith('=') ? 1 : 2; head = bare; i++;
+    }
+    else if (boldLike && bare.length <= 60 && !/[.!]$/.test(bare)) head = bare;
     else if (/^[A-Za-z][\w /&+'-]{0,40}:$/.test(bare)) head = bare;
     else if (isBareHeading(bare)) head = bare;
+    else if (emphasised && isHeadingLike(bare)) head = bare;
+    else if (spanHead) head = stripped;
     if (head !== null) {
       const named = platformsIn(head);
       let section: string;
       if (NOTE_SKIP_HEAD.test(head) && !/\b(?:improvements?|fixes|changes)\b/i.test(head)) section = 'skip';
       else if (named.size && own && named.has(own)) section = own;
       else if (named.size) section = 'other';
-      else section = ''; // generic: inherits only from a shallower parent
-      // Plain/bold subheadings nest under the current section instead
-      // of replacing it (level 2 would evict a ## platform parent).
-      if (!section && !atx && stack.length)
-        level = stack[stack.length - 1].level + 1;
+      else section = ''; // generic
+      // A document-level generic heading ("What's new") is a peer only
+      // of a plain/bold/HTML/details heading before it ("**Download** …
+      // **What's new**", "SHA256SUMS … Release notes …"). Under a
+      // structural (##) parent every non-ATX form — bold, italic,
+      // label, bare, setext, <summary>/<strong> — nests and inherits
+      // that parent, so it can never evict or reset a skip/other
+      // section ("## Download / **What's new**" stays skipped, and a
+      // generic <details> child of "## Windows" stays Windows-only).
+      const docGeneric = !section
+        && /^(?:what'?s new|what changed|release notes)\s*:?$/i.test(head.trim());
+      if (!structural && stack.length) {
+        const top = stack[stack.length - 1];
+        level = top.structural || (!section && !docGeneric)
+          ? top.level + 1 : top.level;
+      }
       stack = stack.filter(e => e.level < level);
-      // A skipped parent (Download/Checksums/Licence) stays skipped
+      // A skipped ancestor (Download/Checksums/Licence) stays skipped
       // through every deeper heading, platform-named or not.
-      if (stack.length && stack[stack.length - 1].section === 'skip') section = 'skip';
+      if (stack.some(e => e.section === 'skip')) section = 'skip';
       else if (!section && stack.length) section = stack[stack.length - 1].section;
-      stack.push({level, section});
+      stack.push({level, section, structural});
       continue;
     }
     const section = stack.length ? stack[stack.length - 1].section : '';
     let clean = line
-      .replace(/<!--[\s\S]*?-->/g, '')
       .replace(/!\[[^\]]*\]\([^)]*\)/g, '')            // images
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')        // links keep their words
       .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')       // reference links
       .replace(/https?:\/\/\S+/g, '').replace(/\bwww\.\S+/g, '') // bare URLs
-      .replace(/<[^>]+>/g, '')                         // HTML tags
       .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, m =>
-        ({'&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' '}[m] ?? m))
+        ({'&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' '}[m] ?? m));
+    // Comments/tags stripped to a fixpoint, stray brackets dropped:
+    // encoded or nested markup stays plain text, never HTML.
+    for (let prev = ''; prev !== clean;) {
+      prev = clean;
+      clean = clean.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '');
+    }
+    clean = clean.replace(/[<>]/g, '').trimStart()
       .replace(/^(?:>\s?)+/, '')
       .replace(/^(?:[-*•–]|\d+[.)])\s+/, '')           // bullet / number mark
       .replace(/^\[[ xX]\]\s+/, '')                    // task checkbox
@@ -253,8 +347,10 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     if (section === 'skip') continue; // download/checksum/licence walls never leak
     // A platform-labelled line overrides its section; unlabelled lines
     // obey it (other-platform sections never leak).
-    const labelPeek = /^(?:for\s+)?([a-z]+)(?:\s+only)?:\s+/i.exec(clean);
-    const labelPlatform = labelPeek ? canonPlatform(labelPeek[1]) : '';
+    // "Android:", "For Android only:", "On Windows:", "Windows app:",
+    // "- iPhone:", "- Win11:" — a platform label, however spelled.
+    const labelled = /^(?:(?:on|for)\s+)?([a-z][a-z0-9]*)(?:\s+(?:app|only))?(?:\s+only)?:\s+(.+)$/i.exec(clean);
+    const labelPlatform = labelled ? canonPlatform(labelled[1]) : '';
     if (!labelPlatform && (section === 'other'
         || (section && own && section !== own))) continue;
     if (/^v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(clean)) continue; // version-only
@@ -262,14 +358,15 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     if (/^[\d.,]+\s*(?:KB|MB|GB)$/i.test(clean)) continue;        // size-only
     // "Android: faster sync" is that platform's line; strip its label.
     let lineOwn = !!section && section === own;
-    const labelled = /^(?:for\s+)?([a-z]+)(?:\s+only)?:\s+(.+)$/i.exec(clean);
     if (labelled && PLATFORM_ALIASES[labelled[1].toLowerCase()]) {
       if (canonPlatform(labelled[1]) !== own) continue;
       clean = labelled[2].trim();
       lineOwn = true;
-    } else {
-      const named = platformsIn(clean);
+    } else if (!lineOwn) {
+      const named = platformsIn(clean, true);
       // Other-platform line: dropped unless it also names this platform.
+      // Inside this platform's own section the section already decided:
+      // "Shared desktop fix" under "## Windows & Linux" stays for Linux.
       if (named.size && !(own && named.has(own))) continue;
       if (own && named.has(own)) lineOwn = true;
     }
@@ -500,7 +597,7 @@ export function showUpdatePopup(
   const previouslyFocused = document.activeElement as HTMLElement | null;
   const close = () => {
     backdrop.remove(); document.removeEventListener('keydown', onKey);
-    previouslyFocused?.focus?.();
+    if (previouslyFocused?.isConnected) previouslyFocused.focus?.();
   };
   const snooze = () => {
     savePrefs({...loadPrefs(storage), snoozedVersion: offer.latest, snoozeUntil: now() + UPDATE_SNOOZE_MS}, storage);
@@ -514,7 +611,11 @@ export function showUpdatePopup(
       .filter(el => !el.hidden && el.getClientRects().length > 0); // rects, not offsetParent: fixed popup
     if (!focusable.length) return;
     const first = focusable[0], last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    // Trap even when focus escaped the dialog (backdrop click, a button
+    // hidden mid-download): Tab comes back inside, never behind it.
+    if (!focusable.includes(document.activeElement as HTMLElement)) {
+      event.preventDefault(); (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   };
   later.addEventListener('click', () => (finished ? close : snooze)());
@@ -581,6 +682,10 @@ export function showUpdatePopup(
       pause.hidden = true;
       cancel.hidden = true;
       later.disabled = skip.disabled = false;
+      // Pause/Cancel held focus and just hid: land on the next real
+      // action (Resume / install / Close), never on the page behind.
+      if (backdrop.isConnected)
+        (finished ? later : update.disabled || update.hidden ? later : update).focus();
     }
   };
   update.onclick = () => void runStep(result.update, offer.progressLabel ?? 'Working…');
