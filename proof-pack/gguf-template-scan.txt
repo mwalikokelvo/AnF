@@ -1,0 +1,11 @@
+GGUF template scan wiring — proof output
+base main 0a47fe77205909f8fa7e6bea5c81d7278c48d00b
+selftest PASS
+selftest PASS
+real shipped template windows/local-ai/chat-template.jinja:
+No flags. Still read the template by eye before trusting the model.
+exit=0
+receipt with real template in manifest:
+READY: synthetic-4b from huggingface.co, gguf, hash pinned, Apache-2.0, offline run recorded, chat template scanned clean (still read it by eye).
+old spine scanner on same real template flagged role conditionals (false positive); refined scanner is clean, trigger fixtures still flag (selftest).
+UNVERIFIED: device; laptop models' templates not scanned.
