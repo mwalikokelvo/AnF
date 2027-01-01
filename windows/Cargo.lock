@@ -810,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "coucou"
-version = "0.1.67"
+version = "0.1.68"
 dependencies = [
  "anf-vault",
  "bytes",
@@ -846,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "coucou-hook"
-version = "0.1.67"
+version = "0.1.68"
 dependencies = [
  "libc",
  "serde_json",
