@@ -1,4 +1,11 @@
 {
+  "journey": "Continuity desk: write the handoff note at close, resume in one click stopping at owner questions, quota snapshot before pause, brief chain gated on report-back",
+  "artifacts": [
+    {"path": "proof-pack/anf-continuity-desktop.png", "kind": "screenshot"},
+    {"path": "proof-pack/anf-continuity-mobile.png", "kind": "screenshot"}
+  ],
+  "note": "Browser-fixture screenshots (scripts/app-qa/continuity.mjs, desktop+mobile, problems: 0), not device screenshots. Device UNVERIFIED.",
+  "previous_pack": {
   "journey": "Fast-scroll a workspace panel down and the top bar tucks away; scroll up or use the grab handle and it returns",
   "waiver": "No screenshot artifact exists for this change: the fresh local checkout failed an execution-risk check, so the UI could not be built or run locally to capture one, and inventing a synthetic screenshot would not be proof of the installed app. Behaviour is pinned by windows/tests/topbar-scroll.test.ts in CI; device check remains UNVERIFIED.",
   "note": "Top-bar only grab handle, named honestly: the island is a separate non-activating cursor/file-drag window and workspace panels are not draggable. No publish, no version bump; preview held.",
@@ -170,4 +177,5 @@
       }
     }
   }
+}
 }
