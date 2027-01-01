@@ -167,3 +167,12 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 - Interview: none.
 - Real example/taste: short "It is January."
 
+
+### Spoken time of day
+- Status: Done on integration/grok-kevo (Grok (Builder), Jan 1 2027). UNVERIFIED on a real desktop.
+- Outcome: Voice "what time of day is it" or "is it morning" reports morning/afternoon/evening/night.
+- Pass/fail: Matching phrases return the period based on hour; non-matching ignored. Local Date only.
+- Research: Common in voice assistants. Local hour ranges.
+- Interview: none.
+- Real example/taste: short "It is afternoon."
+

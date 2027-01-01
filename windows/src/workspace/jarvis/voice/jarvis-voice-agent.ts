@@ -19,6 +19,7 @@ import { isWeekNumberRequest, spokenWeekNumber } from "./kevo-week-number";
 import { isQuarterRequest, spokenQuarter } from "./kevo-quarter";
 import { isLeapYearRequest, spokenLeapYear } from "./kevo-leap-year";
 import { isMonthRequest, spokenMonth } from "./kevo-month";
+import { isTimeOfDayRequest, spokenTimeOfDay } from "./kevo-time-of-day";
 import { isTimezoneNameRequest, spokenTimezoneName } from "./kevo-timezone-name";
 import { isWordCountRequest, spokenWordCount } from "./kevo-word-count";
 import { isRomanRequest, spokenRoman } from "./kevo-roman";
@@ -1428,6 +1429,9 @@ if (isDayOfYearRequest(lower)) {
     }
     if (isMonthRequest(lower)) {
       return done("month", spokenMonth());
+    }
+    if (isTimeOfDayRequest(lower)) {
+      return done("time-of-day", spokenTimeOfDay());
     }
 
     if (palindromeWord) {
