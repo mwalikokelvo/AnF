@@ -16,6 +16,7 @@ import { processLocalPhoneVoiceCommand } from '../../android/web/desk-companion.
 const main = readFileSync(new URL('../../android/web/main.ts', import.meta.url), 'utf8');
 const desk = readFileSync(new URL('../../android/web/desk-companion.ts', import.meta.url), 'utf8');
 const releaseYml = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+const releaseNotesScript = readFileSync(new URL('../../scripts/make-release-notes.mjs', import.meta.url), 'utf8');
 
 test('hold-to-talk never fakes a command', () => {
   assert.equal(main.includes("handleStandaloneCommand('time')"), false);
@@ -66,9 +67,11 @@ test('home opens with an honest Start here card before the dashboard', () => {
 });
 
 test('preview release notes include the Unreleased section or fail loudly', () => {
-  assert.ok(releaseYml.includes('## Unreleased'));
-  assert.ok(releaseYml.includes('"$FULL"'));
-  assert.ok(releaseYml.includes('refusing to publish stale'));
+  // The logic lives in scripts/make-release-notes.mjs (behavioral tests
+  // there); the workflow must invoke it with the full preview version.
+  assert.ok(releaseYml.includes('scripts/make-release-notes.mjs "$VERSION" "$FULL"'));
+  assert.ok(releaseNotesScript.includes('## Unreleased'));
+  assert.ok(releaseNotesScript.includes('refusing to publish stale'));
 });
 
 test('review fixes: timeout drops connection claim, approval subtitle resets, re-press race guarded', () => {

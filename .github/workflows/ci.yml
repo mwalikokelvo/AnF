@@ -70,6 +70,11 @@ jobs:
           node scripts/check-correction-bans.mjs
           node --test scripts/check-correction-bans.test.mjs
 
+      - name: Release-notes gate (Download first, short, plain)
+        shell: bash
+        run: |
+          node --test scripts/check-release-notes.test.mjs
+
       - name: Name-scrub gate (signature AnF only)
         shell: bash
         run: |
