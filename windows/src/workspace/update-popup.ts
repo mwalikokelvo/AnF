@@ -203,7 +203,7 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
     // A blockquote mark does not hide a heading from the section rules.
     const bare = line.replace(/^(?:>\s?)+/, '')
       .replace(/<\/?(?:h[1-6]|summary|details|p|div|strong|b|em|i)[^>]*>/gi, '')
-      .replace(/^[*_](.+)[*_]:?$/, '$1').trim();
+      .replace(/^(?:\*(?!\*)|_(?!_))(.+?)(?:(?<!\*)\*|(?<!_)_):?$/, '$1').trim();
     let head: string | null = null, level = 2;
     const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(bare);
     const bold = /^(?:\*\*|__)([^*_]+)(?:\*\*|__):?$/.exec(bare);
@@ -494,7 +494,7 @@ export function showUpdatePopup(
     status.textContent = 'Cancelling… what arrived is kept; Resume from Check for updates.';
     void (result.cancel ?? result.pause)?.();
   });
-  const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip version'}) as HTMLButtonElement;
+  const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: offer.downloadable === false ? 'Skip for now' : 'Skip version'}) as HTMLButtonElement;
   if (offer.latest === offer.current) skip.hidden = true;
   let busy = false, finished = false;
   const previouslyFocused = document.activeElement as HTMLElement | null;
