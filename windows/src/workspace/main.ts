@@ -43,6 +43,7 @@ import { installFormUx } from './form-ux';
 
 installFormUx();
 import {attachNavRail} from './nav-rail';
+import {attachTopbarScrollHide} from './topbar-scroll';
 import {openIntegrationsDrawer} from './apps-catalog';
 import {loadKoreaderSettings,saveKoreaderSettings} from './koreader-bridge';
 import {loadSubsonicSettings,saveSubsonicSettings,saveSubsonicPassword,testSubsonic,connectDemoSubsonic} from './subsonic';
@@ -1139,7 +1140,11 @@ const talkSetup=createTalkSetup({checkBrain:async()=>{const d=await invoke<{runt
 const homePanel=panels.get('home');
 if(!homePanel)throw new Error('Talk setup: home panel missing — card not placed');
 homePanel.prepend(talkSetup.root);
-main.replaceChildren(h('header',{class:'workspace-header anf-topbar'},viewTitle,h('div',{class:'project-title'},name,saved),h('div',{class:'topbar-center'},searchPill,anfPill),quickNoteButton),firstRunSetup.root,panelHost,h('footer',{class:'activity-bar'},h('div',{},status,progress,saveAlert.root,replyDraft.bar),cancel));
+const topbar=h('header',{class:'workspace-header anf-topbar'},viewTitle,h('div',{class:'project-title'},name,saved),h('div',{class:'topbar-center'},searchPill,anfPill),quickNoteButton);
+main.replaceChildren(topbar,firstRunSetup.root,panelHost,h('footer',{class:'activity-bar'},h('div',{},status,progress,saveAlert.root,replyDraft.bar),cancel));
+// Fast scroll down tucks the top bar away; scroll up, focus, a view
+// switch, or the grab handle brings it back. See topbar-scroll.ts.
+attachTopbarScrollHide({scroller:panelHost,header:topbar,host:main});
 window.addEventListener('keydown',e=>{const event=e as KeyboardEvent;if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){const active=document.activeElement as HTMLElement|null;if(!active?.closest('input,textarea,select')&&!active?.isContentEditable){event.preventDefault();void studio.open();return;}}if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();if(!busy)void run(ask,'Thinking locally');}if(event.ctrlKey&&event.key.toLowerCase()==='s'){event.preventDefault();if(!busy)void saveProject().catch(()=>{});}if(event.ctrlKey&&event.key.toLowerCase()==='f'){event.preventDefault();searchHistory.focus();}
   if((event.key==='?'&&!((event.target as HTMLElement)?.closest('input,textarea,select')||(event.target as HTMLElement)?.isContentEditable))||(event.ctrlKey&&event.key==='/')){
     event.preventDefault();
