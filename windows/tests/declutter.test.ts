@@ -27,9 +27,9 @@ test('home primary journey comes before every desk group', () => {
   }
 });
 
-test('all 56 secondary desk panels survive, grouped and labelled', () => {
+test('all 59 secondary desk panels survive, grouped and labelled', () => {
   const calls = rootSegment.match(/create\w+Panel\(/g) ?? [];
-  assert.equal(calls.length, 56);
+  assert.equal(calls.length, 59);
   for (const label of ['Study & review', 'Day & tools', 'Safety & privacy', 'Desks & system']) {
     assert.ok(rootSegment.includes(`deskGroup('${label}'`), label);
   }
