@@ -20,6 +20,7 @@ import { isQuarterRequest, spokenQuarter } from "./kevo-quarter";
 import { isLeapYearRequest, spokenLeapYear } from "./kevo-leap-year";
 import { isTimezoneNameRequest, spokenTimezoneName } from "./kevo-timezone-name";
 import { isWordCountRequest, spokenWordCount } from "./kevo-word-count";
+import { isRomanRequest, spokenRoman } from "./kevo-roman";
 
 import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
@@ -1375,6 +1376,10 @@ if (isDayOfYearRequest(lower)) {
     }
     if (isQuarterRequest(lower)) {
       return done("quarter", spokenQuarter());
+    }
+    const roman = isRomanRequest(lower);
+    if (roman) {
+      return done("roman", spokenRoman(roman));
     }
     const wordPhrase = isWordCountRequest(lower);
     if (wordPhrase) {

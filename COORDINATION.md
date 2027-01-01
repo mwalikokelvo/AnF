@@ -18,7 +18,15 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 - Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
 
 ### Spoken word count
+- Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
+
+### Spoken Roman numeral conversion
 - Status: In flight (Grok (Builder), Dec 31 2026)
+- Outcome: Voice "what is XIV in numbers" converts to integer.
+- Pass/fail: Valid Roman returns the number; invalid refused. Local only.
+- Research: Common in voice assistants and calculators. Standard Roman algorithm.
+- Interview: none.
+- Real example/taste: short "XIV is 14." 
 - Outcome: Voice "how many words in hello world" replies with the count.
 - Pass/fail: Extracts the phrase and counts whitespace-separated words; empty is 0. Local only.
 - Research: Common utility in voice assistants. Local string split.
