@@ -20,8 +20,15 @@ Before a downloaded local model is trusted:
 4. Read the template by eye anyway. A clean scan is not proof of safety;
    it names what to read.
 
-CI runs both selftests and scans the shipped
-`windows/local-ai/chat-template.jinja` on every PR.
+CI does not run these selftests yet: wiring that step into
+`.github/workflows/ci.yml` is still owed (the YAML is in PR #693's body,
+for a maintainer with workflow permission). Until it lands, run both
+`--selftest`s and the shipped-template scan by hand.
+
+Known limits: aliasing can evade the content-trigger patterns
+(e.g. assigning message content to another name first), so a clean scan is
+not proof of safety; conversely a flagged word can be a false positive in
+an honest template, so read the flagged line before rejecting a model.
 
 UNVERIFIED: device behaviour; templates of models already on a laptop are
 not scanned until someone runs the steps above on them. No model download

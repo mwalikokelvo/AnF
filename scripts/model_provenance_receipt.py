@@ -30,13 +30,16 @@ SAFE_FORMATS = {"gguf", "safetensors"}
 
 def template_text(m):
     """(text, error): inline chat_template wins, else chat_template_path."""
-    if isinstance(m.get("chat_template"), str) and m["chat_template"]:
+    if isinstance(m.get("chat_template"), str) and m["chat_template"].strip():
         return m["chat_template"], None
     path = m.get("chat_template_path")
     if path:
         try:
             with open(path, encoding="utf-8") as fh:
-                return fh.read(), None
+                text = fh.read()
+            # A whitespace-only template is no template to scan, not a
+            # clean scan: fall through to the unscanned verdict.
+            return (text, None) if text.strip() else (None, None)
         except (OSError, UnicodeDecodeError) as e:
             return None, f"chat template unreadable: {e}"
     return None, None
@@ -96,6 +99,8 @@ def selftest():
     assert any("chat template flag" in x for x in check(dirty)), check(dirty)
     unscanned = {k: v for k, v in good.items() if k != "chat_template"}
     assert any("not extracted/scanned" in x for x in check(unscanned))
+    blank = {**good, "chat_template": "  \n\t "}
+    assert any("not extracted/scanned" in x for x in check(blank)), check(blank)
     # Safetensors carries no template program; unscanned does not block.
     assert check({**unscanned, "format": "safetensors"}) == []
     for bad in ({**good, "format": "pickle"}, {**good, "sha256": ""},

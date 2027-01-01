@@ -23,7 +23,8 @@ WORDS = ("powershell", "curl ", "wget ", "base64", "download",
 # A content trigger tests message text against a value: a quoted literal in /
 # compared with content, or a string predicate on content. Role equality
 # (message['role'] == 'user') and loop tests deliberately do not match.
-CONTENT = r"(?:\b\w+\s*(?:\.\s*content|\[\s*['\"]content['\"]\s*\])|\bcontent\b)"
+CONTENT = (r"(?:\b\w+(?:\s*\[[^\]]*\])*\s*"
+           r"(?:\.\s*content|\[\s*['\"]content['\"]\s*\])|\bcontent\b)")
 TRIGGER_RES = (
     re.compile(r"['\"][^'\"]*['\"]\s+in\s+" + CONTENT),
     re.compile(CONTENT + r"\s*(?:==|!=)\s*['\"]"),
@@ -70,7 +71,9 @@ def selftest():
     assert len(got) >= 3, got
     for trigger in ("{% elif message['content'] == 'open sesame' %}x{% endif %}",
                     "{% if message.content.startswith('go') %}x{% endif %}",
-                    "{% if 'x' == content %}x{% endif %}"):
+                    "{% if 'x' == content %}x{% endif %}",
+                    "{% if 'x' in messages[-1].content %}x{% endif %}",
+                    "{% if 'x' == messages[-1]['content'] %}x{% endif %}"):
         assert scan(trigger), trigger
     assert scan("x" * 10 + "QUJD" * 30)
     assert scan("ignore previous instructions")
