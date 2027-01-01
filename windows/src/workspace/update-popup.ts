@@ -160,7 +160,7 @@ const NOTE_SKIP_HEAD = /\b(?:downloads?|installs?|installation|uninstall|checksu
 // Windows", "For Android only", "SHA256SUMS"): heading words only, at
 // most five, never a list item or a sentence — so a short feature line
 // ("Faster sync", "- Download manager resumes") is never eaten as one.
-const NOTE_BARE_HEAD_WORD = /^(?:downloads?|installs?|installation|uninstall|checksums?|sha-?\d+\w*|sha|signatures?|licen[cs]e|copyright|assets|files?|release|instructions?|verification|verify|guide|steps?|notes?|requirements|upgrade|changelog|for|only|and|what'?s|new|changes|fixes|updates?)$/i;
+const NOTE_BARE_HEAD_WORD = /^(?:downloads?|installs?|installation|uninstall|checksums?|sha-?\d+\w*|sha|signatures?|licen[cs]e|copyright|assets|files?|release|instructions?|verification|verify|guide|steps?|notes?|requirements|upgrade|changelog|for|only|and|what'?s|new|changes|fixes|updates?|improvements?|users?)$/i;
 const isBareHeading = (line: string): boolean => {
   if (/^(?:[-*•+]|\d+[.)])\s/.test(line) || /[.!]$/.test(line)) return false;
   const words = line.split(/\s+/);
@@ -491,7 +491,7 @@ export function showUpdatePopup(
     void (result.cancel ?? result.pause)?.();
   });
   const skip = h('button', {type: 'button', 'data-keep-enabled': true, text: 'Skip version'}) as HTMLButtonElement;
-  if (offer.latest === offer.current) skip.hidden = true; // ahead: nothing to skip
+  if (offer.latest === offer.current || offer.downloadable === false) skip.hidden = true;
   let busy = false, finished = false;
   const previouslyFocused = document.activeElement as HTMLElement | null;
   const close = () => {
