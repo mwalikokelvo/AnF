@@ -156,3 +156,14 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
   - Interview: none.
   - Real example/taste: short "There are 5 characters."
 
+
+## Queued (self-proposed and built this run)
+
+### Spoken current month
+- Status: Done on integration/grok-kevo (Grok (Builder), Jan 1 2027). UNVERIFIED on a real desktop.
+- Outcome: Voice "what month is it" or "current month" reports the current month name.
+- Pass/fail: Matching phrases return "It is January." etc.; non-matching ignored. Local Date only.
+- Research: Common in voice assistants (Siri, Alexa). Local computation.
+- Interview: none.
+- Real example/taste: short "It is January."
+

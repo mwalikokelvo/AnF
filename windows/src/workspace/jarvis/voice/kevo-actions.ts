@@ -1078,6 +1078,25 @@ export const KEVO_ACTIONS: KevoActionDefinition[] = [
     },
   },
   {
+    name: 'tell_month',
+    description: 'Reports the current month name.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    execute: async (_args: unknown, _ctx: JarvisActionContext) => {
+      const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+      const month = months[new Date().getMonth()];
+      return {
+        handled: true,
+        actionName: 'tell_month',
+        speechReply: `It is ${month}, sir.`,
+        status: 'success',
+        verified: true,
+      };
+    },
+  },
+  {
     name: 'tell_weekday',
     description: 'Speaks the current weekday name.',
     parameters: {
@@ -3704,7 +3723,7 @@ const SIBLING_GROUPS: string[][] = [
   ['take_note', 'search_notes'],
   ['remember_fact', 'recall_facts', 'forget_fact'],
   ['battery_status', 'system_status'],
-  ['tell_time', 'tell_date', 'tell_year', 'is_weekend', 'tell_weekday', 'days_until', 'date_in_days'],
+  ['tell_time', 'tell_date', 'tell_year', 'is_weekend', 'tell_month', 'tell_weekday', 'days_until', 'date_in_days'],
   ['open_app', 'open_site'],
   ['change_voice', 'list_voices'],
   ['add_habit', 'check_habit', 'list_habits', 'remove_habit'],
