@@ -14,7 +14,7 @@ import {
 } from './errand-bots';
 
 const KEY = 'anf-errand-bots-v1';
-interface Saved { watch?: PriceWatch; refund?: RefundCase; session?: SessionStopPlan }
+interface Saved { watch?: PriceWatch; refund?: RefundCase; session?: SessionStopPlan; proofText?: string }
 
 export function createErrandBotsPanel(notify: (t: string) => void) {
   let saved: Saved = {};
@@ -40,6 +40,16 @@ export function createErrandBotsPanel(notify: (t: string) => void) {
   const proofBox = h('input', { class: 'review-input', 'aria-label': 'Proof text the service shows, e.g. Not Charging', placeholder: 'Proof text to expect, e.g. Not Charging' });
   const observedBox = h('input', { class: 'review-input', 'aria-label': 'What the service actually shows now', placeholder: 'What the service shows now (paste it)' });
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
+  const armStopTimer = (p: SessionStopPlan) => {
+    if (stopTimer) clearTimeout(stopTimer);
+    const delay = p.stopAt - Date.now();
+    if (delay <= 0) { notify(`Stop ${p.service} now — free window may be over`); return; }
+    // chunk: setTimeout overflows past ~24.8 days and fires immediately
+    stopTimer = setTimeout(() => {
+      if (Date.now() >= p.stopAt) notify(`Stop ${p.service} now — free window ends ${new Date(p.cliffAt).toLocaleTimeString()}`);
+      else armStopTimer(p);
+    }, Math.min(delay, 2_147_483_647));
+  };
 
   const btn = (label: string, fn: () => void) =>
     h('button', { class: 'review-btn', type: 'button', onclick: () => { try { fn(); } catch (e) { show([String((e as Error).message)]); } } }, label);
@@ -47,7 +57,11 @@ export function createErrandBotsPanel(notify: (t: string) => void) {
   const restored: string[] = [];
   if (saved.watch) restored.push(`Saved watch: ${saved.watch.link} list ${saved.watch.listPrice ?? '?'}${saved.watch.listPriceGuessed ? ' (guessed)' : ''} status ${saved.watch.status}`);
   if (saved.refund) restored.push(`Saved refund case (${saved.refund.status}, sends ${saved.refund.sends}):`, saved.refund.draft);
-  if (saved.session) restored.push(`Saved session plan: stop ${saved.session.service} at ${new Date(saved.session.stopAt).toLocaleString()}`);
+  if (saved.session) {
+    restored.push(`Saved session plan: stop ${saved.session.service} at ${new Date(saved.session.stopAt).toLocaleString()} (timer re-armed; keep the app open)`);
+    if (saved.proofText) proofBox.value = saved.proofText;
+    armStopTimer(saved.session);
+  }
   if (restored.length) show(restored);
 
   return h('section', { class: 'desk-panel errand-bots-panel' },
@@ -70,7 +84,7 @@ export function createErrandBotsPanel(notify: (t: string) => void) {
       if (!saved.watch) throw new Error('Start a watch first');
       const r = recordSale(saved.watch, Number(soldBox.value.replace(/[^0-9.]/g, '')));
       persist();
-      show([`List ${r.listPrice ?? '?'} → sold ${r.soldPrice}; delta ${r.delta ?? '?'} (${r.deltaPct ?? '?'}%)`]);
+      show([`List ${r.listPrice ?? '?'}${r.listPriceGuessed ? ' (guessed)' : ''} → sold ${r.soldPrice}; delta ${r.delta ?? '?'} (${r.deltaPct ?? '?'}%)`]);
     }),
     h('h4', { text: 'Refund follow-up (approval first)' }), merchantBox, happenedBox, evidenceBox,
     btn('Draft complaint', () => {
@@ -96,15 +110,16 @@ export function createErrandBotsPanel(notify: (t: string) => void) {
     }),
     h('h4', { text: 'Timed session stopper' }), serviceBox, freeBox, rateBox, agoBox, proofBox,
     btn('Plan stop before free window ends', () => {
-      const ago = Math.max(0, Number(agoBox.value) || 0);
+      if (agoBox.value.trim() === '' || Number.isNaN(Number(agoBox.value)))
+        throw new Error('Enter minutes since it started (0 = just now)');
+      const ago = Math.max(0, Number(agoBox.value));
       saved.session = planSessionStop(serviceBox.value.trim() || 'session',
         Date.now() - ago * 60_000, Number(freeBox.value),
         rateBox.value.trim() === '' ? null : Number(rateBox.value));
       persist();
       const p = saved.session;
-      if (stopTimer) clearTimeout(stopTimer);
-      stopTimer = setTimeout(() => notify(`Stop ${p.service} now — free window ends ${new Date(p.cliffAt).toLocaleTimeString()}`),
-        Math.max(0, p.stopAt - Date.now()));
+      saved.proofText = proofBox.value; persist();
+      armStopTimer(p);
       show([`Stop at ${new Date(p.stopAt).toLocaleString()} (5 min before the ${new Date(p.cliffAt).toLocaleString()} cliff). Timer set in this panel; keep the app open.`,
         p.warning]);
       notify('Session stop planned');

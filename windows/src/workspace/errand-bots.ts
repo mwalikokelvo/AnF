@@ -66,7 +66,7 @@ export function startPriceWatch(link: string, pastedText: string, area = ''): Pr
   const clues = listingClues(pastedText);
   return { link: cleanErrandLink(link), clues, queries: addressQueries(clues, area),
     listPrice: clues.prices.length ? Math.max(...clues.prices) : null,
-    listPriceGuessed: clues.prices.length > 1,
+    listPriceGuessed: !/\b(listed|list price|asking)\b/i.test(pastedText),
     soldPrice: null, status: 'watching' };
 }
 
@@ -129,7 +129,7 @@ export function recordRefundReply(c: RefundCase, replyText: string): boolean {
   const t = (replyText || '').trim();
   if (!t) throw new Error('empty reply is not a reply');
   if (c.status !== 'waiting_reply') throw new Error('reply only after a send, never on a closed case');
-  const denied = /\b(denied|declined|cannot|can't|unable|not eligible|no (?:refund|replacement|voucher|credit|free)|not (?:offer|provide|issue)|won't|will not)\b/i.test(t);
+  const denied = /\b(denied|declined|cannot|can't|unable|not eligible|no (?:refund|replacement|voucher|credit|free)|not (?:offer|provide|issue)|won't|will not|not yet|in error|reversed|not|never)\b|n't|\?\s*(?:no|not)\b|\bif\b[^.]{0,60}\bwould\b/i.test(t);
   const confirmed = !denied && /\b(refunded|refund (?:issued|sent|processed|approved)|vouchers? (?:sent|issued|attached|enclosed)|free meal vouchers?|credit (?:issued|applied)|replacement (?:sent|shipped)|made it right)\b/i.test(t);
   if (confirmed) c.resolutionCodes = [...new Set(t.match(/\b[A-Z0-9]{4,}-[A-Z0-9]{4,}(?:-[A-Z0-9]+)?\b/g) ?? [])];
   if (confirmed) c.status = 'done';
@@ -152,6 +152,7 @@ export function planSessionStop(service: string, startedAtMs: number, freeMinute
   if (!(freeMinutes > 0)) throw new Error('freeMinutes must be positive');
   if (bufferMin < 0 || bufferMin >= freeMinutes) throw new Error('buffer must be smaller than the free window');
   if (ratePerHour != null && ratePerHour < 0) throw new Error('rate cannot be negative');
+  if (startedAtMs > nowMs + 60_000) throw new Error('startedAt is in the future');
   if (startedAtMs + freeMinutes * 60_000 <= nowMs) throw new Error('free window already over; stop it yourself now');
   return { service, startedAt: startedAtMs, freeMinutes, bufferMin, ratePerHour,
     cliffAt: startedAtMs + freeMinutes * 60_000,
