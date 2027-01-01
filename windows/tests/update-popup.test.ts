@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   compareVersions, loadPrefs, parsePrefs, pickAndroidRelease, resolveBuildIdentity, runUpdateCheck,
-  savePrefs, shouldCloseCheck, shouldShowUpdate, truncateNotes, UPDATE_CLOSE_CHECK_MIN_MS, UPDATE_SNOOZE_MS,
+  briefNotes, savePrefs, shouldCloseCheck, shouldShowUpdate, truncateNotes, UPDATE_CLOSE_CHECK_MIN_MS, UPDATE_SNOOZE_MS,
   type PrefsStorage, type UpdateOffer,
 } from '../src/workspace/update-popup';
 
@@ -173,13 +173,28 @@ test('build identity: preview offered plain, plain never loop-nagged, unknown on
   assert.equal(resolveBuildIdentity(null, null, '0.1.67'), null);
 });
 
-test('release notes are truncated plain text, never HTML', () => {
-  assert.equal(truncateNotes('  hello  '), 'hello');
-  assert.equal(truncateNotes('x'.repeat(2000)).length, 1201);
+test("what's new: max 3 brief plain bullets, this platform only, never HTML", () => {
+  const body = [
+    '## Download', '- Windows: run the .exe installer', '- Android: install the APK',
+    '## What changed', '- **Faster** wake word', '- [Clearer](https://example.com) popup',
+    '- Fixed a crash', '- A fourth change that must not show',
+    'SHA256SUMS are below. Verify the checksum before installing.',
+    '## Linux', '- Linux-only fix',
+  ].join('\n');
+  assert.deepEqual(briefNotes(body, 'Android'),
+    ['Faster wake word', 'Clearer popup', 'Fixed a crash']);
+  assert.deepEqual(briefNotes(body, 'Linux'),
+    ['Faster wake word', 'Clearer popup', 'Fixed a crash'],
+    'cap hits before other-platform sections; download lines never show');
   assert.equal(truncateNotes(null), '');
+  assert.ok(briefNotes('x'.repeat(2000), 'Windows')[0].length <= 90);
   const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(popup, /innerHTML/, 'notes render via textContent only');
-  assert.match(popup, /text: notes/);
+  assert.match(popup, /text: note/);
+  assert.match(popup, /do not uninstall first/);
+  const updates = readFileSync(new URL('../src/workspace/updates.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(updates, /open_url|in browser|download page/i,
+    'never rerouted to a browser or download page');
 });
 
 test('wired on launch on both surfaces; download stays a tap', () => {

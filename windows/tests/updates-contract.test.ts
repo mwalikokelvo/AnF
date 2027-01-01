@@ -24,16 +24,17 @@ test('ahead of the latest is named, never called the latest published version', 
   assert.match(updateMessage({ ...base, latest: null, newer: false, asset: null }), /No release has been published yet/);
 });
 
-test('copy is correct for the system asking, and page-only says why', () => {
+test('copy is correct for the system asking, and no-file says why in-app', () => {
   assert.match(updateMessage(base), /available for Windows/);
   const linux = updateMessage({ ...base, platform: 'Linux', asset: null });
-  assert.match(linux, /no verified file for this Linux machine/);
+  assert.match(linux, /No verified file for this Linux machine yet/);
+  assert.doesNotMatch(linux, /browser|download page/i);
   assert.doesNotMatch(linux, /Windows release/);
-  assert.match(installGuidance('Windows'), /tray menu.*do not uninstall first.*SmartScreen/s);
+  assert.match(installGuidance('Windows'), /tray menu.*do not uninstall first/s);
   assert.match(installGuidance('Linux'), /AppImage/);
   assert.doesNotMatch(installGuidance('Linux'), /SmartScreen|tray/);
   // A hash proves the download, not the publisher. Never "safe".
-  assert.match(installGuidance('Windows'), /complete and unchanged from the release, not that Windows knows the publisher/);
+  assert.match(installGuidance('Windows'), /does not know the publisher; the download was checked/);
 });
 
 test('checking is automatic; downloading and opening stay explicit taps', () => {
@@ -48,6 +49,6 @@ test('checking is automatic; downloading and opening stay explicit taps', () => 
   assert.match(panel, /checks GitHub on launch, on close and every 6 hours/);
   assert.doesNotMatch(rust, /windows-v\{|strip_prefix\("windows-/);
   assert.match(rust, /docs\/UPDATE-CONTRACT\.md/);
-  // Keep-previous is not gated on a newer release existing.
-  assert.match(panel, /previous\.hidden=!info\.previous_url;/);
+  // Never rerouted out of the app to fetch an update.
+  assert.doesNotMatch(panel, /open_url|download page|Previous release page/i);
 });

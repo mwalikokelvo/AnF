@@ -1,29 +1,26 @@
-AnF name scrub + update system — proof receipt (Dec 31, 2026)
-Counts only for names; variants are never spelled in shared artifacts.
+AnF update popup — audit + fix receipt (Jan 1, 2027)
 
-Name traces before (code search, main): assistant-name 365 files,
-owner first name 19, surname forms 40/38, other form 5; union 406 files,
-5,489 occurrences in fetched text; 278 filenames renamed, no collisions.
-After: scripts/check-name-scrub.mjs enforces zero traces in CI, with named
-functional exceptions only (account username in URLs/CODEOWNERS, stable
-sync namespace + relay, persisted storage keys, on-device data paths,
-hosted wake-model folder, dual-read route aliases, temperature-unit
-dictionary use). Signing identity and git history untouched.
-Signature is AnF only.
+Audit of main before: popup showed raw release markdown in a scrolling
+<pre> (1,200 chars, every platform's instructions), install-over words
+only after download with a long checksum/publisher wall, and a machine
+with no verified file was rerouted to a browser download page (popup
+and Settings panel, plus a previous-release page link).
 
-Update system: auto-check on start and on close (window hidden to tray /
-app backgrounded / page unload, throttled 15 min, popup waits on reopen),
-manual Check for updates click in Settings (desktop panel + Android),
-popup Download now / Remind me later / Skip version with remind/skip
-persisted, one-click in-app download with progress, Pause/Resume and
-SHA-256 verification, install-over preserving data (Android installer /
-desktop installer as the OS step). No external-site reroute for the
-update file; a machine with no verified file gets an honestly labelled
-manual browser step.
+Fix: What's new is at most 3 brief plain bullets for this platform only
+(markdown stripped; other-platform, download and checksum lines
+dropped; textContent only), size shown before the tap, install-over /
+do-not-uninstall warning up front, short checked-before-install words,
+restrained attention (accent top bar + Update available badge, subtle
+entrance honoring reduced motion). No browser/download-page reroute
+anywhere: no verified file for this machine is said plainly in-app.
+Download now stays one tap in-app with progress, Pause/Resume (Range)
+and streaming SHA-256 (64 KB chunks, Rust desktop + Java Android —
+audited, unchanged); install is the OS step after verification.
+Once per version per session on start/close/6h checks, manual check
+always answers, Remind me later snoozes 24h, Skip version persists.
 
-Wake phrase renamed to the app name; bundled wake self-test clips predate
-the phrase and are now negative controls. Positive wake-rate proof is
-owed from re-recorded clips: UNVERIFIED.
-Device proof: UNVERIFIED. Screenshots are rendered replicas of the
-shipped popup labels (no browser/device in this lane), labelled as such
-in the images.
+Proof: unit tests for briefNotes platform/markdown/cap + no-reroute
+assertions in CI. Screenshots proof-pack/anf-update-popup-{desktop,
+mobile}.png are rendered replicas of the shipped popup text/layout,
+labelled in-image. Device install-over: UNVERIFIED.
+— AnF

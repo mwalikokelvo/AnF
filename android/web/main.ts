@@ -602,8 +602,8 @@ const checkAndroidUpdate=async():Promise<UpdateCheckResult|null>=>{
      catch{clearTimeout(timer);resolve('The update download could not start. Tap Resume update to try again.');}
     });
     if(error)throw Error(error);
-    return {message:'Update downloaded in AnF and verified against the release SHA-256. Nothing has been installed yet.',
-     guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android only allows the update if it is signed with the same key as the installed app, and may ask you to allow AnF to install updates (an Android setting, once).',
+    return {message:'Downloaded in AnF and checked. Nothing installed yet.',
+     guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android may ask once to allow AnF to install updates.',
      next:{label:'Install update (Android installer)',run:async()=>{
       const outcome=native.installUpdate?.()??'missing';
       if(outcome==='settings')return 'Android Settings opened: allow AnF to install updates, come back, and tap Install update again. The verified file is kept.';

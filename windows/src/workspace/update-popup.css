@@ -1,10 +1,18 @@
 /* Auto-update popup: floating glass (anf-glass.css carries the material and
    its solid fallbacks); this sheet is layout only, shared Windows/Android. */
 .update-popup-backdrop{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:18px;background:rgba(3,16,12,.45)}
-.update-popup{width:min(560px,100%);max-height:min(86vh,720px);overflow:auto;border:1px solid var(--glass-line,var(--line));border-radius:20px;background:var(--glass-float,var(--surface));color:var(--ink);padding:24px;box-shadow:var(--shadow,0 24px 60px rgba(0,0,0,.35))}
+.update-popup{width:min(560px,100%);max-height:min(86vh,720px);overflow:auto;border:2px solid var(--accent,var(--line));border-top:5px solid var(--accent,var(--line));border-radius:20px;background:var(--glass-float,var(--surface));color:var(--ink);padding:24px;box-shadow:var(--shadow,0 24px 60px rgba(0,0,0,.35))}
+.update-popup-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 6px}
+.update-popup-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:var(--accent,#1f5c43);color:#fff;font-size:.75em;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.update-popup-head h2{margin:0}
+@media(prefers-reduced-motion:no-preference){.update-popup{animation:update-popup-in .24s ease-out}}
+@keyframes update-popup-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .update-popup h2{margin:0 0 6px;font-size:1.35em}
 .update-popup-meta{margin:0 0 14px;color:var(--muted);font-size:.9em}
-.update-popup-notes{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:rgba(0,0,0,.18);font:inherit;font-size:.9em;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.update-popup-whatsnew{margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(0,0,0,.12)}
+.update-popup-whatsnew strong{display:block;font-size:.82em;letter-spacing:.03em;text-transform:uppercase;margin:0 0 4px}
+.update-popup-whatsnew ul{margin:0;padding-left:18px;font-size:.92em;line-height:1.45}
+.update-popup-installover{margin:0 0 12px;font-size:.92em;line-height:1.45}
 .update-popup-status{margin:0;line-height:1.55}
 .update-popup-status:empty{display:none}
 .update-popup-guidance{margin:10px 0 0;color:var(--muted);font-size:.9em;line-height:1.55}

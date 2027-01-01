@@ -13,7 +13,7 @@ export const UPDATE_SNOOZE_MS = 24 * 60 * 60 * 1000;
 /** A close check this soon after the last check would only repeat it. */
 export const UPDATE_CLOSE_CHECK_MIN_MS = 15 * 60 * 1000;
 const PREFS_KEY = 'anf-update-popup';
-const NOTES_LIMIT = 1200;
+const NOTES_LIMIT = 240; // What's new: at most 3 short bullets, never a wall
 
 export type UpdateOffer = {
   current: string;
@@ -26,6 +26,9 @@ export type UpdateOffer = {
   newer?: boolean;
   publishedAt?: string | null;
   notes?: string | null;
+  /** This device's platform ('Android' | 'Windows' | 'Linux' | 'macOS'):
+   *  What's new and install words are for this platform only. */
+  platform?: string | null;
   /** e.g. "100 MB" — shown before any download tap, always. */
   sizeLabel?: string | null;
   actionLabel?: string;
@@ -122,9 +125,57 @@ export function shouldShowUpdate(offer: UpdateOffer, prefs: UpdatePrefs, now: nu
   return true;
 }
 
-export function truncateNotes(notes: string | null | undefined, limit = NOTES_LIMIT): string {
-  const text = (notes || '').trim();
-  return text.length <= limit ? text : `${text.slice(0, limit).trimEnd()}…`;
+const PLATFORMS = ['android', 'windows', 'linux', 'macos', 'mac', 'ios'];
+const NOTE_NOISE = /\b(download|install|uninstall|checksum|sha-?256|verify|signature|smartscreen|extract|tarball|full changelog|licen[cs]e|assets?)\b|\.(apk|exe|dmg|appimage|tar\.gz|zip|msi)\b/i;
+
+/** What's new, brief and plain: at most 3 short bullets for THIS platform.
+ *  Release bodies are markdown walls with every platform's instructions;
+ *  none of that reaches the popup — headings, links, code, tables, other
+ *  platforms' sections and download/checksum lines are dropped, markdown
+ *  marks are stripped, and each bullet is capped. Text only, never HTML. */
+export function briefNotes(notes: string | null | undefined, platform?: string | null): string[] {
+  const own = (platform || '').toLowerCase();
+  const out: string[] = [];
+  let section = ''; // platform named by the current heading, '' = generic
+  let fenced = false;
+  for (const raw of (notes || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('```')) { fenced = !fenced; continue; }
+    if (fenced || !line || line.startsWith('|')) continue;
+    if (/^#{1,6}\s/.test(line)) {
+      const head = line.toLowerCase();
+      section = PLATFORMS.find(p => head.includes(p)) ?? '';
+      if (/download|install|checksum|sha|verify|assets/.test(head)) section = 'skip';
+      continue;
+    }
+    if (section === 'skip') continue;
+    if (section && own && section !== own && !(section === 'mac' && own === 'macos')) continue;
+    let clean = line
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')            // images
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')        // links keep their words
+      .replace(/https?:\/\/\S+/g, '')                  // bare URLs
+      .replace(/<[^>]+>/g, '')                         // HTML tags
+      .replace(/^>\s?/, '')
+      .replace(/^(?:[-*•]|\d+[.)])\s+/, '')            // bullet / number mark
+      .replace(/(\*\*|__|~~|`)/g, '')
+      .replace(/(^|\s)[*_]([^*_]+)[*_](?=\s|$|[.,;:])/g, '$1$2')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean || NOTE_NOISE.test(clean)) continue;
+    const lower = clean.toLowerCase();
+    // A line naming another platform is that platform's instruction.
+    if (PLATFORMS.some(p => p !== own && !(p === 'mac' && own === 'macos')
+        && new RegExp(`\\b${p}\\b`).test(lower))) continue;
+    if (clean.length > 90) clean = `${clean.slice(0, 89).trimEnd()}…`;
+    if (out.join(' ').length + clean.length > NOTES_LIMIT) break;
+    out.push(clean);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+export function truncateNotes(notes: string | null | undefined, platform?: string | null): string {
+  return briefNotes(notes, platform).join('\n');
 }
 
 export function formatReleaseDate(iso: string | null | undefined): string {
@@ -224,7 +275,7 @@ export function pickAndroidRelease(
     best = {
       assetUrl, pageUrl, sizeBytes: asset.size, digest: asset.digest.slice('sha256:'.length),
       offer: {
-        current, latest: version, newer: true, sizeLabel: formatSize(asset.size),
+        current, latest: version, newer: true, platform: 'Android', sizeLabel: formatSize(asset.size),
         publishedAt: typeof release.published_at === 'string' ? release.published_at : null,
         notes: typeof release.body === 'string' ? release.body : null,
       },
@@ -246,7 +297,7 @@ export function showUpdatePopup(
   const date = formatReleaseDate(offer.publishedAt);
   const meta = [`You have ${offer.current}`, date && `Released ${date}`, offer.sizeLabel && `Download ${offer.sizeLabel}`]
     .filter(Boolean).join(' · ');
-  const notes = truncateNotes(offer.notes);
+  const notes = briefNotes(offer.notes, offer.platform);
   const status = h('p', {class: 'update-popup-status', role: 'status'});
   const guidance = h('p', {class: 'update-popup-guidance', hidden: true});
   const update = h('button', {type: 'button', class: 'primary', 'data-keep-enabled': true,
@@ -279,7 +330,7 @@ export function showUpdatePopup(
         if (p.total > 0) { bar.hidden = false; bar.value = Math.min(100, Math.floor(p.done / p.total * 100)); }
         const pct = p.total > 0 ? Math.floor(p.done / p.total * 100) : 0;
         status.textContent = p.phase === 'verifying'
-          ? 'Download complete. Verifying SHA-256 before anything is offered…'
+          ? 'Download complete. Checking it before install…'
           : `Downloading in AnF… ${pct}% (${formatSize(p.done)} of ${formatSize(p.total)}). Pause keeps what arrived.`;
       });
       status.textContent = done.message;
@@ -310,12 +361,21 @@ export function showUpdatePopup(
     }
   };
   update.onclick = () => void runStep(result.update, offer.progressLabel ?? 'Working…');
+  const whatsNew = notes.length
+    ? h('div', {class: 'update-popup-whatsnew'},
+        h('strong', {text: "What's new"}),
+        // Release notes are untrusted text: brief plain bullets, text only.
+        h('ul', {}, ...notes.map(note => h('li', {text: note}))))
+    : null;
   const backdrop = h('div', {class: 'update-popup-backdrop'},
     h('section', {class: 'update-popup', role: 'dialog', 'aria-modal': 'true', 'aria-label': `AnF ${offer.latest} is available`},
-      h('h2', {text: `AnF ${offer.latest} is available`}),
+      h('div', {class: 'update-popup-head'},
+        h('span', {class: 'update-popup-badge', text: 'Update available'}),
+        h('h2', {text: `AnF ${offer.latest}`})),
       h('p', {class: 'update-popup-meta', text: meta}),
-      // Release notes are untrusted text: rendered as text only, never as HTML.
-      notes ? h('pre', {class: 'update-popup-notes', text: notes}) : null,
+      whatsNew,
+      h('p', {class: 'update-popup-installover',
+        text: 'Installs over your current AnF — do not uninstall first, or your data goes with it.'}),
       status, bar, guidance,
       h('div', {class: 'update-popup-actions'}, update, pause, later, skip),
     ));
