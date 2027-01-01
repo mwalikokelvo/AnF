@@ -67,10 +67,9 @@ test('home opens with an honest Start here card before the dashboard', () => {
 });
 
 test('preview release notes include the Unreleased section or fail loudly', () => {
-  // Mechanism lives in scripts/make-release-notes.mjs; the workflow
-  // must call it with the full (preview-suffixed) version.
-  assert.ok(releaseYml.includes('make-release-notes.mjs'));
-  assert.ok(releaseYml.includes('"$FULL"'));
+  // The logic lives in scripts/make-release-notes.mjs (behavioral tests
+  // there); the workflow must invoke it with the full preview version.
+  assert.ok(releaseYml.includes('scripts/make-release-notes.mjs "$VERSION" "$FULL"'));
   assert.ok(releaseNotesScript.includes('## Unreleased'));
   assert.ok(releaseNotesScript.includes('refusing to publish stale'));
 });
