@@ -1,0 +1,19 @@
+✔ empty board computes honest zeros, never sample figures (3.484225ms)
+✔ today, week rate and open tasks come from checks (0.694464ms)
+✔ energy stats: today, week/year average, best day, good days (0.67227ms)
+✔ balance prefers goal progress, falls back to habit checks (0.422575ms)
+✔ year numbers count only this year (0.403787ms)
+✔ year weeks grid and weeks left (1.323438ms)
+✔ parse drops malformed data and round-trips clean state (1.605893ms)
+✔ panel is wired decluttered with folded secondary sections (1.03867ms)
+✔ invalid and future entries never corrupt stats (0.744179ms)
+✔ new habit is scored from its creation day, goals are year-scoped (0.919792ms)
+✔ week grid and year weeks exclude future and pre-creation days (1.248987ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 236.775865

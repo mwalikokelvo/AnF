@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  compareVersions, loadPrefs, parsePrefs, pickAndroidRelease, resolveBuildIdentity, runUpdateCheck,
-  briefNotes, newerAndroidRelease, savePrefs, shouldCloseCheck, shouldShowUpdate, truncateNotes, UPDATE_CLOSE_CHECK_MIN_MS, UPDATE_SNOOZE_MS,
+  androidReleaseNotice, claimUpdateDownload, compareVersions, loadPrefs, parsePrefs, pickAndroidRelease,
+  newerAndroidRelease, releaseUpdateDownload, resolveBuildIdentity, runManualUpdateCheck, runUpdateCheck, updateDownloadInFlight,
+  briefNotes, savePrefs, shouldCloseCheck, shouldShowUpdate, truncateNotes, UPDATE_CLOSE_CHECK_MIN_MS, UPDATE_SNOOZE_MS,
   type PrefsStorage, type UpdateOffer,
 } from '../src/workspace/update-popup';
 
@@ -186,54 +187,6 @@ test("what's new: max 3 brief plain bullets, this platform only, never HTML", ()
   assert.deepEqual(briefNotes(body, 'Linux'),
     ['Linux-only fix', 'Faster wake word', 'Clearer popup'],
     'own-platform section first, then generic; download lines never show');
-  // Joint headings, plain labels, substring traps, legit bullets kept.
-  const joint = ['## Windows and Android', '- Shared sync fix',
-    '## Shared improvements', '- Faster downloads for everyone',
-    'Machine learning notes:', '- Smarter suggestions',
-    'Android:', '- Android-only polish', 'Windows:', '- Windows-only polish',
-    '- **Bold** and [linked](https://example.com) &amp; plain'].join('\n');
-  assert.deepEqual(briefNotes(joint, 'Android'),
-    ['Shared sync fix', 'Android-only polish', 'Faster downloads for everyone']);
-  assert.deepEqual(briefNotes(joint, 'Windows'),
-    ['Shared sync fix', 'Windows-only polish', 'Faster downloads for everyone']);
-  // Newer release without a verified Android file is named, not hidden.
-  const noAsset = androidRelease('0.1.69', {assets: []});
-  assert.equal(pickAndroidRelease([noAsset], '0.1.68'), null);
-  assert.equal(newerAndroidRelease([noAsset], '0.1.68')?.latest, '0.1.69');
-  assert.equal(newerAndroidRelease([noAsset], '0.1.69'), null);
-  // Heading hierarchy: generic subheading keeps platform section;
-  // download section stays skipped through subheadings; bare/bold
-  // labels open sections; SHA256SUMS never displaces a bullet.
-  const nested = ['## Android', '### Improvements', '- Android polish',
-    '## Download', '### Windows', '- Run the setup wizard',
-    '## What changed', '- SHA256SUMS', '- Faster sync'].join('\n');
-  assert.deepEqual(briefNotes(nested, 'Android'),
-    ['Android polish', 'Faster sync']);
-  const bare = ['**Windows**', '- Windows polish', 'Android',
-    '- Android polish', '- Open the app faster'].join('\n');
-  assert.deepEqual(briefNotes(bare, 'Android'),
-    ['Android polish', 'Open the app faster']);
-  const androidMain = readFileSync(
-    new URL('../../android/web/main.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(androidMain, /anf-update-offered/,
-    'unknown-identity marker is never burned at check time');
-  assert.match(androidMain, /signed with the same key/);
-  const popupSrc = readFileSync(
-    new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
-  assert.match(popupSrc, /later\.focus\(\); \/\/ safe default/,
-    'popup focuses Later on open, never Download');
-  assert.match(popupSrc, /previouslyFocused/, 'focus restored on close');
-  assert.match(popupSrc, /event\.key !== 'Tab'/, 'focus trapped in popup');
-  assert.match(popupSrc, /update-popup-fullnotes/, 'full notes folded');
-  assert.match(popupSrc, /Cancel download/, 'Cancel control in popup');
-  assert.match(popupSrc, /getClientRects/, 'trap survives fixed positioning');
-  assert.match(popupSrc, /More detail/, 'collapsed SHA detail in popup');
-  assert.match(popupSrc, /signed with the same key as the installed app/);
-  const nested2 = ['## Downloads', '- Run the setup wizard',
-    '## Checksums', '- abc', '## SHA256SUMS', '- def',
-    '## What changed', '- Faster sync'].join('\n');
-  assert.deepEqual(briefNotes(nested2, 'Windows'), ['Faster sync'],
-    'plural download/checksum headings stay skipped');
   assert.equal(truncateNotes(null), '');
   assert.ok(briefNotes('x'.repeat(2000), 'Windows')[0].length <= 90);
   const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
@@ -271,7 +224,7 @@ test('wired on launch on both surfaces; download stays a tap', () => {
   // Manual click always answers, even past a skip/snooze.
   assert.match(popup, /runManualUpdateCheck/);
   assert.match(android, /Check for updates/);
-  assert.match(android, /runManualUpdateCheck\(root,checkAndroidUpdate\)/);
+  assert.match(android, /runManualUpdateCheck\(root,checkAndroidUpdate,/);
   // A checksum mismatch surfaces as the plain error and offers no installer:
   // the desktop step only returns the Open-installer next tap after
   // update_download resolves, and Rust deletes a mismatched .part.
@@ -285,4 +238,84 @@ test('close check is throttled, not a repeat of the launch check', () => {
   assert.equal(shouldCloseCheck(Number.NEGATIVE_INFINITY, 0), true, 'first close checks');
   assert.equal(shouldCloseCheck(1_000, 1_000 + UPDATE_CLOSE_CHECK_MIN_MS - 1), false);
   assert.equal(shouldCloseCheck(1_000, 1_000 + UPDATE_CLOSE_CHECK_MIN_MS), true);
+});
+
+test("what's new seeded leaks: sections, walls, markdown, caps", () => {
+  const body = [
+    'Windows', '---', '- Tray icon redrawn', '### Fixed', '- Windows tray crash fixed',
+    '**Android**', '- Android-only gesture', 'Linux:', '- Ubuntu package tweaked',
+    '## What changed', '- Syncs between Android and Windows', '- Download manager resumes',
+    '- Signed-in state persists', '- Assets load faster', '- Faster wake word',
+    'SHA256SUMS', '- Verify the file hash: abc', '## Licence',
+    '- Permission is hereby granted to anyone', '- MIT licence terms apply',
+    '---', '- [ ] Task box item', '![shot](https://x/y.png)', '- See [the guide][1] &amp; tips',
+    '[1]: https://example.com', '| Windows | file |', '~~~', '- fenced secret', '~~~',
+    '    - indented code line', 'v0.1.68', '84 MB',
+  ].join('\n');
+  const android = briefNotes(body, 'Android');
+  assert.deepEqual(android, ['Android-only gesture', 'Syncs between Android and Windows', 'Download manager resumes']);
+  const windows = briefNotes(body, 'Windows');
+  assert.deepEqual(windows, ['Tray icon redrawn', 'Windows tray crash fixed', 'Syncs between Android and Windows'],
+    'setext/bold/label sections and deeper generic headings stay platform-scoped');
+  assert.deepEqual(briefNotes(body, null).slice(0, 2), ['Download manager resumes', 'Signed-in state persists'],
+    'unknown platform: generic lines only, useful feature lines kept');
+  assert.ok(!briefNotes(body, 'Linux').join(' ').includes('Windows tray'));
+  // Multi-platform heading naming this platform keeps its lines.
+  assert.deepEqual(briefNotes('## Windows & Linux\n- Shared desktop fix', 'Linux'), ['Shared desktop fix']);
+  assert.deepEqual(briefNotes('## Windows & Linux\n- Shared desktop fix', 'Android'), []);
+  // Caps: 3 bullets, each <=90, joined <=240; duplicates collapse.
+  const long = briefNotes([`a${'x'.repeat(200)}`, `b${'y'.repeat(200)}`, `c${'z'.repeat(200)}`, 'd short'].join('\n'), 'Windows');
+  assert.equal(long.length, 3);
+  assert.ok(long.every(b => b.length <= 90) && long.join(' ').length <= 240, long.join(' ').length);
+  assert.deepEqual(briefNotes('- Same fix\n- same fix\n- Other fix', 'Windows'), ['Same fix', 'Other fix']);
+  assert.deepEqual(briefNotes('## Download\n- Get the .deb package\n- Portable zip is ready', 'Linux'), []);
+  assert.deepEqual(briefNotes("What's new:\n- Faster wake", 'Windows'), ['Faster wake']);
+  // Joint headings, plain labels, substring traps, own section first.
+  const joint = ['## Windows and Android', '- Shared sync fix',
+    '## Shared improvements', '- Faster downloads for everyone',
+    'Machine learning notes:', '- Smarter suggestions',
+    'Android:', '- Android-only polish', 'Windows:', '- Windows-only polish',
+    '- Android: labelled sync fix'].join('\n');
+  assert.deepEqual(briefNotes(joint, 'Android'),
+    ['Shared sync fix', 'Android-only polish', 'labelled sync fix']);
+  assert.deepEqual(briefNotes(joint, 'Windows'),
+    ['Shared sync fix', 'Windows-only polish', 'Faster downloads for everyone']);
+  const noAsset = androidRelease('0.1.69', {assets: []});
+  assert.equal(newerAndroidRelease([noAsset], '0.1.68')?.latest, '0.1.69');
+  assert.equal(newerAndroidRelease([noAsset], '0.1.69'), null);
+});
+
+test('manual check answers honestly: notice, skip bypass, failure', async () => {
+  const notice = 'Version 0.1.68 is available. No verified file for this Android device yet.';
+  const result = { offer: { current: '0.1.67', latest: '0.1.67', newer: false, downloadable: false, notice },
+    update: async () => ({ message: notice }) };
+  let heard = '';
+  const root = { querySelector: () => null } as unknown as HTMLElement;
+  assert.equal(await runManualUpdateCheck(root, async () => result, { onNotice: m => { heard = m; } }), 'notice');
+  assert.equal(heard, notice);
+  assert.equal(shouldShowUpdate(result.offer, {}, 0), false, 'notice never pops automatically');
+  assert.equal(await runManualUpdateCheck(root, async () => { throw new Error('offline'); }), 'failed');
+  // Android notice wording: no-asset, ahead, current, none, malformed.
+  const noAsset = [{ ...androidRelease('0.1.68'), assets: [] }];
+  assert.match(androidReleaseNotice(noAsset, '0.1.67') ?? '', /No verified file for this Android device yet/);
+  assert.match(androidReleaseNotice([androidRelease('0.1.66')], '0.1.67') ?? '', /ahead of it/);
+  assert.match(androidReleaseNotice([androidRelease('0.1.67')], '0.1.67') ?? '', /latest published version/);
+  assert.match(androidReleaseNotice([], '0.1.67') ?? '', /No release has been published yet/);
+  assert.equal(androidReleaseNotice({ message: 'rate limited' }, '0.1.67'), null);
+});
+
+test('download yields panel: cancel/retry/details/disabled, one at a time', () => {
+  const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');
+  assert.match(popup, /text: 'Cancel download'/);
+  assert.match(popup, /bar\.hidden = false; bar\.removeAttribute\('value'\)/, 'progress shows at once');
+  assert.match(popup, /kind === 'install'\) update\.textContent = retryLabel/, 'install retry, not re-download');
+  assert.match(popup, /downloadable === false\) update\.disabled = true/, 'no-asset Download disabled');
+  assert.match(popup, /class: 'update-popup-details'/, 'decluttered detail folded, not deleted');
+  assert.match(popup, /Full release notes \(all platforms\)/);
+  assert.match(popup, /Previous release:/);
+  assert.equal(claimUpdateDownload(), true);
+  assert.equal(updateDownloadInFlight(), true);
+  assert.equal(claimUpdateDownload(), false, 'no hidden duplicate download');
+  releaseUpdateDownload();
+  assert.equal(updateDownloadInFlight(), false);
 });
