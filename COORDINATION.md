@@ -14,6 +14,22 @@ between the dot, Codex, Grok, and Kevo — this file and PRs are the handoff.
 
 ## Queued
 
+### Spoken acronym expansion
+- Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
+- Outcome: Voice "what does NASA stand for" replies with the expansion.
+- Pass/fail: Known acronym returns expansion; unknown refused. Local only.
+
+### Spoken random hex color
+- Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
+- Outcome: Voice "give me a random color" replies with a hex code.
+- Pass/fail: Request returns a #RRGGBB format. Local only.
+
+### Spoken UTC time
+- Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
+- Outcome: Voice "what time is it in UTC" replies with the UTC time.
+- Pass/fail: Matching phrase returns time in HH:MM UTC. Local only.
+
+
 ### Spoken current timezone name
 - Status: Done on integration/grok-kevo (Grok (Builder), Dec 31). UNVERIFIED on a real desktop.
 

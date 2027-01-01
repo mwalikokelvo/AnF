@@ -21,6 +21,9 @@ import { isLeapYearRequest, spokenLeapYear } from "./kevo-leap-year";
 import { isTimezoneNameRequest, spokenTimezoneName } from "./kevo-timezone-name";
 import { isWordCountRequest, spokenWordCount } from "./kevo-word-count";
 import { isRomanRequest, spokenRoman } from "./kevo-roman";
+import { parseAcronymRequest, spokenAcronym } from "./kevo-acronym";
+import { isHexColorRequest, spokenHexColor } from "./kevo-hex-color";
+import { isUtcTimeRequest, spokenUtcTime } from "./kevo-utc-time";
 
 import { diceOverLimitRequest, isFactRequest, parseDiceRequest, parseSpokenCount, randomFact, rollDice, SPOKEN_COUNT } from './kevo-fun';
 import { isQuoteRequest, quoteOfTheDay } from './kevo-quote';
@@ -1296,7 +1299,7 @@ export class JarvisVoiceAgent {
     }
     // Explicit local lunar phase estimate, before weather or model fallback.
     const moonPhase = answerMoonPhase(lower, () => this.now());
-    if (moonPhase) return { handled: true, actionName: 'moon_phase', ...moonPhase };
+    if (moonPhase) return { handled: true, actionName: 'tell_moon_phase', ...moonPhase };
 
     // Sunrise and sunset (Open-Meteo daily, no key): "when does the sun set today", "what time is sunrise".
     // Before the clock below: its "what time" match would otherwise answer "what time is sunset" with the time here.
@@ -1377,6 +1380,20 @@ if (isDayOfYearRequest(lower)) {
     if (isQuarterRequest(lower)) {
       return done("quarter", spokenQuarter());
     }
+
+    if (isUtcTimeRequest(lower)) {
+      return done("utc_time", spokenUtcTime());
+    }
+
+    if (isHexColorRequest(lower)) {
+      return done("hex_color", spokenHexColor());
+    }
+
+    const acronym = parseAcronymRequest(lower);
+    if (acronym) {
+      return done("acronym", spokenAcronym(acronym));
+    }
+
     const roman = isRomanRequest(lower);
     if (roman) {
       return done("roman", spokenRoman(roman));
