@@ -16,6 +16,7 @@ import {
   type BackupFileEntry,
   type BackupManifest,
 } from './cloud-backup';
+import { createReactiveCompanion } from './reactive-companion';
 
 const PREFS_KEY = 'anf-cloud-backup-prefs';
 
@@ -177,14 +178,17 @@ export function createCloudBackupPanel(adapter: CloudBackupPanelAdapter = {}): {
   const button = (text: string, fn: () => void) =>
     h('button', { type: 'button', text, onclick: fn });
 
+  const companion = createReactiveCompanion();
   const validateBtn = button('Validate target', () => {
     const cfg = readConfig();
     const result = validateS3Config(cfg);
     persistNonSecrets();
     if (result.valid) {
+      companion.setMood('success');
       status.textContent = `Target looks valid: ${cfg.bucket} @ ${cfg.endpoint}`;
       adapter.notify?.(status.textContent);
     } else {
+      companion.setMood('error');
       status.textContent = 'Fix: ' + result.errors.join(' · ');
     }
   });
@@ -265,6 +269,7 @@ export function createCloudBackupPanel(adapter: CloudBackupPanelAdapter = {}): {
     'div',
     { class: 'cloud-backup-panel' },
     h('h3', { text: 'Cloud Backup (S3 / Spaces)' }),
+    companion.root,
     h('p', {
       class: 'hint',
       text: 'Offline-first vault can sync to DigitalOcean Spaces or any S3-compatible bucket via rclone / s3cmd. AnF never uploads without your export step.',
@@ -284,5 +289,6 @@ export function createCloudBackupPanel(adapter: CloudBackupPanelAdapter = {}): {
     diffBox
   );
 
+  companion.watch(root);
   return { root };
 }

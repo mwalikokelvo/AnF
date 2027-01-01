@@ -1,0 +1,33 @@
+/* Reactive onboarding companion — original AnF sprout, local SVG/CSS only. */
+.anf-companion{display:flex;align-items:center;gap:12px;margin:4px 0 10px}
+.anf-companion-face{width:72px;height:72px;flex:0 0 auto;--ac-gx:0px;--ac-gy:0px}
+.anf-companion-face svg{width:100%;height:100%;overflow:visible}
+.anf-companion-caption{margin:0;font-size:.92em;opacity:.85}
+.ac-body{fill:#14532d}
+.ac-belly{fill:#fef3c7}
+.ac-leaf{fill:#d4a017}
+.ac-stem{stroke:#14532d;stroke-width:3;stroke-linecap:round}
+.ac-eye{fill:#fff}
+.ac-pupil{fill:#1c1917;transform:translate(var(--ac-gx),var(--ac-gy));transition:transform .12s ease-out}
+.ac-mouth{stroke:#1c1917;stroke-width:2.6;stroke-linecap:round}
+.ac-cheek{fill:#f59e0b;opacity:.45}
+.ac-paw{fill:#166534;transition:transform .25s ease}
+.anf-companion-face{animation:ac-bob 3.2s ease-in-out infinite;transform-origin:50% 85%}
+@keyframes ac-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+.anf-companion[data-mood="typing"] .anf-companion-face{animation:none;transform:rotate(-4deg) translateY(2px)}
+.anf-companion[data-mood="attentive"] .anf-companion-face{animation:none;transform:rotate(2deg)}
+.anf-companion[data-look-away="true"] .anf-companion-face{animation:none;transform:rotate(7deg) translateX(4px)}
+.anf-companion[data-look-away="true"] .ac-pupil{transform:translate(3px,-2px)}
+.anf-companion[data-look-away="true"] .ac-paw-left{transform:translate(6px,-26px)}
+.anf-companion[data-look-away="true"] .ac-paw-right{transform:translate(-6px,-26px)}
+.anf-companion[data-mood="success"] .anf-companion-face{animation:ac-hop .55s ease-in-out 2}
+@keyframes ac-hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-9px) rotate(-3deg)}}
+.anf-companion[data-mood="error"] .anf-companion-face{animation:none;transform:rotate(-6deg) translateY(3px)}
+.anf-companion[data-mood="error"] .ac-mouth{transform:translateY(3px) scaleY(-.6);transform-origin:48px 68px}
+.anf-companion.is-still .anf-companion-face,
+.anf-companion[data-mood="still"] .anf-companion-face{animation:none}
+@media (prefers-reduced-motion:reduce){
+  .anf-companion-face{animation:none!important;transition:none!important}
+  .ac-pupil,.ac-paw{transition:none!important}
+}
+@media (max-width:680px){.anf-companion-face{width:56px;height:56px}}
