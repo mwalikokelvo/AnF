@@ -81,7 +81,7 @@ try {
     await page.keyboard.press('Space');
     assert.match(await panel.getByRole('status').innerText(), /1 of 2 steps marked by you/);
     await checks.nth(1).check();
-    assert.match(await panel.getByRole('status').innerText(), /2 of 2 steps marked by you. Kevo ran nothing/);
+    assert.match(await panel.getByRole('status').innerText(), /2 of 2 steps marked by you. AnF ran nothing/);
     for (const button of await panel.getByRole('button').all()) if (await button.isVisible()) assert.ok((await button.boundingBox()).height >= 44);
     assert.equal(await panel.evaluate(el=>el.scrollWidth <= el.clientWidth),true);
     if (out) await panel.screenshot({path:path.join(out,`morning-${width}-${colorScheme}.png`)});

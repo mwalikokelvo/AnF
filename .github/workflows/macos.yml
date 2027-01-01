@@ -93,10 +93,10 @@ jobs:
 
       # tauri.macos.conf.json carries the app+dmg targets, the .icns icon,
       # minimumSystemVersion 11.0 and ad-hoc signingIdentity "-".
-      # kevo-ears matches the Windows/Linux pack feature set.
+      # anf-ears matches the Windows/Linux pack feature set.
       - name: Build the app (unsigned, ad-hoc)
         timeout-minutes: 60
-        run: npx tauri build --features kevo-ears
+        run: npx tauri build --features anf-ears
 
       - name: Package, checksum and verify what was produced
         run: |

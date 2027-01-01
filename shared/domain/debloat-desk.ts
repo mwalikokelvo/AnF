@@ -650,3 +650,74 @@ export function selectionToRegFile(steps: ApplyStep[]): string {
   }
   return lines.join('\r\n');
 }
+
+// ------------------------------------------------- external debloat tools
+
+/** A third-party debloater the user may run themselves. AnF never
+ *  downloads, launches, or preselects anything in it: the entry is a
+ *  reviewed pointer plus the safety checklist that must be shown
+ *  before the link, so the honest warnings travel with the name. */
+export interface ExternalDebloatTool {
+  id: string;
+  name: string;
+  /** Official source only (the project's own repository). */
+  url: string;
+  licence: string;
+  portable: boolean;
+  /** Must stay false: apps are ticked by the user, never for them. */
+  preselectsApps: false;
+  checked: string;
+  warnings: string[];
+}
+
+export const EXTERNAL_DEBLOAT_TOOLS: ExternalDebloatTool[] = [
+  {
+    id: 'bloatynosy-origin',
+    name: 'Bloatynosy Origin',
+    url: 'https://github.com/builtbybel/Bloatynosy',
+    licence: 'MIT',
+    portable: true,
+    preselectsApps: false,
+    checked: '2026-12-31',
+    warnings: [
+      'Portable MIT tool: download only from its official GitHub releases; it runs without installing.',
+      'It never preselects apps for removal; settings it preselects still need your review one by one.',
+      'Create a system restore point first, before applying anything.',
+      'Uninstalling an app has no undo inside the tool; reinstalling is the only way back.',
+      'Removal is not permanent against Windows updates, which may reinstall bundled apps.',
+    ],
+  },
+];
+
+/** Ordered checklist shown before the official link. */
+export function externalToolChecklist(tool: ExternalDebloatTool): string[] {
+  return [
+    `Get ${tool.name} (${tool.licence}${tool.portable ? ', portable' : ''}) only from ${tool.url}`,
+    ...tool.warnings,
+  ];
+}
+
+/** Problems that would make an external-tool entry unsafe to ship. */
+export function validateExternalDebloatTools(
+  tools: ExternalDebloatTool[] = EXTERNAL_DEBLOAT_TOOLS,
+): string[] {
+  const problems: string[] = [];
+  const ids = new Set<string>();
+  for (const t of tools) {
+    if (ids.has(t.id)) problems.push(`duplicate id ${t.id}`);
+    ids.add(t.id);
+    if (!t.url.startsWith('https://github.com/'))
+      problems.push(`${t.id}: official GitHub source only`);
+    if (t.preselectsApps !== false)
+      problems.push(`${t.id}: must never preselect apps`);
+    if (!t.licence.trim()) problems.push(`${t.id}: licence missing`);
+    const text = t.warnings.join(' ');
+    if (!/restore point first/i.test(text))
+      problems.push(`${t.id}: restore-point-first warning missing`);
+    if (!/no undo/i.test(text))
+      problems.push(`${t.id}: uninstall-no-undo warning missing`);
+    if (!/not permanent/i.test(text))
+      problems.push(`${t.id}: not-permanent-vs-updates warning missing`);
+  }
+  return problems;
+}

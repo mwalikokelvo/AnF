@@ -1,5 +1,5 @@
 /**
- * Kevo system status connector — real measurements or nothing.
+ * AnF system status connector — real measurements or nothing.
  *
  * What this replaced (Dec 17, 2026): network throughput from a random
  * number generator ("synthetic data that moves realistically"), processor
@@ -76,7 +76,7 @@ export const VERY_TIGHT_MEMORY_BYTES = 1024 ** 3;
 /**
  * One plain verdict when the machine is under pressure, otherwise undefined.
  * Propose-only by construction: it suggests the user close something and
- * says Kevo will not. Nothing here kills, closes or downsizes anything —
+ * says AnF will not. Nothing here kills, closes or downsizes anything —
  * the apps open on a small laptop are usually open on purpose, and a
  * companion that closes them to make room for itself has the job backwards.
  */

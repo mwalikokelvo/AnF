@@ -103,8 +103,8 @@ test('panel P1: finish weekly-save failure retains session, never claims folded'
   try {
     const { panel } = await panelWithLine(storage);
     panel.find((e) => e.tag === 'button' && e.textContent === 'Finish session')!.click();
-    assert.match(panel.textContent, /Finish NOT saved/);
-    assert.match(panel.textContent, /NOT folded/);
+    assert.match(panel.textContent, /Finish NOT confirmed/);
+    assert.match(panel.textContent, /Folding is NOT confirmed/);
     assert.doesNotMatch(panel.textContent, /finished and folded/);
     assert.match(panel.textContent, /synthetic line to keep/, 'session retained for retry');
     assert.match(storage.get(SESSION_KEY) ?? '', /synthetic line to keep/);
@@ -183,10 +183,11 @@ test('panel P2: listening elapsed persists on visibility hide and pagehide', asy
   const realNow = Date.now;
   let fakeNow = realNow();
   Date.now = () => fakeNow;
+  let panel: FakeEl | undefined;
   try {
     const { createSessionReceiptPanel } =
       await import('../src/workspace/session-receipt-panel.js');
-    const panel = createSessionReceiptPanel() as unknown as FakeEl;
+    panel = createSessionReceiptPanel() as unknown as FakeEl;
     panel.find((e) => e.tag === 'button' &&
       e.textContent === 'Start listening meter')!.click();
     fakeNow += 65_000;
@@ -199,5 +200,8 @@ test('panel P2: listening elapsed persists on visibility hide and pagehide', asy
     g.fireGlobal('pagehide');
     assert.equal(JSON.parse(storage.get(SESSION_KEY) ?? '{}').listeningSec, 95,
       'pagehide flush adds only the new elapsed, no double count');
-  } finally { Date.now = realNow; teardown(); }
+  } finally {
+    panel?.find((e) => e.tag === 'button' && e.textContent === 'Stop listening meter')?.click();
+    Date.now = realNow; teardown();
+  }
 });

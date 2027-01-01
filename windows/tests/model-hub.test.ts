@@ -189,3 +189,21 @@ test('pickBestQuant with SSD offload does not throw on non-engram models', () =>
   assert.equal(pickBestQuant(fourB, { ramGb: 8 }, { ssdOffloadEngram: true })!.status, 'fits');
   assert.equal(pickBestQuant(qwen4, { ramGb: 8 }, { ssdOffloadEngram: true }), null);
 });
+
+test('Nemotron Cascade-3 catalogued honestly; NOCA is an agent, not a model', () => {
+  const nemotron = hubModel('nemotron-cascade-3-30b-a3b');
+  assert.ok(nemotron, 'Nemotron-Labs Cascade-3 30B-A3B in the catalog');
+  assert.equal(nemotron.license, 'OpenMDW-1.1');
+  // Beats-a-closed-model claims stay labelled unverified, and even the
+  // smallest community quant is blocked on an 8.3 GB laptop.
+  assert.match(nemotron.note, /"beats" claims.*unverified/);
+  assert.ok(nemotron.quants.every((q) => q.mainGb > 8.3));
+  assert.equal(pickBestQuant(nemotron, laptop), null);
+  assert.equal(planDownload(nemotron, nemotron.quants[0].id, laptop,
+    { userConfirmed: true }).ok, false);
+  // NOCA (computer-use agent) has no model weights to size, so it must
+  // not be dressed up as a downloadable HubModel; it lives on the
+  // Free Shelf as an UNVERIFIED-needs pointer instead.
+  assert.equal(hubModel('nvidia-noca'), undefined);
+  assert.ok(!MODEL_CATALOG.some((m) => /noca/i.test(m.id + m.label)));
+});

@@ -148,3 +148,9 @@ export function redactSecrets(text: string, entropyThreshold = 4.6): string {
 
   return redacted;
 }
+
+// Best-effort known credential shapes from pile triage. Not a safety guarantee.
+const SECRET = /(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|glpat-[A-Za-z0-9_-]{10,}|xox[baprs]-[A-Za-z0-9_-]{10,}|Bearer\s+[A-Za-z0-9._-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+)/i;
+export function looksLikeCredential(text: string): boolean {
+  return SECRET.test(text) || scanTextForSecrets(text, Infinity).length > 0;
+}

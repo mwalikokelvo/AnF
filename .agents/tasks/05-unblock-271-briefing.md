@@ -1,8 +1,8 @@
-# 05: Bring your #271 (Kevo 7.1 briefing data) up to date and green
+# 05: Bring your #271 (AnF 7.1 briefing data) up to date and green
 
-**Goal**: #271 conflicts with `main` and fails `build`. Make it mergeable. It still merges only after the owner says yes to Phase 7 (`docs/KEVO-PLAN.md`), so don't add anything new.
+**Goal**: #271 conflicts with `main` and fails `build`. Make it mergeable. It still merges only after the owner says yes to Phase 7 (`docs/ANF-PLAN.md`), so don't add anything new.
 
-**Branch**: your existing `agy/kevo-7.1-briefing-unverified-data`. Merge, don't rebase.
+**Branch**: your existing `agy/anf-7.1-briefing-unverified-data`. Merge, don't rebase.
 
 **Steps**:
 1. `git merge origin/main`, resolve conflicts keeping `main`'s code.

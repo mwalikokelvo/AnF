@@ -13,17 +13,21 @@ the workflow, is the fix that keeps that from recurring silently.
 ## The rules, every app
 
 1. **Checking is automatic, acting is not** (user, Dec 22, 2026, replacing
-   the earlier tap-only check): the app checks GitHub's public API on launch
-   and every 6 hours and pops the update screen up by itself — version, date,
+   the earlier tap-only check): the app checks GitHub's public API on launch,
+   on close (window hidden to the tray, app backgrounded) and every 6 hours
+   and pops the update screen up by itself — version, date,
    release notes as plain truncated text, and the download size — with
-   **Update now / Later (snooze 24 hours) / Skip this version** (a newer
+   **Download now / Remind me later (snooze 24 hours) / Skip version** (a newer
    version still pops). A failed check — offline, rate-limited, malformed —
    is silent and never blocks use. No silent download, no auto-install, no
    new permissions, no telemetry, no account. CI releases still run only on
    the user's tap. Note the endpoint: AnF publishes prereleases, which
    GitHub's `/releases/latest` excludes, so the check reads the releases
    list and applies the tag rules below; `/latest` would never fire.
-2. **Download and open stay separate taps**: Update now downloads **inside
+   A manual **Check for updates** click in Settings always
+   answers (newer release, latest already, or could not check), even for a
+   version the automatic popup was told to skip or remind about later.
+2. **Download and open stay separate taps**: Download now downloads **inside
    AnF** (user, Dec 28, 2026: one click, download starts in-app, never a
    browser/Hugging Face reroute) — the button carries the size, a real
    progress bar shows measured bytes, Pause keeps the partial and Resume
@@ -32,7 +36,7 @@ the workflow, is the fix that keeps that from recurring silently.
    installer is its own tap after verification. The app never runs what it
    downloaded.
 3. **Tag is `vX.Y.Z`, or a preview of it** — three numeric parts, no prefix,
-   no leading zeros. Drafts are never offered. Prefixed tags (`kevo-test-v*`
+   no leading zeros. Drafts are never offered. Prefixed tags (`anf-test-v*`
    and any legacy shape) and non-preview suffixes (`-beta`) are never
    offered, whatever their numbers say. A preview prerelease carries a
    suffix with a `preview` identifier (`v0.1.67-christmas-preview.2`,
@@ -116,7 +120,7 @@ installer, Android installer) and stays the user's tap there.
   - Anything else: download page only. The `.deb`, `.rpm` and portable zip
     stay page choices.
   - Android: the same popup, picking exactly `AnF-Android-{version}.apk`
-    (never `-debug`/`-unsigned`) with a digest present. Update now downloads
+    (never `-debug`/`-unsigned`) with a digest present. Download now downloads
     that exact file **inside AnF** (progress, Pause/Resume, free-space
     check), verifies its SHA-256 against the release digest, and only then
     offers "Install update (Android installer)" — Android's own installer,
@@ -151,7 +155,7 @@ installer, Android installer) and stays the user's tap there.
   verified-model-download pattern, with the install-over warning in-app).
 - AnFSpanish native updates (a ~342 MB APK argues for content packs first).
 - Pinned Android certificate fingerprints in CI (small separate PR, all repos).
-- KevoRoom: no releases, the PWA already picks up fixes on reload.
+- AnFRoom: no releases, the PWA already picks up fixes on reload.
 
 UNVERIFIED until real devices say so: a real Windows install over the existing
 app (tray quit, SmartScreen, data kept), the Linux AppImage path, Downloads

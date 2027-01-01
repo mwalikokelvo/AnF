@@ -6,6 +6,8 @@ import {
   filterRows, initialSelection, mergePluginEntries, parseProfile,
   planSteps, profileFromState, reportToText, scanRows,
   selectionToRegFile, toggleSelection, verdictFor,
+  EXTERNAL_DEBLOAT_TOOLS, externalToolChecklist,
+  validateExternalDebloatTools,
 } from '../../shared/domain/debloat-desk';
 
 const noIgnore = new Set<string>();
@@ -226,4 +228,28 @@ test('hostile review: unknown rows untickable, undo receipt, plugin cannot injec
   assert.equal(merged.entries.find((e) => e.id === 'custom-x')!.defaultSelected, false);
   // .reg export refuses a non-DWORD instead of writing garbage.
   assert.throws(() => selectionToRegFile([{...step, write: -1}]));
+});
+
+test('Bloatynosy Origin: MIT portable pointer, warnings travel with it', () => {
+  assert.deepEqual(validateExternalDebloatTools(), []);
+  const tool = EXTERNAL_DEBLOAT_TOOLS.find((t) => t.id === 'bloatynosy-origin');
+  assert.ok(tool);
+  assert.equal(tool.licence, 'MIT');
+  assert.equal(tool.portable, true);
+  assert.equal(tool.preselectsApps, false);
+  assert.equal(tool.url, 'https://github.com/builtbybel/Bloatynosy');
+  const steps = externalToolChecklist(tool).join('\n');
+  assert.match(steps, /never preselects apps/);
+  assert.match(steps, /restore point first/);
+  assert.match(steps, /no undo/);
+  assert.match(steps, /not permanent against Windows updates/);
+  // It is a pointer, not a catalogue entry: no registry row, so the
+  // native allowlist can never be asked to run it.
+  assert.ok(!DEBLOAT_CATALOGUE.some((e) => e.id === tool.id));
+  // Poison: preselecting apps or dropping warnings fails validation.
+  const poison = [{...tool, preselectsApps: true as never}];
+  assert.ok(validateExternalDebloatTools(poison)
+    .some((p) => p.includes('never preselect')));
+  assert.ok(validateExternalDebloatTools([{...tool, warnings: []}])
+    .some((p) => p.includes('restore-point')));
 });

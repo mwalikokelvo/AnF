@@ -2,7 +2,7 @@
 // Free, decentralized music with an official REST API. No user accounts, credentials, or DRM required.
 
 import { PaceGate } from './pace-gate';
-import { onlineGet, type LookupFetch } from './jarvis/voice/kevo-online';
+import { onlineGet, type LookupFetch } from './jarvis/voice/anf-online';
 
 export interface AudiusTrack {
   id: string;
@@ -92,8 +92,8 @@ export async function trendingAudius(limit = 20, fetcher: typeof fetch = fetch):
   throw lastError || new Error('All Audius discovery nodes failed or are cooling down');
 }
 
-// ---- Kevo voice search (moved from jarvis/voice/audius-search.ts, Dec 13 consolidation) ----
-// Same public Audius API endpoint, timeout and result shape Kevo's voice search always used,
+// ---- AnF voice search (moved from jarvis/voice/audius-search.ts, Dec 13 consolidation) ----
+// Same public Audius API endpoint, timeout and result shape AnF's voice search always used,
 // so spoken replies and returned data are unchanged.
 
 export interface AudiusVoiceTrack {

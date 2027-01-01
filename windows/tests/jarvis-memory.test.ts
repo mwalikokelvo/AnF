@@ -19,12 +19,12 @@ import {
   formatExperiencesForPrompt,
   syncJarvisHistoryFromNative,
   type JarvisTurn,
-  type KevoFact,
-  type KevoExperience,
+  type AnFFact,
+  type AnFExperience,
 } from '../src/workspace/jarvis/voice/jarvis-memory.js';
 import { Bridge } from '../src/core/bridge.js';
 
-describe('Kevo conversational memory', () => {
+describe('AnF conversational memory', () => {
   beforeEach(() => {
     clearJarvisHistory();
   });
@@ -36,10 +36,10 @@ describe('Kevo conversational memory', () => {
     assert.equal(hist.length, 2);
     const prompt = formatJarvisHistoryForPrompt();
     assert.match(prompt, /User: What time is rehearsal\?/);
-    assert.match(prompt, /Kevo: I do not have your calendar/);
+    assert.match(prompt, /AnF: I do not have your calendar/);
   });
 
-  it('drops a saved history where Kevo answered itself in a loop, and keeps ordinary repeats', () => {
+  it('drops a saved history where AnF answered itself in a loop, and keeps ordinary repeats', () => {
     const turn = (role: 'user' | 'assistant', text: string) => ({ role, text, at: 0 });
     const long = 'I see that you are having trouble with the offline runtime. Could you check the system requirements again?';
     assert.deepEqual(healHistory([turn('user', 'hi'), turn('assistant', long), turn('user', long), turn('assistant', long)]), []);
@@ -96,7 +96,7 @@ describe('Kevo conversational memory', () => {
   });
 
   it('formats remembered facts cleanly for prompt injection', () => {
-    const facts: KevoFact[] = [
+    const facts: AnFFact[] = [
       { id: '1', fact: 'Likes jazz', category: 'music', created_at: 1, updated_at: 1 },
       { id: '2', fact: 'Uses Windows 11', category: 'device', created_at: 2, updated_at: 2 },
     ];
@@ -108,13 +108,13 @@ describe('Kevo conversational memory', () => {
 
   it('syncs history from native Bridge when available', async () => {
     clearJarvisHistory();
-    const orig = Bridge.kevoMemoryLoadHistory;
+    const orig = Bridge.anfMemoryLoadHistory;
     const origWindow = (globalThis as any).window;
     try {
       (globalThis as any).window = {
         __TAURI__: { core: { invoke: async () => {} } },
       };
-      Bridge.kevoMemoryLoadHistory = async (limit?: number) => [
+      Bridge.anfMemoryLoadHistory = async (limit?: number) => [
         { id: 't1', role: 'user', text: 'Restored turn', at: 12345 },
         { id: 't2', role: 'assistant', text: 'Restored reply', at: 12346 },
       ];
@@ -124,7 +124,7 @@ describe('Kevo conversational memory', () => {
       assert.strictEqual(history[0].text, 'Restored turn');
       assert.strictEqual(history[1].text, 'Restored reply');
     } finally {
-      Bridge.kevoMemoryLoadHistory = orig;
+      Bridge.anfMemoryLoadHistory = orig;
       (globalThis as any).window = origWindow;
     }
   });
@@ -154,21 +154,21 @@ describe('Kevo conversational memory', () => {
   });
 
   it('gracefully recovers from corrupted or failing native memory bridge responses', async () => {
-    const origList = Bridge.kevoMemoryListFacts;
+    const origList = Bridge.anfMemoryListFacts;
     const origWindow = (globalThis as any).window;
     try {
       (globalThis as any).window = {
         __TAURI__: { core: { invoke: async () => {} } },
       };
       // Bridge throws or returns corrupted non-array data
-      Bridge.kevoMemoryListFacts = async () => {
+      Bridge.anfMemoryListFacts = async () => {
         throw new Error('Corrupted memory file');
       };
       // Should not throw, should fall back to local store
       const facts = await listFacts();
       assert.ok(Array.isArray(facts));
     } finally {
-      Bridge.kevoMemoryListFacts = origList;
+      Bridge.anfMemoryListFacts = origList;
       (globalThis as any).window = origWindow;
     }
   });
@@ -205,7 +205,7 @@ describe('Kevo conversational memory', () => {
   });
 });
 
-describe('Kevo active conversation memory', () => {
+describe('AnF active conversation memory', () => {
   const now = 5_000_000;
   const pair = (at: number, text = 'synthetic'): JarvisTurn[] => [
     { role: 'user', text: text + ' question', at },
@@ -232,18 +232,18 @@ describe('Kevo active conversation memory', () => {
     sameSession[3].text = answer;
     assert.deepEqual(healHistory(sameSession), []);
     const originalWindow = (globalThis as any).window;
-    const originalLoad = Bridge.kevoMemoryLoadHistory;
+    const originalLoad = Bridge.anfMemoryLoadHistory;
     try {
       (globalThis as any).window = { __TAURI__: { core: { invoke: async () => {} } } };
-      Bridge.kevoMemoryLoadHistory = async () => separated.map((t, i) => ({ ...t, id: String(i) }));
+      Bridge.anfMemoryLoadHistory = async () => separated.map((t, i) => ({ ...t, id: String(i) }));
       await syncJarvisHistoryFromNative();
       assert.deepEqual(getJarvisHistory(), separated);
       assert.deepEqual(selectJarvisSession(getJarvisHistory(), now), second);
-      Bridge.kevoMemoryLoadHistory = async () => sameSession.map((t, i) => ({ ...t, id: String(i) }));
+      Bridge.anfMemoryLoadHistory = async () => sameSession.map((t, i) => ({ ...t, id: String(i) }));
       await syncJarvisHistoryFromNative();
       assert.deepEqual(getJarvisHistory(), []);
     } finally {
-      Bridge.kevoMemoryLoadHistory = originalLoad;
+      Bridge.anfMemoryLoadHistory = originalLoad;
       (globalThis as any).window = originalWindow;
       clearJarvisHistory();
     }

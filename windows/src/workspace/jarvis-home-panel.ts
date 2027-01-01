@@ -8,7 +8,7 @@ import {
 // JARVIS home panel: local-only device registry, scenes with honest
 // verdicts, ambient status, personality + continuity greeting.
 // Wake word, hold-to-talk, routines and memory already live in the
-// Kevo desk; this panel fills the home/ambient/personality gaps.
+// AnF desk; this panel fills the home/ambient/personality gaps.
 // A scene step with a local control URL is really attempted and
 // receipted; without one it is a manual step and nothing is sent.
 export function createJarvisHomePanel() {
@@ -126,8 +126,8 @@ export function createJarvisHomePanel() {
   });
 
   // Personality.
-  const addressForm = h('input', {type: 'text', placeholder: 'How Kevo addresses you (optional)',
-    'aria-label': 'How Kevo addresses you'});
+  const addressForm = h('input', {type: 'text', placeholder: 'How AnF addresses you (optional)',
+    'aria-label': 'How AnF addresses you'});
   addressForm.value = state.personality.addressForm;
   const verbosity = h('select', {'aria-label': 'Reply length'},
     h('option', {value: 'brief', text: 'Brief'}),
@@ -160,7 +160,7 @@ export function createJarvisHomePanel() {
   state.lastSeenAt = Date.now();
   persist();
   return h('details', {class: 'panel jarvis-home-panel'},
-    h('summary', {text: 'Kevo home — devices, scenes, ambient'}),
+    h('summary', {text: 'AnF home — devices, scenes, ambient'}),
     h('p', {class: 'hint', text: 'Home control stays on your local network. ' +
       'Voice never unlocks. A step without a local control URL is manual — AnF sends nothing.'}),
     greeting, ambient, status, deviceList,

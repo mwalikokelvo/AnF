@@ -13,17 +13,17 @@ const read = (p: string) => readFileSync(path.join(repo, p), 'utf8');
 const SURFACES = [
   'windows/src/always-forever-sans.css', 'windows/src/style.css',
   'windows/src/settings/settings.css', 'windows/src/companion/companion.css',
-  'windows/src/kevo-float/kevo-float.css', 'windows/src/workspace/workspace.css',
+  'windows/src/anf-float/anf-float.css', 'windows/src/workspace/workspace.css',
   'windows/src/workspace/anf-design.css', 'windows/src/workspace/music-hub.css',
   'windows/src/workspace/audio/music-hub.css', 'android/web/style.css',
   'android/web/index.html', 'docs/site.css',
   'windows/index.html', 'windows/workspace.html', 'windows/settings.html',
-  'windows/companion.html', 'windows/kevo-float.html',
+  'windows/companion.html', 'windows/anf-float.html',
 ];
 const ENTRIES = [
   'windows/src/main.ts', 'windows/src/workspace/main.ts',
   'windows/src/companion/main.ts', 'windows/src/settings/main.ts',
-  'windows/src/kevo-float/main.ts', 'android/web/main.ts',
+  'windows/src/anf-float/main.ts', 'android/web/main.ts',
 ];
 const FACES = ['Regular', 'Bold', 'Display'];
 
@@ -52,7 +52,7 @@ describe('Always Forever Sans house type', () => {
     for (const p of ENTRIES) assert.match(read(p), /always-forever-sans\.css/, p);
   });
   it('android bundler emits the woff2 faces (esbuild needs a loader)', () => {
-    assert.match(read('scripts/build-android.mjs'), /loader:\s*\{ '\.woff2': 'file' \}/);
+    assert.match(read('scripts/build-android.mjs'), /loader:\s*\{[^}]*'\.woff2': 'file'[^}]*\}/);
     assert.match(read('android/java/com/coucou/workspace/MainActivity.java'), /font\/woff2/);
   });
   it('no external font request on any surface', () => {
