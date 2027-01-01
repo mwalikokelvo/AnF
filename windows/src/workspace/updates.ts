@@ -37,7 +37,7 @@ export function updatesPanel(){
  const status=h('p',{role:'status',class:'hint',text:'AnF checks GitHub on launch, on close and every 6 hours and pops up when a newer release exists. Nothing is downloaded, run or installed without your tap; you can also check now.'});
  const guidance=h('p',{class:'hint',hidden:true});
  const publisher=h('details',{hidden:true},h('summary',{text:'Why your system may warn'}),h('p',{class:'hint'}));
- const previousNote=h('p',{class:'hint',text:'Your previous installer stays in Downloads; nothing here deletes it.'});
+ const previousNote=h('p',{class:'hint',text:'If you downloaded the previous installer, it stays in Downloads; nothing here deletes it.'});
  const check=h('button',{type:'button','data-keep-enabled':true,class:'primary',text:'Check for updates'}) as HTMLButtonElement;
  const download=h('button',{type:'button','data-keep-enabled':true,hidden:true}) as HTMLButtonElement;
  const openInstaller=h('button',{type:'button','data-keep-enabled':true,class:'primary',text:'Open installer',hidden:true}) as HTMLButtonElement;
@@ -95,6 +95,7 @@ export function startDesktopUpdatePopup(root:HTMLElement):()=>void{
     platform:info.platform,
     sizeLabel:asset?formatSize(asset.size):null,
     downloadable:!!asset,
+    note:asset?undefined:`No verified file for this ${info.platform} machine yet. Nothing was downloaded — check again later.`,
     actionLabel:asset?'Download now':'Not ready for this machine yet',
     progressLabel:asset
      ?`Downloading inside AnF (${formatSize(asset.size)})… Pause keeps what arrived; Resume continues it.`

@@ -35,6 +35,8 @@ export type UpdateOffer = {
   /** False when no verified file exists for this machine yet:
    *  the popup then offers only Later/Skip, no fake primary. */
   downloadable?: boolean;
+  /** Shown in the popup when no download is offered yet. */
+  note?: string;
   progressLabel?: string;
 };
 export type UpdateStep = {
@@ -132,46 +134,72 @@ const PLATFORMS = ['android', 'windows', 'linux', 'macos', 'mac', 'ios'];
 const normPlatform = (p: string): string => p === 'mac' ? 'macos' : p;
 const platformsIn = (text: string): Set<string> => new Set(PLATFORMS
   .filter(p => new RegExp(`\\b${p}\\b`).test(text)).map(normPlatform));
-const NOTE_NOISE = /\bsha-?256\b|\bchecksum\b|do not uninstall|smartscreen|full changelog|\.(apk|exe|dmg|appimage|tar\.gz|zip|msi)\b|^(download|install|uninstall|verify|extract|run|open)\b[^.]*\b(file|installer|app|update|folder|image)\b/i;
+const NOTE_NOISE = /\bsha-?256(sums)?\b|\bchecksums?\b|do not uninstall|smartscreen|full changelog|\.(apk|exe|dmg|appimage|tar\.gz|zip|msi)\b|^(download|install|uninstall|verify|extract)\b[^.]*\b(file|installer|app|update|folder|image)\b|^(run|open)\b[^.]*\b(installer|file)\b|^[0-9a-f]{64}$/i;
+const SKIP_HEAD = /\b(download|install|checksum|sha|verify|assets)\b/;
 
 export function briefNotes(notes: string | null | undefined, platform?: string | null): string[] {
   const raw = notes;
   if (typeof raw !== 'string') return [];
   const own = normPlatform((platform || '').toLowerCase());
   const ownNotes: string[] = [], genericNotes: string[] = [];
-  let section: Set<string> | 'skip' | null = null;
+  // Section state with heading level: a deeper generic subheading
+  // keeps its parent section; a skipped (download) section stays
+  // skipped through subheadings until a same/shallower heading.
+  let section: Set<string> | 'skip' | null = null, sectionLevel = 0; // null generic, 'skip', Set
   let fenced = false;
-  for (const rawLine of raw.replace(/\r\n?/g, '\n').split('\n')) {
-    const line = rawLine.trim();
-    if (line.startsWith('```')) { fenced = !fenced; continue; }
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (/^(```|~~~)/.test(line)) { fenced = !fenced; continue; }
     if (fenced || !line || line.startsWith('|')) continue;
-    const heading = /^#{1,6}\s+(.*)$/.exec(line)?.[1]
-      ?? (/^[^:]{1,40}:$/.test(line) ? line.slice(0, -1) : null);
-    if (heading !== null && heading !== undefined) {
+    if (/^([-*_])(\s*\1){2,}$/.test(line)) continue; // rule
+    const bare = line.replace(/^(?:>\s?)+/, '');
+    let heading = null, level = 2;
+    const atx = /^(#{1,6})\s*(.+?)\s*#*$/.exec(bare);
+    const bold = /^(?:\*\*|__)(.+?)(?:\*\*|__):?$/.exec(bare);
+    const label = /^([A-Za-z][^:]{1,40}):$/.exec(bare);
+    const bareLabel = PLATFORMS.includes(bare.toLowerCase())
+      || /^(download|install|what'?s new|changes|fixes)$/i.test(bare)
+      ? bare : null;
+    if (atx && /[A-Za-z]/.test(atx[2])) { heading = atx[2]; level = atx[1].length; }
+    else if (i + 1 < lines.length && /^\s*(=+|-+)\s*$/.test(lines[i + 1])
+        && !/^(?:[-*+]|\d+[.)])\s/.test(bare)) {
+      heading = bare; level = lines[i + 1].trim().startsWith('=') ? 1 : 2; i++;
+    }
+    else if (bold && bold[1].length <= 60) heading = bold[1];
+    else if (label && label[1].split(/\s+/).length <= 5) heading = label[1];
+    else if (bareLabel) heading = bareLabel;
+    if (heading !== null) {
       const head = heading.toLowerCase();
       const named = platformsIn(head);
-      section = /\b(download|install|checksum|sha|verify|assets)\b/.test(head)
-        ? 'skip' : named.size ? named : null;
+      if (section === 'skip' && level > sectionLevel) continue;
+      if (SKIP_HEAD.test(head) && !/\b(improvements?|fixes|changes)\b/.test(head)) {
+        section = 'skip'; sectionLevel = level;
+      } else if (named.size) { section = named; sectionLevel = level; }
+      else if (level <= sectionLevel || section === null) {
+        section = null; sectionLevel = level;
+      } // deeper generic subheading keeps the parent section
       continue;
     }
     if (section === 'skip') continue;
     const inOwnSection = section instanceof Set && !!own && section.has(own);
     if (section instanceof Set && !inOwnSection) continue;
     let clean = line
+      .replace(/<!--.*?-->/g, '')
       .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')
-      .replace(/https?:\/\/\S+/g, '')
+      .replace(/https?:\/\/\S+/g, '').replace(/\bwww\.\S+/g, '')
       .replace(/<[^>]+>/g, '')
       .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
       .replace(/^>\s?/, '')
       .replace(/^(?:[-*•]|\d+[.)])\s+/, '')
+      .replace(/^\[[ xX]\]\s+/, '')
       .replace(/(\*\*|__|~~|`)/g, '')
       .replace(/(^|\s)[*_]([^*_]+)[*_](?=\s|$|[.,;:])/g, '$1$2')
       .replace(/\s+/g, ' ')
       .trim();
     if (!clean || NOTE_NOISE.test(clean)) continue;
-    // "Android: faster sync" is that platform's line; strip its label.
     const labelled = /^([a-z]+):\s+(.+)$/i.exec(clean);
     let lineOwn = inOwnSection;
     if (labelled && PLATFORMS.includes(labelled[1].toLowerCase())) {
@@ -180,18 +208,18 @@ export function briefNotes(notes: string | null | undefined, platform?: string |
       lineOwn = true;
     } else {
       const named = platformsIn(clean.toLowerCase());
-      if (named.size && own && !named.has(own)) continue;
-      if (named.size && !own) continue; // server: never guess a platform
+      if (named.size && !named.has(own)) continue;
       if (named.has(own)) lineOwn = true;
     }
     if (clean.length > 90) clean = `${clean.slice(0, 89).trimEnd()}…`;
-    (lineOwn ? ownNotes : genericNotes).push(clean);
+    const bucket = lineOwn ? ownNotes : genericNotes;
+    if (!bucket.includes(clean)) bucket.push(clean);
   }
   const out: string[] = [];
   for (const note of [...ownNotes, ...genericNotes]) {
-    if (out.join(' ').length + note.length > 240) break;
-    out.push(note);
     if (out.length >= 3) break;
+    if (out.join(' ').length + note.length > 240) continue; // short later fits
+    if (!out.includes(note)) out.push(note);
   }
   return out;
 }
@@ -348,7 +376,7 @@ export function showUpdatePopup(
   const meta = [`You have ${offer.current}`, date && `Released ${date}`, offer.sizeLabel && `Download ${offer.sizeLabel}`]
     .filter(Boolean).join(' · ');
   const notes = briefNotes(offer.notes, offer.platform);
-  const status = h('p', {class: 'update-popup-status', role: 'status'});
+  const status = h('p', {class: 'update-popup-status', role: 'status', text: offer.note ?? ''});
   const guidance = h('p', {class: 'update-popup-guidance', hidden: true});
   const update = h('button', {type: 'button', class: 'primary', 'data-keep-enabled': true,
     text: offer.actionLabel ?? 'Download now'}) as HTMLButtonElement;

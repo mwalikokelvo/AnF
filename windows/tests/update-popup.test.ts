@@ -201,6 +201,23 @@ test("what's new: max 3 brief plain bullets, this platform only, never HTML", ()
   assert.equal(pickAndroidRelease([noAsset], '0.1.68'), null);
   assert.equal(newerAndroidRelease([noAsset], '0.1.68')?.latest, '0.1.69');
   assert.equal(newerAndroidRelease([noAsset], '0.1.69'), null);
+  // Heading hierarchy: generic subheading keeps platform section;
+  // download section stays skipped through subheadings; bare/bold
+  // labels open sections; SHA256SUMS never displaces a bullet.
+  const nested = ['## Android', '### Improvements', '- Android polish',
+    '## Download', '### Windows', '- Run the setup wizard',
+    '## What changed', '- SHA256SUMS', '- Faster sync'].join('\n');
+  assert.deepEqual(briefNotes(nested, 'Android'),
+    ['Android polish', 'Faster sync']);
+  const bare = ['**Windows**', '- Windows polish', 'Android',
+    '- Android polish', '- Open the app faster'].join('\n');
+  assert.deepEqual(briefNotes(bare, 'Android'),
+    ['Android polish', 'Open the app faster']);
+  const androidMain = readFileSync(
+    new URL('../../android/web/main.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(androidMain, /anf-update-offered/,
+    'unknown-identity marker is never burned at check time');
+  assert.match(androidMain, /signed with the same key/);
   assert.equal(truncateNotes(null), '');
   assert.ok(briefNotes('x'.repeat(2000), 'Windows')[0].length <= 90);
   const popup = readFileSync(new URL('../src/workspace/update-popup.ts', import.meta.url), 'utf8');

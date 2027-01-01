@@ -580,13 +580,13 @@ const checkAndroidUpdate=async():Promise<UpdateCheckResult|null>=>{
  const metadata=await readAndroidReleaseMetadata();
  if(!metadata)throw Error('Could not reach the release list.');
  try{
-  let persistedIdentity:string|null=null,offeredOnce:string|null=null;
-  try{persistedIdentity=localStorage.getItem('anf-build-identity');offeredOnce=localStorage.getItem('anf-update-offered');}catch{}
+  let persistedIdentity:string|null=null;
+  try{persistedIdentity=localStorage.getItem('anf-build-identity');}catch{}
   const identity=resolveBuildIdentity(androidBuildStamp,persistedIdentity,androidVersion);
   if(identity&&identity!==persistedIdentity){try{localStorage.setItem('anf-build-identity',identity);}catch{}}
   const releases=JSON.parse(metadata);
   const pick=pickAndroidRelease(releases,identity??androidVersion,
-   {sameBasePlainOnce:!identity&&offeredOnce!==androidVersion});
+   {sameBasePlainOnce:!identity}); // marker never burned at check time; Later/Skip prefs govern repeats
   if(!pick){
    // Newer release, no verified Android file yet: say so, never
    // claim the installed version is the latest.
@@ -594,10 +594,10 @@ const checkAndroidUpdate=async():Promise<UpdateCheckResult|null>=>{
    if(!newer)return null;
    return {offer:{current:androidVersion,latest:newer.latest,newer:true,
      platform:'Android',publishedAt:newer.publishedAt,notes:newer.notes,
-     downloadable:false,actionLabel:'Not ready for this phone yet'},
+     downloadable:false,actionLabel:'Not ready for this phone yet',
+     note:`AnF ${newer.latest} is out, but no verified Android file yet. Nothing was downloaded — check again later.`},
     update:async()=>({message:`AnF ${newer.latest} is out, but no verified Android file yet. Nothing was downloaded — check again later.`})};
   }
-  if(!identity&&pick.offer.latest===androidVersion){try{localStorage.setItem('anf-update-offered',androidVersion);}catch{}}
   return {
    offer:{...pick.offer,actionLabel:'Download now',
     progressLabel:'Downloading the update inside AnF… Pause keeps what arrived; Resume continues it.'},
@@ -613,7 +613,7 @@ const checkAndroidUpdate=async():Promise<UpdateCheckResult|null>=>{
     });
     if(error)throw Error(error);
     return {message:'Downloaded in AnF and checked. Nothing installed yet.',
-     guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android may ask once to allow AnF to install updates.',
+     guidance:'Install over the existing AnF — do not uninstall first, or your data goes with it. Android only installs it if it is signed with the same key as the installed app, and may ask once to allow AnF to install updates.',
      next:{label:'Install update (Android installer)',run:async()=>{
       const outcome=native.installUpdate?.()??'missing';
       if(outcome==='settings')return 'Android Settings opened: allow AnF to install updates, come back, and tap Install update again. The verified file is kept.';
