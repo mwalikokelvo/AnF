@@ -52,6 +52,7 @@ import {createWindowsQuietPanel} from './windows-quiet-panel';
 import {createGatekeptShelfPanel} from './gatekept-shelf-panel';
 import {createMeetingCopilotPanel} from './meeting-copilot-panel';
 import {createBackgroundAgentPanel} from './background-agent-panel';
+import {createPresentationPanel} from './presentation-panel';
 import {createContinuityPanel} from './continuity-panel';
 import {createModel3dPanel} from './model3d-panel';
 import {createGameArenaPanel} from './game-arena-panel';
@@ -787,6 +788,7 @@ export function createDashboard(a:Adapter){
       createLegalWatchPanel(),
       createAgentThreatPanel(),
       createSessionReceiptPanel(),
+      createPresentationPanel(a.notify),
       createScreenContextPanel(),
       createComputerUsePanel((md)=>a.capture(md),a.notify),
       createBrowserPrivacyPanel((md)=>a.capture(md),a.notify),
